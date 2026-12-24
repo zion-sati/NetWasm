@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -22,10 +21,10 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // only the fall-through reached.
 internal sealed class NonReturningCallRewriter(
     ICalledMethodResolver calledMethods,
-    ICalleeMethodBodyReader methodBodies,
-    IRuntimeIntrinsicRegistry intrinsics) : IMethodRewriteRule
+    IReturningMethodClassifier returning) : IMethodRewriteRule
 {
-    private readonly ConcurrentDictionary<string, bool> _returns = [];
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IReturningMethodClassifier _returning = returning ?? throw new ArgumentNullException(nameof(returning));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -37,8 +36,8 @@ internal sealed class NonReturningCallRewriter(
             var call = body.Instructions[index];
             if (call.Operation != CilOperation.Call ||
                 body.Instructions[index + 1].Operation is CilOperation.Throw or CilOperation.Rethrow ||
-                calledMethods.Resolve(call) is not { } target ||
-                Returns(target))
+                _calledMethods.Resolve(call) is not { } target ||
+                _returning.Classify(target))
             {
                 continue;
             }
@@ -53,24 +52,6 @@ internal sealed class NonReturningCallRewriter(
         }
 
         return replacements is null ? body : RenumberedInstructions.Splice(body, replacements);
-    }
-
-    private bool Returns(MethodInstanceModel target)
-    {
-        var definition = target.Definition;
-        // An attribute query the lowering may yet replace with its answer (after this rewrite runs) returns, whatever
-        // its fallback body does: dropping the code after it would leave the answer nowhere to go.
-        if (Attributes.AttributeQueryApis.IsQuery(target) ||
-            !definition.HasBody || definition.UnsafeAccessor is not null ||
-            intrinsics.TryGetIntrinsic(definition.Key, out _) ||
-            target.DeclaringType.ContainsGenericParameters ||
-            target.MethodArguments.Any(static type => type.ContainsGenericParameters))
-        {
-            return true;
-        }
-        // A body that cannot be decoded may return, as far as this rewrite knows.
-        return _returns.GetOrAdd(target.CanonicalName, _ => !methodBodies.TryReadMethodBody(target, out var body) ||
-            body.Instructions.Any(static instruction => instruction.Operation == CilOperation.Return));
     }
 
     private static CilInstruction Synthetic(CilOperation operation) => new(0, 1, operation, new CilOperand.None());

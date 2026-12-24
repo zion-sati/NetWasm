@@ -20,8 +20,7 @@ for (const kind of ['root', 'value', 'stack-trace', 'root-content', 'value-conte
     createRuntimeContractImports(target, () => api.memory));
   api = instance.exports;
   api.initialize(address(65536),
-    kind === 'boxed-runtime' ? 3 : kind === 'allocation-test-hooks' ? 2 : 1,
-    1);
+    kind === 'boxed-runtime' ? 3 : kind === 'allocation-test-hooks' ? 2 : 1);
   const before = BigInt(api.gc_get_metric(0));
   if (kind === 'boxed-runtime') {
     const referenceSize = target === 'wasm64' ? 8 : 4;

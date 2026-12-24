@@ -41,6 +41,7 @@ public static class BrowserComponentCoreModules
                 new(ManagedExecutableCompletionShape.Synchronous, new SynchronousManagedExecutableComponentAdapterWriter(modules)),
                 new(ManagedExecutableCompletionShape.Asynchronous, new CallbackManagedExecutableComponentAdapterWriter(modules)),
             ]),
+            new BrowserLinkStartupSnapshotSkip(),
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
                 new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
                 new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip()),

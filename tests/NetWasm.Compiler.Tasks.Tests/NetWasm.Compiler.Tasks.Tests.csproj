@@ -20,6 +20,7 @@
     <ProjectReference Include="../../src/NetWasm.Compiler.Core/NetWasm.Compiler.Core.csproj" />
     <ProjectReference Include="../../src/NetWasm.Compiler/NetWasm.Compiler.csproj" />
     <ProjectReference Include="../../src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj" />
+    <ProjectReference Include="../../src/NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" />
     <!-- nwc.dll, which the compile task's tests run. -->
     <ProjectReference Include="../../src/NetWasm.Compiler.Cli/NetWasm.Compiler.Cli.csproj" />
     <ProjectReference Include="../../src/NetWasm.Runtime.Pack/NetWasm.Runtime.Pack.csproj" />

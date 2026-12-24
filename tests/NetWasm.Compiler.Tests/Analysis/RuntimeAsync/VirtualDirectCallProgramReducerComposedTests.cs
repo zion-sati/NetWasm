@@ -379,7 +379,7 @@ public sealed class VirtualDirectCallProgramReducerComposedTests
                 : new(definition, RuntimeType, [], definition.Signature);
         }
 
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             fullName == "System.Runtime.CompilerServices.RuntimeAsync" ? _type : throw new KeyNotFoundException(fullName);
 
         public MethodDefinitionModel GetMethod(EntityKey key) => _methods[key];

@@ -82,6 +82,8 @@ internal static class CorrectnessServiceCollectionExtensions
         services.AddSingleton<IGeneratedCorpusRunner, GeneratedCorpusRunner>();
         services.AddSingleton<IValidCSharpFuzzGenerator,
             ValidCSharpFuzzGenerator>();
+        services.AddSingleton<IProtectedRegionMethodWriter, ProtectedRegionMethodWriter>();
+        services.AddSingleton<IProtectedRegionFuzzGenerator, ProtectedRegionFuzzGenerator>();
         services.AddSingleton<ICfgPropertyCorpusGenerator,
             CfgPropertyCorpusGenerator>();
         services.AddSingleton<ICfgPropertyRunner, CfgPropertyRunner>();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel;
 
 namespace NetWasm.Compiler;
 
@@ -24,6 +25,12 @@ internal static class NetWasmCompiler
             // (NETWASM_TEST_VERIFY_ROUND_REUSE=0 times the reuse alone).
             VerifyRoundReuse = Environment.GetEnvironmentVariable("NETWASM_TEST_VERIFY_ROUND_REUSE") != "0",
         };
+        // NETWASM_TEST_HOT_RELOAD=1 makes every O0 test compile a hot-reload build of its own program's assembly.
+        if (Environment.GetEnvironmentVariable("NETWASM_TEST_HOT_RELOAD") == "1" && options.HotReloadAssemblies.IsEmpty &&
+            options.Optimization == FinalWasmOptimization.O0 && !options.CodeSplitting)
+        {
+            options = options with { HotReloadAssemblies = [Path.GetFileNameWithoutExtension(options.EntryAssemblyPath)] };
+        }
         using var services = new ServiceCollection()
             .AddNetWasmCompiler()
             .BuildServiceProvider();

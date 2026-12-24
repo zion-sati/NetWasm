@@ -12,12 +12,14 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Analysis.Allocations;
 
 // A constructor that only stores constants and arguments into the new object, after a base constructor that does the same,
-// of a type whose construction does not run its static constructor. A string's constructors are placeholders: the compiler
-// builds the string and checks the arguments, so a discarded one still runs.
+// of a type whose construction does not run its static constructor. A call of a getter that only returns a constant is that
+// constant. A string's constructors are placeholders: the compiler builds the string and checks the arguments, so a
+// discarded one still runs.
 internal sealed class PureConstructorClassifier(
     ICalleeMethodBodyReader methodBodies,
     ICalledMethodResolver calledMethods,
-    IMethodInitializationTriggerClassifier initializationTriggers) : IPureConstructorClassifier
+    IMethodInitializationTriggerClassifier initializationTriggers,
+    IConstantGetterReader getters) : IPureConstructorClassifier
 {
     // Constructor chains are short; deeper ones stay allocations.
     private const int MaximumConstructorDepth = 8;
@@ -29,6 +31,7 @@ internal sealed class PureConstructorClassifier(
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IMethodInitializationTriggerClassifier _initializationTriggers = initializationTriggers ??
         throw new ArgumentNullException(nameof(initializationTriggers));
+    private readonly IConstantGetterReader _getters = getters ?? throw new ArgumentNullException(nameof(getters));
     private readonly ConcurrentDictionary<string, bool> _pure = new(StringComparer.Ordinal);
 
     public bool Classify(MethodInstanceModel constructor)
@@ -75,6 +78,10 @@ internal sealed class PureConstructorClassifier(
                     stack.Take(chained.Signature.ParameterTypes.Length).All(static value => !value) &&
                     stack.Last() && IsPure(chained, depth + 1):
                     stack.Clear();
+                    break;
+                case { Operation: CilOperation.Call } when
+                    _calledMethods.Resolve(instruction) is { } getter && _getters.Read(getter) is not null:
+                    stack.Push(false);
                     break;
                 case { Operation: CilOperation.Return } when stack.Count == 0:
                     return true;

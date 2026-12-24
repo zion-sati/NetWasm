@@ -61,6 +61,9 @@ public sealed class CorrectnessTestRunner : IDisposable
         .GetRequiredService<IValidCSharpFuzzGenerator>()
         .Generate([.. seeds]);
 
+    internal GeneratedCorpusCase GenerateProtectedRegions(int seed) =>
+        _services.GetRequiredService<IProtectedRegionFuzzGenerator>().Generate(seed);
+
     internal IReadOnlyList<CfgPropertyCase> GenerateCfgProperties(
         params int[] seeds) => _services
         .GetRequiredService<ICfgPropertyCorpusGenerator>()

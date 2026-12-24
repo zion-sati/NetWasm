@@ -3,6 +3,9 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Inlining;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
@@ -53,4 +56,11 @@ internal static class EditedMethodFixtures
     public static UnitAnswers Last(params (UnitQueryKind Kind, string Key, object Answer)[] answers) =>
         UnitAnswers.Over(UnitStore.Empty, ValidationTestData.Methods(), ValidationTestData.Fields())
             .Overlaid(answers.ToDictionary(answer => (answer.Kind, answer.Key), answer => answer.Answer), new HashSet<string>());
+
+    internal static CompilationPreparation Preparation() => new(
+        ComponentBoundaryContract.Empty, new(Method(0x06000001).Definition, []), [], ReachabilityRoots.Empty, null, null,
+        new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
+            WasmInlineAnnotationSelection.SizeAware, WasmInlineAnnotationSelection.SizeAware)
+        { ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall },
+        PlatformWorldCapabilities.Of(false, false, false));
 }

@@ -50,10 +50,11 @@ internal sealed class MetadataTypeFinder : ITypeFinder
             group => group.ToImmutableArray(),
             StringComparer.Ordinal);
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         _availability.Validate();
         ArgumentException.ThrowIfNullOrWhiteSpace(fullName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(feature);
         if (_typesByFullName.TryGetValue(fullName, out var matches) &&
             _namesakes.Resolve(matches.AsSpan(), CoreLibrary.Name) is { } match)
         {
@@ -62,6 +63,6 @@ internal sealed class MetadataTypeFinder : ITypeFinder
 
         // A name with namesakes fails in the resolver, which names their assemblies, unless CoreLib's may be taken.
         throw new CompilerException(new CompilerDiagnostic(
-            DiagnosticCode.AssemblyResolution, $"type '{fullName}' was not found uniquely"));
+            DiagnosticCode.AssemblyResolution, $"type '{fullName}' was not found: it is needed for {feature}"));
     }
 }

@@ -3,9 +3,7 @@
 
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.IO.Hashing;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -19,77 +17,6 @@ namespace NetWasm.Compiler.Metadata.Tests;
 // bodies keeps it, and any other change, in any metadata table or its resources, does not.
 public sealed class CompilationInputReaderTests
 {
-    // The IL scan steps over each instruction by its operand size: the specification's for
-    // every opcode ECMA-335 defines, and none (the scan stops) for any other byte.
-    [Fact]
-    public void EveryOpcodesOperandSizeIsTheSpecifications()
-    {
-        var defined = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Select(field => (OpCode)field.GetValue(null)!)
-            .Where(opcode => opcode.OpCodeType != OpCodeType.Nternal)
-            .ToArray();
-        for (var value = 0; value <= 0xFF; value++)
-        {
-            // switch and the two-byte prefix are read before the table.
-            if (value is 0x45 or 0xFE) continue;
-            var opcode = defined.SingleOrDefault(candidate => candidate.Size == 1 && (byte)candidate.Value == value);
-            Assert.True(Size(opcode) == CompilationInputReader.BodyHash.OneByteOperandSize((byte)value), $"0x{value:x2}");
-        }
-        for (var value = 0; value <= 0xFF; value++)
-        {
-            var opcode = defined.SingleOrDefault(candidate => candidate.Size == 2 && (byte)candidate.Value == value);
-            // no. (0xFE 0x19) is ECMA-335's, though Reflection.Emit has no field for it.
-            var expected = value == 0x19 ? 1 : Size(opcode);
-            Assert.True(expected == CompilationInputReader.BodyHash.TwoByteOperandSize((byte)value), $"0xfe 0x{value:x2}");
-        }
-    }
-
-    private static int Size(OpCode opcode) => opcode.Size == 0 ? -1 : opcode.OperandType switch
-    {
-        OperandType.InlineNone => 0,
-        OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
-        OperandType.InlineVar => 2,
-        OperandType.InlineI8 or OperandType.InlineR => 8,
-        _ => 4,
-    };
-
-    // A string literal is hashed by its text, so a literal another body's edit moves in the
-    // heap is unchanged; after an opcode the scan does not know, bytes are taken as they are.
-    [Theory]
-    [InlineData(new byte[] { 0x24, 0x01 }, new byte[] { 0x24, 0x02 })]
-    [InlineData(new byte[] { 0xFE, 0x08, 0x01 }, new byte[] { 0xFE, 0x08, 0x02 })]
-    [InlineData(new byte[] { 0x00, 0xFE }, new byte[] { 0x00, 0xFF })]
-    [InlineData(new byte[] { 0x45, 0x01, 0x00 }, new byte[] { 0x45, 0x01, 0x01 })]
-    [InlineData(new byte[] { 0x45, 0xFF, 0xFF, 0xFF, 0xFF, 0x2A }, new byte[] { 0x45, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 })]
-    [InlineData(new byte[] { 0x45, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A },
-        new byte[] { 0x45, 0x01, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x2A })]
-    public void IlAfterAnOpcodeTheScanDoesNotKnowIsHashedAsItIs(byte[] left, byte[] right)
-    {
-        var reader = Reader(Image());
-
-        Assert.NotEqual(Hash(reader, left), Hash(reader, right));
-    }
-
-    [Fact]
-    public void AMovedStringLiteralHashesAsItsText()
-    {
-        var before = Reader(Image(literalsBefore: []));
-        var after = Reader(Image(literalsBefore: ["padding"]));
-        var (literal, other) = (Literal(before, "literal"), Literal(before, "other"));
-
-        Assert.NotEqual(literal, Literal(after, "literal"));
-        Assert.Equal(Hash(before, Ldstr(literal)), Hash(after, Ldstr(Literal(after, "literal"))));
-        Assert.NotEqual(Hash(before, Ldstr(literal)), Hash(before, Ldstr(other)));
-    }
-
-    // The token of the image's user string of the given text.
-    private static int Literal(MetadataReader reader, string text)
-    {
-        var handle = MetadataTokens.UserStringHandle(1);
-        while (reader.GetUserString(handle) != text) handle = reader.GetNextHandle(handle);
-        return MetadataTokens.GetToken(handle);
-    }
-
     [Fact]
     public void ABuildOfTheSameAssemblyHasItsShape() =>
         Assert.Equal(Shape(Image()), Shape(Image()));
@@ -105,6 +32,18 @@ public sealed class CompilationInputReaderTests
     [InlineData("event accessor")]
     public void EveryTableAndTheResourcesShapeTheAssembly(string change) =>
         Assert.NotEqual(Shape(Image()), Shape(Image(change)));
+
+    // What an edited body needs that the assembly did not reference before adds a reference and may move the others.
+    [Fact]
+    public void AReferenceIsNotShape() =>
+        Assert.Equal(Shape(Image()), Shape(Image("reference")));
+
+    // But a multidimensional array's method, and the stub of an unmanaged calli, are known by their rows.
+    [Theory]
+    [InlineData("array method")]
+    [InlineData("unmanaged calli")]
+    public void AMovedRowThatIsAnIdentityIsShape(string row) =>
+        Assert.NotEqual(Shape(Image(row)), Shape(Image(row + " moved")));
 
     // An unchanged assembly keeps the last compile's detail; one whose bytes differ, or that had none, is read.
     [Fact]
@@ -130,28 +69,14 @@ public sealed class CompilationInputReaderTests
         return CompilationInputReaderFactory.Create().Read(snapshot, previous).Assemblies.Single();
     }
 
-    private static MetadataReader Reader(byte[] image) => new PEReader(ImmutableArray.Create(image)).GetMetadataReader();
-
-    private static UInt128 Hash(MetadataReader reader, byte[] il)
-    {
-        var hash = new XxHash128();
-        CompilationInputReader.BodyHash.AppendIl(hash, reader, il);
-        return hash.GetCurrentHashAsUInt128();
-    }
-
-    private static byte[] Ldstr(int token) =>
-        [0x72, (byte)token, (byte)(token >> 8), (byte)(token >> 16), (byte)(token >> 24), 0x2A];
-
-    private static byte[] Image(string change = "", string[]? literalsBefore = null)
+    private static byte[] Image(string change = "")
     {
         var metadata = new MetadataBuilder();
-        foreach (var literal in literalsBefore ?? []) metadata.GetOrAddUserString(literal);
-        metadata.GetOrAddUserString("literal");
-        metadata.GetOrAddUserString("other");
         metadata.AddModule(0, metadata.GetOrAddString("Shapes.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
         metadata.AddAssembly(metadata.GetOrAddString("Shapes"), new(1, 0), default, default, 0, 0);
         var runtime = metadata.AddAssemblyReference(metadata.GetOrAddString("System.Runtime"), new(10, 0),
             default, default, 0, default);
+        if (change == "reference") metadata.AddTypeReference(runtime, metadata.GetOrAddString("System"), metadata.GetOrAddString("Console"));
         var objectType = metadata.AddTypeReference(runtime, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
@@ -185,6 +110,24 @@ public sealed class CompilationInputReaderTests
         metadata.AddDeclarativeSecurityAttribute(EntityHandle.AssemblyDefinition,
             change == "security" ? DeclarativeSecurityAction.RequestOptional : DeclarativeSecurityAction.RequestMinimum,
             metadata.GetOrAddBlob(new byte[] { 0x2E, 0x00 }));
+        if (change.StartsWith("array method", StringComparison.Ordinal))
+        {
+            // int[], then int[,], whose method is known by its row.
+            var vector = metadata.AddTypeSpecification(metadata.GetOrAddBlob(new byte[] { 0x1D, 0x08 }));
+            var array = metadata.AddTypeSpecification(metadata.GetOrAddBlob(new byte[] { 0x14, 0x08, 0x02, 0x00, 0x00 }));
+            var get = metadata.GetOrAddBlob(new byte[] { 0x20, 0x02, 0x08, 0x08, 0x08 });
+            if (change.EndsWith("moved", StringComparison.Ordinal)) metadata.AddMemberReference(vector, metadata.GetOrAddString("Moves"), get);
+            metadata.AddMemberReference(objectType, metadata.GetOrAddString("ToString"), get);
+            metadata.AddMemberReference(array, metadata.GetOrAddString("Get"), get);
+        }
+        if (change.StartsWith("unmanaged calli", StringComparison.Ordinal))
+        {
+            // Locals, a managed calli's signature and an unmanaged one's, int (int).
+            metadata.AddStandaloneSignature(metadata.GetOrAddBlob(new byte[] { 0x07, 0x01, 0x08 }));
+            if (change.EndsWith("moved", StringComparison.Ordinal))
+                metadata.AddStandaloneSignature(metadata.GetOrAddBlob(new byte[] { 0x00, 0x01, 0x08, 0x08 }));
+            metadata.AddStandaloneSignature(metadata.GetOrAddBlob(new byte[] { 0x01, 0x01, 0x08, 0x08 }));
+        }
         var resources = new BlobBuilder();
         byte[] data = change == "resource data" ? [1, 2, 4] : [1, 2, 3];
         resources.WriteInt32(data.Length);
@@ -238,6 +181,7 @@ public sealed class CompilationInputsTests
                 },
                 ["App::Helper"] = new("App", 0x06000002, new(9, 10)),
             }.ToFrozenDictionary(StringComparer.Ordinal),
+            Items = new InputFingerprint[] { new(3, 4), new(3, 5) }.ToFrozenSet(),
         };
 
         var read = CompilationInputsFormat.Read(CompilationInputsFormat.Write(inputs));
@@ -250,6 +194,7 @@ public sealed class CompilationInputsTests
             Assert.Equal((written.Assembly, written.Token, written.Fingerprint), (kept.Assembly, kept.Token, kept.Fingerprint));
             Assert.Equal(written.FlowSites, kept.FlowSites);
         }
+        Assert.True(inputs.Items.SetEquals(read.Items));
     }
 
     // Bodies are written by token and contributions by name, whatever order their maps enumerate in, so the same inputs
@@ -264,6 +209,7 @@ public sealed class CompilationInputsTests
             new([Assembly("App", 1, [.. tokens.Select(token => (token, (ulong)token))])])
             {
                 Contributions = names.ToDictionary(name => name, Contribution).ToFrozenDictionary(StringComparer.Ordinal),
+                Items = tokens.Select(token => new InputFingerprint((ulong)token / 3, (ulong)token)).ToFrozenSet(),
             };
         var forward = Inputs(names, Enumerable.Range(0x06000001, 12));
         var backward = Inputs(names.Reverse(), Enumerable.Range(0x06000001, 12).Reverse());
@@ -282,6 +228,7 @@ public sealed class CompilationInputsTests
     [InlineData("bodies")]
     [InlineData("contributions")]
     [InlineData("sites")]
+    [InlineData("items")]
     [InlineData("truncated")]
     public void InputsThatAreNotTheseReadAsNone(string damage)
     {
@@ -301,10 +248,11 @@ public sealed class CompilationInputsTests
             "assemblies" => Patched(bytes, 8, -1),
             "bodies" => Patched(bytes, bodies, -1),
             // The contribution count, before the one contribution: its name "A" and assembly "A" (2 bytes each),
-            // token (4), fingerprint (16) and site count (4).
-            "contributions" => Patched(bytes, bytes.Length - 4 - 2 - 2 - 4 - 16 - 4, -1),
+            // token (4), fingerprint (16) and site count (4), and the item count (4).
+            "contributions" => Patched(bytes, bytes.Length - 4 - 2 - 2 - 4 - 16 - 4 - 4, -1),
             // The site count of that contribution.
-            "sites" => Patched(bytes, bytes.Length - 4, -1),
+            "sites" => Patched(bytes, bytes.Length - 8, -1),
+            "items" => Patched(bytes, bytes.Length - 4, -1),
             _ => bytes[..^5],
         };
 

@@ -1937,6 +1937,11 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<double> FusedMultiplyAdd(Vector128<double> left, Vector128<double> right, Vector128<double> addend)
         {
+            // NetWasm: with NetWasmRelaxedSimd, the engine's multiply-add, which rounds twice on a CPU without FMA.
+            if (RelaxedSimd.IsSupported)
+            {
+                return MultiplyAddEstimate(left, right, addend);
+            }
             return Create(
                 Vector64.FusedMultiplyAdd(left._lower, right._lower, addend._lower),
                 Vector64.FusedMultiplyAdd(left._upper, right._upper, addend._upper)
@@ -1948,6 +1953,11 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<float> FusedMultiplyAdd(Vector128<float> left, Vector128<float> right, Vector128<float> addend)
         {
+            // NetWasm: with NetWasmRelaxedSimd, the engine's multiply-add, which rounds twice on a CPU without FMA.
+            if (RelaxedSimd.IsSupported)
+            {
+                return MultiplyAddEstimate(left, right, addend);
+            }
             return Create(
                 Vector64.FusedMultiplyAdd(left._lower, right._lower, addend._lower),
                 Vector64.FusedMultiplyAdd(left._upper, right._upper, addend._upper)

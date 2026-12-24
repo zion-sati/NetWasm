@@ -46,11 +46,14 @@ test("serves a module-less import of a global function", () => {
   try {
     const fixture = createFixture([
       Object.freeze({ module: "netwasm.host.v1", name: "globalThis.netwasmBuiltinFixture.shift" }),
+      Object.freeze({ module: "netwasm.host.v1", name: "globalThis.netwasmBuiltinFixture.shift#1",
+        function: "globalThis.netwasmBuiltinFixture.shift" }),
       Object.freeze({ module: "netwasm.host.v1", name: "globalThis.netwasmBuiltinMissing" }),
     ]);
     const builtins = createInteropBuiltinServiceModule(fixture.request);
 
     assert.equal(builtins["globalThis.netwasmBuiltinFixture.shift"](2), 7);
+    assert.equal(builtins["globalThis.netwasmBuiltinFixture.shift#1"](3), 8);
     assert.equal(builtins["globalThis.netwasmBuiltinMissing"], undefined);
   } finally {
     delete globalThis.netwasmBuiltinFixture;

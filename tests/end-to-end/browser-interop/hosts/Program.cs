@@ -16,6 +16,44 @@ public static class HostExports
     [JSExport("twice")]
     public static int Twice(int value) => value * 2;
 
+    private static bool s_descending;
+
+    // Recursion deeper than any engine's call stack. The engine stops it without running the finally block.
+    [JSExport("overflow")]
+    public static int Overflow(int value)
+    {
+        s_descending = true;
+        try
+        {
+            return Descend(value);
+        }
+        finally
+        {
+            s_descending = false;
+        }
+    }
+
+    [JSExport("descending")]
+    public static bool Descending() => s_descending;
+
+    private static int Descend(int value) => value < 0 ? 0 : Descend(value + 1) + value % 7;
+
+    [JSExport("exit")]
+    public static void Exit(int code) => Environment.Exit(code);
+
+    [JSExport("exitLater")]
+    public static async Task ExitLater(int code)
+    {
+        await Task.Yield();
+        Environment.Exit(code);
+    }
+
+    [JSExport("failFast")]
+    public static void FailFast() => Environment.FailFast("hosts fail fast");
+
+    [JSExport("never")]
+    public static Task Never() => Task.Delay(Timeout.Infinite);
+
     [JSExport("label")]
     public static string LabelValue(int value) => Label(value);
 

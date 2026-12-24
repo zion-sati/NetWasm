@@ -17,6 +17,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
 
 // Convert: the conversions between float and int lanes have SIMD instructions; the 64-bit ones convert lane by lane.
 // Floating values truncate toward zero and saturate, with NaN becoming 0, as ConvertToInt32 and the rest do.
+// ConvertToInt32Native and ConvertToUInt32Native leave NaN and overflow to the hardware, so relaxed SIMD may take them.
 internal sealed class SimdVectorConvertIntrinsicEmitter(ISimdVectorLaneGuard lanes) : IRuntimeIntrinsicEmitter
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
@@ -30,7 +31,15 @@ internal sealed class SimdVectorConvertIntrinsicEmitter(ISimdVectorLaneGuard lan
         {
             case (SimdLaneShape.F32, SimdLaneShape.I32):
                 Load(request, code, 0);
-                Simd(code, result.Unsigned ? I32x4TruncateSaturateF32x4Unsigned : I32x4TruncateSaturateF32x4Signed);
+                var relaxed = request.Instruction.Target.RelaxedSimd &&
+                    request.Method.Definition.Name is "ConvertToInt32Native" or "ConvertToUInt32Native";
+                Simd(code, (relaxed, result.Unsigned) switch
+                {
+                    (false, false) => I32x4TruncateSaturateF32x4Signed,
+                    (false, true) => I32x4TruncateSaturateF32x4Unsigned,
+                    (true, false) => I32x4RelaxedTruncateF32x4Signed,
+                    (true, true) => I32x4RelaxedTruncateF32x4Unsigned,
+                });
                 break;
             case (SimdLaneShape.I32, SimdLaneShape.F32):
                 Load(request, code, 0);

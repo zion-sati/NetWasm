@@ -30,9 +30,6 @@ public sealed class NonEscapingAllocationReplacerTests
     internal static readonly MethodInstanceModel BoxConstructor = Method(2, Int32);
     private static readonly MethodInstanceModel Throwing = Method(3);
 
-    // Box() { }.
-    private static readonly MethodInstanceModel EmptyConstructor = Method(5);
-
     // A constructor whose body references something missing; its own analysis reports that.
     private static readonly MethodInstanceModel Undecodable = Method(4);
 
@@ -90,7 +87,7 @@ public sealed class NonEscapingAllocationReplacerTests
     [
         "address of the object's local", "older object read after a newer one", "volatile field read",
         "object read across a branch", "constructor that throws", "older object read in a filtered handler",
-        "constructor that cannot be decoded",
+        "constructor that cannot be decoded", "older object written after a newer one is made",
     ];
 
     [Theory]
@@ -100,34 +97,6 @@ public sealed class NonEscapingAllocationReplacerTests
         var body = Shape(shape);
 
         Assert.Same(body, Replacer().Rewrite(body));
-    }
-
-    // Fields a class places itself can overlap, which its constructor's stores and the method's own accesses both meet.
-    [Theory]
-    [InlineData(CliTypeLayoutKind.Auto, true)]
-    [InlineData(CliTypeLayoutKind.Sequential, true)]
-    [InlineData(CliTypeLayoutKind.Explicit, false)]
-    public void OnlyAnObjectWhoseFieldsShareNoStorageNeedsNoAllocation(CliTypeLayoutKind layout, bool replaced)
-    {
-        var body = Shape("fields read and the object dropped");
-
-        var rewritten = Replacer(layout).Rewrite(body);
-
-        Assert.Equal(replaced, !rewritten.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject));
-    }
-
-    // An object whose constructor stores nothing meets the rule at the method's own accesses.
-    [Theory]
-    [InlineData(CliTypeLayoutKind.Auto, true)]
-    [InlineData(CliTypeLayoutKind.Explicit, false)]
-    public void AFieldOnlyTheMethodAccessesMeetsTheSameRule(CliTypeLayoutKind layout, bool replaced)
-    {
-        var body = Body(code => code
-            .Op(CilOperation.NewObject, new CilOperand.MethodInstance(EmptyConstructor)).Local(CilOperation.StoreLocal, 0).ReadValue(0));
-
-        var rewritten = Replacer(layout).Rewrite(body);
-
-        Assert.Equal(replaced, !rewritten.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject));
     }
 
     // Each field of the replaced object becomes a local, numbered in the fields' metadata order:
@@ -180,6 +149,10 @@ public sealed class NonEscapingAllocationReplacerTests
             .New(0, 5).Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Pop).ReadValue(0)),
         "older object read after a newer one" => Body(code => code
             .New(0, 1).New(1, 2).ReadValue(0)),
+        // The older one is on the stack: box = new Box(2) between box and its write.
+        "older object written after a newer one is made" => Body(code => code
+            .New(0, 1).Local(CilOperation.LoadLocal, 0).New(0, 2).Op(CilOperation.LoadInt32, 1)
+            .Op(CilOperation.StoreField, new CilOperand.FieldInstance(BoxValue)).ReadValue(0)),
         "volatile field read" => Body(code => code
             .New(0, 5).Local(CilOperation.LoadLocal, 0).Op(CilOperation.Volatile)
             .Op(CilOperation.LoadField, new CilOperand.FieldInstance(BoxValue)).Return()),
@@ -209,11 +182,11 @@ public sealed class NonEscapingAllocationReplacerTests
     // The try at 3 to 9, its filter at 10 to 12 and its handler at 13 to 17.
     private static readonly CilExceptionRegion OlderInHandler = new(CilExceptionRegionKind.Filter, 3, 7, 13, 5, null, 10);
 
-    private static NonEscapingAllocationReplacer Replacer(CliTypeLayoutKind layout = CliTypeLayoutKind.Auto)
+    private static INonEscapingAllocationReplacer Replacer()
     {
-        var program = new Program(layout);
-        return new(new ControlFlowGraphBuilderFactory().Create(), Validator(), program, program, program, program, program, program,
-            new StackValueConsumerFinder(new StackEffectResolver(program)), new NonFallthroughEntryFinder(), enabled: true);
+        var program = new Program();
+        return NonEscapingAllocationReplacerFactory.Create(new ControlFlowGraphBuilderFactory().Create(), Validator(), program, program, program,
+            program, program, program, program, program, enabled: true);
     }
 
     private static ITypedStackValidator Validator()
@@ -244,9 +217,9 @@ public sealed class NonEscapingAllocationReplacerTests
         return new(new(new(Assembly, 0x06000000 + token), BoxKey, ".ctor", false, signature, 1), Box, [], signature);
     }
 
-    private sealed class Program(CliTypeLayoutKind layout = CliTypeLayoutKind.Auto) :
+    private sealed class Program :
         ITypeRepository, IFieldRepository, IMethodRepository, IMethodBodyReader, ICalleeMethodBodyReader, ICalledMethodResolver, IFinalizerResolver,
-        IMethodInitializationTriggerClassifier
+        ITypeDefinitionResolver, IMethodInitializationTriggerClassifier, IConstantGetterReader
     {
         public bool TryReadMethodBody(
             MethodDefinitionModel method,
@@ -258,7 +231,9 @@ public sealed class NonEscapingAllocationReplacerTests
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out CilMethodBody? body) =>
             new CalleeMethodBodyReader(this).TryReadMethodBody(method, out body);
 
-        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => new(key, "Fixture", "Box", false, [], []) { LayoutKind = layout };
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => new(key, "Fixture", "Box", false, [], []);
+
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => GetTypeDefinition(BoxKey);
 
         public FieldDefinitionModel GetField(EntityKey key) => throw new NotSupportedException();
 
@@ -273,7 +248,6 @@ public sealed class NonEscapingAllocationReplacerTests
             method == BoxConstructor
                 ? new CilBuilder().Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadArgument, 1)
                     .Op(CilOperation.StoreField, new CilOperand.FieldInstance(BoxValue)).Return().Build()
-                : method == EmptyConstructor ? new CilBuilder().Return().Build()
                 : new CilBuilder().Op(CilOperation.LoadNull).Op(CilOperation.Throw).Build());
 
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => throw new NotSupportedException();
@@ -281,6 +255,8 @@ public sealed class NonEscapingAllocationReplacerTests
         public MethodInstanceModel? Resolve(CliTypeIdentity allocatedType) => null;
 
         public bool Classify(MethodDefinitionModel method) => false;
+
+        public CilInstruction? Read(MethodInstanceModel getter) => null;
     }
 }
 

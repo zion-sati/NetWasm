@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NetWasmHostError } from "./managed-errors.mjs";
+import { NetWasmExitError, NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 import { createRawExportSessionOpener } from "./raw-export-session-opener.mjs";
 import { createScopeReleaseCommand } from "./scope-release-command.mjs";
 
@@ -137,8 +137,9 @@ function fixture({
             exports: Object.freeze(exports),
           };
         },
-        close() {
+        close(reason) {
           calls.push("close-interop");
+          controls.closeReason = reason;
           controls.rejectPending?.(new NetWasmHostError("pending export closed"));
           onInteropClose?.(controls);
           if (releaseFailures.includes("interop")) throw new Error("interop cleanup failed");
@@ -290,7 +291,8 @@ test("runs the module's event loop after each call, completion and failure", asy
   session.exports.read();
   state.controls.lifetime.observeAsyncCompletion(undefined);
   assert.equal(state.calls.filter(value => value === "turn").length, 3);
-  state.controls.pumpRequest.onFailure(new Error("event loop trapped"));
+  const trapped = new Error("event loop trapped");
+  state.controls.pumpRequest.onFailure(trapped);
   const failure = await session.failure;
   assert.match(failure.message, /export session failed/);
   assert.ok(state.calls.includes("stop"));
@@ -298,9 +300,14 @@ test("runs the module's event loop after each call, completion and failure", asy
   assert.equal(state.calls.at(-1), "turn");
   await new Promise(resolve => setTimeout(resolve, 0));
   await session.close();
+  // The interop learns what ended the session, so it can keep out of a crashed module.
+  assert.equal(state.controls.closeReason, trapped);
 
   const completion = fixture();
   const completed = await completion.opener.open(completion.request);
+  completion.controls.lifetime.observeAsyncCompletion(new NetWasmManagedError("callback", {}));
+  assert.equal(completion.calls.filter(value => value === "turn").length, 2);
+  completed.exports.read();
   completion.controls.lifetime.observeAsyncCompletion(new Error("delivery failed"));
   assert.match((await completed.failure).message, /export session failed/);
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -414,6 +421,40 @@ test("attempts all cleanup and reports close and rollback failures", async () =>
   const rejectingSession = await rejecting.opener.open(rejecting.request);
   await assert.rejects(() => rejectingSession.close(), error => error === rejectedRelease);
   assert.equal(await rejectingSession.failure, rejectedRelease);
+});
+
+test("the program's exit ends the session with its code", async () => {
+  const exitProvider = code => ({ "cm32p2|wasi:cli/exit@0.3": {
+    exitWithCode() { throw Object.freeze({ [Symbol.for("netwasm.wasi.exit")]: true, code }); },
+  } });
+  for (const code of [0, 3]) {
+    const state = fixture();
+    const session = await state.opener.open({ ...state.request, providers: exitProvider(code) });
+    let ended;
+    // As the module calls it, from an export, a callback or its event loop.
+    const exit = state.controls.canonicalRequest.providers["cm32p2|wasi:cli/exit@0.3"].exitWithCode;
+    assert.throws(() => exit(code), error => { ended = error; return error instanceof NetWasmExitError; });
+    assert.equal(ended.exitCode, code);
+    assert.throws(() => session.exports.read(), error => error === ended);
+    // The event loop saw the same error; the session ends once.
+    state.controls.pumpRequest.onFailure(ended);
+    assert.equal(await session.failure, ended);
+    await session.close();
+    assert.equal(state.controls.closeReason, ended);
+    assert.equal(state.calls.filter(call => call === "close-interop").length, 1);
+  }
+});
+
+test("an exit while the module initializes fails the opening", async () => {
+  let exit;
+  const state = fixture({ onInitialize: () => exit(4) });
+  const providers = { "wasi:cli/exit@0.3.2": {
+    exitWithCode(code) { throw Object.freeze({ [Symbol.for("netwasm.wasi.exit")]: true, code }); },
+  } };
+  const opening = state.opener.open({ ...state.request, providers });
+  exit = code => state.controls.canonicalRequest.providers["wasi:cli/exit@0.3.2"].exitWithCode(code);
+  await assert.rejects(opening, error => error instanceof NetWasmExitError && error.exitCode === 4);
+  assert.equal(state.controls.closeReason.exitCode, 4);
 });
 
 test("installs the session completion before cleanup can reenter close", async () => {

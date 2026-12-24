@@ -12,9 +12,11 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class EditedAnswerPlanner : IEditedAnswerPlanner
 {
-    public CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, EarlyCutoffStackTraces? stackTraces, UnitAnswers last)
+    public CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, EarlyCutoffStackTraces? stackTraces, EditedStrings strings,
+        UnitAnswers last)
     {
         ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(strings);
         ArgumentNullException.ThrowIfNull(last);
         var answers = new Dictionary<(UnitQueryKind Kind, string Key), object>();
         foreach (var method in facts.Analyzed.Methods)
@@ -31,6 +33,7 @@ internal sealed class EditedAnswerPlanner : IEditedAnswerPlanner
             answers[(UnitQueryKind.TypeTestSite, key)] = new UnitLookup<TypeTestSiteModel>(true, site);
         foreach (var (name, effects) in facts.ByRefEffects.ByMethod)
             answers[(UnitQueryKind.ByRefEffects, name)] = new UnitLookup<ManagedByRefMethodEffects>(true, effects);
+        foreach (var (value, layout) in strings.Layouts) answers[(UnitQueryKind.StringLayout, value)] = layout;
         foreach (var (id, locations) in stackTraces?.EditedLocations ?? [])
             answers[(UnitQueryKind.StackTraceLocationSymbols, id.ToString(CultureInfo.InvariantCulture))] = locations;
         // A call dispatched by flow takes the last compile's site, its targets the flow's, at the call's offset now.

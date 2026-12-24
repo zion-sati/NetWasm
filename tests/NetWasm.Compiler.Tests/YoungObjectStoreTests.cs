@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.CalleeFacts;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Generations;
@@ -467,8 +468,11 @@ public sealed class YoungObjectStoreTests
 
     private static NetWasm.Compiler.Metadata.Inputs.InputFingerprint Contribution(ManagedMethodBody body)
     {
-        var fingerprinter = new MethodContributionFingerprinter(new YoungConstructorChainReader(), new CollectionReturnPathAnalyzer(),
-            new TypeSwitchGroupFactNamer(), new FieldWriteFinder(new ControlTargetFinder()), new UnconditionalSafepointClassifier());
+        var fingerprinter = new MethodContributionFingerprinter(
+            new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder())),
+            new YoungConstructorChainReader(),
+            new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
+            new TypeSwitchGroupFactNamer(), new CallerViewFingerprinter([]));
         return fingerprinter.Fingerprint(new ReachableMethodAnalysis(body.Method, body, [], [],
             new ReachabilityInstructionAnalysis([], [], [], [], [], [], [], [], [], [], []))
         {

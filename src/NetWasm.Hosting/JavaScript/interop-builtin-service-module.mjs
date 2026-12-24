@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { importedFunctionName } from "./interop-manifest-reader.mjs";
 import { resolveGlobalJavaScriptImport } from "./javascript-import-resolver.mjs";
 import { createLazyPieceServices } from "./lazy-piece-loader.mjs";
 import { ManagedMemoryView } from "./managed-memory-view.mjs";
@@ -64,7 +65,8 @@ export function createInteropBuiltinServiceModule(request) {
   for (const descriptor of request.contract.imports) {
     if (descriptor.module !== builtinModule) continue;
     // A module-less [JSImport] named "globalThis.<path>" is .NET's way to call a global function.
-    const generatedService = generatedServices[descriptor.name] ?? resolveGlobalJavaScriptImport(descriptor.name);
+    const functionName = importedFunctionName(descriptor);
+    const generatedService = generatedServices[functionName] ?? resolveGlobalJavaScriptImport(functionName);
     if (typeof generatedService === "function") {
       builtins[descriptor.name] = request.createStatusService(descriptor, generatedService);
     }

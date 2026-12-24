@@ -40,7 +40,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
             [],
             [later, earlier],
             ["z-generic", "a-generic"],
@@ -67,7 +67,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
             [],
             [],
             [],
@@ -88,7 +88,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
             [],
             [],
             [],
@@ -100,37 +100,6 @@ public sealed class ModuleDataPlannerTests
         Assert.Equal(256, segment.Address);
         Assert.True(segment.Data.AsSpan().SequenceEqual("\0\0\0\0"u8));
         Assert.Empty(plan.StaticInitializerGuards);
-        Assert.Null(plan.StateRegistrationGuardAddress);
-    }
-
-    [Fact]
-    public void StateRegistrationGuardReservesOneZeroInitializedWordAfterCallbackReadiness()
-    {
-        var plan = new ModuleDataPlanner(
-            new RecordingLayoutProvider(),
-            new RecordingLayoutProvider(),
-            ExceptionGroupShapes.Enumerator(),
-            new StructuredExceptionGroupKeyFactory()).Build(
-                [],
-                [],
-                [],
-                reserveNativeCallbackReadiness: true,
-                reserveStateRegistrationGuard: true);
-
-        Assert.Equal(256, plan.NativeCallbackReadinessAddress);
-        Assert.Equal(260, plan.StateRegistrationGuardAddress);
-        Assert.Equal(264, plan.StaticDataEnd);
-        Assert.Collection(plan.DataSegments,
-            segment =>
-            {
-                Assert.Equal(256, segment.Address);
-                Assert.True(segment.Data.AsSpan().SequenceEqual("\0\0\0\0"u8));
-            },
-            segment =>
-            {
-                Assert.Equal(260, segment.Address);
-                Assert.True(segment.Data.AsSpan().SequenceEqual("\0\0\0\0"u8));
-            });
     }
 
     [Fact]
@@ -144,7 +113,7 @@ public sealed class ModuleDataPlannerTests
             new RecordingLayoutProvider(),
             new RecordingLayoutProvider(),
             ExceptionGroupShapes.Enumerator(),
-            new StructuredExceptionGroupKeyFactory()).Build(
+            new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()).Build(
                 [],
                 [],
                 [],
@@ -181,7 +150,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
             [method],
             [],
             [],
@@ -222,7 +191,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
             [method],
             [],
             [],
@@ -242,6 +211,39 @@ public sealed class ModuleDataPlannerTests
         Assert.Equal(0, BitConverter.ToInt32(plan.DataSegments[0].Data.AsSpan(8, 4)));
         Assert.Equal(1, BitConverter.ToInt32(plan.DataSegments[0].Data.AsSpan(12, 4)));
         Assert.Equal(1, BitConverter.ToInt32(plan.DataSegments[0].Data.AsSpan(16, 4)));
+    }
+
+    // A block laid out twice is two groups with the same filter: each group's entry names the one function.
+    [Fact]
+    public void GroupsWithTheSameFilterShareItsFunctionAndAnotherFilterHasItsOwn()
+    {
+        var program = new FakeProgram();
+        var method = Structure(
+            program,
+            program.GetMethod(EntryKey),
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(1, CilOperation.Return));
+        var filter = Clause(method, CilExceptionRegionKind.Filter, null);
+        method = WithExceptionGroups(
+            method,
+            ExceptionGroup(method, 0, filter),
+            ExceptionGroup(method, 1, filter with { FilterOffset = 1 }),
+            ExceptionGroup(method, 2, filter with { }));
+
+        var plan = BuildThroughContract(
+            new ModuleDataPlanner(
+                new RecordingLayoutProvider(),
+                new RecordingLayoutProvider(),
+                ExceptionGroupShapes.Enumerator(),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
+            [method],
+            [],
+            [],
+            false);
+
+        Assert.Equal([(1, (int?)0), (2, 1)], plan.FilterFunclets.Select(funclet => (funclet.Id, funclet.Clause.FilterOffset)));
+        Assert.Equal(3, plan.ExceptionMetadata.Count);
+        Assert.Equal([1, 2, 1], plan.DataSegments.Select(segment => BitConverter.ToInt32(segment.Data.AsSpan(4, 4))));
     }
 
     [Fact]
@@ -266,7 +268,7 @@ public sealed class ModuleDataPlannerTests
                     new RecordingLayoutProvider(),
                     new RecordingLayoutProvider(),
                     ExceptionGroupShapes.Enumerator(),
-                    new StructuredExceptionGroupKeyFactory()),
+                    new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
                 [method],
                 [],
                 [],
@@ -303,7 +305,7 @@ public sealed class ModuleDataPlannerTests
 
         var plan = BuildThroughContract(new ModuleDataPlanner(new RecordingLayoutProvider(),
             layouts, ExceptionGroupShapes.Enumerator(),
-            new StructuredExceptionGroupKeyFactory()), [method], [], [], false);
+            new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()), [method], [], [], false);
 
         var data = Assert.Single(plan.DataSegments).Data;
         Assert.Equal(41, BitConverter.ToInt32(data.AsSpan(includeFilter ? 4 : 0, 4)));

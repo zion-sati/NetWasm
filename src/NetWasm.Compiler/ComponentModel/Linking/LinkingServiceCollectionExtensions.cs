@@ -10,6 +10,8 @@ using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ComponentModel.ManagedExecutables;
 using NetWasm.Compiler.ComponentModel.Merging;
+using NetWasm.Compiler.ComponentModel.NativeLibraries;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.Core.ManagedExecutables;
 
 namespace NetWasm.Compiler.ComponentModel.Linking;
@@ -40,7 +42,15 @@ internal static class LinkingServiceCollectionExtensions
         services.AddSingleton<IWasmDebugLineScanner, WasmDebugLineScanner>();
         services.AddSingleton<IWasmDebugInformationWriter, WasmDebugInformationWriter>();
         services.AddSingleton<IWasmCoreModuleMerger, WasmCoreModuleMerger>();
+        services.AddSingleton<INativeLibraryLinkArgumentBuilder, NativeLibraryLinkArgumentBuilder>();
+        services.AddSingleton<IExportedFunctionNameReader, ExportedFunctionNameReader>();
+        services.AddSingleton<INativeLibraryLinkFailureExplainer, NativeLibraryLinkFailureExplainer>();
+        services.AddSingleton<INativeLibraryLinker, NativeLibraryLinker>();
         services.AddSingleton<IComponentCoreModuleMergeRunner, WasmCoreModuleMergeRunner>();
+        services.AddSingleton<IWasmFunctionExportFinder, WasmFunctionExportFinder>();
+        services.AddSingleton<IWasmInitialMemoryEnlarger, WasmInitialMemoryEnlarger>();
+        services.AddSingleton<IStartupSnapshotFailureReader, StartupSnapshotFailureReader>();
+        services.AddSingleton<IStartupSnapshotEvaluator, StartupSnapshotEvaluator>();
         services.AddSingleton<ComponentCoreModuleOptimizer>();
         // The reporting optimizer's own dependencies, so the component model composes alone; the
         // diagnostics registration configures the same logging when both are present.

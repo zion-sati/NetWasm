@@ -15,6 +15,7 @@ internal sealed class ValueFrameEntryEmitter(
     IValueLayoutProvider values,
     IArgumentSignatureTypeResolver argumentTypes,
     IRuntimeImportResolver runtimeImports,
+    IValueFrameAllocator frames,
     IValueFrameAddressEmitter addresses,
     IValueFrameInitializationEmitter initialization,
     IValueCopyEmitter copies,
@@ -30,17 +31,14 @@ internal sealed class ValueFrameEntryEmitter(
             return;
         }
 
-        ManagedMemoryEmitter.EmitAddressConstant(code, layouts.Target, context.ValueLayout.Size);
         var references = context.ValueFrameReferences.Words;
         if (references.IsEmpty)
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(RuntimeImportSymbol.ValueFrameEnter))));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet,
-                WasmInstructionOperand.Unsigned((uint)context.ValueFrame)));
+            frames.Allocate(code, context.ValueLayout.Size, context.ValueFrame);
         }
         else
         {
+            ManagedMemoryEmitter.EmitAddressConstant(code, layouts.Target, context.ValueLayout.Size);
             // The runtime stores the map's first word; the rest follow the
             // frame's bytes, which it rounds up to sixteen.
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant,
@@ -65,6 +63,7 @@ internal sealed class ValueFrameEntryEmitter(
         initialization.Initialize(code, header, context);
         foreach ((var localIndex, var offset) in context.ValueLayout.LocalOffsets)
         {
+            if (context.BlockFrameAddresses.Locals.Contains(localIndex)) continue;
             addresses.Emit(code, context, offset);
             var targetLocal = context.AddressTakenScalarPromotions.ShadowLocals
                 .TryGetValue(localIndex, out var shadowLocal)

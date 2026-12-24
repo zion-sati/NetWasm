@@ -22,7 +22,7 @@ public interface IComponentCoreModuleOptimizer
     // makes functions that differ only in constants and call targets one function, which calls
     // through typed function references. The commutative operand order and then the loop branch
     // layout run on the result of the last wasm-opt pass (WasmCommutativeOperandOrder,
-    // WasmLoopBranchLayout).
+    // WasmLoopBranchLayout). Relaxed SIMD lets the module use those instructions.
     void Optimize(
         string inputPath,
         string outputPath,
@@ -33,7 +33,8 @@ public interface IComponentCoreModuleOptimizer
         bool keepNames = false,
         bool mergeSimilarFunctions = false,
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
-        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled);
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+        bool relaxedSimd = false);
 }
 
 public sealed class ComponentCoreModuleOptimizer(
@@ -83,7 +84,8 @@ public sealed class ComponentCoreModuleOptimizer(
         bool keepNames = false,
         bool mergeSimilarFunctions = false,
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
-        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled)
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+        bool relaxedSimd = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -109,11 +111,11 @@ public sealed class ComponentCoreModuleOptimizer(
         // Binaryen passes: removing unused elements rewrote the whole module to drop a few.
         if (optimization is FinalWasmOptimization.None or FinalWasmOptimization.O0)
         {
-            _validator.Validate(inputPath, target);
+            _validator.Validate(inputPath, target, relaxedSimd: relaxedSimd);
             _inlineAnnotations.Rewrite(inputPath, outputPath, WasmInlineAnnotationSelection.Remove);
             if (EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder))
             {
-                _validator.Validate(outputPath, target);
+                _validator.Validate(outputPath, target, relaxedSimd: relaxedSimd);
             }
             return;
         }
@@ -136,6 +138,10 @@ public sealed class ComponentCoreModuleOptimizer(
         if (target.Width == "wasm64")
         {
             arguments.Add("--enable-memory64");
+        }
+        if (relaxedSimd)
+        {
+            arguments.Add("--enable-relaxed-simd");
         }
         if (optimization is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz)
         {
@@ -180,7 +186,7 @@ public sealed class ComponentCoreModuleOptimizer(
             _inlineAnnotations.Rewrite(outputPath, outputPath, WasmInlineAnnotationSelection.Remove);
             // After the last wasm-opt pass, which would undo the order and the layout.
             EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder);
-            _validator.Validate(outputPath, target, functionReferences: mergeSimilarFunctions);
+            _validator.Validate(outputPath, target, functionReferences: mergeSimilarFunctions, relaxedSimd: relaxedSimd);
             return;
         }
         throw ComponentException.Tool(

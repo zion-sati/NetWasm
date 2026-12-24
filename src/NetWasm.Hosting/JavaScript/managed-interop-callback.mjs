@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  NetWasmExitError,
   NetWasmHostError,
   NetWasmManagedError,
 } from "./managed-errors.mjs";
 import { normalizeInteropHandle } from "./interop-handle-table.mjs";
 import { liftResult, lowerArguments } from "./managed-interop-export.mjs";
+import { isStackExhaustion } from "./stack-exhaustion.mjs";
 
 const requestKeys = [
   "callbacks",
@@ -83,7 +85,11 @@ export function createManagedInteropCallback(request) {
           failure = cause;
         }
       } else {
-        failure = new NetWasmManagedError(callback.exportName, { cause });
+        // As a trap, a call stack that ran out reaches the caller as the engine's own error, and the program's exit
+        // as the error that ended the session.
+        failure = isStackExhaustion(cause) || cause instanceof NetWasmExitError
+          ? cause
+          : new NetWasmManagedError(callback.exportName, { cause });
       }
     } finally {
       for (const transientHandle of transientHandles) {

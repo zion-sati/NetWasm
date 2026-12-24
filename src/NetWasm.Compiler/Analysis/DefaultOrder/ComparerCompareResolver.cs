@@ -30,7 +30,7 @@ internal sealed class ComparerCompareResolver(
     {
         ArgumentNullException.ThrowIfNull(comparer);
         ArgumentNullException.ThrowIfNull(element);
-        var definition = _types.FindType("System.Collections.Generic.IComparer`1");
+        var definition = _types.FindType("System.Collections.Generic.IComparer`1", "a comparison through Comparer<T>.Default");
         var compare = definition.Methods.Select(_methods.GetMethod)
             .ContractMember(static method => method.Name == "Compare", definition.FullName, "Compare");
         var declaration = new MethodInstanceModel(

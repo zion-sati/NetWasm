@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.NativeInterop;
 
 namespace NetWasm.Compiler.Metadata;
 
@@ -12,6 +13,9 @@ internal static class NativeMarshallingStubSignature
 
     // The inner native method's token: the stub's own with the high bit set, which no metadata token has.
     public static int NativeMethodToken(int stubToken) => stubToken | unchecked((int)0x80000000);
+
+    // A delegate type's callback: Invoke's token in a table metadata does not have, apart from the stub's above.
+    public static int DelegateCallbackToken(int invokeToken) => invokeToken & 0x00FFFFFF | unchecked((int)0xA6000000);
 
     // A struct a stub may lay out natively: a named value type other than HandleRef, which passes as its handle.
     internal static bool IsStruct(CliTypeIdentity type) =>

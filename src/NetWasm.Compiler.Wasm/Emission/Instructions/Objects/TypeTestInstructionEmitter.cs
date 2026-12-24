@@ -62,7 +62,8 @@ internal sealed class TypeTestInstructionEmitter(
             return;
         }
         var runs = Runs(site, out var shared);
-        if (returnNullOnFailure && shared.Count == 0)
+        // The checked mode stops at any access of address 0, so its tests keep the guard.
+        if (returnNullOnFailure && shared.Count == 0 && !request.Target.RuntimeImportSelection.IncludeCheckedAccess)
         {
             EmitUnguardedInstanceTest(code, request.Context, valueLocal, runs);
             return;

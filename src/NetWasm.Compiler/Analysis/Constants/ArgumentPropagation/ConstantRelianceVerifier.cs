@@ -30,7 +30,12 @@ internal sealed class ConstantRelianceVerifier : IConstantRelianceVerifier
                 if (needed[index] is not { } seen || passed[index] is not { } values) continue;
                 foreach (var value in values)
                 {
-                    if (seen.Contains(value)) continue;
+                    // An object of a class no longer known is no other value than the one seen, only one known less of.
+                    if (seen.Any(relied => ArgumentFacts.Covers(relied, value) || ArgumentFacts.Covers(value, relied) &&
+                        value is not ScalarConstant.ObjectOfSeveralTypes))
+                    {
+                        continue;
+                    }
                     throw new InvalidOperationException(
                         $"The constant argument reducer specialized '{bodies[position].Method.CanonicalName}' on parameter " +
                         $"{index} being one of [{string.Join(", ", seen)}], and a call it did not see passes {value}: " +
@@ -54,7 +59,7 @@ internal sealed class ConstantRelianceVerifier : IConstantRelianceVerifier
                 if (callTargets[position][call] is not { } callees || !callees.Contains(callee)) continue;
                 var evaluation = calls[position][call];
                 if (index >= evaluation.Arguments.Length) continue;
-                if (Equals(evaluation.Arguments[index], value))
+                if (evaluation.Arguments[index] is { } argument && ArgumentFacts.Covers(value, argument))
                 {
                     passers.Add($"'{bodies[position].Method.CanonicalName}' passes it");
                 }

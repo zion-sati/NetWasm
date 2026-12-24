@@ -169,6 +169,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
                 LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: NetWasm.Compiler.ComponentModel.Optimization.ManagedArrayLoopIdioms.Disabled,
                 LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled,
+                ConditionalLoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedConditionalLoopVectorization.Disabled,
                 LoopStrengthReduction: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopStrengthReduction.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());

@@ -67,6 +67,9 @@ public sealed class CompileCliOptionsTests
             "-managedknownargumentspecialization:Enabled", "-manageddeadloopdeletion:Enabled",
             "-managedtailrecursionelimination:Enabled", "-manageddeadvalueelimination:Enabled",
             "-managedstaticpreinitialization:Enabled", "-managedconstantmathfolding:Enabled",
+            "-startupsnapshot:Enabled",
+            "-managedconditionalloopvectorization:Enabled",
+            "-managedcheckedmode:Proofs",
             "-manageddevirtualization:Enabled", "-managedallocationelimination:Disabled",
             "-managedlooprotation:Disabled", "-managedarraystorecheckelimination:Enabled",
             "-manageddispatcherelimination:Disabled",
@@ -152,6 +155,9 @@ public sealed class CompileCliOptionsTests
         Assert.Equal("Enabled", options.ManagedDeadValueElimination);
         Assert.Equal("Enabled", options.ManagedStaticPreinitialization);
         Assert.Equal("Enabled", options.ManagedConstantMathFolding);
+        Assert.Equal("Enabled", options.StartupSnapshot);
+        Assert.Equal("Enabled", options.ManagedConditionalLoopVectorization);
+        Assert.Equal("Proofs", options.ManagedCheckedMode);
         Assert.Equal("Enabled", options.ManagedDevirtualization);
         Assert.Equal("Disabled", options.ManagedAllocationElimination);
         Assert.Equal("Disabled", options.ManagedLoopRotation);
@@ -223,6 +229,16 @@ public sealed class CompileCliOptionsTests
     [InlineData("-jsexportboundary-", false)]
     public void ReadsASwitchAsCscDoes(string spelling, bool expected) =>
         Assert.Equal(expected, Parse("App.dll", "-out:app.wasm", spelling).UseJavaScriptExportBoundary);
+
+    [Theory]
+    [InlineData("-relaxedsimd", true)]
+    [InlineData("-relaxedsimd+", true)]
+    [InlineData("-relaxedsimd-", false)]
+    public void ReadsTheRelaxedSimdSwitch(string spelling, bool expected)
+    {
+        Assert.Equal(expected, Parse("App.dll", "-out:app.wasm", spelling).RelaxedSimd);
+        Assert.False(Parse("App.dll", "-out:app.wasm").RelaxedSimd);
+    }
 
     // The SDK passes -codesplitting+ for every host and leaves the host rule to the compiler (NW1024).
     [Theory]
@@ -390,8 +406,14 @@ public sealed class CompileCliOptionsTests
         Assert.True(Parse("App.dll", "-out:app.wasm", "-missingapierror+").MissingApiError);
         Assert.False(options.JavaScriptInteropError);
         Assert.True(Parse("App.dll", "-out:app.wasm", "-javascriptinteroperror+").JavaScriptInteropError);
+        Assert.False(options.Barebones);
+        Assert.True(Parse("App.dll", "-out:app.wasm", "-barebones+").Barebones);
         Assert.False(options.ReceiverFlowAudit);
         Assert.True(Parse("App.dll", "-out:app.wasm", "-receiverflowaudit+").ReceiverFlowAudit);
+        Assert.Null(options.CallReplacements);
+        Assert.Equal("calls.txt", Parse("App.dll", "-out:app.wasm", "-callreplacements:calls.txt").CallReplacements);
+        Assert.Empty(options.HotReloadAssemblies);
+        Assert.Equal(["App", "Shared"], Parse("App.dll", "-out:app.wasm", "-hotreloadassembly:App", "-hotreloadassembly:Shared").HotReloadAssemblies);
         Assert.Equal(["libz", "libgpu"], options.NativeLibraries);
         Assert.Equal([("Example.A", ""), ("Example.Z", "last")], options.RuntimeProperties);
         Assert.Equal("a=b", Parse("App.dll", "-out:app.wasm", "-runtimeproperty:Example.Z=a=b").RuntimeProperties[0].Value);

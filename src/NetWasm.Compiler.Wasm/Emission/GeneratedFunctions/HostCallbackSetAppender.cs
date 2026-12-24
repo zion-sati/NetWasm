@@ -5,17 +5,21 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class HostCallbackSetAppender(
-    IHostCallbackFunctionAppender callbacks) : IHostCallbackSetAppender
+    IHostCallbackFunctionAppender callbacks,
+    IHostCallbackExportNamer names) : IHostCallbackSetAppender
 {
+    private readonly IHostCallbackFunctionAppender _callbacks = callbacks ?? throw new ArgumentNullException(nameof(callbacks));
+    private readonly IHostCallbackExportNamer _names = names ?? throw new ArgumentNullException(nameof(names));
+
     public void Append(IList<WasmFunctionDefinition> functions, int importCount,
         IDictionary<string, int> callbackIndices,
-        ImmutableArray<HostCallbackDeclaration> declarations,
+        WasmEmissionRequest request,
         FunctionIndexMap functionIndices, RuntimeInitializationPlan initialization,
         InteropImportPlan interopImports,
         RuntimeImportSelection runtimeImportSelection,
@@ -24,16 +28,18 @@ internal sealed class HostCallbackSetAppender(
         ArgumentNullException.ThrowIfNull(functions);
         ArgumentOutOfRangeException.ThrowIfNegative(importCount);
         ArgumentNullException.ThrowIfNull(callbackIndices);
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(functionIndices);
         ArgumentNullException.ThrowIfNull(initialization);
         ArgumentNullException.ThrowIfNull(interopImports);
         ArgumentNullException.ThrowIfNull(boundaryEntries);
 
-        foreach (var declaration in declarations.OrderBy(
-                     item => item.ExportName,
-                     StringComparer.Ordinal))
+        var exportNames = _names.Name(request.JSImportMethods, request.HostCallbacks);
+        foreach (var (exportName, declaration) in request.HostCallbacks
+                     .Select(callback => (ExportName: exportNames[(callback.ImportMethod, callback.ParameterIndex)], callback))
+                     .OrderBy(named => named.ExportName, StringComparer.Ordinal))
         {
-            callbacks.Append(functions, importCount, callbackIndices, declaration,
+            _callbacks.Append(functions, importCount, callbackIndices, declaration, exportName,
                 functionIndices, initialization, interopImports,
                 runtimeImportSelection, boundaryEntries);
         }

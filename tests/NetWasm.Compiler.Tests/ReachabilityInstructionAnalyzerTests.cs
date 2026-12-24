@@ -1285,7 +1285,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
     private sealed class RecordingTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             new EntityKey(new AssemblyIdentity("in-memory"), 300),
             "System",
             "Type",
@@ -1307,7 +1307,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
     private sealed class FixedTypeFinder(TypeDefinitionModel type) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Assert.Equal(type.FullName, fullName);
             return type;
@@ -1359,7 +1359,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
     }
 
     private sealed class UnusedTypeIdentityResolver : ITypeIdentityResolver

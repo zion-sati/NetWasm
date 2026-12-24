@@ -50,6 +50,7 @@ public sealed class RuntimeImportSelectorTests
     public void TheRequestSelectsTheRest()
     {
         Assert.Equal(["IncludeStackTrace"], Imports(Select(Quiet() with { EmitStackTrace = true })));
+        Assert.Equal(["IncludeStartupSnapshot"], Imports(Select(Quiet() with { SnapshotStartup = true })));
         Assert.Equal(["IncludeReferenceWriteBarrier"], Imports(Select(Quiet() with { ReferenceWriteBarrier = true })));
         Assert.Equal(["IncludeSharedArrays"], Imports(Select(Quiet() with { SharedArrays = new([], Instance(0x06000050)) })));
         Assert.Equal(["IncludeFinalization"], Imports(Select(Quiet(), new(ImmutableHashSet.Create(3), false))));
@@ -72,7 +73,7 @@ public sealed class RuntimeImportSelectorTests
         var exports = ImmutableDictionary<string, EntityKey>.Empty.Add("run", EntryKey);
         var request = boundary switch
         {
-            "host callback" => Quiet() with { HostCallbacks = [new(EntryKey, 0, Instance(0x06000050), "invoke")] },
+            "host callback" => Quiet() with { HostCallbacks = [new(EntryKey, 0, Instance(0x06000050))] },
             "native callback" => Quiet() with
             {
                 NativeCallbacks = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("callback", Instance(0x06000050)),
@@ -96,6 +97,10 @@ public sealed class RuntimeImportSelectorTests
     [Fact]
     public void AProcessWithoutAReporterHintsAtItsUnhandledException() =>
         Assert.Equal(["IncludeUnhandledExceptionHint"], Imports(Select(Quiet() with { EntryPointProfile = WasmEntryPointProfile.Process })));
+
+    [Fact]
+    public void AModuleThatChecksItsAccessesImportsTheCheck() =>
+        Assert.Equal(["IncludeCheckedAccess"], Imports(Select(Quiet() with { CheckAccesses = true })));
 
     // Only an async export's failure is captured, for its promise.
     [Theory]

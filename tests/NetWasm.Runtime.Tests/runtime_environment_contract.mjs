@@ -93,7 +93,7 @@ for (const { environment, earlyAllocation } of startupCases) {
   assert.equal(instance.exports.test_component_active_allocation_count(), Number(earlyAllocation));
   assert.equal(valueReads, 0);
   const staticDataEnd = address(65536);
-  assert.doesNotThrow(() => instance.exports.initialize(staticDataEnd, 1, 1),
+  assert.doesNotThrow(() => instance.exports.initialize(staticDataEnd, 1),
     'runtime initialization through Preview 2');
   assert.equal(valueReads, 1);
   assert.equal(instance.exports.test_component_active_allocation_count(), Number(earlyAllocation));
@@ -122,7 +122,7 @@ for (const { environment, earlyAllocation } of startupCases) {
   instance.exports.collect();
   const after = instance.exports.gc_get_metric(0);
   assert.ok(BigInt(after) > BigInt(before));
-  instance.exports.initialize(staticDataEnd, 1, 1);
+  instance.exports.initialize(staticDataEnd, 1);
   assert.equal(valueReads, 1);
   instance.exports.report_unobserved_task_exception();
   instance.exports.report_unobserved_task_exception();

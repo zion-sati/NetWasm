@@ -9,6 +9,7 @@ using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.ModuleEncoding;
 using NetWasm.Compiler.Wasm.Units;
+using System.Linq;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
@@ -45,6 +46,6 @@ internal sealed class EditedFunctionEmitter(
         // An edited method's function goes into the module without its encoder, so it meets the engines'
         // limits here; a recompile with less inlining into it may then fit.
         _limits.Validate(emitted);
-        return new EditedMethodPatch(bodies);
+        return new EditedMethodPatch(bodies, new([.. bodies.Keys.Order().Select(position => position + functions.ImportedFunctions)], []));
     }
 }

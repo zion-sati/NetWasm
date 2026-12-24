@@ -35,6 +35,12 @@ internal sealed class NonNullFlow(NonNullBlockEntry?[] entries, BlockLocalValues
     // The references the body's reachable blocks store into fields, instance and static.
     public ImmutableArray<NonNullFieldStore> FieldStores { get; init; } = [];
 
+    // The offsets of the brtrue and brfalse that test a reference no path makes null, whatever the methods called return.
+    public ImmutableArray<int> ProvenTests { get; init; } = [];
+
+    // The offsets of the callvirts and reads of an object's type whose receiver no path makes null, whatever the methods called return.
+    public ImmutableArray<int> ProvenReceivers { get; init; } = [];
+
     // What the block's stack values need, from the bottom.
     internal ImmutableHashSet<string>?[] Stack(int block) => entries[block]!.Stack;
 

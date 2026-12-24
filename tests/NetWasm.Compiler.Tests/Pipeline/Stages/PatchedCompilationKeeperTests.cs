@@ -17,7 +17,7 @@ public sealed class PatchedCompilationKeeperTests
     private static EarlyCutoffEmission Served(byte[]? methodSymbols = null) => new([9], 1, "patched\n")
     {
         Kept = new([8], [], [], []),
-        Facts = new("options", 96, StageFixtures.Manifest, [], ["feature"], 7, true, [5], methodSymbols),
+        Facts = new("options", 96, StageFixtures.Manifest, [], ["feature"], 7, true, [5], methodSymbols) { SlottedFunctions = [4, 7] },
     };
 
     [Theory]
@@ -55,6 +55,7 @@ public sealed class PatchedCompilationKeeperTests
         Assert.True(module.PatchedLastCompile);
         Assert.Equal((96, 7, true), (module.StaticDataEnd, module.EntryPointToken, module.SynchronousEntry));
         Assert.Equal(["feature"], module.RuntimeFeatures);
+        Assert.Equal([4, 7], module.SlottedFunctions);
         Assert.Equal([5], module.TypeSymbols!.Bytes);
         Assert.Equal(methodSymbols == 1, module.MethodSymbols is not null);
         var kept = Assert.Single(_kept);

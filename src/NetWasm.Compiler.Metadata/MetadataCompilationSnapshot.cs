@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.CallReplacements;
 
 namespace NetWasm.Compiler.Metadata;
 
@@ -16,4 +17,8 @@ public sealed record MetadataCompilationSnapshot(
 {
     /// <summary>Original declarations, isolated from executable types and methods.</summary>
     public ImmutableArray<ManagedAssembly> OriginalContractAssemblies { get; init; } = [];
+
+    // The calls whose method bodies call another method instead of the one they name (ICallReplacementResolver).
+    public ImmutableDictionary<CallReplacementSite, EntityKey> CallReplacements { get; init; } =
+        ImmutableDictionary<CallReplacementSite, EntityKey>.Empty;
 }

@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -458,7 +459,10 @@ public sealed class ManagedMethodSequenceEmitterTests
                 layouts,
                 new ValueFrameAddressEmitter(layouts)),
             frames ?? CreateTerminalBranchValueFrames(new FakeProgram(), layouts, WasmRuntimeImports.CreateCatalog()),
-            new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts)));
+            new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts)),
+            new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.ProofVerificationRequestFactory(
+                new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.RuledOutExceptionReader()),
+            new BlockFrameAddressEmitter(new ValueFrameAddressEmitter(layouts)));
     }
 
     private static IManagedMethodSequenceEmitter AsEmitter(

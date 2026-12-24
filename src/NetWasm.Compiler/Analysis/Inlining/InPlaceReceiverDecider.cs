@@ -9,9 +9,10 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Inlining;
 
 // Whether a value type's instance method uses its receiver only in place: every load of argument 0 is the address an
-// ldfld, stfld or ldobj takes, and the body neither takes argument 0's address nor stores to it. Inlined on the
-// address of one of the caller's locals, such a method leaves that local only field accesses, so it can split into
-// plain locals; one that passes its receiver on (to a call, a store or a dup) passes the local's address in its place.
+// ldfld, stfld or ldobj takes, or that of an ldflda whose field an initobj clears, and the body neither takes argument
+// 0's address nor stores to it. Inlined on the address of one of the caller's locals, such a method leaves that local
+// only field accesses, so it can split into plain locals; one that passes its receiver on (to a call, a store or a dup)
+// passes the local's address in its place.
 internal sealed class InPlaceReceiverDecider : IInPlaceReceiverDecider
 {
     public bool UsesReceiverInPlace(CilMethodBody body, IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks)
@@ -45,12 +46,21 @@ internal sealed class InPlaceReceiverDecider : IInPlaceReceiverDecider
                 _ => 0,
             };
             if (below > 0 && instructionEntryStacks.TryGetValue(instruction.Offset, out var stack) &&
-                producers.Find(index, stack.Length - below) is { } producer && IsReceiver(instructions[producer]))
+                producers.Find(index, stack.Length - below) is { } producer && IsReceiver(instructions[producer]) ||
+                instruction.Operation == CilOperation.InitializeObject && ClearsReceiverField(producers, index))
             {
                 inPlace++;
             }
         }
         return loads == inPlace;
+    }
+
+    // Whether the initobj clears a field of the receiver.
+    private static bool ClearsReceiverField(StackSlotProducers producers, int clear)
+    {
+        var instructions = producers.Body.Instructions;
+        return producers.FindTop(clear) is { } field && instructions[field].Operation == CilOperation.LoadFieldAddress &&
+            producers.FindTop(field) is { } receiver && IsReceiver(instructions[receiver]);
     }
 
     private static bool IsReceiver(CilInstruction instruction) =>

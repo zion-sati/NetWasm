@@ -62,6 +62,7 @@ internal sealed record WasmModuleTarget(
         EliminateArrayStoreChecks = Request.EliminateArrayStoreChecks,
         EnableScalarCallPreservation = Request.EnableScalarCallPreservation,
         InlineSmallBlockOperations = Request.InlineSmallBlockOperations,
+        RelaxedSimd = Request.RelaxedSimd,
         InlineArrayData = Request.InlineArrayData,
         InlineObjectAllocation = Request.InlineObjectAllocation,
         ReachesFilters = Request.ReachesFilters,
@@ -102,6 +103,7 @@ internal sealed record InstructionModuleTarget(
     public bool EliminateArrayStoreChecks { get; init; }
     public bool EnableScalarCallPreservation { get; init; }
     public bool InlineSmallBlockOperations { get; init; }
+    public bool RelaxedSimd { get; init; }
     public bool InlineArrayData { get; init; }
     public bool InlineObjectAllocation { get; init; }
     public bool ReachesFilters { get; init; } = true;
@@ -153,7 +155,7 @@ IJSImportForwarderPlanner jsImportForwarders) : IWasmModuleTargetFactory
             plannedMethods,
             request.StaticInitializers,
             request.ConstructedStaticInitializers,
-            request.NativeCallbacks.Count != 0,
+            request.NativeCallbacks.Count != 0 && !request.Barebones,
             request.Sidecars is { DescriptorSlotAddress: int slot } sidecars
                 ? new SidecarDescriptor(
                     slot,
@@ -163,12 +165,11 @@ IJSImportForwarderPlanner jsImportForwarders) : IWasmModuleTargetFactory
                     (plan.StackTraceMethods.Symbols.IsEmpty ? 0 : SidecarDescriptor.MethodSymbolsFlag),
                     buildId,
                     sidecars.ProgramFileName)
-                : null,
-            reserveStateRegistrationGuard: request.HasReenterableHostEntries));
+                : null));
         return new(
             request,
             plan,
-            moduleData,
+            moduleData with { StaticDataEnd = checked(moduleData.StaticDataEnd + request.PatchReserve.DataBytes) },
             request.HostCallbacks.ToImmutableDictionary(
                 callback => (callback.ImportMethod, callback.ParameterIndex)))
         {

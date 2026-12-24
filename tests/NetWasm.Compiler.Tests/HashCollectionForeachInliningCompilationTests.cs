@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Tests;
 
 using static CompilerTestSupport;
 
-// The hash collections' struct enumerators loop inside MoveNext, past the entries a removal frees. At O3 a MoveNext
+// The hash collections' struct enumerators loop inside MoveNext, past the entries a removal frees. At Oz and O3 a MoveNext
 // whose result is the foreach's condition inlines into the loop all the same, and the enumerator's fields stay in
 // locals: Dictionary<TKey, TValue>'s holds its current pair as a key and a value for that. A change during the walk still
 // ends it with InvalidOperationException, the non-generic enumerator still yields DictionaryEntry values, and a struct's
@@ -284,7 +284,7 @@ public sealed class HashCollectionForeachInliningCompilationTests
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
-    public void SpeedBuildsInlineTheHashCollectionEnumeratorsMoveNextAndKeepTheirChecks(
+    public void OptimizedBuildsInlineTheHashCollectionEnumeratorsMoveNextAndKeepTheirChecks(
         WasmTarget target, FinalWasmOptimization preset)
     {
         using var assets = TestAssets.Create();
@@ -292,15 +292,19 @@ public sealed class HashCollectionForeachInliningCompilationTests
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: preset));
 
-        if (preset == FinalWasmOptimization.O3)
+        if (preset is FinalWasmOptimization.Oz or FinalWasmOptimization.O3)
         {
+            var constructors = result.Program.ConstructedMethods.Values.Select(static method => method.Method.Definition)
+                .Where(static method => method.Name == ".ctor").Select(static method => $"::0x{method.Key.MetadataToken:x8}").ToHashSet();
             foreach (var walk in new[]
             {
                 "Walks::SetSum", "Walks::MapSum", "Walks::Words", "Walks::KeysAndValues", "Walks::Points", "Walks::Change",
             })
             {
-                var call = Regex.Match(Function(assets, result, walk), EnumeratorCall);
-                Assert.False(call.Success, $"{walk}: {call.Value}");
+                // Oz may keep a dictionary enumerator's constructor, which runs once a walk, a call for its size.
+                var calls = Regex.Matches(Function(assets, result, walk), EnumeratorCall).Select(static call => call.Value)
+                    .Where(call => preset != FinalWasmOptimization.Oz || !constructors.Any(token => call.Contains(token, StringComparison.Ordinal)));
+                Assert.Empty(calls.Select(call => $"{walk}: {call}"));
             }
             // A MoveNext whose result is not a loop's condition stays a call: the extra calls past a walk's end, whose
             // result is a forward branch's condition in a loop.

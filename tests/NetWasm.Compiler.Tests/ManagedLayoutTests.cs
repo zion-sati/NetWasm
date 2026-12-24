@@ -68,14 +68,14 @@ public sealed class ManagedLayoutTests
         var typeLayouts = CompilerTestSupport.CreateTypeLayouts(typeDefinitions, layouts);
         var staticData = CompilerTestSupport.CreateStaticData(layouts);
 
-        var node = typeFinder.FindType("Memory64LayoutFixture.Node");
+        var node = typeFinder.FindType("Memory64LayoutFixture.Node", "a test");
         var nodeLayout = typeLayouts.GetObjectLayout(node.Key);
         var nodeIdentity = identities.GetTypeIdentity(node.Key);
         Assert.Equal(
             typeLayouts.GetObjectLayout(nodeIdentity),
             typeLayouts.GetObjectLayout(nodeIdentity));
         var arrayLayout = typeLayouts.GetObjectLayout(
-            typeFinder.FindType("System.Array").Key);
+            typeFinder.FindType("System.Array", "a test").Key);
         var literal = staticData.GetStringLayout("x");
         var literalSegment = layouts.DataSegments.Single(segment =>
             segment.Address == literal.Address);
@@ -91,6 +91,18 @@ public sealed class ManagedLayoutTests
         Assert.Equal(16, nodeLayout.Size);
         Assert.True(arrayLayout.ReferenceOffsets.AsSpan().SequenceEqual([16]));
         Assert.Equal(32, arrayLayout.Size);
+        // The strings lie one after another, each at the next object alignment, from the first to the end of the last.
+        var next = layouts.StaticData.StringLiteralsStart;
+        var seen = 0;
+        while (next < layouts.StaticData.StringLiteralsEnd)
+        {
+            var found = layouts.DataSegments.Single(segment => segment.Address == next).Data;
+            Assert.Equal(layouts.StringTypeId, BinaryPrimitives.ReadInt32LittleEndian(found.AsSpan()));
+            if (next == literal.Address) seen++;
+            next = (next + found.Length + 7) & -8;
+        }
+        Assert.Equal(1, seen);
+        Assert.Equal(next, (layouts.StaticData.StringLiteralsEnd + 7) & -8);
         Assert.Equal(12, literal.DataOffset);
         Assert.Equal(16, literalSegment.Data.Length);
         Assert.Equal(layouts.StringTypeId,
@@ -262,7 +274,7 @@ public sealed class ManagedLayoutTests
         var outOfMemory = CompilerTestSupport.CreateExceptionObjects(layouts)
             .GetExceptionObject(ManagedExceptionKind.OutOfMemory);
         var outOfMemoryLayout = typeLayouts.GetObjectLayout(
-            typeFinder.FindType("System.OutOfMemoryException").Key);
+            typeFinder.FindType("System.OutOfMemoryException", "a test").Key);
         Assert.Equal(
             [
                 staticFields.GetStaticFieldLayout(nodeFields["Root"].Key).Address,
@@ -348,10 +360,10 @@ public sealed class ManagedLayoutTests
             metadata, types, fields, methods, typeFinder, typeDefinitions, identities,
             baseTypeIdentities, implementedInterfaces, bodies, methodInstances,
             methodImplementations, symbols).Analyze(entry, []);
-        var holder = typeFinder.FindType("ValueLayoutFixture.Holder");
+        var holder = typeFinder.FindType("ValueLayoutFixture.Holder", "a test");
         var holderValue = holder.Fields.Select(fields.GetField)
             .Single(field => field.Name == "Value");
-        var entryType = typeFinder.FindType("ValueLayoutFixture.EntryPoint");
+        var entryType = typeFinder.FindType("ValueLayoutFixture.EntryPoint", "a test");
         var staticRoot = entryType.Fields.Select(fields.GetField)
             .Single(field => field.Name == "Root");
         var program = baseline with
@@ -465,7 +477,7 @@ public sealed class ManagedLayoutTests
             metadata, types, fields, typeFinder, typeDefinitions, identities,
             baseTypes, identityBaseTypes, program);
         var valueLayouts = CompilerTestSupport.CreateValueLayouts(typeDefinitions, fields, layouts);
-        var buffer = typeFinder.FindType("InlineArrayLayoutFixture.Buffer");
+        var buffer = typeFinder.FindType("InlineArrayLayoutFixture.Buffer", "a test");
         var layout = valueLayouts.Resolve(CliTypeIdentity.Named(
             metadata.EntryAssemblyIdentity,
             "InlineArrayLayoutFixture",

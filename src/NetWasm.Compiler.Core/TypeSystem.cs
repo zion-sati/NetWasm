@@ -711,6 +711,7 @@ public sealed record TypeDefinitionModel(
     public bool IsSealed { get; init; }
     public bool IsBeforeFieldInit { get; init; }
     public bool IsEnum { get; init; }
+    public bool IsDelegate { get; init; }
     public CliTypeIdentity EnumUnderlyingType { get; init; } =
         CliTypeIdentity.FromStackKind(CliValueKind.ValueType);
     public ImmutableArray<EnumMemberModel> EnumMembers { get; init; } = [];
@@ -947,6 +948,14 @@ public sealed record MethodDefinitionModel(
     public EntityKey? NativeImportForwarder { get; init; }
     // The native import this compiler-provided method forwards to (NativeImportForwarder).
     public EntityKey? ForwardsNativeImport { get; init; }
+    // A delegate type's Invoke: the static method beside it, which the compiler provides, that a delegate over a native
+    // function calls (Marshal.GetDelegateForFunctionPointer). It takes the object holding the pointer, then Invoke's
+    // parameters.
+    public EntityKey? NativeDelegateStub { get; init; }
+    // A delegate type's Invoke: the callback native code calls a delegate of the type through, null when its signature needs a
+    // conversion. The callback has the Invoke it calls instead, and the compiler provides its body.
+    public EntityKey? NativeDelegateCallback { get; init; }
+    public EntityKey? NativeDelegateCallbackOf { get; init; }
     public NativeCallbackDeclaration? NativeCallback { get; init; }
     // Its assembly applies [DisableRuntimeMarshalling], so its P/Invokes, native callbacks and unmanaged calls follow
     // desktop .NET's disabled-marshalling rules.
@@ -998,7 +1007,7 @@ public sealed record MethodDefinitionModel(
         HasBody || UnsafeAccessor is not null || IsDelegateAsynchronousCall || UnboundNativeImport is not null ||
         RequiresJavaScriptHost || UnboundJSImport is not null ||
         NativeMarshallingStub is not null || RuntimeAsyncResumer is not null || RuntimeAsyncBodyOf is not null ||
-        ForwardsNativeImport is not null || LoopTwinOf is not null;
+        ForwardsNativeImport is not null || LoopTwinOf is not null || NativeDelegateCallbackOf is not null;
 
     public ImmutableArray<CliValueKind> WasmParameterTypes => IsStatic
         ? Signature.ParameterTypes
@@ -1103,6 +1112,9 @@ public sealed record MethodInstanceModel(
             (Definition.UnboundJSImport is null) == (other.Definition.UnboundJSImport is null) &
             Definition.NativeMarshallingStub == other.Definition.NativeMarshallingStub &
             Definition.NativeImportForwarder == other.Definition.NativeImportForwarder &
+            Definition.NativeDelegateStub == other.Definition.NativeDelegateStub &
+            Definition.NativeDelegateCallback == other.Definition.NativeDelegateCallback &
+            Definition.NativeDelegateCallbackOf == other.Definition.NativeDelegateCallbackOf &
             Definition.ForwardsNativeImport == other.Definition.ForwardsNativeImport &
             Definition.RuntimeAsyncResumer == other.Definition.RuntimeAsyncResumer &
             Definition.RuntimeAsyncBody == other.Definition.RuntimeAsyncBody &
@@ -1271,6 +1283,10 @@ public sealed record DispatchCallSiteModel(
     // No type the program makes implements the call's slot use, whatever the receiver flow admitted: only a null
     // receiver can reach the call. Targets the flow narrowed to none do not make a slot unimplemented.
     public bool SlotUnimplemented { get; init; }
+
+    // A patch may give the running program receivers of types it does not have now (ProgramTypesPolicy.Open), so the
+    // targets are not all the call will ever need.
+    public bool OpenReceivers { get; init; }
 
     // Qualification (the receiver flow audit): the receiver types the receiver flow analysis found reach the call. A
     // receiver of any other type fails with AuditMessage through AuditFailure; dispatch itself is unchanged.
@@ -1467,6 +1483,9 @@ public enum RuntimeIntrinsic
     SimdAbsolute,
     SimdMinimum,
     SimdMaximum,
+    // MinNative and MaxNative: NaN and signed zeros follow the hardware.
+    SimdMinimumNative,
+    SimdMaximumNative,
     SimdEquals,
     SimdGreaterThan,
     SimdGreaterThanOrEqual,
@@ -1513,6 +1532,8 @@ public enum RuntimeIntrinsic
     SimdReinterpret,
     PackedSimdIsSupported,
     PackedSimdInstruction,
+    // One RelaxedSimd overload, in a build with relaxed SIMD.
+    RelaxedSimdInstruction,
     NumericsToVector128,
     NumericsFromVector128,
     ObjectContainsReferences,
@@ -1552,6 +1573,10 @@ public enum RuntimeIntrinsic
     // StructureMarshallingRuntime.ObjectStart: a managed reference to the object's first byte, for structure
     // marshalling's walk over a payload at the offsets its descriptor gives.
     StructMarshallingObjectStart,
+    // String.LiteralsStart and LiteralsEnd: the addresses of the first static string and of the end of the last, which
+    // lie one after another (StringDataBuilder), for the table of interned strings.
+    StringLiteralsStart,
+    StringLiteralsEnd,
 }
 
 public static class RuntimeIntrinsicKinds

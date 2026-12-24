@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.CalleeFacts;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.TypeSwitches;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -38,13 +40,15 @@ public sealed class ReachableMethodAnalyzerCompositionTests
     {
         Assert.Throws<ArgumentNullException>(() => ReachableMethodAnalyzerComposition.Create(
             null!, new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(), new Specializer(), new Optimizer(),
-            new Proofs(), new ArrayStores(), new Discovery(), new Validators(), new Graphs(), new Instructions(), new Partitioner()));
+            new Proofs(), new ArrayStores(), new Discovery(), new Validators(), new Graphs(), new Instructions(), new Partitioner(),
+            MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems()));
     }
 
     private static IReachableMethodAnalyzer Create(CilMethodBody body, Optimizer optimizer, Instructions instructions) =>
         ReachableMethodAnalyzerComposition.Create(
             new Reader(body), new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(), new Specializer(),
-            optimizer, new Proofs(), new ArrayStores(), new Discovery(), new Validators(), new Graphs(), instructions, new Partitioner());
+            optimizer, new Proofs(), new ArrayStores(), new Discovery(), new Validators(), new Graphs(), instructions, new Partitioner(),
+            MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems());
 
     private sealed class Reader(CilMethodBody body) : IMethodBodyReader
     {

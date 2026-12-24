@@ -392,8 +392,7 @@ public sealed class JavaScriptImportResultMarshallerTests
         return new HostCallbackDeclaration(
             EmitterTestSupport.EntryKey,
             0,
-            instance,
-            "callback");
+            instance);
     }
 
     private sealed class FixedKindResolver(JavaScriptImportResultKind kind) :

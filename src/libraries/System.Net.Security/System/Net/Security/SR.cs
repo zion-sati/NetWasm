@@ -122,6 +122,10 @@ namespace System.Net.Security
             "SslStream cannot authenticate as a server on this NetWasm platform: wasi:tls is client-only.";
         internal static string net_ssl_client_certificates_NotSupported => UsingResourceKeys() ? "net_ssl_client_certificates_NotSupported" :
             "SslStream cannot send client certificates on this NetWasm platform: wasi:tls has no client certificates.";
+        internal static string net_ssl_revocation_NotSupported => UsingResourceKeys() ? "net_ssl_revocation_NotSupported" :
+            "NetWasm cannot check whether a server's certificate has been revoked, because wasi:tls has no such option. Set CertificateRevocationCheckMode to NoCheck.";
+        internal static string net_ssl_tls13_only_NotSupported => UsingResourceKeys() ? "net_ssl_tls13_only_NotSupported" :
+            "NetWasm cannot refuse TLS 1.2, because wasi:tls has no such option. Allow both TLS 1.2 and TLS 1.3, or set EnabledSslProtocols to None.";
         internal static string net_ssl_null_encryption_NotSupported => UsingResourceKeys() ? "net_ssl_null_encryption_NotSupported" :
             "EncryptionPolicy.NoEncryption is not supported on this NetWasm platform.";
         internal static string net_noseek => UsingResourceKeys() ? "net_noseek" :

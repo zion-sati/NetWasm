@@ -265,6 +265,109 @@ public sealed partial class PageEntryWriterTests
             File.ReadAllText(declaration), StringComparison.Ordinal);
     }
 
+    // A generated host is told its files by the module that opens it, so nothing reads the deployment manifest.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WritesAModuleThatListsAGeneratedHostsFiles(bool startsDownloads)
+    {
+        using var directory = TemporaryDirectory.Create();
+        var output = Path.Combine(directory.Path, "App.mjs");
+
+        new PageEntryWriter().WriteModule(new(
+            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output,
+            Path.Combine(directory.Path, "App.d.mts"), Exports)
+        {
+            HostFiles = [new("App.wasm", "program", new string('3', 64), 1), new("tz/zones.bin", "time-zones", new string('4', 64), 2)],
+            StartupLoad = startsDownloads ? new([], ["App.wasm", "interop.json"]) : null,
+        });
+
+        var source = File.ReadAllText(output);
+        Assert.Contains($$"""
+            const files = Object.freeze([
+              Object.freeze({ name: "App.wasm", kind: "program", sha256: "{{new string('3', 64)}}" }),
+              Object.freeze({ name: "tz/zones.bin", kind: "time-zones", sha256: "{{new string('4', 64)}}" }),
+            ]);
+
+            """, source, StringComparison.Ordinal);
+        Assert.Contains(startsDownloads
+            ? "openPage(Object.freeze({ exports, options, prefetched, files }))"
+            : "openPage(Object.freeze({ exports, options, files }))", source, StringComparison.Ordinal);
+        Assert.Equal(startsDownloads, source.Contains("for (const path of [\"App.wasm\",\"tz/zones.bin\"]) {", StringComparison.Ordinal));
+        Assert.DoesNotContain("startup", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("deployment.json", source, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(PageHostPlatform.Browser, "host-page-browser.mjs")]
+    [InlineData(PageHostPlatform.Node, "host-page-node.mjs")]
+    public void WritesAGeneratedHostsEntryAroundItsProgram(PageHostPlatform platform, string root)
+    {
+        using var directory = TemporaryDirectory.Create();
+        var output = Path.Combine(directory.Path, "page-entry.mjs");
+        var program = Path.Combine(directory.Path, "App.host-program.mjs");
+        string Url(string name) => new Uri(Path.Combine(directory.Path, name)).AbsoluteUri;
+
+        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output) with { ProgramPath = program, Platform = platform });
+
+        Assert.Equal($$"""
+            import { createHostPage } from "{{Url("hosting/" + root)}}";
+            import { program } from "{{Url("App.host-program.mjs")}}";
+            import * as consumer0 from "{{Url("analytics.mjs")}}";
+            import * as consumer1 from "{{Url("host.mjs")}}";
+
+            export const openPage = createHostPage({
+              arguments: Object.freeze(["argument"]),
+              environment: Object.freeze([
+                Object.freeze({ name: "MODE", value: "test" }),
+              ]),
+              baseUrl: import.meta.url,
+              modules: Object.freeze({
+                "app.analytics": consumer0,
+                "app.host": consumer1,
+              }),
+              program,
+            });
+
+            """, File.ReadAllText(output));
+    }
+
+    [Fact]
+    public void WritesACustomHostsEntryWithoutTheBuildsOwnValues()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var output = Path.Combine(directory.Path, "host-entry.mjs");
+        var program = Path.Combine(directory.Path, "App.host-program.mjs");
+        string Url(string name) => new Uri(Path.Combine(directory.Path, name)).AbsoluteUri;
+
+        new PageEntryWriter().WriteHost(
+            HostRequest(directory.Path, output) with { ProgramPath = program, Platform = PageHostPlatform.Custom });
+
+        Assert.Equal($$"""
+            import { createCustomHost } from "{{Url("hosting/host-custom.mjs")}}";
+            import { program } from "{{Url("App.host-program.mjs")}}";
+            import * as consumer0 from "{{Url("analytics.mjs")}}";
+            import * as consumer1 from "{{Url("host.mjs")}}";
+
+            const build = netWasmHostBuild();
+            export const files = build.files;
+            export const createHost = createCustomHost({
+              arguments: Object.freeze(["argument"]),
+              environment: Object.freeze([
+                Object.freeze({ name: "MODE", value: "test" }),
+              ]),
+              exports: build.exports,
+              files,
+              modules: Object.freeze({
+                "app.analytics": consumer0,
+                "app.host": consumer1,
+              }),
+              program,
+            });
+
+            """, File.ReadAllText(output));
+    }
+
     // A page that loads its bundle when the module loads reaches its file mounts through the loaded bundle; before it
     // has loaded, nothing can be mounted.
     [Fact]
@@ -302,7 +405,7 @@ public sealed partial class PageEntryWriterTests
             "netwasm.page.mjs", new string('1', 64), new string('2', 64),
             Path.Combine(directory.Path, "App.mjs"), page, Exports));
         new WorkerEntryWriter().WriteClient(new(
-            "App.worker.mjs", new string('1', 64), new string('2', 64),
+            directory.Path, "App.worker.mjs", new string('1', 64), new string('2', 64),
             Path.Combine(directory.Path, "App.worker-client.mjs"), worker, Exports));
 
         static string[] Members(string path) =>
@@ -352,6 +455,8 @@ public sealed partial class PageEntryWriterTests
                      valid with { StartupLoad = new([], ["App.wasm", "App.wasm"]) },
                      valid with { StartupLoad = new([], ["deployment.json"]) },
                      valid with { StartupLoad = new([], ["App wasm"]) },
+                     valid with { HostFiles = [] },
+                     valid with { HostFiles = [new("a", "program", "", 1), new("b", "program", "", 1)] },
                  })
         {
             Assert.Throws<ArgumentException>(() => writer.WriteModule(request));

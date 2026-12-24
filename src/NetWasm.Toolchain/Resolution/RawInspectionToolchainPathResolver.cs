@@ -70,10 +70,12 @@ public sealed class RawInspectionToolchainPathResolver(
 
         var wasmOpt = resolved[ToolchainPlatformAssetIds.BinaryenWasmOpt];
         var wasmMerge = resolved[ToolchainPlatformAssetIds.BinaryenWasmMerge];
-        if (!string.Equals(wasmOpt.Version, wasmMerge.Version, StringComparison.Ordinal))
+        var wasmCtorEval = resolved[ToolchainPlatformAssetIds.BinaryenWasmCtorEval];
+        if (!string.Equals(wasmOpt.Version, wasmMerge.Version, StringComparison.Ordinal) ||
+            !string.Equals(wasmOpt.Version, wasmCtorEval.Version, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "Binaryen wasm-opt and wasm-merge must have one pinned version.");
+                "Binaryen wasm-opt, wasm-merge and wasm-ctor-eval must have one pinned version.");
         }
 
         return new(
@@ -85,6 +87,7 @@ public sealed class RawInspectionToolchainPathResolver(
             resolved[ToolchainPlatformAssetIds.BinaryenModule].AbsolutePath,
             wasmOpt.AbsolutePath,
             wasmMerge.AbsolutePath,
+            wasmCtorEval.AbsolutePath,
             wasmOpt.Version);
     }
 }

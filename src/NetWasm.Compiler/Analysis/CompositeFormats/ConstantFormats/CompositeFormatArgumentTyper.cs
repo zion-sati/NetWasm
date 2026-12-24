@@ -95,5 +95,5 @@ internal sealed class CompositeFormatArgumentTyper(
             : null;
 
     private CliTypeIdentity Hole(string hole, CliTypeIdentity type) =>
-        CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(_types.FindType(hole)), [type]);
+        CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(_types.FindType(hole, "a formatted string")), [type]);
 }

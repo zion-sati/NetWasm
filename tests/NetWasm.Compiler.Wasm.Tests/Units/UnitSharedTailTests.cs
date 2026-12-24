@@ -189,6 +189,7 @@ public sealed class UnitSharedTailTests
             alone.Add(site.Declaration.CanonicalName);
             alone.Add(site.SharesObjectDispatch);
             alone.Add(site.PreciseTargets);
+            alone.Add(site.OpenReceivers);
             alone.Add((long)listPrint.First);
             alone.Add((long)listPrint.Second);
             alone.Add(-1);

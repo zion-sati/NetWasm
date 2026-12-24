@@ -38,7 +38,7 @@ internal static class ToolchainPackageFixtures
         ManifestPath,
         new(Id, Version, "command", "diagnostic", "compiler"),
         new(Id, Version, "1", "node", new(24, 0), "command", "module", "apache", "llvm", "mit", "readme"),
-        new(Id, Version, "node", new(24, 0), "inspect", "binaryen", "wasm-opt", "wasm-merge", "132"),
+        new(Id, Version, "node", new(24, 0), "inspect", "binaryen", "wasm-opt", "wasm-merge", "wasm-ctor-eval", "132"),
         new(Id, Version, "1", "2", "node", new(24, 0), "entry", "lock", "integrity", "notices", "policy",
             new("root", "http", []), new("root", "sockets", [])),
         new(Id, Version, "1", "node", new(24, 0), "command", "entry", "lock", "integrity", "notices", "policy"),

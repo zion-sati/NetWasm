@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.StackTraces;
@@ -46,6 +47,59 @@ public sealed class EmissionRequestBuilderTests
             EmissionFixtures.Options with { WitPath = wit, EntryPointKind = kind }, ValidationTestData.Lower(program), null);
 
         Assert.Equal((module, entry), (request.ModuleProfile, request.EntryPointProfile));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABarebonesWorldsModuleHasNoWriteBarrier(bool barebones)
+    {
+        var program = ValidationTestData.Program();
+        var preparation = new CompilationPreparation(ComponentBoundaryContract.Empty, new(program.EntryPoint!, []), [], ReachabilityRoots.Empty,
+            null, null, EmissionFixtures.Settings(), PlatformWorldCapabilities.Of(false, false, false) with { Barebones = barebones });
+
+        var request = Builder().Build(EmissionFixtures.Snapshot, preparation, program,
+            EmissionFixtures.Layouts(), EmissionFixtures.Options with { Collector = RuntimeCollector.NetWasmGen },
+            ValidationTestData.Lower(program), null);
+
+        Assert.Equal((barebones, !barebones), (request.Barebones, request.ReferenceWriteBarrier));
+    }
+
+    // A type can have a descriptor of two kinds, and counts once.
+    [Theory]
+    [InlineData(4, 2, 3, 1, 4)]
+    [InlineData(1, 4, 3, 2, 4)]
+    [InlineData(2, 1, 4, 4, 4)]
+    [InlineData(2, 1, 3, 4, 4)]
+    public void CountsTheTypesSetupRegisters(int declared, int constructed, int value, int metadata, int expected)
+    {
+        var program = ValidationTestData.Program();
+        ManagedLayoutSnapshot layouts = new(
+            new([], [], [], [], new(), WasmTargetLayout.Wasm32, 0, 0, 0, 0),
+            new(96, [], [], [], [], [], [default(TypeDescriptorLayout) with { TypeId = declared }],
+                [default(ConstructedTypeDescriptorLayout) with { TypeId = constructed }],
+                [default(ValueTypeDescriptorLayout) with { TypeId = value }], [])
+            {
+                MetadataTypeDescriptors = [default(MetadataTypeDescriptorLayout) with { TypeId = metadata }],
+            });
+
+        var request = Builder().Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program, layouts,
+            EmissionFixtures.Options, ValidationTestData.Lower(program), null);
+
+        Assert.Equal(expected, request.RegisteredTypeCount);
+    }
+
+    [Fact]
+    public void AProgramWithoutTypesRegistersNone() =>
+        Assert.Equal(0, Build(ValidationTestData.Program(), EmissionFixtures.Options).RegisteredTypeCount);
+
+    [Fact]
+    public void RequiresItsCollaborators()
+    {
+        var locations = EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => null);
+
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(null!, new RotatingLoops()));
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(locations, null!));
     }
 
     [Fact]

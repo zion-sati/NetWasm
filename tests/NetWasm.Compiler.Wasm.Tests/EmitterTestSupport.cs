@@ -355,7 +355,7 @@ internal static class EmitterTestSupport
     public static IValueFrameEntryEmitter CreateValueFrameEntry(
         FakeProgram program, RecordingLayoutProvider layouts, IRuntimeImportResolver imports) =>
         new ValueFrameEntryEmitter(layouts, layouts, CreateArgumentSignatureTypes(program),
-            imports, CreateValueFrameAddresses(layouts),
+            imports, new RuntimeValueFrameAllocator(CreateAddressInstructions(layouts), imports), CreateValueFrameAddresses(layouts),
             new ValueFrameInitializationEmitter(layouts, layouts, CreateValueFrameAddresses(layouts)),
             new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
             new ManagedAggregateValueInitializer(layouts));
@@ -369,6 +369,7 @@ internal static class EmitterTestSupport
         IRuntimeImportResolver runtimeImports) =>
             new MethodFrameExitEmitter(
                 runtimeImports,
+                new RuntimeValueFrameReleaser(runtimeImports),
                 new StackTraceFrameExitEmitter(runtimeImports),
                 new LazyRootFrameEmitter(new RecordingLayoutProvider(), runtimeImports));
 
@@ -381,7 +382,6 @@ internal static class EmitterTestSupport
     public static IRuntimeCoreInitializer CreateRuntimeCoreInitializer(
         RecordingLayoutProvider layouts,
         IRuntimeImportResolver runtimeImports) => new RuntimeCoreInitializer(
-            layouts,
             layouts,
             runtimeImports,
             CreateAddressInstructions(layouts));
@@ -1072,7 +1072,7 @@ internal sealed class RecordingLayoutProvider(
     public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
     public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
     public ImmutableArray<EnumMetadataLayout> EnumMetadata => [];
-    public ImmutableArray<int> StaticRootAddresses => [200];
+    public int StaticRootTableAddress => 200;
     public ImmutableArray<DataSegment> DataSegments => [];
     public int DeclaringTypeIdOffset => 24;
     public int RequiresDeclaringTypeOffset => 28;

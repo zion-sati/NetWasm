@@ -96,8 +96,8 @@ public sealed class ElementwiseLoopVectorizerTests
     // sum = sum + (r[i + c] | 1) as a span's inlined indexer reads it: a check of
     // i + c, unsigned, against the length n, around a block that only throws,
     // then the element through Unsafe.Add of r at i + c. The vector loop takes it
-    // under one entry check of the indexer's, or with no check at all; any other
-    // check, index or element, and a store beside it, keep it scalar.
+    // under one entry check of the indexer's, or with no check at all, and an array
+    // store of the element beside it; any other check, index or element keeps it scalar.
     [Theory]
     [InlineData("its elements", true)]
     [InlineData("its elements through Unsafe.Add of an int", true)]
@@ -113,7 +113,7 @@ public sealed class ElementwiseLoopVectorizerTests
     [InlineData("its elements as a struct", false)]
     [InlineData("a load of nothing", false)]
     [InlineData("its elements' addresses added", false)]
-    [InlineData("its elements stored into an array", false)]
+    [InlineData("its elements stored into an array", true)]
     [InlineData("a check whose block falls through", false)]
     [InlineData("a check whose block throws after two nulls", false)]
     [InlineData("a check whose block is only a nop", false)]
@@ -144,6 +144,51 @@ public sealed class ElementwiseLoopVectorizerTests
         var body = SpanShape(shape);
 
         Assert.Equal(vectorized, !ReferenceEquals(body, Vectorizer().Rewrite(body)));
+    }
+
+    // r[i] = value through Unsafe.Add of r at i, with any lane-wise value; an element of another kind or a value of
+    // one, an address the body cannot place, and a store without its operands keep the loop scalar.
+    [Theory]
+    [InlineData("the counter", true)]
+    [InlineData("the counter as an unsigned int", true)]
+    [InlineData("its element and one, through one address", true)]
+    [InlineData("an array's element", true)]
+    [InlineData("a float", false)]
+    [InlineData("the counter as a float", false)]
+    [InlineData("the counter as a short", false)]
+    [InlineData("the counter through a struct's address", false)]
+    [InlineData("the counter through another reference", false)]
+    [InlineData("the counter without an address", false)]
+    [InlineData("a copy of nothing", false)]
+    public void SpanStoreRunsAsVectorsOnlyOfItsElementsKind(string value, bool vectorized)
+    {
+        CilInstruction[] address = [I(CilOperation.LoadLocal, new CilOperand.Index(2)), Counter(), I(CilOperation.ConvertNativeUInt), Call(UnsafeAddNative)];
+        CilInstruction Store(string type, CliValueKind kind) =>
+            I(CilOperation.StoreObject, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive(type, kind)));
+        CilInstruction store = Store("i4", CliValueKind.I4), load = I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32));
+        var body = SpanLoop(value switch
+        {
+            "the counter" => [.. address, Counter(), store],
+            "the counter as an unsigned int" => [.. address, Counter(), Store("u4", CliValueKind.I4)],
+            "its element and one, through one address" =>
+                [.. address, I(CilOperation.Duplicate), load, I(CilOperation.LoadInt32, 1), I(CilOperation.Add), store],
+            "an array's element" => [.. address, Arg(0), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)), store],
+            "a float" => [.. address, I(CilOperation.LoadFloat32, new CilOperand.ConstantF4(1f)), store],
+            "the counter as a float" => [.. address, Counter(), Store("f4", CliValueKind.F4)],
+            "the counter as a short" => [.. address, Counter(), Store("i2", CliValueKind.I4)],
+            "the counter through a struct's address" => [.. address[..3], Call(UnsafeAddOfPair), Counter(), Store("i2", CliValueKind.I4)],
+            "the counter through another reference" => [I(CilOperation.LoadLocal, new CilOperand.Index(2)), Counter(), store],
+            "the counter without an address" => [Counter(), store],
+            _ => [I(CilOperation.Duplicate), .. address, Counter(), store],
+        });
+
+        var rewritten = Vectorizer().Rewrite(body);
+
+        Assert.Equal(vectorized, rewritten.Instructions.Any(static instruction => instruction.Operand is CilOperand.MethodInstance
+        {
+            Value.Definition.Name: "StoreUnsafe",
+        }));
+        Assert.Equal(vectorized, !ReferenceEquals(body, rewritten));
     }
 
     // The entry check of r[i + 1]'s: i + 1 is not negative and n - 1 + 1, the
@@ -244,7 +289,7 @@ public sealed class ElementwiseLoopVectorizerTests
             "another type's Add" => SpanLoop(SpanRead(counter, AddOf("Fixture", "Owner", "Add", [Int32], Int32))),
             // A program's own System.Runtime.CompilerServices.Unsafe, such as a polyfill, adds whatever it wrote.
             "a program's own Unsafe.Add" => SpanLoop(Checked(counter, thrower, SpanRead(native,
-                AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("i", CliValueKind.NativeInt),
+                AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt),
                     owner: Assembly)))),
             "Unsafe.Subtract" => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Subtract", [Int32], Int32))),
             "a non-generic Unsafe.Add" => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [], Int32))),
@@ -300,14 +345,18 @@ public sealed class ElementwiseLoopVectorizerTests
 
     // Unsafe.Add<int>(ref int, nint).
     private static readonly MethodInstanceModel UnsafeAddNative =
-        AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("i", CliValueKind.NativeInt));
+        AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt));
+
+    // Unsafe.Add<Pair>(ref Pair, nint), of a struct no lane holds.
+    private static readonly MethodInstanceModel UnsafeAddOfPair = AddOf("System.Runtime.CompilerServices", "Unsafe", "Add",
+        [CliTypeIdentity.Named(Assembly, "Fixture", "Pair", isValueType: true)], CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt));
 
     // System's types are CoreLib's, as in a program, unless the owner is given.
     private static MethodInstanceModel AddOf(string ns, string type, string name, CliTypeIdentity[] arguments, CliTypeIdentity index,
         bool pointer = false, AssemblyIdentity? owner = null)
     {
         var reference = CliTypeIdentity.ManagedByReference(Int32);
-        var source = pointer ? CliTypeIdentity.Primitive("i", CliValueKind.NativeInt) : reference;
+        var source = pointer ? CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt) : reference;
         var signature = MethodSignatureModel.Create(reference, source, index);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000006), new(Assembly, 0x02000006), name, true, signature, 1);
         return new(definition, CliTypeIdentity.Named(owner ?? (ns.StartsWith("System", StringComparison.Ordinal) ? CoreLib : Assembly), ns,
@@ -320,9 +369,9 @@ public sealed class ElementwiseLoopVectorizerTests
         var calledMethods = new OperandCalledMethodResolver();
         var parser = new ElementwiseBodyParser(calledMethods, new PureMathCallClassifier());
         return new(
-            new ElementwiseLoopMatcher(parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
+            new ElementwiseLoopMatcher(new ElementwiseLoopHeaderReader(), parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
             new ElementwiseWalkMatcher(parser, new ElementwiseLaneSupportDecider()),
-            new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder()),
+            new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder(), new ElementwiseHazardTestEmitter(methods)),
             new ElementwiseWalkPrefixEmitter(methods),
             new CountedWalkFinder(calledMethods),
             true);

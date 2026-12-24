@@ -99,6 +99,9 @@ internal sealed record ReachableMethodAnalysis(
     // builds do not replay the first build's admissions into it (ClosureReceiverFlow.SiteAdmissions).
     public bool OptimizedAgain { get; init; }
 
+    // The items it adds to the program that the compile keeps (IMethodItemFingerprinter).
+    public ImmutableArray<Metadata.Inputs.InputFingerprint> Items { get; init; } = [];
+
     // The comparisons with typeof(X) the body makes, each with the facts of its typeof and of the code its equal edge
     // guards, which the closure applies once X's Type object can exist (TypeSwitches.TypeSwitchPartition).
     public ImmutableArray<TypeSwitches.TypeSwitchGroup> TypeSwitchGroups { get; init; } = [];

@@ -97,6 +97,7 @@ public sealed class ManagedLayoutCompilerCompositionTests
                 resolve,
                 build,
                 resolve,
+                new NoopRemovedPhase(),
                 new NoopDelegateOffsetPhase());
         }
     }
@@ -133,6 +134,7 @@ public sealed class ManagedLayoutCompilerCompositionTests
                 phase,
                 phase,
                 phase,
+                phase,
                 phase);
         }
     }
@@ -140,6 +142,11 @@ public sealed class ManagedLayoutCompilerCompositionTests
     private sealed class NoopBuildPhase :
         IReachableObjectLayoutBuilder,
         IImplicitObjectLayoutBuilder
+    {
+        public void Build() { }
+    }
+
+    private sealed class NoopRemovedPhase : IRemovedObjectLayoutBuilder
     {
         public void Build() { }
     }
@@ -169,7 +176,8 @@ public sealed class ManagedLayoutCompilerCompositionTests
         IExceptionObjectBuilder,
         ITypeObjectDataBuilder,
         IEnumMetadataCollector,
-        IEnumMetadataBuilder
+        IEnumMetadataBuilder,
+        IStaticRootTableBuilder
     {
         public void Build() { }
         public void Collect() { }

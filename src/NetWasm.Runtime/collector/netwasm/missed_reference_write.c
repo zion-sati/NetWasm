@@ -2,29 +2,12 @@
  * Copyright (c) 2026 Zion Sati
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "diagnostic_line.h"
 #include "generational_gc.h"
 #include "runtime_state.h"
 #include "../../runtime_standard_output.h"
 
 #include <stdlib.h>
-
-static size_t append_text(char *line, size_t at, const char *text)
-{
-    while (*text != 0) line[at++] = *text++;
-    return at;
-}
-
-static size_t append_number(char *line, size_t at, uint64_t value)
-{
-    char digits[20];
-    size_t count = 0;
-    do {
-        digits[count++] = (char)('0' + value % 10);
-        value /= 10;
-    } while (value != 0);
-    while (count != 0) line[at++] = digits[--count];
-    return at;
-}
 
 /* Qualification: names a store that the compiler or the runtime left without its write barrier, by the type
  * ids of the object stored into and of the object stored and by the slot's offset, and stops the program. */

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Browser.Inputs;
 using NetWasm.Compiler.Browser.Results;
 using NetWasm.Compiler.Browser.Wit;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Diagnostics;
@@ -27,6 +28,8 @@ public static class BrowserCompiler
         var collectMetrics = request.CollectCompilerMetrics || request.Options.MetricsObserver is not null;
         var adapterStarted = collectMetrics ? Stopwatch.GetTimestamp() : 0;
         var registrations = new ServiceCollection().AddNetWasmCompiler();
+        registrations.AddSingleton<IWasmOptimizationSettingsResolver>(new BrowserOptimizationSettingsResolver(
+            new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         registrations.AddSingleton<IManagedAssemblyImageReader>(
             new VirtualManagedAssemblyImageReader(request.Inputs));
         registrations.AddSingleton<IWitDocumentReader>(

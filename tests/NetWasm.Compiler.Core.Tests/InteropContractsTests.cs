@@ -74,29 +74,14 @@ public sealed class InteropContractsTests
     }
 
     [Fact]
-    public void AsyncAbiNamesAreStableForEveryDirection()
+    public void AsyncAbiNamesCarryTheImportOrExportName()
     {
-        var method = new EntityKey(Assembly, 0x06000002);
-        const string prefix = "InteropTests";
-
-        Assert.Equal(
-            $"netwasm.async.import.resolve.{prefix}.06000002",
-            JavaScriptAsyncAbiNames.Resolve(method));
-        Assert.Equal(
-            $"netwasm.async.import.reject.{prefix}.06000002",
-            JavaScriptAsyncAbiNames.Reject(method));
-        Assert.Equal(
-            $"netwasm.async.import.cancel.{prefix}.06000002",
-            JavaScriptAsyncAbiNames.Cancel(method));
-        Assert.Equal(
-            $"netwasm.async.export.status.{prefix}.06000002",
-            JavaScriptAsyncAbiNames.ExportStatus(method));
-        Assert.Equal(
-            $"netwasm.async.export.result.{prefix}.06000002",
-            JavaScriptAsyncAbiNames.ExportResult(method));
-        Assert.Equal(
-            $"netwasm.async.export.complete.{prefix}.06000002",
-            JavaScriptAsyncAbiNames.ExportComplete(method));
+        Assert.Equal("netwasm.async.import.resolve.0.app.js#fetch", JavaScriptAsyncAbiNames.Resolve("0.app.js#fetch"));
+        Assert.Equal("netwasm.async.import.reject.0.app.js#fetch", JavaScriptAsyncAbiNames.Reject("0.app.js#fetch"));
+        Assert.Equal("netwasm.async.import.cancel.0.app.js#fetch", JavaScriptAsyncAbiNames.Cancel("0.app.js#fetch"));
+        Assert.Equal("netwasm.async.export.status.save", JavaScriptAsyncAbiNames.ExportStatus("save"));
+        Assert.Equal("netwasm.async.export.result.save", JavaScriptAsyncAbiNames.ExportResult("save"));
+        Assert.Equal("netwasm.async.export.complete.save", JavaScriptAsyncAbiNames.ExportComplete("save"));
     }
 
     [Fact]
@@ -276,8 +261,7 @@ public sealed class InteropContractsTests
         var declaration = new HostCallbackDeclaration(
             method,
             0,
-            CreateMethodInstance(0x06000006),
-            "callback");
+            CreateMethodInstance(0x06000006));
 
         Assert.Equal("example:package", boundary.Package);
         Assert.Equal("world", boundary.World);
@@ -326,7 +310,6 @@ public sealed class InteropContractsTests
         Assert.Equal("unit", callback.Result);
         Assert.Equal(method, declaration.ImportMethod);
         Assert.Equal(0, declaration.ParameterIndex);
-        Assert.Equal("callback", declaration.ExportName);
         Assert.Equal(0x06000006, declaration.Invoke.Definition.Key.MetadataToken);
     }
 

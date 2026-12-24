@@ -18,6 +18,7 @@ internal static class WitCanonicalMarshallingWriterFixture
                 new CanonicalAbiMemoryLayoutPlanner(),
                 new WitCanonicalTypeReachabilityResolver(),
                 new WitBindingSyntaxFormatter(new WitTypeDefinitionClassifier()),
-                new CodeWriterFactory()));
+                new CodeWriterFactory(),
+                new WitSentHandleFinder()));
     }
 }

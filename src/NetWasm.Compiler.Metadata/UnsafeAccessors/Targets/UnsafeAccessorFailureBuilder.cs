@@ -28,7 +28,7 @@ internal sealed class UnsafeAccessorFailureBuilder(ITypeFinder types, IMethodRep
             UnsafeAccessorFailure.FileNotFound => "System.IO.FileNotFoundException",
             UnsafeAccessorFailure.AttributeBlobFormat => "System.Runtime.InteropServices.COMException",
             _ => $"System.{failure}Exception",
-        });
+        }, "an [UnsafeAccessor] method whose target does not exist");
         ImmutableArray<CilOperand> arguments = failure == UnsafeAccessorFailure.AttributeBlobFormat
             ? [new CilOperand.UserString(InvalidAttributeBlobMessage), new CilOperand.ConstantI4(InvalidAttributeBlob)]
             : [];

@@ -3,7 +3,8 @@
 
 namespace NetWasm.Compiler.Metadata.Assemblies.StructStubs;
 
-// One assembly's value types and their instance fields. Missed: a value type was asked for that another assembly declares.
+// One assembly's value types and their instance fields, and its delegate types. Missed: a type was asked for that another assembly
+// declares.
 internal interface IAssemblyStructSource : INativeStructSource
 {
     bool Missed { get; set; }

@@ -107,6 +107,36 @@ public sealed class ComponentCoreModuleOptimizerTests
         Assert.False(stages.FunctionReferences);
     }
 
+    // wasm-opt reads relaxed SIMD only with its feature on, and the output is validated with it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProjectThatAsksForRelaxedSimdEnablesItInTheOptimizerAndTheValidation(bool relaxed)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz, relaxedSimd: relaxed);
+
+        Assert.Equal(relaxed, stages.Arguments.Contains("--enable-relaxed-simd"));
+        Assert.Equal(relaxed, stages.RelaxedSimd);
+        Assert.Equal(["--output", "output"], stages.Arguments.TakeLast(2));
+    }
+
+    // None and O0 run no wasm-opt; the module is validated before the edits and again after them.
+    [Theory]
+    [InlineData(LoopBranchLayoutPolicy.Disabled, 1)]
+    [InlineData(LoopBranchLayoutPolicy.FallThrough, 2)]
+    public void WithoutPassesRelaxedSimdReachesEveryValidation(LoopBranchLayoutPolicy layout, int validations)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O0,
+            loopBranchLayout: layout, relaxedSimd: true);
+
+        Assert.Equal(validations, stages.Calls.Count(static call => call == "validate"));
+        Assert.True(stages.EveryValidationRelaxed);
+    }
+
     // O0 runs no Binaryen passes, so there is nothing to merge, as there is nothing to converge.
     [Fact]
     public void O0IgnoresTheMerge()
@@ -424,6 +454,8 @@ public sealed class ComponentCoreModuleOptimizerTests
         public string? ValidationPath { get; private set; }
         public ComponentTarget? ValidationTarget { get; private set; }
         public bool FunctionReferences { get; private set; }
+        public bool RelaxedSimd { get; private set; }
+        public bool EveryValidationRelaxed { get; private set; } = true;
         public (string, string)? AnnotationCleanup { get; private set; }
         public ImmutableArray<string> Arguments { get; private set; } = [];
 
@@ -442,9 +474,11 @@ public sealed class ComponentCoreModuleOptimizerTests
             return Result;
         }
 
-        public void Validate(string path, ComponentTarget target, bool functionReferences = false)
+        public void Validate(string path, ComponentTarget target, bool functionReferences = false, bool relaxedSimd = false)
         {
             Calls.Add("validate");
+            RelaxedSimd = relaxedSimd;
+            EveryValidationRelaxed &= relaxedSimd;
             ValidationPath = path;
             ValidationTarget = target;
             FunctionReferences = functionReferences;

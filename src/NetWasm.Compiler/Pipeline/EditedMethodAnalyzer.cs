@@ -78,7 +78,7 @@ internal sealed class EditedMethodAnalyzer(
             instances,
             methodImplementations.Create(metadata),
             formatter,
-            intrinsics.Create(formatter, metadata.Methods),
+            intrinsics.Create(formatter, metadata.Methods, preparation.OptimizationSettings.RelaxedSimd),
             preparation.OptimizationSettings,
             preparation.World,
             preparation.InliningExcludedMethods);

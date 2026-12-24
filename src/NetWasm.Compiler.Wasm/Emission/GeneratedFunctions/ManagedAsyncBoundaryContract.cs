@@ -11,12 +11,13 @@ internal sealed record ManagedAsyncBoundaryNames(
     string Complete)
 {
     public static ManagedAsyncBoundaryNames ForExport(
-        JavaScriptAsyncMethodBinding binding) => new(
-        JavaScriptAsyncAbiNames.ExportStatus(binding.Method),
+        JavaScriptAsyncMethodBinding binding,
+        string exportName) => new(
+        JavaScriptAsyncAbiNames.ExportStatus(exportName),
         binding.Return.HasResult
-            ? JavaScriptAsyncAbiNames.ExportResult(binding.Method)
+            ? JavaScriptAsyncAbiNames.ExportResult(exportName)
             : null,
-        JavaScriptAsyncAbiNames.ExportComplete(binding.Method));
+        JavaScriptAsyncAbiNames.ExportComplete(exportName));
 
 }
 

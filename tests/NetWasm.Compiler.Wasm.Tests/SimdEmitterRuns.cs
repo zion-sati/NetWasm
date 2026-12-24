@@ -50,10 +50,20 @@ internal static class SimdEmitterRuns
         params CliTypeIdentity?[] scalars) =>
         EmitOn(WasmTargetLayout.Wasm32, name, emitter, intrinsic, arguments, resolved, lanes, returns, scalars);
 
+    // The same with relaxed SIMD on.
+    public static string EmitRelaxed(string name, Func<ISimdVectorLaneGuard, IRuntimeIntrinsicEmitter> emitter,
+        RuntimeIntrinsic intrinsic, int arguments, bool resolved, SimdVectorLanes lanes, params CliTypeIdentity?[] scalars) =>
+        Emit(relaxed: true, WasmTargetLayout.Wasm32, name, emitter, intrinsic, arguments, resolved, lanes, null, scalars);
+
     // The same on a target, whose address width some emitters read.
     public static string EmitOn(WasmTargetLayout target, string name, Func<ISimdVectorLaneGuard, IRuntimeIntrinsicEmitter> emitter,
         RuntimeIntrinsic intrinsic, int arguments, bool resolved, SimdVectorLanes lanes, CliTypeIdentity? returns,
-        params CliTypeIdentity?[] scalars)
+        params CliTypeIdentity?[] scalars) =>
+        Emit(relaxed: false, target, name, emitter, intrinsic, arguments, resolved, lanes, returns, scalars);
+
+    private static string Emit(bool relaxed, WasmTargetLayout target, string name,
+        Func<ISimdVectorLaneGuard, IRuntimeIntrinsicEmitter> emitter, RuntimeIntrinsic intrinsic, int arguments,
+        bool resolved, SimdVectorLanes lanes, CliTypeIdentity? returns, CliTypeIdentity?[] scalars)
     {
         var vector = CliTypeIdentity.GenericInstantiation(
             CliTypeIdentity.Named(CoreLib, "System.Runtime.Intrinsics", "Vector128`1", true), [Element]);
@@ -62,6 +72,12 @@ internal static class SimdEmitterRuns
         var signature = MethodSignatureModel.Create(returns ?? vector, parameters);
         var instruction = CreateInstructionRequest(CilOperation.Call,
             [.. parameters.Select(static parameter => parameter.StackKind)], maxStack: arguments);
+        if (relaxed)
+        {
+            var writer = (RecordingInstructionWriter)GetCodeWriter(instruction);
+            instruction = instruction with { Target = instruction.Target with { RelaxedSimd = true } };
+            RegisterInstructionWriter(instruction, writer);
+        }
         var definition = new MethodDefinitionModel(Key(0x06000300), TypeKey, name, true, signature, 1);
         var method = new MethodInstanceModel(definition,
             CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128", false), [], signature);

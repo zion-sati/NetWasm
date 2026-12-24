@@ -22,6 +22,13 @@
                       ExcludeAssets="runtime" />
   </ItemGroup>
 
+  <!-- The compiler's reader of module instructions, for the calls this task redirects after the native link. -->
+  <ItemGroup>
+    <Compile Include="../NetWasm.Compiler.ComponentModel/Merging/WasmExpressionRemapper.cs" Link="Materialization/Shared/WasmExpressionRemapper.cs" />
+    <Compile Include="../NetWasm.Compiler.ComponentModel/Merging/WasmMergeBinary.cs" Link="Materialization/Shared/WasmMergeBinary.cs" />
+    <Compile Include="../NetWasm.Compiler.ComponentModel/Merging/WasmMergeRange.cs" Link="Materialization/Shared/WasmMergeRange.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="README.md"
           Pack="true"

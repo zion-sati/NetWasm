@@ -31,7 +31,7 @@ internal sealed class HexHoleHelperResolver(
     {
         var names = InterpolatedHandlers.Helpers[hole.Method.DeclaringType.FullName!];
         var name = hole.Parameters == 3 ? names.Aligned : names.Plain;
-        var helper = _helpers.GetOrAdd(name, name => _types.FindType(HelperType).Methods
+        var helper = _helpers.GetOrAdd(name, name => _types.FindType(HelperType, "a hexadecimal number in a formatted string").Methods
             .Select(_methods.GetMethod)
             .ContractMember(method => method.Name == name, HelperType, name));
         return _methodInstances.ResolveMethodInstance(

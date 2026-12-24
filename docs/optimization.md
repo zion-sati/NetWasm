@@ -25,6 +25,13 @@ Two tools optimize a program, and the level sets both:
   `O3`, and between `Os` and `Oz`: `O1` runs its fewest passes, and `O3` and
   `Oz` its most.
 
+At every level but `None` and `O0`, a program uses the LINQ iterators desktop
+.NET uses by default. The compiler can then run a query over an array or a
+`List<T>` that a method makes and uses up itself as a loop in that method,
+without allocating the query's iterators, such as a `foreach` over
+`orders.Where(...)` and `orders.Where(...).Select(...).Sum()`. Set `UseSizeOptimizedLinq` to `true` for LINQ's
+smaller, slower iterators, which are never turned into loops.
+
 ```xml
 <PropertyGroup>
   <NetWasmOptimization>O3</NetWasmOptimization>
@@ -39,6 +46,111 @@ address offsets into loads and stores, and
 `NetWasmOptimizerMergeSimilarFunctions=true` merges functions that differ only
 in constants and the functions they call. All three are off by default; see
 the [configuration reference](configuration.md#optimization).
+
+A program built at `None` or `O0` can import a few host functions that the
+same program does not import at the other levels, because they are on a path
+only the optimizers can show it never takes. It does not call them. The ones
+we know of are:
+
+| A program that uses | May also import at `None` and `O0` |
+| --- | --- |
+| `System.Text.Json`, text formatting | Random numbers (`wasi:random/random`) |
+| Compiled expression trees | The monotonic clock (`wasi:clocks/monotonic-clock`) |
+| `System.Xml` | Writing, resizing and flushing files (`wasi:filesystem/types`) |
+
+It matters only for a host that does not provide one of them: such a host
+refuses the `O0` build and runs the others.
+
+## Relaxed SIMD
+
+.NET documents a few vector operations as giving whatever the hardware gives
+in some cases. WebAssembly's fixed-width SIMD gives one result on every engine,
+which can cost several machine instructions where the CPU has one. Relaxed SIMD
+instructions let the engine use that one.
+
+```xml
+<PropertyGroup>
+  <NetWasmRelaxedSimd>true</NetWasmRelaxedSimd>
+</PropertyGroup>
+```
+
+With `NetWasmRelaxedSimd` on, these methods of `Vector128` use relaxed
+instructions, and so do those of them `Vector` has:
+
+| Method | Instruction | What may differ between engines |
+| --- | --- | --- |
+| `MultiplyAddEstimate` on `float` and `double` | `relaxed_madd` | Whether the product is rounded before the sum |
+| `FusedMultiplyAdd` on `float` and `double`, and `Math` and `MathF`'s | `relaxed_madd` | The same. Without the option it always rounds once, in software |
+| `ShuffleNative` | `relaxed_swizzle` | The value read for an index past the last lane |
+| `ConvertToInt32Native`, `ConvertToUInt32Native` | `relaxed_trunc` | The result for NaN and for a value the integer type cannot hold |
+| `MinNative`, `MaxNative` and `ClampNative` on `float` and `double` | `relaxed_min`, `relaxed_max` | The result for NaN, and for zeros of different sign |
+
+.NET's own code calls some of them, so the option also reaches
+`System.Numerics` vectors and matrices, whose results may round differently.
+Every operation that promises one result keeps it: `Shuffle`, `Min`, `Max`,
+`ConvertToInt32` and ordinary `a * b + c` compile as they do without the option.
+
+### Using the instructions directly
+
+`System.Runtime.Intrinsics.Wasm.RelaxedSimd` has a method for each instruction,
+the ones above and those no portable method reaches: the 8-bit dot products, the
+negated multiply-add, lane selection and the Q15 multiply. It is .NET 12's class,
+with the same methods, so code that uses it needs no change there. .NET 11's own
+libraries do not have it: a library that also targets desktop .NET puts these
+calls behind an `#if`.
+
+```csharp
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
+
+static int Dot(ReadOnlySpan<sbyte> weights, ReadOnlySpan<byte> inputs)
+{
+    var total = 0;
+    var i = 0;
+    if (RelaxedSimd.IsSupported)
+    {
+        var sum = Vector128<int>.Zero;
+        for (; i <= weights.Length - 16; i += 16)
+        {
+            sum = RelaxedSimd.DotProductAddNative(
+                Vector128.Create(weights.Slice(i, 16)),
+                Vector128.Create(inputs.Slice(i, 16)),
+                sum);
+        }
+        total = Vector128.Sum(sum);
+    }
+    for (; i < weights.Length; i++)
+    {
+        total += weights[i] * inputs[i];
+    }
+    return total;
+}
+```
+
+The dot products give the same result on every engine only while each element of
+the second vector is at most 127.
+
+`RelaxedSimd.IsSupported` is the option's value, decided when the program is
+compiled: without the option the guarded code is not in the program, and an
+unguarded call throws `PlatformNotSupportedException`.
+
+### Before you turn it on
+
+The option is off by default, for two reasons:
+
+- **The module needs an engine with relaxed SIMD.** Chrome and Edge have it from
+  114, Firefox from 145, Safari from 27.3, Node.js from 21 and Wasmtime from 15,
+  by the [WebAssembly feature status](https://webassembly.org/features/) table.
+  An engine without it rejects the whole module, not only the methods that use
+  it. To serve both, publish the program twice, with and without the option, and
+  have the page or host pick one before it loads either; `WebAssembly.validate`
+  on a small module with one relaxed instruction tells whether the engine has
+  them.
+- **Results can depend on the machine.** Compare floating-point results with a
+  tolerance. Wasmtime gives the same results on every CPU when it runs with
+  `-W relaxed-simd-deterministic=y`.
+
+`nwc` takes the option as `-relaxedsimd+`, for `nwc componentize` too.
 
 ## Individual optimizations
 
@@ -64,6 +176,7 @@ listed after the table.
 | `NetWasmManagedArrayStoreCheckElimination` | Skips the covariant array store check where the element type is exact. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedBranchPrefixDuplication` | Duplicates a short code prefix into each branch that jumps to it; size-limited at `Os` and `Oz`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedByRefNullCheckElimination` | Leaves out the null check of a reference (`ref`) the compiler proves non-null: the address of a local, argument, static, array element or field, or one already used. A span loop is versioned: a test before it runs a copy without checks when none of the elements it reads is at address 0, and the loop as written otherwise. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedConditionalLoopVectorization` | Runs counted loops with one condition over numbers in arrays and spans with 128-bit SIMD: a search, such as LINQ's `Any`, `First` and `Array.FindIndex`, a count, and a sum of the elements that match. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalSelects` | Turns a branch whose arms only compute a number into a `select`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalStoreMerging` | Stores once to a field that both arms of an `if` store to. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantArgumentPropagation` | Specializes a method for constant arguments every caller passes. | `O1`, `O2`, `O3`, `Os`, `Oz` |
@@ -100,6 +213,7 @@ listed after the table.
 | `NetWasmManagedSwitchBitTests` | Tests a bit mask for a `switch` with one or two targets. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedTailRecursionElimination` | Turns a static method's call of itself just before it returns into a branch back to its start, so recursion of that form needs no stack. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedUnwrittenStaticFieldFolding` | Reads a static field no code writes as its default value. | Every level |
+| `NetWasmStartupSnapshot` | Sets up the runtime and its collector while building and starts each instance from the result, except in very small programs; see [Startup snapshot](#startup-snapshot). Fails the build at `None` and `O0`, where only `Auto` and `Disabled` are allowed. | `O1`, `O2`, `O3` |
 
 `None` and `O0` turn every one of them off except
 `NetWasmManagedUnwrittenStaticFieldFolding`, which runs at every level so that
@@ -120,6 +234,51 @@ Other values:
 `NetWasmManagedInliningHints` decides how `AggressiveInlining` is treated:
 `Auto` follows the level, `Preserve` always honors it, `IgnoreAggressive` never
 does.
+
+## Regular expressions
+
+At `O1` and above, a regular expression whose pattern is a constant becomes
+compiled code when you build, as if you had written it with
+`[GeneratedRegex]`. Nothing in the source changes:
+
+```csharp
+var words = new Regex(@"\b\w+\b", RegexOptions.IgnoreCase);
+var valid = Regex.IsMatch(text, "^[0-9]{4}$");
+```
+
+The code comes from .NET's own regex source generator, so matches, groups and
+exceptions are those of `[GeneratedRegex]`. It applies to `new Regex` and to
+the static methods of `Regex`, with or without `RegexOptions.Compiled`, in the
+project and in the packages it uses. The options have to be constant too; a
+timeout can be any value. `new Regex` still returns a new object every time.
+
+When every pattern in the program is a constant, the regex parser and
+interpreter are not in the module at all, so it is smaller as well as faster.
+Three test programs (a poker hand parser, an e-mail check and a log line
+parser) became 61% to 81% smaller, and ran 1.6 to 3.6 times as fast on an
+Apple M1.
+
+These patterns still run in the interpreter:
+
+- A pattern or options the program computes while it runs. One of these keeps
+  the parser and interpreter in the module.
+- A pattern .NET's generator does not support: `RegexOptions.NonBacktracking`,
+  or a backreference that ignores case.
+- An invalid pattern, which throws when that line runs, as on desktop .NET.
+- The pattern a class that derives from `Regex` passes to its base
+  constructor.
+- Every pattern at `None` and `O0`, which skip the extra C# compile to keep
+  Debug builds fast.
+
+A program that also builds a regex at run time has both the interpreter and
+the compiled patterns, so each constant pattern adds to its size, usually 5 KB
+to 20 KB at `Oz`. To leave them all to the interpreter, turn this off:
+
+```xml
+<PropertyGroup>
+  <NetWasmBuildTimeRegex>false</NetWasmBuildTimeRegex>
+</PropertyGroup>
+```
 
 ## When levels behave differently
 
@@ -156,3 +315,41 @@ that changes the result.
 
 For measured speed and size at each level, see
 [performance](performance.md) and [size measurements](size-and-methodology.md).
+
+## Startup snapshot
+
+A program's first work is setting up its runtime: the type tables, the static
+fields' roots and the garbage collector's heap. It is the same work for every
+instance, so `O1`, `O2` and `O3` do it once, while building. The published
+module holds the memory that setup leaves behind, and an instance starts from
+there. This shortens the start of each new instance, which matters most for a
+service or function whose host makes many of them. It does not change what the
+program does, and it costs size, because the finished tables are larger than
+the packed form setup reads.
+
+A very small program, such as one that prints a line and exits, keeps its
+ordinary start: its setup is so short that restoring the memory would take
+longer. The compiler decides by the number of types setup registers.
+
+`Os` and `Oz`, the default outside Debug, leave it off to keep the module
+small. A service that wants the faster start at `Oz` turns it on:
+
+```xml
+<PropertyGroup>
+  <NetWasmStartupSnapshot>Enabled</NetWasmStartupSnapshot>
+</PropertyGroup>
+```
+
+Only the runtime's own setup runs while building. Static constructors, module
+initializers and `Main` run in each instance, as they do without a snapshot, and
+environment variables, clocks and random numbers are read there too, so
+instances do not share random numbers or keys.
+
+Native libraries are the one place your code can meet it. C and C++ static
+constructors run during setup, so they run while building. One that calls the
+host, for example to read a clock, fails the build with an error that names the
+import. Move that work into a function the program calls, or set
+`NetWasmStartupSnapshot` to `Disabled`.
+
+`Enabled` makes a snapshot at every level but `None` and `O0`, whatever the
+program's size. `NetWasm.Compiler.Browser` makes no snapshot at any level.

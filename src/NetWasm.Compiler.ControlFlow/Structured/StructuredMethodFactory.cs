@@ -21,10 +21,6 @@ internal interface IStructuredMethodFactory
     StructuredMethod Create(StructuredMethodConstruction construction);
 }
 
-internal sealed class StructuredMethodValidationException(
-    InvalidOperationException innerException) :
-    Exception($"The structured method failed validation: {innerException.Message}", innerException);
-
 internal sealed class StructuredMethodFactory(
     IStructuredMethodValidator validator) : IStructuredMethodFactory
 {

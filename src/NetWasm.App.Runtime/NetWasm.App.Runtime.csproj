@@ -166,6 +166,22 @@
         <PackagePath>native/zlib-ng.LICENSE.md</PackagePath>
         <PackKind>Other</PackKind>
       </_NetWasmAppRuntimePackageFile>
+      <_NetWasmAppRuntimePackageFile Include="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../native/external/brotli/LICENSE'))">
+        <SourcePath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../native/external/brotli/LICENSE'))</SourcePath>
+        <PackagePath>native/brotli.LICENSE.txt</PackagePath>
+        <PackKind>Other</PackKind>
+      </_NetWasmAppRuntimePackageFile>
+      <!-- The .NET runtime sources the libraries and native archives are built from. -->
+      <_NetWasmAppRuntimePackageFile Include="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../NetWasm.CoreLib/licenses/dotnet-runtime/LICENSE.TXT'))">
+        <SourcePath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../NetWasm.CoreLib/licenses/dotnet-runtime/LICENSE.TXT'))</SourcePath>
+        <PackagePath>licenses/dotnet-runtime/LICENSE.TXT</PackagePath>
+        <PackKind>Other</PackKind>
+      </_NetWasmAppRuntimePackageFile>
+      <_NetWasmAppRuntimePackageFile Include="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../NetWasm.CoreLib/licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT'))">
+        <SourcePath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../NetWasm.CoreLib/licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT'))</SourcePath>
+        <PackagePath>licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT</PackagePath>
+        <PackKind>Other</PackKind>
+      </_NetWasmAppRuntimePackageFile>
       <_NetWasmAppRuntimeFrameworkFile Include="@(_NetWasmAppImplementation);@(_NetWasmAppImplementationSymbols)" />
       <_NetWasmAppRuntimePackageFile Include="@(_NetWasmAppRuntimeFrameworkFile)">
         <SourcePath>%(_NetWasmAppRuntimeFrameworkFile.FullPath)</SourcePath>

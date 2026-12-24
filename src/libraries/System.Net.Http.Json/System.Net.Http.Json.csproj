@@ -1,15 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <StrongNameKeyId>Open</StrongNameKeyId>
     <AssemblyName>System.Net.Http.Json</AssemblyName>
-    <!-- Its public surface does not claim CLS compliance yet (unsigned members are not marked). -->
-    <CLSCompliant>false</CLSCompliant>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NetWasmMicrosoftAssembly>true</NetWasmMicrosoftAssembly>
   </PropertyGroup>
-
+  <!-- What the assembly itself references: a library compiled against it needs these for the types in its API. -->
   <ItemGroup>
-    <Compile Include="System/Net/Http/Json/*.cs" />
     <ProjectReference Include="../System.Net.Http/System.Net.Http.csproj" />
     <ProjectReference Include="../System.Text.Json/System.Text.Json.csproj" />
+    <ProjectReference Include="../System.Net.Primitives/System.Net.Primitives.csproj" />
   </ItemGroup>
 </Project>

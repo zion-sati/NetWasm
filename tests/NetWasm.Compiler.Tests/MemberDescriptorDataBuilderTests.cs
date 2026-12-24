@@ -922,7 +922,7 @@ public sealed class MemberDescriptorDataBuilderTests
     private sealed class DescriptorTypeFinder(
         ImmutableArray<EntityKey> runtimeMethodFields = default) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => fullName switch
+        public TypeDefinitionModel FindType(string fullName, string feature) => fullName switch
         {
             "System.Reflection.RuntimeMethodInfo" => Type(
                 RuntimeMethodTypeKey,
@@ -985,7 +985,7 @@ public sealed class MemberDescriptorDataBuilderTests
 
     private sealed class RejectingTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             throw new InvalidOperationException(fullName);
     }
 

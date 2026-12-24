@@ -149,6 +149,37 @@ public sealed class CheckedSlotNullCheckPlannerTests
         Assert.Equal([5], plan);
     }
 
+    // An access of a value proves every slot the block stored that value to, as an inlined constructor's reads of its
+    // argument prove the field it stored it to, but not one stored again since, nor one whose address is taken.
+    [Theory]
+    [InlineData("copy", new[] { 6, 9 })]
+    [InlineData("stored again", new[] { 11 })]
+    [InlineData("exposed", new[] { 11 })]
+    public void AnAccessProvesTheCopiesOfItsSlot(string shape, int[] proven)
+    {
+        // ldarg.1; stloc.0; (ldnull; stloc.0 | ldloca.0; pop); ldarg.1; ldfld; pop; ldloc.0; ldfld; pop; ldarg.1; ldfld; pop; ret
+        (CilOperation, CilOperand)[] between = shape switch
+        {
+            "stored again" => [(CilOperation.LoadNull, None), (CilOperation.StoreLocal, Index(0))],
+            "exposed" => [(CilOperation.LoadLocalAddress, Index(0)), Pop()],
+            _ => [],
+        };
+
+        var plan = Plan([Arg(1), (CilOperation.StoreLocal, Index(0)), .. between, Arg(1), (CilOperation.LoadField, Field), Pop(),
+            Local(0), (CilOperation.LoadField, Field), Pop(), Arg(1), (CilOperation.LoadField, Field), Pop(), Ret()]);
+
+        Assert.Equal(proven, plan.Order());
+    }
+
+    // The copy's value may still be on the stack when an access of the slot it came from proves it.
+    [Fact]
+    public void AnAccessProvesACopysValueLoadedBeforeIt()
+    {
+        // ldarg.1; stloc.0; ldloc.0; ldarg.1; ldfld; pop; ldfld; pop; ret
+        Assert.Equal([6], Plan([Arg(1), (CilOperation.StoreLocal, Index(0)), Local(0), Arg(1), (CilOperation.LoadField, Field), Pop(),
+            (CilOperation.LoadField, Field), Pop(), Ret()]));
+    }
+
     // An access of a value loaded before a store of its slot proves nothing of the slot's new value.
     [Fact]
     public void AnAccessOfAValueLoadedBeforeAStoreProvesNothing()
@@ -189,6 +220,20 @@ public sealed class CheckedSlotNullCheckPlannerTests
         Assert.Contains(7, Plan([Int(8), (CilOperation.NewArray, None), (CilOperation.Duplicate, None), Nop(),
             (CilOperation.InitializeArrayData, None), (CilOperation.StoreLocal, Index(0)), Local(0),
             (CilOperation.LoadArrayLength, None), Pop(), Ret()]));
+    }
+
+    // A load of a field the program never leaves null gives a reference; one of any other field may give null.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AValueLoadedFromANeverNullFieldIsKnownNonNullOnceStored(bool neverNull)
+    {
+        var field = CilOperands.FieldKey(Field);
+        // ldarg.1; ldfld; stloc.0; ldloc.0; ldfld; pop; ret
+        var plan = Plan([Arg(1), (CilOperation.LoadField, Field), (CilOperation.StoreLocal, Index(0)), Local(0),
+            (CilOperation.LoadField, Field), Pop(), Ret()], nonNullFields: [neverNull ? field : field with { MetadataToken = field.MetadataToken + 1 }]);
+
+        Assert.Equal(neverNull, plan.Contains(4));
     }
 
     [Fact]
@@ -543,11 +588,12 @@ public sealed class CheckedSlotNullCheckPlannerTests
         var calls = new Calls();
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var intrinsics = new Intrinsics();
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(null!, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, null!, calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), null!, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, null!, new AddressTakenVariableFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), null!));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(null!, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, null!, calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), null!, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, null!, new AddressTakenVariableFinder(), new SlotCopyRecorder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), null!, new SlotCopyRecorder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), null!));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
     }
 
@@ -607,7 +653,8 @@ public sealed class CheckedSlotNullCheckPlannerTests
         ImmutableArray<CilExceptionRegion> regions = default,
         KnownArgumentSet? known = null,
         bool withoutInstance = false,
-        ImmutableHashSet<int>? nonNull = null)
+        ImmutableHashSet<int>? nonNull = null,
+        ImmutableHashSet<EntityKey>? nonNullFields = null)
     {
         var body = new CilMethodBody(Owner.Definition, 8, [Reference, Reference],
             [.. code.Select((instruction, offset) => new CilInstruction(offset, offset + 1, instruction.Operation, instruction.Operand))])
@@ -615,6 +662,7 @@ public sealed class CheckedSlotNullCheckPlannerTests
             MethodInstance = withoutInstance ? null : known is null ? Owner : Owner with { KnownArguments = known },
             ExceptionRegions = regions.IsDefault ? [] : regions,
             NonNullArguments = nonNull ?? [],
+            NonNullFields = nonNullFields ?? [],
         };
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var stacks = Stacks(code, starts ?? []);
@@ -722,7 +770,7 @@ public sealed class CheckedSlotNullCheckPlannerTests
     {
         var calls = new Calls();
         return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls,
-            new ObjectReferenceAccesses(calls, new Intrinsics()), new AddressTakenVariableFinder());
+            new ObjectReferenceAccesses(calls, new Intrinsics()), new AddressTakenVariableFinder(), new SlotCopyRecorder());
     }
 
     // Knows GetArrayDataReference, InternalGetValue, InternalPrimitiveElementType and InternalClone only.

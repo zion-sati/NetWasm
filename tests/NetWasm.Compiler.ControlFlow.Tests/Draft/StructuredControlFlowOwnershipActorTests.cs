@@ -154,6 +154,28 @@ public sealed class StructuredControlFlowOwnershipActorTests
             ImmutableDictionary<int, int>.Empty));
     }
 
+    [Fact]
+    public void OwnershipProjectorRejectsAnExceptionGroupTheBodyDoesNotReach()
+    {
+        var actor = Assert.IsAssignableFrom<NwDraft.IStructuredControlFlowOwnershipProjector>(
+            new NwDraft.StructuredControlFlowOwnershipProjector());
+        var method = DraftMethod(Body(CliValueKind.Void, 0, [], I(0, CilOperation.Return)));
+        var block = method.ValidatedGraph.Graph.Entry;
+        var unreached = new NwDraft.StructuredExceptionGroupDraft(
+            0,
+            0,
+            [new NwDraft.StructuredExceptionCodeDraft(new([new NwDraft.StructuredBlockDraft(block)]))],
+            [],
+            []);
+
+        var error = Assert.Throws<NetWasm.Compiler.ControlFlow.Structured.StructuredMethodValidationException>(() =>
+            actor.Project(
+                method with { Body = NwDraft.StructuredSequenceDraft.Empty, ExceptionGroups = [unreached] },
+                ImmutableDictionary<int, int>.Empty));
+
+        Assert.Contains("does not reach", error.Message, StringComparison.Ordinal);
+    }
+
     internal static NwDraft.StructuredSequenceDraft CreateComprehensiveSequence()
     {
         var nextBlock = 0;

@@ -1,6 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import {
+  lowerBool, lowerI8, lowerU8, lowerChar, lowerI16, lowerU16, lowerI32, lowerU32, lowerI64,
+  lowerU64, lowerF32, lowerF64, lowerDate, lowerI52,
+} from "./interop-scalar-lowering.mjs";
+import { safeNumber } from "./interop-safe-number.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
 const valueKeys = ["type", "value"];
@@ -54,76 +59,21 @@ export function scalarLifter(type) {
   return scalarLifters.get(type) ?? (value => liftScalar(type, value));
 }
 
-// A long crossing as a Number must be one JavaScript represents exactly.
-function safeNumber(value) {
-  const number = Number(value);
-  if (!Number.isSafeInteger(number)) throw new NetWasmHostError("i52 value is outside 2^53 - 1");
-  return number;
-}
-
-// The value a plain scalar takes for null or undefined, as .NET's browser runtime
-// gives it: the default, and DateTime.MinValue for a date.
-function lowering(defaultValue, lower) {
-  return value => value === null || value === undefined ? defaultValue : lower(value);
-}
-
-function integerLowering(type, minimum, maximum) {
-  return lowering(0, value => {
-    if (!Number.isInteger(value) || value < minimum || value > maximum) {
-      throw new NetWasmHostError(`${type} value is outside its range`);
-    }
-    return value;
-  });
-}
-
-const u32Lowering = integerLowering("u32", 0, 0xffff_ffff);
-
 const scalarLowerers = new Map([
-  ["bool", lowering(0, value => {
-    if (typeof value !== "boolean") throw new NetWasmHostError("bool value must be a boolean");
-    return value ? 1 : 0;
-  })],
-  ["i8", integerLowering("i8", -0x80, 0x7f)],
-  ["u8", integerLowering("u8", 0, 0xff)],
-  ["char", lowering(0, value => {
-    if (typeof value !== "string" || value.length !== 1) {
-      throw new NetWasmHostError("char value must be one UTF-16 code unit");
-    }
-    return value.charCodeAt(0);
-  })],
-  ["i16", integerLowering("i16", -0x8000, 0x7fff)],
-  ["u16", integerLowering("u16", 0, 0xffff)],
-  ["i32", integerLowering("i32", -0x8000_0000, 0x7fff_ffff)],
-  ["u32", value => u32Lowering(value) >>> 0],
-  ["i64", lowering(0n, value => {
-    if (typeof value !== "bigint" || value < -0x8000_0000_0000_0000n
-        || value > 0x7fff_ffff_ffff_ffffn) {
-      throw new NetWasmHostError("i64 value is outside its range");
-    }
-    return BigInt.asIntN(64, value);
-  })],
-  ["u64", lowering(0n, value => {
-    if (typeof value !== "bigint" || value < 0n || value > 0xffff_ffff_ffff_ffffn) {
-      throw new NetWasmHostError("u64 value is outside its range");
-    }
-    return BigInt.asIntN(64, value);
-  })],
-  ["f32", lowering(0, value => {
-    if (typeof value !== "number") throw new NetWasmHostError("f32 value must be a number");
-    return Math.fround(value);
-  })],
-  ["f64", lowering(0, value => {
-    if (typeof value !== "number") throw new NetWasmHostError("f64 value must be a number");
-    return value;
-  })],
-  ["date", lowering(-62_135_596_800_000, value => {
-    if (!(value instanceof Date)) throw new NetWasmHostError("date value must be a Date");
-    return value.getTime();
-  })],
-  ["i52", lowering(0n, value => {
-    if (!Number.isSafeInteger(value)) throw new NetWasmHostError("i52 value must be an integer within 2^53 - 1");
-    return BigInt(value);
-  })],
+  ["bool", lowerBool],
+  ["i8", lowerI8],
+  ["u8", lowerU8],
+  ["char", lowerChar],
+  ["i16", lowerI16],
+  ["u16", lowerU16],
+  ["i32", lowerI32],
+  ["u32", lowerU32],
+  ["i64", lowerI64],
+  ["u64", lowerU64],
+  ["f32", lowerF32],
+  ["f64", lowerF64],
+  ["date", lowerDate],
+  ["i52", lowerI52],
 ]);
 
 export function lowerScalar(type, value) {

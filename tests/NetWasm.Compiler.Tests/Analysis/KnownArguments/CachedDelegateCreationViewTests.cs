@@ -89,12 +89,11 @@ public sealed class CachedDelegateCreationViewTests
     public void TheCallSpecializerReadsACachedDelegateThroughTheView(bool holds)
     {
         var body = Cached();
-        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, Values(),
-            Classifier(new Bodies(Body(Invokes,
+        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, new Heighted(new CachedDelegateCreationView(new Fields(holds), Resolver.Instance, new NonFallthroughEntryFinder())), new Constants(), new NoTypes(), new NoTests(),
+            new FixedArgumentValueSelector(Values(), Classifier(new Bodies(Body(Invokes,
                     Argument(0, 0), Row(CilOperation.LoadNull, 1), Row(CilOperation.LoadNull, 2), Calls(CilOperation.CallVirtual, Invoke, 3),
                     Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0))),
-                delegateCalls: new DelegateCalls((Target, null))),
-            new Heighted(new CachedDelegateCreationView(new Fields(holds), Resolver.Instance, new NonFallthroughEntryFinder())), new Constants());
+                delegateCalls: new DelegateCalls((Target, null))), new NoTests(), new NoTests()));
 
         var rewritten = specializer.Rewrite(body);
 

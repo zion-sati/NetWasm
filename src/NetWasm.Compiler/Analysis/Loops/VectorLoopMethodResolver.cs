@@ -39,6 +39,13 @@ internal abstract record VectorLoopMethod(string Type, string Name)
 
     public static VectorLoopMethod GetElement { get; } = new GenericMethod("System.Runtime.Intrinsics.Vector128", "GetElement", 2);
 
+    // A generic Vector128 method of two vectors: Equals<T>, for instance, whose lanes are a mask, EqualsAny<T> and
+    // EqualsAll<T>, which test that mask's lanes, or Max<T>.
+    public static VectorLoopMethod Binary(string name) => new GenericMethod("System.Runtime.Intrinsics.Vector128", name, 2);
+
+    // Vector128.WidenLower(Vector128<int>) or WidenUpper: two of the lanes, sign extended to 64 bits.
+    public static VectorLoopMethod WidenInt32(string name) => new WidenInt32Method(name);
+
     // Vector128.WithElement<T>(Vector128<T>, int, T): the vector with one lane replaced.
     public static VectorLoopMethod WithElement { get; } = new GenericMethod("System.Runtime.Intrinsics.Vector128", "WithElement", 3);
 
@@ -101,6 +108,17 @@ internal abstract record VectorLoopMethod(string Type, string Name)
         public override CliGenericContext Context(CliTypeIdentity lane) => new([], [lane]);
     }
 
+    private sealed record WidenInt32Method(string Half) : VectorLoopMethod("System.Runtime.Intrinsics.Vector128", Half)
+    {
+        public override bool Matches(MethodDefinitionModel method) =>
+            method.GenericArity == 0 &&
+            method.Signature.ParameterSignatureTypes is [var vector] &&
+            vector.TypeArguments is [var lane] &&
+            lane.CanonicalName == "primitive:i4";
+
+        public override CliGenericContext Context(CliTypeIdentity lane) => new([], []);
+    }
+
     private sealed record CreateInt32Method() : VectorLoopMethod("System.Runtime.Intrinsics.Vector128", "Create")
     {
         public override bool Matches(MethodDefinitionModel method) =>
@@ -143,7 +161,7 @@ internal sealed class VectorLoopMethodResolver(
     public MethodInstanceModel Resolve(VectorLoopMethod method, CliTypeIdentity lane) =>
         _instances.GetOrAdd((method, lane.CanonicalName), _ =>
         {
-            var definition = types.FindType(method.Type).Methods.Select(methods.GetMethod)
+            var definition = types.FindType(method.Type, "a vectorized loop").Methods.Select(methods.GetMethod)
                 .ContractMember(candidate => candidate.Name == method.Name && method.Matches(candidate), method.Type,
                     method.Name);
             return instances.ResolveMethodInstance(definition.Key.Assembly, definition.Key.MetadataToken,

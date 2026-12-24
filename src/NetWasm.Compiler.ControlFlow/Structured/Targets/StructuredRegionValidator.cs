@@ -52,8 +52,8 @@ internal sealed class StructuredRegionValidator(
                 var dispatcher = (StructuredDispatcher)region;
                 var blocks = dispatcher.Blocks.Select(block => block.Occurrence.Block).ToHashSet();
                 var exits = dispatcher.Exits.Select(exit => exit.Target).ToHashSet();
-                if (dispatcher.EntryBlock is { } entry && !blocks.Contains(entry))
-                    throw new InvalidOperationException("A dispatcher entry does not reference one of its blocks.");
+                if (dispatcher.EntryBlock is { } entry && !blocks.Contains(entry) && !exits.Contains(entry))
+                    throw new InvalidOperationException("A dispatcher entry has no block or exit.");
                 foreach (var block in dispatcher.Blocks)
                 {
                     _occurrences.Validate(block.Occurrence, method, scope.ActiveGroup, allowConditional: true);

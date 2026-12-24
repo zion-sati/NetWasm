@@ -3,11 +3,10 @@
 
 using System.Collections.Generic;
 using System;
+using System.Linq;
 using NetWasm.Compiler.ComponentModel.Inlining;
 
 namespace NetWasm.Compiler.ComponentModel.Merging;
-
-public readonly record struct WasmMergeRange(int Start, int Length);
 
 internal sealed record WasmMergeImport(string Module, string Name, byte Kind, uint Type, WasmMergeRange Descriptor);
 
@@ -27,15 +26,17 @@ internal sealed class WasmMergeModule
     private readonly WasmInlineAnnotationSelection _inlineAnnotations;
     private bool _sawInlineHints;
 
-    private WasmMergeModule(string name, byte[] bytes, WasmInlineAnnotationSelection inlineAnnotations)
+    private WasmMergeModule(string name, byte[] bytes, WasmInlineAnnotationSelection inlineAnnotations, bool hasInternalExports)
     {
         Name = name;
+        HasInternalExports = hasInternalExports;
         Bytes = bytes;
         _inlineAnnotations = inlineAnnotations;
     }
 
     public string Name { get; }
     public byte[] Bytes { get; }
+    public bool HasInternalExports { get; }
     public List<WasmMergeRange> Types { get; } = [];
     public List<WasmMergeImport> Imports { get; } = [];
     // Each kind's imports, as positions in Imports: an import's index in its kind's space.
@@ -85,8 +86,24 @@ internal sealed class WasmMergeModule
             throw WasmMergeRead.Invalid(
                 $"'{input.Name}' declares {module.Functions.Count} functions but holds {module.Bodies.Count} bodies");
         }
+        if (input.Redirection is { } redirection) module.Redirect(redirection);
+        if (input.StartExport is { } start) module.Start ??= module.FunctionExported(start);
         return module;
     }
+
+    private void Redirect(WasmImportRedirection redirection)
+    {
+        for (var index = 0; index < Imports.Count; index++)
+        {
+            var import = Imports[index];
+            if (import.Kind == FunctionKind && import.Module == redirection.From && redirection.Names.Contains(import.Name))
+                Imports[index] = import with { Module = redirection.To };
+        }
+    }
+
+    private uint FunctionExported(string name) =>
+        (Exports.FirstOrDefault(export => export.Kind == FunctionKind && export.Name == name) ??
+            throw WasmMergeRead.Invalid($"'{Name}' does not export the function '{name}' it starts with")).Index;
 
     // The module's imports alone, read as Parse reads them; every other section is skipped unread.
     public static List<WasmMergeImport> ParseImports(WasmMergeInput input) =>
@@ -94,7 +111,7 @@ internal sealed class WasmMergeModule
 
     private static WasmMergeModule Read(WasmMergeInput input, Func<byte, bool> sections)
     {
-        var module = new WasmMergeModule(input.Name, input.Module, input.InlineAnnotations);
+        var module = new WasmMergeModule(input.Name, input.Module, input.InlineAnnotations, input.HasInternalExports);
         ReadOnlySpan<byte> bytes = input.Module;
         if (!bytes.StartsWith(WasmBinaryFormat.Header))
             throw WasmMergeRead.Invalid($"'{input.Name}' is not a WebAssembly core module");

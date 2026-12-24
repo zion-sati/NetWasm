@@ -11,6 +11,7 @@ using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
@@ -20,6 +21,7 @@ internal sealed class StructuredControlFlowEmitter(
     IControlFlowDispatcherEmitter dispatchers,
     IArrayLoopEntryNullCheckEmitter arrayEntryChecks,
     ILazyRootFrameEmitter lazyRootFrames,
+    ILoopRootPublicationEmitter loopRoots,
     ILogger<WasmModuleEmitterFactory>? diagnosticLogger = null) :
     IStructuredControlFlowEmitter
 {
@@ -40,6 +42,8 @@ internal sealed class StructuredControlFlowEmitter(
 
     private readonly ILazyRootFrameEmitter _lazyRootFrames =
         lazyRootFrames ?? throw new ArgumentNullException(nameof(lazyRootFrames));
+    private readonly ILoopRootPublicationEmitter _loopRoots =
+        loopRoots ?? throw new ArgumentNullException(nameof(loopRoots));
 
     private readonly IControlFlowDispatcherEmitter _dispatchers =
         dispatchers ?? throw new ArgumentNullException(nameof(dispatchers));
@@ -688,12 +692,14 @@ internal sealed class StructuredControlFlowEmitter(
         ConditionValue condition)
         => conditions.Emit(code, context, condition);
 
-    // A loop the lazy frame plan names enters the frame before it begins, so its passes run with it entered.
+    // A loop the lazy frame plan names enters the frame before it begins, so its passes run with it entered; the root
+    // slots it keeps for all its passes are written next.
     private void EnterBeforeLoop(IWasmInstructionWriter code, StructuredRegion loop, MethodEmissionContext context)
     {
         if (context.LazyRootFrame?.EntryLoops.Contains(loop) == true)
         {
             _lazyRootFrames.Emit(code, LazyRootFrameStep.Ensure, context);
         }
+        _loopRoots.Emit(code, loop, context);
     }
 }

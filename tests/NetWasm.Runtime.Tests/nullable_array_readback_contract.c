@@ -18,7 +18,7 @@ static void mark_word(uintptr_t *bitmap, size_t bit)
 }
 int main(void)
 {
-    initialize(0, 8, 8);
+    initialize(0, 8);
     uintptr_t box_bits = 0, value_bits = 0, nullable_bits = 0, array_bits = 0;
     mark_word(&box_bits, 1);
     mark_word(&value_bits, 0);

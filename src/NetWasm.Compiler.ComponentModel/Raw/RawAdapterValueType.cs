@@ -72,6 +72,13 @@ internal sealed class RawAdapterValueType
     /// <summary>The kind behind any aliases.</summary>
     public RawAdapterValueType Underlying => Kind == CanonicalAbiTypeKind.Alias ? Element!.Underlying : this;
 
+    /// <summary>
+    /// Whether JavaScript writes none as undefined, so a record may leave the field out. An option of an option
+    /// needs a tag to tell its two empty values apart.
+    /// </summary>
+    public bool IsUntaggedOption =>
+        Kind == CanonicalAbiTypeKind.Option && Element!.Underlying.Kind != CanonicalAbiTypeKind.Option;
+
     /// <summary>The cases of an option, result or variant, each with its payload type or null.</summary>
     public ImmutableArray<RawAdapterValueType?> SelectionTypes => Kind switch
     {

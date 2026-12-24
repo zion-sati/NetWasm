@@ -82,7 +82,10 @@ public sealed class FunctionImportPlacerTests
         public NativeImportPlan Plan(IEnumerable<MethodInstanceModel> methods)
         {
             var import = new WasmFunctionImport("env", "read", new([], CliValueKind.Void));
-            return new([new(Instance(0x06000070), null!, import), new(Instance(0x06000071), null!, import)]);
+            var signature = MethodSignatureModel.Create(CliValueKind.Void);
+            var abi = NativeAbiTestSupport.Plan(
+                new("env", "read", System.Reflection.MethodImportAttributes.CallingConventionCDecl, false, false, null), signature, signature);
+            return new([new(Instance(0x06000070), abi, import), new(Instance(0x06000071), abi, import)]);
         }
 
         public NativeCallbackPlan Build(
@@ -93,8 +96,9 @@ public sealed class FunctionImportPlacerTests
             return Callbacks = new([new(callback, null!, "symbol", "import", "thunk", "getter", new(firstGetterIndex))]);
         }
 
-        public NativeCallSitePlan Plan(IEnumerable<NativeCallSiteUse> uses, int firstImportIndex)
+        public NativeCallSitePlan Plan(IEnumerable<NativeCallSiteUse> uses, NativeCallbackPlan callbacks, int firstImportIndex)
         {
+            Assert.Same(Callbacks ?? NativeCallbackPlan.Empty, callbacks);
             Uses = [.. uses];
             FirstTrampoline = firstImportIndex;
             return Trampolines = new([new("trampoline", new([], CliValueKind.Void), new(firstImportIndex))], ImmutableDictionary<string, NativeCallSiteLowering>.Empty);

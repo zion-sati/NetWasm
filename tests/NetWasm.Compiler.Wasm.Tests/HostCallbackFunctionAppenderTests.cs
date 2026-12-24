@@ -32,6 +32,7 @@ public sealed class HostCallbackFunctionAppenderTests
             4,
             indices,
             callback,
+            "callback",
             EmptyFunctionIndices(),
             TestRuntimeInitialization.Create(256),
             EmptyInteropImports(),
@@ -58,21 +59,23 @@ public sealed class HostCallbackFunctionAppenderTests
         var boundaries = new List<ManagedBoundaryPlanEntry>();
 
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            null!, 0, indices, callback, functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
+            null!, 0, indices, callback, "callback", functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
         Assert.Throws<ArgumentOutOfRangeException>(() => appender.Append(
-            functions, -1, indices, callback, functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
+            functions, -1, indices, callback, "callback", functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, null!, callback, functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
+            functions, 0, null!, callback, "callback", functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, null!, functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
+            functions, 0, indices, null!, "callback", functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
+        Assert.Throws<ArgumentException>(() => appender.Append(
+            functions, 0, indices, callback, " ", functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, callback, null!, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
+            functions, 0, indices, callback, "callback", null!, TestRuntimeInitialization.Create(0), imports, CoreImports, boundaries));
         Assert.Throws<ArgumentOutOfRangeException>(() => appender.Append(
-            functions, 0, indices, callback, functionIndices, TestRuntimeInitialization.Create(-1), imports, CoreImports, boundaries));
+            functions, 0, indices, callback, "callback", functionIndices, TestRuntimeInitialization.Create(-1), imports, CoreImports, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, callback, functionIndices, TestRuntimeInitialization.Create(0), null!, CoreImports, boundaries));
+            functions, 0, indices, callback, "callback", functionIndices, TestRuntimeInitialization.Create(0), null!, CoreImports, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, callback, functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, null!));
+            functions, 0, indices, callback, "callback", functionIndices, TestRuntimeInitialization.Create(0), imports, CoreImports, null!));
     }
 
     private static IHostCallbackFunctionAppender CreateAppender() => new[]
@@ -96,7 +99,7 @@ public sealed class HostCallbackFunctionAppenderTests
                 isValueType: false),
             [],
             method.Signature);
-        return new(EmitterTestSupport.EntryKey, 0, instance, "callback");
+        return new(EmitterTestSupport.EntryKey, 0, instance);
     }
 
     private static FunctionIndexMap EmptyFunctionIndices() => new(

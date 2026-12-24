@@ -323,12 +323,11 @@ public sealed class WasmModulePlannerTests
             witImportMethods: [witImport, equivalentWitImport],
             hostCallbacks:
             [
-                new HostCallbackDeclaration(EntryKey, 0, invoke, "invoke"),
+                new HostCallbackDeclaration(EntryKey, 0, invoke),
                 new HostCallbackDeclaration(
                     EntryKey,
                     1,
-                    program.SecondInvokeInstance,
-                    "second"),
+                    program.SecondInvokeInstance),
             ],
             callableMethods: CreateCallableMethods(program, methods.Keys)) with
         {
@@ -625,7 +624,7 @@ public sealed class WasmModulePlannerTests
             [],
             ImmutableDictionary<string, EntityKey>.Empty,
             hostCallbacks:
-            [new HostCallbackDeclaration(EntryKey, 0, invoke, "callback")],
+            [new HostCallbackDeclaration(EntryKey, 0, invoke)],
             componentContract: componentContract,
             moduleProfile: WasmModuleProfile.ComponentCoreModule,
             entryPointProfile: WasmEntryPointProfile.Internal,
@@ -747,7 +746,7 @@ public sealed class WasmModulePlannerTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(
                 new ManagedMethodIdentityFactory(),

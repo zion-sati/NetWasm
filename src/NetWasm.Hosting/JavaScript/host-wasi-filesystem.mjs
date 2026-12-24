@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: MIT
+
+// The files of a program that reads or writes them: a file system in memory, which JavaScript mounts files into, beside
+// the program's own files. It answers at once, so no call of the program waits. The functions of the program's imports
+// are in host-wasi-file-paths.mjs and host-wasi-file-streams.mjs, and a program loads those it calls.
+
+import { createInteropHandleTable } from "./interop-handle-table.mjs";
+import { writeOutcome } from "./host-wasi-file-types.mjs";
+import { createWasiFilesystem } from "./wasi-filesystem.mjs";
+
+const programDirectory = "/netwasm-sidecars";
+// The state of an async call that has already returned.
+const returned = 2;
+
+// `files` are the program's own, by name, and `hostFiles` the file system in memory.
+export function createFileSystem(host, canonical, { files, hostFiles }) {
+  const system = createWasiFilesystem(Object.freeze({
+    hostFiles,
+    preopens: Object.freeze([Object.freeze({ access: "readWrite", guestPath: "/", hostPath: "/" })]),
+  }));
+  for (const [name, bytes] of files) system.mountReadOnlyFile({ guestPath: `${programDirectory}/${name}`, bytes });
+  host.closing.push(system.dispose);
+  // What the program holds by number: descriptors, streams and futures.
+  const handles = createInteropHandleTable();
+  return Object.freeze({
+    canonical,
+    handles,
+    getDirectories: system.preopens.getDirectories,
+    // Calls a descriptor's method and writes its outcome, whose value `writeValue` writes `offset` bytes in.
+    run(result, descriptor, method, given, offset, writeValue) {
+      writeOutcome(canonical, canonical.toNumber(result), handles.get(descriptor)[method](...given), offset, writeValue);
+      return returned;
+    },
+  });
+}

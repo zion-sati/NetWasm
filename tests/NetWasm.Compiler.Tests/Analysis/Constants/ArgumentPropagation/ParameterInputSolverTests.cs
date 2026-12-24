@@ -96,4 +96,19 @@ public sealed class ParameterInputSolverTests
     {
         Assert.Throws<InvalidOperationException>(() => Solve([[Call(Callee, Int(1)), Call(Callee, Int(1), Int(2))], []], [[[1], [1]], []]));
     }
+
+    [Fact]
+    public void AForwardedObjectLosesItsClassWhereAnotherCallerPassesOneOfAnother()
+    {
+        var text = new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
+        var number = new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("int32", CliValueKind.I4, isValueType: true));
+
+        // 0 passes a string to 1 and 2; 1 passes its own on to 2, and 3 passes 1 a number.
+        var inputs = Solve(
+            [[Call(Callee, text), Call(Callee, text)], [Forward(0)], [], [Call(Callee, number)]],
+            [[[1], [2]], [[2]], [], [[1]]]);
+
+        Assert.Equal([new ScalarConstant.ObjectOfSeveralTypes()], inputs[1]![0]!);
+        Assert.Equal([new ScalarConstant.ObjectOfSeveralTypes()], inputs[2]![0]!);
+    }
 }

@@ -24,25 +24,19 @@ internal enum MethodTag
 
 internal readonly struct Method
 {
-    public static Method Get() => new(MethodTag.Get);
-    public static Method Head() => new(MethodTag.Head);
-    public static Method Post() => new(MethodTag.Post);
-    public static Method Put() => new(MethodTag.Put);
-    public static Method Delete() => new(MethodTag.Delete);
-    public static Method Connect() => new(MethodTag.Connect);
-    public static Method Options() => new(MethodTag.Options);
-    public static Method Trace() => new(MethodTag.Trace);
-    public static Method Patch() => new(MethodTag.Patch);
-    public static Method Other(string value) => new(MethodTag.Other, other: value);
+    public static Method Get() => new() { Tag = MethodTag.Get };
+    public static Method Head() => new() { Tag = MethodTag.Head };
+    public static Method Post() => new() { Tag = MethodTag.Post };
+    public static Method Put() => new() { Tag = MethodTag.Put };
+    public static Method Delete() => new() { Tag = MethodTag.Delete };
+    public static Method Connect() => new() { Tag = MethodTag.Connect };
+    public static Method Options() => new() { Tag = MethodTag.Options };
+    public static Method Trace() => new() { Tag = MethodTag.Trace };
+    public static Method Patch() => new() { Tag = MethodTag.Patch };
+    public static Method Other(string value) => new() { Tag = MethodTag.Other, OtherValue = value };
 
-    private Method(MethodTag tag, string other = default!)
-    {
-        Tag = tag;
-        OtherValue = other;
-    }
-
-    public MethodTag Tag { get; }
-    public string OtherValue { get; }
+    public MethodTag Tag { get; private init; }
+    public string OtherValue { get; private init; }
 }
 
 internal enum SchemeTag
@@ -54,18 +48,12 @@ internal enum SchemeTag
 
 internal readonly struct Scheme
 {
-    public static Scheme HTTP() => new(SchemeTag.HTTP);
-    public static Scheme HTTPS() => new(SchemeTag.HTTPS);
-    public static Scheme Other(string value) => new(SchemeTag.Other, other: value);
+    public static Scheme HTTP() => new() { Tag = SchemeTag.HTTP };
+    public static Scheme HTTPS() => new() { Tag = SchemeTag.HTTPS };
+    public static Scheme Other(string value) => new() { Tag = SchemeTag.Other, OtherValue = value };
 
-    private Scheme(SchemeTag tag, string other = default!)
-    {
-        Tag = tag;
-        OtherValue = other;
-    }
-
-    public SchemeTag Tag { get; }
-    public string OtherValue { get; }
+    public SchemeTag Tag { get; private init; }
+    public string OtherValue { get; private init; }
 }
 
 internal readonly struct DNSErrorPayload
@@ -155,82 +143,62 @@ internal enum ErrorCodeTag
 
 internal readonly struct ErrorCode
 {
-    public static ErrorCode DNSTimeout() => new(ErrorCodeTag.DNSTimeout);
-    public static ErrorCode DNSError(DNSErrorPayload value) => new(ErrorCodeTag.DNSError, dNSError: value);
-    public static ErrorCode DestinationNotFound() => new(ErrorCodeTag.DestinationNotFound);
-    public static ErrorCode DestinationUnavailable() => new(ErrorCodeTag.DestinationUnavailable);
-    public static ErrorCode DestinationIPProhibited() => new(ErrorCodeTag.DestinationIPProhibited);
-    public static ErrorCode DestinationIPUnroutable() => new(ErrorCodeTag.DestinationIPUnroutable);
-    public static ErrorCode ConnectionRefused() => new(ErrorCodeTag.ConnectionRefused);
-    public static ErrorCode ConnectionTerminated() => new(ErrorCodeTag.ConnectionTerminated);
-    public static ErrorCode ConnectionTimeout() => new(ErrorCodeTag.ConnectionTimeout);
-    public static ErrorCode ConnectionReadTimeout() => new(ErrorCodeTag.ConnectionReadTimeout);
-    public static ErrorCode ConnectionWriteTimeout() => new(ErrorCodeTag.ConnectionWriteTimeout);
-    public static ErrorCode ConnectionLimitReached() => new(ErrorCodeTag.ConnectionLimitReached);
-    public static ErrorCode TLSProtocolError() => new(ErrorCodeTag.TLSProtocolError);
-    public static ErrorCode TLSCertificateError() => new(ErrorCodeTag.TLSCertificateError);
-    public static ErrorCode TLSAlertReceived(TLSAlertReceivedPayload value) => new(ErrorCodeTag.TLSAlertReceived, tLSAlertReceived: value);
-    public static ErrorCode HTTPRequestDenied() => new(ErrorCodeTag.HTTPRequestDenied);
-    public static ErrorCode HTTPRequestLengthRequired() => new(ErrorCodeTag.HTTPRequestLengthRequired);
-    public static ErrorCode HTTPRequestBodySize(WitOption<ulong> value) => new(ErrorCodeTag.HTTPRequestBodySize, hTTPRequestBodySize: value);
-    public static ErrorCode HTTPRequestMethodInvalid() => new(ErrorCodeTag.HTTPRequestMethodInvalid);
-    public static ErrorCode HTTPRequestURIInvalid() => new(ErrorCodeTag.HTTPRequestURIInvalid);
-    public static ErrorCode HTTPRequestURITooLong() => new(ErrorCodeTag.HTTPRequestURITooLong);
-    public static ErrorCode HTTPRequestHeaderSectionSize(WitOption<uint> value) => new(ErrorCodeTag.HTTPRequestHeaderSectionSize, hTTPRequestHeaderSectionSize: value);
-    public static ErrorCode HTTPRequestHeaderSize(WitOption<FieldSizePayload> value) => new(ErrorCodeTag.HTTPRequestHeaderSize, hTTPRequestHeaderSize: value);
-    public static ErrorCode HTTPRequestTrailerSectionSize(WitOption<uint> value) => new(ErrorCodeTag.HTTPRequestTrailerSectionSize, hTTPRequestTrailerSectionSize: value);
-    public static ErrorCode HTTPRequestTrailerSize(FieldSizePayload value) => new(ErrorCodeTag.HTTPRequestTrailerSize, hTTPRequestTrailerSize: value);
-    public static ErrorCode HTTPResponseIncomplete() => new(ErrorCodeTag.HTTPResponseIncomplete);
-    public static ErrorCode HTTPResponseHeaderSectionSize(WitOption<uint> value) => new(ErrorCodeTag.HTTPResponseHeaderSectionSize, hTTPResponseHeaderSectionSize: value);
-    public static ErrorCode HTTPResponseHeaderSize(FieldSizePayload value) => new(ErrorCodeTag.HTTPResponseHeaderSize, hTTPResponseHeaderSize: value);
-    public static ErrorCode HTTPResponseBodySize(WitOption<ulong> value) => new(ErrorCodeTag.HTTPResponseBodySize, hTTPResponseBodySize: value);
-    public static ErrorCode HTTPResponseTrailerSectionSize(WitOption<uint> value) => new(ErrorCodeTag.HTTPResponseTrailerSectionSize, hTTPResponseTrailerSectionSize: value);
-    public static ErrorCode HTTPResponseTrailerSize(FieldSizePayload value) => new(ErrorCodeTag.HTTPResponseTrailerSize, hTTPResponseTrailerSize: value);
-    public static ErrorCode HTTPResponseTransferCoding(WitOption<string> value) => new(ErrorCodeTag.HTTPResponseTransferCoding, hTTPResponseTransferCoding: value);
-    public static ErrorCode HTTPResponseContentCoding(WitOption<string> value) => new(ErrorCodeTag.HTTPResponseContentCoding, hTTPResponseContentCoding: value);
-    public static ErrorCode HTTPResponseTimeout() => new(ErrorCodeTag.HTTPResponseTimeout);
-    public static ErrorCode HTTPUpgradeFailed() => new(ErrorCodeTag.HTTPUpgradeFailed);
-    public static ErrorCode HTTPProtocolError() => new(ErrorCodeTag.HTTPProtocolError);
-    public static ErrorCode LoopDetected() => new(ErrorCodeTag.LoopDetected);
-    public static ErrorCode ConfigurationError() => new(ErrorCodeTag.ConfigurationError);
-    public static ErrorCode InternalError(WitOption<string> value) => new(ErrorCodeTag.InternalError, internalError: value);
+    public static ErrorCode DNSTimeout() => new() { Tag = ErrorCodeTag.DNSTimeout };
+    public static ErrorCode DNSError(DNSErrorPayload value) => new() { Tag = ErrorCodeTag.DNSError, DNSErrorValue = value };
+    public static ErrorCode DestinationNotFound() => new() { Tag = ErrorCodeTag.DestinationNotFound };
+    public static ErrorCode DestinationUnavailable() => new() { Tag = ErrorCodeTag.DestinationUnavailable };
+    public static ErrorCode DestinationIPProhibited() => new() { Tag = ErrorCodeTag.DestinationIPProhibited };
+    public static ErrorCode DestinationIPUnroutable() => new() { Tag = ErrorCodeTag.DestinationIPUnroutable };
+    public static ErrorCode ConnectionRefused() => new() { Tag = ErrorCodeTag.ConnectionRefused };
+    public static ErrorCode ConnectionTerminated() => new() { Tag = ErrorCodeTag.ConnectionTerminated };
+    public static ErrorCode ConnectionTimeout() => new() { Tag = ErrorCodeTag.ConnectionTimeout };
+    public static ErrorCode ConnectionReadTimeout() => new() { Tag = ErrorCodeTag.ConnectionReadTimeout };
+    public static ErrorCode ConnectionWriteTimeout() => new() { Tag = ErrorCodeTag.ConnectionWriteTimeout };
+    public static ErrorCode ConnectionLimitReached() => new() { Tag = ErrorCodeTag.ConnectionLimitReached };
+    public static ErrorCode TLSProtocolError() => new() { Tag = ErrorCodeTag.TLSProtocolError };
+    public static ErrorCode TLSCertificateError() => new() { Tag = ErrorCodeTag.TLSCertificateError };
+    public static ErrorCode TLSAlertReceived(TLSAlertReceivedPayload value) => new() { Tag = ErrorCodeTag.TLSAlertReceived, TLSAlertReceivedValue = value };
+    public static ErrorCode HTTPRequestDenied() => new() { Tag = ErrorCodeTag.HTTPRequestDenied };
+    public static ErrorCode HTTPRequestLengthRequired() => new() { Tag = ErrorCodeTag.HTTPRequestLengthRequired };
+    public static ErrorCode HTTPRequestBodySize(WitOption<ulong> value) => new() { Tag = ErrorCodeTag.HTTPRequestBodySize, HTTPRequestBodySizeValue = value };
+    public static ErrorCode HTTPRequestMethodInvalid() => new() { Tag = ErrorCodeTag.HTTPRequestMethodInvalid };
+    public static ErrorCode HTTPRequestURIInvalid() => new() { Tag = ErrorCodeTag.HTTPRequestURIInvalid };
+    public static ErrorCode HTTPRequestURITooLong() => new() { Tag = ErrorCodeTag.HTTPRequestURITooLong };
+    public static ErrorCode HTTPRequestHeaderSectionSize(WitOption<uint> value) => new() { Tag = ErrorCodeTag.HTTPRequestHeaderSectionSize, HTTPRequestHeaderSectionSizeValue = value };
+    public static ErrorCode HTTPRequestHeaderSize(WitOption<FieldSizePayload> value) => new() { Tag = ErrorCodeTag.HTTPRequestHeaderSize, HTTPRequestHeaderSizeValue = value };
+    public static ErrorCode HTTPRequestTrailerSectionSize(WitOption<uint> value) => new() { Tag = ErrorCodeTag.HTTPRequestTrailerSectionSize, HTTPRequestTrailerSectionSizeValue = value };
+    public static ErrorCode HTTPRequestTrailerSize(FieldSizePayload value) => new() { Tag = ErrorCodeTag.HTTPRequestTrailerSize, HTTPRequestTrailerSizeValue = value };
+    public static ErrorCode HTTPResponseIncomplete() => new() { Tag = ErrorCodeTag.HTTPResponseIncomplete };
+    public static ErrorCode HTTPResponseHeaderSectionSize(WitOption<uint> value) => new() { Tag = ErrorCodeTag.HTTPResponseHeaderSectionSize, HTTPResponseHeaderSectionSizeValue = value };
+    public static ErrorCode HTTPResponseHeaderSize(FieldSizePayload value) => new() { Tag = ErrorCodeTag.HTTPResponseHeaderSize, HTTPResponseHeaderSizeValue = value };
+    public static ErrorCode HTTPResponseBodySize(WitOption<ulong> value) => new() { Tag = ErrorCodeTag.HTTPResponseBodySize, HTTPResponseBodySizeValue = value };
+    public static ErrorCode HTTPResponseTrailerSectionSize(WitOption<uint> value) => new() { Tag = ErrorCodeTag.HTTPResponseTrailerSectionSize, HTTPResponseTrailerSectionSizeValue = value };
+    public static ErrorCode HTTPResponseTrailerSize(FieldSizePayload value) => new() { Tag = ErrorCodeTag.HTTPResponseTrailerSize, HTTPResponseTrailerSizeValue = value };
+    public static ErrorCode HTTPResponseTransferCoding(WitOption<string> value) => new() { Tag = ErrorCodeTag.HTTPResponseTransferCoding, HTTPResponseTransferCodingValue = value };
+    public static ErrorCode HTTPResponseContentCoding(WitOption<string> value) => new() { Tag = ErrorCodeTag.HTTPResponseContentCoding, HTTPResponseContentCodingValue = value };
+    public static ErrorCode HTTPResponseTimeout() => new() { Tag = ErrorCodeTag.HTTPResponseTimeout };
+    public static ErrorCode HTTPUpgradeFailed() => new() { Tag = ErrorCodeTag.HTTPUpgradeFailed };
+    public static ErrorCode HTTPProtocolError() => new() { Tag = ErrorCodeTag.HTTPProtocolError };
+    public static ErrorCode LoopDetected() => new() { Tag = ErrorCodeTag.LoopDetected };
+    public static ErrorCode ConfigurationError() => new() { Tag = ErrorCodeTag.ConfigurationError };
+    public static ErrorCode InternalError(WitOption<string> value) => new() { Tag = ErrorCodeTag.InternalError, InternalErrorValue = value };
 
-    private ErrorCode(ErrorCodeTag tag, DNSErrorPayload dNSError = default!, TLSAlertReceivedPayload tLSAlertReceived = default!, WitOption<ulong> hTTPRequestBodySize = default!, WitOption<uint> hTTPRequestHeaderSectionSize = default!, WitOption<FieldSizePayload> hTTPRequestHeaderSize = default!, WitOption<uint> hTTPRequestTrailerSectionSize = default!, FieldSizePayload hTTPRequestTrailerSize = default!, WitOption<uint> hTTPResponseHeaderSectionSize = default!, FieldSizePayload hTTPResponseHeaderSize = default!, WitOption<ulong> hTTPResponseBodySize = default!, WitOption<uint> hTTPResponseTrailerSectionSize = default!, FieldSizePayload hTTPResponseTrailerSize = default!, WitOption<string> hTTPResponseTransferCoding = default!, WitOption<string> hTTPResponseContentCoding = default!, WitOption<string> internalError = default!)
-    {
-        Tag = tag;
-        DNSErrorValue = dNSError;
-        TLSAlertReceivedValue = tLSAlertReceived;
-        HTTPRequestBodySizeValue = hTTPRequestBodySize;
-        HTTPRequestHeaderSectionSizeValue = hTTPRequestHeaderSectionSize;
-        HTTPRequestHeaderSizeValue = hTTPRequestHeaderSize;
-        HTTPRequestTrailerSectionSizeValue = hTTPRequestTrailerSectionSize;
-        HTTPRequestTrailerSizeValue = hTTPRequestTrailerSize;
-        HTTPResponseHeaderSectionSizeValue = hTTPResponseHeaderSectionSize;
-        HTTPResponseHeaderSizeValue = hTTPResponseHeaderSize;
-        HTTPResponseBodySizeValue = hTTPResponseBodySize;
-        HTTPResponseTrailerSectionSizeValue = hTTPResponseTrailerSectionSize;
-        HTTPResponseTrailerSizeValue = hTTPResponseTrailerSize;
-        HTTPResponseTransferCodingValue = hTTPResponseTransferCoding;
-        HTTPResponseContentCodingValue = hTTPResponseContentCoding;
-        InternalErrorValue = internalError;
-    }
-
-    public ErrorCodeTag Tag { get; }
-    public DNSErrorPayload DNSErrorValue { get; }
-    public TLSAlertReceivedPayload TLSAlertReceivedValue { get; }
-    public WitOption<ulong> HTTPRequestBodySizeValue { get; }
-    public WitOption<uint> HTTPRequestHeaderSectionSizeValue { get; }
-    public WitOption<FieldSizePayload> HTTPRequestHeaderSizeValue { get; }
-    public WitOption<uint> HTTPRequestTrailerSectionSizeValue { get; }
-    public FieldSizePayload HTTPRequestTrailerSizeValue { get; }
-    public WitOption<uint> HTTPResponseHeaderSectionSizeValue { get; }
-    public FieldSizePayload HTTPResponseHeaderSizeValue { get; }
-    public WitOption<ulong> HTTPResponseBodySizeValue { get; }
-    public WitOption<uint> HTTPResponseTrailerSectionSizeValue { get; }
-    public FieldSizePayload HTTPResponseTrailerSizeValue { get; }
-    public WitOption<string> HTTPResponseTransferCodingValue { get; }
-    public WitOption<string> HTTPResponseContentCodingValue { get; }
-    public WitOption<string> InternalErrorValue { get; }
+    public ErrorCodeTag Tag { get; private init; }
+    public DNSErrorPayload DNSErrorValue { get; private init; }
+    public TLSAlertReceivedPayload TLSAlertReceivedValue { get; private init; }
+    public WitOption<ulong> HTTPRequestBodySizeValue { get; private init; }
+    public WitOption<uint> HTTPRequestHeaderSectionSizeValue { get; private init; }
+    public WitOption<FieldSizePayload> HTTPRequestHeaderSizeValue { get; private init; }
+    public WitOption<uint> HTTPRequestTrailerSectionSizeValue { get; private init; }
+    public FieldSizePayload HTTPRequestTrailerSizeValue { get; private init; }
+    public WitOption<uint> HTTPResponseHeaderSectionSizeValue { get; private init; }
+    public FieldSizePayload HTTPResponseHeaderSizeValue { get; private init; }
+    public WitOption<ulong> HTTPResponseBodySizeValue { get; private init; }
+    public WitOption<uint> HTTPResponseTrailerSectionSizeValue { get; private init; }
+    public FieldSizePayload HTTPResponseTrailerSizeValue { get; private init; }
+    public WitOption<string> HTTPResponseTransferCodingValue { get; private init; }
+    public WitOption<string> HTTPResponseContentCodingValue { get; private init; }
+    public WitOption<string> InternalErrorValue { get; private init; }
 }
 
 internal enum HeaderErrorTag
@@ -244,20 +212,14 @@ internal enum HeaderErrorTag
 
 internal readonly struct HeaderError
 {
-    public static HeaderError InvalidSyntax() => new(HeaderErrorTag.InvalidSyntax);
-    public static HeaderError Forbidden() => new(HeaderErrorTag.Forbidden);
-    public static HeaderError Immutable() => new(HeaderErrorTag.Immutable);
-    public static HeaderError SizeExceeded() => new(HeaderErrorTag.SizeExceeded);
-    public static HeaderError Other(WitOption<string> value) => new(HeaderErrorTag.Other, other: value);
+    public static HeaderError InvalidSyntax() => new() { Tag = HeaderErrorTag.InvalidSyntax };
+    public static HeaderError Forbidden() => new() { Tag = HeaderErrorTag.Forbidden };
+    public static HeaderError Immutable() => new() { Tag = HeaderErrorTag.Immutable };
+    public static HeaderError SizeExceeded() => new() { Tag = HeaderErrorTag.SizeExceeded };
+    public static HeaderError Other(WitOption<string> value) => new() { Tag = HeaderErrorTag.Other, OtherValue = value };
 
-    private HeaderError(HeaderErrorTag tag, WitOption<string> other = default!)
-    {
-        Tag = tag;
-        OtherValue = other;
-    }
-
-    public HeaderErrorTag Tag { get; }
-    public WitOption<string> OtherValue { get; }
+    public HeaderErrorTag Tag { get; private init; }
+    public WitOption<string> OtherValue { get; private init; }
 }
 
 internal enum RequestOptionsErrorTag
@@ -269,18 +231,12 @@ internal enum RequestOptionsErrorTag
 
 internal readonly struct RequestOptionsError
 {
-    public static RequestOptionsError NotSupported() => new(RequestOptionsErrorTag.NotSupported);
-    public static RequestOptionsError Immutable() => new(RequestOptionsErrorTag.Immutable);
-    public static RequestOptionsError Other(WitOption<string> value) => new(RequestOptionsErrorTag.Other, other: value);
+    public static RequestOptionsError NotSupported() => new() { Tag = RequestOptionsErrorTag.NotSupported };
+    public static RequestOptionsError Immutable() => new() { Tag = RequestOptionsErrorTag.Immutable };
+    public static RequestOptionsError Other(WitOption<string> value) => new() { Tag = RequestOptionsErrorTag.Other, OtherValue = value };
 
-    private RequestOptionsError(RequestOptionsErrorTag tag, WitOption<string> other = default!)
-    {
-        Tag = tag;
-        OtherValue = other;
-    }
-
-    public RequestOptionsErrorTag Tag { get; }
-    public WitOption<string> OtherValue { get; }
+    public RequestOptionsErrorTag Tag { get; private init; }
+    public WitOption<string> OtherValue { get; private init; }
 }
 
 
@@ -304,7 +260,7 @@ internal sealed class Fields : IDisposable
     ~Fields() => Release();
     public void Dispose() => Release();
     internal uint RawHandle => _alive && _kind == 0 ? _handle : throw new InvalidOperationException();
-    internal uint LowerImport(bool transferOwnership)
+    internal uint LowerImport(bool transferOwnership, WitSentHandles? sent = null)
     {
         if (!_alive || _kind != 0) throw new InvalidOperationException();
         var handle = _handle;
@@ -312,6 +268,7 @@ internal sealed class Fields : IDisposable
         {
             if (!_ownsHandle) throw new InvalidOperationException();
             Invalidate();
+            sent?.Add(unchecked((int)handle), static dropped => DropImported(unchecked((uint)dropped)));
         }
         return handle;
     }
@@ -354,7 +311,7 @@ internal sealed class Request : IDisposable
     ~Request() => Release();
     public void Dispose() => Release();
     internal uint RawHandle => _alive && _kind == 0 ? _handle : throw new InvalidOperationException();
-    internal uint LowerImport(bool transferOwnership)
+    internal uint LowerImport(bool transferOwnership, WitSentHandles? sent = null)
     {
         if (!_alive || _kind != 0) throw new InvalidOperationException();
         var handle = _handle;
@@ -362,6 +319,7 @@ internal sealed class Request : IDisposable
         {
             if (!_ownsHandle) throw new InvalidOperationException();
             Invalidate();
+            sent?.Add(unchecked((int)handle), static dropped => DropImported(unchecked((uint)dropped)));
         }
         return handle;
     }
@@ -402,7 +360,7 @@ internal sealed class RequestOptions : IDisposable
     ~RequestOptions() => Release();
     public void Dispose() => Release();
     internal uint RawHandle => _alive && _kind == 0 ? _handle : throw new InvalidOperationException();
-    internal uint LowerImport(bool transferOwnership)
+    internal uint LowerImport(bool transferOwnership, WitSentHandles? sent = null)
     {
         if (!_alive || _kind != 0) throw new InvalidOperationException();
         var handle = _handle;
@@ -410,6 +368,7 @@ internal sealed class RequestOptions : IDisposable
         {
             if (!_ownsHandle) throw new InvalidOperationException();
             Invalidate();
+            sent?.Add(unchecked((int)handle), static dropped => DropImported(unchecked((uint)dropped)));
         }
         return handle;
     }
@@ -451,7 +410,7 @@ internal sealed class Response : IDisposable
     ~Response() => Release();
     public void Dispose() => Release();
     internal uint RawHandle => _alive && _kind == 0 ? _handle : throw new InvalidOperationException();
-    internal uint LowerImport(bool transferOwnership)
+    internal uint LowerImport(bool transferOwnership, WitSentHandles? sent = null)
     {
         if (!_alive || _kind != 0) throw new InvalidOperationException();
         var handle = _handle;
@@ -459,6 +418,7 @@ internal sealed class Response : IDisposable
         {
             if (!_ownsHandle) throw new InvalidOperationException();
             Invalidate();
+            sent?.Add(unchecked((int)handle), static dropped => DropImported(unchecked((uint)dropped)));
         }
         return handle;
     }
@@ -1558,6 +1518,36 @@ internal static partial class ClientImports
         return __managedResult;
     }
 
+    public static async global::System.Threading.Tasks.Task<WitResult<Response, ErrorCode>> Send(Request request, global::System.Threading.CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var __sent = new WitSentHandles();
+        WitResult<Response, ErrorCode> __managedResult = default!;
+        var __p0Handle = unchecked((int)request.RawHandle);
+        request.Invalidate();
+        __sent.Add(__p0Handle, static dropped => new Request(unchecked((uint)dropped), true).Dispose());
+        var __canonicalResult = CanonicalAbi.Allocate((nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8);
+        var __canonicalResultInitialized = false;
+        try
+        {
+            await CanonicalAbi.AwaitSubtask(__CanonicalWasiHttpClient032_Send(__p0Handle, __canonicalResult), __sent, cancellationToken);
+            __canonicalResultInitialized = true;
+            __managedResult = __CanonicalMarshalling.LiftType172(__canonicalResult, false);
+        }
+        finally
+        {
+            if (__canonicalResultInitialized)
+            {
+                __CanonicalMarshalling.FreeType172(__canonicalResult);
+            }
+            else
+            {
+                CanonicalAbi.Free(__canonicalResult);
+            }
+        }
+        return __managedResult;
+    }
+
     [ComponentBuiltIn("wasi:http/client@0.3.2", "[async-lower]send")]
     private static extern int __CanonicalWasiHttpClient032_Send(int __f0, nuint __result);
 
@@ -1569,19 +1559,26 @@ internal static partial class ClientExports
 
 internal static class __WitIntrinsics
 {
-    internal sealed class Stream141 : WitStreamIntrinsics
+    internal sealed class Stream141 : WitCancellableStreamIntrinsics
     {
         internal static readonly Stream141 Instance = new();
 
-        internal static global::System.IO.Stream Lift(int readable) => CanonicalAbi.LiftByteStream(readable, Instance);
+        internal static global::System.IO.Stream Lift(int readable) => CanonicalAbi.LiftCancellableByteStream(readable, Instance);
 
-        internal static int Lower(global::System.IO.Stream source) => CanonicalAbi.LowerByteStream(source, Instance);
+        internal static int Lower(global::System.IO.Stream source, WitSentHandles? sent = null)
+        {
+            var readable = CanonicalAbi.LowerByteStream(source, Instance);
+            sent?.Add(readable, static dropped => __DropReadable(dropped));
+            return readable;
+        }
 
         public override long New() => __New();
         public override int Read(int readable, nuint buffer, nuint count) => __Read(readable, buffer, count);
         public override int Write(int writable, nuint buffer, nuint count) => __Write(writable, buffer, count);
         public override void DropReadable(int readable) => __DropReadable(readable);
         public override void DropWritable(int writable) => __DropWritable(writable);
+        public override int CancelRead(int readable) => __CancelRead(readable);
+        public override int CancelWrite(int writable) => __CancelWrite(writable);
 
         [ComponentBuiltIn("wasi:http/types@0.3.2", "[stream-new-0][static]request.new")]
         private static extern long __New();
@@ -1593,6 +1590,10 @@ internal static class __WitIntrinsics
         private static extern void __DropReadable(int readable);
         [ComponentBuiltIn("wasi:http/types@0.3.2", "[stream-drop-writable-0][static]request.new")]
         private static extern void __DropWritable(int writable);
+        [ComponentBuiltIn("wasi:http/types@0.3.2", "[stream-cancel-read-0][static]request.new")]
+        private static extern int __CancelRead(int readable);
+        [ComponentBuiltIn("wasi:http/types@0.3.2", "[stream-cancel-write-0][static]request.new")]
+        private static extern int __CancelWrite(int writable);
     }
 
     internal sealed class Future146 : WitFutureIntrinsics
@@ -1602,8 +1603,12 @@ internal static class __WitIntrinsics
         internal static global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>> Lift(int readable) =>
             CanonicalAbi.LiftFuture(readable, Instance, (nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8, LiftPayload);
 
-        internal static int Lower(global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>> value) =>
-            CanonicalAbi.LowerFuture(value, Instance, (nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8, LowerPayload, ReleasePayload);
+        internal static int Lower(global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>> value, WitSentHandles? sent = null)
+        {
+            var readable = CanonicalAbi.LowerFuture(value, Instance, (nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8, LowerPayload, ReleasePayload);
+            sent?.Add(readable, static dropped => __DropReadable(dropped));
+            return readable;
+        }
 
         private static WitResult<WitOption<Fields>, ErrorCode> LiftPayload(nuint address)
         {
@@ -1641,8 +1646,12 @@ internal static class __WitIntrinsics
         internal static global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>> Lift(int readable) =>
             CanonicalAbi.LiftFuture(readable, Instance, (nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8, LiftPayload);
 
-        internal static int Lower(global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>> value) =>
-            CanonicalAbi.LowerFuture(value, Instance, (nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8, LowerPayload, ReleasePayload);
+        internal static int Lower(global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>> value, WitSentHandles? sent = null)
+        {
+            var readable = CanonicalAbi.LowerFuture(value, Instance, (nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8, LowerPayload, ReleasePayload);
+            sent?.Add(readable, static dropped => __DropReadable(dropped));
+            return readable;
+        }
 
         private static WitResult<WitUnit, ErrorCode> LiftPayload(nuint address)
         {
@@ -1784,8 +1793,8 @@ internal static class __CanonicalMarshalling
             case MethodTag.Other:
                 {
                     var __text = CanonicalAbi.LowerString(value.OtherValue);
-                    CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                    CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                    CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                    CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                 }
                 break;
             default: throw new ArgumentException();
@@ -1793,7 +1802,36 @@ internal static class __CanonicalMarshalling
     }
 
     internal static Method LiftType110(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 10) switch { 0 => Method.Get(), 1 => Method.Head(), 2 => Method.Post(), 3 => Method.Put(), 4 => Method.Delete(), 5 => Method.Connect(), 6 => Method.Options(), 7 => Method.Trace(), 8 => Method.Patch(), 9 => Method.Other(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), _ => throw new ArgumentException() };
+        LiftVariant110(address, 0, exportBoundary);
+
+    internal static Method LiftVariant110(nuint address, nuint offset, bool exportBoundary)
+    {
+        switch (CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset), 10))
+        {
+            case 0:
+                return Method.Get();
+            case 1:
+                return Method.Head();
+            case 2:
+                return Method.Post();
+            case 3:
+                return Method.Put();
+            case 4:
+                return Method.Delete();
+            case 5:
+                return Method.Connect();
+            case 6:
+                return Method.Options();
+            case 7:
+                return Method.Trace();
+            case 8:
+                return Method.Patch();
+            case 9:
+                return Method.Other(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size)));
+            default:
+                throw new ArgumentException();
+        }
+    }
 
     internal static void FreeType110(nuint address)
     {
@@ -1806,7 +1844,7 @@ internal static class __CanonicalMarshalling
         switch (CanonicalAbi.ReadByte(address, 0))
         {
             case 9:
-                CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 break;
         }
     }
@@ -1838,8 +1876,8 @@ internal static class __CanonicalMarshalling
             case SchemeTag.Other:
                 {
                     var __text = CanonicalAbi.LowerString(value.OtherValue);
-                    CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                    CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                    CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                    CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                 }
                 break;
             default: throw new ArgumentException();
@@ -1847,7 +1885,22 @@ internal static class __CanonicalMarshalling
     }
 
     internal static Scheme LiftType111(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 3) switch { 0 => Scheme.HTTP(), 1 => Scheme.HTTPS(), 2 => Scheme.Other(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), _ => throw new ArgumentException() };
+        LiftVariant111(address, 0, exportBoundary);
+
+    internal static Scheme LiftVariant111(nuint address, nuint offset, bool exportBoundary)
+    {
+        switch (CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset), 3))
+        {
+            case 0:
+                return Scheme.HTTP();
+            case 1:
+                return Scheme.HTTPS();
+            case 2:
+                return Scheme.Other(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size)));
+            default:
+                throw new ArgumentException();
+        }
+    }
 
     internal static void FreeType111(nuint address)
     {
@@ -1860,7 +1913,7 @@ internal static class __CanonicalMarshalling
         switch (CanonicalAbi.ReadByte(address, 0))
         {
             case 2:
-                CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 break;
         }
     }
@@ -1887,14 +1940,14 @@ internal static class __CanonicalMarshalling
         {
             {
                 var __text = CanonicalAbi.LowerString(value.Value);
-                CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
             }
         }
     }
 
     internal static WitOption<string> LiftType112(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size)));
 
     internal static void FreeType112(nuint address)
     {
@@ -1906,7 +1959,7 @@ internal static class __CanonicalMarshalling
     {
         if (CanonicalAbi.ReadByte(address, 0) == 1)
         {
-            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
         }
     }
 
@@ -1930,12 +1983,12 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteUInt16(address, (0 + (nuint)2), unchecked((ushort)value.Value));
+            CanonicalAbi.WriteUInt16(address, (nuint)2, unchecked((ushort)value.Value));
         }
     }
 
     internal static WitOption<ushort> LiftType113(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, (0 + (nuint)2)));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, (nuint)2));
 
     internal static void FreeType113(nuint address)
     {
@@ -1969,19 +2022,19 @@ internal static class __CanonicalMarshalling
         {
             {
                 var __text = CanonicalAbi.LowerString(value.Rcode.Value);
-                CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
             }
         }
-        CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.InfoCode.HasValue ? (byte)1 : (byte)0);
+        CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.InfoCode.HasValue ? (byte)1 : (byte)0);
         if (value.InfoCode.HasValue)
         {
-            CanonicalAbi.WriteUInt16(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2), unchecked((ushort)value.InfoCode.Value));
+            CanonicalAbi.WriteUInt16(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2, unchecked((ushort)value.InfoCode.Value));
         }
     }
 
     internal static DNSErrorPayload LiftType114(nuint address, bool exportBoundary) =>
-        new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2))));
+        new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2)));
 
     internal static void FreeType114(nuint address)
     {
@@ -1993,7 +2046,7 @@ internal static class __CanonicalMarshalling
     {
         if (CanonicalAbi.ReadByte(address, 0) == 1)
         {
-            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
         }
     }
 
@@ -2017,12 +2070,12 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)1), unchecked((byte)value.Value));
+            CanonicalAbi.WriteByte(address, (nuint)1, unchecked((byte)value.Value));
         }
     }
 
     internal static WitOption<byte> LiftType115(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (0 + (nuint)1)));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (nuint)1));
 
     internal static void FreeType115(nuint address)
     {
@@ -2054,21 +2107,21 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.AlertId.HasValue ? (byte)1 : (byte)0);
         if (value.AlertId.HasValue)
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)1), unchecked((byte)value.AlertId.Value));
+            CanonicalAbi.WriteByte(address, (nuint)1, unchecked((byte)value.AlertId.Value));
         }
-        CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.AlertMessage.HasValue ? (byte)1 : (byte)0);
+        CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.AlertMessage.HasValue ? (byte)1 : (byte)0);
         if (value.AlertMessage.HasValue)
         {
             {
                 var __text = CanonicalAbi.LowerString(value.AlertMessage.Value);
-                CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
             }
         }
     }
 
     internal static TLSAlertReceivedPayload LiftType116(nuint address, bool exportBoundary) =>
-        new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (0 + (nuint)1))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))));
+        new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (nuint)1)), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))));
 
     internal static void FreeType116(nuint address)
     {
@@ -2078,9 +2131,9 @@ internal static class __CanonicalMarshalling
 
     internal static void FreeType116Contents(nuint address)
     {
-        if (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+        if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
         {
-            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
         }
     }
 
@@ -2104,12 +2157,12 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteInt32(address, (0 + (nuint)4), unchecked((int)value.Value));
+            CanonicalAbi.WriteInt32(address, (nuint)4, unchecked((int)value.Value));
         }
     }
 
     internal static WitOption<uint> LiftType117(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)4))));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)4)));
 
     internal static void FreeType117(nuint address)
     {
@@ -2143,19 +2196,19 @@ internal static class __CanonicalMarshalling
         {
             {
                 var __text = CanonicalAbi.LowerString(value.FieldName.Value);
-                CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
             }
         }
-        CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.FieldSize.HasValue ? (byte)1 : (byte)0);
+        CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.FieldSize.HasValue ? (byte)1 : (byte)0);
         if (value.FieldSize.HasValue)
         {
-            CanonicalAbi.WriteInt32(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.FieldSize.Value));
+            CanonicalAbi.WriteInt32(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.FieldSize.Value));
         }
     }
 
     internal static FieldSizePayload LiftType118(nuint address, bool exportBoundary) =>
-        new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))));
+        new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4))));
 
     internal static void FreeType118(nuint address)
     {
@@ -2167,7 +2220,7 @@ internal static class __CanonicalMarshalling
     {
         if (CanonicalAbi.ReadByte(address, 0) == 1)
         {
-            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
         }
     }
 
@@ -2191,12 +2244,12 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteInt64(address, (0 + (nuint)8), unchecked((long)value.Value));
+            CanonicalAbi.WriteInt64(address, (nuint)8, unchecked((long)value.Value));
         }
     }
 
     internal static WitOption<ulong> LiftType119(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (0 + (nuint)8))));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (nuint)8)));
 
     internal static void FreeType119(nuint address)
     {
@@ -2228,25 +2281,25 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Value.FieldName.HasValue ? (byte)1 : (byte)0);
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Value.FieldName.HasValue ? (byte)1 : (byte)0);
             if (value.Value.FieldName.HasValue)
             {
                 {
                     var __text = CanonicalAbi.LowerString(value.Value.FieldName.Value);
-                    CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                    CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                    CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                    CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                 }
             }
-            CanonicalAbi.WriteByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
             if (value.Value.FieldSize.HasValue)
             {
-                CanonicalAbi.WriteInt32(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Value.FieldSize.Value));
+                CanonicalAbi.WriteInt32(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Value.FieldSize.Value));
             }
         }
     }
 
     internal static WitOption<FieldSizePayload> LiftType120(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4))))));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4)))));
 
     internal static void FreeType120(nuint address)
     {
@@ -2258,9 +2311,9 @@ internal static class __CanonicalMarshalling
     {
         if (CanonicalAbi.ReadByte(address, 0) == 1)
         {
-            if (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+            if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
             {
-                CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
             }
         }
     }
@@ -2288,19 +2341,19 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.DNSTimeout:
                 break;
             case ErrorCodeTag.DNSError:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
                 if (value.DNSErrorValue.Rcode.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.DNSErrorValue.Rcode.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
                 if (value.DNSErrorValue.InfoCode.HasValue)
                 {
-                    CanonicalAbi.WriteUInt16(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2), unchecked((ushort)value.DNSErrorValue.InfoCode.Value));
+                    CanonicalAbi.WriteUInt16(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2, unchecked((ushort)value.DNSErrorValue.InfoCode.Value));
                 }
                 break;
             case ErrorCodeTag.DestinationNotFound:
@@ -2328,18 +2381,18 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.TLSCertificateError:
                 break;
             case ErrorCodeTag.TLSAlertReceived:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
                 if (value.TLSAlertReceivedValue.AlertId.HasValue)
                 {
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)1), unchecked((byte)value.TLSAlertReceivedValue.AlertId.Value));
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)1, unchecked((byte)value.TLSAlertReceivedValue.AlertId.Value));
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
                 if (value.TLSAlertReceivedValue.AlertMessage.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.TLSAlertReceivedValue.AlertMessage.Value);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -2348,10 +2401,10 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.HTTPRequestLengthRequired:
                 break;
             case ErrorCodeTag.HTTPRequestBodySize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestBodySizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt64(address, ((0 + (nuint)8) + (nuint)8), unchecked((long)value.HTTPRequestBodySizeValue.Value));
+                    CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8, unchecked((long)value.HTTPRequestBodySizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPRequestMethodInvalid:
@@ -2361,129 +2414,129 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.HTTPRequestURITooLong:
                 break;
             case ErrorCodeTag.HTTPRequestHeaderSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestHeaderSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPRequestHeaderSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPRequestHeaderSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPRequestHeaderSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestHeaderSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.HTTPRequestHeaderSizeValue.Value.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
                     }
                 }
                 break;
             case ErrorCodeTag.HTTPRequestTrailerSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestTrailerSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPRequestTrailerSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPRequestTrailerSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPRequestTrailerSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestTrailerSizeValue.FieldName.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPRequestTrailerSizeValue.FieldName.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestTrailerSizeValue.FieldSize.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPRequestTrailerSizeValue.FieldSize.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPRequestTrailerSizeValue.FieldSize.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseIncomplete:
                 break;
             case ErrorCodeTag.HTTPResponseHeaderSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseHeaderSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPResponseHeaderSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPResponseHeaderSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseHeaderSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseHeaderSizeValue.FieldName.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseHeaderSizeValue.FieldName.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseHeaderSizeValue.FieldSize.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPResponseHeaderSizeValue.FieldSize.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPResponseHeaderSizeValue.FieldSize.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseBodySize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseBodySizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt64(address, ((0 + (nuint)8) + (nuint)8), unchecked((long)value.HTTPResponseBodySizeValue.Value));
+                    CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8, unchecked((long)value.HTTPResponseBodySizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseTrailerSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTrailerSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPResponseTrailerSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPResponseTrailerSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseTrailerSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTrailerSizeValue.FieldName.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseTrailerSizeValue.FieldName.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTrailerSizeValue.FieldSize.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPResponseTrailerSizeValue.FieldSize.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPResponseTrailerSizeValue.FieldSize.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseTransferCoding:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTransferCodingValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseTransferCodingValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
             case ErrorCodeTag.HTTPResponseContentCoding:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseContentCodingValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseContentCodingValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -2498,13 +2551,13 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.ConfigurationError:
                 break;
             case ErrorCodeTag.InternalError:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
                 if (value.InternalErrorValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.InternalErrorValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -2513,7 +2566,94 @@ internal static class __CanonicalMarshalling
     }
 
     internal static ErrorCode LiftType121(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 39) switch { 0 => ErrorCode.DNSTimeout(), 1 => ErrorCode.DNSError(new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2))))), 2 => ErrorCode.DestinationNotFound(), 3 => ErrorCode.DestinationUnavailable(), 4 => ErrorCode.DestinationIPProhibited(), 5 => ErrorCode.DestinationIPUnroutable(), 6 => ErrorCode.ConnectionRefused(), 7 => ErrorCode.ConnectionTerminated(), 8 => ErrorCode.ConnectionTimeout(), 9 => ErrorCode.ConnectionReadTimeout(), 10 => ErrorCode.ConnectionWriteTimeout(), 11 => ErrorCode.ConnectionLimitReached(), 12 => ErrorCode.TLSProtocolError(), 13 => ErrorCode.TLSCertificateError(), 14 => ErrorCode.TLSAlertReceived(new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)1))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))))), 15 => ErrorCode.HTTPRequestDenied(), 16 => ErrorCode.HTTPRequestLengthRequired(), 17 => ErrorCode.HTTPRequestBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, ((0 + (nuint)8) + (nuint)8))))), 18 => ErrorCode.HTTPRequestMethodInvalid(), 19 => ErrorCode.HTTPRequestURIInvalid(), 20 => ErrorCode.HTTPRequestURITooLong(), 21 => ErrorCode.HTTPRequestHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 22 => ErrorCode.HTTPRequestHeaderSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4))))))), 23 => ErrorCode.HTTPRequestTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 24 => ErrorCode.HTTPRequestTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 25 => ErrorCode.HTTPResponseIncomplete(), 26 => ErrorCode.HTTPResponseHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 27 => ErrorCode.HTTPResponseHeaderSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 28 => ErrorCode.HTTPResponseBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, ((0 + (nuint)8) + (nuint)8))))), 29 => ErrorCode.HTTPResponseTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 30 => ErrorCode.HTTPResponseTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 31 => ErrorCode.HTTPResponseTransferCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 32 => ErrorCode.HTTPResponseContentCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 33 => ErrorCode.HTTPResponseTimeout(), 34 => ErrorCode.HTTPUpgradeFailed(), 35 => ErrorCode.HTTPProtocolError(), 36 => ErrorCode.LoopDetected(), 37 => ErrorCode.ConfigurationError(), 38 => ErrorCode.InternalError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() };
+        LiftVariant121(address, 0, exportBoundary);
+
+    internal static ErrorCode LiftVariant121(nuint address, nuint offset, bool exportBoundary)
+    {
+        switch (CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset), 39))
+        {
+            case 0:
+                return ErrorCode.DNSTimeout();
+            case 1:
+                return ErrorCode.DNSError(new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2))));
+            case 2:
+                return ErrorCode.DestinationNotFound();
+            case 3:
+                return ErrorCode.DestinationUnavailable();
+            case 4:
+                return ErrorCode.DestinationIPProhibited();
+            case 5:
+                return ErrorCode.DestinationIPUnroutable();
+            case 6:
+                return ErrorCode.ConnectionRefused();
+            case 7:
+                return ErrorCode.ConnectionTerminated();
+            case 8:
+                return ErrorCode.ConnectionTimeout();
+            case 9:
+                return ErrorCode.ConnectionReadTimeout();
+            case 10:
+                return ErrorCode.ConnectionWriteTimeout();
+            case 11:
+                return ErrorCode.ConnectionLimitReached();
+            case 12:
+                return ErrorCode.TLSProtocolError();
+            case 13:
+                return ErrorCode.TLSCertificateError();
+            case 14:
+                return ErrorCode.TLSAlertReceived(new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)1)), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size)))));
+            case 15:
+                return ErrorCode.HTTPRequestDenied();
+            case 16:
+                return ErrorCode.HTTPRequestLengthRequired();
+            case 17:
+                return ErrorCode.HTTPRequestBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, offset + (nuint)8 + (nuint)8))));
+            case 18:
+                return ErrorCode.HTTPRequestMethodInvalid();
+            case 19:
+                return ErrorCode.HTTPRequestURIInvalid();
+            case 20:
+                return ErrorCode.HTTPRequestURITooLong();
+            case 21:
+                return ErrorCode.HTTPRequestHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)4))));
+            case 22:
+                return ErrorCode.HTTPRequestHeaderSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4))))));
+            case 23:
+                return ErrorCode.HTTPRequestTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)4))));
+            case 24:
+                return ErrorCode.HTTPRequestTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4)))));
+            case 25:
+                return ErrorCode.HTTPResponseIncomplete();
+            case 26:
+                return ErrorCode.HTTPResponseHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)4))));
+            case 27:
+                return ErrorCode.HTTPResponseHeaderSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4)))));
+            case 28:
+                return ErrorCode.HTTPResponseBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, offset + (nuint)8 + (nuint)8))));
+            case 29:
+                return ErrorCode.HTTPResponseTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)4))));
+            case 30:
+                return ErrorCode.HTTPResponseTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4)))));
+            case 31:
+                return ErrorCode.HTTPResponseTransferCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))));
+            case 32:
+                return ErrorCode.HTTPResponseContentCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))));
+            case 33:
+                return ErrorCode.HTTPResponseTimeout();
+            case 34:
+                return ErrorCode.HTTPUpgradeFailed();
+            case 35:
+                return ErrorCode.HTTPProtocolError();
+            case 36:
+                return ErrorCode.LoopDetected();
+            case 37:
+                return ErrorCode.ConfigurationError();
+            case 38:
+                return ErrorCode.InternalError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)8), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))));
+            default:
+                throw new ArgumentException();
+        }
+    }
 
     internal static void FreeType121(nuint address)
     {
@@ -2526,60 +2666,60 @@ internal static class __CanonicalMarshalling
         switch (CanonicalAbi.ReadByte(address, 0))
         {
             case 1:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 14:
-                if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 22:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                 }
                 break;
             case 24:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 27:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 30:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 31:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 32:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 38:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
         }
@@ -2614,13 +2754,13 @@ internal static class __CanonicalMarshalling
             case HeaderErrorTag.SizeExceeded:
                 break;
             case HeaderErrorTag.Other:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.OtherValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.OtherValue.HasValue ? (byte)1 : (byte)0);
                 if (value.OtherValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.OtherValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -2629,7 +2769,26 @@ internal static class __CanonicalMarshalling
     }
 
     internal static HeaderError LiftType122(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 5) switch { 0 => HeaderError.InvalidSyntax(), 1 => HeaderError.Forbidden(), 2 => HeaderError.Immutable(), 3 => HeaderError.SizeExceeded(), 4 => HeaderError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() };
+        LiftVariant122(address, 0, exportBoundary);
+
+    internal static HeaderError LiftVariant122(nuint address, nuint offset, bool exportBoundary)
+    {
+        switch (CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset), 5))
+        {
+            case 0:
+                return HeaderError.InvalidSyntax();
+            case 1:
+                return HeaderError.Forbidden();
+            case 2:
+                return HeaderError.Immutable();
+            case 3:
+                return HeaderError.SizeExceeded();
+            case 4:
+                return HeaderError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))));
+            default:
+                throw new ArgumentException();
+        }
+    }
 
     internal static void FreeType122(nuint address)
     {
@@ -2642,9 +2801,9 @@ internal static class __CanonicalMarshalling
         switch (CanonicalAbi.ReadByte(address, 0))
         {
             case 4:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
         }
@@ -2675,13 +2834,13 @@ internal static class __CanonicalMarshalling
             case RequestOptionsErrorTag.Immutable:
                 break;
             case RequestOptionsErrorTag.Other:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.OtherValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.OtherValue.HasValue ? (byte)1 : (byte)0);
                 if (value.OtherValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.OtherValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -2690,7 +2849,22 @@ internal static class __CanonicalMarshalling
     }
 
     internal static RequestOptionsError LiftType123(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 3) switch { 0 => RequestOptionsError.NotSupported(), 1 => RequestOptionsError.Immutable(), 2 => RequestOptionsError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() };
+        LiftVariant123(address, 0, exportBoundary);
+
+    internal static RequestOptionsError LiftVariant123(nuint address, nuint offset, bool exportBoundary)
+    {
+        switch (CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset), 3))
+        {
+            case 0:
+                return RequestOptionsError.NotSupported();
+            case 1:
+                return RequestOptionsError.Immutable();
+            case 2:
+                return RequestOptionsError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, offset + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size))));
+            default:
+                throw new ArgumentException();
+        }
+    }
 
     internal static void FreeType123(nuint address)
     {
@@ -2703,9 +2877,9 @@ internal static class __CanonicalMarshalling
         switch (CanonicalAbi.ReadByte(address, 0))
         {
             case 2:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
         }
@@ -2731,12 +2905,12 @@ internal static class __CanonicalMarshalling
         {
             var __text = CanonicalAbi.LowerString(value);
             CanonicalAbi.WriteAddress(address, 0, __text.Address);
-            CanonicalAbi.WriteAddress(address, (0 + (nuint)UIntPtr.Size), __text.Length);
+            CanonicalAbi.WriteAddress(address, (nuint)UIntPtr.Size, __text.Length);
         }
     }
 
     internal static string LiftType124(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, 0), CanonicalAbi.ReadAddress(address, (0 + (nuint)UIntPtr.Size)));
+        CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, 0), CanonicalAbi.ReadAddress(address, (nuint)UIntPtr.Size));
 
     internal static void FreeType124(nuint address)
     {
@@ -2784,12 +2958,12 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.Free(address);
     }
 
-    internal static CanonicalBuffer LowerType127(Fields value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType127(Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType127(address, value, exportBoundary);
+            WriteType127(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -2799,9 +2973,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType127(nuint address, Fields value, bool exportBoundary)
+    internal static void WriteType127(nuint address, Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Fields LiftType127(nuint address, bool exportBoundary) =>
@@ -2817,12 +2991,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType128(Fields value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType128(Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType128(address, value, exportBoundary);
+            WriteType128(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -2832,9 +3006,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType128(nuint address, Fields value, bool exportBoundary)
+    internal static void WriteType128(nuint address, Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Fields LiftType128(nuint address, bool exportBoundary) =>
@@ -2870,15 +3044,17 @@ internal static class __CanonicalMarshalling
         {
             var __text = CanonicalAbi.LowerString(value.Item1);
             CanonicalAbi.WriteAddress(address, 0, __text.Address);
-            CanonicalAbi.WriteAddress(address, (0 + (nuint)UIntPtr.Size), __text.Length);
+            CanonicalAbi.WriteAddress(address, (nuint)UIntPtr.Size, __text.Length);
         }
-        var __list125 = LowerType125(value.Item2, exportBoundary);
-        CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 16 : 8)), __list125.Address);
-        CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 16 : 8)) + (nuint)UIntPtr.Size), __list125.Length);
+        {
+            var __list125 = LowerType125(value.Item2, exportBoundary);
+            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 16 : 8), __list125.Address);
+            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size, __list125.Length);
+        }
     }
 
     internal static (string, byte[]) LiftType133(nuint address, bool exportBoundary) =>
-        (CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, 0), CanonicalAbi.ReadAddress(address, (0 + (nuint)UIntPtr.Size))), LiftType125(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 16 : 8))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 16 : 8)) + (nuint)UIntPtr.Size)), exportBoundary));
+        (CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, 0), CanonicalAbi.ReadAddress(address, (nuint)UIntPtr.Size)), LiftType125(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size), exportBoundary));
 
     internal static void FreeType133(nuint address)
     {
@@ -2889,7 +3065,7 @@ internal static class __CanonicalMarshalling
     internal static void FreeType133Contents(nuint address)
     {
         CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, 0));
-        FreeType125(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 16 : 8))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 16 : 8)) + (nuint)UIntPtr.Size)));
+        FreeType125(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size));
     }
 
     internal static CanonicalBuffer LowerType134((string, byte[])[] value, bool exportBoundary)
@@ -2903,11 +3079,13 @@ internal static class __CanonicalMarshalling
                 {
                     var __text = CanonicalAbi.LowerString(value[index].Item1);
                     CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16), __text.Address);
-                    CanonicalAbi.WriteAddress(buffer.Address, ((nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)UIntPtr.Size), __text.Length);
+                    CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)UIntPtr.Size, __text.Length);
                 }
-                var __list125 = LowerType125(value[index].Item2, exportBoundary);
-                CanonicalAbi.WriteAddress(buffer.Address, ((nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8)), __list125.Address);
-                CanonicalAbi.WriteAddress(buffer.Address, (((nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8)) + (nuint)UIntPtr.Size), __list125.Length);
+                {
+                    var __list125 = LowerType125(value[index].Item2, exportBoundary);
+                    CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8), __list125.Address);
+                    CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size, __list125.Length);
+                }
             }
             return buffer;
         }
@@ -2924,7 +3102,7 @@ internal static class __CanonicalMarshalling
         var value = new (string, byte[])[(int)length];
         for (var index = 0; index < value.Length; index++)
         {
-            value[index] = (CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16)), CanonicalAbi.ReadAddress(address, ((nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)UIntPtr.Size))), LiftType125(CanonicalAbi.ReadAddress(address, ((nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8))), CanonicalAbi.ReadAddress(address, (((nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8)) + (nuint)UIntPtr.Size)), exportBoundary));
+            value[index] = (CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16)), CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)UIntPtr.Size)), LiftType125(CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size), exportBoundary));
         }
         return value;
     }
@@ -2934,17 +3112,17 @@ internal static class __CanonicalMarshalling
         for (nuint index = 0; index < length; index++)
         {
             CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, index * (nuint)(UIntPtr.Size == 8 ? 32 : 16)));
-            FreeType125(CanonicalAbi.ReadAddress(address, (index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8))), CanonicalAbi.ReadAddress(address, ((index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8)) + (nuint)UIntPtr.Size)));
+            FreeType125(CanonicalAbi.ReadAddress(address, index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, index * (nuint)(UIntPtr.Size == 8 ? 32 : 16) + (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size));
         }
         CanonicalAbi.Free(address);
     }
 
-    internal static CanonicalBuffer LowerType135(Fields value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType135(Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType135(address, value, exportBoundary);
+            WriteType135(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -2954,9 +3132,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType135(nuint address, Fields value, bool exportBoundary)
+    internal static void WriteType135(nuint address, Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Fields LiftType135(nuint address, bool exportBoundary) =>
@@ -2972,12 +3150,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType136(WitResult<Fields, HeaderError> value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType136(WitResult<Fields, HeaderError> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)(UIntPtr.Size == 8 ? 40 : 20), (nuint)(UIntPtr.Size == 8 ? 8 : 4));
         try
         {
-            WriteType136(address, value, exportBoundary);
+            WriteType136(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -2987,16 +3165,16 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType136(nuint address, WitResult<Fields, HeaderError> value, bool exportBoundary)
+    internal static void WriteType136(nuint address, WitResult<Fields, HeaderError> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         CanonicalAbi.WriteByte(address, 0, value.IsOk ? (byte)0 : (byte)1);
         if (value.IsOk)
         {
-            CanonicalAbi.WriteInt32(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), unchecked((int)(exportBoundary ? value.Ok.LowerExport() : value.Ok.LowerImport(true))));
+            CanonicalAbi.WriteInt32(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), unchecked((int)(exportBoundary ? value.Ok.LowerExport() : value.Ok.LowerImport(true, sent))));
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case HeaderErrorTag.InvalidSyntax:
@@ -3008,13 +3186,13 @@ internal static class __CanonicalMarshalling
                 case HeaderErrorTag.SizeExceeded:
                     break;
                 case HeaderErrorTag.Other:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.OtherValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.OtherValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3024,7 +3202,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<Fields, HeaderError> LiftType136(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<Fields, HeaderError>.FromOk(exportBoundary ? Fields.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)))), true) : new Fields(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)))), true)) : WitResult<Fields, HeaderError>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 5) switch { 0 => HeaderError.InvalidSyntax(), 1 => HeaderError.Forbidden(), 2 => HeaderError.Immutable(), 3 => HeaderError.SizeExceeded(), 4 => HeaderError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<Fields, HeaderError>.FromOk(exportBoundary ? Fields.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4))), true) : new Fields(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4))), true)) : WitResult<Fields, HeaderError>.FromError(LiftVariant122(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), exportBoundary));
 
     internal static void FreeType136(nuint address)
     {
@@ -3039,12 +3217,12 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))))
+            switch (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)))
             {
                 case 4:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
@@ -3092,9 +3270,11 @@ internal static class __CanonicalMarshalling
         {
             for (var index = 0; index < value.Length; index++)
             {
-                var __list125 = LowerType125(value[index], exportBoundary);
-                CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8), __list125.Address);
-                CanonicalAbi.WriteAddress(buffer.Address, ((nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size), __list125.Length);
+                {
+                    var __list125 = LowerType125(value[index], exportBoundary);
+                    CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8), __list125.Address);
+                    CanonicalAbi.WriteAddress(buffer.Address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size, __list125.Length);
+                }
             }
             return buffer;
         }
@@ -3111,7 +3291,7 @@ internal static class __CanonicalMarshalling
         var value = new byte[(int)length][];
         for (var index = 0; index < value.Length; index++)
         {
-            value[index] = LiftType125(CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, ((nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size)), exportBoundary);
+            value[index] = LiftType125(CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, (nuint)index * (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size), exportBoundary);
         }
         return value;
     }
@@ -3120,7 +3300,7 @@ internal static class __CanonicalMarshalling
     {
         for (nuint index = 0; index < length; index++)
         {
-            FreeType125(CanonicalAbi.ReadAddress(address, index * (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, (index * (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size)));
+            FreeType125(CanonicalAbi.ReadAddress(address, index * (nuint)(UIntPtr.Size == 8 ? 16 : 8)), CanonicalAbi.ReadAddress(address, index * (nuint)(UIntPtr.Size == 8 ? 16 : 8) + (nuint)UIntPtr.Size));
         }
         CanonicalAbi.Free(address);
     }
@@ -3148,7 +3328,7 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case HeaderErrorTag.InvalidSyntax:
@@ -3160,13 +3340,13 @@ internal static class __CanonicalMarshalling
                 case HeaderErrorTag.SizeExceeded:
                     break;
                 case HeaderErrorTag.Other:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.OtherValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.OtherValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3176,7 +3356,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<WitUnit, HeaderError> LiftType139(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitUnit, HeaderError>.FromOk(default) : WitResult<WitUnit, HeaderError>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 5) switch { 0 => HeaderError.InvalidSyntax(), 1 => HeaderError.Forbidden(), 2 => HeaderError.Immutable(), 3 => HeaderError.SizeExceeded(), 4 => HeaderError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitUnit, HeaderError>.FromOk(default) : WitResult<WitUnit, HeaderError>.FromError(LiftVariant122(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), exportBoundary));
 
     internal static void FreeType139(nuint address)
     {
@@ -3191,12 +3371,12 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))))
+            switch (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)))
             {
                 case 4:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
@@ -3223,13 +3403,15 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.IsOk ? (byte)0 : (byte)1);
         if (value.IsOk)
         {
-            var __list138 = LowerType138(value.Ok, exportBoundary);
-            CanonicalAbi.WriteAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __list138.Address);
-            CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __list138.Length);
+            {
+                var __list138 = LowerType138(value.Ok, exportBoundary);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), __list138.Address);
+                CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __list138.Length);
+            }
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case HeaderErrorTag.InvalidSyntax:
@@ -3241,13 +3423,13 @@ internal static class __CanonicalMarshalling
                 case HeaderErrorTag.SizeExceeded:
                     break;
                 case HeaderErrorTag.Other:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.OtherValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.OtherValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3257,7 +3439,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<byte[][], HeaderError> LiftType140(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<byte[][], HeaderError>.FromOk(LiftType138(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)), exportBoundary)) : WitResult<byte[][], HeaderError>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 5) switch { 0 => HeaderError.InvalidSyntax(), 1 => HeaderError.Forbidden(), 2 => HeaderError.Immutable(), 3 => HeaderError.SizeExceeded(), 4 => HeaderError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<byte[][], HeaderError>.FromOk(LiftType138(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size), exportBoundary)) : WitResult<byte[][], HeaderError>.FromError(LiftVariant122(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), exportBoundary));
 
     internal static void FreeType140(nuint address)
     {
@@ -3269,28 +3451,28 @@ internal static class __CanonicalMarshalling
     {
         if (CanonicalAbi.ReadByte(address, 0) == 0)
         {
-            FreeType138(CanonicalAbi.ReadAddress(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)));
+            FreeType138(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)), CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size));
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))))
+            switch (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)))
             {
                 case 4:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
         }
     }
 
-    internal static CanonicalBuffer LowerType142(WitOption<global::System.IO.Stream> value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType142(WitOption<global::System.IO.Stream> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)8, (nuint)4);
         try
         {
-            WriteType142(address, value, exportBoundary);
+            WriteType142(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -3300,17 +3482,17 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType142(nuint address, WitOption<global::System.IO.Stream> value, bool exportBoundary)
+    internal static void WriteType142(nuint address, WitOption<global::System.IO.Stream> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteInt32(address, (0 + (nuint)4), __WitIntrinsics.Stream141.Lower(value.Value));
+            CanonicalAbi.WriteInt32(address, (nuint)4, __WitIntrinsics.Stream141.Lower(value.Value, sent));
         }
     }
 
     internal static WitOption<global::System.IO.Stream> LiftType142(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<global::System.IO.Stream>.None : new WitOption<global::System.IO.Stream>(__WitIntrinsics.Stream141.Lift(CanonicalAbi.ReadInt32(address, (0 + (nuint)4))));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<global::System.IO.Stream>.None : new WitOption<global::System.IO.Stream>(__WitIntrinsics.Stream141.Lift(CanonicalAbi.ReadInt32(address, (nuint)4)));
 
     internal static void FreeType142(nuint address)
     {
@@ -3322,12 +3504,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType143(Fields value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType143(Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType143(address, value, exportBoundary);
+            WriteType143(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -3337,9 +3519,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType143(nuint address, Fields value, bool exportBoundary)
+    internal static void WriteType143(nuint address, Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Fields LiftType143(nuint address, bool exportBoundary) =>
@@ -3355,12 +3537,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType144(WitOption<Fields> value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType144(WitOption<Fields> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)8, (nuint)4);
         try
         {
-            WriteType144(address, value, exportBoundary);
+            WriteType144(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -3370,17 +3552,17 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType144(nuint address, WitOption<Fields> value, bool exportBoundary)
+    internal static void WriteType144(nuint address, WitOption<Fields> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteInt32(address, (0 + (nuint)4), unchecked((int)(exportBoundary ? value.Value.LowerExport() : value.Value.LowerImport(true))));
+            CanonicalAbi.WriteInt32(address, (nuint)4, unchecked((int)(exportBoundary ? value.Value.LowerExport() : value.Value.LowerImport(true, sent))));
         }
     }
 
     internal static WitOption<Fields> LiftType144(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<Fields>.None : new WitOption<Fields>(exportBoundary ? Fields.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)4))), true) : new Fields(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)4))), true));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<Fields>.None : new WitOption<Fields>(exportBoundary ? Fields.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)4)), true) : new Fields(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)4)), true));
 
     internal static void FreeType144(nuint address)
     {
@@ -3392,12 +3574,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType145(WitResult<WitOption<Fields>, ErrorCode> value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType145(WitResult<WitOption<Fields>, ErrorCode> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8);
         try
         {
-            WriteType145(address, value, exportBoundary);
+            WriteType145(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -3407,38 +3589,38 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType145(nuint address, WitResult<WitOption<Fields>, ErrorCode> value, bool exportBoundary)
+    internal static void WriteType145(nuint address, WitResult<WitOption<Fields>, ErrorCode> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         CanonicalAbi.WriteByte(address, 0, value.IsOk ? (byte)0 : (byte)1);
         if (value.IsOk)
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.Ok.HasValue ? (byte)1 : (byte)0);
+            CanonicalAbi.WriteByte(address, (nuint)8, value.Ok.HasValue ? (byte)1 : (byte)0);
             if (value.Ok.HasValue)
             {
-                CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)(exportBoundary ? value.Ok.Value.LowerExport() : value.Ok.Value.LowerImport(true))));
+                CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)(exportBoundary ? value.Ok.Value.LowerExport() : value.Ok.Value.LowerImport(true, sent))));
             }
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)8), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)8, checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case ErrorCodeTag.DNSTimeout:
                     break;
                 case ErrorCodeTag.DNSError:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.DNSErrorValue.Rcode.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.DNSErrorValue.Rcode.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.DNSErrorValue.InfoCode.HasValue)
                     {
-                        CanonicalAbi.WriteUInt16(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2), unchecked((ushort)value.Error.DNSErrorValue.InfoCode.Value));
+                        CanonicalAbi.WriteUInt16(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2, unchecked((ushort)value.Error.DNSErrorValue.InfoCode.Value));
                     }
                     break;
                 case ErrorCodeTag.DestinationNotFound:
@@ -3466,18 +3648,18 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.TLSCertificateError:
                     break;
                 case ErrorCodeTag.TLSAlertReceived:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.TLSAlertReceivedValue.AlertId.HasValue)
                     {
-                        CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)1), unchecked((byte)value.Error.TLSAlertReceivedValue.AlertId.Value));
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)1, unchecked((byte)value.Error.TLSAlertReceivedValue.AlertId.Value));
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.TLSAlertReceivedValue.AlertMessage.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.TLSAlertReceivedValue.AlertMessage.Value);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3486,10 +3668,10 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.HTTPRequestLengthRequired:
                     break;
                 case ErrorCodeTag.HTTPRequestBodySize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestBodySizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8), unchecked((long)value.Error.HTTPRequestBodySizeValue.Value));
+                        CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8 + (nuint)8, unchecked((long)value.Error.HTTPRequestBodySizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestMethodInvalid:
@@ -3499,129 +3681,129 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.HTTPRequestURITooLong:
                     break;
                 case ErrorCodeTag.HTTPRequestHeaderSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestHeaderSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPRequestHeaderSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPRequestHeaderSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestHeaderSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestHeaderSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
                         if (value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue)
                         {
                             {
                                 var __text = CanonicalAbi.LowerString(value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.Value);
-                                CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                                CanonicalAbi.WriteAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                                CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                                CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                             }
                         }
-                        CanonicalAbi.WriteByte(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
                         if (value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue)
                         {
-                            CanonicalAbi.WriteInt32(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
+                            CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
                         }
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestTrailerSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPRequestTrailerSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPRequestTrailerSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestTrailerSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPRequestTrailerSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPRequestTrailerSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPRequestTrailerSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseIncomplete:
                     break;
                 case ErrorCodeTag.HTTPResponseHeaderSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPResponseHeaderSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPResponseHeaderSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseHeaderSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseHeaderSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPResponseHeaderSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPResponseHeaderSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseBodySize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseBodySizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8), unchecked((long)value.Error.HTTPResponseBodySizeValue.Value));
+                        CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8 + (nuint)8, unchecked((long)value.Error.HTTPResponseBodySizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTrailerSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPResponseTrailerSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPResponseTrailerSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTrailerSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseTrailerSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPResponseTrailerSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPResponseTrailerSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTransferCoding:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTransferCodingValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseTransferCodingValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseContentCoding:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseContentCodingValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseContentCodingValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3636,13 +3818,13 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.ConfigurationError:
                     break;
                 case ErrorCodeTag.InternalError:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.InternalErrorValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.InternalErrorValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3652,7 +3834,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<WitOption<Fields>, ErrorCode> LiftType145(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitOption<Fields>, ErrorCode>.FromOk(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<Fields>.None : new WitOption<Fields>(exportBoundary ? Fields.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))), true) : new Fields(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))), true))) : WitResult<WitOption<Fields>, ErrorCode>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 39) switch { 0 => ErrorCode.DNSTimeout(), 1 => ErrorCode.DNSError(new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2))))), 2 => ErrorCode.DestinationNotFound(), 3 => ErrorCode.DestinationUnavailable(), 4 => ErrorCode.DestinationIPProhibited(), 5 => ErrorCode.DestinationIPUnroutable(), 6 => ErrorCode.ConnectionRefused(), 7 => ErrorCode.ConnectionTerminated(), 8 => ErrorCode.ConnectionTimeout(), 9 => ErrorCode.ConnectionReadTimeout(), 10 => ErrorCode.ConnectionWriteTimeout(), 11 => ErrorCode.ConnectionLimitReached(), 12 => ErrorCode.TLSProtocolError(), 13 => ErrorCode.TLSCertificateError(), 14 => ErrorCode.TLSAlertReceived(new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)1))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))))), 15 => ErrorCode.HTTPRequestDenied(), 16 => ErrorCode.HTTPRequestLengthRequired(), 17 => ErrorCode.HTTPRequestBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8))))), 18 => ErrorCode.HTTPRequestMethodInvalid(), 19 => ErrorCode.HTTPRequestURIInvalid(), 20 => ErrorCode.HTTPRequestURITooLong(), 21 => ErrorCode.HTTPRequestHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 22 => ErrorCode.HTTPRequestHeaderSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4))))))), 23 => ErrorCode.HTTPRequestTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 24 => ErrorCode.HTTPRequestTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 25 => ErrorCode.HTTPResponseIncomplete(), 26 => ErrorCode.HTTPResponseHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 27 => ErrorCode.HTTPResponseHeaderSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 28 => ErrorCode.HTTPResponseBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8))))), 29 => ErrorCode.HTTPResponseTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 30 => ErrorCode.HTTPResponseTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 31 => ErrorCode.HTTPResponseTransferCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 32 => ErrorCode.HTTPResponseContentCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 33 => ErrorCode.HTTPResponseTimeout(), 34 => ErrorCode.HTTPUpgradeFailed(), 35 => ErrorCode.HTTPProtocolError(), 36 => ErrorCode.LoopDetected(), 37 => ErrorCode.ConfigurationError(), 38 => ErrorCode.InternalError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitOption<Fields>, ErrorCode>.FromOk(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (nuint)8), 2) == 0 ? WitOption<Fields>.None : new WitOption<Fields>(exportBoundary ? Fields.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)8 + (nuint)4)), true) : new Fields(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)8 + (nuint)4)), true))) : WitResult<WitOption<Fields>, ErrorCode>.FromError(LiftVariant121(address, (nuint)8, exportBoundary));
 
     internal static void FreeType145(nuint address)
     {
@@ -3667,75 +3849,75 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)8)))
+            switch (CanonicalAbi.ReadByte(address, (nuint)8))
             {
                 case 1:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 14:
-                    if (CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 22:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        if (CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                        if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                         {
-                            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                         }
                     }
                     break;
                 case 24:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 27:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 30:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 31:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 32:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 38:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
         }
     }
 
-    internal static CanonicalBuffer LowerType147(RequestOptions value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType147(RequestOptions value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType147(address, value, exportBoundary);
+            WriteType147(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -3745,9 +3927,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType147(nuint address, RequestOptions value, bool exportBoundary)
+    internal static void WriteType147(nuint address, RequestOptions value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static RequestOptions LiftType147(nuint address, bool exportBoundary) =>
@@ -3763,12 +3945,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType148(WitOption<RequestOptions> value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType148(WitOption<RequestOptions> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)8, (nuint)4);
         try
         {
-            WriteType148(address, value, exportBoundary);
+            WriteType148(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -3778,17 +3960,17 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType148(nuint address, WitOption<RequestOptions> value, bool exportBoundary)
+    internal static void WriteType148(nuint address, WitOption<RequestOptions> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteInt32(address, (0 + (nuint)4), unchecked((int)(exportBoundary ? value.Value.LowerExport() : value.Value.LowerImport(true))));
+            CanonicalAbi.WriteInt32(address, (nuint)4, unchecked((int)(exportBoundary ? value.Value.LowerExport() : value.Value.LowerImport(true, sent))));
         }
     }
 
     internal static WitOption<RequestOptions> LiftType148(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<RequestOptions>.None : new WitOption<RequestOptions>(exportBoundary ? RequestOptions.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)4))), true) : new RequestOptions(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)4))), true));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<RequestOptions>.None : new WitOption<RequestOptions>(exportBoundary ? RequestOptions.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)4)), true) : new RequestOptions(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)4)), true));
 
     internal static void FreeType148(nuint address)
     {
@@ -3823,25 +4005,25 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)8), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)8, checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case ErrorCodeTag.DNSTimeout:
                     break;
                 case ErrorCodeTag.DNSError:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.DNSErrorValue.Rcode.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.DNSErrorValue.Rcode.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.DNSErrorValue.InfoCode.HasValue)
                     {
-                        CanonicalAbi.WriteUInt16(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2), unchecked((ushort)value.Error.DNSErrorValue.InfoCode.Value));
+                        CanonicalAbi.WriteUInt16(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2, unchecked((ushort)value.Error.DNSErrorValue.InfoCode.Value));
                     }
                     break;
                 case ErrorCodeTag.DestinationNotFound:
@@ -3869,18 +4051,18 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.TLSCertificateError:
                     break;
                 case ErrorCodeTag.TLSAlertReceived:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.TLSAlertReceivedValue.AlertId.HasValue)
                     {
-                        CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)1), unchecked((byte)value.Error.TLSAlertReceivedValue.AlertId.Value));
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)1, unchecked((byte)value.Error.TLSAlertReceivedValue.AlertId.Value));
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.TLSAlertReceivedValue.AlertMessage.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.TLSAlertReceivedValue.AlertMessage.Value);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -3889,10 +4071,10 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.HTTPRequestLengthRequired:
                     break;
                 case ErrorCodeTag.HTTPRequestBodySize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestBodySizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8), unchecked((long)value.Error.HTTPRequestBodySizeValue.Value));
+                        CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8 + (nuint)8, unchecked((long)value.Error.HTTPRequestBodySizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestMethodInvalid:
@@ -3902,129 +4084,129 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.HTTPRequestURITooLong:
                     break;
                 case ErrorCodeTag.HTTPRequestHeaderSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestHeaderSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPRequestHeaderSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPRequestHeaderSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestHeaderSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestHeaderSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
                         if (value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue)
                         {
                             {
                                 var __text = CanonicalAbi.LowerString(value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.Value);
-                                CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                                CanonicalAbi.WriteAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                                CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                                CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                             }
                         }
-                        CanonicalAbi.WriteByte(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
                         if (value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue)
                         {
-                            CanonicalAbi.WriteInt32(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
+                            CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
                         }
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestTrailerSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPRequestTrailerSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPRequestTrailerSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestTrailerSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPRequestTrailerSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPRequestTrailerSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPRequestTrailerSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseIncomplete:
                     break;
                 case ErrorCodeTag.HTTPResponseHeaderSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPResponseHeaderSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPResponseHeaderSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseHeaderSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseHeaderSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPResponseHeaderSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPResponseHeaderSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseBodySize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseBodySizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8), unchecked((long)value.Error.HTTPResponseBodySizeValue.Value));
+                        CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8 + (nuint)8, unchecked((long)value.Error.HTTPResponseBodySizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTrailerSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPResponseTrailerSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPResponseTrailerSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTrailerSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseTrailerSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPResponseTrailerSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPResponseTrailerSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTransferCoding:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTransferCodingValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseTransferCodingValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseContentCoding:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseContentCodingValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseContentCodingValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -4039,13 +4221,13 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.ConfigurationError:
                     break;
                 case ErrorCodeTag.InternalError:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.InternalErrorValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.InternalErrorValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -4055,7 +4237,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<WitUnit, ErrorCode> LiftType149(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitUnit, ErrorCode>.FromOk(default) : WitResult<WitUnit, ErrorCode>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 39) switch { 0 => ErrorCode.DNSTimeout(), 1 => ErrorCode.DNSError(new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2))))), 2 => ErrorCode.DestinationNotFound(), 3 => ErrorCode.DestinationUnavailable(), 4 => ErrorCode.DestinationIPProhibited(), 5 => ErrorCode.DestinationIPUnroutable(), 6 => ErrorCode.ConnectionRefused(), 7 => ErrorCode.ConnectionTerminated(), 8 => ErrorCode.ConnectionTimeout(), 9 => ErrorCode.ConnectionReadTimeout(), 10 => ErrorCode.ConnectionWriteTimeout(), 11 => ErrorCode.ConnectionLimitReached(), 12 => ErrorCode.TLSProtocolError(), 13 => ErrorCode.TLSCertificateError(), 14 => ErrorCode.TLSAlertReceived(new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)1))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))))), 15 => ErrorCode.HTTPRequestDenied(), 16 => ErrorCode.HTTPRequestLengthRequired(), 17 => ErrorCode.HTTPRequestBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8))))), 18 => ErrorCode.HTTPRequestMethodInvalid(), 19 => ErrorCode.HTTPRequestURIInvalid(), 20 => ErrorCode.HTTPRequestURITooLong(), 21 => ErrorCode.HTTPRequestHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 22 => ErrorCode.HTTPRequestHeaderSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4))))))), 23 => ErrorCode.HTTPRequestTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 24 => ErrorCode.HTTPRequestTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 25 => ErrorCode.HTTPResponseIncomplete(), 26 => ErrorCode.HTTPResponseHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 27 => ErrorCode.HTTPResponseHeaderSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 28 => ErrorCode.HTTPResponseBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8))))), 29 => ErrorCode.HTTPResponseTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 30 => ErrorCode.HTTPResponseTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 31 => ErrorCode.HTTPResponseTransferCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 32 => ErrorCode.HTTPResponseContentCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 33 => ErrorCode.HTTPResponseTimeout(), 34 => ErrorCode.HTTPUpgradeFailed(), 35 => ErrorCode.HTTPProtocolError(), 36 => ErrorCode.LoopDetected(), 37 => ErrorCode.ConfigurationError(), 38 => ErrorCode.InternalError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitUnit, ErrorCode>.FromOk(default) : WitResult<WitUnit, ErrorCode>.FromError(LiftVariant121(address, (nuint)8, exportBoundary));
 
     internal static void FreeType149(nuint address)
     {
@@ -4070,75 +4252,75 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)8)))
+            switch (CanonicalAbi.ReadByte(address, (nuint)8))
             {
                 case 1:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 14:
-                    if (CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 22:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        if (CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                        if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                         {
-                            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                         }
                     }
                     break;
                 case 24:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 27:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 30:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 31:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 32:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 38:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
         }
     }
 
-    internal static CanonicalBuffer LowerType151(Request value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType151(Request value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType151(address, value, exportBoundary);
+            WriteType151(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4148,9 +4330,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType151(nuint address, Request value, bool exportBoundary)
+    internal static void WriteType151(nuint address, Request value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Request LiftType151(nuint address, bool exportBoundary) =>
@@ -4166,12 +4348,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType152((Request, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType152((Request, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)8, (nuint)4);
         try
         {
-            WriteType152(address, value, exportBoundary);
+            WriteType152(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4181,14 +4363,14 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType152(nuint address, (Request, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary)
+    internal static void WriteType152(nuint address, (Request, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.Item1.LowerExport() : value.Item1.LowerImport(true))));
-        CanonicalAbi.WriteInt32(address, (0 + (nuint)4), __WitIntrinsics.Future150.Lower(value.Item2));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.Item1.LowerExport() : value.Item1.LowerImport(true, sent))));
+        CanonicalAbi.WriteInt32(address, (nuint)4, __WitIntrinsics.Future150.Lower(value.Item2, sent));
     }
 
     internal static (Request, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) LiftType152(nuint address, bool exportBoundary) =>
-        (exportBoundary ? Request.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true) : new Request(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true), __WitIntrinsics.Future150.Lift(CanonicalAbi.ReadInt32(address, (0 + (nuint)4))));
+        (exportBoundary ? Request.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true) : new Request(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true), __WitIntrinsics.Future150.Lift(CanonicalAbi.ReadInt32(address, (nuint)4)));
 
     internal static void FreeType152(nuint address)
     {
@@ -4292,7 +4474,7 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), checked((byte)(int)value.Value.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), checked((byte)(int)value.Value.Tag));
             switch (value.Value.Tag)
             {
                 case SchemeTag.HTTP:
@@ -4302,8 +4484,8 @@ internal static class __CanonicalMarshalling
                 case SchemeTag.Other:
                     {
                         var __text = CanonicalAbi.LowerString(value.Value.OtherValue);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                     break;
                 default: throw new ArgumentException();
@@ -4312,7 +4494,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitOption<Scheme> LiftType155(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<Scheme>.None : new WitOption<Scheme>(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 3) switch { 0 => Scheme.HTTP(), 1 => Scheme.HTTPS(), 2 => Scheme.Other(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<Scheme>.None : new WitOption<Scheme>(LiftVariant111(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), exportBoundary));
 
     internal static void FreeType155(nuint address)
     {
@@ -4324,21 +4506,21 @@ internal static class __CanonicalMarshalling
     {
         if (CanonicalAbi.ReadByte(address, 0) == 1)
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))))
+            switch (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)))
             {
                 case 2:
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     break;
             }
         }
     }
 
-    internal static CanonicalBuffer LowerType156((global::System.IO.Stream, global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>>) value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType156((global::System.IO.Stream, global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>>) value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)8, (nuint)4);
         try
         {
-            WriteType156(address, value, exportBoundary);
+            WriteType156(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4348,14 +4530,14 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType156(nuint address, (global::System.IO.Stream, global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>>) value, bool exportBoundary)
+    internal static void WriteType156(nuint address, (global::System.IO.Stream, global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>>) value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, __WitIntrinsics.Stream141.Lower(value.Item1));
-        CanonicalAbi.WriteInt32(address, (0 + (nuint)4), __WitIntrinsics.Future146.Lower(value.Item2));
+        CanonicalAbi.WriteInt32(address, 0, __WitIntrinsics.Stream141.Lower(value.Item1, sent));
+        CanonicalAbi.WriteInt32(address, (nuint)4, __WitIntrinsics.Future146.Lower(value.Item2, sent));
     }
 
     internal static (global::System.IO.Stream, global::System.Threading.Tasks.Task<WitResult<WitOption<Fields>, ErrorCode>>) LiftType156(nuint address, bool exportBoundary) =>
-        (__WitIntrinsics.Stream141.Lift(CanonicalAbi.ReadInt32(address, 0)), __WitIntrinsics.Future146.Lift(CanonicalAbi.ReadInt32(address, (0 + (nuint)4))));
+        (__WitIntrinsics.Stream141.Lift(CanonicalAbi.ReadInt32(address, 0)), __WitIntrinsics.Future146.Lift(CanonicalAbi.ReadInt32(address, (nuint)4)));
 
     internal static void FreeType156(nuint address)
     {
@@ -4420,12 +4602,12 @@ internal static class __CanonicalMarshalling
         CanonicalAbi.WriteByte(address, 0, value.HasValue ? (byte)1 : (byte)0);
         if (value.HasValue)
         {
-            CanonicalAbi.WriteInt64(address, (0 + (nuint)8), unchecked((long)value.Value));
+            CanonicalAbi.WriteInt64(address, (nuint)8, unchecked((long)value.Value));
         }
     }
 
     internal static WitOption<ulong> LiftType158(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (0 + (nuint)8))));
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (nuint)8)));
 
     internal static void FreeType158(nuint address)
     {
@@ -4460,7 +4642,7 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case RequestOptionsErrorTag.NotSupported:
@@ -4468,13 +4650,13 @@ internal static class __CanonicalMarshalling
                 case RequestOptionsErrorTag.Immutable:
                     break;
                 case RequestOptionsErrorTag.Other:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.OtherValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.OtherValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.OtherValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -4484,7 +4666,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<WitUnit, RequestOptionsError> LiftType159(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitUnit, RequestOptionsError>.FromOk(default) : WitResult<WitUnit, RequestOptionsError>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 3) switch { 0 => RequestOptionsError.NotSupported(), 1 => RequestOptionsError.Immutable(), 2 => RequestOptionsError.Other(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<WitUnit, RequestOptionsError>.FromOk(default) : WitResult<WitUnit, RequestOptionsError>.FromError(LiftVariant123(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4), exportBoundary));
 
     internal static void FreeType159(nuint address)
     {
@@ -4499,24 +4681,24 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4))))
+            switch (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4)))
             {
                 case 2:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
         }
     }
 
-    internal static CanonicalBuffer LowerType160(Response value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType160(Response value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType160(address, value, exportBoundary);
+            WriteType160(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4526,9 +4708,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType160(nuint address, Response value, bool exportBoundary)
+    internal static void WriteType160(nuint address, Response value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Response LiftType160(nuint address, bool exportBoundary) =>
@@ -4544,12 +4726,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType161((Response, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType161((Response, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)8, (nuint)4);
         try
         {
-            WriteType161(address, value, exportBoundary);
+            WriteType161(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4559,14 +4741,14 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType161(nuint address, (Response, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary)
+    internal static void WriteType161(nuint address, (Response, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.Item1.LowerExport() : value.Item1.LowerImport(true))));
-        CanonicalAbi.WriteInt32(address, (0 + (nuint)4), __WitIntrinsics.Future150.Lower(value.Item2));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.Item1.LowerExport() : value.Item1.LowerImport(true, sent))));
+        CanonicalAbi.WriteInt32(address, (nuint)4, __WitIntrinsics.Future150.Lower(value.Item2, sent));
     }
 
     internal static (Response, global::System.Threading.Tasks.Task<WitResult<WitUnit, ErrorCode>>) LiftType161(nuint address, bool exportBoundary) =>
-        (exportBoundary ? Response.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true) : new Response(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true), __WitIntrinsics.Future150.Lift(CanonicalAbi.ReadInt32(address, (0 + (nuint)4))));
+        (exportBoundary ? Response.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true) : new Response(unchecked((uint)CanonicalAbi.ReadInt32(address, 0)), true), __WitIntrinsics.Future150.Lift(CanonicalAbi.ReadInt32(address, (nuint)4)));
 
     internal static void FreeType161(nuint address)
     {
@@ -4611,12 +4793,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType168(Request value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType168(Request value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType168(address, value, exportBoundary);
+            WriteType168(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4626,9 +4808,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType168(nuint address, Request value, bool exportBoundary)
+    internal static void WriteType168(nuint address, Request value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Request LiftType168(nuint address, bool exportBoundary) =>
@@ -4644,12 +4826,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType169(Response value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType169(Response value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType169(address, value, exportBoundary);
+            WriteType169(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -4659,9 +4841,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType169(nuint address, Response value, bool exportBoundary)
+    internal static void WriteType169(nuint address, Response value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Response LiftType169(nuint address, bool exportBoundary) =>
@@ -4700,19 +4882,19 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.DNSTimeout:
                 break;
             case ErrorCodeTag.DNSError:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
                 if (value.DNSErrorValue.Rcode.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.DNSErrorValue.Rcode.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
                 if (value.DNSErrorValue.InfoCode.HasValue)
                 {
-                    CanonicalAbi.WriteUInt16(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2), unchecked((ushort)value.DNSErrorValue.InfoCode.Value));
+                    CanonicalAbi.WriteUInt16(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2, unchecked((ushort)value.DNSErrorValue.InfoCode.Value));
                 }
                 break;
             case ErrorCodeTag.DestinationNotFound:
@@ -4740,18 +4922,18 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.TLSCertificateError:
                 break;
             case ErrorCodeTag.TLSAlertReceived:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
                 if (value.TLSAlertReceivedValue.AlertId.HasValue)
                 {
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)1), unchecked((byte)value.TLSAlertReceivedValue.AlertId.Value));
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)1, unchecked((byte)value.TLSAlertReceivedValue.AlertId.Value));
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
                 if (value.TLSAlertReceivedValue.AlertMessage.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.TLSAlertReceivedValue.AlertMessage.Value);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -4760,10 +4942,10 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.HTTPRequestLengthRequired:
                 break;
             case ErrorCodeTag.HTTPRequestBodySize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestBodySizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt64(address, ((0 + (nuint)8) + (nuint)8), unchecked((long)value.HTTPRequestBodySizeValue.Value));
+                    CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8, unchecked((long)value.HTTPRequestBodySizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPRequestMethodInvalid:
@@ -4773,129 +4955,129 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.HTTPRequestURITooLong:
                 break;
             case ErrorCodeTag.HTTPRequestHeaderSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestHeaderSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPRequestHeaderSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPRequestHeaderSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPRequestHeaderSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestHeaderSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.HTTPRequestHeaderSizeValue.Value.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
                     }
                 }
                 break;
             case ErrorCodeTag.HTTPRequestTrailerSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestTrailerSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPRequestTrailerSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPRequestTrailerSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPRequestTrailerSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestTrailerSizeValue.FieldName.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPRequestTrailerSizeValue.FieldName.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPRequestTrailerSizeValue.FieldSize.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPRequestTrailerSizeValue.FieldSize.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPRequestTrailerSizeValue.FieldSize.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseIncomplete:
                 break;
             case ErrorCodeTag.HTTPResponseHeaderSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseHeaderSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPResponseHeaderSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPResponseHeaderSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseHeaderSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseHeaderSizeValue.FieldName.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseHeaderSizeValue.FieldName.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseHeaderSizeValue.FieldSize.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPResponseHeaderSizeValue.FieldSize.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPResponseHeaderSizeValue.FieldSize.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseBodySize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseBodySizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt64(address, ((0 + (nuint)8) + (nuint)8), unchecked((long)value.HTTPResponseBodySizeValue.Value));
+                    CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8, unchecked((long)value.HTTPResponseBodySizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseTrailerSectionSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTrailerSectionSizeValue.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, ((0 + (nuint)8) + (nuint)4), unchecked((int)value.HTTPResponseTrailerSectionSizeValue.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)4, unchecked((int)value.HTTPResponseTrailerSectionSizeValue.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseTrailerSize:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTrailerSizeValue.FieldName.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseTrailerSizeValue.FieldName.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
-                CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTrailerSizeValue.FieldSize.HasValue)
                 {
-                    CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.HTTPResponseTrailerSizeValue.FieldSize.Value));
+                    CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.HTTPResponseTrailerSizeValue.FieldSize.Value));
                 }
                 break;
             case ErrorCodeTag.HTTPResponseTransferCoding:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseTransferCodingValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseTransferCodingValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
             case ErrorCodeTag.HTTPResponseContentCoding:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
                 if (value.HTTPResponseContentCodingValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.HTTPResponseContentCodingValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -4910,13 +5092,13 @@ internal static class __CanonicalMarshalling
             case ErrorCodeTag.ConfigurationError:
                 break;
             case ErrorCodeTag.InternalError:
-                CanonicalAbi.WriteByte(address, (0 + (nuint)8), value.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
+                CanonicalAbi.WriteByte(address, (nuint)8, value.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
                 if (value.InternalErrorValue.HasValue)
                 {
                     {
                         var __text = CanonicalAbi.LowerString(value.InternalErrorValue.Value);
-                        CanonicalAbi.WriteAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                        CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                        CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                     }
                 }
                 break;
@@ -4925,7 +5107,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static ErrorCode LiftType170(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 39) switch { 0 => ErrorCode.DNSTimeout(), 1 => ErrorCode.DNSError(new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2))))), 2 => ErrorCode.DestinationNotFound(), 3 => ErrorCode.DestinationUnavailable(), 4 => ErrorCode.DestinationIPProhibited(), 5 => ErrorCode.DestinationIPUnroutable(), 6 => ErrorCode.ConnectionRefused(), 7 => ErrorCode.ConnectionTerminated(), 8 => ErrorCode.ConnectionTimeout(), 9 => ErrorCode.ConnectionReadTimeout(), 10 => ErrorCode.ConnectionWriteTimeout(), 11 => ErrorCode.ConnectionLimitReached(), 12 => ErrorCode.TLSProtocolError(), 13 => ErrorCode.TLSCertificateError(), 14 => ErrorCode.TLSAlertReceived(new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)1))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))))), 15 => ErrorCode.HTTPRequestDenied(), 16 => ErrorCode.HTTPRequestLengthRequired(), 17 => ErrorCode.HTTPRequestBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, ((0 + (nuint)8) + (nuint)8))))), 18 => ErrorCode.HTTPRequestMethodInvalid(), 19 => ErrorCode.HTTPRequestURIInvalid(), 20 => ErrorCode.HTTPRequestURITooLong(), 21 => ErrorCode.HTTPRequestHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 22 => ErrorCode.HTTPRequestHeaderSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4))))))), 23 => ErrorCode.HTTPRequestTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 24 => ErrorCode.HTTPRequestTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 25 => ErrorCode.HTTPResponseIncomplete(), 26 => ErrorCode.HTTPResponseHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 27 => ErrorCode.HTTPResponseHeaderSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 28 => ErrorCode.HTTPResponseBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, ((0 + (nuint)8) + (nuint)8))))), 29 => ErrorCode.HTTPResponseTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((0 + (nuint)8) + (nuint)4))))), 30 => ErrorCode.HTTPResponseTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 31 => ErrorCode.HTTPResponseTransferCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 32 => ErrorCode.HTTPResponseContentCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 33 => ErrorCode.HTTPResponseTimeout(), 34 => ErrorCode.HTTPUpgradeFailed(), 35 => ErrorCode.HTTPProtocolError(), 36 => ErrorCode.LoopDetected(), 37 => ErrorCode.ConfigurationError(), 38 => ErrorCode.InternalError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() };
+        LiftVariant121(address, 0, exportBoundary);
 
     internal static void FreeType170(nuint address)
     {
@@ -4938,71 +5120,71 @@ internal static class __CanonicalMarshalling
         switch (CanonicalAbi.ReadByte(address, 0))
         {
             case 1:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 14:
-                if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 22:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                 }
                 break;
             case 24:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 27:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 30:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 31:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 32:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
             case 38:
-                if (CanonicalAbi.ReadByte(address, (0 + (nuint)8)) == 1)
+                if (CanonicalAbi.ReadByte(address, (nuint)8) == 1)
                 {
-                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((0 + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                    CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                 }
                 break;
         }
     }
 
-    internal static CanonicalBuffer LowerType171(Response value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType171(Response value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType171(address, value, exportBoundary);
+            WriteType171(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -5012,9 +5194,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType171(nuint address, Response value, bool exportBoundary)
+    internal static void WriteType171(nuint address, Response value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Response LiftType171(nuint address, bool exportBoundary) =>
@@ -5030,12 +5212,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType172(WitResult<Response, ErrorCode> value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType172(WitResult<Response, ErrorCode> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)(UIntPtr.Size == 8 ? 56 : 40), (nuint)8);
         try
         {
-            WriteType172(address, value, exportBoundary);
+            WriteType172(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -5045,34 +5227,34 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType172(nuint address, WitResult<Response, ErrorCode> value, bool exportBoundary)
+    internal static void WriteType172(nuint address, WitResult<Response, ErrorCode> value, bool exportBoundary, WitSentHandles? sent = null)
     {
         CanonicalAbi.WriteByte(address, 0, value.IsOk ? (byte)0 : (byte)1);
         if (value.IsOk)
         {
-            CanonicalAbi.WriteInt32(address, (0 + (nuint)8), unchecked((int)(exportBoundary ? value.Ok.LowerExport() : value.Ok.LowerImport(true))));
+            CanonicalAbi.WriteInt32(address, (nuint)8, unchecked((int)(exportBoundary ? value.Ok.LowerExport() : value.Ok.LowerImport(true, sent))));
         }
         else
         {
-            CanonicalAbi.WriteByte(address, (0 + (nuint)8), checked((byte)(int)value.Error.Tag));
+            CanonicalAbi.WriteByte(address, (nuint)8, checked((byte)(int)value.Error.Tag));
             switch (value.Error.Tag)
             {
                 case ErrorCodeTag.DNSTimeout:
                     break;
                 case ErrorCodeTag.DNSError:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.DNSErrorValue.Rcode.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.DNSErrorValue.Rcode.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.DNSErrorValue.Rcode.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.DNSErrorValue.InfoCode.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.DNSErrorValue.InfoCode.HasValue)
                     {
-                        CanonicalAbi.WriteUInt16(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2), unchecked((ushort)value.Error.DNSErrorValue.InfoCode.Value));
+                        CanonicalAbi.WriteUInt16(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)2, unchecked((ushort)value.Error.DNSErrorValue.InfoCode.Value));
                     }
                     break;
                 case ErrorCodeTag.DestinationNotFound:
@@ -5100,18 +5282,18 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.TLSCertificateError:
                     break;
                 case ErrorCodeTag.TLSAlertReceived:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.TLSAlertReceivedValue.AlertId.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.TLSAlertReceivedValue.AlertId.HasValue)
                     {
-                        CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)1), unchecked((byte)value.Error.TLSAlertReceivedValue.AlertId.Value));
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)1, unchecked((byte)value.Error.TLSAlertReceivedValue.AlertId.Value));
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.TLSAlertReceivedValue.AlertMessage.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.TLSAlertReceivedValue.AlertMessage.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.TLSAlertReceivedValue.AlertMessage.Value);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -5120,10 +5302,10 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.HTTPRequestLengthRequired:
                     break;
                 case ErrorCodeTag.HTTPRequestBodySize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestBodySizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestBodySizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8), unchecked((long)value.Error.HTTPRequestBodySizeValue.Value));
+                        CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8 + (nuint)8, unchecked((long)value.Error.HTTPRequestBodySizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestMethodInvalid:
@@ -5133,129 +5315,129 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.HTTPRequestURITooLong:
                     break;
                 case ErrorCodeTag.HTTPRequestHeaderSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestHeaderSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPRequestHeaderSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPRequestHeaderSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestHeaderSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestHeaderSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestHeaderSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue ? (byte)1 : (byte)0);
                         if (value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.HasValue)
                         {
                             {
                                 var __text = CanonicalAbi.LowerString(value.Error.HTTPRequestHeaderSizeValue.Value.FieldName.Value);
-                                CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                                CanonicalAbi.WriteAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                                CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                                CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                             }
                         }
-                        CanonicalAbi.WriteByte(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
+                        CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue ? (byte)1 : (byte)0);
                         if (value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.HasValue)
                         {
-                            CanonicalAbi.WriteInt32(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
+                            CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPRequestHeaderSizeValue.Value.FieldSize.Value));
                         }
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestTrailerSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPRequestTrailerSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPRequestTrailerSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPRequestTrailerSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPRequestTrailerSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPRequestTrailerSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPRequestTrailerSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPRequestTrailerSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseIncomplete:
                     break;
                 case ErrorCodeTag.HTTPResponseHeaderSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseHeaderSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPResponseHeaderSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPResponseHeaderSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseHeaderSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseHeaderSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseHeaderSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPResponseHeaderSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPResponseHeaderSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseBodySize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseBodySizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseBodySizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8), unchecked((long)value.Error.HTTPResponseBodySizeValue.Value));
+                        CanonicalAbi.WriteInt64(address, (nuint)8 + (nuint)8 + (nuint)8, unchecked((long)value.Error.HTTPResponseBodySizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTrailerSectionSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTrailerSectionSizeValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSectionSizeValue.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4), unchecked((int)value.Error.HTTPResponseTrailerSectionSizeValue.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)4, unchecked((int)value.Error.HTTPResponseTrailerSectionSizeValue.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTrailerSize:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSizeValue.FieldName.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseTrailerSizeValue.FieldName.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
-                    CanonicalAbi.WriteByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)), value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12), value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTrailerSizeValue.FieldSize.HasValue)
                     {
-                        CanonicalAbi.WriteInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4), unchecked((int)value.Error.HTTPResponseTrailerSizeValue.FieldSize.Value));
+                        CanonicalAbi.WriteInt32(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 24 : 12) + (nuint)4, unchecked((int)value.Error.HTTPResponseTrailerSizeValue.FieldSize.Value));
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseTransferCoding:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseTransferCodingValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseTransferCodingValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseTransferCodingValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
                 case ErrorCodeTag.HTTPResponseContentCoding:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.HTTPResponseContentCodingValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.HTTPResponseContentCodingValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.HTTPResponseContentCodingValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -5270,13 +5452,13 @@ internal static class __CanonicalMarshalling
                 case ErrorCodeTag.ConfigurationError:
                     break;
                 case ErrorCodeTag.InternalError:
-                    CanonicalAbi.WriteByte(address, ((0 + (nuint)8) + (nuint)8), value.Error.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
+                    CanonicalAbi.WriteByte(address, (nuint)8 + (nuint)8, value.Error.InternalErrorValue.HasValue ? (byte)1 : (byte)0);
                     if (value.Error.InternalErrorValue.HasValue)
                     {
                         {
                             var __text = CanonicalAbi.LowerString(value.Error.InternalErrorValue.Value);
-                            CanonicalAbi.WriteAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)), __text.Address);
-                            CanonicalAbi.WriteAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size), __text.Length);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4), __text.Address);
+                            CanonicalAbi.WriteAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)UIntPtr.Size, __text.Length);
                         }
                     }
                     break;
@@ -5286,7 +5468,7 @@ internal static class __CanonicalMarshalling
     }
 
     internal static WitResult<Response, ErrorCode> LiftType172(nuint address, bool exportBoundary) =>
-        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<Response, ErrorCode>.FromOk(exportBoundary ? Response.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)8))), true) : new Response(unchecked((uint)CanonicalAbi.ReadInt32(address, (0 + (nuint)8))), true)) : WitResult<Response, ErrorCode>.FromError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (0 + (nuint)8)), 39) switch { 0 => ErrorCode.DNSTimeout(), 1 => ErrorCode.DNSError(new DNSErrorPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<ushort>.None : new WitOption<ushort>(CanonicalAbi.ReadUInt16(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)2))))), 2 => ErrorCode.DestinationNotFound(), 3 => ErrorCode.DestinationUnavailable(), 4 => ErrorCode.DestinationIPProhibited(), 5 => ErrorCode.DestinationIPUnroutable(), 6 => ErrorCode.ConnectionRefused(), 7 => ErrorCode.ConnectionTerminated(), 8 => ErrorCode.ConnectionTimeout(), 9 => ErrorCode.ConnectionReadTimeout(), 10 => ErrorCode.ConnectionWriteTimeout(), 11 => ErrorCode.ConnectionLimitReached(), 12 => ErrorCode.TLSProtocolError(), 13 => ErrorCode.TLSCertificateError(), 14 => ErrorCode.TLSAlertReceived(new TLSAlertReceivedPayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<byte>.None : new WitOption<byte>(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)1))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))))), 15 => ErrorCode.HTTPRequestDenied(), 16 => ErrorCode.HTTPRequestLengthRequired(), 17 => ErrorCode.HTTPRequestBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8))))), 18 => ErrorCode.HTTPRequestMethodInvalid(), 19 => ErrorCode.HTTPRequestURIInvalid(), 20 => ErrorCode.HTTPRequestURITooLong(), 21 => ErrorCode.HTTPRequestHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 22 => ErrorCode.HTTPRequestHeaderSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<FieldSizePayload>.None : new WitOption<FieldSizePayload>(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4))))))), 23 => ErrorCode.HTTPRequestTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 24 => ErrorCode.HTTPRequestTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 25 => ErrorCode.HTTPResponseIncomplete(), 26 => ErrorCode.HTTPResponseHeaderSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 27 => ErrorCode.HTTPResponseHeaderSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 28 => ErrorCode.HTTPResponseBodySize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<ulong>.None : new WitOption<ulong>(unchecked((ulong)CanonicalAbi.ReadInt64(address, (((0 + (nuint)8) + (nuint)8) + (nuint)8))))), 29 => ErrorCode.HTTPResponseTrailerSectionSize(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, (((0 + (nuint)8) + (nuint)8) + (nuint)4))))), 30 => ErrorCode.HTTPResponseTrailerSize(new FieldSizePayload(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size)))), CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12))), 2) == 0 ? WitOption<uint>.None : new WitOption<uint>(unchecked((uint)CanonicalAbi.ReadInt32(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 24 : 12)) + (nuint)4)))))), 31 => ErrorCode.HTTPResponseTransferCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 32 => ErrorCode.HTTPResponseContentCoding(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), 33 => ErrorCode.HTTPResponseTimeout(), 34 => ErrorCode.HTTPUpgradeFailed(), 35 => ErrorCode.HTTPProtocolError(), 36 => ErrorCode.LoopDetected(), 37 => ErrorCode.ConfigurationError(), 38 => ErrorCode.InternalError(CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)), 2) == 0 ? WitOption<string>.None : new WitOption<string>(CanonicalAbi.LiftString(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))), CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)UIntPtr.Size))))), _ => throw new ArgumentException() });
+        CanonicalAbi.LiftDiscriminant(CanonicalAbi.ReadByte(address, 0), 2) == 0 ? WitResult<Response, ErrorCode>.FromOk(exportBoundary ? Response.LiftExport(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)8)), true) : new Response(unchecked((uint)CanonicalAbi.ReadInt32(address, (nuint)8)), true)) : WitResult<Response, ErrorCode>.FromError(LiftVariant121(address, (nuint)8, exportBoundary));
 
     internal static void FreeType172(nuint address)
     {
@@ -5301,75 +5483,75 @@ internal static class __CanonicalMarshalling
         }
         else
         {
-            switch (CanonicalAbi.ReadByte(address, (0 + (nuint)8)))
+            switch (CanonicalAbi.ReadByte(address, (nuint)8))
             {
                 case 1:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 14:
-                    if (CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 22:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        if (CanonicalAbi.ReadByte(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))) == 1)
+                        if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) == 1)
                         {
-                            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, ((((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                            CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4) + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                         }
                     }
                     break;
                 case 24:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 27:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 30:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 31:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 32:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
                 case 38:
-                    if (CanonicalAbi.ReadByte(address, ((0 + (nuint)8) + (nuint)8)) == 1)
+                    if (CanonicalAbi.ReadByte(address, (nuint)8 + (nuint)8) == 1)
                     {
-                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (((0 + (nuint)8) + (nuint)8) + (nuint)(UIntPtr.Size == 8 ? 8 : 4))));
+                        CanonicalAbi.Free(CanonicalAbi.ReadAddress(address, (nuint)8 + (nuint)8 + (nuint)(UIntPtr.Size == 8 ? 8 : 4)));
                     }
                     break;
             }
         }
     }
 
-    internal static CanonicalBuffer LowerType173(Fields value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType173(Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType173(address, value, exportBoundary);
+            WriteType173(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -5379,9 +5561,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType173(nuint address, Fields value, bool exportBoundary)
+    internal static void WriteType173(nuint address, Fields value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Fields LiftType173(nuint address, bool exportBoundary) =>
@@ -5397,12 +5579,12 @@ internal static class __CanonicalMarshalling
     {
     }
 
-    internal static CanonicalBuffer LowerType175(Request value, bool exportBoundary)
+    internal static CanonicalBuffer LowerType175(Request value, bool exportBoundary, WitSentHandles? sent = null)
     {
         var address = CanonicalAbi.Allocate((nuint)4, (nuint)4);
         try
         {
-            WriteType175(address, value, exportBoundary);
+            WriteType175(address, value, exportBoundary, sent);
             return new CanonicalBuffer(address, 0);
         }
         catch
@@ -5412,9 +5594,9 @@ internal static class __CanonicalMarshalling
         }
     }
 
-    internal static void WriteType175(nuint address, Request value, bool exportBoundary)
+    internal static void WriteType175(nuint address, Request value, bool exportBoundary, WitSentHandles? sent = null)
     {
-        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true))));
+        CanonicalAbi.WriteInt32(address, 0, unchecked((int)(exportBoundary ? value.LowerExport() : value.LowerImport(true, sent))));
     }
 
     internal static Request LiftType175(nuint address, bool exportBoundary) =>

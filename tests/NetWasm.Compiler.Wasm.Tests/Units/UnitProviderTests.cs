@@ -29,9 +29,11 @@ public sealed class UnitProviderTests
 
         log.Begin();
         Assert.Equal(256, data.StaticDataEnd);
-        Assert.Equal([32, 48], data.StaticRootAddresses);
-        Assert.Equal([32, 48], data.StaticRootAddresses);
+        Assert.Equal(192, data.StaticRootTableAddress);
+        Assert.Equal(192, data.StaticRootTableAddress);
         Assert.Equal(1024, data.TypeObjectTableAddress);
+        Assert.Equal(64, data.StringLiteralsStart);
+        Assert.Equal(96, data.StringLiteralsEnd);
         Assert.Equal(3, data.TypeObjectCount);
         Assert.Equal(24, data.TypeObjectSize);
         Assert.Equal(Values, descriptors.ValueTypeDescriptors);
@@ -42,10 +44,11 @@ public sealed class UnitProviderTests
 
         Assert.Equal(
             [
-                (UnitQueryKind.StaticDataEnd, ""), (UnitQueryKind.StaticRootAddresses, ""),
+                (UnitQueryKind.StaticDataEnd, ""), (UnitQueryKind.StaticRootTable, ""),
                 (UnitQueryKind.TypeObjectTable, "address"), (UnitQueryKind.TypeObjectTable, "count"),
                 (UnitQueryKind.TypeObjectTable, "size"), (UnitQueryKind.ValueTypeDescriptors, ""),
                 (UnitQueryKind.MetadataTypeDescriptors, ""),
+                (UnitQueryKind.StringLiterals, "end"), (UnitQueryKind.StringLiterals, "start"),
             ],
             dependencies.Select(dependency => (dependency.Kind, dependency.Key)).Order());
     }
@@ -135,8 +138,10 @@ public sealed class UnitProviderTests
         var answers = Answers(
             ((UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(definition)), new ObjectLayout(10, 24, [8])),
             ((UnitQueryKind.StaticDataEnd, ""), 256),
-            ((UnitQueryKind.StaticRootAddresses, ""), ImmutableArray.Create(32, 48)),
+            ((UnitQueryKind.StaticRootTable, ""), 192),
             ((UnitQueryKind.DataSegments, ""), ImmutableArray.Create(new DataSegment(16, [1, 2]))),
+            ((UnitQueryKind.StringLiterals, "start"), 64),
+            ((UnitQueryKind.StringLiterals, "end"), 96),
             ((UnitQueryKind.TypeObjectTable, "address"), 1024),
             ((UnitQueryKind.TypeObjectTable, "count"), 3),
             ((UnitQueryKind.TypeObjectTable, "size"), 24),
@@ -154,8 +159,9 @@ public sealed class UnitProviderTests
 
         Assert.Equal(24, new ReplayTypeLayoutProvider(answers).GetObjectLayout(definition).Size);
         Assert.Equal(256, data.StaticDataEnd);
-        Assert.Equal([32, 48], data.StaticRootAddresses);
+        Assert.Equal(192, data.StaticRootTableAddress);
         Assert.Equal(16, Assert.Single(data.DataSegments).Address);
+        Assert.Equal((64, 96), (data.StringLiteralsStart, data.StringLiteralsEnd));
         Assert.Equal(1024, data.TypeObjectTableAddress);
         Assert.Equal(3, data.TypeObjectCount);
         Assert.Equal(24, data.TypeObjectSize);
@@ -258,7 +264,9 @@ public sealed class UnitProviderTests
     {
         public StringLayout GetStringLayout(string value) => new(64, value.Length, 12);
         public int StaticDataEnd => 256;
-        public ImmutableArray<int> StaticRootAddresses => [32, 48];
+        public int StaticRootTableAddress => 192;
+        public int StringLiteralsStart => 64;
+        public int StringLiteralsEnd => 96;
         public ImmutableArray<DataSegment> DataSegments => [];
         public IEntryLookup<string, int> TypeObjectAddresses =>
             Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });

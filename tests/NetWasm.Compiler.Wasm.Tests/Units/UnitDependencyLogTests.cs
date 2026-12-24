@@ -187,7 +187,7 @@ public sealed class UnitDependencyLogTests
     {
         public StringLayout GetStringLayout(string value) => new(64, value.Length, 12);
         public int StaticDataEnd => 256;
-        public System.Collections.Immutable.ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public System.Collections.Immutable.ImmutableArray<DataSegment> DataSegments => [new(16, [1, 2])];
         public IEntryLookup<string, int> TypeObjectAddresses =>
             Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });

@@ -89,7 +89,7 @@ public sealed class OptimizationModePolicyIntegrationTests
 
     private sealed class RecordingValidator : IWasmCoreModuleValidator
     {
-        public void Validate(string path, ComponentTarget target, bool functionReferences = false)
+        public void Validate(string path, ComponentTarget target, bool functionReferences = false, bool relaxedSimd = false)
         {
             Assert.True(File.Exists(path));
             Assert.Equal(ComponentTarget.Wasm32Wasi02, target);

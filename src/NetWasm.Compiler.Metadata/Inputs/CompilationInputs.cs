@@ -53,6 +53,9 @@ public sealed record CompilationInputs(ImmutableArray<AssemblyInputs> Assemblies
     public FrozenDictionary<string, MethodContributionRecord> Contributions { get; init; } =
         FrozenDictionary<string, MethodContributionRecord>.Empty;
 
+    // Everything any analyzed method adds to the program, one fingerprint an item; only a hot-reload build records it.
+    public FrozenSet<InputFingerprint> Items { get; init; } = FrozenSet<InputFingerprint>.Empty;
+
     public AssemblyInputs? Find(string name)
     {
         foreach (var assembly in Assemblies)
@@ -101,7 +104,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 3;
+    private const int Version = 4;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -141,6 +144,8 @@ public static class CompilationInputsFormat
                     writer.Write(site.Declaration);
                 }
             }
+            writer.Write(inputs.Items.Count);
+            foreach (var item in inputs.Items.OrderBy(static item => item.First).ThenBy(static item => item.Second)) Write(writer, item);
         }
         return stream.ToArray();
     }
@@ -195,9 +200,14 @@ public static class CompilationInputsFormat
                 for (var site = 0; site < siteCount; site++) sites.Add(new(reader.ReadInt32(), reader.ReadString()));
                 contributions[name] = contribution with { FlowSites = sites.MoveToImmutable() };
             }
+            var itemCount = reader.ReadInt32();
+            if (itemCount < 0) return CompilationInputs.Empty;
+            var items = new HashSet<InputFingerprint>();
+            for (var index = 0; index < itemCount; index++) items.Add(ReadFingerprint(reader));
             return new(assemblies.MoveToImmutable())
             {
                 Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal),
+                Items = items.ToFrozenSet(),
             };
         }
         catch (EndOfStreamException)

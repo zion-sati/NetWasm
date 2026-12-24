@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.KnownArguments;
@@ -58,6 +59,71 @@ public sealed class KnownArgumentBodyRewriterTests
         Assert.Equal(body.Instructions.Select(static instruction => instruction.Offset), rewritten.Instructions.Select(static instruction => instruction.Offset));
     }
 
+    // A test the object's class passes goes, one it fails is null, and a cast it fails stays to throw.
+    [Theory]
+    [InlineData(CilOperation.IsInstance, true, CilOperation.LoadArgument, CilOperation.Nop)]
+    [InlineData(CilOperation.CastClass, true, CilOperation.LoadArgument, CilOperation.Nop)]
+    [InlineData(CilOperation.UnboxAny, true, CilOperation.LoadArgument, CilOperation.Nop)]
+    [InlineData(CilOperation.IsInstance, false, CilOperation.LoadNull, CilOperation.Nop)]
+    [InlineData(CilOperation.CastClass, false, CilOperation.LoadArgument, CilOperation.CastClass)]
+    public void ATypeTestIsAnsweredByTheObjectsClass(CilOperation operation, bool passes, CilOperation load, CilOperation test)
+    {
+        var body = TypeTest(new KnownExactObject(Square), operation, passes ? Shape : Circle);
+
+        Assert.Equal([load, test], Rewriter().Rewrite(body).Instructions.Take(2).Select(static instruction => instruction.Operation));
+    }
+
+    [Theory]
+    [InlineData(CilOperation.IsInstance)]
+    [InlineData(CilOperation.CastClass)]
+    public void NullPassesATypeTestAsNull(CilOperation operation) => Assert.Equal(
+        [CilOperation.LoadNull, CilOperation.Nop],
+        Rewriter().Rewrite(TypeTest(KnownNull.Instance, operation, Circle)).Instructions.Take(2).Select(static instruction => instruction.Operation));
+
+    [Fact]
+    public void ATypeTestNothingDecidesStays()
+    {
+        var undecided = TypeTest(new KnownExactObject(Square), CilOperation.IsInstance, Point);
+
+        Assert.Same(undecided, Rewriter().Rewrite(undecided));
+    }
+
+    // Known answers decide the tests they name, as the class would, and no other test of the value: it may be null.
+    [Theory]
+    [InlineData(CilOperation.IsInstance, true, CilOperation.LoadArgument, CilOperation.Nop)]
+    [InlineData(CilOperation.IsInstance, false, CilOperation.LoadNull, CilOperation.Nop)]
+    [InlineData(CilOperation.CastClass, true, CilOperation.LoadArgument, CilOperation.Nop)]
+    [InlineData(CilOperation.CastClass, false, CilOperation.LoadArgument, CilOperation.CastClass)]
+    public void AKnownAnswerDecidesItsTypeTest(CilOperation operation, bool passes, CilOperation load, CilOperation test) => Assert.Equal(
+        [load, test], Rewriter().Rewrite(TypeTest(Answers((Shape, passes)), operation, Shape)).Instructions.Take(2)
+            .Select(static instruction => instruction.Operation));
+
+    [Fact]
+    public void KnownAnswersDecideNothingElse()
+    {
+        var other = TypeTest(Answers((Shape, true)), CilOperation.IsInstance, Circle);
+        var nullTest = Body(Copy(Owner, new KnownArgument(0, Answers((Shape, true)))),
+            Argument(0, 0), Row(CilOperation.BranchIfTrue, 1, new CilOperand.BranchTarget(2)), Row(CilOperation.Return, 0));
+
+        Assert.Same(other, Rewriter().Rewrite(other));
+        Assert.Same(nullTest, Rewriter().Rewrite(nullTest));
+    }
+
+    // The body stores a constant to the argument before it tests it, and a constant is no object whose class decides.
+    [Fact]
+    public void ATypeTestOfAStoredConstantStays()
+    {
+        var body = Body(Copy(Owner, new KnownArgument(0, new KnownExactObject(Square))),
+            Constant(1, 0), Row(CilOperation.StoreArgument, 1, new CilOperand.Index(0)),
+            Argument(0, 0), Row(CilOperation.IsInstance, 1, new CilOperand.TypeIdentity(Circle)), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0));
+
+        Assert.Same(body, Rewriter().Rewrite(body));
+    }
+
+    private static CilMethodBody TypeTest(KnownValue value, CilOperation operation, CliTypeIdentity type) =>
+        Body(Copy(Owner, new KnownArgument(0, value)),
+            Argument(0, 0), Row(operation, 1, new CilOperand.TypeIdentity(type)), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0));
+
     [Fact]
     public void AVirtualCallTheClassCannotTakeDirectlyStays()
     {
@@ -94,6 +160,20 @@ public sealed class KnownArgumentBodyRewriterTests
         Assert.Equal(expected, rewritten.Instructions.Select(static instruction =>
             (instruction.Operation, instruction.Operand, instruction.SourceOffset)));
         Assert.Equal(Enumerable.Range(0, 8), rewritten.Instructions.Select(static instruction => instruction.Offset));
+    }
+
+    [Fact]
+    public void ACopyPassesNullForATargetItsDelegatesMethodNeverReads()
+    {
+        var target = Method("Target", 50, 2);
+        var body = Invokes(Copy(Owner, new KnownArgument(0, new KnownDelegateObject(Comparison, target))));
+
+        var rewritten = Rewriter(new DelegateCalls((target, new EntityKey(Assembly, 0x04000007))) { ReadTargets = false }).Rewrite(body);
+
+        Assert.Equal(body.Instructions[0] with { Operation = CilOperation.LoadNull, Operand = new CilOperand.None() }, rewritten.Instructions[0]);
+        Assert.Equal(body.Instructions[3] with { Operation = CilOperation.Call, Operand = new CilOperand.MethodInstance(target) },
+            rewritten.Instructions[3]);
+        Assert.Equal(body.Instructions.Length, rewritten.Instructions.Length);
     }
 
     // The copy fixes argument 0 to a delegate: its Invoke calls the delegate's method, after loading the delegate's target
@@ -227,6 +307,15 @@ public sealed class KnownArgumentBodyRewriterTests
 
     // A constant is no object: its brtrue is not answered as a null test (0 would read as not null), and a copy fixing
     // only constants is left to KnownConstantArgumentRewriter.
+    // An argument that may be null keeps its null tests.
+    [Fact]
+    public void AnArgumentThatMayBeNullIsLeftToTheTypeRules()
+    {
+        var maybe = Tests(Copy(Owner, new KnownArgument(0, new KnownObjectOrNull(Square))));
+
+        Assert.Same(maybe, Rewriter().Rewrite(maybe));
+    }
+
     [Fact]
     public void AConstantIsLeftToTheConstantRewriter()
     {
@@ -245,21 +334,23 @@ public sealed class KnownArgumentBodyRewriterTests
     {
         var analyzer = Analyzer();
         var values = Values();
-        var uses = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader());
+        var uses = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader());
         var dispatch = new Dispatch();
         var delegates = new DelegateCalls();
+        var typeTests = new TypeTests();
 
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(null!, values, uses, dispatch, delegates));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, null!, uses, dispatch, delegates));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, null!, dispatch, delegates));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, uses, null!, delegates));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, uses, dispatch, null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(null!, values, uses, dispatch, delegates, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, null!, uses, dispatch, delegates, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, null!, dispatch, delegates, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, uses, null!, delegates, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, uses, dispatch, null!, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentBodyRewriter(analyzer, values, uses, dispatch, delegates, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
     private static KnownArgumentBodyRewriter Rewriter(IKnownDelegateCallResolver? delegateCalls = null) => new(Analyzer(),
-        Values(), new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader()),
-        new Dispatch((Area, SquareArea), (Perimeter, SquarePerimeter)), delegateCalls ?? new DelegateCalls());
+        Values(), new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader()),
+        new Dispatch((Area, SquareArea), (Perimeter, SquarePerimeter)), delegateCalls ?? new DelegateCalls(), new TypeTests());
 
     // Invokes the delegate in argument 0 with argument 1 and null, dropping what it returns.
     private static CilMethodBody Invokes(MethodInstanceModel method) => Body(method,

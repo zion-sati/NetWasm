@@ -50,7 +50,11 @@ internal sealed record UnitProgramFacts(
     ImmutableArray<string> ConstructedMethods,
     IReadOnlyDictionary<string, ManagedByRefMethodEffects> ByRefEffects,
     IReadOnlyDictionary<string, ImmutableArray<string>> ByRefCallees,
-    UnitFieldWrites? FieldWrites = null);
+    UnitFieldWrites? FieldWrites = null)
+{
+    // The methods the compile ran for a caller, which holds what they returned.
+    public ImmutableHashSet<EntityKey> EvaluatedMethods { get; init; } = [];
+}
 
 /// <summary>
 /// The writes the unwritten-field folds folded by: every field written (<see cref="Written"/>), and
@@ -87,7 +91,7 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    private const int Version = 24;
+    private const int Version = 36;
 
     public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program)
     {
@@ -140,6 +144,7 @@ internal static class UnitPlanCodec
         writer.Bool(target.EliminateArrayStoreChecks);
         writer.Bool(target.EnableScalarCallPreservation);
         writer.Bool(target.InlineSmallBlockOperations);
+        writer.Bool(target.RelaxedSimd);
         writer.Bool(target.InlineArrayData);
         writer.Bool(target.InlineObjectAllocation);
         writer.Bool(target.ReachesFilters);
@@ -232,6 +237,7 @@ internal static class UnitPlanCodec
             EliminateArrayStoreChecks = reader.Bool(),
             EnableScalarCallPreservation = reader.Bool(),
             InlineSmallBlockOperations = reader.Bool(),
+            RelaxedSimd = reader.Bool(),
             InlineArrayData = reader.Bool(),
             InlineObjectAllocation = reader.Bool(),
             ReachesFilters = reader.Bool(),
@@ -303,6 +309,7 @@ internal static class UnitPlanCodec
             writer.Int(writes.InstanceInstantiations.Count);
             foreach (var instantiation in writes.InstanceInstantiations.Order(StringComparer.Ordinal)) writer.String(instantiation);
         }
+        Entities(writer, program.EvaluatedMethods);
     }
 
     private static UnitProgramFacts Program(UnitModelReader reader)
@@ -350,7 +357,7 @@ internal static class UnitPlanCodec
             for (var index = 0; index < count; index++) instantiations.Add(reader.String()!);
             fieldWrites = new(written, everywhere, some, instantiations.ToImmutable());
         }
-        return new(allocated.MoveToImmutable(), direct, constructed.MoveToImmutable(), effects, callees, fieldWrites);
+        return new(allocated.MoveToImmutable(), direct, constructed.MoveToImmutable(), effects, callees, fieldWrites) { EvaluatedMethods = Entities(reader) };
     }
 
     private static void Arguments(UnitModelWriter writer, ImmutableHashSet<int> arguments)
@@ -375,6 +382,7 @@ internal static class UnitPlanCodec
         Keyed(writer, map.ImportedMethods);
         Optional(writer, map.ManagedThrowFunctionIndex);
         Optional(writer, map.ManagedRethrowFunctionIndex);
+        Optional(writer, map.FirstRuledOutThrow);
         Keyed(writer, map.JSImportForwarders);
         Named(writer, map.DelegateMulticastHelpers.Select(pair => KeyValuePair.Create(pair.Key, pair.Value.Value)));
         Keyed(writer, map.DelegateInvokeMethods);
@@ -392,6 +400,7 @@ internal static class UnitPlanCodec
         {
             ManagedThrowFunctionIndex = Optional(reader),
             ManagedRethrowFunctionIndex = Optional(reader),
+            FirstRuledOutThrow = Optional(reader),
             JSImportForwarders = Keyed(reader),
             DelegateMulticastHelpers = Named(reader).ToImmutableDictionary(
                 pair => pair.Key, pair => new WasmFunctionIndex(pair.Value), StringComparer.Ordinal),
@@ -497,11 +506,12 @@ internal static class UnitPlanCodec
                 writer.Int(initializer.InitializerIndex);
                 writer.Int(initializer.GuardAddress);
             }
-            writer.Int(functions.CatchMetadataAddress);
-            writer.Int(functions.FailureFunctionIndex);
+            var failure = functions.Failure ??
+                throw new InvalidOperationException("A program whose failed checks trap keeps no units.");
+            writer.Int(failure.CatchMetadataAddress);
+            writer.Int(failure.FunctionIndex);
         }
         Address(writer, data.NativeCallbackReadinessAddress);
-        Address(writer, data.StateRegistrationGuardAddress);
         Address(writer, data.SidecarDescriptorAddress);
         Address(writer, data.SidecarSlotAddress);
     }
@@ -516,7 +526,7 @@ internal static class UnitPlanCodec
             var initializers = ImmutableArray.CreateBuilder<StaticInitializerFunction>(count);
             for (var index = 0; index < count; index++)
                 initializers.Add(new(reader.String()!, reader.Int(), reader.Int(), reader.Int()));
-            functions = new(initializers.MoveToImmutable(), reader.Int(), reader.Int());
+            functions = new(initializers.MoveToImmutable(), new(reader.Int(), reader.Int()));
         }
         return new ModuleDataPlan(
             ImmutableDictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>.Empty, [], [],
@@ -524,7 +534,6 @@ internal static class UnitPlanCodec
         {
             StaticInitializerFunctions = functions,
             NativeCallbackReadinessAddress = Address(reader),
-            StateRegistrationGuardAddress = Address(reader),
             SidecarDescriptorAddress = Address(reader),
             SidecarSlotAddress = Address(reader),
         };
@@ -555,7 +564,6 @@ internal static class UnitPlanCodec
             writer.Entity(callback.ImportMethod);
             writer.Int(callback.ParameterIndex);
             writer.Method(callback.Invoke);
-            writer.String(callback.ExportName);
         }
     }
 
@@ -570,8 +578,7 @@ internal static class UnitPlanCodec
             var parameter = reader.Int();
             var import = reader.Entity();
             var importParameter = reader.Int();
-            var invoke = reader.Method();
-            callbacks.Add((method, parameter), new(import, importParameter, invoke, reader.String()!));
+            callbacks.Add((method, parameter), new(import, importParameter, reader.Method()));
         }
         return callbacks.ToImmutable();
     }
@@ -655,12 +662,15 @@ internal static class UnitPlanCodec
         writer.Bool(selection.IncludeYoungCollection);
         writer.Bool(selection.IncludeSharedArrays);
         writer.Bool(selection.IncludeDispatchMissReport);
+        writer.Bool(selection.IncludeStartupSnapshot);
+        writer.Bool(selection.IncludeCheckedAccess);
     }
 
     private static RuntimeImportSelection Runtime(UnitModelReader reader) => new(
         (WasmModuleProfile)reader.Byte(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
-        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool());
+        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
+        reader.Bool());
 
     private static void Adapters(UnitModelWriter writer, ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan> adapters)
     {

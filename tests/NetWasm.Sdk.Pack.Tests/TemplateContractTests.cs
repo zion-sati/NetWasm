@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace NetWasm.Sdk.Pack.Tests;
@@ -12,6 +13,7 @@ public sealed class TemplateContractTests
     [InlineData("NetWasm.App")]
     [InlineData("NetWasm.Library")]
     [InlineData("NetWasm.Serverless")]
+    [InlineData("NetWasm.Barebones")]
     public void NamedProjectsPreferTheirOwnDirectory(string templateName)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(
@@ -27,6 +29,7 @@ public sealed class TemplateContractTests
     [InlineData("NetWasm.App")]
     [InlineData("NetWasm.Library")]
     [InlineData("NetWasm.Serverless")]
+    [InlineData("NetWasm.Barebones")]
     public void EachTemplateSourceHoldsFiles(string templateName)
     {
         var template = Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Templates", "content", templateName);
@@ -88,6 +91,7 @@ public sealed class TemplateContractTests
     [InlineData("NetWasm.App")]
     [InlineData("NetWasm.Library")]
     [InlineData("NetWasm.Serverless")]
+    [InlineData("NetWasm.Barebones")]
     public void GeneratedProjectUsesTheUsersSdk(string templateName)
     {
         var template = Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Templates", "content", templateName);
@@ -204,6 +208,39 @@ public sealed class TemplateContractTests
         Assert.DoesNotContain("partial void Report", source, StringComparison.Ordinal);
         Assert.Contains("completed < total", source, StringComparison.Ordinal);
         Assert.DoesNotContain("completed <= total", source, StringComparison.Ordinal);
+    }
+
+    // The compiler refuses an application module whose name starts as NetWasm's or WASI's own do.
+    [Theory]
+    [InlineData("host-page")]
+    [InlineData("host-worker")]
+    public void HostTemplatesNameTheirModulesOutsideTheReservedNames(string template)
+    {
+        var templateRoot = Path.Combine(
+            FindRepositoryRoot(), "src", "NetWasm.Templates", "content", "NetWasm.App", template);
+        var project = File.ReadAllText(Path.Combine(templateRoot, "NetWasmProject.csproj"));
+        var program = File.ReadAllText(Path.Combine(templateRoot, "Program.cs"));
+
+        var registered = Regex.Match(project, "<NetWasmJavaScriptModule [^>]*Module=\"([^\"]+)\"").Groups[1].Value;
+        var imported = Regex.Match(program, "\\[JSImport\\(\"[^\"]+\", \"([^\"]+)\"\\)\\]").Groups[1].Value;
+
+        Assert.NotEmpty(registered);
+        Assert.Equal(registered, imported);
+        Assert.DoesNotMatch("^(netwasm[.:]|wasi[:_])", registered);
+    }
+
+    // The module's exports are the names the C# gives, and the project has no Main.
+    [Fact]
+    public void TheBarebonesTemplateRunsWhatItsProgramExports()
+    {
+        var templateRoot = Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Templates", "content", "NetWasm.Barebones");
+        var program = File.ReadAllText(Path.Combine(templateRoot, "Program.cs"));
+        var run = File.ReadAllText(Path.Combine(templateRoot, "run.mjs"));
+        var exports = Regex.Matches(program, "UnmanagedCallersOnly\\(EntryPoint = \"([^\"]+)\"\\)").Select(match => match.Groups[1].Value).ToArray();
+
+        Assert.Equal(["add", "sum"], exports);
+        Assert.All(exports, name => Assert.Contains($"{name}(", run, StringComparison.Ordinal));
+        Assert.DoesNotContain(" Main(", program, StringComparison.Ordinal);
     }
 
     [Fact]

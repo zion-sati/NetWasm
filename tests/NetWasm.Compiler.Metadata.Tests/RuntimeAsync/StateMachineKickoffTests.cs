@@ -185,7 +185,7 @@ public sealed class StateMachineKickoffTests : IDisposable
         using var lease = MetadataCompilationTestFactory.Load(assembly, [_assets.CoreLib]);
         var methods = Methods(lease.Snapshot);
         var bodies = MetadataCapabilityTestData.MethodBodies(lease.Snapshot);
-        var shapes = MetadataCapabilityTestData.TypeFinder(lease.Snapshot).FindType("Shapes");
+        var shapes = MetadataCapabilityTestData.TypeFinder(lease.Snapshot).FindType("Shapes", "a test");
 
         foreach (var name in new[] { "Plain", "Configured", "Guarded", "NoAwait", "Ranged" })
         {
@@ -226,7 +226,7 @@ public sealed class StateMachineKickoffTests : IDisposable
             "latest", optimize: false);
         using var lease = MetadataCompilationTestFactory.Load(assembly, [_assets.CoreLib]);
         var methods = MetadataCapabilityTestData.Methods(lease.Snapshot);
-        var shapes = MetadataCapabilityTestData.TypeFinder(lease.Snapshot).FindType("Shapes");
+        var shapes = MetadataCapabilityTestData.TypeFinder(lease.Snapshot).FindType("Shapes", "a test");
         var method = shapes.Methods.Select(methods.GetMethod).Single(candidate => candidate.Name == "Many");
         var moveNext = methods.GetMethod(method.StateMachineMoveNext!.Value);
         var body = MetadataCapabilityTestData.MethodBodies(lease.Snapshot).ReadMethodBody(new MethodInstanceModel(method,
@@ -295,7 +295,7 @@ public sealed class StateMachineKickoffTests : IDisposable
         var types = MetadataCapabilityTestData.TypeFinder(snapshot);
         var methods = MetadataCapabilityTestData.Methods(snapshot);
         return TypeNames
-            .SelectMany(type => types.FindType(type).Methods.Select(methods.GetMethod).Select(method => (type, method)))
+            .SelectMany(type => types.FindType(type, "a test").Methods.Select(methods.GetMethod).Select(method => (type, method)))
             .GroupBy(item => (item.type, item.method.Name))
             .ToDictionary(group => group.Key, group => group.First().method);
     }

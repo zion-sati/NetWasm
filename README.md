@@ -167,6 +167,23 @@ documented size settings. A real program is bigger and still one file: the
 1,007,738-byte component, 246,820 bytes with Brotli, that `wasmtime serve` runs
 as it is. [Sources, settings and reproduction](docs/size-and-methodology.md)
 
+### And without a runtime, the size of Rust's `no_std`
+
+[Barebones C#](docs/barebones.md) leaves out the core library and the garbage
+collector, as `no_std` does in Rust. The module is then the program alone, and
+adding two numbers takes 55 bytes in either language:
+
+| Program | C# | Rust `no_std` | Rust `no_std`, then `wasm-opt` |
+| --- | ---: | ---: | ---: |
+| Add two numbers | 55 B | 55 B | 55 B |
+| Add up structs in a loop | 81 B | 76 B | 76 B |
+| Test a string for null | 58 B | 58 B | 58 B |
+| CRC-32 and an integer list parser | 341 B | 344 B | 326 B |
+
+These are raw sizes: Rust 1.100.0 at the smaller of `opt-level` `z` and `s`,
+with LTO, `panic=abort` and symbols stripped, against an ordinary Release
+publish. [Programs, flags and gzip sizes](docs/barebones.md#size-beside-rusts-no_std)
+
 ## Your NuGet packages, native ones included
 
 A NetWasm project targets `net10.0-netwasm`, a .NET platform target framework
@@ -340,6 +357,7 @@ specializes its generics and links only the runtime support it needs.
 
 - [Getting started](docs/getting-started.md) and the [SDK quickstart](docs/sdk-quickstart.md)
 - [What a project can build](docs/project-kinds.md): programs, page and worker modules, HTTP services, components
+- [Barebones C#](docs/barebones.md): C# without a core library, garbage collector or exceptions, as Rust's `no_std`
 - [JavaScript interop](docs/javascript-interop.md), [DOM and Canvas](docs/dom-and-canvas.md) and [Web Workers](docs/web-workers.md)
 - [HTTP services](docs/http-services.md) and [files, network and other host capabilities](docs/host-capabilities.md)
 - [Packages and libraries](docs/netstandard-libraries.md) and the [most popular packages](docs/package-compatibility.md)
@@ -371,6 +389,7 @@ contract, and production diagnostics with broader host qualification.
 
 | Version | What's new |
 | --- | --- |
+| [0.19.0](docs/releases/0.19.0.md) | Faster LINQ, compiled together with the loop around it; vectorized array and span loops; regular expressions compiled at build time; barebones C#, as small as Rust's `no_std`; relaxed SIMD; native callbacks and `SetLastError`; JavaScript hosts generated for each program. |
 | [0.18.0](docs/releases/0.18.0.md) | .NET's `System.Formats.Tar`, `System.Net.ServerSentEvents` and `System.Threading.Tasks.Dataflow`; ADO.NET's current provider model; every `System.Text.Encodings.Web` encoder; faster `double.ToString`, iterators and encoders; less compiler memory on large programs. |
 | [0.17.1](docs/releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101. |
 | [0.17.0](docs/releases/0.17.0.md) | Code splitting: a page fetches parts of a program the first time they run; sorts and calls specialized for the arguments they are given; time zones as desktop .NET on Linux; JavaScript interop that compiles without a JavaScript host; almost 4 GiB of memory for `wasm32`; faster and smaller programs. |

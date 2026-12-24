@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
@@ -25,7 +26,8 @@ internal sealed class AnalyzedSitePlanner(
     IDispatchCandidateIndexFactory candidates,
     IDispatchTargetResolver targets,
     IDispatchSiteTargetSelector siteTargets,
-    ITypeTestPlanner typeTests) : IAnalyzedSitePlanner
+    ITypeTestPlanner typeTests,
+    ProgramTypesPolicy programTypes) : IAnalyzedSitePlanner
 {
     public AnalyzedSites Plan(IReadOnlyCollection<ReachableMethodAnalysis> analyses, IReadOnlyCollection<CliTypeIdentity> allocatedTypes)
     {
@@ -66,7 +68,10 @@ internal sealed class AnalyzedSitePlanner(
         {
             var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
             dispatch[key] = new(declaration.Caller, declaration.IlOffset, declaration.Declaration,
-                siteTargets.Select(declaration.ReceiverBound, ordered.GetValueOrDefault(slot, [])));
+                siteTargets.Select(declaration.ReceiverBound, ordered.GetValueOrDefault(slot, [])))
+            {
+                OpenReceivers = programTypes == ProgramTypesPolicy.Open,
+            };
         }
         return new(dispatch.ToImmutable(), typeTests.Build(analyses.Select(analysis => analysis.Body), allocatedTypes));
     }

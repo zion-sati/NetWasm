@@ -102,7 +102,7 @@ internal sealed class RoslynCorpusCompiler(
         var own = fixture.NetWasmReferencePaths
             .Select(path => Path.GetFileNameWithoutExtension(path))
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var frameworkPath in TestAssets.FrameworkAssemblies(environment.RepositoryRoot)
+        foreach (var frameworkPath in TestAssets.FrameworkReferences(environment.RepositoryRoot)
                      .Where(path => !own.Contains(Path.GetFileNameWithoutExtension(path))))
         {
             references.Add("-reference:" + frameworkPath);

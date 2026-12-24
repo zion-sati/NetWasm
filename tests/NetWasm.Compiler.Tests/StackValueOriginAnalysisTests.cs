@@ -133,6 +133,37 @@ public sealed class StackValueOriginAnalysisTests
         Assert.Equal([6], origins.ConsumersOf(5)!);
     }
 
+    // A loop at a finally handler's first instruction: a leave enters the handler too, so its values are followed.
+    [Fact]
+    public void AHandlerABranchEntersIsFollowed()
+    {
+        var origins = Analyze(code => code.Op(CilOperation.Nop).Branch(CilOperation.Leave, "after")
+            .Label("head").Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Pop).Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "head").Op(CilOperation.EndFinally)
+            .Label("after").Op(CilOperation.LoadInt32, 0).Return(),
+            [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 2, 2, 5, null, null)]);
+
+        Assert.Equal(2, origins.Producer(3, 0));
+        Assert.Equal([3], origins.ConsumersOf(2)!);
+        Assert.Equal([5], origins.ConsumersOf(4)!);
+    }
+
+    // A loop at a catch handler's first instruction: the handler starts with the exception a throw brings or with the
+    // value the branch brings, so the value has no consumers to tell.
+    [Fact]
+    public void AValueABranchBringsToAHandlersStartEscapes()
+    {
+        var origins = Analyze(code => code.Op(CilOperation.Nop).Branch(CilOperation.Leave, "after")
+            .Label("head").Op(CilOperation.Pop).Op(CilOperation.LoadNull).Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "head").Op(CilOperation.Pop).Branch(CilOperation.Leave, "after")
+            .Label("after").Op(CilOperation.LoadInt32, 0).Return(),
+            [new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 2, 2, 6, new(Assembly, 0x02000002), null)]);
+
+        Assert.Null(origins.Producer(2, 0));
+        Assert.Null(origins.ConsumersOf(3));
+        Assert.Equal([5], origins.ConsumersOf(4)!);
+    }
+
     // A loop at the body's first instruction: its entry block is also a branch target, and starts with nothing.
     [Fact]
     public void TheEntryBlockStartsWithNothingWhenABranchEntersIt()

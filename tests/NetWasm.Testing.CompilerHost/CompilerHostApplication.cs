@@ -6,9 +6,12 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using NetWasm.Compiler;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.CallReplacements;
 
 namespace NetWasm.Testing.CompilerHost;
 
@@ -32,6 +35,10 @@ internal sealed class CompilerHostApplication(
         artifactFormatter ?? throw new ArgumentNullException(nameof(artifactFormatter));
     private readonly ICompilerHostArtifactWriter _artifactWriter =
         artifactWriter ?? throw new ArgumentNullException(nameof(artifactWriter));
+
+    // A run may inline methods with try blocks in every program it compiles, which no level does.
+    private static bool InlinesProtectedMethods(CompilationRequest request) =>
+        request.InlineProtectedMethods || Environment.GetEnvironmentVariable("NETWASM_TEST_INLINE_PROTECTED") == "1";
 
     public int Run(CompilationRequest request, string responsePath)
     {
@@ -58,14 +65,30 @@ internal sealed class CompilerHostApplication(
                 MetricsObserver: request.CollectCompilerMetrics ? metrics : null,
                 IntermediateOutputPath: request.IntermediateOutputPath,
                 StructuredDiagnostics: request.StructuredDiagnostics,
-                Optimization: request.Optimization)
+                Optimization: request.Optimization,
+                // The product leaves the smallest programs, which most fixtures are, without a startup snapshot. Here every
+                // program at the speed levels starts from one.
+                OptimizationOverrides: new WasmOptimizationOverrides(
+                    StartupSnapshot: request.Optimization is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+                        ? ManagedStartupSnapshot.Enabled
+                        : ManagedStartupSnapshot.Auto,
+                    CheckedMode: request.CheckedMode,
+                    InlineProtectedMethods: InlinesProtectedMethods(request)))
             {
                 // The dev-loop levels lane (NETWASM_TEST_OPTIMIZATION O0 or None) proves each program reaches the host
                 // imports O1 reaches.
                 VerifyImportParity = Environment.GetEnvironmentVariable("NETWASM_TEST_OPTIMIZATION") is "O0" or "None",
                 // Every corpus compile checks what a reduction round carries over against a fresh selection.
                 VerifyRoundReuse = Environment.GetEnvironmentVariable("NETWASM_TEST_VERIFY_ROUND_REUSE") != "0",
+                // NETWASM_TEST_HOT_RELOAD=1 makes every O0 corpus compile a hot-reload build of its own program's assembly.
+                HotReloadAssemblies = Environment.GetEnvironmentVariable("NETWASM_TEST_HOT_RELOAD") == "1" &&
+                    request.Optimization == NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O0
+                        ? [Path.GetFileNameWithoutExtension(request.EntryAssemblyPath)]
+                        : [],
                 FeatureSwitches = request.FeatureSwitches ?? ImmutableDictionary<string, bool>.Empty,
+                CallReplacements = request.CallReplacementsPath is { } list
+                    ? new CallReplacementListReader().Read(File.ReadAllText(list), list)
+                    : [],
                 Collector = request.GarbageCollector is { } collector
                     ? RuntimeCollector.Named(collector) ??
                         throw new InvalidOperationException($"'{collector}' names no collector")

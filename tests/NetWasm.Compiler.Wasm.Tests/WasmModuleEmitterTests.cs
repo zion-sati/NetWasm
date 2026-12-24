@@ -41,6 +41,29 @@ public sealed class WasmModuleEmitterTests
             null!));
     }
 
+    [Fact]
+    public void ConstructorRejectsMissingExportMethodSelector()
+    {
+        var error = Assert.Throws<ArgumentNullException>(() => CreateEmitter(
+            new FakeProgram(),
+            new FakeProgram(),
+            new RecordingLayoutProvider(),
+            null!));
+
+        Assert.Equal("exportMethods", error.ParamName);
+    }
+
+    [Fact]
+    public void ConstructorRejectsMissingRuledOutThrowFunctions()
+    {
+        var error = Assert.Throws<ArgumentNullException>(() => CreateEmitter(
+            new FakeProgram(),
+            new FakeProgram(),
+            new RecordingLayoutProvider()));
+
+        Assert.Equal("ruledOutThrowFunctions", error.ParamName);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -141,7 +164,13 @@ public sealed class WasmModuleEmitterTests
     private static WasmModuleEmitter CreateEmitter(
         IMethodRepository methods,
         ISymbolFormatter symbols,
-        ITargetLayout layouts) => new(
+        ITargetLayout layouts) => CreateEmitter(methods, symbols, layouts, new RequestedExportMethodSelector());
+
+    private static WasmModuleEmitter CreateEmitter(
+        IMethodRepository methods,
+        ISymbolFormatter symbols,
+        ITargetLayout layouts,
+        IRequestedExportMethodSelector exportMethods) => new(
             methods,
             symbols,
             layouts,
@@ -173,5 +202,9 @@ public sealed class WasmModuleEmitterTests
             null!,
             null!,
             null!,
-            new RequestedExportMethodSelector());
+            null!,
+            null!,
+            exportMethods,
+            null!,
+            null!);
 }

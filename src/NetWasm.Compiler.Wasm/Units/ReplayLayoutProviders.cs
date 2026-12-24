@@ -61,7 +61,7 @@ internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataL
 
     public int StaticDataEnd => answers.Get<int>(UnitQueryKind.StaticDataEnd, "");
 
-    public ImmutableArray<int> StaticRootAddresses => answers.Get<ImmutableArray<int>>(UnitQueryKind.StaticRootAddresses, "");
+    public int StaticRootTableAddress => answers.Get<int>(UnitQueryKind.StaticRootTable, "");
 
     public ImmutableArray<DataSegment> DataSegments => answers.Get<ImmutableArray<DataSegment>>(UnitQueryKind.DataSegments, "");
 
@@ -70,6 +70,10 @@ internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataL
 
     public IEntryLookup<string, int> TypeObjectAddresses { get; } =
         new ReplayLookup<string, int>(answers, UnitQueryKind.TypeObjectAddress, static key => key);
+
+    public int StringLiteralsStart => answers.Get<int>(UnitQueryKind.StringLiterals, "start");
+
+    public int StringLiteralsEnd => answers.Get<int>(UnitQueryKind.StringLiterals, "end");
 
     public int TypeObjectTableAddress => answers.Get<int>(UnitQueryKind.TypeObjectTable, "address");
 

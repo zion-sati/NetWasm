@@ -60,7 +60,7 @@ internal sealed class ManagedAssemblyParser : IManagedAssemblyParser
             var definitions = _definitions.Read(peReader, tables);
             // A struct's native layout is its own, whatever assembly declares it, so another assembly may ask for it.
             var structs = _structs.Create(definitions);
-            if (!tables.DisablesRuntimeMarshalling) _structStubs.Lay(definitions, structs);
+            _structStubs.Lay(definitions, structs, tables.DisablesRuntimeMarshalling);
             foreach (var (token, stubs) in _substitutions.Read(peReader, reader))
             {
                 if (definitions.Methods.TryGetValue(token, out var method))

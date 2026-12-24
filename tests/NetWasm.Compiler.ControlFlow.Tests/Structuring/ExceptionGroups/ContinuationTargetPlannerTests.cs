@@ -37,6 +37,17 @@ public sealed class ContinuationTargetPlannerTests
         Assert.Equal(outerEnd, Assert.Single(_extents.Asked).MethodEnd);
     }
 
+    // A leave that leaves the parent too goes on in the parent's continuation, wherever the parent holds the group.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALeaveOnThroughTheParentHasNoCodeHere(bool inTry)
+    {
+        Assert.Equal([new(8, null, null), new(5, null, 105)], Plan(_child, [8, 5], inTry: inTry, parentLeaves: [7, 8]));
+
+        Assert.Equal("5", Assert.Single(_extents.Asked).Targets);
+    }
+
     // Only the first continuation, into the loop but not to its exit, is reached by falling out of the group.
     [Fact]
     public void FallingOutOfTheGroupContinuesTheLoop()
@@ -59,11 +70,18 @@ public sealed class ContinuationTargetPlannerTests
         Assert.Equal(falls, Assert.Single(Plan(_child, [7], loop, inTry, oneRange)).End is null);
     }
 
+    [Fact]
+    public void ItRequiresItsCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ContinuationTargetPlanner(null!, _extents));
+        Assert.Throws<ArgumentNullException>(() => new ContinuationTargetPlanner(new FixedLoops(null), null!));
+    }
+
     private ContinuationTarget[] Plan(ExceptionGroupSource group, int[] leaves, LoopRegion? loop = null,
-        bool inTry = true, bool oneRange = false) =>
+        bool inTry = true, bool oneRange = false, int[]? parentLeaves = null) =>
         new ContinuationTargetPlanner(new FixedLoops(loop), _extents).Plan(
             Inputs(Tree(_parent, (_child, Protected(_parent) with { Kind = inTry ? ExceptionScopeKind.Protected : ExceptionScopeKind.Handler })),
-                oneRange: oneRange ? new HashSet<ExceptionGroupSource> { _parent } : null, leaves: (group, leaves)),
+                oneRange: oneRange ? new HashSet<ExceptionGroupSource> { _parent } : null, leaves: group == _parent ? [(group, leaves)] : [(_parent, parentLeaves ?? []), (group, leaves)]),
             group, 6);
 
     private sealed class FixedLoops(LoopRegion? loop) : IInternalLoopFinder

@@ -20,6 +20,7 @@ public sealed class LinkedCorpusToolPathsProviderTests
 
         Assert.Equal(Path.Combine(root, "emsdk"), tools.EmsdkRoot);
         Assert.Equal(Path.Combine(root, "emsdk", "upstream", "bin", "wasm-merge"), tools.Merge);
+        Assert.Equal(Path.Combine(root, "emsdk", "upstream", "bin", "wasm-ctor-eval"), tools.EvaluateStartup);
         Assert.Equal(Path.Combine(root, "emsdk", "upstream", "bin", "wasm-opt"), tools.Optimize);
         Assert.Equal(environment.WasmToolsPath, tools.Validate);
         Assert.Equal(environment.NodePath, tools.Node);
@@ -41,6 +42,13 @@ public sealed class LinkedCorpusToolPathsProviderTests
             environment with { GcStress = "yes" }).Get());
         Assert.Throws<InvalidOperationException>(() => new LinkedCorpusToolPathsProvider(
             environment with { Collector = "bump", GcStress = "1" }).Get());
+        // Only the stress runtime has the check.
+        Assert.False(new LinkedCorpusToolPathsProvider(environment with { CheckMemory = "0" }).Get().GcStress);
+        Assert.True(new LinkedCorpusToolPathsProvider(environment with { CheckMemory = "1" }).Get().GcStress);
+        Assert.Throws<InvalidOperationException>(() => new LinkedCorpusToolPathsProvider(
+            environment with { CheckMemory = "yes" }).Get());
+        Assert.Throws<InvalidOperationException>(() => new LinkedCorpusToolPathsProvider(
+            environment with { Collector = "bump", CheckMemory = "1" }).Get());
     }
 
     [Theory]

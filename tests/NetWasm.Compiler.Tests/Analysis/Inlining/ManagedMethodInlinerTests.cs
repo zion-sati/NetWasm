@@ -420,7 +420,7 @@ public sealed class ManagedMethodInlinerTests
         var inliner = ManagedMethodInlinerFactory.Create(
             new MultipleResolver(new Dictionary<int, ManagedInliningPlan> { [1] = plan, [7] = plan }),
             TerminalContinuationShapes.Planner(),
-            NoAddresses);
+            NoAddresses, Fields);
 
         var result = Inline(inliner, caller, callerBody);
 
@@ -468,7 +468,7 @@ public sealed class ManagedMethodInlinerTests
         var inliner = ManagedMethodInlinerFactory.Create(
             new MultipleResolver(new Dictionary<int, ManagedInliningPlan> { [1] = plan, [7] = plan }),
             TerminalContinuationShapes.Planner(),
-            NoAddresses);
+            NoAddresses, Fields);
 
         var result = Inline(inliner, caller, callerBody);
 
@@ -757,7 +757,7 @@ public sealed class ManagedMethodInlinerTests
         var result = ManagedMethodInlinerFactory.Create(
             resolver,
             TerminalContinuationShapes.Planner(),
-            NoAddresses).Inline(
+            NoAddresses, Fields).Inline(
                 caller,
                 callerBody,
                 entryStacks);
@@ -1272,7 +1272,7 @@ public sealed class ManagedMethodInlinerTests
             ]);
         var resolver = new LoopRecordingResolver();
 
-        Inline(ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses), caller, body);
+        Inline(ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses, Fields), caller, body);
 
         // The branch at 3 loops over 1 to 3, and the one at 5 back to 4.
         Assert.Equal(
@@ -1335,7 +1335,7 @@ public sealed class ManagedMethodInlinerTests
         };
         var resolver = new AddressRecordingResolver();
 
-        ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses).Inline(caller, body, stacks);
+        ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses, Fields).Inline(caller, body, stacks);
 
         // The call at 3 passes on the address the caller received; the one at 6 has no method operand, and the one at
         // 8 has no entry stack.
@@ -1355,9 +1355,9 @@ public sealed class ManagedMethodInlinerTests
         var unknown = new AddressRecordingResolver();
 
         ManagedMethodInlinerFactory.Create(joined, TerminalContinuationShapes.Planner(),
-                new JoinedLocalAddressesFactory(new GivenOrigins(JoinedAt(8, call: 6, producer: 0, depth: 2))))
+                new JoinedLocalAddressesFactory(new GivenOrigins(JoinedAt(8, call: 6, producer: 0, depth: 2))), Fields)
             .Inline(caller, body, ConditionalArgumentStacks);
-        ManagedMethodInlinerFactory.Create(unknown, TerminalContinuationShapes.Planner(), NoAddresses)
+        ManagedMethodInlinerFactory.Create(unknown, TerminalContinuationShapes.Planner(), NoAddresses, Fields)
             .Inline(caller, body, ConditionalArgumentStacks);
 
         Assert.Equal([(6, "0")], joined.Requests);
@@ -1396,7 +1396,7 @@ public sealed class ManagedMethodInlinerTests
         var unused = new RecordingResolver(null);
 
         Assert.Same(body, Inline(
-            ManagedMethodInlinerFactory.Create(unused, TerminalContinuationShapes.Planner(), NoAddresses),
+            ManagedMethodInlinerFactory.Create(unused, TerminalContinuationShapes.Planner(), NoAddresses, Fields),
             caller,
             body));
         // Only calls are offered to the resolver.
@@ -1415,7 +1415,7 @@ public sealed class ManagedMethodInlinerTests
                 ManagedMethodInlinerFactory.Create(
                     new UnusedResolver(),
                     TerminalContinuationShapes.Planner(),
-                    NoAddresses),
+                    NoAddresses, Fields),
                 caller,
                 protectedBody));
     }
@@ -1455,7 +1455,7 @@ public sealed class ManagedMethodInlinerTests
         var inliner = ManagedMethodInlinerFactory.Create(
             new RecordingResolver(Plan(callee, calleeBody), call.Offset),
             new UnusedTerminalContinuations(),
-            NoAddresses);
+            NoAddresses, Fields);
 
         var result = Inline(inliner, caller, callerBody);
 
@@ -1506,7 +1506,7 @@ public sealed class ManagedMethodInlinerTests
         var inliner = ManagedMethodInlinerFactory.Create(
             new RecordingResolver(Plan(callee, calleeBody), call.Offset),
             new UnusedTerminalContinuations(),
-            NoAddresses);
+            NoAddresses, Fields);
 
         var result = Inline(inliner, caller, callerBody);
 
@@ -1541,7 +1541,7 @@ public sealed class ManagedMethodInlinerTests
         var constrained = new RecordingResolver(Plan(callee, small), call.Offset);
         var constrainedBody = Caller(CilOperation.Constrained);
         Assert.Same(constrainedBody,
-            Inline(ManagedMethodInlinerFactory.Create(constrained, TerminalContinuationShapes.Planner(), NoAddresses), caller, constrainedBody));
+            Inline(ManagedMethodInlinerFactory.Create(constrained, TerminalContinuationShapes.Planner(), NoAddresses, Fields), caller, constrainedBody));
         Assert.Equal(0, constrained.Calls);
 
         // Past the most instructions that are not nops, past the most instructions in all, past the most locals.
@@ -1555,7 +1555,7 @@ public sealed class ManagedMethodInlinerTests
             var unchanged = Caller(CilOperation.Nop);
             Assert.Same(unchanged, Inline(
                 ManagedMethodInlinerFactory.Create(new RecordingResolver(Plan(callee, calleeBody), call.Offset),
-                    TerminalContinuationShapes.Planner(), NoAddresses),
+                    TerminalContinuationShapes.Planner(), NoAddresses, Fields),
                 caller, unchanged));
         }
     }
@@ -1710,7 +1710,7 @@ public sealed class ManagedMethodInlinerTests
                 new(1, 2, CilOperation.Return, new CilOperand.None()),
             ]);
 
-        var result = ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses).Inline(
+        var result = ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses, Fields).Inline(
             caller, callerBody, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, nested: true);
 
         // The callee's own call waits for the pipeline's next round.
@@ -1775,19 +1775,19 @@ public sealed class ManagedMethodInlinerTests
         Assert.Throws<ArgumentNullException>(() => ManagedMethodInlinerFactory.Create(
             null!,
             TerminalContinuationShapes.Planner(),
-            NoAddresses));
+            NoAddresses, Fields));
         Assert.Throws<ArgumentNullException>(() => ManagedMethodInlinerFactory.Create(
             new RecordingResolver(null),
             null!,
-            NoAddresses));
+            NoAddresses, Fields));
         Assert.Throws<ArgumentNullException>(() => ManagedMethodInlinerFactory.Create(
             new RecordingResolver(null),
             TerminalContinuationShapes.Planner(),
-            null!));
+            null!, Fields));
         var inliner = ManagedMethodInlinerFactory.Create(
             new RecordingResolver(null),
             TerminalContinuationShapes.Planner(),
-            NoAddresses);
+            NoAddresses, Fields);
         Assert.Throws<ArgumentNullException>(() => inliner.Inline(
             null!,
             body,
@@ -1845,13 +1845,15 @@ public sealed class ManagedMethodInlinerTests
     // time, and 22 times that.
     private static InliningCost Fresh(int ilBytes) => new(60 + 3L * ilBytes, 22 * (60 + 3L * ilBytes));
 
+    private static readonly IFieldRepository Fields = new IntegerCode.EmptyProgram();
+
     private static IManagedMethodInliner Create(
         CilInstruction call,
         MethodInstanceModel method,
         CilMethodBody body) => ManagedMethodInlinerFactory.Create(
             new RecordingResolver(Plan(method, body), call.Offset),
             TerminalContinuationShapes.Planner(),
-            NoAddresses);
+            NoAddresses, Fields);
 
     // `ldloca 0; ldarg 0; brtrue 5; ldc.i4 1; br 6; 5: ldc.i4 2; 6: call; ret`, with one int local: the call takes the
     // local's address under the value the arms choose.

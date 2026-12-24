@@ -18,6 +18,7 @@ internal sealed class TypeDefinitionReader : ITypeDefinitionReader
     private readonly ITypeDefinitionNameReader _names;
     private readonly IEnumBaseChecker _enums;
     private readonly IValueTypeBaseChecker _valueTypes;
+    private readonly IDelegateBaseChecker _delegates;
     private readonly IValueTypeDefinitionStackKindResolver _stackKinds;
     private readonly IEnumMemberReader _enumMembers;
     private readonly IInlineArrayLengthReader _inlineArrays;
@@ -27,6 +28,7 @@ internal sealed class TypeDefinitionReader : ITypeDefinitionReader
         ITypeDefinitionNameReader names,
         IEnumBaseChecker enums,
         IValueTypeBaseChecker valueTypes,
+        IDelegateBaseChecker delegates,
         IValueTypeDefinitionStackKindResolver stackKinds,
         IEnumMemberReader enumMembers,
         IInlineArrayLengthReader inlineArrays,
@@ -35,6 +37,7 @@ internal sealed class TypeDefinitionReader : ITypeDefinitionReader
         _names = names ?? throw new ArgumentNullException(nameof(names));
         _enums = enums ?? throw new ArgumentNullException(nameof(enums));
         _valueTypes = valueTypes ?? throw new ArgumentNullException(nameof(valueTypes));
+        _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
         _stackKinds = stackKinds ?? throw new ArgumentNullException(nameof(stackKinds));
         _enumMembers = enumMembers ?? throw new ArgumentNullException(nameof(enumMembers));
         _inlineArrays = inlineArrays ?? throw new ArgumentNullException(nameof(inlineArrays));
@@ -85,6 +88,7 @@ internal sealed class TypeDefinitionReader : ITypeDefinitionReader
             IsSealed = (definition.Attributes & TypeAttributes.Sealed) != 0,
             IsBeforeFieldInit = (definition.Attributes & TypeAttributes.BeforeFieldInit) != 0,
             IsEnum = isEnum,
+            IsDelegate = _delegates.Check(reader, definition.BaseType),
             EnumUnderlyingType = enumUnderlyingType,
             IsFlagsEnum = isEnum && _attributes.Find(reader, definition.GetCustomAttributes(), "System.FlagsAttribute") is not null,
             DeclaringType = definition.GetDeclaringType() is { IsNil: false } declaring

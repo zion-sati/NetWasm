@@ -43,6 +43,20 @@ internal static class WasmCustomSections
         return output.ToArray();
     }
 
+    // The contents of the first custom section with the name, or null.
+    public static byte[]? Find(byte[] module, string name)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(name);
+        var at = Header(module).Length;
+        while (at < module.Length)
+        {
+            var (id, payload, end) = Section(module, ref at);
+            if (id == CustomSectionId && WasmMergeRead.Name(module, ref payload) == name) return module[payload..end];
+        }
+        return null;
+    }
+
     // Where the code section's contents start and how long they are; a module without code has none.
     public static (int Start, int Length) Code(byte[] module)
     {
@@ -59,7 +73,7 @@ internal static class WasmCustomSections
     private static ReadOnlySpan<byte> Header(byte[] module) =>
         module.AsSpan().StartsWith(WasmBinaryFormat.Header)
             ? WasmBinaryFormat.Header
-            : throw WasmMergeRead.Invalid("debug information needs a WebAssembly core module");
+            : throw WasmMergeRead.Invalid("custom sections need a WebAssembly core module");
 
     private static (byte Id, int Payload, int End) Section(byte[] module, ref int at)
     {

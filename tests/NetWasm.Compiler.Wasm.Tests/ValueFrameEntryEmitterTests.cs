@@ -58,6 +58,23 @@ public sealed class ValueFrameEntryEmitterTests
         Assert.Same(context, fixture.Initialization.Context);
     }
 
+    [Fact]
+    public void ALocalWhoseBlockSetsItsAddressIsNotSetAtEntry()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32);
+        var context = CreateMethodEmissionContext() with
+        {
+            ValueLayout = new(32, ImmutableDictionary<int, int>.Empty.Add(0, 0).Add(1, 16), [], [], []),
+            BlockFrameAddresses = new(ImmutableDictionary<StructuredBlockId, ImmutableArray<int>>.Empty.Add(new(3), [1]), [1]),
+        };
+
+        fixture.Emitter.Emit(fixture.Code, fixture.Header, context);
+
+        var set = fixture.Code.ToInstructions().Where(item => item.Opcode == WasmOpcodes.LocalSet).Select(item => item.Operand.UnsignedValue);
+        Assert.Contains((uint)context.LocalBase, set);
+        Assert.DoesNotContain((uint)(context.LocalBase + 1), set);
+    }
+
     // A frame that holds references passes its map: the word count and first
     // word to the runtime, any later nonzero word stored after the frame's
     // bytes, which the runtime rounds up to sixteen.
@@ -123,7 +140,8 @@ public sealed class ValueFrameEntryEmitterTests
             var program = new FakeProgram();
             Header = new(program.GetMethod(EntryKey), null, 1, [], [], []);
             Emitter = new[] { new ValueFrameEntryEmitter(layouts, layouts, CreateArgumentSignatureTypes(program),
-                Imports, CreateValueFrameAddresses(layouts), Initialization,
+                Imports, new RuntimeValueFrameAllocator(CreateAddressInstructions(layouts), Imports),
+                CreateValueFrameAddresses(layouts), Initialization,
                 new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
                 new ManagedAggregateValueInitializer(layouts)) }.Cast<IValueFrameEntryEmitter>().Single();
         }

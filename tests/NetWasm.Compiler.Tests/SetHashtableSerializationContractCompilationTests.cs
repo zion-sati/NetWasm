@@ -33,13 +33,15 @@ public sealed class SetHashtableSerializationContractCompilationTests
             {
                 var result = Portable(input); if (result != 42) return result;
                 var caught = 0;
-                foreach (var value in new ISerializable[] { new SortedSet<int>(), new Hashtable() })
+                foreach (var value in new ISerializable[] { new Hashtable() })
                 {
                     try { value.GetObjectData(null!, default); return 1; } catch (PlatformNotSupportedException ex) { if (!ex.Message.Contains("formatter")) return 2; caught++; }
                 }
-                try { new CustomSet(true); return 3; } catch (PlatformNotSupportedException) { caught++; }
+                // SortedSet is .NET's own: it checks its arguments, and its constructor reads nothing until the callback.
+                try { ((ISerializable)new SortedSet<int>()).GetObjectData(null!, default); return 3; } catch (ArgumentNullException) { caught++; }
+                if (new CustomSet(true).Count != 0) return 14;
                 try { new CustomTable(true); return 4; } catch (PlatformNotSupportedException) { caught++; }
-                return caught == 4 ? input + 1 : 5;
+                return caught == 3 ? input + 1 : 5;
             }
             public static int Portable(int input)
             {

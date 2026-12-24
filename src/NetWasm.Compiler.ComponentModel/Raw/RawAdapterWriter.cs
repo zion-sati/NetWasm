@@ -571,6 +571,8 @@ public sealed class RawAdapterWriter(
         RawPayloadOperation.StreamNew or RawPayloadOperation.FutureNew => "new",
         RawPayloadOperation.StreamRead or RawPayloadOperation.FutureRead => "read",
         RawPayloadOperation.StreamWrite or RawPayloadOperation.FutureWrite => "write",
+        RawPayloadOperation.StreamCancelRead => "cancel-read",
+        RawPayloadOperation.StreamCancelWrite => "cancel-write",
         RawPayloadOperation.StreamDropReadable or RawPayloadOperation.FutureDropReadable => "drop-readable",
         _ => "drop-writable",
     };

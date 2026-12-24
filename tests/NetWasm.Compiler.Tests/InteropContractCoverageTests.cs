@@ -681,19 +681,28 @@ public sealed class InteropContractCoverageTests
     [Fact]
     public void HostInteropManifestBuilderBuildsEmptyTargetManifestsAndRejectsNulls()
     {
-        var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder());
+        var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder(), new JavaScriptImportNamer(),
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()));
         var program = ValidationTestData.Program();
+        Assert.Throws<ArgumentNullException>("moduleImports", () => new HostInteropManifestBuilder(null!, new JavaScriptImportNamer(),
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer())));
+        Assert.Throws<ArgumentNullException>("importNamer", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(), null!,
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer())));
+        Assert.Throws<ArgumentNullException>("linkNamer", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(),
+            new JavaScriptImportNamer(), null!, new HostCallbackExportNamer(new JavaScriptImportNamer())));
+        Assert.Throws<ArgumentNullException>("callbackNamer", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(),
+            new JavaScriptImportNamer(), new JavaScriptImportLinkNamer(), null!));
         var exports = ImmutableArray<ProgramExport>.Empty;
 
-        Assert.Throws<ArgumentNullException>(() => builder.Build(null!, exports, SnapshotLayout(), []));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(program, exports, null!, []));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(null!, exports, SnapshotLayout(), [], []));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(program, exports, null!, [], []));
         foreach (var module in new[] { "", "netwasm.host.v1", "netwasm:runtime/reactor-host", "wasi:io/streams", "wasi_unstable" })
         {
-            Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), [module]));
+            Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), [module], []));
         }
-        Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), default));
-        var wasm32 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm32), []);
-        var wasm64 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm64), []);
+        Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), default, []));
+        var wasm32 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm32), [], []);
+        var wasm64 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm64), [], []);
         Assert.Equal("wasm32", wasm32.Target);
         Assert.Equal("wasm64", wasm64.Target);
         Assert.Empty(wasm32.Imports);
@@ -707,13 +716,14 @@ public sealed class InteropContractCoverageTests
             WitImport = new WitImportDeclaration("$root", "[waitable-set-new]") { IsCanonicalBuiltIn = true },
         };
         Assert.Empty(builder.Build(
-            program with { WitImportMethods = [builtIn] }, exports, SnapshotLayout(WasmTarget.Wasm32), []).WitImports);
+            program with { WitImportMethods = [builtIn] }, exports, SnapshotLayout(WasmTarget.Wasm32), [], []).WitImports);
     }
 
     [Fact]
     public void HostInteropManifestBuilderCoversCallbacksAsyncResultsAndUnsupportedTypes()
     {
-        var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder());
+        var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder(), new JavaScriptImportNamer(),
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()));
         var taskImport = Method(
             "task",
             30,
@@ -759,8 +769,7 @@ public sealed class InteropContractCoverageTests
                 callbackInvoke,
                 CliTypeIdentity.Named(Assembly, "Callbacks", "Callback", false),
                 [],
-                callbackInvoke.Signature),
-            "callback-export");
+                callbackInvoke.Signature));
         var witImport = Method(
             "wit-import",
             36,
@@ -782,17 +791,30 @@ public sealed class InteropContractCoverageTests
             WitImportMethods = [equivalentWitImport, witImport],
         };
 
-        var manifest = builder.Build(program, [], SnapshotLayout(), []);
+        var manifest = builder.Build(program, [], SnapshotLayout(), [], []);
 
         Assert.Equal(4, manifest.Imports.Length);
         Assert.Contains(manifest.Imports, import => import.AsyncReturn == "task");
         Assert.Contains(manifest.Imports, import => import.AsyncReturn == "value-task");
+        Assert.Equal("netwasm.async.import.resolve.0.task",
+            Assert.Single(manifest.Imports, import => import.AsyncReturn == "task" && import.Name == "task").ResolveExport);
         var callbackManifest = Assert.Single(manifest.Callbacks);
-        Assert.Equal("callback-export", callbackManifest.ExportName);
+        Assert.Equal("netwasm.callback.0.callback.0", callbackManifest.ExportName);
         Assert.Equal("callback", callbackManifest.ImportName);
         var witManifest = Assert.Single(manifest.WitImports);
         Assert.Equal("wasi:http/outgoing-handler@0.2.11", witManifest.Interface);
         Assert.Equal("handle", witManifest.Function);
+
+        // Another method that imports the callback's function has its own name, and the callback names its method's import.
+        var overload = callbackImport with { Key = new EntityKey(Assembly, 0x06000001) };
+        var overloaded = builder.Build(program with { JSImportMethods = [overload, callbackImport] }, [], SnapshotLayout(), [], []);
+        Assert.Equal([("callback", null), ("callback#1", "callback")],
+            overloaded.Imports.Select(import => (import.Name, import.Function)));
+        Assert.Equal("callback#1", Assert.Single(overloaded.Callbacks).ImportName);
+        // An import the host supplies unchanged has the function's name.
+        var linked = builder.Build(program with { JSImportMethods = [callbackImport] }, [], SnapshotLayout(), [],
+            [new(callbackImport.JSImport!.ModuleName ?? RuntimeAbi.HostModule, "callback")]);
+        Assert.Equal(("callback#1", "callback"), (Assert.Single(linked.Imports).Name, linked.Imports[0].Function));
 
         var unsupported = Method(
             "unsupported",
@@ -812,6 +834,7 @@ public sealed class InteropContractCoverageTests
             unsupportedProgram,
             [],
             SnapshotLayout(),
+            [],
             []));
         Assert.Contains("unsupported host ABI type", exception.Message);
     }
@@ -968,8 +991,8 @@ public sealed class InteropContractCoverageTests
             }],
             "bodyless static");
 
-        // A Component Model built-in names $root, an [export] module or an
-        // interface at its full version, and a bracketed built-in name.
+        // A Component Model built-in names $root, an [export] module or an interface as its world names it, whose package
+        // may have no version and which the world may declare in place, and a bracketed built-in name.
         MethodDefinitionModel BuiltIn(string module, string name, int token) =>
             Method($"built-in-{token}", token, validSignature) with
             {
@@ -982,12 +1005,14 @@ public sealed class InteropContractCoverageTests
                 BuiltIn("[export]wasi:cli/run@0.3.2", "[task-cancel]", 71),
                 BuiltIn("[export]$root", "[task-return]run", 77),
                 BuiltIn("wasi:cli/stdout@0.3.2", "[stream-new-0]write-via-stream", 72),
+                BuiltIn("example:probe/source", "[async-lower]load", 74),
+                BuiltIn("source", "[async-lower]load", 78),
             ],
             null,
             null,
             null);
         AssertInvalidDeclaration([BuiltIn("wasi:cli/stdout@0.3", "[stream-new-0]write-via-stream", 73)], "ComponentBuiltIn");
-        AssertInvalidDeclaration([BuiltIn("wasi:cli/stdout", "[stream-new-0]write-via-stream", 74)], "ComponentBuiltIn");
+        AssertInvalidDeclaration([BuiltIn("", "[async-lower]load", 79)], "ComponentBuiltIn");
         AssertInvalidDeclaration([BuiltIn("stdout@0.3.2", "[stream-new-0]write-via-stream", 75)], "ComponentBuiltIn");
         AssertInvalidDeclaration([BuiltIn("$root", "waitable-set-new", 76)], "ComponentBuiltIn");
 
@@ -1778,7 +1803,7 @@ public sealed class InteropContractCoverageTests
         TypeDefinitionModel genericTask,
         TypeDefinitionModel asyncEntryPoint) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             fullName == "System.Runtime.InteropServices.AsyncEntryPoint"
                 ? asyncEntryPoint
                 : fullName.EndsWith("`1", StringComparison.Ordinal)

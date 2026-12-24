@@ -1,0 +1,6 @@
+package netwasm:relaxed-simd@1.0.0;
+
+world relaxed-simd {
+    export failures: func() -> s32;
+    export choices: func() -> s32;
+}

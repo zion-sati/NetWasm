@@ -38,9 +38,18 @@ public sealed class ContributionObstacleFinderTests
         Assert.Equal($"{Method.CanonicalName} compares a Type with typeof, which only a full compile decides",
             Find(EditedMethodFixtures.Edited(Compares()), default));
 
+    [Fact]
+    public void AMethodThatAddsWhatTheProgramLacksIsNamed() =>
+        Assert.Equal("lacks it", Find(EditedMethodFixtures.Edited(Analysis),
+            MethodFlowContributionRecorder.Combine(new(5, 5), new(7, 7)), "lacks it"));
+
+    [Fact]
+    public void RejectsAMissingFinder() =>
+        Assert.Equal("missingItems", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(null!)).ParamName);
+
     private static ReachableMethodAnalysis Compares() => Analysis with { TypeSwitchGroups = [new(null!, -1, Analysis.Instructions, [], [])] };
 
-    private static string? Find(EditedMethods analyzed, InputFingerprint before)
+    private static string? Find(EditedMethods analyzed, InputFingerprint before, string? missing = null)
     {
         static CompilationInputs Inputs(ulong body) => new([new("App", new(body, body), new(new(1, 1),
             new Dictionary<int, InputFingerprint> { [0x06000001] = new(body, body) }.ToFrozenDictionary()))]);
@@ -51,7 +60,12 @@ public sealed class ContributionObstacleFinderTests
                 [Method.CanonicalName] = new("App", 0x06000001, before),
             }.ToFrozenDictionary(),
         };
-        return new ContributionObstacleFinder().Find(analyzed,
+        return new ContributionObstacleFinder(new Missing(missing)).Find(analyzed,
             new("units", previous, Inputs(2), new CompilationInputComparer(new AssemblyInputComparer()).Compare(previous, Inputs(2))));
+    }
+
+    private sealed class Missing(string? obstacle) : IMissingProgramItemFinder
+    {
+        public string? Find(IEnumerable<ReachableMethodAnalysis> edited, IReadOnlySet<InputFingerprint> program) => obstacle;
     }
 }

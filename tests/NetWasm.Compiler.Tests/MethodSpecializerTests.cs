@@ -37,7 +37,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Specialize(
             new MethodSpecializer(
             [
-                new Int32LocalInitializerRewriter(),
+                new Int32LocalInitializerRewriter(new NonFallthroughEntryFinder()),
             ]),
             body);
 
@@ -1703,7 +1703,7 @@ public sealed class MethodSpecializerTests
             new UnusedTypeFinder(),
             new FixedTypeDefinitionResolver(definition),
             new MapMethodRepository(method.Definition),
-            new UnusedMethodInstanceResolver(),
+            new FixedMethodInstanceResolver(method.Definition, method.DeclaringType),
             new FixedSymbolFormatter("Fixtures.Value"));
         var prefix = new CilInstruction(0, 1, CilOperation.Constrained,
             new CilOperand.TypeIdentity(constrainedType));
@@ -1733,7 +1733,7 @@ public sealed class MethodSpecializerTests
                     Methods = [first.Key, second.Key],
                 }),
                 new MapMethodRepository(first, second, method.Definition),
-                new UnusedMethodInstanceResolver(),
+                new FixedMethodInstanceResolver(method.Definition, method.DeclaringType),
                 new FixedSymbolFormatter("Fixtures.Value")),
             Body(prefix, new CilInstruction(1, 2, CilOperation.Call,
                 new CilOperand.Entity(method.Definition.Key)))));
@@ -2079,6 +2079,8 @@ public sealed class MethodSpecializerTests
                 types,
                 methods,
                 new EmptyMethodImplementationResolver()),
+            new Analysis.ConstrainedCalls.NoStaticMethods(),
+            new Analysis.ConstrainedCalls.NoDispatch(),
             new NoRuntimeIntrinsics());
 
     // The rewriter's tests name no runtime intrinsic.
@@ -2190,12 +2192,12 @@ public sealed class MethodSpecializerTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
     }
 
     private sealed class FixedTypeFinder(TypeDefinitionModel type) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => type;
+        public TypeDefinitionModel FindType(string fullName, string feature) => type;
     }
 
     private sealed class EmptyMethodImplementationResolver : IMethodImplementationResolver

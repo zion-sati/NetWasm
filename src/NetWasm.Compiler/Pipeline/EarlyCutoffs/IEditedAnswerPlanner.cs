@@ -7,6 +7,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface IEditedAnswerPlanner
 {
-    // The answers the edited methods' facts give, or why the last compile does not hold one they need.
-    CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, EarlyCutoffStackTraces? stackTraces, UnitAnswers last);
+    // The answers the edited methods' facts and literals give, or why the last compile does not hold one they need.
+    CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, EarlyCutoffStackTraces? stackTraces, EditedStrings strings,
+        UnitAnswers last);
 }

@@ -15,6 +15,13 @@ using static PropagationFixtures;
 
 public sealed class ConstantRelianceVerifierTests
 {
+    private static readonly ScalarConstant Text =
+        new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
+    private static readonly ScalarConstant Number =
+        new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("int32", CliValueKind.I4, isValueType: true));
+    private static readonly ScalarConstant Several = new ScalarConstant.ObjectOfSeveralTypes();
+    private static readonly ScalarConstant NotNull = new ScalarConstant.NonNull();
+
     private static readonly ManagedMethodBody[] Bodies = [.. Enumerable.Range(1, 4).Select(token => Echo(token))];
     private static readonly ConstantRelianceVerifier Verifier = new();
 
@@ -74,5 +81,21 @@ public sealed class ConstantRelianceVerifierTests
 
         Assert.Equal(4, looped.Split("passes on its parameter 0").Length - 1);
         Assert.Contains("no body's call passes it", none);
+    }
+
+    [Fact]
+    public void AnObjectKnownLessOfIsNoOtherValueButOneOfAnotherClassIs()
+    {
+        var callee = Bodies[1].Method;
+        int[]?[][] targets = [[[1]], [], [], []];
+
+        Verify(Relied(1, [NotNull]), [null, [[Several]], null, null], [[Call(callee, Several)], [], [], []], targets);
+        Verify(Relied(1, [Text]), [null, [[NotNull]], null, null], [[Call(callee, NotNull)], [], [], []], targets);
+
+        var other = Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, [Text]), [null, [[Several]], null, null],
+            [[Call(callee, Number)], [], [], []], targets)).Message;
+        Assert.Contains($"'{Bodies[0].Method.CanonicalName}' passes it", other);
+        Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, [Text]), [null, [[Number]], null, null],
+            [[Call(callee, Number)], [], [], []], targets));
     }
 }

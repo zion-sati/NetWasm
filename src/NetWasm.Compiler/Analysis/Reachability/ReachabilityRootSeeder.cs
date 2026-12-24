@@ -99,8 +99,9 @@ internal sealed class ReachabilityRootSeeder(
                 {
                     session.AddConstructedType(valueArray);
                     session.AddAllocatedType(valueArray);
-                    session.State.Types.Add(_typeFinder.FindType("System.Array").Key);
-                    session.State.Types.Add(_typeFinder.FindType(JavaScriptValueArray.GetElementTypeName(valueArray)).Key);
+                    session.State.Types.Add(_typeFinder.FindType("System.Array", "an exported method's array parameter").Key);
+                    session.State.Types.Add(_typeFinder.FindType(JavaScriptValueArray.GetElementTypeName(valueArray),
+                        "an exported method's array parameter").Key);
                 }
             }
             session.Enqueue(exportedMethod);

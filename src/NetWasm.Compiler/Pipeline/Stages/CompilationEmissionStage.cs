@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Compiler.Pipeline.Barebones;
 using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -13,6 +14,8 @@ internal sealed class CompilationEmissionStage(
     ICompilationEmissionBuilder emission,
     IEarlyCutoffVerifier cutoffs,
     ICodeSplittingModuleCutter moduleCutter,
+    IBarebonesLibraryLinker libraries,
+    IBarebonesModuleOptimizer barebones,
     ICompilerProgressReporter progress,
     ICompilationStageStarter stages,
     ICompilationRunCounter counter) : ICompilationEmissionStage
@@ -21,6 +24,8 @@ internal sealed class CompilationEmissionStage(
     private readonly IEarlyCutoffVerifier _cutoffs = cutoffs ?? throw new ArgumentNullException(nameof(cutoffs));
     private readonly ICodeSplittingModuleCutter _moduleCutter =
         moduleCutter ?? throw new ArgumentNullException(nameof(moduleCutter));
+    private readonly IBarebonesLibraryLinker _libraries = libraries ?? throw new ArgumentNullException(nameof(libraries));
+    private readonly IBarebonesModuleOptimizer _barebones = barebones ?? throw new ArgumentNullException(nameof(barebones));
     private readonly ICompilerProgressReporter _progress = progress ?? throw new ArgumentNullException(nameof(progress));
     private readonly ICompilationStageStarter _stages = stages ?? throw new ArgumentNullException(nameof(stages));
     private readonly ICompilationRunCounter _counter = counter ?? throw new ArgumentNullException(nameof(counter));
@@ -41,6 +46,13 @@ internal sealed class CompilationEmissionStage(
         {
             run.Stage = "code splitting";
             (applicationModule, pieces) = _moduleCutter.Cut(analyzed.Partition, emitted.Result, metadata.Snapshot, metadata.Symbols);
+        }
+        if (run.Options.Barebones)
+        {
+            run.Stage = "native library linking";
+            applicationModule = _libraries.Link(emitted.Result, run.Options);
+            run.Stage = "barebones optimization";
+            applicationModule = _barebones.Optimize(applicationModule, run.Options);
         }
         _progress.Report(CompilerProgressStage.Emission);
         return new(emitted, applicationModule, pieces);

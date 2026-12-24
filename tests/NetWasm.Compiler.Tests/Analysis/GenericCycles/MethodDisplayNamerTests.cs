@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Tests.Analysis.GenericCycles;
 
 public sealed class MethodDisplayNamerTests
 {
-    private readonly MethodDisplayNamer _namer = new();
+    private readonly MethodDisplayNamer _namer = new(new TypeDisplayNamer());
 
     [Fact]
     public void NamesTheTypeAndArgumentsAsAUserWritesThem()
@@ -29,4 +29,7 @@ public sealed class MethodDisplayNamerTests
 
         Assert.Equal("string[].Run", _namer.Name(method));
     }
+
+    [Fact]
+    public void RequiresTheTypeNamer() => Assert.Throws<ArgumentNullException>("types", () => new MethodDisplayNamer(null!));
 }

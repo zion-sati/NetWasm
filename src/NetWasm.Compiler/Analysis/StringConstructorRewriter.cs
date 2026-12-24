@@ -55,7 +55,7 @@ internal sealed class StringConstructorRewriter(
         _targets.GetOrAdd(constructor.Key, _ =>
         {
             var parameters = constructor.Signature.ParameterSignatureTypes;
-            var method = types.FindType("System.String").Methods.Select(methods.GetMethod)
+            var method = types.FindType("System.String", "a string constructor").Methods.Select(methods.GetMethod)
                 .SingleOrDefault(method => method is { Name: "Ctor", IsStatic: true } &&
                     method.Signature.ParameterSignatureTypes.SequenceEqual(parameters)) ??
                 throw new CompilerException(new CompilerDiagnostic(

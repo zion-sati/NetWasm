@@ -349,6 +349,7 @@ internal ref struct UnitFingerprintBuilder
         Add(site.Declaration.CanonicalName);
         Add(site.SharesObjectDispatch);
         Add(site.PreciseTargets);
+        Add(site.OpenReceivers);
         Add(s_targets.GetValue(
             ImmutableCollectionsMarshal.AsArray(site.Targets) ??
                 throw new ArgumentException("A dispatch site names no targets.", nameof(site)),

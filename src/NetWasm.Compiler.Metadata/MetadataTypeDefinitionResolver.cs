@@ -70,7 +70,7 @@ internal sealed class MetadataTypeDefinitionResolver : ITypeDefinitionResolver
     {
         if (identity.Shape == CliTypeShape.Primitive)
         {
-            return _typeFinder.FindType(PrimitiveTypeName(identity));
+            return _typeFinder.FindType(PrimitiveTypeName(identity), $"the primitive type {identity}");
         }
 
         var definitionIdentity = identity.Shape == CliTypeShape.GenericInstantiation

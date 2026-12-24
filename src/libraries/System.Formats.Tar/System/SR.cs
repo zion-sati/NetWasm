@@ -72,6 +72,7 @@ namespace System
         internal static string IO_NotSupported_UnwritableStream => UsingResourceKeys() ? "IO_NotSupported_UnwritableStream" : "The stream does not support writing.";
         internal static string IO_PathNotFound_Path => UsingResourceKeys() ? "IO_PathNotFound_Path" : "Could not find a part of the path '{0}'.";
         internal static string IO_SeekBeforeBegin => UsingResourceKeys() ? "IO_SeekBeforeBegin" : "An attempt was made to move the position before the beginning of the stream.";
+        internal static string IO_TooManySymbolicLinkLevels => UsingResourceKeys() ? "IO_TooManySymbolicLinkLevels" : "Too many levels of symbolic links in '{0}'.";
         internal static string TarCannotConvertPaxGlobalExtendedAttributesEntry => UsingResourceKeys() ? "TarCannotConvertPaxGlobalExtendedAttributesEntry" : "Cannot convert a PaxGlobalExtendedAttributesEntry into another format.";
         internal static string TarCompressionArchiveDetected => UsingResourceKeys() ? "TarCompressionArchiveDetected" : "The file appears to be a {0} archive. TAR format expected.";
         internal static string TarDuplicateExtendedAttribute => UsingResourceKeys() ? "TarDuplicateExtendedAttribute" : "The entry '{0}' has a duplicate extended attribute.";

@@ -108,6 +108,52 @@ public sealed class NativeCallbackObjectWriterTests
         relocations.AssertEnd();
     }
 
+    // An asking trampoline gets the function a negative pointer stands for from its finder, one of the object's callback imports,
+    // and calls it with every argument, the pointer too, as its own type. It calls any other pointer without it.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, CliValueKind.Void, 0x40, 0x41, 0x48)]
+    [InlineData(WasmTarget.Wasm64, CliValueKind.F8, 0x7c, 0x42, 0x53)]
+    public void AnAskingTrampolineCallsTheFunctionADelegatesPointerStandsFor(
+        WasmTarget target, CliValueKind result, byte blockType, byte constant, byte lessThan)
+    {
+        var plan = CreatePlan();
+        var trampoline = new NativeCallTrampoline(
+            "netwasm_calli_i",
+            WasmFunctionType.Create(result, CliValueKind.I4, CliValueKind.NativeInt),
+            new(40))
+        { DelegateStubFinder = plan.Methods[1].RuntimeImportSymbol };
+
+        var sections = ObjectFile.Parse(CreateWriter().Write(plan, [trampoline], target));
+
+        var code = sections.Single(section => section.Id == 10).Payload;
+        byte[] padding = [0x80, 0x80, 0x80, 0x80, 0];
+        byte[] arguments = [0x20, 0, 0x20, 1];
+        byte[] body = [0, 0x20, 1, constant, 0, lessThan, 0x04, blockType, .. arguments, 0x20, 1, 0x10, .. padding,
+            0x11, .. padding, .. padding, 0x05,
+            .. arguments, 0x11, .. padding, .. padding, 0x0b, 0x0b];
+        Assert.Equal([(byte)body.Length, .. body], code[^(body.Length + 1)..]);
+        var relocations = new ObjectReader(sections.Single(section => section.Name == "reloc.CODE").Payload);
+        relocations.ReadUnsigned();
+        var entries = Enumerable.Range(0, (int)relocations.ReadUnsigned())
+            .Select(_ => (Kind: relocations.ReadByte(), Offset: (int)relocations.ReadUnsigned(), Symbol: relocations.ReadUnsigned()))
+            .ToArray();
+        var start = code.Length - body.Length;
+        var ownType = (uint)plan.Methods.Length + 1;
+        var table = entries[^1].Symbol;
+        Assert.Equal([(0, start + 15, 1u), (6, start + 21, ownType), (20, start + 26, table), (6, start + 37, ownType + 1), (20, start + 42, table)],
+            entries[^5..]);
+    }
+
+    [Fact]
+    public void AFinderThatIsNoCallbackIsRejected()
+    {
+        var trampoline = new NativeCallTrampoline(
+            "netwasm_calli_v", WasmFunctionType.Create(CliValueKind.Void, CliValueKind.NativeInt), new(40))
+        { DelegateStubFinder = "missing" };
+
+        Assert.Throws<CompilerException>(() => CreateWriter().Write(CreatePlan(), [trampoline], WasmTarget.Wasm32));
+    }
+
     // Trampolines follow the getters: their types after the getter's, their functions and symbols
     // after the getters', and the one table import serves both.
     [Fact]

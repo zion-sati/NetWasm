@@ -70,6 +70,7 @@ internal static class RuntimeMaterializationComposition
             new ResponseFileLinkerCommandFactory(new ResponseFileWriter(new LlvmResponseFileArgumentQuoter())),
             new RuntimeExceptionHandlingTranslator(new CommandInvoker(new ToolOutputExcerptFormatter())),
             new RuntimeEnvImportRelocator(),
+            new RuntimeIndirectCallRedirector(),
             new RuntimeUndefinedSymbolReporter());
     }
 }

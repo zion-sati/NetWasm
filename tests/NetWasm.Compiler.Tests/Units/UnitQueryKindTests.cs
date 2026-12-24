@@ -78,7 +78,11 @@ public sealed class UnitQueryKindTests
             public static int Run(int input) =>
                 Dispatch(input) + Boxes(input) + Arrays(input) + Enums(input) + Types(input) + Statics() +
                 References() + Delegates(input) + Pointers(input) + Exceptions(input) + Filtered(input) +
-                Quietly(input) + Anchored(input) + Resources() + RuntimeData(input);
+                Quietly(input) + Anchored(input) + Resources() + RuntimeData(input) + Interned(input);
+
+            // Where the program's string literals lie.
+            private static int Interned(int input) =>
+                string.IsInterned(new string('t', input & 1) + "ext") is null ? 0 : 1;
 
             private static int Dispatch(int input)
             {
@@ -271,14 +275,14 @@ public sealed class UnitQueryKindTests
         Assert.False(asked.Overlaps(Unasked), "asked a kind listed as unasked: " + string.Join(", ", asked.Intersect(Unasked)));
     }
 
-    // Kinds no body of these programs asks: the whole program's static data, root addresses
+    // Kinds no body of these programs asks: the whole program's static data, root table
     // and data segments, which module code reads; a method's
     // root map, which only a filter funclet reads, of a method kept only when its filters
     // capture nothing; and a definition's object layout, which a construction asks only when
     // it names its constructor by definition. A unit still records them when a body asks.
     private static readonly HashSet<UnitQueryKind> Unasked =
     [
-        UnitQueryKind.StaticDataEnd, UnitQueryKind.StaticRootAddresses, UnitQueryKind.DataSegments,
+        UnitQueryKind.StaticDataEnd, UnitQueryKind.StaticRootTable, UnitQueryKind.DataSegments,
         UnitQueryKind.RootMap, UnitQueryKind.ObjectLayoutOfDefinition,
     ];
 
@@ -316,7 +320,7 @@ public sealed class UnitQueryKindTests
         (UnitQueryKind Kind, object Value)[] answers =
         [
             (UnitQueryKind.StaticDataEnd, layouts.StaticDataEnd),
-            (UnitQueryKind.StaticRootAddresses, layouts.StaticRootAddresses),
+            (UnitQueryKind.StaticRootTable, layouts.StaticData.StaticRootTableAddress),
             (UnitQueryKind.DataSegments, layouts.DataSegments),
             (UnitQueryKind.RootMap, new UnitLookup<MethodRootMap>(true, rootMap)),
             (UnitQueryKind.RootMap, new UnitLookup<MethodRootMap>(false, null)),

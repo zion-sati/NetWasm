@@ -249,9 +249,13 @@ public sealed class GenericCompilationTests
 
             public static class EntryPoint
             {
+                // A call, so the object escapes and has a layout.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static Mixed Same(Mixed value) => value;
+
                 public static int Run(int input)
                 {
-                    var value = new Mixed();
+                    var value = Same(new Mixed());
                     value.Flag = true;
                     value.Small = 7;
                     value.Code = 'Ω';

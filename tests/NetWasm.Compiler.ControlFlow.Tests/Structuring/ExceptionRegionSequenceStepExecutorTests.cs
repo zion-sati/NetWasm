@@ -24,7 +24,7 @@ public sealed class ExceptionRegionSequenceStepExecutorTests
             joins,
             reachableBlocks,
             new DispatcherFallthroughExitClassifier(),
-            new ContinuationDispatcherBuilder(reachableBlocks));
+            new ContinuationDispatcherBuilder(reachableBlocks), new ExceptionGroupEntryFinder());
         var state = ControlFlowStructuringStateTestFactory.Create();
         var recursiveBuilder = new StructuredControlFlowBuilderProbe();
         var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();

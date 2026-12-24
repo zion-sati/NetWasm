@@ -65,6 +65,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     [Required]
     public string BinaryenWasmMergePath { get; set; } = string.Empty;
 
+    [Required]
+    public string BinaryenWasmCtorEvalPath { get; set; } = string.Empty;
+
     public string NativeBinaryenWasmOptPath { get; set; } = string.Empty;
 
 
@@ -79,6 +82,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
 
     // Has wasm-opt merge functions that differ only in constants and call targets.
     public bool OptimizerMergeSimilarFunctions { get; set; }
+
+    // Whether the core module may use relaxed SIMD.
+    public bool RelaxedSimd { get; set; }
 
     // Debug information (NetWasmDebugInfo, on in Debug): the module's names for a debugger and trap backtraces, and
     // with the program's method symbols (written with managed stack traces on) DWARF lines that find relative source
@@ -96,6 +102,10 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
 
     // Code splitting (docs/code-splitting.md): link the pieces nwc listed beside the core module.
     public bool CodeSplitting { get; set; }
+
+    // For a module that gets a JavaScript host of its own: the version of the host's code, and the program's interop.
+    public string HostVersion { get; set; } = string.Empty;
+    public string InteropManifestPath { get; set; } = string.Empty;
 
     [Output]
     public ITaskItem[] Modules { get; private set; } = [];
@@ -115,7 +125,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
             var optimization = ParseOptimization();
             var optimizationOverrides = OptimizerOverridesParser.Apply(
                 _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused,
-                OptimizerMergeSimilarFunctions);
+                OptimizerMergeSimilarFunctions, RelaxedSimd);
             var internalExports = _exports.Read(InternalRuntimeExports);
             var internalApplicationExports = _exports.Read(
                 InternalApplicationExports);
@@ -132,6 +142,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                     WasmToolsNodePath,
                     BinaryenWasmOptPath,
                     BinaryenWasmMergePath,
+                    BinaryenWasmCtorEvalPath,
                     NullIfEmpty(NativeBinaryenWasmOptPath)),
                 new MsBuildProgressLoggerProvider(Log));
             session.Link(new(
@@ -145,6 +156,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                 OptimizationOverrides = optimizationOverrides,
                 InternalApplicationExports = internalApplicationExports,
                 DebugInformation = DebugInfo ? new(MethodSymbolsPath, SourceDirectory) : null,
+                HostInterface = HostVersion.Length == 0 ? null : new(InteropManifestPath, HostVersion),
                 Pieces = [.. pieces.Select(piece => new RawModuleLinkPiece(piece.ModulePath, piece.OutputPath))],
             });
             Modules = [CreateModuleItem()];

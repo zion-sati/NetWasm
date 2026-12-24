@@ -36,5 +36,9 @@ internal static class NativeStructBuffer
         return [.. elements];
     }
 
+    // Allocates a second buffer that holds what the first does.
+    public static ImmutableArray<CilBodyElement> Duplicate(CilBodyLocal buffer, CilBodyLocal second, int nativeSize) =>
+        [.. Allocate(second, nativeSize, zero: false), Load(second), Load(buffer), Constant(nativeSize), Op(CilOperation.CopyBlock)];
+
     private static CilBodyElement Constant(int value) => Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
 }

@@ -137,7 +137,8 @@ public sealed class NativeStructLayoutsTests
     public void AStructRuntimeMarshallingCannotPassHasNoLayout()
     {
         var source = new NativeStructSource();
-        var text = source.Add("WithText", fields: [("B", Bool, null), ("T", Text, null)]);
+        var array = source.Add("WithArray", fields: [("B", Bool, null), ("A", CliTypeIdentity.SzArray(Int32), null)]);
+        var inline = source.Add("InlineText", fields: [("T", Text, UnmanagedType.ByValTStr)]);
         var variant = source.Add("Variant", fields: [("B", Bool, UnmanagedType.VariantBool)]);
         var wideChar = source.Add("WideChar", fields: [("C", Char, UnmanagedType.I4)]);
         var auto = source.Add("Auto", layout: CliTypeLayoutKind.Auto, fields: [("B", Bool, null)]);
@@ -148,7 +149,7 @@ public sealed class NativeStructLayoutsTests
         var holdsAuto = source.Add("HoldsAuto", fields: [("B", Bool, null), ("A", auto, null)]);
         var holdsVariant = source.Add("HoldsVariant", fields: [("V", variant, null)]);
 
-        Assert.All(new[] { text, variant, wideChar, auto, complex, foreign, holder, holdsAuto, holdsVariant },
+        Assert.All(new[] { array, inline, variant, wideChar, auto, complex, foreign, holder, holdsAuto, holdsVariant },
             type => Assert.Null(Plan(type, source, 4)));
     }
 

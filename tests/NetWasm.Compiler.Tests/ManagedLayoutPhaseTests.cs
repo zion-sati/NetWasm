@@ -550,6 +550,7 @@ public sealed class ManagedLayoutPhaseTests
             [.. delegateFields.Select(member => member.Key)],
             []);
         var delegateState = new ManagedTypeLayoutBuildState(new ManagedValueLayoutState());
+        delegateState.Objects.Add(delegateDefinition.Key, new(1, 16, []));
         foreach (var (member, offset) in delegateFields.Select((member, index) =>
                      (member, index * 4)))
         {
@@ -559,6 +560,7 @@ public sealed class ManagedLayoutPhaseTests
             new DelegateFieldOffsetResolver(
                 new TypeFinder([delegateDefinition]),
                 new FieldRepository(delegateFields),
+                new TypeRepository([delegateDefinition]),
                 delegateState)));
         Assert.Equal(0, offsets.Target);
         Assert.Equal(4, offsets.MethodId);
@@ -591,6 +593,7 @@ public sealed class ManagedLayoutPhaseTests
             [.. delegateFields.Select(member => member.Key)],
             []);
         var state = new ManagedTypeLayoutBuildState(new ManagedValueLayoutState());
+        state.Objects.Add(typeKey, new(1, 16, []));
         foreach (var (member, offset) in delegateFields.Select((member, index) =>
                      (member, index * 4)))
         {
@@ -601,12 +604,41 @@ public sealed class ManagedLayoutPhaseTests
             new DelegateFieldOffsetResolver(
                 new TypeFinder([delegateDefinition]),
                 new FieldRepository(delegateFields),
+                new TypeRepository([delegateDefinition]),
                 state)));
 
         Assert.Equal(0, offsets.Target);
         Assert.Equal(4, offsets.MethodId);
         Assert.Equal(8, offsets.InvocationList);
         Assert.Equal(12, offsets.InvocationCount);
+    }
+
+    // A program that lays out no delegate needs no System.Delegate: its System library may have none.
+    [Fact]
+    public void DelegateFieldOffsetResolverLooksUpNoDelegateForAProgramWithoutOne()
+    {
+        var other = new TypeDefinitionModel(new(new("DelegateAbiTests"), 1), "System", "Object", false, [], []);
+        var state = new ManagedTypeLayoutBuildState(new ManagedValueLayoutState());
+        state.Objects.Add(other.Key, new(1, 8, []));
+
+        var offsets = ResolveDelegateOffsets(As<IDelegateFieldOffsetResolver>(new DelegateFieldOffsetResolver(
+            new TypeFinder([]), new FieldRepository([]), new TypeRepository([other]), state)));
+
+        Assert.Equal(new ManagedDelegateFieldOffsets(-1, -1, -1, -1), offsets);
+    }
+
+    // A System library whose Delegate has none of the ABI fields has no offsets for them.
+    [Fact]
+    public void DelegateFieldOffsetResolverFindsNoOffsetsForADelegateWithoutTheFields()
+    {
+        var type = new TypeDefinitionModel(new(new("DelegateAbiTests"), 1), "System", "Delegate", false, [], []);
+        var state = new ManagedTypeLayoutBuildState(new ManagedValueLayoutState());
+        state.Objects.Add(type.Key, new(1, 8, []));
+
+        var offsets = ResolveDelegateOffsets(As<IDelegateFieldOffsetResolver>(new DelegateFieldOffsetResolver(
+            new TypeFinder([type]), new FieldRepository([]), new TypeRepository([type]), state)));
+
+        Assert.Equal(new ManagedDelegateFieldOffsets(-1, -1, -1, -1), offsets);
     }
 
     // A delegate type with one of the ABI fields fails naming the first missing one, with each of its spellings.
@@ -631,6 +663,7 @@ public sealed class ManagedLayoutPhaseTests
             [target.Key],
             []);
         var state = new ManagedTypeLayoutBuildState(new ManagedValueLayoutState());
+        state.Objects.Add(typeKey, new(1, 16, []));
         state.ValueLayouts.Fields.Add(target.Key, new FieldLayout(0));
 
         var exception = Assert.Throws<CompilerException>(() =>
@@ -638,6 +671,7 @@ public sealed class ManagedLayoutPhaseTests
                 new DelegateFieldOffsetResolver(
                     new TypeFinder([definition]),
                     new FieldRepository([target]),
+                    new TypeRepository([definition]),
                     state))));
 
         Assert.Equal(DiagnosticCode.RuntimeContract, exception.Diagnostic.Code);
@@ -665,6 +699,7 @@ public sealed class ManagedLayoutPhaseTests
         var objectPhase = new RecordingBuildPhase();
         var resolvePhase = new RecordingResolvePhase();
         var offsetPhase = new RecordingDelegateOffsetPhase();
+        var removedPhase = new RecordingRemovedPhase();
         var layoutResolver = new ObjectLayoutResolver(definitions, types);
 
         ThrowsNull(() => new ObjectLayoutResolver(null!, types));
@@ -685,9 +720,10 @@ public sealed class ManagedLayoutPhaseTests
         ThrowsNull(() => new ConstructedTypeDescriptorBuilder(
             finder, definitions, identityBases, layoutResolver, types, staticState, null!));
 
-        ThrowsNull(() => new DelegateFieldOffsetResolver(null!, fields, typeState));
-        ThrowsNull(() => new DelegateFieldOffsetResolver(finder, null!, typeState));
-        ThrowsNull(() => new DelegateFieldOffsetResolver(finder, fields, null!));
+        ThrowsNull(() => new DelegateFieldOffsetResolver(null!, fields, typeRepository, typeState));
+        ThrowsNull(() => new DelegateFieldOffsetResolver(finder, null!, typeRepository, typeState));
+        ThrowsNull(() => new DelegateFieldOffsetResolver(finder, fields, null!, typeState));
+        ThrowsNull(() => new DelegateFieldOffsetResolver(finder, fields, typeRepository, null!));
 
         ThrowsNull(() => new ExceptionObjectBuilder(
             null!, fields, program, types, target, staticState, exceptionNames));
@@ -726,7 +762,7 @@ public sealed class ManagedLayoutPhaseTests
         ThrowsNull(() => new ValueLayoutProvider(null!));
 
         ThrowsNull(() => new ManagedLayoutCompiler(null!,
-            new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), new NoInterfaces())));
+            new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), new NoInterfaces(), new NoMethods())));
         ThrowsNull(() => new ManagedLayoutCompiler(
             new ManagedTypeLayoutCompilerFactory(new ValueLayoutResolverFactory(new ExplicitValueLayoutResolver()), new ManagedObjectLayoutBuilderFactory(new ExplicitValueLayoutResolver()), exceptionNames), null!));
 
@@ -745,34 +781,40 @@ public sealed class ManagedLayoutPhaseTests
         ThrowsNull(() => new ManagedObjectLayoutBuilder(typeRepository, fields, finder, definitions, identities, entityBases, identityBases, target, typeState, valueResolver, null!, new FieldLayoutFailureBinder()));
         ThrowsNull(() => new ManagedObjectLayoutBuilder(typeRepository, fields, finder, definitions, identities, entityBases, identityBases, target, typeState, valueResolver, new ExplicitValueLayoutResolver(), null!));
 
-        ThrowsNull(() => new ManagedStaticDataBuilderFactory(null!, new NoAssignableTypes(), new NoInterfaces()));
-        ThrowsNull(() => new ManagedStaticDataBuilderFactory(exceptionNames, null!, new NoInterfaces()));
-        ThrowsNull(() => new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), null!));
+        ThrowsNull(() => new ManagedStaticDataBuilderFactory(null!, new NoAssignableTypes(), new NoInterfaces(), new NoMethods()));
+        ThrowsNull(() => new ManagedStaticDataBuilderFactory(exceptionNames, null!, new NoInterfaces(), new NoMethods()));
+        ThrowsNull(() => new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), null!, new NoMethods()));
+        ThrowsNull(() => new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), new NoInterfaces(), null!));
         ThrowsNull(() => new ManagedTypeLayoutBuildState(null!));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             null!, target, objectPhase, resolvePhase, resolvePhase, objectPhase,
-            resolvePhase, offsetPhase));
+            resolvePhase, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, null!, objectPhase, resolvePhase, resolvePhase, objectPhase,
-            resolvePhase, offsetPhase));
+            resolvePhase, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, target, null!, resolvePhase, resolvePhase, objectPhase,
-            resolvePhase, offsetPhase));
+            resolvePhase, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, target, objectPhase, null!, resolvePhase, objectPhase,
-            resolvePhase, offsetPhase));
+            resolvePhase, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, target, objectPhase, resolvePhase, null!, objectPhase,
-            resolvePhase, offsetPhase));
+            resolvePhase, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, target, objectPhase, resolvePhase, resolvePhase, null!,
-            resolvePhase, offsetPhase));
+            resolvePhase, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, target, objectPhase, resolvePhase, resolvePhase, objectPhase,
-            null!, offsetPhase));
+            null!, removedPhase, offsetPhase));
         ThrowsNull(() => new ManagedTypeLayoutCompiler(
             typeState, target, objectPhase, resolvePhase, resolvePhase, objectPhase,
-            resolvePhase, null!));
+            resolvePhase, null!, offsetPhase));
+        ThrowsNull(() => new ManagedTypeLayoutCompiler(
+            typeState, target, objectPhase, resolvePhase, resolvePhase, objectPhase,
+            resolvePhase, removedPhase, null!));
+        ThrowsNull(() => new RemovedObjectLayoutBuilder(null!, objectLayouts));
+        ThrowsNull(() => new RemovedObjectLayoutBuilder(program, null!));
         ThrowsNull(() => new ManagedTypeLayoutCompilerFactory(null!, new ManagedObjectLayoutBuilderFactory(new ExplicitValueLayoutResolver()), exceptionNames));
         ThrowsNull(() => new ManagedTypeLayoutCompilerFactory(new ValueLayoutResolverFactory(new ExplicitValueLayoutResolver()), null!, exceptionNames));
         ThrowsNull(() => new ManagedTypeLayoutCompilerFactory(new ValueLayoutResolverFactory(new ExplicitValueLayoutResolver()), new ManagedObjectLayoutBuilderFactory(new ExplicitValueLayoutResolver()), null!));
@@ -800,11 +842,12 @@ public sealed class ManagedLayoutPhaseTests
         ThrowsNull(() => new StaticFieldValueLayoutResolver(fields, program, null!, new UnusedTypeIdentities(), new FieldLayoutFailureBinder()));
         ThrowsNull(() => new StaticFieldValueLayoutResolver(fields, program, valueResolver, null!, new FieldLayoutFailureBinder()));
         ThrowsNull(() => new StaticFieldValueLayoutResolver(fields, program, valueResolver, identities, null!));
-        ThrowsNull(() => new StringDataBuilder(null!, program, types, target, staticState));
-        ThrowsNull(() => new StringDataBuilder(finder, null!, types, target, staticState));
-        ThrowsNull(() => new StringDataBuilder(finder, program, null!, target, staticState));
-        ThrowsNull(() => new StringDataBuilder(finder, program, types, null!, staticState));
-        ThrowsNull(() => new StringDataBuilder(finder, program, types, target, null!));
+        ThrowsNull(() => new StringDataBuilder(null!, program, types, target, staticState, new StringObjectEncoder()));
+        ThrowsNull(() => new StringDataBuilder(finder, null!, types, target, staticState, new StringObjectEncoder()));
+        ThrowsNull(() => new StringDataBuilder(finder, program, null!, target, staticState, new StringObjectEncoder()));
+        ThrowsNull(() => new StringDataBuilder(finder, program, types, null!, staticState, new StringObjectEncoder()));
+        ThrowsNull(() => new StringDataBuilder(finder, program, types, target, null!, new StringObjectEncoder()));
+        ThrowsNull(() => new StringDataBuilder(finder, program, types, target, staticState, null!));
         ThrowsNull(() => new TypeDescriptorBuilder(
             null!, definitions, identityBases, layoutResolver, program, types, staticState));
         ThrowsNull(() => new TypeDescriptorBuilder(
@@ -886,7 +929,7 @@ public sealed class ManagedLayoutPhaseTests
             ImmutableArray<MethodDefinitionModel>.Empty,
             ImmutableDictionary<string, string>.Empty);
         var objectFactory = new ManagedObjectLayoutBuilderFactory(new ExplicitValueLayoutResolver());
-        var staticFactory = new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), new NoInterfaces());
+        var staticFactory = new ManagedStaticDataBuilderFactory(exceptionNames, new NoAssignableTypes(), new NoInterfaces(), new NoMethods());
         var valueFactory = new ValueLayoutResolverFactory(new ExplicitValueLayoutResolver());
         var compilerFactory = new ManagedTypeLayoutCompilerFactory(valueFactory, objectFactory, exceptionNames);
 
@@ -929,6 +972,7 @@ public sealed class ManagedLayoutPhaseTests
     {
         var builds = new RecordingBuildPhase();
         var resolutions = new RecordingResolvePhase();
+        var removed = new RecordingRemovedPhase();
         var offsets = new RecordingDelegateOffsetPhase();
         var compiler = new ManagedTypeLayoutCompiler(
             new ManagedTypeLayoutBuildState(new ManagedValueLayoutState()),
@@ -938,11 +982,13 @@ public sealed class ManagedLayoutPhaseTests
             resolutions,
             builds,
             resolutions,
+            removed,
             offsets);
 
         var layouts = compiler.Compile();
 
         Assert.Equal(2, builds.Calls);
+        Assert.Equal(1, removed.Calls);
         Assert.Equal(3, resolutions.Calls);
         Assert.Equal(-1, layouts.DelegateTargetOffset);
     }
@@ -977,11 +1023,12 @@ public sealed class ManagedLayoutPhaseTests
             phase,
             phase,
             phase,
+            phase,
             phase);
 
         builder.Build();
 
-        Assert.Equal(12, phase.Calls);
+        Assert.Equal(13, phase.Calls);
     }
 
     [Fact]
@@ -1729,7 +1776,7 @@ public sealed class ManagedLayoutPhaseTests
                 EnumMetadataPayload.RuntimeDescriptor));
         }
         BuildStrings(As<IStringDataBuilder>(
-            new StringDataBuilder(finder, program, types, target, state)));
+            new StringDataBuilder(finder, program, types, target, state, new StringObjectEncoder())));
         BuildExceptions(As<IExceptionObjectBuilder>(
             new ExceptionObjectBuilder(
                 finder,
@@ -2198,7 +2245,7 @@ public sealed class ManagedLayoutPhaseTests
             [new("None", 0), new("Red", 1), new("Blue", 2)], payload));
         var builder = As<IStringDataBuilder>(new StringDataBuilder(
             new TypeFinder([Definition(stringKey, "System.String", false)]),
-            EmptyProgram(), types, target, state));
+            EmptyProgram(), types, target, state, new StringObjectEncoder()));
 
         builder.Build();
 
@@ -2269,7 +2316,8 @@ public sealed class ManagedLayoutPhaseTests
             EmptyProgram() with { StringLiterals = ["missing"] },
             types with { Objects = ImmutableDictionary<EntityKey, ObjectLayout>.Empty },
             types.Target,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StringObjectEncoder()).Build());
         var exceptionDefinition = Definition(
             new EntityKey(assembly, 3),
             "System.OutOfMemoryException",
@@ -2583,6 +2631,13 @@ public sealed class ManagedLayoutPhaseTests
         public void Build() => Calls++;
     }
 
+    private sealed class RecordingRemovedPhase : IRemovedObjectLayoutBuilder
+    {
+        public int Calls { get; private set; }
+
+        public void Build() => Calls++;
+    }
+
     private sealed class RecordingResolvePhase :
         IStaticFieldValueLayoutResolver,
         IMethodValueLayoutResolver,
@@ -2611,7 +2666,8 @@ public sealed class ManagedLayoutPhaseTests
         IExceptionObjectBuilder,
         ITypeObjectDataBuilder,
         IEnumMetadataCollector,
-        IEnumMetadataBuilder
+        IEnumMetadataBuilder,
+        IStaticRootTableBuilder
     {
         public int Calls { get; private set; }
 
@@ -2642,7 +2698,7 @@ public sealed class ManagedLayoutPhaseTests
         private readonly Dictionary<string, TypeDefinitionModel> _definitions =
             definitions.ToDictionary(definition => definition.FullName, StringComparer.Ordinal);
 
-        public TypeDefinitionModel FindType(string fullName) => _definitions[fullName];
+        public TypeDefinitionModel FindType(string fullName, string feature) => _definitions[fullName];
     }
 
     private sealed class MappedTypeFinder(params TypeDefinitionModel[] definitions) : ITypeFinder
@@ -2650,7 +2706,7 @@ public sealed class ManagedLayoutPhaseTests
         private readonly Dictionary<string, TypeDefinitionModel> _definitions =
             definitions.ToDictionary(definition => definition.FullName, StringComparer.Ordinal);
 
-        public TypeDefinitionModel FindType(string fullName) => _definitions[fullName];
+        public TypeDefinitionModel FindType(string fullName, string feature) => _definitions[fullName];
     }
 
     private sealed class TypeDefinitions(IEnumerable<TypeDefinitionModel> definitions) :
@@ -2743,6 +2799,13 @@ public sealed class ManagedLayoutPhaseTests
             IMetadataIdentityBaseTypeResolver identityBaseTypes,
             ManagedTypeLayouts types) =>
             EmptyAssignableTypeMetadataBuilder.Instance;
+    }
+
+    private sealed class NoMethods : IMethodRepositoryFactory, IMethodRepository
+    {
+        public IMethodRepository Create(MetadataCompilationSnapshot snapshot) => this;
+
+        public MethodDefinitionModel GetMethod(EntityKey key) => throw new InvalidOperationException();
     }
 
     private sealed class NoInterfaces : IImplementedInterfaceResolverFactory, IImplementedInterfaceResolver

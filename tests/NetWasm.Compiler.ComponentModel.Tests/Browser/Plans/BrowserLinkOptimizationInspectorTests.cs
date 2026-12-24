@@ -19,7 +19,7 @@ public sealed class BrowserLinkOptimizationInspectorTests
         var operation = Operation() with
         {
             Arguments = ["input", profile, "--converge", "--enable-memory64", "--low-memory-unused",
-                "--one-caller-inline-max-function-size", "1000", "--enable-gc", "--merge-similar-functions",
+                "--one-caller-inline-max-function-size", "1000", "--enable-gc", "--enable-relaxed-simd", "--merge-similar-functions",
                 "--output", "output"],
         };
 

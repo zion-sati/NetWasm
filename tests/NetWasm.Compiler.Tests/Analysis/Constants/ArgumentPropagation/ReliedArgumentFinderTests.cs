@@ -51,7 +51,7 @@ public sealed class ReliedArgumentFinderTests
         var body = Bodied(Static(1, CliValueKind.ValueType), At(0, CilOperation.LoadArgumentAddress, 0),
             Instruction(1, CilOperation.Call, new CilOperand.MethodInstance(read)), Instruction(2, CilOperation.Return));
 
-        var relied = Finder().Find(body, [[new ScalarConstant.EmptySpan()]]);
+        var relied = Finder().Find(body, [[new ScalarConstant.SpanLength(3)]]);
 
         Assert.NotNull(relied.Values[0]);
     }

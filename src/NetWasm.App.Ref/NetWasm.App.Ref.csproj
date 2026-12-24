@@ -158,10 +158,23 @@
                                   OutputDirectory="$(IntermediateOutputPath)framework-facades">
       <Output TaskParameter="Facades" ItemName="_NetWasmFrameworkFacade" />
     </GenerateFrameworkFacadesTask>
+    <!-- System.Private.CoreLib, which no reference pack has: the name some of the Microsoft assemblies NetWasm.App ships
+         (src/libraries/MicrosoftAssembly.targets) forward their CoreLib types to. -->
+    <MSBuild Projects="$(MSBuildProjectDirectory)/../NetWasm.CoreLib.Facades/NetWasm.CoreLib.Facades.csproj"
+             Targets="NetWasmGetCoreLibFacades" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_NetWasmCoreLibFacade" />
+    </MSBuild>
+    <ItemGroup>
+      <_NetWasmFrameworkFacade Include="@(_NetWasmCoreLibFacade)" Condition="'%(Filename)' == 'System.Private.CoreLib'" />
+    </ItemGroup>
   </Target>
 
-  <!-- The build also leaves netstandard.dll in $(OutDir)standard-facade, where the compiler tests take it. -->
-  <Target Name="NetWasmAppRefCollectStandardFacade" AfterTargets="Build" DependsOnTargets="NetWasmAppRefGenerateStandardFacade">
+  <!-- The build also leaves netstandard.dll in $(OutDir)standard-facade and the framework facades in
+       $(OutDir)framework-facades, where the compiler tests take them. -->
+  <Target Name="NetWasmAppRefCollectFacades" AfterTargets="Build"
+          DependsOnTargets="NetWasmAppRefGenerateStandardFacade;NetWasmAppRefGenerateFrameworkFacades">
+    <RemoveDir Directories="$(OutDir)framework-facades" />
+    <Copy SourceFiles="@(_NetWasmFrameworkFacade)" DestinationFolder="$(OutDir)framework-facades" />
     <Copy SourceFiles="$(_NetWasmGeneratedStandardFacadePath)"
           DestinationFolder="$(OutDir)standard-facade"
           SkipUnchangedFiles="true" />

@@ -13,13 +13,13 @@ using static CompilerTestSupport;
 
 // A counted loop over a span, `for (i = 0; i < span.Length; i++)` or a
 // foreach, keeps its index below the split span's length, so the indexer's
-// check of i, and of i + 1 under an i + 1 < Length guard, never throws: Fill,
-// Pairs and Structs call no ThrowIndexOutOfRangeException, and Fill unrolls as
-// array loops do. Sum runs as vectors at O3 under one entry check, and the
-// scalar loop that finishes it keeps the indexer's check, as an array loop's
-// does: the vector loop's step of the counter leaves it outside the loop
-// induction proof. An i - 1 index, an i <= Length guard and a loop that
-// replaces its span keep their checks, and Past still throws.
+// check of i, and of i + 1 under an i + 1 < Length guard, never throws: Pairs
+// and Structs call no ThrowIndexOutOfRangeException. Sum and Fill run as
+// vectors at O3 under one entry check, and the scalar loop that finishes them
+// keeps the indexer's check, as an array loop's does: the vector loop's step of
+// the counter leaves it outside the loop induction proof. At Oz Fill stays
+// scalar and needs no check. An i - 1 index, an i <= Length guard and a loop
+// that replaces its span keep their checks, and Past still throws.
 public sealed partial class SpanLoopBoundsCompilationTests
 {
     private const string Source = """
@@ -139,7 +139,7 @@ public sealed partial class SpanLoopBoundsCompilationTests
         Assert.Equal(new Dictionary<string, bool>
         {
             ["Sum"] = optimization != FinalWasmOptimization.Oz,
-            ["Fill"] = false,
+            ["Fill"] = optimization != FinalWasmOptimization.Oz,
             ["Pairs"] = false,
             ["Structs"] = false,
             ["Shifted"] = true,

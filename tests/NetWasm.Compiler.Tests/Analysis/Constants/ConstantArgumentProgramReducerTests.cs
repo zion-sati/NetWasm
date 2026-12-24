@@ -5,7 +5,6 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
-using NetWasm.Compiler.Analysis.Constants.SpanParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -310,18 +309,20 @@ public sealed class ConstantArgumentProgramReducerTests
             Assert.Empty(result);
     }
 
-    // A character span parameter every caller passes empty answers a Length read with 0 and IsEmpty with true; the
-    // ldarga before the read becomes a nop. Another span constant (none here) or an unknown argument changes nothing.
+    // A span parameter every caller passes at one length answers a Length read with it and IsEmpty with whether it is 0;
+    // the ldarga before the read becomes a nop. Two lengths, or an unknown argument, change nothing.
     [Theory]
-    [InlineData("get_Length", true, 0)]
-    [InlineData("get_IsEmpty", true, 1)]
-    [InlineData("get_Length", false, 0)]
-    public void AnEmptySpanParameterAnswersItsLengthReads(string property, bool empty, int value)
+    [InlineData("get_Length", 0, 0, 0)]
+    [InlineData("get_IsEmpty", 0, 0, 1)]
+    [InlineData("get_Length", 3, 3, 3)]
+    [InlineData("get_IsEmpty", 3, 3, 0)]
+    [InlineData("get_Length", 3, 4, null)]
+    [InlineData("get_Length", 3, null, null)]
+    public void ASpanParameterOfOneLengthAnswersItsLengthReads(string property, int first, int? second, int? value)
     {
         var span = CliTypeIdentity.GenericInstantiation(
             CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System", "ReadOnlySpan`1", true),
             [CliTypeIdentity.Primitive("char", CliValueKind.I4)]);
-        Assert.Equal(CharSpanTypes.ReadOnlyCharSpan, span.CanonicalName);
         var read = Method(5) with { DeclaringType = span };
         read = read with { Definition = read.Definition with { Name = property } };
         var original = Managed();
@@ -342,19 +343,54 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(
-            new FixedArguments([new(method, [empty ? new ScalarConstant.EmptySpan() : null])]), new NoReturns(), new RecordingRewrites(),
+            new FixedArguments([new(method, [new ScalarConstant.SpanLength(first)]), new(method, [second is { } other ? new ScalarConstant.SpanLength(other) : null])]), new NoReturns(), new RecordingRewrites(),
             new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty);
 
-        if (!empty)
+        if (value is not { } answered)
         {
             Assert.Empty(result);
             return;
         }
         var instructions = Assert.Single(result).Value.Instructions;
         Assert.Equal(CilOperation.Nop, instructions[0].Operation);
-        Assert.Equal(new CilOperand.ConstantI4(value), instructions[1].Operand);
+        Assert.Equal(new CilOperand.ConstantI4(answered), instructions[1].Operand);
+    }
+
+    // The body stores another span to the parameter before it reads the length, so the callers' length is not the one read.
+    [Fact]
+    public void AStoredSpanParameterKeepsItsLengthReads()
+    {
+        var span = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System", "ReadOnlySpan`1", true),
+            [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+        var read = Method(5) with { DeclaringType = span };
+        read = read with { Definition = read.Definition with { Name = "get_Length" } };
+        var original = Managed();
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ValueType, CliValueKind.ValueType);
+        var method = original.Method with { Signature = signature, Definition = original.Method.Definition with { Signature = signature } };
+        var body = original.Body with
+        {
+            Method = method.Definition,
+            MethodInstance = method,
+            Instructions =
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.StoreArgument, new CilOperand.Index(0)),
+                Instruction(2, CilOperation.LoadArgumentAddress, new CilOperand.Index(0)),
+                Instruction(3, CilOperation.Call, new CilOperand.MethodInstance(read)),
+                Instruction(4, CilOperation.Return),
+            ],
+        };
+        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(
+            new FixedArguments([new(method, [new ScalarConstant.SpanLength(3), null])]), new NoReturns(), new RecordingRewrites(),
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+
+        Assert.Empty(reducer.Reduce(Program(managed), ReachabilityRoots.Empty));
     }
 
     [Theory]

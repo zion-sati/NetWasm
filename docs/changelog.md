@@ -4,6 +4,7 @@ Every NetWasm release, newest first. Each version links to its release notes.
 
 | Version | Highlights |
 | --- | --- |
+| [0.19.0](releases/0.19.0.md) | Barebones C#, delegates and structs across native calls, regular expressions compiled when you build, a smaller JavaScript host |
 | [0.18.0](releases/0.18.0.md) | Loop compile fixes, faster `double.ToString` and iterators |
 | [0.17.1](releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101 |
 | [0.17.0](releases/0.17.0.md) | Code splitting, sorts and calls specialized for known arguments, time zones as desktop .NET on Linux, JavaScript interop without a JavaScript host, almost 4 GiB of `wasm32` memory |

@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-import { NetWasmHostError } from "./managed-errors.mjs";
+import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 import { bindLazyPieceInstance } from "./lazy-piece-loader.mjs";
+import { endSessionOnExit } from "./session-exit.mjs";
 
 const dependencyKeys = [
   "bindCanonicalInstance",
@@ -69,6 +70,8 @@ export function createRawExportSessionOpener(dependencies) {
       let plan;
       let state = "opening";
       let terminalFailure = null;
+      // What ended the session, as it was thrown.
+      let terminalCause;
       let closeSession;
       let settleFailure;
       const failure = new Promise(resolve => { settleFailure = resolve; });
@@ -77,6 +80,7 @@ export function createRawExportSessionOpener(dependencies) {
         if (terminalFailure !== null || state === "closing" || state === "closed") return;
         pump?.stop();
         const shouldClose = state === "ready";
+        terminalCause = cause;
         terminalFailure = cause instanceof NetWasmHostError
           ? cause
           : new NetWasmHostError("NetWasm export session failed", { cause });
@@ -139,7 +143,7 @@ export function createRawExportSessionOpener(dependencies) {
         ...(canonicalBinding === undefined ? [] : [() =>
           dependencies.closeCanonicalBinding({ binding: canonicalBinding })]),
         ...(interop === undefined ? [] : [
-          interop.close,
+          () => interop.close(terminalCause),
           interop.drainTerminalReports,
         ]),
         ...(pump === undefined ? [] : [pump.stop]),
@@ -162,9 +166,11 @@ export function createRawExportSessionOpener(dependencies) {
         interop = readInterop(prepareInterop(Object.freeze({
           assertAsyncDeliveryAvailable,
           assertAvailable,
-          // A JavaScript promise's result reached the module: its loop runs what that queued.
+          // A JavaScript promise's result reached the module, or JavaScript called a delegate: the loop runs what that
+          // queued. A C# exception that left the delegate is its caller's, as an export's is. One that a promise's result
+          // met has failed the session already.
           observeAsyncCompletion(error) {
-            if (error === undefined) pump?.turn();
+            if (error === undefined || error instanceof NetWasmManagedError) pump?.turn();
             else markFailed(error);
           },
           observeAsyncFailure: markFailed,
@@ -172,7 +178,10 @@ export function createRawExportSessionOpener(dependencies) {
         if (Object.hasOwn(interop.imports, componentModelRootModule)) {
           throw new TypeError("the Component Model built-ins are reserved by the export session");
         }
-        canonicalBinding = dependencies.createCanonicalBinding({ adapter, providers });
+        canonicalBinding = dependencies.createCanonicalBinding({
+          adapter,
+          providers: endSessionOnExit(providers, markFailed),
+        });
         const componentModel = dependencies.readComponentModel({ binding: canonicalBinding });
         const imports = dependencies.composeImports({
           canonicalBinding,

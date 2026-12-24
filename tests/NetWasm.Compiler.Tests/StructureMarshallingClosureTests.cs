@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Tests;
 
 // The types Marshal's structure members reach through fields: an embedded formatted class (also through a base class
-// and a nested structure), a ByValArray's structure, and a ByValArray's enum, whose array is created; not an array
+// and a nested structure), a ByValArray's structure, and a ByValArray's enum, whose array is created, and a delegate's type; not an array
 // without ByValArray, a class without layout, an interface, a generic type or a static field.
 public sealed class StructureMarshallingClosureTests
 {
@@ -31,6 +31,10 @@ public sealed class StructureMarshallingClosureTests
         types.Change(generic, definition => definition with { GenericArity = 1 });
         var color = types.Struct("Color", []);
         types.Change(color, definition => definition with { IsEnum = true });
+        var callback = types.Class("Callback", [], CliTypeLayoutKind.Auto);
+        types.Change(callback, definition => definition with { IsDelegate = true });
+        var answer = types.Class("Answer", [], CliTypeLayoutKind.Auto);
+        types.Change(answer, definition => definition with { IsDelegate = true });
         var baseClass = types.Class("Base", [("Inherited", inner, null, false)]);
         var onlyStatic = types.Class("OnlyStatic", []);
         var holder = types.Class("Holder",
@@ -40,6 +44,9 @@ public sealed class StructureMarshallingClosureTests
             ("Plain", CliTypeIdentity.SzArray(element), null, false),
             ("Colors", CliTypeIdentity.SzArray(color), UnmanagedType.ByValArray, false),
             ("Automatic", automatic, null, false),
+            ("Callback", callback, null, false),
+            ("Again", callback, null, false),
+            ("Answer", answer, null, false),
             ("Face", face, null, false),
             ("Generic", generic, null, false),
             ("Static", onlyStatic, null, true),
@@ -53,6 +60,7 @@ public sealed class StructureMarshallingClosureTests
         Assert.Equal([deep, inner], reach.EmbeddedClasses);
         Assert.Equal([element], reach.ArrayElements);
         Assert.Equal([color], reach.EnumArrayElements);
+        Assert.Equal([answer, callback], reach.Delegates);
     }
 
     // Several array structures and enums are each named once, in order; a ByValArray of a primitive or of a class

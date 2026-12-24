@@ -84,7 +84,7 @@ public sealed class CodeSplittingPlannerTests
             Exports = [new("export", SplittingFixtures.Key(5))],
             ModuleInitializers = [SplittingFixtures.Key(6)],
             NativeCallbacks = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("callback", Instance(7)),
-            HostCallbacks = [new(SplittingFixtures.Key(8), 0, Instance(9), "invoke")],
+            HostCallbacks = [new(SplittingFixtures.Key(8), 0, Instance(9))],
             GeneratedCallees = [Instance(10).CanonicalName, constructed.Method.CanonicalName],
         };
 

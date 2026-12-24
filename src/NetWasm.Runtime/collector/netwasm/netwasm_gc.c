@@ -1438,6 +1438,18 @@ bool netwasm_gc_contains(const NetWasmGc *gc, uintptr_t address)
     return netwasm_gc_base(gc, address) != 0;
 }
 
+bool netwasm_gc_holds(const NetWasmGc *gc, uintptr_t address)
+{
+    if (gc == NULL || address == 0) return false;
+    const NetWasmGcPage *page = find_page_cached((NetWasmGc *)gc, address >> NWGC_PAGE_SHIFT);
+    if (page == NULL) return false;
+    for (size_t index = 0; index < 2; index++) {
+        const NetWasmGcRegion *region = page->regions[index];
+        if (region != NULL && address >= region->start && address < region->end) return true;
+    }
+    return false;
+}
+
 bool netwasm_gc_is_collecting(const NetWasmGc *gc)
 {
     return gc != NULL && gc->collecting;

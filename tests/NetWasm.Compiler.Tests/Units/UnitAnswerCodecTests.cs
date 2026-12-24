@@ -147,6 +147,8 @@ public sealed class UnitPlanCodecTests
 
     // Delegates converted from other delegates bind their Invoke, by definition and, for a
     // generic delegate, by canonical name (issue 223).
+    private const string PlansName = "plans";
+
     private const string Delegates = """
         using System;
 
@@ -163,6 +165,21 @@ public sealed class UnitPlanCodecTests
             }
         }
         """;
+
+    // A program whose failed checks trap keeps no units, so its plans, which have no failure function, have no form.
+    [Fact]
+    public void PlansWithoutAnInitializationFailureAreNotKept()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var (_, decoded, _) = Plans(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false);
+        var target = decoded!.Target with
+        {
+            ModuleData = decoded.Target.ModuleData with { StaticInitializerFunctions = new([], null) },
+        };
+
+        Assert.Throws<InvalidOperationException>(() => UnitPlanCodec.Encode(target, decoded.RuntimeObjects, decoded.Program));
+    }
 
     [Theory]
     [InlineData(WasmTarget.Wasm32, "base")]
@@ -206,7 +223,26 @@ public sealed class UnitPlanCodecTests
         }
         Assert.Equal(expected.ManagedThrowFunctionIndex, actual.ManagedThrowFunctionIndex);
         Assert.Equal(expected.ManagedRethrowFunctionIndex, actual.ManagedRethrowFunctionIndex);
+        Assert.Equal(expected.FirstRuledOutThrow, actual.FirstRuledOutThrow);
         Assert.Equal(used.ModuleData.StaticDataEnd, plans.ModuleData.StaticDataEnd);
+    }
+
+    // Relaxed SIMD changes the code of the methods it reaches: units compiled without it are not reused with it, and the
+    // kept plans remember which they were.
+    [Fact]
+    public void RelaxedSimdKeepsItsOwnUnits()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var options = PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false);
+
+        var (_, plain, plainTarget) = Plans(options);
+        var (_, relaxed, relaxedTarget) = Plans(options with { OptimizationOverrides = new(RelaxedSimd: true) });
+
+        Assert.False(plain!.Target.RelaxedSimd);
+        Assert.True(relaxed!.Target.RelaxedSimd);
+        Assert.NotEqual(UnitTargetFingerprint.Of(plainTarget), UnitTargetFingerprint.Of(relaxedTarget));
+        Assert.Equal(UnitTargetFingerprint.Of(relaxedTarget), UnitTargetFingerprint.Of(relaxed.Target));
     }
 
     // A program's native imports and callbacks are kept with its plans, so an edit beside them is still served.
@@ -257,6 +293,34 @@ public sealed class UnitPlanCodecTests
         AssertNativePlans(kept, decoded, used);
         Assert.Same(decoded!.Target.NativeImports.CallSites.Trampolines[0],
             Assert.Single(decoded.Target.NativeImports.CallSites.BySignature.Values).Trampoline);
+    }
+
+    // A trampoline whose pointer may be a managed delegate's asks for the delegate first.
+    [Fact]
+    public void PlansKeepATrampolinesWayToADelegate()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedUnsafeSource("UnitPlans", """
+            using System.Runtime.InteropServices;
+
+            public delegate int Change(int value);
+
+            public static unsafe class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    Change change = value => value + 1;
+                    return ((delegate* unmanaged<int, int>)Marshal.GetFunctionPointerForDelegate(change))(input);
+                }
+            }
+            """);
+
+        var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", WasmTarget.Wasm32);
+
+        var finder = Assert.Single(used.NativeImports.CallSites.Trampolines).DelegateStubFinder;
+        Assert.NotNull(finder);
+        AssertNativePlans(kept, decoded, used);
+        Assert.Equal(finder, Assert.Single(decoded!.Target.NativeImports.CallSites.Trampolines).DelegateStubFinder);
     }
 
     // A struct the C ABI passes and returns through memory, one it passes as its only field, and a callback only its
@@ -358,19 +422,23 @@ public sealed class UnitPlanCodecTests
 
     // The plans a compile kept, read back, and the target it emitted against.
     private static (byte[] Kept, UnitPlans? Decoded, InstructionModuleTarget Used) Plans(TestAssets assets, string assembly,
-        string entry, WasmTarget target, bool platformWorld = false)
-    {
-        const string Name = "plans";
-        var memory = new UnitStoreMemory();
-        var options = new CompilerOptions(assembly, [assets.CoreLib], entry, "Run", [], Target: target,
+        string entry, WasmTarget target, bool platformWorld = false) =>
+        Plans(PlanOptions(assets, assembly, entry, target, platformWorld));
+
+    private static CompilerOptions PlanOptions(TestAssets assets, string assembly, string entry, WasmTarget target, bool platformWorld) =>
+        new(assembly, [assets.CoreLib], entry, "Run", [], Target: target,
             WitPath: platformWorld ? Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0") : null,
             WitWorld: platformWorld ? "netwasm:platform/platform@1.0.0" : null,
             Optimization: FinalWasmOptimization.O0,
             ReferenceAssemblyAliases: ImmutableDictionary<string, string>.Empty.Add("System.Private.CoreLib", "NetWasm.CoreLib"))
         {
-            IntermediateOutputPath = Name,
+            IntermediateOutputPath = PlansName,
             CompiledUnits = true,
         };
+
+    private static (byte[] Kept, UnitPlans? Decoded, InstructionModuleTarget Used) Plans(CompilerOptions options)
+    {
+        var memory = new UnitStoreMemory();
         var services = new ServiceCollection().AddNetWasmCompiler();
         services.UseUnitMemory(memory);
         CapturingUnitStates? captured = null;
@@ -381,7 +449,7 @@ public sealed class UnitPlanCodecTests
         var used = captured?.Last?.Target;
         Assert.NotNull(used);
 
-        var kept = memory.Kept(Name);
+        var kept = memory.Kept(PlansName);
         Assert.NotNull(kept);
         using var lease = provider.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath,
             options.ReferencePaths, options.ReferenceAssemblyAliases);

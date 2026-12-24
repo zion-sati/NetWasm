@@ -19,7 +19,7 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeAllocate,
             RuntimeAbi.RuntimeCollect,
             RuntimeAbi.RuntimeRegisterTypes,
-            RuntimeAbi.RuntimeRegisterStaticRoot,
+            RuntimeAbi.RuntimeRegisterStaticRoots,
             RuntimeAbi.RuntimeRootFrameEnter,
             RuntimeAbi.RuntimeRootFrameLeave,
             RuntimeAbi.RuntimeValueFrameEnter,
@@ -129,6 +129,9 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeArrayCopyShared,
             RuntimeAbi.RuntimeArraySetValueShared,
             RuntimeAbi.RuntimeReportDispatchMiss,
+            RuntimeAbi.RuntimeStartupSnapshotBegin,
+            RuntimeAbi.RuntimeStartupSnapshotResume,
+            RuntimeAbi.RuntimeCheckedAccess,
         };
 
         Assert.Equal(expectedNames, catalog.Imports.Select(import => import.Name));
@@ -201,6 +204,23 @@ public sealed class RuntimeImportCatalogTests
                 enabled)].Name);
     }
 
+    // Only the checked mode's memory layer imports the check.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void CheckedAccessImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeCheckedAccess = true };
+
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == RuntimeAbi.RuntimeCheckedAccess);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve(RuntimeImportSymbol.CheckedAccess, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeCheckedAccess,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.CheckedAccess, enabled)].Name);
+    }
+
     // A program that cannot reach a dispatch miss imports no report for one.
     [Theory]
     [InlineData(WasmModuleProfile.CoreApplication)]
@@ -221,6 +241,28 @@ public sealed class RuntimeImportCatalogTests
         Assert.Equal(
             RuntimeAbi.RuntimeReportDispatchMiss,
             catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportDispatchMiss, enabled)].Name);
+    }
+
+    // Only a module that starts from a snapshot imports the runtime's two snapshot functions.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void StartupSnapshotImportsAreIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeStartupSnapshot = true };
+
+        foreach (var (symbol, name) in new[]
+                 {
+                     (RuntimeImportSymbol.StartupSnapshotBegin, RuntimeAbi.RuntimeStartupSnapshotBegin),
+                     (RuntimeImportSymbol.StartupSnapshotResume, RuntimeAbi.RuntimeStartupSnapshotResume),
+                 })
+        {
+            Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == name);
+            Assert.Throws<InvalidOperationException>(() => catalog.Resolve(symbol, disabled));
+            Assert.Equal(name, catalog.Resolve(enabled)[catalog.Resolve(symbol, enabled)].Name);
+        }
     }
 
     [Theory]

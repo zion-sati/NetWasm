@@ -36,7 +36,8 @@ internal sealed class ReachabilitySessionFactory(
     ITypeFinder typeFinder,
     ITypeIdentityResolver typeIdentities,
     ITypeRepository typeRepository,
-    ITypeInitializerResolver typeInitializers) : IReachabilitySessionFactory
+    ITypeInitializerResolver typeInitializers,
+    bool failedChecksTrap) : IReachabilitySessionFactory
 {
     private readonly ITypeInitializerResolver _typeInitializers = typeInitializers ??
         throw new ArgumentNullException(nameof(typeInitializers));
@@ -111,6 +112,7 @@ internal sealed class ReachabilitySessionFactory(
             _typeFinder,
             _typeIdentities,
             _typeRepository,
-            _typeInitializers);
+            _typeInitializers,
+            failedChecksTrap);
     }
 }

@@ -37,7 +37,8 @@ public sealed class NativeMarshallingStubLoadingTests
             public static extern void Translated(Handle input);
 
             [DllImport("mule", EntryPoint = "e")]
-            public static extern int Described([MarshalAs(UnmanagedType.LPArray)] byte[] bytes);
+            public static extern int Described([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U2, SizeParamIndex = 1)] char[] text,
+                int count, ref string name, System.Text.StringBuilder builder);
 
             [DllImport("mule", EntryPoint = "e")]
             public static extern bool Converted(bool flag, [MarshalAs(UnmanagedType.U1)] bool small, char ansi,
@@ -113,10 +114,26 @@ public sealed class NativeMarshallingStubLoadingTests
         Assert.Equal([Scalar("i4")], Native("Mismatched").Signature.ParameterSignatureTypes);
     }
 
+    // An array described as one, a string by reference and a StringBuilder pass a pointer, or its address by reference.
+    [Fact]
+    public void ArraysStringsByReferenceAndBuildersLowerToPointers()
+    {
+        using var assets = TestAssets.Create();
+        using var assembly = ManagedAssemblyTestFactory.Load(assets.CompileUnsafeSource("NativeMarshallingStubs", Source));
+        var stub = assembly.Methods.Values.Single(method => method.Name == "Described" && method.NativeMarshallingStub is not null);
+        var native = assembly.Methods[stub.NativeMarshallingStub!.NativeMethod.MetadataToken];
+        var nativeInt = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
+
+        Assert.Equal([nativeInt, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliTypeIdentity.ManagedByReference(nativeInt), nativeInt],
+            native.Signature.ParameterSignatureTypes);
+        Assert.Equal(System.Runtime.InteropServices.UnmanagedType.LPArray, native.NativeImport!.MarshalAs[0]);
+        Assert.Equal(System.Runtime.InteropServices.UnmanagedType.U2, native.NativeImport.MarshalAs.ArrayElement(0));
+        Assert.False(native.NativeImport.HasMarshalling);
+    }
+
     [Theory]
     [InlineData("Scalars")]
     [InlineData("Translated")]
-    [InlineData("Described")]
     [InlineData("Restated")]
     public void OtherSignaturesStayImports(string name)
     {

@@ -33,6 +33,17 @@ internal sealed record FunctionIndexMap(
     public OptionalFunctionIndex ManagedRethrowFunctionIndex { get; init; } =
         OptionalFunctionIndex.Missing;
 
+    // The first of the functions that trap on an exception a proof ruled out, one for each set of RuledOutExceptions in
+    // the order of their values, when the module verifies its proofs.
+    public OptionalFunctionIndex FirstRuledOutThrow { get; init; } = OptionalFunctionIndex.Missing;
+
+    public OptionalFunctionIndex GetRuledOutThrow(RuledOutExceptions ruledOut)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual((int)ruledOut, (int)RuledOutExceptions.None, nameof(ruledOut));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((int)ruledOut, (int)RuledOutExceptions.All, nameof(ruledOut));
+        return OptionalFunctionIndex.At(FirstRuledOutThrow.Value + (int)ruledOut - 1);
+    }
+
     // Each delegate type's multicast function, which its invoke function calls for a
     // delegate with an invocation list.
     public ImmutableDictionary<string, WasmFunctionIndex> DelegateMulticastHelpers { get; init; } =

@@ -125,6 +125,7 @@ internal static class RuntimePackTestData
             RuntimeNativeValueType.I32)],
         ["__netwasm_application_callback_0"],
         ["__netwasm_callback_address_0"],
+        [],
         []);
 
     public static RuntimeMemoryLayout Layout(string target = "wasm32") => target == "wasm64"

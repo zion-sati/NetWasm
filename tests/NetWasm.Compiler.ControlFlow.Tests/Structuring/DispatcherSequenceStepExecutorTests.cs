@@ -82,6 +82,39 @@ public sealed class DispatcherSequenceStepExecutorTests
         Assert.Empty(state.SuppressedLoopHeaders);
     }
 
+    // A loop across the boundary whose break built block 3 already: the condition's way out goes through it too.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void TheConditionsWayOutKeepsCodeABreakBuilt(int header)
+    {
+        var template = ControlFlowStructuringStateTestFactory.Create().Graph;
+        var graph = new ControlFlowGraph(template.MethodBody,
+            template.Blocks.SetItem(2, new BasicBlock(2, 2,
+                [new CilInstruction(2, 1, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1))])),
+            template.Successors.SetItem(2, [1, 3]),
+            template.Predecessors, template.ExceptionalSuccessors,
+            template.ExceptionalPredecessors, [0, 1, 2, 3, 4, 5]);
+        var state = new ControlFlowStructuringState(new ValidatedControlFlowGraph(
+            graph, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        state.LoopsByHeader.Add(header, new LoopRegion(header, 2, header, 3, 5,
+            [header, 1, 2], [header, 1, 2, 4], [3]));
+        state.LoopExitTargets.Push(99);
+        state.LoopContinueTargets.Push(101);
+        state.BoundaryClaimedBlockBodies.Add(3);
+        var builder = new RecordingLoopBuilder();
+
+        ((IStructuredSequenceStepExecutor)new DispatcherSequenceStepExecutor(
+            new ActiveControlFlowBlockClipper(), new EmptyLoopActiveBlockRetentionSelector())).Execute(
+            builder, state, header, null, [0, 1, 2, 3], [], ImmutableArray.CreateBuilder<StructuredRegionDraft>());
+
+        Assert.Equal(3, builder.Calls.Count);
+        Assert.DoesNotContain(3, builder.Calls[0].Allowed);
+        Assert.Equal((3, 5), (builder.Calls[2].Start, builder.Calls[2].Stop));
+        Assert.Equal([3], builder.Calls[2].Allowed);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

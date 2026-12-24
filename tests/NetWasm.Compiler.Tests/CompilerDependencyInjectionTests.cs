@@ -13,6 +13,7 @@ using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Loading;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.HotReload;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -47,7 +48,7 @@ public sealed class CompilerDependencyInjectionTests
             services.GetRequiredService<IManagedWasmEmitterFactory>());
         Assert.IsType<WasmModuleEmitterFactory>(
             services.GetRequiredService<IWasmModuleEmitterFactory>());
-        Assert.IsType<FunctionLimitRecompilingExecutor>(
+        Assert.IsType<FunctionSlottingExecutor>(
             services.GetRequiredService<ICompilationPipelineExecutor>());
         Assert.IsType<CompilationPipelineExecutor>(services.GetRequiredService<CompilationPipelineExecutor>());
         Assert.IsType<CompilationMetadataStage>(

@@ -18,6 +18,9 @@ public sealed class LinkedCorpusBuildExecutorTests
             .AddSingleton(environment)
             .AddSingleton<IQualifiedProcessRunner>(process);
         Assert.Same(services, services.AddLinkedCorpusBuild());
+        Assert.IsType<LinkedRuntimeCallRedirector>(
+            services.BuildServiceProvider().GetRequiredService<ILinkedRuntimeCallRedirector>());
+        services.AddSingleton<ILinkedRuntimeCallRedirector>(new RecordingRuntimeCalls());
         using var provider = services.BuildServiceProvider();
         var plan = provider.GetRequiredService<ILinkedCorpusBuildPlanFactory>().Create(
             LinkedCorpusBuildPlanFactoryTests.Request);
@@ -47,7 +50,7 @@ public sealed class LinkedCorpusBuildExecutorTests
     public void ExecutesEveryStageInOrderAndRetainsExactProcessReceipts()
     {
         var process = new RecordingProcess();
-        var executor = new LinkedCorpusBuildExecutor(process);
+        var executor = new LinkedCorpusBuildExecutor(process, new RecordingRuntimeCalls());
         var plan = Plan;
         using var cancellation = new CancellationTokenSource();
 
@@ -60,6 +63,26 @@ public sealed class LinkedCorpusBuildExecutorTests
     }
 
     [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    public void TheRuntimesCallsAreRedirectedOnceItIsLinkedAndBeforeTheMerge(int failedStage, int expected)
+    {
+        var process = new RecordingProcess
+        {
+            FailedStage = failedStage,
+            Failure = new(QualifiedProcessCompletion.Exited, 1, "", "", TimeSpan.Zero),
+        };
+        var calls = new RecordingRuntimeCalls { Processes = process.Requests };
+        var plan = Plan;
+
+        _ = Record.Exception(() =>
+            new LinkedCorpusBuildExecutor(process, calls).Execute(plan, TestContext.Current.CancellationToken));
+
+        Assert.Equal(Enumerable.Repeat((plan.RuntimeModulePath, plan.RuntimeLayoutPath, 1), expected), calls.Redirected);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -69,7 +92,7 @@ public sealed class LinkedCorpusBuildExecutorTests
     {
         var failure = new QualifiedProcessResult(QualifiedProcessCompletion.Exited, 1, "output", "failure", TimeSpan.FromSeconds(1));
         var process = new RecordingProcess { FailedStage = failedStage, Failure = failure };
-        var executor = new LinkedCorpusBuildExecutor(process);
+        var executor = new LinkedCorpusBuildExecutor(process, new RecordingRuntimeCalls());
         var plan = Plan;
 
         var error = Assert.Throws<LinkedCorpusBuildException>(() => executor.Execute(plan, TestContext.Current.CancellationToken));
@@ -93,7 +116,7 @@ public sealed class LinkedCorpusBuildExecutorTests
             null, "", "", TimeSpan.Zero)
         { LaunchException = cause };
         var process = new RecordingProcess { FailedStage = 0, Failure = failure };
-        var executor = new LinkedCorpusBuildExecutor(process);
+        var executor = new LinkedCorpusBuildExecutor(process, new RecordingRuntimeCalls());
 
         var error = Assert.Throws<LinkedCorpusBuildException>(() => executor.Execute(Plan, TestContext.Current.CancellationToken));
 
@@ -108,7 +131,7 @@ public sealed class LinkedCorpusBuildExecutorTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var process = new RecordingProcess();
-        var executor = new LinkedCorpusBuildExecutor(process);
+        var executor = new LinkedCorpusBuildExecutor(process, new RecordingRuntimeCalls());
         Assert.Throws<OperationCanceledException>(() => executor.Execute(Plan, cancellation.Token));
         Assert.Empty(process.Requests);
 
@@ -123,7 +146,7 @@ public sealed class LinkedCorpusBuildExecutorTests
     {
         var cause = new InvalidOperationException("process contract failed");
         var process = new RecordingProcess { Throw = cause };
-        var executor = new LinkedCorpusBuildExecutor(process);
+        var executor = new LinkedCorpusBuildExecutor(process, new RecordingRuntimeCalls());
         Assert.Same(cause, Assert.Throws<InvalidOperationException>(() => executor.Execute(Plan, TestContext.Current.CancellationToken)));
         Assert.Single(process.Requests);
     }
@@ -131,9 +154,10 @@ public sealed class LinkedCorpusBuildExecutorTests
     [Fact]
     public void InvalidDependenciesAndEmptyPlansAreRejectedBeforeExecution()
     {
-        Assert.Throws<ArgumentNullException>(() => new LinkedCorpusBuildExecutor(null!));
+        Assert.Throws<ArgumentNullException>(() => new LinkedCorpusBuildExecutor(null!, new RecordingRuntimeCalls()));
         var process = new RecordingProcess();
-        var executor = new LinkedCorpusBuildExecutor(process);
+        Assert.Throws<ArgumentNullException>(() => new LinkedCorpusBuildExecutor(process, null!));
+        var executor = new LinkedCorpusBuildExecutor(process, new RecordingRuntimeCalls());
         Assert.Throws<ArgumentNullException>(() => executor.Execute(null!, TestContext.Current.CancellationToken));
         Assert.Throws<ArgumentException>(() => executor.Execute(Plan with { Steps = [] }, TestContext.Current.CancellationToken));
         Assert.Throws<ArgumentException>(() => executor.Execute(Plan with { Steps = default }, TestContext.Current.CancellationToken));
@@ -162,5 +186,14 @@ public sealed class LinkedCorpusBuildExecutorTests
             AfterRun?.Invoke();
             return Requests.Count - 1 == FailedStage ? Failure! : Success;
         }
+    }
+
+    private sealed class RecordingRuntimeCalls : ILinkedRuntimeCallRedirector
+    {
+        public List<QualifiedProcessRequest> Processes { get; init; } = [];
+        public List<(string Module, string Layout, int ProcessesRun)> Redirected { get; } = [];
+
+        public void Redirect(string runtimeModulePath, string runtimeLayoutPath) =>
+            Redirected.Add((runtimeModulePath, runtimeLayoutPath, Processes.Count));
     }
 }

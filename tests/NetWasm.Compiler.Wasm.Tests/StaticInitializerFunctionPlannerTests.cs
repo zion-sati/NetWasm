@@ -62,7 +62,7 @@ public sealed class StaticInitializerFunctionPlannerTests
         Assert.Equal(100, result.StaticInitializerGuards[key].FunctionIndex.Value);
         Assert.Equal(101, result.StaticInitializerGuards[closed.CanonicalName].FunctionIndex.Value);
         var generated = Assert.IsType<StaticInitializerFunctionPlan>(result.StaticInitializerFunctions);
-        Assert.Equal(102, generated.FailureFunctionIndex);
+        Assert.Equal(new StaticInitializationFailurePlan(252, 102), generated.Failure);
         Assert.Equal([100, 101], generated.Initializers.Select(item => item.FunctionIndex));
         Assert.Equal([61, 63], generated.Initializers.Select(item => item.InitializerIndex));
         Assert.Equal([key, closed.CanonicalName], generated.Initializers.Select(item => item.Key));
@@ -74,10 +74,41 @@ public sealed class StaticInitializerFunctionPlannerTests
         Assert.Null(data.StaticInitializerFunctions);
     }
 
+    // A program without exceptions has no exception type to find.
+    [Fact]
+    public void InitializersOfAProgramWhoseBarebonesHaveNoFailure()
+    {
+        var functions = Functions(new(
+            ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(EntryKey, new(61)), [], [], []));
+        var key = StaticInitializerGuard.KeyFor(EntryKey);
+        var data = ModuleDataPlan.Empty with
+        {
+            StaticDataEnd = 249,
+            StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add(key, new(240, EntryKey, null)),
+        };
+
+        var result = new StaticInitializerFunctionPlanner(new NoDescriptors(), new Metadata())
+            .Build(CreateEmissionRequest() with { Barebones = true }, functions, data);
+
+        var plan = Assert.IsType<StaticInitializerFunctionPlan>(result.StaticInitializerFunctions);
+        Assert.Null(plan.Failure);
+        Assert.Equal([new StaticInitializerFunction(key, 100, 61, 240)], plan.Initializers);
+        Assert.Equal(100, result.StaticInitializerGuards[key].FunctionIndex.Value);
+        Assert.Equal(249, result.StaticDataEnd);
+        Assert.Empty(result.DataSegments);
+    }
+
     private static WasmModulePlan Functions(FunctionIndexMap indices) => new(
         default, FinalizationPlan.Empty, [], [], [], StackTraceMethodPlan.Disabled, [], indices,
         new([], default, default, default, default))
     { StaticInitializerFunctionBase = 100 };
+
+    private sealed class NoDescriptors : ITypeDescriptorSource
+    {
+        public ImmutableArray<TypeDescriptorLayout> TypeDescriptors => [];
+        public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
+        public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
+    }
 
     private sealed class Metadata : ITypeDescriptorSource, ITypeRepository, IMethodRepository, IStaticDataLayout
     {
@@ -98,7 +129,7 @@ public sealed class StaticInitializerFunctionPlannerTests
             return new(320 + Strings.Count * 40, value.Length, 8);
         }
         public int StaticDataEnd => 240;
-        public ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
     }
 }

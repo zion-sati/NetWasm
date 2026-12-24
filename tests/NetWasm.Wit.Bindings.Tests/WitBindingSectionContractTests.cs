@@ -22,24 +22,29 @@ public sealed class WitBindingSectionContractTests
         var syntax = new WitBindingSyntaxFormatter(new WitTypeDefinitionClassifier());
         var slotCoercions = new WitFlatSlotCoercionFormatter();
         var writers = new CodeWriterFactory();
+        var sentHandles = new WitSentHandleFinder();
+        IWitImportCancellation[] methods = [new UncancellableWitImports()];
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            null!, flattener, layouts, models, syntax, slotCoercions, sentHandles, writers, methods));
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            types, null!, layouts, models, syntax, slotCoercions, sentHandles, writers, methods));
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            types, flattener, null!, models, syntax, slotCoercions, sentHandles, writers, methods));
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            types, flattener, layouts, null!, syntax, slotCoercions, sentHandles, writers, methods));
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            types, flattener, layouts, models, null!, slotCoercions, sentHandles, writers, methods));
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            types, flattener, layouts, models, syntax, null!, sentHandles, writers, methods));
+        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
+            types, flattener, layouts, models, syntax, slotCoercions, null!, writers, methods));
 
         Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            null!, flattener, layouts, models, syntax, slotCoercions, writers));
+            types, flattener, layouts, models, syntax, slotCoercions, sentHandles, null!, methods));
         Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            types, null!, layouts, models, syntax, slotCoercions, writers));
-        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            types, flattener, null!, models, syntax, slotCoercions, writers));
-        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            types, flattener, layouts, null!, syntax, slotCoercions, writers));
-        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            types, flattener, layouts, models, null!, slotCoercions, writers));
-        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            types, flattener, layouts, models, syntax, null!, writers));
-
-        Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
-            types, flattener, layouts, models, syntax, slotCoercions, null!));
+            types, flattener, layouts, models, syntax, slotCoercions, sentHandles, writers, null!));
         Assert.Throws<ArgumentNullException>(() => new WitBindingExportSectionWriter(
-            types, flattener, layouts, models, syntax, slotCoercions, null!));
+            types, flattener, layouts, models, syntax, slotCoercions, sentHandles, null!));
     }
 
     [Fact]

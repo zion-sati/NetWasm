@@ -7,18 +7,21 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata.NativeStructs;
 
-// A scalar, a pointer, an enum or a nested struct; a structure's reference field goes to its own planner.
+// A scalar, a pointer, an enum or a nested struct; a reference field goes to the planner of a structure's or a stub's.
 internal sealed class NativeFieldPlanner : INativeFieldPlanner
 {
     private readonly INativeStructSource _structs;
     private readonly INativeFieldPlanner _references;
+    private readonly INativeFieldPlanner _stubReferences;
 
     public NativeFieldPlanner(
         INativeStructSource structs,
-        INativeFieldPlanner references)
+        INativeFieldPlanner references,
+        INativeFieldPlanner stubReferences)
     {
         _structs = structs ?? throw new ArgumentNullException(nameof(structs));
         _references = references ?? throw new ArgumentNullException(nameof(references));
+        _stubReferences = stubReferences ?? throw new ArgumentNullException(nameof(stubReferences));
     }
 
     public PlannedNativeField? Plan(NativeFieldDeclaration field, NativeStructPass pass, INativeStructTypePlanner types)
@@ -43,11 +46,11 @@ internal sealed class NativeFieldPlanner : INativeFieldPlanner
         }
         if (type.Shape is CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer)
             return field.Planned(pass.PointerSize, pass.PointerSize);
-        if (!type.IsValueType && pass.Structure)
-            return _references.Plan(field, pass, types);
+        if (!type.IsValueType)
+            return (pass.Structure ? _references : _stubReferences).Plan(field, pass, types);
         if (type.Shape == CliTypeShape.Primitive)
             return Scalar(field, NativePrimitiveSizes.Of(type, pass.PointerSize));
-        if (!type.IsValueType || type.Shape != CliTypeShape.Named || _structs.Describe(type) is not { Definition: var definition })
+        if (type.Shape != CliTypeShape.Named || _structs.Describe(type) is not { Definition: var definition })
             return null;
         if (definition.IsEnum)
             return Scalar(field, NativePrimitiveSizes.Of(definition.EnumUnderlyingType, pass.PointerSize));

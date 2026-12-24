@@ -21,11 +21,6 @@ internal sealed class StaticInitializerFunctionPlanner(
         if (data.StaticInitializerGuards.Count == 0)
             return data;
 
-        var exception = descriptors.TypeDescriptors.Single(descriptor =>
-            types.GetTypeDefinition(descriptor.Type).FullName == "System.Exception");
-        var metadata = new byte[sizeof(int)];
-        BinaryPrimitives.WriteInt32LittleEndian(metadata, exception.TypeId);
-        var metadataAddress = checked((data.StaticDataEnd + 3) & ~3);
         var guards = ImmutableDictionary.CreateRange(StringComparer.Ordinal, data.StaticInitializerGuards).ToBuilder();
         var initializers = ImmutableArray.CreateBuilder<StaticInitializerFunction>();
         var next = functions.StaticInitializerFunctionBase;
@@ -37,12 +32,26 @@ internal sealed class StaticInitializerFunctionPlanner(
             initializers.Add(new(key, next, initializerIndex, guard.Address));
             guards[key] = guard with { FunctionIndex = OptionalFunctionIndex.At(next++) };
         }
-        return data with
+        var planned = data with
         {
             StaticInitializerGuards = guards.ToImmutable(),
+            StaticInitializerFunctions = new(initializers.ToImmutable(), null),
+        };
+        return request.Barebones ? planned : WithFailure(planned, next);
+    }
+
+    private ModuleDataPlan WithFailure(ModuleDataPlan data, int functionIndex)
+    {
+        var exception = descriptors.TypeDescriptors.Single(descriptor =>
+            types.GetTypeDefinition(descriptor.Type).FullName == "System.Exception");
+        var metadata = new byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(metadata, exception.TypeId);
+        var metadataAddress = checked((data.StaticDataEnd + 3) & ~3);
+        return data with
+        {
             DataSegments = data.DataSegments.Add(new(metadataAddress, [.. metadata])),
             StaticDataEnd = checked(metadataAddress + metadata.Length),
-            StaticInitializerFunctions = new(initializers.ToImmutable(), metadataAddress, next),
+            StaticInitializerFunctions = data.StaticInitializerFunctions! with { Failure = new(metadataAddress, functionIndex) },
         };
     }
 }

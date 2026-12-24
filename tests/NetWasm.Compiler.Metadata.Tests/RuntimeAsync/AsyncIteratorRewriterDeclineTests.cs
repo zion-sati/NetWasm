@@ -258,7 +258,7 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
         var stateField = instructions[1].Operand;
         var modeField = instructions.First(instruction => instruction.Operation == CilOperation.LoadField &&
             IsNamed(instruction, "<>w__disposeMode")).Operand;
-        var notSupported = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("System.NotSupportedException");
+        var notSupported = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("System.NotSupportedException", "a test");
         var methods = MetadataCapabilityTestData.Methods(_lease.Snapshot);
         var constructor = notSupported.Methods.Select(methods.GetMethod)
             .First(method => method.Name == ".ctor" && method.Signature.ParameterSignatureTypes.IsEmpty);

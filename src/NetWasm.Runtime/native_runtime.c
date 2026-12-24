@@ -17,6 +17,7 @@
 #include "collector/strong_handle_table.h"
 #include "collector/gc_handle_table.h"
 #include "collector/collector_allocation.h"
+#include "collector/collector_checked_access.h"
 #include "collector/collector_collection.h"
 #include "collector/collector_finalization.h"
 #include "collector/collector_identity_hash.h"
@@ -27,13 +28,8 @@
 #include "collector/collector_roots.h"
 #include "collector/collector_weak_reference.h"
 
-#ifdef NETWASM_RUNTIME_PACK
-#define NETWASM_EXPORT(name)
-#define NETWASM_TEST_EXPORT(name)
-#else
-#define NETWASM_EXPORT(name) __attribute__((export_name(name)))
-#define NETWASM_TEST_EXPORT(name) __attribute__((export_name(name)))
-#endif
+#include "runtime_export.h"
+
 #if defined(NETWASM_RUNTIME_PACK) || defined(NETWASM_NO_FINALIZATION)
 #define NETWASM_FINALIZATION_EXPORT(name)
 #else
@@ -177,8 +173,8 @@ typedef struct {
 static TypeDescriptor *type_descriptors;
 static uint8_t *type_data_kinds;
 static u32 type_capacity;
-static netwasm_address_t *static_roots;
-static u32 static_root_capacity;
+/* The addresses of the program's static roots in ascending order, in its static data. */
+static const u32 *static_roots;
 static u32 static_root_count;
 static FrameArena root_frame_arena;
 static ValueFrame *value_frame;
@@ -653,6 +649,49 @@ void record_reference_writes(netwasm_address_t address, netwasm_address_t bytes)
     collector_record_reference_writes((uintptr_t)address, (size_t)bytes);
 }
 
+#ifdef NETWASM_GC_STRESS
+/* The first 1,024 bytes hold nothing: an access there went through a null or small invalid address. */
+#define CHECKED_ACCESS_FIRST_ADDRESS 1024u
+
+/* Stops when the access starts in one of the arena's chunks and is not all inside its frames. Whether it starts in one. */
+static bool frame_arena_check_access(const FrameArena *arena, uintptr_t address, size_t bytes)
+{
+    FrameArenaChunk *chunk = arena->current;
+    /* The chunks after the current one are kept for later and hold no frame. */
+    for (FrameArenaChunk *next = chunk == NULL ? NULL : chunk->next; next != NULL; next = next->next) {
+        if (address - (uintptr_t)frame_arena_bytes(next) < next->capacity)
+            collector_stop_access("a frame that was left", address, bytes);
+    }
+    for (uintptr_t end = arena->cursor; chunk != NULL; chunk = chunk->previous) {
+        uintptr_t begin = (uintptr_t)frame_arena_bytes(chunk);
+        if (address - begin < chunk->capacity) {
+            if (address >= end || bytes > end - address)
+                collector_stop_access("memory outside the live frames", address, bytes);
+            return true;
+        }
+        if (chunk->previous != NULL) end = chunk->previous->saved_cursor;
+    }
+    return false;
+}
+
+/* Qualification: a program compiled in the checked mode's Memory setting calls this before each access managed code
+ * makes. An access outside live memory stops the program there, whatever removed its check. Only the stress build has
+ * it: that build keeps no allocation runs, so all collected memory outside its objects is free, and it collects before
+ * every allocation, so an object nothing roots is freed at once. */
+NETWASM_TEST_EXPORT("checked_access")
+void checked_access(netwasm_address_t address, netwasm_address_t bytes)
+{
+    uintptr_t first = (uintptr_t)address;
+    size_t size = (size_t)bytes;
+    if (size == 0) return;
+    if (first < CHECKED_ACCESS_FIRST_ADDRESS || size > UINTPTR_MAX - first)
+        collector_stop_access("an invalid address", first, size);
+    if (frame_arena_check_access(&root_frame_arena, first, size) ||
+        frame_arena_check_access(&value_frame_arena, first, size)) return;
+    collector_check_access(first, size);
+}
+#endif
+
 /* GC.GetGeneration: the oldest generation once the object has survived a collection, for a collector with
  * generations, and 0 otherwise. Only a program that asks imports it. */
 NETWASM_EXPORT("gc_object_generation")
@@ -779,14 +818,13 @@ static void enumerate_managed_roots(void)
     }
 }
 
+/* Returns 1 when this call initialized the runtime, so that the program registers its types and roots once, and 0 when
+   an earlier one had. */
 NETWASM_EXPORT("initialize")
-void initialize(
-    netwasm_address_t static_data_limit,
-    u32 required_type_capacity,
-    u32 required_static_root_capacity)
+u32 initialize(netwasm_address_t static_data_limit, u32 required_type_capacity)
 {
     if (initialized) {
-        return;
+        return 0;
     }
     static_data_end = static_data_limit;
 
@@ -800,9 +838,7 @@ void initialize(
      */
     if (required_type_capacity == 0 ||
         (size_t)required_type_capacity > SIZE_MAX / sizeof(TypeDescriptor) ||
-        (size_t)required_type_capacity > SIZE_MAX / sizeof(netwasm_reference_t) ||
-        (size_t)required_static_root_capacity >
-            SIZE_MAX / sizeof(netwasm_address_t)) {
+        (size_t)required_type_capacity > SIZE_MAX / sizeof(netwasm_reference_t)) {
         __builtin_trap();
     }
     runtime_initialize_system();
@@ -813,12 +849,7 @@ void initialize(
     type_data_kinds = collector_allocate_metadata(required_type_capacity * sizeof(uint8_t));
     type_object_cache = (netwasm_reference_t *)collector_allocate_metadata(
         (size_t)required_type_capacity * sizeof(netwasm_reference_t));
-    if (required_static_root_capacity != 0) {
-        static_roots = (netwasm_address_t *)collector_allocate_metadata(
-            (size_t)required_static_root_capacity * sizeof(netwasm_address_t));
-    }
-    if (type_descriptors == NULL || type_data_kinds == NULL || type_object_cache == NULL ||
-        (required_static_root_capacity != 0 && static_roots == NULL)) {
+    if (type_descriptors == NULL || type_data_kinds == NULL || type_object_cache == NULL) {
         __builtin_trap();
     }
     memset(type_descriptors, 0,
@@ -826,14 +857,10 @@ void initialize(
     memset(type_data_kinds, 0, required_type_capacity * sizeof(uint8_t));
     memset(type_object_cache, 0,
            (size_t)required_type_capacity * sizeof(netwasm_reference_t));
-    if (required_static_root_capacity != 0) {
-        memset(static_roots, 0,
-               (size_t)required_static_root_capacity * sizeof(netwasm_address_t));
-    }
     type_capacity = required_type_capacity;
-    static_root_capacity = required_static_root_capacity;
     collector_set_root_enumerator(enumerate_managed_roots);
     initialized = 1;
+    return 1;
 }
 
 NETWASM_FINALIZATION_EXPORT("initialize_finalization")
@@ -1537,18 +1564,16 @@ u32 type_is_assignable(u32 actual_type_id, u32 target_type_id)
     return is_type_assignable(actual_type_id, target_type_id);
 }
 
-NETWASM_EXPORT("register_static_root")
-void register_static_root(netwasm_address_t address)
+/* The program's static roots: a count, then each root's address (StaticRootTableBuilder). The collector reads the table
+   in place, so a second one, whose roots would replace the first one's, traps. */
+NETWASM_EXPORT("register_static_roots")
+void register_static_roots(netwasm_address_t table)
 {
-    for (u32 index = 0; index < static_root_count; index++) {
-        if (static_roots[index] == address) {
-            return;
-        }
-    }
-    if (static_root_count >= static_root_capacity) {
+    if (static_roots != NULL) {
         __builtin_trap();
     }
-    static_roots[static_root_count++] = address;
+    static_root_count = *(const u32 *)(uintptr_t)table;
+    static_roots = (const u32 *)(uintptr_t)table + 1;
 }
 
 static NetWasmStrongHandleTable strong_handle_table;

@@ -146,6 +146,8 @@ public sealed class RawWitImportCatalogBuilder(
         RawPayloadOperation.StreamNew,
         RawPayloadOperation.StreamRead,
         RawPayloadOperation.StreamWrite,
+        RawPayloadOperation.StreamCancelRead,
+        RawPayloadOperation.StreamCancelWrite,
         RawPayloadOperation.StreamDropReadable,
         RawPayloadOperation.StreamDropWritable,
     ];
@@ -164,6 +166,8 @@ public sealed class RawWitImportCatalogBuilder(
         RawPayloadOperation.StreamNew => $"[stream-new-{index}]{function}",
         RawPayloadOperation.StreamRead => $"[async-lower][stream-read-{index}]{function}",
         RawPayloadOperation.StreamWrite => $"[async-lower][stream-write-{index}]{function}",
+        RawPayloadOperation.StreamCancelRead => $"[stream-cancel-read-{index}]{function}",
+        RawPayloadOperation.StreamCancelWrite => $"[stream-cancel-write-{index}]{function}",
         RawPayloadOperation.StreamDropReadable => $"[stream-drop-readable-{index}]{function}",
         RawPayloadOperation.StreamDropWritable => $"[stream-drop-writable-{index}]{function}",
         RawPayloadOperation.FutureNew => $"[future-new-{index}]{function}",

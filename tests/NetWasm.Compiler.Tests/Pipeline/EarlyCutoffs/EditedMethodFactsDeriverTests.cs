@@ -21,27 +21,29 @@ public sealed class EditedMethodFactsDeriverTests
     [Fact]
     public void MethodsWithoutAnObstacleHaveTheirFacts()
     {
-        Assert.True(Derive(null, null, Calls, Effects).Holds(out var facts, out _));
+        Assert.True(Derive(null, null, null, Calls, Effects).Holds(out var facts, out _));
         Assert.Equal(new(Analyzed, Calls, Effects), facts);
     }
 
     [Theory]
-    [InlineData("contribution", "read", "flow", "effects", "contribution")]
-    [InlineData(null, "read", "flow", "effects", "read")]
-    [InlineData(null, null, "flow", "effects", "flow")]
-    [InlineData(null, null, null, "effects", "effects")]
-    public void TheFirstObstacleIsReported(string? contribution, string? read, string? flow, string? effects, string expected)
+    [InlineData("contribution", "read", "evaluation", "flow", "effects", "contribution")]
+    [InlineData(null, "read", "evaluation", "flow", "effects", "read")]
+    [InlineData(null, null, "evaluation", "flow", "effects", "evaluation")]
+    [InlineData(null, null, null, "flow", "effects", "flow")]
+    [InlineData(null, null, null, null, "effects", "effects")]
+    public void TheFirstObstacleIsReported(string? contribution, string? read, string? evaluation, string? flow, string? effects, string expected)
     {
-        Assert.False(Derive(contribution, read,
+        Assert.False(Derive(contribution, read, evaluation,
             flow is null ? Calls : CutoffFinding<EditedFlowCalls>.Blocked(flow),
             effects is null ? Effects : CutoffFinding<EditedByRefEffects>.Blocked(effects)).Holds(out _, out var obstacle));
         Assert.Equal(expected, obstacle);
     }
 
-    private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, CutoffFinding<EditedFlowCalls> flow,
+    private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, string? evaluation, CutoffFinding<EditedFlowCalls> flow,
         CutoffFinding<EditedByRefEffects> effects) =>
-        new EditedMethodFactsDeriver(new Analyzer(), new Contributions(contribution), new Reads(read), new Pairer(flow), new Reader(effects))
-            .Derive(new(null!, null!, null!, new("units", CompilationInputs.Empty, CompilationInputs.Empty,
+        new EditedMethodFactsDeriver(new Analyzer(), new Contributions(contribution), new Reads(read), new Evaluations(evaluation), new Pairer(flow),
+                new Reader(effects))
+            .Derive(new(null!, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
                     new CompilationInputComparer(new AssemblyInputComparer()).Compare(CompilationInputs.Empty, CompilationInputs.Empty))),
                 new([], new Dictionary<EntityKey, string>(), [], new Dictionary<string, ManagedByRefMethodEffects>(),
                     new Dictionary<string, ImmutableArray<string>>()), [], EditedMethodFixtures.Metadata());
@@ -62,6 +64,11 @@ public sealed class EditedMethodFactsDeriverTests
         public string? Find(EditedMethods analyzed, UnitFieldWrites? writes, ProgramMetadataServices metadata) => obstacle;
     }
 
+    private sealed class Evaluations(string? obstacle) : IEvaluatedMethodObstacleFinder
+    {
+        public string? Find(EditedMethods analyzed, IReadOnlySet<EntityKey> evaluated) => obstacle;
+    }
+
     private sealed class Pairer(CutoffFinding<EditedFlowCalls> finding) : IEditedFlowCallPairer
     {
         public CutoffFinding<EditedFlowCalls> Pair(EditedMethods analyzed,
@@ -70,7 +77,8 @@ public sealed class EditedMethodFactsDeriverTests
 
     private sealed class Reader(CutoffFinding<EditedByRefEffects> finding) : IEditedByRefEffectsReader
     {
-        public CutoffFinding<EditedByRefEffects> Read(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata) =>
+        public CutoffFinding<EditedByRefEffects> Read(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata,
+            IReplaceableMethodClassifier replaceable) =>
             finding;
     }
 }

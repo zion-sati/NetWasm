@@ -57,9 +57,20 @@ public sealed class EditedAnswerPlannerTests
     }
 
     [Fact]
+    public void AnAddedLiteralAnswersForItsLayout()
+    {
+        var strings = EditedStrings.None(null) with { Layouts = ImmutableDictionary<string, StringLayout>.Empty.Add("new", new(64, 3, 8)) };
+
+        Assert.True(new EditedAnswerPlanner().Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), null, strings, EditedMethodFixtures.Last())
+            .Holds(out var answers, out _));
+
+        Assert.Equal(new StringLayout(64, 3, 8), answers.ByQuery[(UnitQueryKind.StringLayout, "new")]);
+    }
+
+    [Fact]
     public void ACallTheLastCompileDoesNotHaveIsNamed()
     {
-        Assert.False(new EditedAnswerPlanner().Plan(Facts(), null, EditedMethodFixtures.Last(
+        Assert.False(new EditedAnswerPlanner().Plan(Facts(), null, EditedStrings.None(null), EditedMethodFixtures.Last(
             (UnitQueryKind.DispatchCallSite, KeptKey, default(UnitLookup<DispatchCallSiteModel>)))).Holds(out _, out var obstacle));
         Assert.Equal($"the last compile has no call at {KeptKey}", obstacle);
     }
@@ -73,7 +84,8 @@ public sealed class EditedAnswerPlannerTests
     private static Dictionary<(UnitQueryKind Kind, string Key), object> Plan(EditedMethodFacts facts, EarlyCutoffStackTraces? stackTraces,
         params (UnitQueryKind Kind, string Key, object Answer)[] last)
     {
-        Assert.True(new EditedAnswerPlanner().Plan(facts, stackTraces, EditedMethodFixtures.Last(last)).Holds(out var answers, out _));
+        Assert.True(new EditedAnswerPlanner().Plan(facts, stackTraces, EditedStrings.None(null), EditedMethodFixtures.Last(last))
+            .Holds(out var answers, out _));
         return answers.ByQuery;
     }
 }

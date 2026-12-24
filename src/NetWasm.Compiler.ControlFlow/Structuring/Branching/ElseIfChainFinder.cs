@@ -54,7 +54,7 @@ internal sealed class ElseIfChainFinder(
         ConditionalArms? StartsLink(int start) =>
             start != join &&
             allowed.Contains(start) &&
-            state.Graph.Predecessors[start].Length == 1 &&
+            state.Graph.SolePredecessor(start) is not null &&
             !_reserved.IsReserved(state, start, bounds.Terminals) &&
             _arms.Read(state.Graph, state.Graph.GetBlock(start)) is { } found && found.WhenTrue != found.WhenFalse
                 ? found

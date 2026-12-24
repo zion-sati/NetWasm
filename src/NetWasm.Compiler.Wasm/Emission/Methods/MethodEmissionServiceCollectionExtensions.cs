@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,6 +14,8 @@ using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
 using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
@@ -76,7 +79,13 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IStackTraceFrameExitEmitter,
             StackTraceFrameExitEmitter>();
         services.AddSingleton<IMethodFrameEntryEmitter, MethodFrameEntryEmitter>();
+        services.AddSingleton<IValueFrameAllocator, RuntimeValueFrameAllocator>();
+        services.AddSingleton<IValueFrameReleaser, RuntimeValueFrameReleaser>();
         services.AddSingleton<IValueFrameEntryEmitter, ValueFrameEntryEmitter>();
+        services.AddSingleton<IFrameLocalUseReader, FrameLocalUseReader>();
+        services.AddSingleton<IPublishedLocalReader, PublishedLocalReader>();
+        services.AddSingleton<IBlockFrameAddressPlanner, BlockFrameAddressPlanner>();
+        services.AddSingleton<IBlockFrameAddressEmitter, BlockFrameAddressEmitter>();
         services.AddSingleton<ITerminalBranchValueFramePlanner>(static provider =>
             TerminalBranchValueFramePlannerFactory.Create(provider.GetRequiredService<IArgumentSignatureTypeResolver>()));
         services.AddSingleton<ITerminalBranchValueFrameEmitter, TerminalBranchValueFrameEmitter>();
@@ -101,6 +110,9 @@ internal static class MethodEmissionServiceCollectionExtensions
             provider.GetRequiredService<IFallbackPublicationClassifier>()));
         services.AddSingleton<ILazyRootFrameEmitter, LazyRootFrameEmitter>();
         services.AddSingleton<IRootValueElisionPlanner, RootValueElisionPlanner>();
+        services.AddSingleton<ILoopRootPublicationPlanner, LoopRootPublicationPlanner>();
+        services.AddSingleton<IRootSourceLocalFinder, RootSourceLocalFinder>();
+        services.AddSingleton<ILoopRootPublicationEmitter, LoopRootPublicationEmitter>();
         services.AddSingleton<IInstructionCountingWriterFactory,
             InstructionCountingWriterFactory>();
         services.TryAddSingleton<IWasmIndexOperandScanner, WasmIndexOperandScanner>();

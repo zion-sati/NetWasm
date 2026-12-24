@@ -47,7 +47,7 @@ internal sealed class CompilationEmissionBuilder(
         ArgumentNullException.ThrowIfNull(layouts);
         ArgumentNullException.ThrowIfNull(options);
         var program = analysis.Program;
-        var services = _metadataServices.Create(metadata);
+        var services = _metadataServices.Create(metadata, preparation.OptimizationSettings.RelaxedSimd);
         var lowering = _lowerer.Lower(program, preparation, options, units, services.Symbols);
         var emitter = _emitters.Create(services, layouts.Snapshot);
         var request = _requests.Build(metadata, preparation, program, layouts.Snapshot, options, lowering, units);

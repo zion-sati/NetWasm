@@ -24,7 +24,7 @@ internal enum UnitQueryKind
     StaticFieldOfDefinition,
     StringLayout,
     StaticDataEnd,
-    StaticRootAddresses,
+    StaticRootTable,
     DataSegments,
     TypeTable,
     TypeObjectAddress,
@@ -59,6 +59,8 @@ internal enum UnitQueryKind
     // The runtime type data tables the descriptor source publishes with its descriptors.
     StructMarshalling,
     UninitializedObjectTypes,
+    // Where the static strings start and end.
+    StringLiterals,
 }
 
 /// <summary>

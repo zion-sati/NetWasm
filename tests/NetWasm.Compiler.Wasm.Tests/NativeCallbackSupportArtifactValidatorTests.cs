@@ -78,6 +78,7 @@ public sealed class NativeCallbackSupportArtifactValidatorTests
         {
             TemporaryRuntimeExports = [.. getters, "netwasm_calli_ii"],
             Trampolines = ["netwasm_calli_ii"],
+            AskingTrampolines = ["netwasm_calli_ii"],
         });
         validator.Validate(valid with
         {
@@ -90,6 +91,8 @@ public sealed class NativeCallbackSupportArtifactValidatorTests
         {
             valid with { Callbacks = [], TemporaryApplicationExports = [], TemporaryRuntimeExports = [] },
             valid with { Trampolines = default },
+            valid with { AskingTrampolines = default },
+            valid with { AskingTrampolines = ["netwasm_calli_ii"] },
             valid with { Trampolines = ["netwasm_calli_ii"] },
             valid with { TemporaryRuntimeExports = ["netwasm_calli_ii", .. getters], Trampolines = ["netwasm_calli_ii"] },
             valid with { TemporaryRuntimeExports = [.. getters, "bad\0name"], Trampolines = ["bad\0name"] },

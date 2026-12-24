@@ -24,13 +24,19 @@ public sealed class NetWasmReadHostInteropManifestTaskTests
 
         Assert.Equal("interop.json", reader.Path);
         Assert.Equal("wasm64", reader.Target);
-        var import = Assert.Single(task.Imports);
+        Assert.Equal(2, task.Imports.Length);
+        var import = task.Imports[0];
         Assert.Equal("increment", import.ItemSpec);
         Assert.Equal("consumer.worker", import.GetMetadata("Module"));
+        Assert.Equal("increment", import.GetMetadata("Function"));
         Assert.Equal("[\"i32\"]", import.GetMetadata("Parameters"));
         Assert.Equal("i32", import.GetMetadata("Result"));
         Assert.Equal(string.Empty, import.GetMetadata("AsyncReturn"));
         Assert.Equal("Consumer", import.GetMetadata("DeclaringAssembly"));
+        // A second method that imports the function.
+        var overload = task.Imports[1];
+        Assert.Equal(("increment#1", "increment"), (overload.ItemSpec, overload.GetMetadata("Function")));
+        Assert.Equal(string.Empty, overload.GetMetadata("DeclaringAssembly"));
         Assert.Collection(
             task.Exports,
             export =>
@@ -95,6 +101,7 @@ public sealed class NetWasmReadHostInteropManifestTaskTests
             [
                 new(RuntimeAbi.HostModule, "interop_string_length", ["i32"], "i32"),
                 new("consumer.worker", "increment", ["i32"], "i32") { DeclaringAssembly = "Consumer" },
+                new("consumer.worker", "increment#1", ["f64"], "f64") { Function = "increment" },
             ],
             [
                 new("add", ["i32", "i32"], "i32")

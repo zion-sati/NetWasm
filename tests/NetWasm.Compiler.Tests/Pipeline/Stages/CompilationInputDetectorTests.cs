@@ -34,6 +34,7 @@ public sealed class CompilationInputDetectorTests
         Assert.Null(detector.Detect(Options with { CompiledUnits = false }, EmissionFixtures.Snapshot));
         Assert.Null(detector.Detect(Options with { DiagnosticTracePath = "trace.txt" }, EmissionFixtures.Snapshot));
         Assert.Null(detector.Detect(Options with { IntermediateOutputPath = null }, EmissionFixtures.Snapshot));
+        Assert.Null(detector.Detect(Options with { Barebones = true }, EmissionFixtures.Snapshot));
         Assert.Empty(_capabilities.Calls);
     }
 

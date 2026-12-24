@@ -29,6 +29,10 @@ internal enum LookupArgument
 
 internal static class MethodLookupApis
 {
+    internal static readonly ImmutableHashSet<string> OwnerTypes = ["System.Type"];
+
+    internal static readonly ImmutableHashSet<string> Operations = ["GetMethod", "GetProperty", "GetField"];
+
     // The lookups RuntimeTypeMethodLookupReducer answers: Type.GetMethod(string, BindingFlags, Binder?, Type[],
     // ParameterModifier[]?), and every Type.GetProperty and Type.GetField overload, each of which starts with the name and
     // takes only flags, a return type, index parameter types, a binder and modifiers.

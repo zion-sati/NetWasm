@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.KnownArguments;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.KnownArguments;
@@ -51,10 +52,10 @@ public sealed class KnownArgumentCallSpecializerTests
         var objects = Method("Objects", 62, 1, returns: false);
         var caller = Method("Caller", 41, 1, returns: false);
         var analyzer = new CountingAnalyzer(Analyzer());
-        var specializer = new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, Values(), Classifier(new Bodies(
+        var specializer = new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, new AsWritten(), new Constants(), new NoTypes(), new NoTests(),
+            new FixedArgumentValueSelector(Values(), Classifier(new Bodies(
                 Body(tests, Argument(0, 0), Constant(2, 1), Row(CilOperation.CompareEqual, 2), Row(CilOperation.Pop, 1),
-                    Row(CilOperation.Return, 0)))),
-            new AsWritten(), new Constants());
+                    Row(CilOperation.Return, 0)))), new NoTests(), new NoTests()));
         var body = Body(caller,
             Constant(2, 0), Calls(CilOperation.Call, tests, 1),
             Constant(7, 0), Calls(CilOperation.Call, tests, 1),
@@ -86,11 +87,10 @@ public sealed class KnownArgumentCallSpecializerTests
             Row(CilOperation.LoadNull, 0), Calls(CilOperation.LoadFunction, other, 1), Calls(CilOperation.NewObject, DelegateConstructor, 2),
             Calls(CilOperation.Call, invokes, 1),
             Row(CilOperation.Return, 0));
-        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, Values(),
-            Classifier(new Bodies(Body(invokes,
+        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, new AsWritten(), new Constants(), new NoTypes(), new NoTests(),
+            new FixedArgumentValueSelector(Values(), Classifier(new Bodies(Body(invokes,
                 Argument(0, 0), Row(CilOperation.LoadNull, 1), Row(CilOperation.LoadNull, 2), Calls(CilOperation.CallVirtual, Invoke, 3),
-                Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0))), delegateCalls: new DelegateCalls((target, null))), new AsWritten(),
-            new Constants());
+                Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0))), delegateCalls: new DelegateCalls((target, null))), new NoTests(), new NoTests()));
 
         var rewritten = specializer.Rewrite(body);
 
@@ -128,6 +128,64 @@ public sealed class KnownArgumentCallSpecializerTests
         Assert.Equal(Copy(Tester, new KnownArgument(0, KnownNull.Instance)).CanonicalName, Callee(Specializer().Rewrite(body), 1));
     }
 
+    // Argument 1 is a Square and argument 2 a Circle by their declared types; Asks tests its argument for IShape, which
+    // every Square passes and no Circle does. A copy's own answers go on to the callees it calls, and a callee that tests
+    // nothing is called as it was.
+    [Fact]
+    public void ACallPassingAValueWhoseDeclaredTypeAnswersATestCallsACopyWithTheAnswer()
+    {
+        var asks = Method("Asks", 61, 1, returns: false);
+        var ignores = Method("Ignores", 44, 1, returns: false);
+        var bodies = new Bodies(
+            Body(asks, Argument(0, 0), Tests(Shape, 1), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0)),
+            Body(ignores, Row(CilOperation.Return, 0)));
+        var tests = TypeTestFinder(bodies);
+        var caller = Method("Caller", 41, 3, returns: false);
+        var body = Body(caller,
+            Argument(1, 0), Calls(CilOperation.Call, asks, 1),
+            Argument(2, 0), Calls(CilOperation.Call, asks, 1),
+            Argument(0, 0), Calls(CilOperation.Call, asks, 1),
+            Argument(1, 0), Calls(CilOperation.Call, ignores, 1),
+            Row(CilOperation.Return, 0));
+        var types = new Declared((1, Square), (3, Circle), (7, Square));
+        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, new AsWritten(), new Constants(), types, tests,
+            new FixedArgumentValueSelector(Values(), Classifier(bodies), new NoTests(), new KnownTypeAnswerReader(tests, types, new DeclaredTests())));
+
+        var rewritten = specializer.Rewrite(body);
+
+        Assert.Equal(Copy(asks, new KnownArgument(0, Answers((Shape, true)))).CanonicalName, Callee(rewritten, 1));
+        Assert.Equal(Copy(asks, new KnownArgument(0, Answers((Shape, false)))).CanonicalName, Callee(rewritten, 3));
+        Assert.Same(body.Instructions[5], rewritten.Instructions[5]);
+        Assert.Same(body.Instructions[7], rewritten.Instructions[7]);
+        var copy = Body(Copy(caller, new KnownArgument(0, Answers((Shape, false)))),
+            Argument(0, 0), Calls(CilOperation.Call, asks, 1), Row(CilOperation.Return, 0));
+        Assert.Equal(Copy(asks, new KnownArgument(0, Answers((Shape, false)))).CanonicalName, Callee(specializer.Rewrite(copy), 1));
+    }
+
+    // The declared type of the value each call passes, by the call's index.
+    private sealed class Declared(params (int Call, CliTypeIdentity Type)[] passed) : ITypeFactBodyAnalyzer, IReferenceTypeFactReader
+    {
+        public TypeFactBody Analyze(CilMethodBody body)
+        {
+            var (validated, origins) = KnownArgumentTestKit.Analyze(body);
+            return new(body, validated, origins, System.Collections.Immutable.ImmutableDictionary<int,
+                System.Collections.Immutable.ImmutableArray<CliTypeIdentity?>>.Empty, new Dictionary<int, int>(),
+                new Dictionary<int, CliTypeIdentity>());
+        }
+
+        public TypeFact? Read(TypeFactBody body, int consumer) => Read(body, consumer, 0);
+
+        public TypeFact? Read(TypeFactBody body, int consumer, int depth) =>
+            passed.FirstOrDefault(value => value.Call == consumer) is { Type: { } type } ? new(type, IsExact: false) : null;
+    }
+
+    // Every Square passes a test for IShape, and no Circle.
+    private sealed class DeclaredTests : ITypeTestDecider
+    {
+        public TypeTestAnswer Decide(TypeFact fact, CliTypeIdentity target) =>
+            target != Shape ? TypeTestAnswer.Unknown : fact.Type == Square ? TypeTestAnswer.Always : TypeTestAnswer.Never;
+    }
+
     [Fact]
     public void CallsThatGainNothingAreLeftAsTheyAre()
     {
@@ -152,8 +210,9 @@ public sealed class KnownArgumentCallSpecializerTests
         var bodies = new Bodies(NullTest(Tester), NullTest(inert), Body(ignores, Row(CilOperation.Return, 0)));
         var validator = new Validator { Unreached = { 15, 16, 17 } };
         var specializer = new KnownArgumentCallSpecializer(
-            new KnownValueBodyAnalyzer(Graphs(), validator, Origins(), new ReachingStores(StoredSlots.Arguments)), Resolver.Instance,
-            Values(), Classifier(bodies), new AsWritten(), new Constants());
+            new KnownValueBodyAnalyzer(Graphs(), validator, Origins(), new ReachingStores(StoredSlots.Arguments), StoredSlots.Arguments), Resolver.Instance,
+            new AsWritten(), new Constants(), new NoTypes(), new NoTests(),
+            new FixedArgumentValueSelector(Values(), Classifier(bodies), new NoTests(), new NoTests()));
 
         Assert.Same(body, specializer.Rewrite(body));
     }
@@ -180,23 +239,26 @@ public sealed class KnownArgumentCallSpecializerTests
         var profits = Classifier(new Bodies());
         var creations = new AsWritten();
         var constants = new Constants();
+        var types = new NoTypes();
+        var tests = new NoTests();
+        var selector = new FixedArgumentValueSelector(values, profits, new NoTests(), tests);
 
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(null!, Resolver.Instance, values, profits, creations, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, null!, values, profits, creations, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, null!, profits, creations, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, values, null!, creations, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, values, profits, null!, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, values, profits, creations, null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(null!, Resolver.Instance, creations, constants, types, tests, selector));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, null!, creations, constants, types, tests, selector));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, null!, constants, types, tests, selector));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, creations, null!, types, tests, selector));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, creations, constants, null!, tests, selector));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, creations, constants, types, null!, selector));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentCallSpecializer(analyzer, Resolver.Instance, creations, constants, types, tests, null!));
         Assert.Throws<ArgumentNullException>(() => Specializer().Rewrite(null!));
     }
 
-    private static KnownArgumentCallSpecializer Specializer() => new(Analyzer(), Resolver.Instance,
-        Values(), Classifier(new Bodies(
+    private static KnownArgumentCallSpecializer Specializer() => new(Analyzer(), Resolver.Instance, new AsWritten(), new Constants(), new NoTypes(), new NoTests(),
+            new FixedArgumentValueSelector(Values(), Classifier(new Bodies(
             NullTest(Tester),
             NullTest(Plain),
             Body(Pair, Argument(0, 0), Row(CilOperation.BranchIfTrue, 1, new CilOperand.BranchTarget(2)),
-                Argument(1, 0), Row(CilOperation.BranchIfFalse, 1, new CilOperand.BranchTarget(4)), Row(CilOperation.Return, 0)))),
-        new AsWritten(), new Constants());
+                Argument(1, 0), Row(CilOperation.BranchIfFalse, 1, new CilOperand.BranchTarget(4)), Row(CilOperation.Return, 0)))), new NoTests(), new NoTests()));
 
     private static CilMethodBody NullTest(MethodInstanceModel method) => Body(method,
         Argument(0, 0), Row(CilOperation.BranchIfTrue, 1, new CilOperand.BranchTarget(2)), Row(CilOperation.Return, 0));

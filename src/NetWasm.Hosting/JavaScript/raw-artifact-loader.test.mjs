@@ -406,6 +406,7 @@ test("accepts and freezes schema-four compiler callback evidence", async () => {
     temporaryApplicationExports: [callbacks[0].applicationExportName],
     temporaryRuntimeExports: [callbacks[0].runtimeGetterExportName, "netwasm_calli_ii"],
     trampolines: ["netwasm_calli_ii"],
+    askingTrampolines: ["netwasm_calli_ii"],
   };
   // Issue 226: an object may define only unmanaged calli trampolines.
   const trampolinesOnly = {
@@ -453,6 +454,7 @@ test("rejects incomplete or contradictory schema-four callback evidence before l
     temporaryApplicationExports: [callback.applicationExportName],
     temporaryRuntimeExports: [callback.runtimeGetterExportName],
     trampolines: [],
+    askingTrampolines: [],
   };
   const invalidSupport = [
     null,
@@ -460,6 +462,8 @@ test("rejects incomplete or contradictory schema-four callback evidence before l
     { ...support, sha256: "A".repeat(64) },
     { ...support, callbacks: [], temporaryApplicationExports: [], temporaryRuntimeExports: [] },
     { ...support, trampolines: null },
+    { ...support, askingTrampolines: null },
+    { ...support, askingTrampolines: ["netwasm_calli_v"] },
     { ...support, trampolines: ["netwasm_calli_v"] },
     { ...support, trampolines: [""], temporaryRuntimeExports: [callback.runtimeGetterExportName, ""] },
     {

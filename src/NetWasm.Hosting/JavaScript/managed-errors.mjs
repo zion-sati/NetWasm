@@ -12,6 +12,14 @@ export class NetWasmHostError extends Error {
   }
 }
 
+// The program ended itself, as Environment.Exit does. The instance that ran it is over.
+export class NetWasmExitError extends NetWasmHostError {
+  constructor(exitCode) {
+    super(`The program ended with exit code ${exitCode}`);
+    this.exitCode = exitCode;
+  }
+}
+
 export class NetWasmManagedError extends Error {
   constructor(exportName, { cause, managedType, managed = null } = {}) {
     const details = managed === null ? null : readManagedExceptionDetails(managed);

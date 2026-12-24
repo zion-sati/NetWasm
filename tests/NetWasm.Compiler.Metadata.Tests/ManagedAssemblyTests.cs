@@ -852,7 +852,9 @@ public sealed class ManagedAssemblyTests
         var structs = new NetWasm.Compiler.Metadata.Assemblies.StructStubs.AssemblyStructSource(definitions);
         var layer = new NetWasm.Compiler.Metadata.Assemblies.StructStubs.CrossAssemblyStructStubLayer(
             new NetWasm.Compiler.Metadata.Assemblies.StructStubs.NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()),
-            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()));
+            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()),
+            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.DelegateStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner(),
+                new NetWasm.Compiler.Metadata.Assemblies.StructStubs.NativeDelegateDeclarationReader(NetWasm.Compiler.Metadata.Tests.Assemblies.CompiledAssembly.Attributes, new NativeParameterFactsReader())));
         var resources = new NetWasm.Compiler.Metadata.Assemblies.ManifestResourceReader();
 
         Assert.Throws<ArgumentNullException>("path", () => new ManagedAssembly(null!, assembly.Bytes, assembly.Image, definitions, parsed.Metadata, structs, layer, resources));

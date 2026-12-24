@@ -12,16 +12,19 @@ public static class ManagedByRefAnalysisFactory
     public static IManagedByRefEffectAnalyzer CreateAnalyzer(
         IMethodRepository methods,
         IRuntimeIntrinsicRegistry intrinsics,
+        IReplaceableMethodClassifier replaceable,
         IIndexedWorkExecutor work,
         int workerCount) =>
-        new ManagedByRefEffectAnalyzer(
-            new ByRefArgumentFinder(new ArgumentTypeReader()),
-            ByRefBodyAnalyzerFactory.Create(methods, intrinsics),
-            work,
-            workerCount);
+        new ManagedByRefEffectAnalyzer(Arguments(replaceable), Bodies(methods, intrinsics, replaceable), work, workerCount);
 
-    public static IManagedByRefMethodSummarizer CreateSummarizer(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics) =>
-        new ManagedByRefMethodSummarizer(
-            new ByRefArgumentFinder(new ArgumentTypeReader()),
-            ByRefBodyAnalyzerFactory.Create(methods, intrinsics));
+    public static IManagedByRefMethodSummarizer CreateSummarizer(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics,
+        IReplaceableMethodClassifier replaceable) =>
+        new ManagedByRefMethodSummarizer(Arguments(replaceable), Bodies(methods, intrinsics, replaceable));
+
+    private static ReplaceableMethodArgumentFinder Arguments(IReplaceableMethodClassifier replaceable) =>
+        new(replaceable, new ByRefArgumentFinder(new ArgumentTypeReader()));
+
+    private static ReplaceableMethodBodyAnalyzer Bodies(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics,
+        IReplaceableMethodClassifier replaceable) =>
+        new(replaceable, ByRefBodyAnalyzerFactory.Create(methods, intrinsics));
 }

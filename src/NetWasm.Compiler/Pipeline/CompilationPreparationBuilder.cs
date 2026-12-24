@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
@@ -39,10 +40,14 @@ internal sealed class CompilationPreparationBuilder(
     IDeclinedJavaScriptBindingReporter declinedJavaScriptBindings) :
     ICompilationPreparationBuilder
 {
-    // CoreLib's ProgramSidecars.TypeNamesSwitch.
-    private const string TypeNamesSwitch = "NetWasm.Runtime.TypeNames";
     // CoreLib's GC.GenerationsSwitch.
     private const string GenerationsSwitch = "NetWasm.Runtime.Generations";
+
+    // The switches decided where a project does not set them. A framework library's messages are then full text, as .NET
+    // shows them: Microsoft's assemblies name no default (featuredefault), and an undecided lookup keeps the resource
+    // reader, and with it host imports a program without a WIT world cannot have.
+    private static readonly ImmutableDictionary<string, bool> DefaultSwitches =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", false);
 
     private readonly IBaseTypeResolverFactory _baseTypes = baseTypes ??
         throw new ArgumentNullException(nameof(baseTypes));
@@ -150,7 +155,7 @@ internal sealed class CompilationPreparationBuilder(
             .Select(method => method.Key);
         // The receiver flow audit fails through CoreLib's ReceiverFlowAudit.Fail(string, int).
         var auditFailure = options.ReceiverFlowAudit
-            ? types.FindType("System.Runtime.CompilerServices.ReceiverFlowAudit").Methods.Select(methods.GetMethod)
+            ? types.FindType("System.Runtime.CompilerServices.ReceiverFlowAudit", "the receiver flow audit").Methods.Select(methods.GetMethod)
                 .ContractMember(static method => method.Name == "Fail",
                     "System.Runtime.CompilerServices.ReceiverFlowAudit", "Fail").Key
             : (EntityKey?)null;
@@ -170,12 +175,13 @@ internal sealed class CompilationPreparationBuilder(
             options.UseJavaScriptExportBoundary || options.WitPath is null) with
         {
             HostEventLoop = options.UseJavaScriptExportBoundary,
+            Barebones = options.Barebones,
             // CoreLib's type-names switch follows NetWasmTypeNames, so a program built without names carries no
             // loader for them.
             // CoreLib's generations switch follows the collector, so GC.MaxGeneration is a constant and a program
             // for a collector without generations asks the runtime nothing about them.
-            FeatureSwitches = options.FeatureSwitches
-                .SetItem(TypeNamesSwitch, options.EmitTypeNames)
+            FeatureSwitches = DefaultSwitches.SetItems(options.FeatureSwitches)
+                .SetItem(Symbols.TypeNamesFeatureSwitch.Name, options.EmitTypeNames)
                 .SetItem(GenerationsSwitch, options.Collector?.HasGenerations ?? false)
                 // NetWasm.Splitting.LazyModule asks the host for pieces only in a build that cuts them.
                 .SetItem(Splitting.CodeSplittingPartitioner.FeatureSwitch, options.CodeSplitting),
@@ -189,6 +195,11 @@ internal sealed class CompilationPreparationBuilder(
                     DiagnosticCode.ComponentContract,
                     "a plain core module is a library build of a selected WIT world"));
             }
+        }
+        // Neither module has a runtime world to call: a plain core module calls only its WIT world, and a barebones one only what it
+        // declares.
+        if (options.PlainCoreModule || options.Barebones)
+        {
             world = world with
             {
                 EventLoop = false,

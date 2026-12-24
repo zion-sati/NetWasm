@@ -41,6 +41,12 @@
     <None Update="IntegrationAssets/SafeHandleNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/RawMarshallingNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/VariadicNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/LastErrorNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/native-last-error-mule.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/NativeDelegateNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/native-delegate-mule.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/ConvertedMarshallingNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/native-converted-mule.c" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/CallbackNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/NamedCallbackNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/CallbackOnlyNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />

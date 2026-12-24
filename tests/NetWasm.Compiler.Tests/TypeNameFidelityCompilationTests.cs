@@ -56,8 +56,16 @@ public sealed class TypeNameFidelityCompilationTests
                     lines.Add(string.Join(" | ", type.FullName, type.Name, type.Namespace ?? "<null>", type.ToString(),
                         type.AssemblyQualifiedName).Replace(corelib, "{corelib}"));
                 }
-                return string.Join("\n", lines);
+                // A type named where its name is read, which the compiler writes as text.
+                lines.Add(Direct<int>() + Direct<GlobalType.Nested>() + Direct<GlobalGeneric<GlobalType>.Inner>() +
+                    Direct<GlobalValue[,]>() + Direct<List<GlobalType[]>>());
+                lines.Add(typeof(GlobalGeneric<>).Name + " | " + typeof(GlobalGeneric<>).FullName + " | " +
+                    typeof(GlobalGeneric<>) + " | " + typeof(void).FullName);
+                lines.Add(new ReadOnlySpan<int>([1, 2]).ToString() + new Memory<GlobalValue>(new GlobalValue[3]).ToString());
+                return string.Join("\n", lines).Replace(corelib, "{corelib}");
             }
+
+            private static string Direct<T>() => typeof(T).Name + " | " + typeof(T).FullName + " | " + typeof(T).ToString() + "\n";
 
             public static int Run(int input)
             {

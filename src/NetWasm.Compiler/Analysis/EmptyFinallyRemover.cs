@@ -7,10 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-internal interface IEmptyFinallyRemover
-{
-    CilMethodBody Rewrite(CilMethodBody body);
-}
+internal interface IEmptyFinallyRemover : IMethodRewriteRule;
 
 // A finally or fault handler left with nothing to run, as an inlined empty
 // Dispose leaves the one around a foreach over a struct enumerator, protects
@@ -33,7 +30,9 @@ internal sealed class EmptyFinallyRemover(bool enabled) : IEmptyFinallyRemover
         var empty = body.ExceptionRegions.Where(region => IsEmpty(body, region) || CatchesNothing(body, region)).ToArray();
         if (empty.Length == 0) return body;
 
-        var remaining = body.ExceptionRegions.Where(region => !empty.Contains(region)).ToArray();
+        // The regions inside a removed handler go with it, as their code does.
+        var remaining = body.ExceptionRegions.Where(region => !empty.Contains(region) &&
+            !empty.Any(removed => Contains(removed.HandlerOffset, removed.HandlerLength, region.TryOffset))).ToArray();
         var instructions = body.Instructions.ToArray();
         for (var index = 0; index < instructions.Length; index++)
         {

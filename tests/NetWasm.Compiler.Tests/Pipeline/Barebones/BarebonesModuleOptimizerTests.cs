@@ -1,0 +1,73 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline.Barebones;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Tests.Pipeline.Stages;
+
+namespace NetWasm.Compiler.Tests.Pipeline.Barebones;
+
+public sealed class BarebonesModuleOptimizerTests
+{
+    private static readonly WasmOptimizationSettings Settings = EmissionFixtures.Settings() with { Converge = true, RelaxedSimd = true };
+
+    private readonly StageCapabilities _capabilities = new();
+
+    // The addresses below 1024 are the program's too, so no pass may take them for unused.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, "wasm32")]
+    [InlineData(WasmTarget.Wasm64, "wasm64")]
+    public void AModuleIsOptimizedAtTheCompilesLevel(WasmTarget target, string width)
+    {
+        var overrides = new WasmOptimizationOverrides();
+        var options = EmissionFixtures.Options with
+        {
+            Target = target,
+            Optimization = FinalWasmOptimization.O3,
+            OptimizationOverrides = overrides,
+            IntermediateOutputPath = "obj",
+        };
+
+        Assert.Equal([9], Optimizer().Optimize([1, 2], options));
+
+        Assert.Equal([FinalWasmOptimization.O3, overrides], _capabilities.ArgumentsOf<IWasmOptimizationSettingsResolver>());
+        Assert.Equal([Path.Combine("obj", "barebones.wasm")], _capabilities.ArgumentsOf<IComponentPackageWorkspaceFactory>());
+        var written = _capabilities.ArgumentsOf<IByteFileWriter>();
+        Assert.Equal(Path.Combine("work", "linked.wasm"), written[0]);
+        Assert.Equal([1, 2], Assert.IsType<byte[]>(written[1]));
+        var optimized = Path.Combine("work", "optimized.wasm");
+        var arguments = _capabilities.ArgumentsOf<IComponentCoreModuleOptimizer>();
+        Assert.Equal([Path.Combine("work", "linked.wasm"), optimized], arguments[..2]);
+        Assert.Equal(width, Assert.IsType<ComponentTarget>(arguments[2]).Width);
+        Assert.Equal([Settings.BackendPreset, true, false, false, false, Settings.LoopBranchLayout, Settings.CommutativeOperandOrder, true], arguments[3..]);
+        Assert.Equal([optimized], _capabilities.ArgumentsOf<IByteFileReader>());
+        Assert.Equal(typeof(IDirectoryDeleter), _capabilities.Calls[^1].Capability);
+    }
+
+    [Fact]
+    public void ACompileWithoutAnIntermediateFolderUsesTheTemporaryOne()
+    {
+        Optimizer().Optimize([1], EmissionFixtures.Options);
+
+        Assert.Equal([Path.Combine(Path.GetTempPath(), "barebones.wasm")], _capabilities.ArgumentsOf<IComponentPackageWorkspaceFactory>());
+    }
+
+    [Fact]
+    public void MissingInputsAreRefused()
+    {
+        Assert.Throws<ArgumentNullException>("module", () => Optimizer().Optimize(null!, EmissionFixtures.Options));
+        Assert.Throws<ArgumentNullException>("options", () => Optimizer().Optimize([1], null!));
+    }
+
+    private BarebonesModuleOptimizer Optimizer() => new(
+        _capabilities.Of<IWasmOptimizationSettingsResolver>(Settings),
+        _capabilities.Of<IComponentPackageWorkspaceFactory>(new ComponentPackageWorkspace(_capabilities.Of<IDirectoryDeleter>(), "work",
+            Path.Combine("work", "linked.wasm"), Path.Combine("work", "embedded.wasm"), Path.Combine("work", "component-unstripped.wasm"),
+            Path.Combine("work", "component.wasm"))),
+        _capabilities.Of<IByteFileWriter>(),
+        _capabilities.Of<IByteFileReader>(new byte[] { 9 }),
+        _capabilities.Of<IComponentCoreModuleOptimizer>());
+}

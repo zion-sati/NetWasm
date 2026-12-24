@@ -3,8 +3,11 @@
 
 using NetWasm.Compiler.ComponentModel.Merging;
 using System;
+using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 
 namespace NetWasm.Compiler.ComponentModel.Raw;
 
@@ -16,20 +19,29 @@ public interface IRawModuleLinkExecution
 public sealed class RawModuleLinkExecution(
     IEmscriptenEnvironmentShimWriter environment,
     IComponentCoreModuleMergeRunner merge,
+    IStartupSnapshotEvaluator snapshots,
     IComponentCoreModuleOptimizer optimizer,
     IFileMover files,
-    IWasmOptimizationSettingsResolver optimizationSettings) : IRawModuleLinkExecution
+    IWasmOptimizationSettingsResolver optimizationSettings,
+    IModuleInterfaceSectionWriter interfaces,
+    IModuleBuildSectionWriter builds) : IRawModuleLinkExecution
 {
     private readonly IEmscriptenEnvironmentShimWriter _environment = environment ??
         throw new ArgumentNullException(nameof(environment));
     private readonly IComponentCoreModuleMergeRunner _merge = merge ??
         throw new ArgumentNullException(nameof(merge));
+    private readonly IStartupSnapshotEvaluator _snapshots = snapshots ??
+        throw new ArgumentNullException(nameof(snapshots));
     private readonly IComponentCoreModuleOptimizer _optimizer = optimizer ??
         throw new ArgumentNullException(nameof(optimizer));
     private readonly IFileMover _files = files ??
         throw new ArgumentNullException(nameof(files));
     private readonly IWasmOptimizationSettingsResolver _optimizationSettings = optimizationSettings ??
         throw new ArgumentNullException(nameof(optimizationSettings));
+    private readonly IModuleInterfaceSectionWriter _interfaces = interfaces ??
+        throw new ArgumentNullException(nameof(interfaces));
+    private readonly IModuleBuildSectionWriter _builds = builds ??
+        throw new ArgumentNullException(nameof(builds));
 
     public void Run(RawModuleLinkRequest request, ComponentPackageWorkspace workspace)
     {
@@ -67,7 +79,11 @@ public sealed class RawModuleLinkExecution(
                 Exports = removedExports.IsEmpty ? null : new(null, removedExports),
                 Intermediates = new(sanitized, sanitizedRuntime, merged),
                 KeepNames = DiagnosticNames.KeptWith(request.DebugInformation is not null),
+                RelaxedSimd = settings.RelaxedSimd,
             });
+            _snapshots.Evaluate(
+                optimizerInput, request.Target, DiagnosticNames.KeptWith(request.DebugInformation is not null),
+                settings.RelaxedSimd);
             _optimizer.Optimize(
                 optimizerInput,
                 workspace.LinkedModulePath,
@@ -78,24 +94,29 @@ public sealed class RawModuleLinkExecution(
                 request.DebugInformation is not null,
                 settings.MergeSimilarFunctions,
                 settings.LoopBranchLayout,
-                settings.CommutativeOperandOrder);
-            _files.Move(workspace.LinkedModulePath, request.OutputPath);
-            for (var index = 0; index < request.Pieces.Length; index++)
+                settings.CommutativeOperandOrder,
+                settings.RelaxedSimd);
+            if (request.HostInterface is { } host) _interfaces.Write(workspace.LinkedModulePath, host);
+            var pieces = request.Pieces
+                .Select((_, index) => Path.Combine(workspace.TemporaryDirectory, $"piece-{index}.wasm"))
+                .ToImmutableArray();
+            for (var index = 0; index < pieces.Length; index++)
             {
-                var piece = request.Pieces[index];
-                var optimized = Path.Combine(workspace.TemporaryDirectory, $"piece-{index}.wasm");
                 _optimizer.Optimize(
-                    piece.ModulePath,
-                    optimized,
+                    request.Pieces[index].ModulePath,
+                    pieces[index],
                     request.Target,
                     settings.BackendPreset,
                     settings.Converge,
                     settings.LowMemoryUnused,
                     request.DebugInformation is not null,
                     loopBranchLayout: settings.LoopBranchLayout,
-                    commutativeOperandOrder: settings.CommutativeOperandOrder);
-                _files.Move(optimized, piece.OutputPath);
+                    commutativeOperandOrder: settings.CommutativeOperandOrder,
+                    relaxedSimd: settings.RelaxedSimd);
             }
+            if (request.HostInterface is not null && !pieces.IsEmpty) _builds.Write(workspace.LinkedModulePath, pieces);
+            _files.Move(workspace.LinkedModulePath, request.OutputPath);
+            for (var index = 0; index < pieces.Length; index++) _files.Move(pieces[index], request.Pieces[index].OutputPath);
         }
         finally
         {

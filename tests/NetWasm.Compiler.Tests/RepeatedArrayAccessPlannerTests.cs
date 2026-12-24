@@ -82,15 +82,20 @@ public sealed class RepeatedArrayAccessPlannerTests
     // A method every call passes the same constant is specialized after the optimizer planned its proofs (constant
     // arguments reach instance methods since 0.14), and its rewritten body plans them again, so the inner loop's Av[i]
     // keeps its proven null check: before, the body kept a proof of its old instructions, which emission ignored, and
-    // every inner iteration checked Av for null again (SpectralNorm 9% slower, FannkuchRedux 5%).
-    [Fact]
-    public void ConstantArgumentSpecializationKeepsTheArrayProofs()
+    // every inner iteration checked Av for null again (SpectralNorm 9% slower, FannkuchRedux 5%). An object nothing keeps is
+    // replaced and its methods inlined into the one that makes it, which then holds the loop and its proofs.
+    [Theory]
+    [InlineData("(Kept = new Spectral()).Bench(100)", "MultiplyAv")]
+    [InlineData("new Spectral().Bench(100)", "Run")]
+    public void ConstantArgumentSpecializationKeepsTheArrayProofs(string bench, string holder)
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileOptimizedSource("SpecializedArrayProofs", """
+        var assembly = assets.CompileOptimizedSource("SpecializedArrayProofs", $$"""
             public static class EntryPoint
             {
-                public static int Run(int count) => (int)new Spectral().Bench(100);
+                public static Spectral Kept;
+
+                public static int Run(int count) => (int){{bench}};
             }
 
             public sealed class Spectral
@@ -118,7 +123,7 @@ public sealed class RepeatedArrayAccessPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3));
-        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "MultiplyAv").Body;
+        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == holder).Body;
 
         Assert.Contains(body.Instructions, instruction => instruction is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 100 } });
         var proof = Assert.IsType<ArrayBoundsProof>(body.ArrayBoundsProof);

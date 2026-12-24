@@ -30,6 +30,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
     private readonly IStructMarshallingDataBuilder _structMarshalling;
     private readonly ISharedArrayTargetDataBuilder _sharedArrayTargets;
     private readonly IPreinitializedStaticDataBuilder _preinitializedStatics;
+    private readonly IStaticRootTableBuilder _staticRootTable;
     private readonly ImmutableArray<CliTypeIdentity> _uninitializedObjectTypes;
     private readonly WasmTargetLayout _target;
     private readonly IAnalysisStepRecorder _steps;
@@ -49,6 +50,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
         ITypeObjectDataBuilder typeObjects,
         IEnumMetadataCollector enumMetadataCollector,
         IEnumMetadataBuilder enumMetadata,
+        IStaticRootTableBuilder staticRootTable,
         IStructMarshallingDataCollector? structMarshallingCollector = null,
         IStructMarshallingDataBuilder? structMarshalling = null,
         ImmutableArray<CliTypeIdentity> uninitializedObjectTypes = default,
@@ -84,6 +86,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
         _enumMetadataCollector = enumMetadataCollector ??
             throw new ArgumentNullException(nameof(enumMetadataCollector));
         _enumMetadata = enumMetadata ?? throw new ArgumentNullException(nameof(enumMetadata));
+        _staticRootTable = staticRootTable ?? throw new ArgumentNullException(nameof(staticRootTable));
     }
 
     public ManagedStaticData Build()
@@ -104,6 +107,13 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
         _steps.Record("static data: exception objects", () => _exceptionObjects.Build());
         _steps.Record("static data: type objects", () => _typeObjects.Build());
         _steps.Record("static data: shared array targets", () => _sharedArrayTargets.Build());
+        _steps.Record("static data: static roots", () => _staticRootTable.Build());
+        if (_state.StaticRootAddresses.Length != _state.StaticRoots.Count)
+        {
+            throw new CompilerException(new CompilerDiagnostic(
+                DiagnosticCode.RuntimeContract,
+                $"the static root table holds {_state.StaticRootAddresses.Length} of {_state.StaticRoots.Count} roots"));
+        }
 
         return new ManagedStaticData(
             ManagedTypeLayoutCompiler.Align(
@@ -117,7 +127,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
             _state.TypeDescriptors.ToImmutable(),
             _state.ConstructedTypeDescriptors.ToImmutable(),
             _state.ValueTypeDescriptors.ToImmutable(),
-            [.. _state.StaticRoots.Order()])
+            _state.StaticRootAddresses)
         {
             MetadataTypeDescriptors = _state.MetadataTypeDescriptors.ToImmutable(),
             PreinitializedInitializers = [.. _state.PreinitializedInitializers],
@@ -135,14 +145,18 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
             MemberDescriptorRequiresDeclaringTypeOffset =
                 _state.MemberDescriptorRequiresDeclaringTypeOffset ?? 0,
             TypeTableAddress = _state.TypeTableAddress,
+            SetupOnlyData = _state.SetupOnlyData,
             RuntimeAssemblies = _state.RuntimeAssemblies,
             TypeObjects = _state.TypeObjects.ToImmutableDictionary(StringComparer.Ordinal),
             TypeObjectTableAddress = _state.TypeObjectTableAddress,
             TypeObjectCacheAddress = _state.TypeObjectCacheAddress,
             TypeObjectCount = _state.TypeObjectCount,
             TypeObjectSize = _state.TypeObjectSize,
+            StringLiteralsStart = _state.StringLiteralsStart,
+            StringLiteralsEnd = _state.StringLiteralsEnd,
             SharedArrayTargetsAddress = _state.SharedArrayTargetsAddress,
             SharedArrayTargetCount = _state.SharedArrayTargetCount,
+            StaticRootTableAddress = _state.StaticRootTableAddress,
         };
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
@@ -47,6 +48,37 @@ public sealed class NetWasmComponentizeTaskTests
         Assert.IsType<MsBuildProgressLoggerProvider>(sessions.Progress);
         Assert.Equal(hints == "Preserve" ? ManagedInliningHints.Preserve : ManagedInliningHints.Auto,
             sessions.Session.Request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
+    }
+
+    // A debug link names the method symbols and the sources its DWARF describes; any other link carries neither.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesTheDebugInformationToTheLinkSession(bool debug)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.DebugInfo = debug;
+        task.MethodSymbolsPath = "app.wasm.method-symbols";
+        task.SourceDirectory = "/project";
+        Assert.True(task.Execute());
+        Assert.Equal(debug ? new WasmDebugInformation("app.wasm.method-symbols", "/project") : null,
+            sessions.Session.Request!.DebugInformation);
+    }
+
+    // Relaxed SIMD is allowed in the core module only where a project opts in.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesRelaxedSimdToTheLinkSession(bool relaxed)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.RelaxedSimd = relaxed;
+        Assert.True(task.Execute());
+        Assert.Equal(relaxed, sessions.Session.Request!.OptimizationOverrides?.RelaxedSimd ?? false);
     }
 
     // The optimizer merges similar functions only where a project opts in.
@@ -144,6 +176,7 @@ public sealed class NetWasmComponentizeTaskTests
             [
                 new BinaryenToolScript(BinaryenToolIds.WasmOpt, "wasm-opt"),
                 new BinaryenToolScript(BinaryenToolIds.WasmMerge, "wasm-merge"),
+                new BinaryenToolScript(BinaryenToolIds.WasmCtorEval, "wasm-ctor-eval"),
             ],
             sessions.BinaryenConfiguration?.Scripts);
         Assert.Equal(
@@ -389,6 +422,7 @@ public sealed class NetWasmComponentizeTaskTests
             WasmToolsModulePath = "wasm-tools.wasm",
             BinaryenWasmOptPath = "wasm-opt",
             BinaryenWasmMergePath = "wasm-merge",
+            BinaryenWasmCtorEvalPath = "wasm-ctor-eval",
             NativeBinaryenWasmOptPath = Path.GetFullPath("native-wasm-opt"),
             Target = "wasm32",
         };

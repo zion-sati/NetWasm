@@ -9,7 +9,7 @@ namespace System.Runtime.InteropServices.Concurrency;
 // synchronous WIT export, before it returns, the wait throws instead of letting
 // the host trap. A host that cannot suspend the guest (NetWasm's raw JavaScript
 // host) answers a wait with no event, and the wait throws.
-internal sealed class WaitableEventAwaiter : IWaitableEventAwaiter
+internal sealed class WaitableEventAwaiter : IWaitableEventAwaiter, IWaitablePairAwaiter
 {
     private const int EventNone = 0;
 
@@ -30,28 +30,41 @@ internal sealed class WaitableEventAwaiter : IWaitableEventAwaiter
 
     public uint Await(int waitable)
     {
-        if (waitable == 0)
+        var waited = AwaitEither(waitable, IWaitablePairAwaiter.NoWaitable);
+        if (waited.Waitable != waitable)
+        {
+            throw new InvalidOperationException();
+        }
+
+        return waited.Payload;
+    }
+
+    public WaitableEvent AwaitEither(int first, int second)
+    {
+        if (first == 0)
         {
             throw new ArgumentOutOfRangeException();
         }
 
-        if (PlatformWorld.HasSynchronousExports() && WebAssembly.SynchronousExportScope.Depth != 0)
-        {
-            // The operation is still in progress, so its buffers are kept.
-            WebAssembly.SynchronousExportScope.KeepFreedBlocks();
-            throw new InvalidOperationException(
-                "A synchronous WIT export cannot wait for asynchronous I/O before it returns; use the asynchronous API or declare the export an async func.");
-        }
-
+        WebAssembly.SynchronousExportScope.RequireWait();
         if (_set == 0)
         {
             _set = _create.Create();
         }
 
-        // The built-ins trap rather than throw, so the waitable always leaves the set.
-        _join.Join(waitable, _set);
+        // The built-ins trap rather than throw, so the waitables always leave the set.
+        _join.Join(first, _set);
+        if (second != IWaitablePairAwaiter.NoWaitable)
+        {
+            _join.Join(second, _set);
+        }
+
         var waited = _wait.Wait(_set);
-        _join.Join(waitable, 0);
+        _join.Join(first, 0);
+        if (second != IWaitablePairAwaiter.NoWaitable)
+        {
+            _join.Join(second, 0);
+        }
 
         if (waited.Code == EventNone)
         {
@@ -59,11 +72,6 @@ internal sealed class WaitableEventAwaiter : IWaitableEventAwaiter
                 "This host cannot suspend the program for a synchronous wait on asynchronous I/O; use the asynchronous API, or a component host.");
         }
 
-        if (waited.Waitable != waitable)
-        {
-            throw new InvalidOperationException();
-        }
-
-        return waited.Payload;
+        return waited;
     }
 }

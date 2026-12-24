@@ -43,8 +43,10 @@ public sealed class UnitQueryReplayerTests
         { nameof(UnitQueryKind.StaticField), Value.CanonicalName },
         { nameof(UnitQueryKind.StaticFieldOfDefinition), "Program:0x04000001" },
         { nameof(UnitQueryKind.StringLayout), "hello" },
+        { nameof(UnitQueryKind.StringLiterals), "start" },
+        { nameof(UnitQueryKind.StringLiterals), "end" },
         { nameof(UnitQueryKind.StaticDataEnd), "" },
-        { nameof(UnitQueryKind.StaticRootAddresses), "" },
+        { nameof(UnitQueryKind.StaticRootTable), "" },
         { nameof(UnitQueryKind.DataSegments), "" },
         { nameof(UnitQueryKind.TypeTable), "address" },
         { nameof(UnitQueryKind.TypeObjectAddress), "Program::Point" },
@@ -263,8 +265,10 @@ public sealed class UnitQueryReplayerTests
     private sealed class Data : IStaticDataLayout
     {
         public StringLayout GetStringLayout(string value) => new(64, value.Length, 12);
+        public int StringLiteralsStart => 64;
+        public int StringLiteralsEnd => 96;
         public int StaticDataEnd => 256;
-        public ImmutableArray<int> StaticRootAddresses => [32];
+        public int StaticRootTableAddress => 192;
         public ImmutableArray<DataSegment> DataSegments => [new(16, [1, 2])];
         public int TypeTableAddress => 512;
         public IEntryLookup<string, int> TypeObjectAddresses => Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });

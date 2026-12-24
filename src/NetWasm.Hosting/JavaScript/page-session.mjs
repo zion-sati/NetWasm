@@ -7,9 +7,14 @@ import {
   mergeEnvironment,
   readEnvironmentOverride,
 } from "./session-options.mjs";
+import { snapshotExportNames } from "./page-export-names.mjs";
+import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
+import { createNotifier } from "./page-notifier.mjs";
+import { readOpenOptions } from "./page-open-options.mjs";
+import { createPageSurface } from "./page-surface.mjs";
+import { assertExactDataObject, assertPlainDataObject } from "./plain-data-object.mjs";
 import { createSessionCollection } from "./session-collection.mjs";
 import { createPrefetchedFetch } from "./prefetched-fetch.mjs";
-import { bindWorkerImports } from "./worker-import-bindings.mjs";
 
 const factoryKeys = [
   "configuration", "manifestUrl", "modules", "platform", "platformProviderCatalog", "snapshotDeploymentManifest",
@@ -17,22 +22,12 @@ const factoryKeys = [
 const requestKeys = ["exports", "options", "startup"];
 // The generated module passes the responses it started fetching when it loaded.
 const prefetchedRequestKeys = ["exports", "options", "prefetched", "startup"];
-const optionNames = new Set(["environment", "modules", "onNotification", "platform", "stderr", "stdout"]);
-const platformHookNames = new Set(["now", "random"]);
 const wallClockModule = "wasi:clocks/system-clock@0.3.2";
 const randomModules = Object.freeze({
   "wasi:random/insecure@0.3.2": ["getInsecureRandomBytes", "getInsecureRandomU64"],
   "wasi:random/random@0.3.2": ["getRandomBytes", "getRandomU64"],
 });
 const insecureSeedModule = "wasi:random/insecure-seed@0.3.2";
-const reservedExportNames = new Set([
-  "__proto__",
-  "close",
-  "constructor",
-  "failure",
-  "prototype",
-  "then",
-]);
 
 // Hosts one JsModule deployment in the page realm: exports are called directly,
 // and import modules run beside the page, so they may use the DOM.
@@ -104,57 +99,24 @@ export function createPageSessionFactory(createExportSession, requestIdle = null
         }
         throw mismatch;
       }
+      const surface = createPageSurface({
+        close: () => {
+          open = false;
+          return session.close();
+        },
+        exportNames, moduleRan, session,
+      });
       collection = createSessionCollection({
         collectWhenIdle: session.collectWhenIdle,
         collectWhenQuiet: session.collectWhenQuiet,
+        ended: session.failure,
         quietTimer,
         requestIdle,
       });
       moduleRan();
-      const surface = {};
-      for (const name of exportNames) surface[name] = reportingRun(session.exports[name], moduleRan);
-      surface.close = () => {
-        open = false;
-        return session.close();
-      };
-      surface.failure = session.failure;
-      return Object.freeze(surface);
+      return surface;
     });
   };
-}
-
-function snapshotExportNames(value) {
-  if (!Array.isArray(value) || value.some(name => typeof name !== "string"
-      || name.length === 0 || reservedExportNames.has(name))) {
-    throw new TypeError("page session export names are invalid");
-  }
-  const names = [...value].sort();
-  if (names.some((name, index) => index !== 0 && name === names[index - 1])) {
-    throw new TypeError("page session export names must be unique");
-  }
-  return Object.freeze(names);
-}
-
-function readOpenOptions(value) {
-  if (value === undefined) return Object.freeze({});
-  assertPlainDataObject(value, "page session open options");
-  for (const name of Object.keys(value)) {
-    if (!optionNames.has(name)) throw new TypeError(`page session open option '${name}' is unsupported`);
-  }
-  for (const name of ["onNotification", "stderr", "stdout"]) {
-    if (value[name] !== undefined && typeof value[name] !== "function") {
-      throw new TypeError(`page session ${name} must be a function`);
-    }
-  }
-  if (value.platform !== undefined) {
-    assertPlainDataObject(value.platform, "page session platform hooks");
-    for (const [name, hook] of Object.entries(value.platform)) {
-      if (!platformHookNames.has(name) || typeof hook !== "function") {
-        throw new TypeError(`page session platform hook '${name}' is unsupported`);
-      }
-    }
-  }
-  return value;
 }
 
 // Requests for the files the generated module prefetched take its responses.
@@ -208,92 +170,4 @@ function readDatetime(milliseconds) {
   }
   const seconds = Math.floor(milliseconds / 1000);
   return { seconds: BigInt(seconds), nanoseconds: Math.round((milliseconds - seconds * 1000) * 1e6) };
-}
-
-// Accepts module namespaces (`import * as host from ...`) and plain objects. An import is a function member, or a
-// function an object member holds, which a dotted name such as "Format.wrap" reaches. Every member stays, constants
-// too: JSHost.ImportAsync hands the program the module itself, as .NET's browser runtime does.
-function snapshotNamespaces(value, label) {
-  assertPlainDataObject(value, `${label} map`);
-  const modules = new Map();
-  for (const [moduleName, namespace] of Object.entries(value)) {
-    if (namespace === null || typeof namespace !== "object") {
-      throw new TypeError(`${label} '${moduleName}' must be a module namespace`);
-    }
-    const members = Object.create(null);
-    for (const [name, member] of Object.entries(namespace)) {
-      members[name] = member;
-    }
-    modules.set(moduleName, members);
-  }
-  return modules;
-}
-
-// The modules stay as written: a call through a dotted name reaches a class's static member, and an exported class
-// stays constructible. The program calling an import says it ran; the export session reports each call.
-function bindModules(bundled, supplied, notify) {
-  const modules = {};
-  for (const [moduleName, members] of [...bundled, ...supplied]) {
-    if (Object.hasOwn(modules, moduleName)) {
-      throw new TypeError(`page module '${moduleName}' is bundled and also supplied to open()`);
-    }
-    const imports = bindWorkerImports(members, notify);
-    modules[moduleName] = Object.freeze(Object.fromEntries(Object.entries(imports)
-      .filter(([name]) => name !== "createWorkerImports")));
-  }
-  return Object.freeze(modules);
-}
-
-function reportingRun(member, moduleRan) {
-  if (typeof member !== "function") return member;
-  return function (...parameters) {
-    moduleRan();
-    return member.apply(this, parameters);
-  };
-}
-
-// Mirrors worker notifications: one-way, delivered after the import returns,
-// so a handler never runs inside a guest call.
-function createNotifier(handler, isOpen) {
-  return function notify(operation, arguments_ = []) {
-    if (typeof operation !== "string" || operation.length === 0 || !Array.isArray(arguments_)) {
-      throw new TypeError("page notification requires a name and argument array");
-    }
-    if (handler === undefined || !isOpen()) return;
-    const value = Object.freeze({ operation, arguments: Object.freeze([...arguments_]) });
-    queueMicrotask(() => {
-      try {
-        Promise.resolve(handler(value)).catch(reportNotificationError);
-      } catch (cause) {
-        reportNotificationError(cause);
-      }
-    });
-  };
-}
-
-function reportNotificationError(cause) {
-  if (typeof globalThis.reportError === "function") globalThis.reportError(cause);
-  else console.error(cause);
-}
-
-function assertPlainDataObject(value, label) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-      || Object.getOwnPropertySymbols(value).length !== 0) {
-    throw new TypeError(`${label} is invalid`);
-  }
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== null && prototype !== Object.prototype
-      || Object.values(Object.getOwnPropertyDescriptors(value))
-        .some(descriptor => !descriptor.enumerable || !("value" in descriptor))) {
-    throw new TypeError(`${label} must be a plain data object`);
-  }
-}
-
-function assertExactDataObject(value, keys, label) {
-  assertPlainDataObject(value, label);
-  const actualKeys = Object.keys(value).sort();
-  if (actualKeys.length !== keys.length
-      || actualKeys.some((key, index) => key !== keys[index])) {
-    throw new TypeError(`${label} shape is invalid`);
-  }
 }

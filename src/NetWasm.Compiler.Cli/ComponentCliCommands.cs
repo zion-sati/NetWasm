@@ -54,6 +54,8 @@ internal sealed class ComponentizeCliCommand(
             optimizationOverrides = (optimizationOverrides ?? new()) with { Converge = true };
         if (options.MergeSimilarFunctions)
             optimizationOverrides = (optimizationOverrides ?? new()) with { MergeSimilarFunctions = true };
+        if (options.RelaxedSimd)
+            optimizationOverrides = (optimizationOverrides ?? new()) with { RelaxedSimd = true };
         if (options.LowMemoryUnused is { } lowMemoryUnused)
             optimizationOverrides = (optimizationOverrides ?? new()) with { LowMemoryUnused = lowMemoryUnused };
         var target = options.Platform == WasmTarget.Wasm32

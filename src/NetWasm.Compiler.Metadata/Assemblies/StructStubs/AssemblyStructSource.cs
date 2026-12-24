@@ -21,10 +21,11 @@ internal sealed class AssemblyStructSource : IAssemblyStructSource
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _tokens = new(() => definitions.Types
-            .Where(pair => pair.Value.IsValueType)
+            .Where(pair => pair.Value.IsValueType || pair.Value.IsDelegate)
             .ToDictionary(
                 pair => definitions.Signatures.GetTypeFromDefinition(definitions.Reader,
-                    (TypeDefinitionHandle)MetadataTokens.Handle(pair.Key), (byte)SignatureTypeKind.ValueType).CanonicalName,
+                    (TypeDefinitionHandle)MetadataTokens.Handle(pair.Key),
+                    (byte)(pair.Value.IsValueType ? SignatureTypeKind.ValueType : SignatureTypeKind.Class)).CanonicalName,
                 pair => pair.Key,
                 StringComparer.Ordinal));
     }

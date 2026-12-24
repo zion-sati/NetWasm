@@ -55,6 +55,27 @@ def packed_paths(runtime_root: Path) -> set[str]:
     return paths
 
 
+class RuntimeExportListTests(unittest.TestCase):
+    def test_lists_no_export_only_the_stress_build_compiles(self) -> None:
+        """regenerate-runtime-pack.sh reads the names from the text, which an #ifdef does not hide from it."""
+        listed = re.compile(r'(?<![A-Z_])(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("([^"]+)"\)')
+        runtime = REPOSITORY_ROOT / "src/NetWasm.Runtime"
+        names, stress_only = set(), []
+        for source in [*runtime.glob("*.c"), *(runtime / "collector").glob("*.c")]:
+            conditions: list[str] = []
+            for line in source.read_text().splitlines():
+                if re.match(r"\s*#\s*if", line):
+                    conditions.append(line)
+                elif re.match(r"\s*#\s*endif", line):
+                    conditions.pop()
+                for name in listed.findall(line):
+                    names.add(name)
+                    if any("NETWASM_GC_STRESS" in condition for condition in conditions):
+                        stress_only.append(name)
+        self.assertIn("allocate_uninitialized_value_array", names)
+        self.assertEqual([], stress_only)
+
+
 class RuntimePackProjectTests(unittest.TestCase):
     def test_packs_every_collector_the_package_verifier_requires(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -76,6 +97,25 @@ class RuntimePackProjectTests(unittest.TestCase):
         self.assertIsNotNone(loop)
         self.assertEqual(sorted(loop.group(1).split()),
                          sorted(collector.lower() for collector in VERIFY.GARBAGE_COLLECTORS))
+
+
+    # regenerate-runtime-pack.sh exports every name it finds in these macros, from a build without NETWASM_GC_STRESS.
+    def test_the_pack_exports_nothing_only_the_stress_build_defines(self) -> None:
+        exported = re.compile(r'(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("([^"]+)"\)')
+        found = []
+        runtime = REPOSITORY_ROOT / "src/NetWasm.Runtime"
+        for source in [*runtime.glob("*.c"), *(runtime / "collector").glob("*.c")]:
+            conditions: list[bool] = []
+            for line in source.read_text(encoding="utf-8").splitlines():
+                if re.match(r"\s*#\s*if", line):
+                    conditions.append(bool(re.match(r"\s*#\s*if(def\s+|\s+defined\()NETWASM_GC_STRESS\b", line)))
+                elif re.match(r"\s*#\s*(else|elif)", line):
+                    conditions[-1] = False
+                elif re.match(r"\s*#\s*endif", line):
+                    conditions.pop()
+                elif any(conditions):
+                    found += [f"{source.name}: {name}" for name in exported.findall(line)]
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

@@ -26,6 +26,8 @@ public sealed class ComponentTranspilerTests
             File.WriteAllBytes(Path.Combine(temporary, "program-component.core2.wasm"), [1]);
             File.WriteAllBytes(Path.Combine(temporary,
                 "program-component.conditional-suspending-2-i32-to-i32.wasm"), [2]);
+            File.WriteAllBytes(Path.Combine(temporary,
+                "program-component.conditional-host-import-0.wasm"), [3]);
             File.WriteAllText(request.Arguments[4], """
                 {"schemaVersion":1,"exports":[
                   {"name":"rootValue","kind":"function"},
@@ -55,6 +57,7 @@ public sealed class ComponentTranspilerTests
         Assert.Equal(Path.Combine(output, "program-component.js"), result.JavaScriptPath);
         Assert.Equal<string>(
             [
+                Path.Combine(output, "program-component.conditional-host-import-0.wasm"),
                 Path.Combine(output, "program-component.conditional-suspending-2-i32-to-i32.wasm"),
                 Path.Combine(output, "program-component.core.wasm"),
                 Path.Combine(output, "program-component.core2.wasm"),

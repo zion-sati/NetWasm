@@ -23,7 +23,7 @@ internal sealed class EnumImplementationTargetFinder(ITypeFinder types, IMethodI
         {
             return [];
         }
-        var enumType = _types.FindType("System.Enum");
+        var enumType = _types.FindType("System.Enum", "a method called on an enum");
         return _implementations.Find(CliTypeIdentity.Named(enumType.Key.Assembly, enumType.Namespace, enumType.Name, false), request);
     }
 }

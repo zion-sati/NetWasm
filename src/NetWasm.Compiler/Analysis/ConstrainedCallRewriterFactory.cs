@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using NetWasm.Compiler.Analysis.ConstrainedCalls;
+using NetWasm.Compiler.Analysis.InterfaceMembers;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -17,11 +18,13 @@ internal static class ConstrainedCallRewriterFactory
         IMethodInstanceResolver methodInstances,
         ISymbolFormatter symbols,
         IConstrainedCallTargetResolver targets,
+        IStaticInterfaceMethodResolver staticInterfaceMethods,
+        IDispatchTargetResolver dispatchTargets,
         IRuntimeIntrinsicRegistry intrinsics)
     {
         var instances = new ConstrainedInstanceBuilder(methodInstances, symbols);
         return new ConstrainedCallRewriter(
-            new ConstrainedCallSiteReader(typeDefinitions, methods, targets),
+            new ConstrainedCallSiteReader(typeDefinitions, methods, targets, staticInterfaceMethods, dispatchTargets, instances),
             new ConstrainedCallPlanner(
                 new InheritedToStringFinder(types, methods, symbols, instances),
                 new ConstrainedInstanceBinder(instances),

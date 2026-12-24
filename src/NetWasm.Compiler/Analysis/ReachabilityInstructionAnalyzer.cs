@@ -77,7 +77,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 // An open generic filter's matches are of different constructed types: Attribute[]. A named type has
                 // a full name and no type arguments (an instantiation is a generic instantiation's).
                 var element = filter.Shape == CliTypeShape.Named && filter.FullName!.Contains('`', StringComparison.Ordinal)
-                        ? typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Attribute").Key)
+                        ? typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Attribute", "a query of a type's attributes").Key)
                         : filter;
                 var answer = CliTypeIdentity.SzArray(element);
                 facts.RuntimeTypes.Add(element);
@@ -126,7 +126,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
             }
             if (instruction.Operation is CilOperation.MaterializeType or CilOperation.GetObjectType)
             {
-                var typeFacade = typeFinder.FindType(RuntimeTypeObjects.ClassName);
+                var typeFacade = typeFinder.FindType(RuntimeTypeObjects.ClassName, "typeof or GetType");
                 facts.Types.Add(typeFacade.Key);
                 facts.AllocatedTypes.Add(typeIdentities.GetTypeIdentity(typeFacade.Key));
                 if (instruction.Operation == CilOperation.GetObjectType &&
@@ -289,7 +289,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
             if (instruction.Operand is CilOperand.UserString literal)
             {
                 facts.Strings.Add(literal.Value);
-                var stringType = typeFinder.FindType("System.String");
+                var stringType = typeFinder.FindType("System.String", "a string literal");
                 facts.Types.Add(stringType.Key);
                 facts.AllocatedTypes.Add(typeIdentities.GetTypeIdentity(stringType.Key));
             }

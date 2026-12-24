@@ -5,6 +5,21 @@
     <_NetWasmPlatformFramework Condition="$(TargetFramework.ToLowerInvariant().Contains('-netwasm'))">true</_NetWasmPlatformFramework>
     <NetWasmGuestFramework Condition="'$(TargetFramework)' == 'netwasm0.1' OR '$(_NetWasmPlatformFramework)' == 'true'">true</NetWasmGuestFramework>
   </PropertyGroup>
+  <!-- A barebones project has no core library, so it takes none of NetWasm.App, implicit usings or generated assembly
+       attributes, and NetWasm.Barebones.targets builds its module. -->
+  <PropertyGroup Condition="'$(NetWasmBarebones)' == 'true' AND '$(NetWasmGuestFramework)' == 'true'">
+    <_NetWasmBarebones>true</_NetWasmBarebones>
+    <_NetWasmBarebonesOutputType>$(OutputType)</_NetWasmBarebonesOutputType>
+    <_NetWasmBarebonesModule Condition="'$(OutputType)' == 'CoreModule'">true</_NetWasmBarebonesModule>
+    <OutputType>Library</OutputType>
+    <NetWasmRequiresHostTools>true</NetWasmRequiresHostTools>
+    <DisableImplicitNetWasmAppReference>true</DisableImplicitNetWasmAppReference>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <!-- C# takes it from the core library, which a project that declares its own System types has none of. -->
+    <RuntimeMetadataVersion Condition="'$(RuntimeMetadataVersion)' == ''">v4.0.30319</RuntimeMetadataVersion>
+  </PropertyGroup>
   <!-- JsModule and worker projects compile as ordinary libraries. Normalize
        before stock SDK evaluation derives executable metadata from OutputType. -->
   <PropertyGroup Condition="'$(OutputType)' == 'WitWebWorker'">
@@ -103,11 +118,11 @@
     <!-- DefaultValueAttribute(Type, string) converts its string only where the switch allows it; off, as in a trimmed
          Blazor WebAssembly app, reading such an attribute's Value throws ArgumentException. -->
     <_DefaultValueAttributeSupport Condition="'$(_DefaultValueAttributeSupport)' == ''">false</_DefaultValueAttributeSupport>
-    <!-- LINQ's size-optimized mode trades speed for code size, so it follows the optimization preset: the speed
-         presets (O1, O2 and O3) take the speed-optimized iterators, as desktop .NET does, and the size presets and
-         O0 the size-optimized ones, as Blazor does. -->
-    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == '' AND ('$(NetWasmOptimization)' == 'O1' OR '$(NetWasmOptimization)' == 'O2' OR '$(NetWasmOptimization)' == 'O3')">false</UseSizeOptimizedLinq>
-    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">true</UseSizeOptimizedLinq>
+    <!-- The optimizing presets take LINQ's speed-optimized iterators, as desktop .NET does: the compiler turns a query a
+         method makes and enumerates itself into a loop, which it cannot do with the size-optimized ones. O0 and None, which
+         do not, take the size-optimized ones, as Blazor does. A preset left out is O0 in Debug and Oz otherwise. -->
+    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == '' AND ('$(NetWasmOptimization)' == 'None' OR '$(NetWasmOptimization)' == 'O0' OR ('$(NetWasmOptimization)' == '' AND '$(Configuration)' == 'Debug'))">true</UseSizeOptimizedLinq>
+    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">false</UseSizeOptimizedLinq>
     <Http3Support Condition="'$(Http3Support)' == ''">false</Http3Support>
     <EnableUnsafeUTF7Encoding Condition="'$(EnableUnsafeUTF7Encoding)' == ''">false</EnableUnsafeUTF7Encoding>
     <!-- System.Text.Json resolves metadata from source-generated contexts only, as in a trimmed or Native AOT app:
@@ -210,6 +225,8 @@
        component/runtime input contract after stock target evaluation. -->
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.Toolchain.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)NetWasm.Toolchain.targets')" />
+  <Import Project="$(MSBuildThisFileDirectory)NetWasm.Barebones.targets"
+          Condition="'$(_NetWasmBarebones)' == 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.HttpService.targets"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DisableImplicitNetWasmAppReference)' != 'true'" />
 

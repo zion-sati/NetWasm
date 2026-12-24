@@ -33,16 +33,19 @@ internal static class ManagedAssemblyParserFactory
         var stubs = new NativeMarshallingStubPlanner();
         var importStubs = new NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), stubs);
         var functionPointerStubs = new FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), stubs);
+        var attributes = new AttributeFinder(new AttributeTypeNameReader(names));
+        var delegateStubs = new DelegateStubLayer(new NativeStructLayoutPlannerFactory(), stubs,
+            new NativeDelegateDeclarationReader(attributes, new NativeParameterFactsReader()));
         return new ManagedAssemblyParser(
             new EnumDefinitionValidator(enums, names),
-            new AssemblyDefinitionTableReader(new AttributeFinder(new AttributeTypeNameReader(names)),
+            new AssemblyDefinitionTableReader(attributes,
                 new NativeVariadicDeclarationReader(nativeImports, binder, nativeVariadics ?? NoNativeVariadicCalls.Instance, stubs), StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers()),
             AssemblyDefinitionReaderFactory.Create(stackKinds, nativeCallbacks, binder, javaScriptBinding ?? JavaScriptImportBinding.HostInterop),
             new FeatureSwitchSubstitutionReader(new EmbeddedResourceReader(), new TypeDefinitionNameFormatter(substitutionNames),
                 new MethodSignatureNameFormatter(substitutionNames)),
             new AssemblyStructSourceFactory(),
-            new AssemblyStructStubLayer(importStubs, functionPointerStubs),
-            new CrossAssemblyStructStubLayer(importStubs, functionPointerStubs),
+            new AssemblyStructStubLayer(importStubs, functionPointerStubs, delegateStubs),
+            new CrossAssemblyStructStubLayer(importStubs, functionPointerStubs, delegateStubs),
             new ManifestResourceReader());
     }
 }

@@ -29,4 +29,6 @@ internal sealed record ManagedModuleCompilation(
     public bool SynchronousEntry { get; init; } = true;
     // The lazily loaded pieces code splitting cut from the core module, by number (docs/code-splitting.md).
     public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
+    // What a program running the last hot-reload build needs to become this one, or null where it has to start again.
+    public byte[]? Patch { get; init; }
 }

@@ -48,7 +48,7 @@ internal sealed class SwitchLoopRegionFactory(
         ControlFlowDomains domains)
     {
         // A loop that enters a protected region leaves through its continuations: the loop factory's.
-        if (LoopRegionFactory.Header(_entryTargets.Find(graph, component, domain, domains), component, domain) is not int header ||
+        if (LoopRegionFactory.Header(_entryTargets.Find(graph, state.ContinuationGraph, component, domain, domains), component, domain) is not int header ||
             (graph.ProtectedEntries.Count < component.Count
                 ? graph.ProtectedEntries.Any(component.Contains)
                 : component.Any(graph.ProtectedEntries.Contains)))

@@ -697,11 +697,11 @@ class StageJcoClosureTests(unittest.TestCase):
         canonical = generation / stager.GENERATION_PAYLOAD_NAME
 
         package_paths = {
-            stager.ROOT_PACKAGES[0]: ("@bytecodealliance/jco", "1.41.0", True),
-            stager.ROOT_PACKAGES[1]: ("@bytecodealliance/preview3-shim", "0.13.0", False),
+            stager.ROOT_PACKAGES[0]: ("@bytecodealliance/jco", "1.44.0", True),
+            stager.ROOT_PACKAGES[1]: ("@bytecodealliance/preview3-shim", "0.15.1", False),
             "node_modules/@bytecodealliance/jco-transpile": (
                 "@bytecodealliance/jco-transpile",
-                "0.23.0",
+                "0.26.0",
                 False,
             ),
         }
@@ -710,7 +710,7 @@ class StageJcoClosureTests(unittest.TestCase):
             metadata = {"name": name, "version": version}
             if jco:
                 metadata["dependencies"] = {
-                    "@bytecodealliance/jco-transpile": "0.23.0",
+                    "@bytecodealliance/jco-transpile": "0.26.0",
                 }
             files = {"package.json": json.dumps(metadata)}
             if jco:
@@ -734,7 +734,7 @@ class StageJcoClosureTests(unittest.TestCase):
                 "integrity": integrity,
             }
         records[stager.ROOT_PACKAGES[0]]["dependencies"] = {
-            "@bytecodealliance/jco-transpile": "0.23.0",
+            "@bytecodealliance/jco-transpile": "0.26.0",
         }
 
         lock = {"name": "fixture", "lockfileVersion": 3, "packages": records}
@@ -794,9 +794,9 @@ class StageJcoClosureTests(unittest.TestCase):
             "upstream": {
                 "repository": "https://example.test/jco",
                 "revision": "fixture",
-                "tag": "jco-v1.41.0",
-                "jcoVersion": "1.41.0",
-                "jcoTranspileVersion": "0.23.0",
+                "tag": "jco-v1.44.0",
+                "jcoVersion": "1.44.0",
+                "jcoTranspileVersion": "0.26.0",
             },
         }
         path = root / "manifest.json"

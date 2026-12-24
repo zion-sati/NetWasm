@@ -29,20 +29,22 @@ public sealed class RuntimeTypeTableBuilderTests
         var assemblies = new Assemblies();
         var interfaces = new Interfaces();
         var encoder = new CapturingEncoder();
+        var regions = new CapturingRegions();
         var names = new NoManifests();
         var resources = new NoManifests();
         var nullables = new NullableTypeResolver();
 
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(null!, target, state, identities, assemblies, interfaces, encoder, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, null!, state, identities, assemblies, interfaces, encoder, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, null!, identities, assemblies, interfaces, encoder, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, null!, assemblies, interfaces, encoder, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, null!, interfaces, encoder, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, null!, encoder, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, null!, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, null!, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, names, null!, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, names, resources, null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(null!, target, state, identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, null!, state, identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, null!, identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, null!, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, null!, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, null!, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, null!, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, null!, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, regions, null!, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, regions, names, null!, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, regions, names, resources, null!));
     }
 
     // Each registered type takes its descriptor's layout and its facts; a nested type its enclosing
@@ -68,6 +70,22 @@ public sealed class RuntimeTypeTableBuilderTests
         Assert.Equal(cursor, state.TypeTableAddress);
         Assert.Equal(cursor + 3, state.Cursor);
         Assert.Equal(encoder.Bytes, Assert.Single(state.Segments).Data);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PublishesTheRegionsOnlySetupReads(bool facts, bool interfaces)
+    {
+        var state = State();
+        var (encoder, regions) = (new CapturingEncoder(), new CapturingRegions());
+
+        Builder(Program(declaring: false) with { RequiresTypeFacts = facts, RequiresInterfaces = interfaces }, state, encoder, regions)
+            .Build();
+
+        Assert.Equal((state.TypeTableAddress, encoder.Bytes, facts, interfaces), regions.Request);
+        Assert.Equal([new MemoryRegion(5, 6)], state.SetupOnlyData);
     }
 
     // With Type.Assembly reachable, each type's assembly takes its index in type ID order, a generic
@@ -333,8 +351,12 @@ public sealed class RuntimeTypeTableBuilderTests
 
     private static RuntimeTypeTableBuilder Builder(
         ReachableProgram program, ManagedStaticDataBuildState state, CapturingEncoder encoder) =>
+        Builder(program, state, encoder, new CapturingRegions());
+
+    private static RuntimeTypeTableBuilder Builder(
+        ReachableProgram program, ManagedStaticDataBuildState state, CapturingEncoder encoder, CapturingRegions regions) =>
         new(program, WasmTargetLayout.For(WasmTarget.Wasm32), state, new Identities(), new Assemblies(), new Interfaces(), encoder,
-            new NoManifests(), new NoManifests(), new NullableTypeResolver());
+            regions, new NoManifests(), new NoManifests(), new NullableTypeResolver());
 
     private static ReachableProgram Program(bool declaring)
     {
@@ -391,6 +413,17 @@ public sealed class RuntimeTypeTableBuilderTests
         {
             Request = request;
             return Bytes;
+        }
+    }
+
+    private sealed class CapturingRegions : IRuntimeTypeTableSetupRegionFinder
+    {
+        internal (int Address, ImmutableArray<byte> Table, bool Facts, bool Interfaces) Request { get; private set; }
+
+        public ImmutableArray<MemoryRegion> Find(int address, ImmutableArray<byte> table, bool readsFacts, bool readsInterfaces)
+        {
+            Request = (address, table, readsFacts, readsInterfaces);
+            return [new(5, 6)];
         }
     }
 

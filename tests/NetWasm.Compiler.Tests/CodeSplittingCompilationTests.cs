@@ -1364,6 +1364,8 @@ public sealed class CodeSplittingCompilationTests
             new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
                 EntryPointKind: CompilerEntryPointKind.Library, WitPath: wit) { PlainCoreModule = true, CodeSplitting = true },
             new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], WitPath: wit) { CodeSplitting = true },
+            new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+                EntryPointKind: CompilerEntryPointKind.Library) { Barebones = true, CodeSplitting = true },
         })
         {
             var exception = Assert.Throws<CompilerException>(() => NetWasmCompiler.Compile(options));

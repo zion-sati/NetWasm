@@ -70,7 +70,7 @@ public sealed class HostCallbackFunctionEmitterTests
             CliTypeIdentity.Named(Assembly, "Test", "Callback", isValueType: false),
             [],
             method.Signature);
-        var callback = new HostCallbackDeclaration(EntryKey, 0, instance, "callback");
+        var callback = new HostCallbackDeclaration(EntryKey, 0, instance);
         var stringMarshaller = new RecordingStringMarshaller();
         var byteMarshaller = new RecordingByteArrayMarshaller();
         var runtime = new RecordingRuntimeInitializer();
@@ -171,7 +171,7 @@ public sealed class HostCallbackFunctionEmitterTests
         };
 
         var type = CreateFunctionTypes().Resolve(instance);
-        var body = emitter.Emit(new HostCallbackDeclaration(EntryKey, 0, instance, "callback"), indices,
+        var body = emitter.Emit(new HostCallbackDeclaration(EntryKey, 0, instance), indices,
             TestRuntimeInitialization.Create(256), new InteropImportPlan([], OptionalFunctionIndex.At(1),
                 OptionalFunctionIndex.At(2), OptionalFunctionIndex.Missing, OptionalFunctionIndex.Missing), selection);
 
@@ -234,7 +234,7 @@ public sealed class HostCallbackFunctionEmitterTests
         Assert.Single(CreateFunctionTypes().Resolve(instance).Parameters);
 
         var body = emitter.Emit(
-            new HostCallbackDeclaration(EntryKey, 0, instance, "callback"),
+            new HostCallbackDeclaration(EntryKey, 0, instance),
             indices,
             TestRuntimeInitialization.Create(256),
             new InteropImportPlan(

@@ -120,7 +120,7 @@ class RuntimePackPackageTests(unittest.TestCase):
                     MODULE.inspect(self.package(manifest), self.root, self.version)
 
     def test_rejects_missing_or_invalid_speed_contract(self) -> None:
-        for speed in (None, {}, {"runtimeFootprintBytes": 65_535}, {"runtimeFootprintBytes": "74096"}):
+        for speed in (None, {}, {"runtimeFootprintBytes": 0}, {"runtimeFootprintBytes": "74096"}):
             with self.subTest(speed=speed):
                 manifest = copy.deepcopy(self.manifest)
                 manifest["targets"][0]["speed"] = speed

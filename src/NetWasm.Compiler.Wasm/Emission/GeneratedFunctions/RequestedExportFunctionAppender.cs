@@ -54,7 +54,7 @@ internal sealed class RequestedExportFunctionAppender(
             asyncBinding,
             asyncBinding is null
                 ? null
-                : ManagedAsyncBoundaryNames.ForExport(asyncBinding),
+                : ManagedAsyncBoundaryNames.ForExport(asyncBinding, exportName),
             asyncBinding is null
                 ? null
                 : ManagedAsyncBoundaryKinds.Export with

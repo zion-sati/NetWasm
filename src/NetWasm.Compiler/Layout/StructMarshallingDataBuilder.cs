@@ -78,8 +78,8 @@ internal sealed class StructMarshallingDataBuilder(
             BinaryPrimitives.WriteInt32LittleEndian(at[12..], step.Size);
             BinaryPrimitives.WriteInt32LittleEndian(at[16..], step.Count);
             BinaryPrimitives.WriteInt32LittleEndian(at[20..],
-                step.Kind is NativeConversionKind.EmbeddedClass or NativeConversionKind.ArrayStructure or
-                    NativeConversionKind.ArrayEnum
+                step.Kind is NativeConversionKind.Delegate or NativeConversionKind.EmbeddedClass or
+                    NativeConversionKind.ArrayStructure or NativeConversionKind.ArrayEnum
                     ? step.TypeId
                     : (int)step.Element);
         }
@@ -133,7 +133,8 @@ internal sealed record PendingStructMarshalling(
 
 // One step between a structure's managed value and its native layout, offsets from the start of each: a copy of Size
 // bytes, a bool as a native boolean of Size bytes, a char as one ANSI byte, a string as a pointer to a native copy or
-// inline in Count characters, a delegate as a function pointer, an inline array of Count Element values of
+// inline in Count characters, a delegate as a function pointer, by the marshaller whose type's ID is TypeId (0 for a type native
+// code cannot call), an inline array of Count Element values of
 // Size / Count native bytes each, a SafeHandle or CriticalHandle as its handle, an embedded class or an array of
 // Count structures through the descriptor of the type whose ID is TypeId, or an array of Count values of the enum
 // whose ID is TypeId, copied as its underlying values.
@@ -141,7 +142,7 @@ internal readonly record struct NativeConversionStep(NativeConversionKind Kind, 
 {
     public int Count { get; init; }
     public NativeArrayElement Element { get; init; }
-    // An embedded class's or an array's structure or enum type, by its type ID.
+    // An embedded class's or an array's structure or enum type, or a delegate's marshaller, by its type ID.
     public int TypeId { get; init; }
 }
 

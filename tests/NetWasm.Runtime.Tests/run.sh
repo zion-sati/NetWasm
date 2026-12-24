@@ -95,6 +95,27 @@ for contract in recycling available_run uninitialized; do
 done
 echo "NetWasmGC generations contract PASS"
 
+# The checked mode's test of each access, over the core each stress build has.
+for core in netwasm_gc generational_gc compact_gc; do
+  core_defines=(-DNETWASM_GC_STRESS)
+  if [[ "$core" = compact_gc ]]; then core_defines+=(-DNETWASM_GC_COMPACT); fi
+  core_sources=()
+  if [[ "$core" = generational_gc ]]; then
+    core_defines+=(-DNETWASM_GC_GENERATIONAL)
+    core_sources+=("$workspace_dir/src/NetWasm.Runtime/collector/netwasm/missed_reference_write.c")
+  fi
+  for optimization in O0 O3; do
+    cc -std=c11 -Wall -Wextra -Werror -pedantic "-$optimization" "${core_defines[@]}" \
+      "$workspace_dir/src/NetWasm.Runtime/collector/netwasm/$core.c" \
+      "$workspace_dir/src/NetWasm.Runtime/collector/netwasm/checked_access.c" \
+      ${core_sources[@]+"${core_sources[@]}"} \
+      "$script_dir/checked_access_contract.c" \
+      -o "$output_dir/checked_access_contract"
+    "$output_dir/checked_access_contract"
+  done
+done
+echo "Checked access contract PASS"
+
 # GC.AllocateUninitializedArray's allocation leaves what each core does not clear in bulk.
 for optimization in O0 Oz O3; do
   cc -std=c11 -Wall -Wextra -Werror -pedantic "-$optimization" \
@@ -402,6 +423,30 @@ cc -std=c11 -Wall -Wextra -Werror \
   "$workspace_dir/src/NetWasm.Runtime/runtime_system_initializer.c" \
   -o "$output_dir/runtime-system-initialization-contract"
 "$output_dir/runtime-system-initialization-contract"
+
+cc -std=c11 -Wall -Wextra -Werror \
+  -I"$workspace_dir/src/NetWasm.Runtime" \
+  "$script_dir/runtime_environment_publisher_contract.c" \
+  "$workspace_dir/src/NetWasm.Runtime/runtime_environment_publisher.c" \
+  -o "$output_dir/runtime-environment-publisher-contract"
+"$output_dir/runtime-environment-publisher-contract"
+
+for environment in "" -DNETWASM_TEST_ENVIRONMENT; do
+  cc -std=c11 -Wall -Wextra -Werror -DNETWASM_RUNTIME_PACK $environment \
+    -I"$workspace_dir/src/NetWasm.Runtime" \
+    "$script_dir/runtime_startup_snapshot_contract.c" \
+    "$workspace_dir/src/NetWasm.Runtime/runtime_instance_starter.c" \
+    "$workspace_dir/src/NetWasm.Runtime/runtime_startup_snapshot.c" \
+    -o "$output_dir/runtime-startup-snapshot-contract"
+  "$output_dir/runtime-startup-snapshot-contract"
+  cc -std=c11 -Wall -Wextra -Werror -DNETWASM_RUNTIME_PACK -DNETWASM_TEST_NO_SNAPSHOT $environment \
+    -I"$workspace_dir/src/NetWasm.Runtime" \
+    "$script_dir/runtime_startup_snapshot_contract.c" \
+    "$workspace_dir/src/NetWasm.Runtime/runtime_instance_starter.c" \
+    -o "$output_dir/runtime-startup-snapshot-contract"
+  "$output_dir/runtime-startup-snapshot-contract"
+done
+echo "Runtime startup snapshot contract PASS"
 
 cc -std=c11 -Wall -Wextra -Werror \
   -Dmalloc=runtime_test_environment_allocate \

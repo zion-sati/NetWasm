@@ -28,7 +28,7 @@
           Pack="true"
           PackagePath="tools/netwasm/hosting/schemas/%(Filename)%(Extension)" />
     <None Include="JavaScript/**/*.mjs"
-          Exclude="JavaScript/**/*.test.mjs"
+          Exclude="JavaScript/**/*.test.mjs;JavaScript/**/*.test-support.mjs"
           Pack="true"
           PackagePath="tools/netwasm/hosting/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

@@ -9,8 +9,8 @@ const [repository, target, manifestPath, modulePath, responsePath] = process.arg
 assert.ok(repository && (target === "wasm32" || target === "wasm64"));
 assert.ok(manifestPath && modulePath && responsePath);
 
-const { instantiateNetWasm } = await import(
-  pathToFileURL(`${repository}/src/NetWasm.Runtime/browser-host.mjs`));
+const { openLinkedModule } = await import(
+  pathToFileURL(`${repository}/tests/NetWasm.Runtime.Tests/linked-module-host.mjs`));
 const { createRuntimeContractImports } = await import(
   pathToFileURL(`${repository}/tests/NetWasm.Runtime.Tests/runtime-contract-imports.mjs`));
 const { createOutputStreamImports } = await import(
@@ -45,7 +45,7 @@ Object.assign(runtimeModules, createOutputStreamImports(
   bytes => stderr.push(bytes),
 ));
 
-managed = await instantiateNetWasm({ module, manifest, runtimeModules });
+managed = await openLinkedModule({ module, manifest, runtimeModules });
 try {
   assert.equal(managed.instance.exports.run(), undefined);
 } finally {

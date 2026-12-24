@@ -6,7 +6,7 @@ using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
-// A non-null delegate field, which NetWasm does not convert to a function pointer, throws PlatformNotSupportedException
+// A field of type Delegate names no signature, so NetWasm converts only null in it: a delegate throws PlatformNotSupportedException
 // before any memory access: StructureToPtr leaves the native structure as it was and, with fDeleteOld, frees none of
 // its old strings; PtrToStructure leaves the structure it fills as it was; and the same holds for a delegate in an
 // embedded class or a later element of an array of structures. A null delegate converts to a null pointer.
@@ -41,25 +41,23 @@ public sealed class StructureDelegateFieldCompilationTests
         using System.Runtime.InteropServices;
         namespace DelegateField;
 
-        public delegate int Callback(int value);
-
         [StructLayout(LayoutKind.Sequential)]
         public struct WithDelegate
         {
             public int A;
             [MarshalAs(UnmanagedType.LPStr)] public string S;
-            public Callback H;
+            public Delegate H;
             public int B;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        public sealed class Inner { public int X = 1; public Callback H; }
+        public sealed class Inner { public int X = 1; public Delegate H; }
 
         [StructLayout(LayoutKind.Sequential)]
         public sealed class Outer { public int A = 7; public Inner I = new(); public int B = 8; }
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct Element { public int Tag; public Callback H; }
+        public struct Element { public int Tag; public Delegate H; }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Elements { public int A; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 2)] public Element[] Items; }

@@ -33,7 +33,8 @@ internal sealed class ManagedMethodInliner(
         CilMethodBody body,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks,
         bool nested = false,
-        bool smallOnly = false)
+        bool smallOnly = false,
+        IReadOnlySet<int>? planned = null)
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(body);
@@ -41,7 +42,7 @@ internal sealed class ManagedMethodInliner(
         var budget = ManagedInliningBudget.Of(body);
         var remaining = RemainingInstructions(body);
         var method = new InliningCaller(caller, new StackSlotProducers(body, instructionEntryStacks), _exposedSlots.Find(body));
-        var calls = _requests.Create(method, nested, smallOnly);
+        var calls = _requests.Create(method, nested, smallOnly, planned ?? ImmutableHashSet<int>.Empty);
         var output = new InliningOutput(body);
         // Stores that receive a value constructed directly in their local.
         var constructed = new HashSet<int>();

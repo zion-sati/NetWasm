@@ -70,9 +70,9 @@ internal sealed class ConstructedTypeDescriptorBuilder(
             var isElementModifier = type.Shape is
                 CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer;
             var definition = type.Shape is CliTypeShape.SzArray or CliTypeShape.Array
-                ? _typeFinder.FindType("System.Array")
+                ? _typeFinder.FindType("System.Array", "an array")
                 : isElementModifier
-                    ? _typeFinder.FindType("System.Object")
+                    ? _typeFinder.FindType("System.Object", "an array of pointers")
                     : _typeDefinitions.ResolveTypeIdentity(type);
             var baseTypeId = type.Shape is CliTypeShape.SzArray or CliTypeShape.Array
                 ? _objectLayouts.Resolve(definition.Key).TypeId

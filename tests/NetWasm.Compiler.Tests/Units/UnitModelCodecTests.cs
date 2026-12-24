@@ -83,6 +83,51 @@ public sealed class UnitModelCodecTests
         RoundTrip(copies, methods, fields);
     }
 
+    // A List passed to a method that tests for ICollection, and a string to one that tests for IShape.
+    [Fact]
+    public void ACopyRoundTripsWithItsTypeAnswers()
+    {
+        var (copies, methods, fields, services) = Copies("""
+            using System.Collections.Generic;
+            public interface IShape { int Area(); }
+            public static class EntryPoint
+            {
+                private static int Count(IEnumerable<int> source)
+                {
+                    if (source is ICollection<int> items) return items.Count;
+                    var count = 0;
+                    foreach (var item in source) count += item;
+                    return count;
+                }
+                private static int Area(object shape) => shape is IShape known ? known.Area() : shape.GetHashCode();
+                public static int Run(int input)
+                {
+                    var list = new List<int> { input }; var text = input.ToString();
+                    for (var index = 0; index < input; index++) { list = Grow(list); text += index; }
+                    return Count(list) + Area(text);
+                }
+                private static List<int> Grow(List<int> list) { list.Add(list.Count); return list; }
+            }
+            """);
+        using var _ = services;
+        var answers = copies.SelectMany(static copy => copy.KnownArguments!.Arguments).Select(static argument => argument.Value)
+            .OfType<KnownTypeAnswers>().SelectMany(static value => value.Answers).ToArray();
+
+        Assert.Contains(answers, static answer => answer.Passes);
+        Assert.Contains(answers, static answer => !answer.Passes);
+        RoundTrip(copies, methods, fields);
+    }
+
+    [Fact]
+    public void ACopyRoundTripsWithTheClassOfAnArgumentThatMayBeNull()
+    {
+        var (copies, methods, fields, services) = Copies(ExactTypeCopyCompilationTests.Source(extended: false));
+        using var _ = services;
+
+        Assert.Contains(copies, static copy => copy.KnownArguments!.Arguments is [{ Value: KnownObjectOrNull }]);
+        RoundTrip(copies, methods, fields);
+    }
+
     private static void RoundTrip(MethodInstanceModel[] copies, IMethodRepository methods, IFieldRepository fields)
     {
         var writer = new UnitModelWriter();

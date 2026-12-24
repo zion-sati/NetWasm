@@ -30,11 +30,19 @@ function create(overrides = {}) {
       observations.push(["bind", readers.readInstance(), readers.readMemory()]);
       return boundary;
     },
-    close() { observations.push(["close"]); },
+    close(...reasons) { observations.push(["close", ...reasons.filter(reason => reason !== undefined)]); },
     ...overrides,
   });
   return { boundary, imports, memory, observations, preparation, readers };
 }
+
+test("gives the close action the reason for closing, once", () => {
+  const fixture = create();
+  const reason = new Error("ended");
+  closeInteropExecution({ preparation: fixture.preparation }, reason);
+  closeInteropExecution({ preparation: fixture.preparation }, new Error("later"));
+  assert.deepEqual(fixture.observations.slice(1), [["close", reason]]);
+});
 
 test("prepares immutable imports and binds one deferred instance", () => {
   const fixture = create();

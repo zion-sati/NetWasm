@@ -56,9 +56,8 @@ internal sealed class RuntimeOptimizationArgumentBuilder(IRuntimeOptimizationPol
         arguments.Add("--strip-target-features");
         arguments.Add("--post-emscripten");
         arguments.Add(policy.BinaryenFlag);
-        // Match Emscripten's optimized non-stack-first link. Binaryen may
-        // treat the first KiB as unreachable only when static data starts at
-        // or above the boundary enforced by that pass.
+        // Binaryen may fold a constant below 1024 into an access's offset only when no data is in the first KiB. The
+        // native stack ends there: an access within its last KiB from a base below 0 then traps, as an overflow does.
         if (request.RuntimeGlobalBase >= 1024)
         {
             arguments.Add("--low-memory-unused");

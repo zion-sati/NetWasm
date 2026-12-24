@@ -28,19 +28,19 @@ public sealed class MetadataTypeFinderTests
         var finder = new MetadataTypeFinder([original, target, packageOnly],
             MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver(), assemblies);
 
-        Assert.Same(target, finder.FindType(original.FullName));
-        Assert.Same(packageOnly, finder.FindType(packageOnly.FullName));
+        Assert.Same(target, finder.FindType(original.FullName, "a test"));
+        Assert.Same(packageOnly, finder.FindType(packageOnly.FullName, "a test"));
         var missing = new MetadataTypeFinder([original, packageOnly],
             MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver(), assemblies);
-        Assert.Throws<CompilerException>(() => missing.FindType(original.FullName));
+        Assert.Throws<CompilerException>(() => missing.FindType(original.FullName, "a test"));
         var unrelated = original with { Key = original.Key with { Assembly = new("Unrelated") } };
         var ambiguous = new MetadataTypeFinder([original, target, unrelated],
             MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver(), assemblies);
         // An ambiguous name says which assemblies define it; a missing one has none to name.
-        var duplicate = Assert.Throws<CompilerException>(() => ambiguous.FindType(original.FullName));
+        var duplicate = Assert.Throws<CompilerException>(() => ambiguous.FindType(original.FullName, "a test"));
         Assert.Contains("defined in Platform, Unrelated", duplicate.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("defined in", Assert.Throws<CompilerException>(() =>
-            missing.FindType(original.FullName)).Message, StringComparison.Ordinal);
+            missing.FindType(original.FullName, "a test")).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -52,16 +52,16 @@ public sealed class MetadataTypeFinderTests
 
         Assert.Same(
             MetadataActorTestData.Type,
-            ((ITypeFinder)finder).FindType("Test.Namespace.Sample"));
-        Assert.Throws<ArgumentException>(() => ((ITypeFinder)finder).FindType(""));
+            ((ITypeFinder)finder).FindType("Test.Namespace.Sample", "a test"));
+        Assert.Throws<ArgumentException>(() => ((ITypeFinder)finder).FindType("", "a test"));
         Assert.Throws<CompilerException>(() =>
-            ((ITypeFinder)finder).FindType("Missing"));
+            ((ITypeFinder)finder).FindType("Missing", "a test"));
 
         finder = new MetadataTypeFinder(
             [MetadataActorTestData.Type, MetadataActorTestData.Type],
             MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver());
         Assert.Throws<CompilerException>(() =>
-            ((ITypeFinder)finder).FindType("Test.Namespace.Sample"));
+            ((ITypeFinder)finder).FindType("Test.Namespace.Sample", "a test"));
     }
 
     // A program or library may declare its own type of a CoreLib name (a RuntimeHelpers.GetSubArray polyfill); the
@@ -75,7 +75,7 @@ public sealed class MetadataTypeFinderTests
         var namesakes = new LastNamesake();
         var finder = new MetadataTypeFinder([own, coreLib], MetadataActorTestData.CreateAvailabilityValidator(), namesakes);
 
-        Assert.Same(coreLib, ((ITypeFinder)finder).FindType(own.FullName));
+        Assert.Same(coreLib, ((ITypeFinder)finder).FindType(own.FullName, "a test"));
         Assert.Equal(CoreLibrary.Name, namesakes.Owner);
         Assert.Equal([own, coreLib], namesakes.Named);
         Assert.Throws<ArgumentNullException>("namesakes", () =>
@@ -92,15 +92,30 @@ public sealed class MetadataTypeFinderTests
         foreach (var types in new[] { new[] { own, coreLib }, [coreLib, own] })
         {
             var finder = new MetadataTypeFinder([.. types], MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver());
-            Assert.Same(coreLib, ((ITypeFinder)finder).FindType(own.FullName));
+            Assert.Same(coreLib, ((ITypeFinder)finder).FindType(own.FullName, "a test"));
         }
 
         var text = own with { Namespace = "System", Name = "String" };
         var strings = new MetadataTypeFinder([text, text with { Key = coreLib.Key }],
             MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver());
-        var failure = Assert.Throws<CompilerException>(() => ((ITypeFinder)strings).FindType("System.String"));
+        var failure = Assert.Throws<CompilerException>(() => ((ITypeFinder)strings).FindType("System.String", "a test"));
         Assert.Equal(DiagnosticCode.AssemblyResolution, failure.Diagnostic.Code);
         Assert.Contains($"defined in {own.Key.Assembly.Name}, {CoreLibrary.Name}", failure.Message, StringComparison.Ordinal);
+    }
+
+    // A type that no assembly declares is named with the feature that needs it.
+    [Fact]
+    public void AMissingTypeIsNamedWithTheFeatureThatNeedsIt()
+    {
+        var finder = new MetadataTypeFinder([MetadataActorTestData.Type],
+            MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver());
+
+        var failure = Assert.Throws<CompilerException>(() => finder.FindType("System.Delegate", "a delegate"));
+
+        Assert.Equal(DiagnosticCode.AssemblyResolution, failure.Diagnostic.Code);
+        Assert.Equal("type 'System.Delegate' was not found: it is needed for a delegate", failure.Diagnostic.Message);
+        Assert.Throws<ArgumentException>("feature", () => finder.FindType("Test.Namespace.Sample", " "));
+        Assert.Throws<ArgumentNullException>("feature", () => finder.FindType("Test.Namespace.Sample", null!));
     }
 
     [Fact]
@@ -110,13 +125,13 @@ public sealed class MetadataTypeFinderTests
             [MetadataActorTestData.Type],
             MetadataActorTestData.CreateAvailabilityValidator(), new TypeNamesakeResolver());
 
-        _ = ((ITypeFinder)finder).FindType("Test.Namespace.Sample");
+        _ = ((ITypeFinder)finder).FindType("Test.Namespace.Sample", "a test");
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < 256; index++)
         {
             Assert.Same(
                 MetadataActorTestData.Type,
-                ((ITypeFinder)finder).FindType("Test.Namespace.Sample"));
+                ((ITypeFinder)finder).FindType("Test.Namespace.Sample", "a test"));
         }
         var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 

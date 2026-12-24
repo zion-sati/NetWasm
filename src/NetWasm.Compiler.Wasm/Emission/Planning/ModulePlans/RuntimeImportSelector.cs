@@ -63,6 +63,8 @@ internal sealed class RuntimeImportSelector : IRuntimeImportSelector
             calledIntrinsics.Overlaps(EventLoopCollectionIntrinsics),
             calledIntrinsics.Contains(RuntimeIntrinsic.GcCollectYoung),
             request.SharedArrays is not null,
-            calledIntrinsics.Contains(RuntimeIntrinsic.ReportDispatchMiss));
+            calledIntrinsics.Contains(RuntimeIntrinsic.ReportDispatchMiss),
+            request.SnapshotStartup,
+            request.CheckAccesses);
     }
 }

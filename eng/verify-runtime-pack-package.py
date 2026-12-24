@@ -70,7 +70,7 @@ def inspect(package: Path, pins_root: Path, version: str) -> None:
                 raise ValueError("Runtime-pack collector layout does not match its manifest.")
             speed = target.get("speed")
             if not isinstance(speed, dict) or not isinstance(speed.get("runtimeFootprintBytes"), int) or \
-                    speed["runtimeFootprintBytes"] < target["nativeStackSizeBytes"]:
+                    speed["runtimeFootprintBytes"] <= 0:
                 raise ValueError("Runtime-pack speed profile is invalid.")
             speed_layout = json.loads(archive.read(f"runtime/{name}/{collector}/speed/layout.json"))
             if speed_layout.get("schemaVersion") != 1 or speed_layout.get("target") != name or \

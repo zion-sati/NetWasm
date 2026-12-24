@@ -95,7 +95,7 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
         var (kickoff, kickoffBody, moveNext, moveNextBody) = Machine("Machines", "Sum");
         Assert.False(Kept(_rewriter.Rewrite(kickoff, kickoffBody, (moveNext, moveNextBody))));
         // A struct's async method is no kickoff the rewrite takes, whatever machine it is given.
-        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Valued");
+        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Valued", "a test");
         var get = owner.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "Get");
         var valued = new MethodInstanceModel(get, CliTypeIdentity.FromDefinition(owner), [], get.Signature);
         Assert.True(Kept(_rewriter.Rewrite(valued, Decoded(valued), (moveNext, moveNextBody))));
@@ -378,7 +378,7 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     private (MethodInstanceModel Kickoff, CilMethodBody KickoffBody, MethodInstanceModel MoveNext, CilMethodBody MoveNextBody)
         Machine(string type, string method)
     {
-        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType(type);
+        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType(type, "a test");
         var kickoff = owner.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == method);
         var moveNext = _methods.GetMethod(kickoff.StateMachineMoveNext!.Value);
         var machine = MetadataCapabilityTestData.Types(_lease.Snapshot).GetTypeDefinition(moveNext.DeclaringType);

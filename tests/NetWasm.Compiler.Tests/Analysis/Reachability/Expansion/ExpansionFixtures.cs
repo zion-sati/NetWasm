@@ -28,12 +28,12 @@ internal static class ExpansionFixtures
 // A closure's session over a small world of types: every method is one the import classifier handles.
 internal sealed class ExpansionSession
 {
-    public ExpansionSession()
+    public ExpansionSession(bool failedChecksTrap = false)
     {
         World = new World();
         Session = new ReachabilitySession(Ledger, new ReachableMethodAnalysisSession(World, World, new Lifetime()), World, World,
             ImmutableHashSet<EntityKey>.Empty, null, null, World, null!, World, World, World, World, World, World, World,
-            new NullableTypeResolver(), World, World, World, World, World, World);
+            new NullableTypeResolver(), World, World, World, World, World, World, failedChecksTrap);
     }
 
     public ReachabilityLedger Ledger { get; } = new();
@@ -88,7 +88,7 @@ internal sealed class World : IReachableMethodPrefetcher, IReachableMethodBatchA
     // A constructed type of the definition.
     public void Alias(CliTypeIdentity constructed, EntityKey definition) => _constructed.Add(constructed, definition);
 
-    public TypeDefinitionModel FindType(string fullName) =>
+    public TypeDefinitionModel FindType(string fullName, string feature) =>
         _types.Values.Single(type => $"{type.Definition.Namespace}.{type.Definition.Name}" == fullName).Definition;
 
     public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>

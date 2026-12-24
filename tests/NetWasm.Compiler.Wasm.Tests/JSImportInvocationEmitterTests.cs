@@ -53,7 +53,7 @@ public sealed class JSImportInvocationEmitterTests
                 HostCallbacks = ImmutableDictionary<(EntityKey, int), HostCallbackDeclaration>
                     .Empty.Add(
                         (EntryKey, 0),
-                        new HostCallbackDeclaration(EntryKey, 0, callbackMethod, "callback")),
+                        new HostCallbackDeclaration(EntryKey, 0, callbackMethod)),
             };
         }
         var arguments = new RecordingArgumentEmitter();

@@ -100,7 +100,7 @@ public sealed class AsyncJSImportCallEmitterTests
                 // A callback argument's handle passes to JavaScript instead of through the argument emitter.
                 HostCallbacks = callback
                     ? ImmutableDictionary<(EntityKey, int), HostCallbackDeclaration>.Empty.Add(
-                        (EntryKey, 0), new HostCallbackDeclaration(EntryKey, 0, method, "callback"))
+                        (EntryKey, 0), new HostCallbackDeclaration(EntryKey, 0, method))
                     : ImmutableDictionary<(EntityKey, int), HostCallbackDeclaration>.Empty,
             },
         };

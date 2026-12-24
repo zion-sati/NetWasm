@@ -299,6 +299,21 @@ test("request timeouts abort the fetch and the body reads", async () => {
   assert.ok(controller);
 });
 
+test("a request the guest cancels aborts its fetch", async () => {
+  let signal;
+  const { types, client } = http((_url, options) => new Promise((_, reject) => {
+    ({ signal } = options);
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }));
+  const { outgoing } = request(types);
+  const sending = client.send(outgoing);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(signal.aborted, false);
+  sending[Symbol.for("dispose")]();
+  assert.equal(signal.aborted, true);
+  assert.equal((await sending).tag, "err");
+});
+
 test("a body that fails or is left early ends its trailers with an error", async () => {
   const broken = http(async () => new Response(new ReadableStream({
     pull(stream) { stream.error(new Error("reset")); },

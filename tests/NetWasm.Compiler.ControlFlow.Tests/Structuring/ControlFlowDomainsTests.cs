@@ -95,7 +95,7 @@ public sealed class ControlFlowDomainsTests
         for (var handler = 0; handler < handlers; handler++)
         {
             var entry = 1 + handler * 3;
-            Assert.Equal([entry + 1], finder.Find(graph, [entry + 1, entry + 2], index[handler + 1], index));
+            Assert.Equal([entry + 1], finder.Find(graph, graph, [entry + 1, entry + 2], index[handler + 1], index));
         }
         Assert.InRange(started.Elapsed.TotalSeconds, 0, 10);
     }

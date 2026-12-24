@@ -42,7 +42,7 @@ public sealed class ConstrainedCallTargetComposedTests
 
     private sealed class NoTypes : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException(fullName);
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException(fullName);
     }
 
     private sealed class NoImplementations : IMethodImplementationResolver

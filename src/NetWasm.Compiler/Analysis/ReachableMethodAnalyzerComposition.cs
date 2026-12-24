@@ -28,7 +28,9 @@ internal static class ReachableMethodAnalyzerComposition
         ITypedStackValidatorFactory stackValidators,
         IControlFlowGraphBuilder graphBuilder,
         IReachabilityInstructionAnalyzer instructionAnalyzer,
-        ITypeSwitchPartitioner typeSwitches) =>
+        ITypeSwitchPartitioner typeSwitches,
+        IMethodContributionFingerprinter contributions,
+        IMethodItemFingerprinter items) =>
         new ReachableMethodAnalyzer(
             new StartingBodyReader(methodBodies, specializer, new ReoptimizationClassifier()),
             new ReachableBodyOptimizer(
@@ -38,6 +40,6 @@ internal static class ReachableMethodAnalyzerComposition
             instructionAnalyzer,
             new RemovedConstructionFinder(graphBuilder, typeSwitches, instructionAnalyzer, new UnreachableCodeEraser(new UnreachableInstructionEraser())),
             new TypeSwitchFactsBuilder(),
-            new MethodContributionFingerprinter(new YoungConstructorChainReader(), new CollectionReturnPathAnalyzer(), new TypeSwitchGroupFactNamer(),
-                new FieldWriteFinder(new ControlTargetFinder()), new UnconditionalSafepointClassifier()));
+            contributions,
+            items);
 }

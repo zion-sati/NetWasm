@@ -81,12 +81,16 @@ public sealed class NetWasmCompileTask : ToolTask
     // build fails calls into modules it does not link.
     public ITaskItem[] NativeLibraries { get; set; } = [];
     public bool LinkedNativeOnly { get; set; }
+    // A list of calls that call another method instead, which an earlier build step wrote; empty for none.
+    public string? CallReplacementsPath { get; set; }
     // NetWasmMissingApiAsError: a reached method naming a member its declaring type lacks fails the compile, rather
     // than compiling to a body that throws MissingMethodException or MissingFieldException.
     public bool MissingApiAsError { get; set; }
     // NetWasmJavaScriptInteropAsError: a program no JavaScript host runs fails the compile if it reaches JavaScript
     // interop, rather than compiling it to throw PlatformNotSupportedException.
     public bool JavaScriptInteropAsError { get; set; }
+    // NetWasmBarebones: a program without exceptions, whose failed checks trap.
+    public bool Barebones { get; set; }
     // NetWasmReceiverFlowAudit: a qualification build whose precise dispatch sites fail fast on a receiver outside
     // the receiver flow analysis's set.
     public bool ReceiverFlowAudit { get; set; }
@@ -108,6 +112,8 @@ public sealed class NetWasmCompileTask : ToolTask
     public bool Timings { get; set; }
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
+    // Vector operations whose results may depend on the hardware use relaxed SIMD.
+    public bool RelaxedSimd { get; set; }
     public bool CompileAsLibrary { get; set; }
     // A plain core module of the selected WIT world, without WASI (-target:coremodule).
     public bool PlainCoreModule { get; set; }
@@ -162,6 +168,9 @@ public sealed class NetWasmCompileTask : ToolTask
     public string ManagedDeadValueElimination { get; set; } = "Auto";
     public string ManagedStaticPreinitialization { get; set; } = "Auto";
     public string ManagedConstantMathFolding { get; set; } = "Auto";
+
+    public string ManagedConditionalLoopVectorization { get; set; } = "Auto";
+    public string StartupSnapshot { get; set; } = "Auto";
 
     protected override string ToolName => "nwc";
 
@@ -307,6 +316,7 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitchIfNotNull("-nativearchive:", $"{library}={archive}");
         }
+        AppendIfNotEmpty(builder, "-callreplacements:", CallReplacementsPath);
         if (MissingApiAsError)
         {
             builder.AppendSwitch("-missingapierror+");
@@ -314,6 +324,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (JavaScriptInteropAsError)
         {
             builder.AppendSwitch("-javascriptinteroperror+");
+        }
+        if (Barebones)
+        {
+            builder.AppendSwitch("-barebones+");
         }
         if (ReceiverFlowAudit)
         {
@@ -349,6 +363,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (CodeSplitting)
         {
             builder.AppendSwitch("-codesplitting+");
+        }
+        if (RelaxedSimd)
+        {
+            builder.AppendSwitch("-relaxedsimd+");
         }
         if (Timings)
         {
@@ -408,12 +426,17 @@ public sealed class NetWasmCompileTask : ToolTask
                      ("deadvalueelimination", ManagedDeadValueElimination),
                      ("staticpreinitialization", ManagedStaticPreinitialization),
                      ("constantmathfolding", ManagedConstantMathFolding),
+                     ("conditionalloopvectorization", ManagedConditionalLoopVectorization),
                  })
         {
             if (value is not ("" or "Auto"))
             {
                 builder.AppendSwitchIfNotNull($"-managed{name}:", value);
             }
+        }
+        if (StartupSnapshot is not ("" or "Auto"))
+        {
+            builder.AppendSwitchIfNotNull("-startupsnapshot:", StartupSnapshot);
         }
         return builder.ToString();
     }

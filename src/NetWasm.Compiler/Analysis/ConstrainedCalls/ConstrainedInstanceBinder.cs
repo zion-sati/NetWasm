@@ -10,13 +10,6 @@ internal sealed class ConstrainedInstanceBinder(IConstrainedInstanceBuilder inst
 {
     private readonly IConstrainedInstanceBuilder _instances = instances ?? throw new ArgumentNullException(nameof(instances));
 
-    public MethodInstanceModel Bind(ConstrainedCallSite site)
-    {
-        var typeArguments = site.Implementation.Key == site.Declaration.Key &&
-            site.Call.Operand is CilOperand.MethodInstance declarationCall &&
-            declarationCall.Value.DeclaringType.Shape == CliTypeShape.GenericInstantiation
-                ? declarationCall.Value.DeclaringType.TypeArguments
-                : site.TypeArguments;
-        return _instances.Build(site.Implementation, typeArguments, site.MethodArguments);
-    }
+    public MethodInstanceModel Bind(ConstrainedCallSite site) =>
+        _instances.Build(site.Implementation, site.TypeArguments, site.MethodArguments);
 }

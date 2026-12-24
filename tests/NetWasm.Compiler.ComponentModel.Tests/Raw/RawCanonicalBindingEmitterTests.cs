@@ -73,7 +73,7 @@ public sealed class RawCanonicalBindingEmitterTests
 
     [Theory]
     [InlineData("""{"kind":"u32"}""", "new", "needs a stream or future type")]
-    [InlineData("""{"kind":"stream","element":null}""", "cancel-read", "'cancel-read' is unsupported")]
+    [InlineData("""{"kind":"stream","element":null}""", "peek", "'peek' is unsupported")]
     public void RejectsPayloadBuiltInsItCannotPerform(string type, string operation, string message)
     {
         using var document = JsonDocument.Parse($$"""{"type":{{type}},"operation":"{{operation}}"}""");

@@ -18,13 +18,17 @@ internal interface IReachingStores
     IReadOnlyDictionary<int, ImmutableArray<int>>? Resolve(ControlFlowGraph graph, IReadOnlySet<int> slots);
 }
 
-// The slots a ReachingStores follows: the instructions that store and load them, and whether a slot's value when the
-// method starts counts as a definition. An argument's is its caller's; a local's is null, which adds nothing.
-internal sealed record StoredSlots(CilOperation Store, CilOperation Load, bool EnteredWithValue)
+// The slots a ReachingStores follows: the instructions that store, load and take the address of them, and whether a slot's
+// value when the method starts counts as a definition. An argument's is its caller's; a local's is null, which
+// adds nothing for most callers.
+internal sealed record StoredSlots(CilOperation Store, CilOperation Load, CilOperation Address, bool EnteredWithValue)
 {
-    internal static StoredSlots Locals { get; } = new(CilOperation.StoreLocal, CilOperation.LoadLocal, false);
+    internal static StoredSlots Locals { get; } = new(CilOperation.StoreLocal, CilOperation.LoadLocal, CilOperation.LoadLocalAddress, false);
 
-    internal static StoredSlots Arguments { get; } = new(CilOperation.StoreArgument, CilOperation.LoadArgument, true);
+    // The locals for a caller that must know where one may still hold the null it starts with.
+    internal static StoredSlots LocalsAndTheirStart { get; } = Locals with { EnteredWithValue = true };
+
+    internal static StoredSlots Arguments { get; } = new(CilOperation.StoreArgument, CilOperation.LoadArgument, CilOperation.LoadArgumentAddress, true);
 }
 
 // Reaching definitions over a body's blocks for the slots given: a load reads the stores that reach it on some path,

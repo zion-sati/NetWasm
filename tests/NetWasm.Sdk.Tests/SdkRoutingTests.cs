@@ -130,6 +130,75 @@ public sealed class SdkRoutingTests
         Assert.Equal("false", library.Property("_NetWasmBuildsModule"));
     }
 
+    // A barebones module has no core library, so nothing that needs one applies: no package of NetWasm.App, no attributes the
+    // build writes, no WIT world and no runtime module.
+    [Fact]
+    public void ABarebonesModuleTakesNothingThatNeedsACoreLibrary()
+    {
+        using var project = EvaluationProject.Create("""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>CoreModule</OutputType>
+            <NetWasmBarebones>true</NetWasmBarebones>
+            <ImplicitUsings>enable</ImplicitUsings>
+            """);
+
+        Assert.Equal("Library", project.Property("OutputType"));
+        Assert.Equal("true", project.Property("_NetWasmBarebonesModule"));
+        Assert.Equal("false", project.Property("_NetWasmPlainCoreModule"));
+        Assert.Equal("false", project.Property("_NetWasmBuildsModule"));
+        Assert.Equal("true", project.Property("NetWasmRequiresHostTools"));
+        Assert.Equal("disable", project.Property("ImplicitUsings"));
+        Assert.Equal("false", project.Property("GenerateAssemblyInfo"));
+        Assert.Equal("false", project.Property("GenerateTargetFrameworkAttribute"));
+        Assert.DoesNotContain("NetWasm.App", project.Items("PackageReference"));
+        Assert.EndsWith("/barebones/NetWasm.CoreLib.dll", project.Property("_NetWasmBarebonesLibrary"), StringComparison.Ordinal);
+
+        using var library = EvaluationProject.Create("""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>Library</OutputType>
+            <NetWasmBarebones>true</NetWasmBarebones>
+            """);
+        Assert.Empty(library.Property("_NetWasmBarebonesModule"));
+        Assert.EndsWith("/barebones/NetWasm.CoreLib.dll", library.Property("_NetWasmBarebonesLibrary"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<NetWasmBarebones>false</NetWasmBarebones>")]
+    [InlineData("")]
+    public void AProjectWithoutTheSwitchHasNoBarebonesStep(string barebones)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>CoreModule</OutputType>
+            {barebones}
+            """);
+
+        Assert.Equal("true", project.Property("_NetWasmPlainCoreModule"));
+        Assert.Empty(project.Property("_NetWasmBarebonesModule"));
+        Assert.Empty(project.Property("_NetWasmBarebonesLibrary"));
+    }
+
+    [Fact]
+    public void ABarebonesProjectCanSupplyItsOwnSystemLibrary()
+    {
+        using var named = EvaluationProject.Create("""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>CoreModule</OutputType>
+            <NetWasmBarebones>true</NetWasmBarebones>
+            <NetWasmBarebonesSystemLibrary>lib/Mine.dll</NetWasmBarebonesSystemLibrary>
+            """);
+        using var none = EvaluationProject.Create("""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>CoreModule</OutputType>
+            <NetWasmBarebones>true</NetWasmBarebones>
+            <NetWasmBarebonesSystemLibrary>None</NetWasmBarebonesSystemLibrary>
+            """);
+
+        Assert.EndsWith(Path.Combine("lib", "Mine.dll"), named.Property("_NetWasmBarebonesLibrary"), StringComparison.Ordinal);
+        Assert.True(Path.IsPathRooted(named.Property("_NetWasmBarebonesLibrary")));
+        Assert.Empty(none.Property("_NetWasmBarebonesLibrary"));
+    }
+
     // A component compiles its world as a library and packages it with WASI; the toolchain's
     // package, which holds the command and service worlds, is its default WIT.
     [Fact]
@@ -215,13 +284,14 @@ public sealed class SdkRoutingTests
     }
 
     [Theory]
-    [InlineData("", "page", "True", "False", "False")]
-    [InlineData("<NetWasmJavaScriptHosts>worker</NetWasmJavaScriptHosts>", "worker", "False", "True", "False")]
-    [InlineData("<NetWasmJavaScriptHosts> Page; Worker </NetWasmJavaScriptHosts>", " Page; Worker ", "True", "True", "False")]
-    [InlineData("<NetWasmJavaScriptHosts>node</NetWasmJavaScriptHosts>", "node", "False", "False", "True")]
-    [InlineData("<NetWasmJavaScriptHosts>page;Node</NetWasmJavaScriptHosts>", "page;Node", "True", "False", "True")]
+    [InlineData("", "page", "True", "False", "False", "False")]
+    [InlineData("<NetWasmJavaScriptHosts>worker</NetWasmJavaScriptHosts>", "worker", "False", "True", "False", "False")]
+    [InlineData("<NetWasmJavaScriptHosts> Page; Worker </NetWasmJavaScriptHosts>", " Page; Worker ", "True", "True", "False", "False")]
+    [InlineData("<NetWasmJavaScriptHosts>node</NetWasmJavaScriptHosts>", "node", "False", "False", "True", "False")]
+    [InlineData("<NetWasmJavaScriptHosts>page;Node</NetWasmJavaScriptHosts>", "page;Node", "True", "False", "True", "False")]
+    [InlineData("<NetWasmJavaScriptHosts>custom</NetWasmJavaScriptHosts>", "custom", "False", "False", "False", "True")]
     public void JsModuleSelectsItsJavaScriptHosts(
-        string hosts, string expected, string page, string worker, string node)
+        string hosts, string expected, string page, string worker, string node, string custom)
     {
         using var project = EvaluationProject.Create($"""
             <TargetFramework>netwasm0.1</TargetFramework>
@@ -233,6 +303,7 @@ public sealed class SdkRoutingTests
         Assert.Equal(page, project.Property("_NetWasmJavaScriptPageHost"));
         Assert.Equal(worker, project.Property("_NetWasmJavaScriptWorkerHost"));
         Assert.Equal(node, project.Property("_NetWasmJavaScriptNodeHost"));
+        Assert.Equal(custom, project.Property("_NetWasmJavaScriptCustomHost"));
         Assert.Equal(0, project.RunTarget("NetWasmSdkValidateJavaScriptHosts").ExitCode);
     }
 
@@ -351,6 +422,26 @@ public sealed class SdkRoutingTests
         var parent = Path.Combine(project.ProjectDirectory, onBuild ? "bin" : "obj") + Path.DirectorySeparatorChar;
         Assert.True(root.StartsWith(parent, StringComparison.Ordinal) && root.EndsWith(".netwasm", StringComparison.Ordinal),
             $"{root} is not a .netwasm directory under {parent}");
+    }
+
+    // The development levels keep the interpreter: their builds stay quick, and hot reload edits what they compiled.
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("<NetWasmOptimization>O1</NetWasmOptimization>", true)]
+    [InlineData("<NetWasmOptimization>O3</NetWasmOptimization>", true)]
+    [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", true)]
+    [InlineData("<NetWasmOptimization>O0</NetWasmOptimization>", false)]
+    [InlineData("<NetWasmOptimization>None</NetWasmOptimization>", false)]
+    [InlineData("<NetWasmBuildTimeRegex>false</NetWasmBuildTimeRegex>", false)]
+    public void ConstantRegexPatternsCompileAtBuildTimeExceptAtDevelopmentLevels(string properties, bool compiles)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            {properties}
+            """, includeCompilerTargets: true);
+
+        Assert.Equal(compiles ? "true" : string.Empty, project.Property("_NetWasmCompilesConstantRegexes"));
     }
 
     // Issue #140: dotnet run computes its command with ComputeRunArguments, and
@@ -1401,6 +1492,8 @@ public sealed class SdkRoutingTests
         Assert.Equal("false", defaultPolicy.Property("NetWasmOptimizerConverge"));
         // Nor does it merge similar functions unless a project asks.
         Assert.Equal("false", defaultPolicy.Property("NetWasmOptimizerMergeSimilarFunctions"));
+        // Relaxed SIMD changes which engines run the program, so a project asks for it.
+        Assert.Equal("false", defaultPolicy.Property("NetWasmRelaxedSimd"));
         Assert.Equal("Auto", defaultPolicy.Property(
             "NetWasmManagedLoopInvariantFieldHoisting"));
         Assert.Equal("Auto", defaultPolicy.Property(
@@ -1421,6 +1514,8 @@ public sealed class SdkRoutingTests
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDeadValueElimination"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedStaticPreinitialization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConstantMathFolding"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConditionalLoopVectorization"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmStartupSnapshot"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDevirtualization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedAllocationElimination"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedLoopRotation"));
@@ -1471,6 +1566,8 @@ public sealed class SdkRoutingTests
     [InlineData("NetWasmManagedDeadValueElimination")]
     [InlineData("NetWasmManagedStaticPreinitialization")]
     [InlineData("NetWasmManagedConstantMathFolding")]
+    [InlineData("NetWasmManagedConditionalLoopVectorization")]
+    [InlineData("NetWasmStartupSnapshot")]
     [InlineData("NetWasmManagedDevirtualization")]
     [InlineData("NetWasmManagedAllocationElimination")]
     [InlineData("NetWasmManagedLoopRotation")]
@@ -1544,6 +1641,8 @@ public sealed class SdkRoutingTests
                      "$(NetWasmManagedDeadValueElimination)",
                      "$(NetWasmManagedStaticPreinitialization)",
                      "$(NetWasmManagedConstantMathFolding)",
+                     "$(NetWasmManagedConditionalLoopVectorization)",
+                     "$(NetWasmStartupSnapshot)",
                      "$(NetWasmManagedDevirtualization)",
                      "$(NetWasmManagedAllocationElimination)",
                      "$(NetWasmManagedLoopRotation)",
@@ -1598,6 +1697,8 @@ public sealed class SdkRoutingTests
         Assert.Equal("$(NetWasmManagedDeadValueElimination)", (string?)compilation.Attribute("ManagedDeadValueElimination"));
         Assert.Equal("$(NetWasmManagedStaticPreinitialization)", (string?)compilation.Attribute("ManagedStaticPreinitialization"));
         Assert.Equal("$(NetWasmManagedConstantMathFolding)", (string?)compilation.Attribute("ManagedConstantMathFolding"));
+        Assert.Equal("$(NetWasmManagedConditionalLoopVectorization)", (string?)compilation.Attribute("ManagedConditionalLoopVectorization"));
+        Assert.Equal("$(NetWasmStartupSnapshot)", (string?)compilation.Attribute("StartupSnapshot"));
         Assert.Equal("$(NetWasmManagedDevirtualization)", (string?)compilation.Attribute("ManagedDevirtualization"));
         Assert.Equal("$(NetWasmManagedAllocationElimination)", (string?)compilation.Attribute("ManagedAllocationElimination"));
         Assert.Equal("$(NetWasmManagedLoopRotation)", (string?)compilation.Attribute("ManagedLoopRotation"));
@@ -1636,6 +1737,7 @@ public sealed class SdkRoutingTests
                      "$(NetWasmOptimizerConverge)",
                      "$(NetWasmOptimizerMergeSimilarFunctions)",
                      "$(NetWasmOptimizerLowMemoryUnused)",
+                     "relaxedSimd=true",
                      "$(NetWasmTarget)",
                      "$(NetWasmWorld)",
                      "$(_NetWasmComponentWitPath)",
@@ -1647,6 +1749,7 @@ public sealed class SdkRoutingTests
                      "$(NetWasmWasmToolsModulePath)",
                      "$(NetWasmBinaryenWasmOptPath)",
                      "$(NetWasmBinaryenWasmMergePath)",
+                     "$(NetWasmBinaryenWasmCtorEvalPath)",
                      "%(NetWasmComponentRuntime.FullPath)",
                      "%(NetWasmComponentWitVariant.FullPath)",
                  })
@@ -1669,6 +1772,7 @@ public sealed class SdkRoutingTests
             Assert.Contains("$(NetWasmWasmToolsModulePath)", inputs, StringComparison.Ordinal);
             Assert.Contains("$(NetWasmBinaryenWasmOptPath)", inputs, StringComparison.Ordinal);
             Assert.Contains("$(NetWasmBinaryenWasmMergePath)", inputs, StringComparison.Ordinal);
+            Assert.Contains("$(NetWasmBinaryenWasmCtorEvalPath)", inputs, StringComparison.Ordinal);
             Assert.Contains("$(NetWasmPackagingIdentityPath)", inputs, StringComparison.Ordinal);
             var task = Assert.Single(packaging.Elements(), element => element.Name.LocalName is
                 "NetWasmComponentizeTask" or "NetWasmLinkRawModuleTask");
@@ -1752,24 +1856,28 @@ public sealed class SdkRoutingTests
         }
     }
 
-    // LINQ's size-optimized mode follows the optimization preset: the speed presets take the speed-optimized
-    // iterators, the size presets, O0 and the unset Release default (Oz) the size-optimized ones, and a project's own
-    // setting wins.
+    // LINQ's size-optimized mode follows the optimization preset: O0, None and the unset Debug default (O0) take the
+    // size-optimized iterators, every other preset and the unset Release default (Oz) the speed-optimized ones, and a
+    // project's own setting wins.
     [Theory]
-    [InlineData("", "true")]
-    [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", "true")]
-    [InlineData("<NetWasmOptimization>Os</NetWasmOptimization>", "true")]
+    [InlineData("", "true", "Debug")]
+    [InlineData("", "false")]
+    [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", "false", "Debug")]
+    [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", "false")]
+    [InlineData("<NetWasmOptimization>Os</NetWasmOptimization>", "false")]
+    [InlineData("<NetWasmOptimization>None</NetWasmOptimization>", "true")]
     [InlineData("<NetWasmOptimization>O0</NetWasmOptimization>", "true")]
     [InlineData("<NetWasmOptimization>O1</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O2</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O3</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O3</NetWasmOptimization><UseSizeOptimizedLinq>true</UseSizeOptimizedLinq>", "true")]
-    [InlineData("<UseSizeOptimizedLinq>false</UseSizeOptimizedLinq>", "false")]
-    public void SizeOptimizedLinqFollowsTheOptimizationPreset(string properties, string expected)
+    [InlineData("<NetWasmOptimization>O0</NetWasmOptimization><UseSizeOptimizedLinq>false</UseSizeOptimizedLinq>", "false")]
+    public void SizeOptimizedLinqFollowsTheOptimizationPreset(string properties, string expected, string configuration = "Release")
     {
         using var project = EvaluationProject.Create(
             "<TargetFramework>netwasm0.1</TargetFramework>" + properties,
-            "netwasm0.1");
+            "netwasm0.1",
+            configuration: configuration);
 
         Assert.Equal(expected, project.Property("UseSizeOptimizedLinq"));
     }
@@ -2027,9 +2135,16 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmJavaScriptPageHost=$(_NetWasmJavaScriptPageHost)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmJavaScriptWorkerHost=$(_NetWasmJavaScriptWorkerHost)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmJavaScriptNodeHost=$(_NetWasmJavaScriptNodeHost)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmJavaScriptCustomHost=$(_NetWasmJavaScriptCustomHost)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmWorkerKind=$(_NetWasmWorkerKind)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmCompilesConstantRegexes=$(_NetWasmCompilesConstantRegexes)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmCompileAsLibrary=$(_NetWasmCompileAsLibrary)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmPlainCoreModule=$(_NetWasmPlainCoreModule)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmBarebonesModule=$(_NetWasmBarebonesModule)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmBarebonesLibrary=$(_NetWasmBarebonesLibrary)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__ImplicitUsings=$(ImplicitUsings)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__GenerateAssemblyInfo=$(GenerateAssemblyInfo)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__GenerateTargetFrameworkAttribute=$(GenerateTargetFrameworkAttribute)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmComponentLibrary=$(_NetWasmComponentLibrary)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmBuildsModule=$(_NetWasmBuildsModule)" />
                     <Message Importance="High" Text="__NETWASM_PROP__CopyBuildOutputToPublishDirectory=$(CopyBuildOutputToPublishDirectory)" />
@@ -2102,6 +2217,7 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedInliningHints=$(NetWasmManagedInliningHints)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmOptimizerConverge=$(NetWasmOptimizerConverge)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmOptimizerMergeSimilarFunctions=$(NetWasmOptimizerMergeSimilarFunctions)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmRelaxedSimd=$(NetWasmRelaxedSimd)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedLoopInvariantFieldHoisting=$(NetWasmManagedLoopInvariantFieldHoisting)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStaticDataViewElimination=$(NetWasmManagedStaticDataViewElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedBranchPrefixDuplication=$(NetWasmManagedBranchPrefixDuplication)" />
@@ -2118,6 +2234,8 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDeadValueElimination=$(NetWasmManagedDeadValueElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStaticPreinitialization=$(NetWasmManagedStaticPreinitialization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConstantMathFolding=$(NetWasmManagedConstantMathFolding)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConditionalLoopVectorization=$(NetWasmManagedConditionalLoopVectorization)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmStartupSnapshot=$(NetWasmStartupSnapshot)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDevirtualization=$(NetWasmManagedDevirtualization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedAllocationElimination=$(NetWasmManagedAllocationElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedLoopRotation=$(NetWasmManagedLoopRotation)" />

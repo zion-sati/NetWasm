@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Interop;
@@ -27,7 +28,8 @@ internal sealed class InteropManifestStage(
         ArgumentNullException.ThrowIfNull(emitted);
         _stages.Start(run, "interop manifest", CompilerMetricStage.InteropManifest);
         var manifest = _manifests.Build(program, prepared.Exports, layouts.Snapshot,
-            [.. emitted.Result.ImportModules, .. run.Options.ImportModules]);
+            [.. emitted.Result.UnchangedImports.Select(import => import.Module), .. run.Options.ImportModules],
+            emitted.Result.UnchangedImports);
         _progress.Report(CompilerProgressStage.InteropManifest);
         return manifest;
     }

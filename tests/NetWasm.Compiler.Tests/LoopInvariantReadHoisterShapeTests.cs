@@ -181,7 +181,7 @@ public sealed class LoopInvariantReadHoisterShapeTests
         // The loop stores the slot its reads go through.
         ["slot-store"] = "Holder h = holder; int sum = 0; for (int i = 0; i < h.Count; i++) { sum += h.Value; h = other; } return sum;",
         // A test for a value type pushes a box, which the loop keeps.
-        ["value-type-test"] = "object o = count; int sum = 0; for (int i = 0; i < count; i++) { if (o is int) sum++; } return sum;",
+        ["value-type-test"] = "object o = count > 5 ? count : myClass1; int sum = 0; for (int i = 0; i < count; i++) { if (o is int) sum++; } return sum;",
         ["throwing-test"] = "int sum = 0; for (int i = 0; i < (count > 0 ? holder.Count : throw new System.InvalidOperationException()); i++) sum++; return sum;",
     };
 

@@ -47,6 +47,9 @@ internal sealed partial record ManagedStaticData
 
     public int TypeTableAddress { get; init; }
 
+    // The static data that only the runtime's setup reads.
+    public ImmutableArray<MemoryRegion> SetupOnlyData { get; init; } = [];
+
     // The assemblies Type.Assembly can report, at their type table index - 1; empty where unreachable.
     public ImmutableArray<AssemblyIdentity> RuntimeAssemblies { get; init; } = [];
 
@@ -63,8 +66,12 @@ internal sealed partial record ManagedStaticData
     public int TypeObjectSize { get; init; }
 
     // The shared arrays' cast table (SharedArrayTargetDataBuilder), and its entries after the shapes; 0 without one.
+    public int StringLiteralsStart { get; init; }
+    public int StringLiteralsEnd { get; init; }
     public int SharedArrayTargetsAddress { get; init; }
 
     public int SharedArrayTargetCount { get; init; }
 
+    // The table of StaticRootAddresses the runtime reads (StaticRootTableBuilder); 0 without any.
+    public int StaticRootTableAddress { get; init; }
 }

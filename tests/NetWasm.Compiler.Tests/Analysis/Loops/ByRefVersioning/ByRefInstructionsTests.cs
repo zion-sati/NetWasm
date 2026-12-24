@@ -24,7 +24,8 @@ public sealed class ByRefInstructionsTests
     public void ReadsTheIntrinsicACallInvokes()
     {
         Assert.Equal(RuntimeIntrinsic.UnsafeAdd, ByRefInstructions.Intrinsic(new Intrinsics(), Call(Add)));
-        Assert.Null(ByRefInstructions.Intrinsic(new Intrinsics(), Call(NonZero)));
+        Assert.Equal(RuntimeIntrinsic.NonZeroAddress, ByRefInstructions.Intrinsic(new Intrinsics(), Call(NonZero)));
+        Assert.Null(ByRefInstructions.Intrinsic(new Intrinsics(), Call(Other)));
         Assert.Null(ByRefInstructions.Intrinsic(new Intrinsics(), I(CilOperation.Nop)));
     }
 

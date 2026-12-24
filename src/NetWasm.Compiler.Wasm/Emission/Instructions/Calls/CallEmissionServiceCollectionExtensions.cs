@@ -37,6 +37,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<JSImportCallEmitter>();
         services.AddSingleton<AsyncJSImportCallEmitter>();
         services.AddSingleton<DirectCallEmitter>();
+        services.AddSingleton<IHostCallBoundaryEmitter, HostCallBoundaryEmitter>();
         services.AddSingleton<INativeAbiCallEmitter, NativeAbiCallEmitter>();
         services.AddSingleton<NativeCallEmitter>();
         services.AddSingleton<ISharedVirtualDispatchPolicy, SharedVirtualDispatchPolicy>();

@@ -62,6 +62,26 @@ public sealed class LinkedCorpusObservationProcessTests
         Assert.Equal(("module", "manifest"), (result.ModuleSha256, result.ManifestSha256));
     }
 
+    [Fact]
+    public void AFailedRunShowsTheEndOfWhatItWrote()
+    {
+        var dependencies = new Dependencies
+        {
+            ProcessResult = new(QualifiedProcessCompletion.Exited, 1,
+                "first line" + new string('o', 4000), "short report", TimeSpan.Zero),
+        };
+
+        var failure = Assert.Throws<LinkedCorpusObservationException>(() =>
+            CreateProcess(dependencies).Observe(
+                LinkedCorpusObservationResponseParserTests.CreateRequest(),
+                ImmutableDictionary<int, string>.Empty, Environment, TestContext.Current.CancellationToken));
+
+        Assert.Contains("completion=Exited, exit=1", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("stderr: short report", failure.Message, StringComparison.Ordinal);
+        Assert.EndsWith("stdout: ..." + new string('o', 4000), failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("first line", failure.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(1, 0, 1)]
     [InlineData(2, 1, null)]

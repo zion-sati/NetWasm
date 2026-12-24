@@ -128,10 +128,16 @@ function validateImports(imports) {
   }
 }
 
+// The JavaScript function an import calls. Its name in the module differs when several methods import one function.
+export function importedFunctionName(descriptor) {
+  return descriptor.function ?? descriptor.name;
+}
+
 function validateImportDescriptor(descriptor) {
   if (descriptor == null
       || typeof descriptor.module !== "string" || descriptor.module.length === 0
       || typeof descriptor.name !== "string" || descriptor.name.length === 0
+      || descriptor.function !== undefined && (typeof descriptor.function !== "string" || descriptor.function.length === 0)
       || !Array.isArray(descriptor.parameters)
       || !isAbiType(descriptor.result)
       || descriptor.parameters.some(type => !isAbiType(type))

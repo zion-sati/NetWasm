@@ -28,7 +28,7 @@ u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type_id)
 
 int main(void)
 {
-    initialize(0, 8, 8);
+    initialize(0, 8);
     initialize_finalization();
     uintptr_t bitmap = 0;
     mark_word(&bitmap, 1);

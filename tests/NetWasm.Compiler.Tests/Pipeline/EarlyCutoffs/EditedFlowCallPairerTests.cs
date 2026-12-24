@@ -64,12 +64,5 @@ public sealed class EditedFlowCallPairerTests
             {
                 [Caller.CanonicalName] = new("App", 0x06000001, default) { FlowSites = before },
             },
-            Preparation());
-
-    private static CompilationPreparation Preparation() => new(
-        ComponentBoundaryContract.Empty, new(Caller.Definition, []), [], ReachabilityRoots.Empty, null, null,
-        new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
-            WasmInlineAnnotationSelection.SizeAware, WasmInlineAnnotationSelection.SizeAware)
-        { ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall },
-        PlatformWorldCapabilities.Of(false, false, false));
+            EditedMethodFixtures.Preparation());
 }

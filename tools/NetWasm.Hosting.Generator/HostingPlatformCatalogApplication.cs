@@ -4,6 +4,7 @@
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.ComponentModel.Worlds;
+using NetWasm.Hosting.Generator.WasiTypes;
 
 namespace NetWasm.Hosting.Generator;
 
@@ -18,6 +19,7 @@ internal sealed class HostingPlatformCatalogApplication(
     IWitInterfaceCatalogBuilder catalogs,
     IHostingPlatformCatalogProjector projector,
     IHostingPlatformCatalogJavaScriptWriter writer,
+    IWasiTypesWriter types,
     ITextFileWriter outputs,
     IWitWorldSelector worldSelector) :
     IHostingPlatformCatalogApplication
@@ -33,6 +35,8 @@ internal sealed class HostingPlatformCatalogApplication(
         throw new ArgumentNullException(nameof(projector));
     private readonly IHostingPlatformCatalogJavaScriptWriter _writer = writer ??
         throw new ArgumentNullException(nameof(writer));
+    private readonly IWasiTypesWriter _types = types ??
+        throw new ArgumentNullException(nameof(types));
     private readonly ITextFileWriter _outputs = outputs ??
         throw new ArgumentNullException(nameof(outputs));
     private readonly IWitWorldSelector _worldSelector = worldSelector ??
@@ -43,10 +47,10 @@ internal sealed class HostingPlatformCatalogApplication(
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(standardOutput);
         ArgumentNullException.ThrowIfNull(standardError);
-        if (arguments.Length != 2 || arguments.Any(string.IsNullOrWhiteSpace))
+        if (arguments.Length != 3 || arguments.Any(string.IsNullOrWhiteSpace))
         {
             standardError.WriteLine(
-                "usage: NetWasm.Hosting.Generator <normalized-wit-json> <output-esm>");
+                "usage: NetWasm.Hosting.Generator <normalized-wit-json> <output-esm> <output-types>");
             return 2;
         }
 
@@ -57,6 +61,7 @@ internal sealed class HostingPlatformCatalogApplication(
             var catalog = _catalogs.Build(document, world);
             var projected = _projector.Project(catalog);
             _outputs.Write(arguments[1], _writer.Write(projected));
+            _outputs.Write(arguments[2], _types.Write(document));
             standardOutput.WriteLine(
                 $"Generated {projected.Providers.Length} platform providers from " +
                 $"{catalog.Interfaces.Length} imported interfaces for {catalog.World}.");

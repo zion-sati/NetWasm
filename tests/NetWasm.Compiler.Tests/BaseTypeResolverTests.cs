@@ -158,7 +158,7 @@ public sealed class BaseTypeResolverTests
 
         internal int Calls { get; private set; }
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Calls++;
             if (_throwOnCall)

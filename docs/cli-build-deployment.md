@@ -52,6 +52,11 @@ world.
 `error NW1234: message`, the form MSBuild reads as a build error, and exits
 with code 1. `nwc -help` lists every option.
 
+The SDK passes a project's feature switches to `nwc`. Run directly, `nwc` takes
+them as `-featureswitch:<name>=<true|false>`. Without
+`System.Resources.UseSystemResourceKeys`, the framework's messages are full text;
+SDK builds set it to true, for resource keys.
+
 `-diagnosticlog:<path>` enables the structured compiler `ILogger` stream
 and writes JSON Lines to that file. `-diagnosticloglevel:<level>` sets the
 least severe entries it keeps: `Trace`, `Debug` (the default), `Information`,

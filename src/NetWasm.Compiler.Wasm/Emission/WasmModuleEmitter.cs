@@ -29,6 +29,7 @@ internal sealed class WasmModuleEmitter(
     IManagedDefinitionSetAppender managedDefinitions,
     IConstructedMethodSetAppender constructedMethods,
     IManagedThrowFunctionAppender managedThrowFunctions,
+    IRuledOutThrowFunctionAppender ruledOutThrowFunctions,
     IDelegateFunctionAppender delegateFunctions,
     ISharedVirtualDispatchFunctionAppender sharedVirtualDispatches,
     IJSImportForwarderFunctionAppender jsImportForwarders,
@@ -49,15 +50,20 @@ internal sealed class WasmModuleEmitter(
     IWasmModuleEmissionResultBuilder results,
     IStaticInitializerFunctionAppender staticInitializers,
     IRuntimeInitializerFunctionAppender runtimeInitializer,
+    IStartupSnapshotExportAppender startupSnapshots,
     ICompiledUnitSymbolBinder unitSymbols,
     ICompiledUnitPublisher units,
     ImplicitThrows.IImplicitThrowFolder implicitThrows,
     Outlining.IWasmFunctionOutliner outliner,
     Outlining.IWasmOutlineRegionSelectorProvider outlineSelectors,
-    IRequestedExportMethodSelector exportMethods) : IWasmModuleEmitter
+    IRequestedExportMethodSelector exportMethods,
+    CheckedAccesses.IMemoryAccessInstrumenter checkedAccesses,
+    IRuntimeImportResolver runtimeImports) : IWasmModuleEmitter
 {
     private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
     private readonly Outlining.IWasmFunctionOutliner _outliner = outliner;
+    private readonly CheckedAccesses.IMemoryAccessInstrumenter _checkedAccesses = checkedAccesses;
+    private readonly IRuntimeImportResolver _runtimeImports = runtimeImports;
     private readonly Outlining.IWasmOutlineRegionSelectorProvider _outlineSelectors = outlineSelectors;
     private readonly IRequestedExportMethodSelector _exportMethods =
         exportMethods ?? throw new ArgumentNullException(nameof(exportMethods));
@@ -72,6 +78,8 @@ internal sealed class WasmModuleEmitter(
         managedDefinitions;
     private readonly IConstructedMethodSetAppender _constructedMethods =
         constructedMethods;
+    private readonly IRuledOutThrowFunctionAppender _ruledOutThrowFunctions = ruledOutThrowFunctions ??
+        throw new ArgumentNullException(nameof(ruledOutThrowFunctions));
     private readonly IManagedThrowFunctionAppender _managedThrowFunctions =
         managedThrowFunctions;
     private readonly IDelegateFunctionAppender _delegateFunctions = delegateFunctions;
@@ -159,6 +167,7 @@ internal sealed class WasmModuleEmitter(
             plan.FunctionIndices.ManagedRethrowFunctionIndex,
             orderedMethods,
             functionIndices);
+        _ruledOutThrowFunctions.Append(functions, plan.FunctionIndices);
         _delegateFunctions.Append(
             functions,
             delegateInvokes,
@@ -195,9 +204,9 @@ internal sealed class WasmModuleEmitter(
             plan.StackTraceMethods,
             plan.RuntimeImportSelection)
         {
+            PatchReserve = request.PatchReserve,
             NativeCallbackReadinessAddress =
                 moduleData.NativeCallbackReadinessAddress,
-            StateRegistrationGuardAddress = moduleData.StateRegistrationGuardAddress,
             SidecarDescriptorAddress = moduleData.SidecarDescriptorAddress,
             SidecarSlotAddress = moduleData.SidecarSlotAddress,
             ModuleInitializers = [
@@ -215,7 +224,7 @@ internal sealed class WasmModuleEmitter(
 
         var callbackIndices = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
         _hostCallbacks.Append(functions, imports.Length, callbackIndices,
-            request.HostCallbacks, plan.FunctionIndices, initialization,
+            request, plan.FunctionIndices, initialization,
             plan.InteropImports, plan.RuntimeImportSelection, boundaryEntries);
 
         var asyncImportIndices = ImmutableDictionary.CreateBuilder<string, int>(
@@ -269,6 +278,7 @@ internal sealed class WasmModuleEmitter(
             nativeCallbackIndices,
             asyncImportIndices,
             asyncExportHelperIndices).ToList();
+        startupSnapshots.Append(exports, boundaryEntries, functions, imports.Length, initialization, _layouts.Target.Target);
 
         var componentRuntimeFeatures = _componentFunctions.Append(
             functions,
@@ -363,6 +373,13 @@ internal sealed class WasmModuleEmitter(
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)];
         }
+        if (plan.RuntimeImportSelection.IncludeStartupSnapshot)
+        {
+            runtimeFeatures = [.. runtimeFeatures
+                .Append(NetWasmRuntimeFeatureIds.StartupSnapshot)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
+        }
         if (request.StructuredDiagnostics)
         {
             runtimeFeatures = [.. runtimeFeatures
@@ -381,6 +398,12 @@ internal sealed class WasmModuleEmitter(
         if (request.FoldImplicitThrows)
         {
             _implicitThrows.Fold(functions, imports.Length, plan.FunctionIndices.ManagedThrowFunctionIndex);
+        }
+        // After every pass that writes code, so that it checks what the module really does.
+        if (request.CheckAccesses)
+        {
+            _checkedAccesses.Instrument(functions, imports.Length,
+                _runtimeImports.Resolve(RuntimeImportSymbol.CheckedAccess, plan.RuntimeImportSelection));
         }
         _moduleExportValidator.Validate(exports, nativeCallbackIndices);
         _boundaryPlans.Validate(functions, exports, imports.Length, boundaryEntries);

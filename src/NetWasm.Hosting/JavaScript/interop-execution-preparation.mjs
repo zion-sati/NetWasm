@@ -62,13 +62,14 @@ export function bindInteropExecutionInstance(request = {}) {
   }
 }
 
-export function closeInteropExecution(request = {}) {
+// `reason` is the failure that ended the program, or undefined when it was closed; the close action receives it.
+export function closeInteropExecution(request = {}, reason) {
   assertExactDataObject(request, closeKeys, "interop close request");
   const state = readState(request.preparation);
   if (state.phase === "closing" || state.phase === "closed") return;
   state.phase = "closing";
   try {
-    state.close();
+    state.close(reason);
   } finally {
     state.phase = "closed";
     state.instance = undefined;

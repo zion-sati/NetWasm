@@ -52,7 +52,7 @@ The publish directory is a static site:
 | `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
 | `browser/deployment.json`, `interop.json`, `runtime-layout.json` | The deployment manifest and what it describes |
-| `browser/netwasm.*.mjs`, `browser/<AssemblyName>.raw-adapter.mjs` | NetWasm's JavaScript host, split into chunks, and the program's adapter to it |
+| `browser/netwasm.*.mjs`, `browser/<AssemblyName>.raw-adapter.mjs` | NetWasm's JavaScript host, split into chunks, and the program's adapter to it. With `NetWasmRawWasm`, a page that calls `run()` loads neither unless the build log says it uses the general host |
 | `browser/workers/<Name>/` | Each worker's own files |
 
 Deploy the whole directory. Some host chunks load only when a page needs them,

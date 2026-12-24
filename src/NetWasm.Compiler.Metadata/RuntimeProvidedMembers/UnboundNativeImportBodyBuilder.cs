@@ -20,7 +20,7 @@ internal sealed class UnboundNativeImportBodyBuilder(
 
     private readonly Lazy<MethodInstanceModel> _constructor = new(() =>
     {
-        var exception = types.Create(snapshot).FindType("System.DllNotFoundException");
+        var exception = types.Create(snapshot).FindType("System.DllNotFoundException", "a P/Invoke into a library that is not linked");
         var constructor = exception.Methods.Select(methods.GetMethod)
             .Where(static method => method.Name == ".ctor")
             .ContractMember(static method => method.Signature.ParameterSignatureTypes.SequenceEqual(MessageParameter),

@@ -32,7 +32,8 @@ internal static class ConstantArgumentProgramReducerFactory
                 new StoredParameterLoadFinder(argumentStores),
                 new ParameterSwitchPruner(new BranchOperandCounter(), new LoweredSwitchTestReader()),
                 new ParameterNullTestDecider(),
-                new EmptySpanReadFinder(new SpanPropertyReadReader(calls), new SpanFieldReadReader(), new BranchTargetFinder()),
+                new ParameterTypeReadFinder(new BranchTargetFinder(), new TypeComparisonFolder()),
+                new SpanLengthReadFinder(new SpanPropertyReadReader(calls), new SpanFieldReadReader(), new BranchTargetFinder()),
                 rewrites),
             new RewrittenCallReader(analyzer, inlined, arguments, reaches, new RemovedCallKeeper()));
     }

@@ -86,6 +86,23 @@ public sealed class ComponentOperationRunnerTests
         Assert.Equal(EndToEndFeatures(width), tools.Arguments.Where(argument => argument.StartsWith("--enable-", StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMergeReadsRelaxedSimdOnlyWhenAsked(bool relaxed)
+    {
+        var tools = new RecordingExternalTools();
+
+        new ComponentCoreModuleMergeRunner(tools, new RecordingSteps(), new RecordingSteps()).Run(new(
+            "application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02)
+        {
+            Intermediates = Steps,
+            RelaxedSimd = relaxed,
+        });
+
+        Assert.Equal(relaxed, tools.Arguments.Contains("--enable-relaxed-simd"));
+    }
+
     // tests/end-to-end/binaryen-features.txt for a target: its unscoped lines and those scoped to the target.
     private static IEnumerable<string> EndToEndFeatures(string target)
     {

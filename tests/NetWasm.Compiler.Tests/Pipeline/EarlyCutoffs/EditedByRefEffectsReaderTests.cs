@@ -55,12 +55,17 @@ public sealed class EditedByRefEffectsReaderTests
         var program = new UnitProgramFacts([], new Dictionary<EntityKey, string> { [Method.Definition.Key] = Method.CanonicalName },
             ["Constructed"], effects, new Dictionary<string, ImmutableArray<string>> { ["Callee"] = [Method.CanonicalName] });
         return new EditedByRefEffectsReader(new Summarizers(new(now, [.. callees])))
-            .Read(EditedMethodFixtures.Edited(EditedMethodFixtures.Analysis(Method)), program, EditedMethodFixtures.Metadata());
+            .Read(EditedMethodFixtures.Edited(EditedMethodFixtures.Analysis(Method)), program, EditedMethodFixtures.Metadata(), new NoReplaceableMethods());
     }
 
     private sealed class Summarizers(ManagedByRefMethodSummary summary) : IManagedByRefMethodSummarizerFactory, IManagedByRefMethodSummarizer
     {
-        public IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics) => this;
+        public IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics,
+            IReplaceableMethodClassifier replaceable)
+        {
+            Assert.IsType<NoReplaceableMethods>(replaceable);
+            return this;
+        }
 
         public ManagedByRefMethodSummary Summarize(ManagedByRefMethodSummaryRequest request)
         {

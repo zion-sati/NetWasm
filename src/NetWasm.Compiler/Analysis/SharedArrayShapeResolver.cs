@@ -18,7 +18,7 @@ internal interface ISharedArrayShapeResolver
 internal sealed class SharedArrayShapeResolver(ITypeFinder typeFinder) : ISharedArrayShapeResolver
 {
     private readonly Lazy<CliTypeIdentity> _element = new(() =>
-        CliTypeIdentity.FromDefinition(typeFinder.FindType(SharedArrayShapes.ElementName)));
+        CliTypeIdentity.FromDefinition(typeFinder.FindType(SharedArrayShapes.ElementName, "an array type that several arrays share")));
 
     public CliTypeIdentity Resolve(int rank)
     {
@@ -44,7 +44,7 @@ internal sealed class SharedArrayTypeOfResolver(
 
     public MethodInstanceModel Resolve()
     {
-        var candidates = typeFinder.FindType(HelperType).Methods
+        var candidates = typeFinder.FindType(HelperType, "GetType on an array").Methods
             .Select(methods.GetMethod)
             .Where(static method => method.IsStatic && method.Name == "TypeOf")
             .Take(2)

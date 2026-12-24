@@ -14,8 +14,8 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // dispatch sites' (each passes its arguments to every target the site lists); a site sharing the object dispatch body,
 // a call on object's own methods, a constrained call left unresolved or a site the program no longer lists leaves its
 // targets open, as do methods called other than from IL (exports, callbacks, descriptors, generated callers). A span
-// parameter every caller passes empty answers its Length and IsEmpty reads: a number type's TryFormat that an object
-// hole calls with no format then keeps only its default format, not every format's parser. Where the direct callers pass
+// parameter every caller passes at one length answers its Length and IsEmpty reads: a number type's TryFormat that an
+// object hole calls with no format then keeps only its default format, not every format's parser. Where the direct callers pass
 // one of a few integer constants, or pass on a parameter of their own that holds one, a switch on the parameter keeps
 // only those cases: ThrowHelper.GetArgumentName's switch over every ExceptionArgument then keeps the names a program's
 // reachable throws pass, so a program carries only their strings, not every one CoreLib has. A rewrite folds branches

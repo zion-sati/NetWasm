@@ -32,6 +32,9 @@
     <None Include="buildTransitive/NetWasm.Runtime.Wasm32.targets"
           Pack="true"
           PackagePath="buildTransitive/" />
+    <None Include="$(MSBuildProjectDirectory)/../NetWasm.CoreLib/licenses/**"
+          Pack="true"
+          PackagePath="licenses/" />
     <None Include="runtime-abi.json"
           Pack="true"
           PackagePath="runtime/runtime-abi.json" />

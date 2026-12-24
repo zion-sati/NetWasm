@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.CompositeFormats;
 using NetWasm.Compiler.Analysis.CompositeFormats.ConstantFormats;
+using NetWasm.Compiler.Analysis.TypeNames;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Tests.Analysis.Reachability.ImportReading;
@@ -14,7 +15,7 @@ using Xunit;
 
 namespace NetWasm.Compiler.Tests.Analysis.CompositeFormats.ConstantFormats;
 
-// The three CoreLib methods a rewritten format call names, each looked up once.
+// The CoreLib methods a rewritten format call or a printed type names.
 public sealed class FormatResolverTests
 {
     private static readonly CliTypeIdentity Int = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
@@ -73,6 +74,18 @@ public sealed class FormatResolverTests
         Assert.Single(repository.Finder.Asked);
     }
 
+    [Fact]
+    public void AKnownTypesTextIsChosenForThatType()
+    {
+        var repository = new Repository(Method(1, "Other", 1, Str), Method(2, "Choose", 1, Str));
+        var resolver = new KnownTypeTextResolver(repository.Finder, repository, _instances, _symbols);
+
+        Assert.Equal(2, resolver.Resolve(Provider).Definition.Key.MetadataToken);
+        Assert.Equal(["System.Text.KnownTypeText"], repository.Finder.Asked);
+        Assert.Equal([Provider], _instances.Contexts[0]!.Value.MethodArguments.AsEnumerable());
+        Assert.Throws<ArgumentNullException>(() => resolver.Resolve(null!));
+    }
+
     [Theory]
     [InlineData("types")]
     [InlineData("methods")]
@@ -88,6 +101,7 @@ public sealed class FormatResolverTests
         Func<object>[] constructions =
         [
             () => new StringFormatResolver(types, methods, instances, symbols),
+            () => new KnownTypeTextResolver(types, methods, instances, symbols),
             () => new IntegerTextResolver(types, methods, instances, symbols),
             () => new TypedFormatResolver(types, methods, instances, symbols),
         ];
@@ -104,7 +118,7 @@ public sealed class FormatResolverTests
     {
         public List<string> Asked { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Asked.Add(fullName);
             return ImportFixtures.Type(100, "System.Text", "Helper", [.. methods.Select(method => method.Key)]);

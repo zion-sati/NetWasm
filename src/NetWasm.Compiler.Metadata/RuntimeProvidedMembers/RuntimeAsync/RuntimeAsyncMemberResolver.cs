@@ -40,12 +40,12 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         _fields = fields ?? throw new ArgumentNullException(nameof(fields));
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _types = new(() => types.Create(snapshot));
-        _runtime = new(() => _types.Value.FindType(RuntimeAsyncName));
-        _asyncHelpers = new(() => _types.Value.FindType("System.Runtime.CompilerServices.AsyncHelpers").Key);
-        _exception = new(() => _types.Value.FindType("System.Exception"));
+        _runtime = new(() => _types.Value.FindType(RuntimeAsyncName, "a runtime async method"));
+        _asyncHelpers = new(() => _types.Value.FindType("System.Runtime.CompilerServices.AsyncHelpers", "a runtime async method").Key);
+        _exception = new(() => _types.Value.FindType("System.Exception", "a runtime async method"));
         _contextsChanged = new(() =>
         {
-            var owner = _types.Value.FindType("System.Threading.AmbientContextChanges");
+            var owner = _types.Value.FindType("System.Threading.AmbientContextChanges", "a runtime async method");
             // AmbientContextChanges.Made, its one field of that name, a static.
             var field = owner.Fields.Select(_fields.GetField).ContractMember(field => field.Name == "Made", owner.FullName, "Made");
             return new FieldInstanceModel(field, CliTypeIdentity.FromDefinition(owner), field.SignatureType);
@@ -68,14 +68,14 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         RuntimeAsyncMember.Constructor constructor => Constructor(constructor.Constructed),
         RuntimeAsyncMember.ConfigureAwait configure => ConfigureAwait(configure.Awaitable),
         // Each AsyncHelpers member asked for by name is generic over the awaiter it takes.
-        RuntimeAsyncMember.AsyncHelpersNamed named => Find(_types.Value.FindType(AsyncHelpersName), named.Name,
+        RuntimeAsyncMember.AsyncHelpersNamed named => Find(_types.Value.FindType(AsyncHelpersName, "a runtime async method"), named.Name,
             named.MethodArguments, _ => true),
         // The kinds are closed (the base's constructor is private): the last one.
         _ => HelperForAwaited((RuntimeAsyncMember.AsyncHelpersForAwaited)member),
     };
 
     private MethodInstanceModel HelperForAwaited(RuntimeAsyncMember.AsyncHelpersForAwaited awaited) =>
-        Find(_types.Value.FindType(AsyncHelpersName), awaited.Name,
+        Find(_types.Value.FindType(AsyncHelpersName, "a runtime async method"), awaited.Name,
             awaited.Awaited.Shape == CliTypeShape.GenericInstantiation ? awaited.Awaited.TypeArguments : [],
             candidate => DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == DefinitionName(awaited.Awaited));
 

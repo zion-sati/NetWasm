@@ -58,7 +58,7 @@ internal sealed class MethodDefinitionReader : IMethodDefinitionReader
         var signature = new MethodSignatureModel(decoded.ReturnType, decoded.ParameterTypes);
         var interop = _interop.Read(reader, method, key, name, signature);
         var genericArity = method.GetGenericParameters().Count;
-        var runtimeAsync = _runtimeAsync.Read(tables, type.IsValueType, handle);
+        var runtimeAsync = _runtimeAsync.Read(tables, type.IsValueType, handle, decoded.ReturnType);
         var native = _nativeMethods.Build(tables, type.Key, genericArity != 0 || type.IsGeneric, key, name, signature);
         var nativeImport = tables.NativeImports.GetValueOrDefault(key.MetadataToken);
         var isCoreLibrary = tables.Identity.Name == CoreLibrary.Name;

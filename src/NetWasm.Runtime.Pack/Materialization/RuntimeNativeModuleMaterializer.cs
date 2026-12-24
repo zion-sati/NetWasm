@@ -43,6 +43,7 @@ internal sealed class RuntimeNativeModuleMaterializer(
     ILinkerCommandFactory linkerCommands,
     IRuntimeExceptionHandlingTranslator exceptionHandling,
     IRuntimeEnvImportRelocator envImportRelocator,
+    IRuntimeIndirectCallRedirector indirectCalls,
     IRuntimeUndefinedSymbolReporter undefinedSymbols) : IRuntimeNativeModuleMaterializer
 {
     public RuntimeMaterialization Materialize(RuntimeNativeMaterializationRequest request)
@@ -276,6 +277,8 @@ internal sealed class RuntimeNativeModuleMaterializer(
             }
             if (!envImports.IsEmpty)
                 artifactWriter.Write(output, envImportRelocator.Relocate(artifacts.Read(output), envImports));
+            if (callbackSupport is { AskingTrampolines.IsEmpty: false })
+                artifactWriter.Write(output, indirectCalls.Redirect(artifacts.Read(output), callbackSupport.AskingTrampolines));
         }
         var link = identityLink with
         {

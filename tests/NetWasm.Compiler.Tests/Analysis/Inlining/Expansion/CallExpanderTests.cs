@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Inlining.Expansion;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
+using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Analysis.Inlining.Forwarding;
 using static NetWasm.Compiler.Tests.Analysis.Inlining.InliningShapes;
@@ -17,8 +18,13 @@ public sealed class CallExpanderTests
     private static readonly CilMethodBody CalleeBody = Body([], [I(0, CilOperation.Return)]);
     private static readonly CilInstruction Address = I(0, CilOperation.LoadLocalAddress, Local(0));
 
+    private static readonly CilMethodBody ProtectedBody =
+        CalleeBody with { ExceptionRegions = [new(CilExceptionRegionKind.Catch, 0, 1, 1, 1, null, null)] };
+
     private readonly Writer _plain = new();
     private readonly Writer _continued = new();
+    private readonly Writer _protected = new();
+    private readonly Sites _sites = new();
     private readonly Forwarding _forwarding = new();
     private readonly Continuations _continuations = new();
     private ConstructedInstance _instance;
@@ -45,6 +51,30 @@ public sealed class CallExpanderTests
         Assert.Empty(_continued.Calls);
     }
 
+    // An earlier callee's body stores the load's value and loads it back, so the call takes it from the stack.
+    [Fact]
+    public void ALoadWhoseValueWasHeldStays()
+    {
+        var caller = Calling(CilOperation.Call);
+        var output = Output(caller);
+        var load = caller.Body.Instructions[0];
+        _forwarding.Forwarded = ImmutableDictionary<int, CilInstruction>.Empty.Add(0, load).Add(1, load with { Offset = 9 });
+        output.Offsets.Add(9, 0);
+        output.Hold(load with { Offset = 9 });
+
+        Expander().Expand(caller, 1, Plan(Instance("Callee", true, Integer), CalleeBody), output);
+
+        Assert.Equal([new(0, load)], Assert.Single(_plain.Calls).Forwarded);
+        output = Output(caller);
+        output.Hold(load);
+        _forwarding.Forwarded = ImmutableDictionary<int, CilInstruction>.Empty.Add(0, load);
+
+        Expander().Expand(caller, 1, Plan(Instance("Callee", true, Integer), CalleeBody), output);
+
+        Assert.Empty(_plain.Calls[^1].Forwarded);
+        Assert.Equal(load, output.Instructions[0].Instruction);
+    }
+
     [Fact]
     public void AContinuationTakesTheCallersCodeAfterTheCall()
     {
@@ -57,6 +87,34 @@ public sealed class CallExpanderTests
         Assert.Same(_continuations.Plan, Assert.Single(_continued.Calls).Continuation);
         Assert.Empty(_plain.Calls);
         Assert.Same(caller.Producers.Stacks, _continuations.Request!.InstructionEntryStacks);
+    }
+
+    // A callee with regions is written with what the call holds, and no caller code moves into it.
+    [Fact]
+    public void ACalleeWithExceptionRegionsIsWrittenWithWhatTheCallHolds()
+    {
+        var caller = Calling(CilOperation.Call);
+        _sites.Site = new([Point]);
+
+        Assert.NotNull(Expander().Expand(caller, 1, Plan(Instance("Callee", true, Integer), ProtectedBody), Output(caller)));
+
+        Assert.Same(_sites.Site, Assert.Single(_protected.Calls).Site);
+        Assert.Empty(_plain.Calls);
+        Assert.Null(_continuations.Request);
+    }
+
+    // The value receiver would be dropped from the caller, so the site is asked for first.
+    [Fact]
+    public void ACallThatCannotTakeRegionsIsLeftAsItWas()
+    {
+        var caller = Calling(CilOperation.Call);
+        var output = Output(caller);
+        _receiver = new(Address);
+
+        Assert.Null(Expander().Expand(caller, 1, Plan(Instance("Read", false), ProtectedBody), output));
+
+        Assert.Equal(Address, output.Instructions[0].Instruction);
+        Assert.Empty(_protected.Calls);
     }
 
     // The caller's code never moves across an exception region's boundary; a try right after the call is noted.
@@ -160,7 +218,8 @@ public sealed class CallExpanderTests
     }
 
     private CallExpander Expander() => new(
-        new GivenArgumentWrites(_written), new Placer(_instance), new Receivers(_receiver), _forwarding, _continuations, _plain, _continued);
+        new GivenArgumentWrites(_written), new Placer(_instance), new Receivers(_receiver), _forwarding, _continuations, _plain, _continued,
+        _sites, _protected);
 
     // ldloca 0; the call; ret
     private static InliningCaller Calling(CilOperation operation, params CilExceptionRegion[] regions) => Caller(Producers(
@@ -180,6 +239,13 @@ public sealed class CallExpanderTests
         internal List<InlinedCall> Calls { get; } = [];
 
         public void Write(InlinedCall call, InliningOutput output) => Calls.Add(call);
+    }
+
+    private sealed class Sites : IProtectedCallSiteReader
+    {
+        internal ProtectedCallSite? Site { get; set; }
+
+        public ProtectedCallSite? Read(InliningCaller caller, int call, ManagedInliningPlan plan) => Site;
     }
 
     private sealed class Placer(ConstructedInstance instance) : IConstructedInstancePlacer

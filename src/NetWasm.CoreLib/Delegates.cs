@@ -19,8 +19,10 @@ namespace System
 
         public object? Target
         {
+            // As native AOT's, the object behind a delegate over a native function is not its target.
             get => _invocationList is null
-                ? _target
+                ? Runtime.InteropServices.NativeFunctionPointerWrapper.CanExist() &&
+                    _target is Runtime.InteropServices.NativeFunctionPointerWrapper ? null : _target
                 : _invocationList[_invocationCount - 1]!.Target;
         }
 
@@ -221,6 +223,10 @@ namespace System
         }
 
         internal object GetTargetForSingleCastInstanceDelegate() => _target!;
+
+        // What a delegate over one native function holds its pointer in; null for any other delegate.
+        internal Runtime.InteropServices.NativeFunctionPointerWrapper? GetNativeFunctionPointerWrapper() =>
+            _invocationList is null ? _target as Runtime.InteropServices.NativeFunctionPointerWrapper : null;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool operator ==(Delegate? left, Delegate? right)

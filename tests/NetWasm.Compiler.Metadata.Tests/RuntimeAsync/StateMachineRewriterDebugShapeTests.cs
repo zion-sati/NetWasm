@@ -74,7 +74,7 @@ public sealed class StateMachineRewriterDebugShapeTests : IDisposable
 
     private (MethodInstanceModel Kickoff, CilMethodBody KickoffBody, MethodInstanceModel MoveNext, CilMethodBody MoveNextBody) Machine()
     {
-        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Machines");
+        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Machines", "a test");
         var kickoff = owner.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "Known");
         var moveNext = _methods.GetMethod(kickoff.StateMachineMoveNext!.Value);
         var machine = MetadataCapabilityTestData.Types(_lease.Snapshot).GetTypeDefinition(moveNext.DeclaringType);

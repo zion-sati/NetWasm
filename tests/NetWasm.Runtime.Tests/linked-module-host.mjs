@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: MIT
+
+import { createHostInstance } from "../../src/NetWasm.Hosting/JavaScript/host-instance.mjs";
+
+const hostModule = "netwasm.host.v1";
+
+// What the generator writes for a program without JavaScript interop: only the runtime calls its host.
+export function createProgramWithoutInterop(manifest) {
+  const converted = [...manifest.imports, ...manifest.exports, ...manifest.callbacks ?? []];
+  if (converted.length !== 0)
+    throw new TypeError(`A program with JavaScript interop needs its generated host: ${JSON.stringify(converted[0])}`);
+  return Object.freeze({
+    stringLengthOffset: manifest.targetLayout.stringLengthOffset,
+    stringDataOffset: manifest.targetLayout.stringDataOffset,
+    createImports: (host, { services }) => ({ [hostModule]: services }),
+    createWasiImports: (host, wasi) => wasi.createImports(host),
+    createExports: () => ({}),
+  });
+}
+
+// Opens a module the compiler and the linker made, with no SDK build, in the instance every generated host has. The test
+// gives the imports WASI would answer and calls the module's functions itself, so no session runs. `turn` is what runs
+// after each call into the module, such as its event loop.
+// `program` is the generated host of a program with JavaScript interop, written to take its WASI imports from its caller.
+export async function openLinkedModule({
+  module,
+  manifest,
+  program = createProgramWithoutInterop(manifest),
+  runtimeModules,
+  consumerModules = {},
+  reportImmediate = event => console.error("Managed exception:", event),
+  turn = () => {},
+}) {
+  let host;
+  const instance = createHostInstance({
+    ...program,
+    // The runtime's own export: a test links without the names a component has.
+    memoryExport: "memory",
+    createImports(created, services) {
+      host = created;
+      return program.createImports(created, services);
+    },
+  }, {
+    modules: consumerModules,
+    wasi: { createImports: () => runtimeModules },
+    lifetime: {
+      assertAvailable() {},
+      assertAsyncDeliveryAvailable() {},
+      observeAsyncCompletion(error) {
+        if (error !== undefined) throw error;
+        turn();
+      },
+      observeAsyncFailure(error) { throw error; },
+      turn,
+    },
+    output: { reportImmediate, reportEnriched() {} },
+    loadArtifacts: async () => null,
+    stackTraceSymbols: [],
+  });
+  const running = await WebAssembly.instantiate(module, instance.imports);
+  const { exports } = instance.bindInstance(running);
+  return Object.freeze({ instance: running, exports, handles: host.handles, dispose: () => instance.close() });
+}

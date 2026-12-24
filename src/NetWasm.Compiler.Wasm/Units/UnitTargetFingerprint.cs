@@ -39,6 +39,7 @@ internal static class UnitTargetFingerprint
         answer.Add(target.EliminateArrayStoreChecks);
         answer.Add(target.EnableScalarCallPreservation);
         answer.Add(target.InlineSmallBlockOperations);
+        answer.Add(target.RelaxedSimd);
         answer.Add(target.InlineArrayData);
         answer.Add(target.InlineObjectAllocation);
         answer.Add(target.ReachesFilters);
@@ -73,8 +74,11 @@ internal static class UnitTargetFingerprint
         answer.Add(runtime.IncludeYoungCollection);
         answer.Add(runtime.IncludeSharedArrays);
         answer.Add(runtime.IncludeDispatchMissReport);
+        answer.Add(runtime.IncludeStartupSnapshot);
+        answer.Add(runtime.IncludeCheckedAccess);
         answer.Add(target.FunctionIndices.ManagedThrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.ManagedRethrowFunctionIndex.IsPresent);
+        answer.Add(target.FunctionIndices.FirstRuledOutThrow.IsPresent);
         // Interop.
         var interop = target.InteropImports;
         answer.Add(interop.Imports.Length);
@@ -99,7 +103,6 @@ internal static class UnitTargetFingerprint
             answer.Add(UnitQueryKeys.Of(key.Method));
             answer.Add(key.ParameterIndex);
             answer.Add(callback.Invoke.CanonicalName);
-            answer.Add(callback.ExportName);
         }
         answer.Add(target.JavaScriptAsyncBindings.Count);
         foreach (var (key, binding) in target.JavaScriptAsyncBindings

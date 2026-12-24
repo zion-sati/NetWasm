@@ -20,6 +20,7 @@ public sealed class KeptCompilationFactsTests
         {
             TypeSymbols = new(NetWasm.Compiler.Symbols.SymbolSidecarKind.Type, [1, 2]),
             MethodSymbols = new(NetWasm.Compiler.Symbols.SymbolSidecarKind.Method, [3]),
+            SlottedFunctions = [4, 7],
         });
         Assert.Equal("options", facts.Options);
         Assert.Equal([1, 2], facts.TypeSymbols);
@@ -27,6 +28,8 @@ public sealed class KeptCompilationFactsTests
         var read = KeptCompilationFacts.Read(KeptCompilationFacts.Write(facts))!;
         Assert.Equal([1, 2], read.TypeSymbols);
         Assert.Equal([3], read.MethodSymbols);
+        Assert.Equal([4, 7], read.SlottedFunctions);
+        Assert.Empty(KeptCompilationFacts.Of("options", result).SlottedFunctions);
         Assert.Equal(64, KeptCompilationFacts.Of("options", result).StaticDataEnd);
     }
 

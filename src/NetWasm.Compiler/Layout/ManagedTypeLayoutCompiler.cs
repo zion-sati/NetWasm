@@ -19,6 +19,7 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     private readonly IMethodValueLayoutResolver _methodValues;
     private readonly IImplicitObjectLayoutBuilder _implicitObjects;
     private readonly IValueTypeLayoutResolver _valueTypes;
+    private readonly IRemovedObjectLayoutBuilder _removedObjects;
     private readonly IDelegateFieldOffsetResolver _delegateOffsets;
 
     internal ManagedTypeLayoutCompiler(
@@ -29,6 +30,7 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         IMethodValueLayoutResolver methodValues,
         IImplicitObjectLayoutBuilder implicitObjects,
         IValueTypeLayoutResolver valueTypes,
+        IRemovedObjectLayoutBuilder removedObjects,
         IDelegateFieldOffsetResolver delegateOffsets)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
@@ -42,6 +44,7 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         _implicitObjects = implicitObjects ??
             throw new ArgumentNullException(nameof(implicitObjects));
         _valueTypes = valueTypes ?? throw new ArgumentNullException(nameof(valueTypes));
+        _removedObjects = removedObjects ?? throw new ArgumentNullException(nameof(removedObjects));
         _delegateOffsets = delegateOffsets ??
             throw new ArgumentNullException(nameof(delegateOffsets));
     }
@@ -49,6 +52,8 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     public ManagedTypeLayouts Compile()
     {
         _reachableObjects.Build();
+        // Before the locals its fields may have become: a failure names the object's field, as where the object stays.
+        _removedObjects.Build();
         _staticFieldValues.Resolve();
         _methodValues.Resolve();
         _implicitObjects.Build();

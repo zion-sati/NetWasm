@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -21,6 +22,12 @@ internal enum KnownArgumentUseKind
     NullComparison,
     // Compared with ldnull by beq or bne.un.
     NullBranch,
+    // Tested by isinst for the type Tested.
+    TypeTest,
+    // Read by GetType(), whose result is compared with typeof(Tested) (ComparedTypeUseFinder).
+    TypeComparison,
+    // Cast to the type Tested by castclass, or by an unbox.any of a reference type.
+    Cast,
     // Passed to a direct call (a call, or a callvirt of a method that is not virtual) as its argument CalleeArgument,
     // as ldarg numbers the callee's arguments.
     PassedOn,
@@ -31,14 +38,16 @@ internal enum KnownArgumentUseKind
 }
 
 // One ldarg of the argument (Load) and the instruction that reads its value (Reader), by index in the body; Null is the
-// ldnull a comparison reads beside it, Callee the method a call names.
+// ldnull a comparison reads beside it, Callee the method a call names, Tested the type a test, comparison or cast
+// names.
 internal readonly record struct KnownArgumentUse(
     KnownArgumentUseKind Kind,
     int Load,
     int Reader,
     int Null = -1,
     int CalleeArgument = -1,
-    MethodInstanceModel? Callee = null);
+    MethodInstanceModel? Callee = null,
+    CliTypeIdentity? Tested = null);
 
 internal interface IKnownArgumentUseFinder
 {
@@ -52,10 +61,15 @@ internal interface IKnownArgumentUseFinder
         int argument);
 }
 
-internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods, IBranchOperandCounter branches, ILoweredSwitchTestReader switchTests) : IKnownArgumentUseFinder
+internal sealed class KnownArgumentUseFinder(
+    ICalledMethodResolver calledMethods,
+    IBranchOperandCounter branches,
+    ILoweredSwitchTestReader switchTests,
+    ITypeTestReader typeTests) : IKnownArgumentUseFinder
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IBranchOperandCounter _branches = branches ?? throw new ArgumentNullException(nameof(branches));
+    private readonly ITypeTestReader _typeTests = typeTests ?? throw new ArgumentNullException(nameof(typeTests));
     private readonly ILoweredSwitchTestReader _switchTests = switchTests ?? throw new ArgumentNullException(nameof(switchTests));
 
     public ImmutableArray<KnownArgumentUse> Find(
@@ -123,6 +137,11 @@ internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods
                 break;
             case CilOperation.Call or CilOperation.CallVirtual:
                 return Call(origins, instruction, depth, load, reader);
+            case CilOperation.IsInstance or CilOperation.CastClass or CilOperation.UnboxAny:
+                return _typeTests.Read(instruction) is { } tested
+                    ? new(instruction.Operation == CilOperation.IsInstance ? KnownArgumentUseKind.TypeTest : KnownArgumentUseKind.Cast,
+                        load, reader, Tested: tested)
+                    : null;
         }
         return DecidedByConstant(body, validated, origins, switches, load, reader) ||
             instruction.Operation is CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or

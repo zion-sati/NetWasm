@@ -41,7 +41,7 @@ public sealed class CompilationAnalysisBuilderTests
                 typeof(IFieldAttributeDescriptorReaderFactory), typeof(IJsonEnumMemberNameValidator),
                 typeof(IUnlinkedNativeImportReporter), typeof(IMissingMemberReporter), typeof(IJavaScriptHostRequirementReporter),
                 typeof(IUnplannedAttributeQueryReporter), typeof(IGenericRecursionReporter),
-                typeof(IUndefinedUnsafeAccessorReporter), typeof(IReceiverProverFactory), typeof(IReceiverProver),
+                typeof(IUndefinedUnsafeAccessorReporter), typeof(IUntypedDelegateMarshallingReporter), typeof(IReceiverProverFactory), typeof(IReceiverProver),
             ],
             _capabilities.Calls.Select(call => call.Capability));
         Assert.Equal([EmissionFixtures.Snapshot, preparation, null], _capabilities.ArgumentsOf<IProgramReachabilityBuilder>());
@@ -118,6 +118,7 @@ public sealed class CompilationAnalysisBuilderTests
         _capabilities.Of<IUnplannedAttributeQueryReporter>(),
         _capabilities.Of<IGenericRecursionReporter>(),
         _capabilities.Of<IUndefinedUnsafeAccessorReporter>(),
+        _capabilities.Of<IUntypedDelegateMarshallingReporter>(),
         _capabilities.Of<IYoungConstructorProverFactory>(_capabilities.Of<IYoungConstructorProver>(Young)),
         _capabilities.Of<ICompilerReceiverFlowReportWriter>(),
         _capabilities.Of<IJsonEnumMemberNameValidator>(),

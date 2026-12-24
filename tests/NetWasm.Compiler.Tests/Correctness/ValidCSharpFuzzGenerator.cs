@@ -147,17 +147,4 @@ internal sealed class ValidCSharpFuzzGenerator : IValidCSharpFuzzGenerator
         2 => "value = unchecked((value << 1) - index);",
         _ => "value = unchecked(value + (index + 1) * 7);",
     };
-
-    private sealed class DeterministicFuzzRandom(uint state)
-    {
-        private uint _state = state == 0 ? 0x9e3779b9u : state;
-
-        public int Next(int exclusiveMaximum)
-        {
-            _state ^= _state << 13;
-            _state ^= _state >> 17;
-            _state ^= _state << 5;
-            return (int)(_state % (uint)exclusiveMaximum);
-        }
-    }
 }

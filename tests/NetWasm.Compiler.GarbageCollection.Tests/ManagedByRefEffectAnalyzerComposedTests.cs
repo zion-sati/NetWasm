@@ -602,7 +602,7 @@ public sealed class ManagedByRefEffectAnalyzerComposedTests
             I(2, CilOperation.Return));
 
         var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(
-            repository, new Intrinsics(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), workers).Analyze(new(
+            repository, new Intrinsics(), new NoReplaceableMethods(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), workers).Analyze(new(
                 bodies.Append(unrelated).ToImmutableDictionary(body => body.Method.Definition.Key),
                 ImmutableDictionary<string, ManagedMethodBody>.Empty,
                 ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
@@ -639,7 +639,7 @@ public sealed class ManagedByRefEffectAnalyzerComposedTests
     private static IManagedByRefEffectAnalyzer Create(
         Repository repository,
         IRuntimeIntrinsicRegistry? intrinsics = null) =>
-        ManagedByRefAnalysisFactory.CreateAnalyzer(repository, intrinsics ?? new Intrinsics(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), 2);
+        ManagedByRefAnalysisFactory.CreateAnalyzer(repository, intrinsics ?? new Intrinsics(), new NoReplaceableMethods(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), 2);
 
     private static ManagedByRefEffects Analyze(
         Repository repository,

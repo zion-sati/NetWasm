@@ -33,7 +33,7 @@ public sealed class NativeDeclarationValidatorTests
             method.Definition with { NativeImport = import with { TranslatesHResult = true } },
             method.Definition with { DisablesRuntimeMarshalling = true, NativeImport = import with { TranslatesHResult = true } },
             method.Definition with { NativeImport = import with { UnsupportedCallingConvention = "calling convention 'x' is not supported" } },
-            method.Definition with { NativeImport = import with { Attributes = import.Attributes | MethodImportAttributes.SetLastError } },
+            method.Definition with { DisablesRuntimeMarshalling = true, NativeImport = import with { Attributes = import.Attributes | MethodImportAttributes.SetLastError } },
             method.Definition with { NativeImport = import with { Attributes = import.Attributes | unchecked((MethodImportAttributes)0x8000) } },
             method.Definition with { NativeImport = import with { Attributes = 0 } },
             method.Definition with { NativeImport = import with { Attributes = MethodImportAttributes.CallingConventionFastCall } },
@@ -89,6 +89,8 @@ public sealed class NativeDeclarationValidatorTests
         MethodImportAttributes.ThrowOnUnmappableCharEnable)]
     [InlineData(MethodImportAttributes.CallingConventionCDecl | MethodImportAttributes.BestFitMappingDisable |
         MethodImportAttributes.ThrowOnUnmappableCharDisable)]
+    // The import's marshalling stub keeps errno around the call.
+    [InlineData(MethodImportAttributes.CallingConventionCDecl | MethodImportAttributes.SetLastError)]
     public void AcceptsOnlyExplicitQualifiedImportSemantics(MethodImportAttributes attributes)
     {
         var method = Method(CliTypeIdentity.FromStackKind(CliValueKind.Void));
@@ -116,6 +118,26 @@ public sealed class NativeDeclarationValidatorTests
             method with { Definition = method.Definition with { NativeImport = import } }));
 
         Assert.Contains(named, error.Diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    // NetWasm's own modules and WASI's are the runtime's to supply; any other module name is the program's.
+    [Theory]
+    [InlineData("netwasm.runtime", true)]
+    [InlineData("netwasm:platform/platform", true)]
+    [InlineData("wasi:cli/environment", true)]
+    [InlineData("wasi_snapshot_preview1", true)]
+    [InlineData("app:host/clock", false)]
+    public void AWasmImportLinkageCannotNameTheRuntimesModules(string module, bool reserved)
+    {
+        var method = Method(CliTypeIdentity.FromStackKind(CliValueKind.Void));
+        var import = method.Definition.NativeImport! with { LibraryName = module, HasWasmImportLinkage = true };
+        method = method with { Definition = method.Definition with { NativeImport = import } };
+
+        Assert.Equal(reserved, NativeDeclarationValidator.IsReservedImportModule(module));
+        if (reserved)
+            Reject(method);
+        else
+            Validator().Validate(method);
     }
 
     private static MethodInstanceModel Method(CliTypeIdentity result, params CliTypeIdentity[] parameters)

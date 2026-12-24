@@ -23,6 +23,7 @@ public sealed class NwcConsoleTests
     [InlineData("NetWasm.Compiler.Pipeline.UnplannedAttributeQueryReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.GenericRecursionReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.UndefinedUnsafeAccessorReporter", LogLevel.Warning, true)]
+    [InlineData("NetWasm.Compiler.Pipeline.UntypedDelegateMarshallingReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.DeclinedJavaScriptBindingReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.CompilationPipelineExecutor", LogLevel.Information, false)]
     public void ShowsOnlyNwcEntriesTheCompilerProgressAndThePipelinesWarnings(string? category, LogLevel level, bool expected) =>

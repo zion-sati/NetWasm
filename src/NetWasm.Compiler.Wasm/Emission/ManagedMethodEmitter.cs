@@ -12,6 +12,8 @@ using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
 using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -56,6 +58,7 @@ internal sealed class ManagedMethodEmitter(
     IRootFrameEntryClearPlanner rootFrameEntryClears,
     ILazyRootFramePlanner lazyRootFrames,
     IRootValueElisionPlanner rootValueElisions,
+    ILoopRootPublicationPlanner loopRoots,
     IValueFrameReferenceMapPlanner frameReferences,
     ILaneRootExcluder laneRoots,
     IFrameRootExcluder frameRoots,
@@ -63,6 +66,7 @@ internal sealed class ManagedMethodEmitter(
     ILandingPadRestorePlanner landingPadRestores,
     IEmittedCallSiteReader callSites,
     IReturnBufferLocalFinder returnBufferLocals,
+    IBlockFrameAddressPlanner blockFrameAddresses,
     IStructResultScratchPlanner? structResultScratch = null,
     IStructResultClassifier? structResults = null,
     IFieldArgumentPlanner? fieldArgumentPlanner = null,
@@ -277,6 +281,7 @@ internal sealed class ManagedMethodEmitter(
             ConditionalAllocationRoots = conditionalAllocationRoots,
             ReachesFilters = reachesFilters,
             ExactArrayStores = arrayStoreChecks.Plan(emissionStructure, eliminateArrayStoreChecks),
+            BlockFrameAddresses = blockFrameAddresses.Plan(emissionStructure, valueLayout, rootMap, filterEnvironment),
         };
         if (placement is not null)
         {
@@ -299,6 +304,13 @@ internal sealed class ManagedMethodEmitter(
         };
         context = context with { RootClearElisions = rootClearElisions.Plan(emissionStructure, context) };
         context = context with { RootValueElisions = rootValueElisions.Plan(emissionStructure, context) };
+        // What a loop still writes on each pass, some loops write once before they begin, and then not again.
+        if (loopRoots.Plan(emissionStructure, context) is { IsEmpty: false } published)
+        {
+            context = context with { LoopRoots = new(published) };
+            context = context with { RootClearElisions = rootClearElisions.Plan(emissionStructure, context) };
+            context = context with { RootValueElisions = rootValueElisions.Plan(emissionStructure, context) };
+        }
         if (placement is { DefersRootFrame: true } && context.TerminalBranchValueFramePlacement is { } branchFrame)
         {
             // Nothing outside the framed arm holds a root, so that arm enters the root frame, with

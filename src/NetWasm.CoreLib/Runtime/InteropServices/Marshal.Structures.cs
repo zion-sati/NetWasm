@@ -335,7 +335,7 @@ namespace System.Runtime.InteropServices
             ToNative(ref managed, native);
         }
 
-        // What NetWasm does not convert, a non-null delegate, anywhere in the structure.
+        // What NetWasm does not convert, a delegate of a type native code cannot call, anywhere in the structure.
         internal void ThrowIfUnsupported(object structure) => ThrowIfUnsupportedFields(ref GetPayload(structure));
 
         private void ThrowIfUnsupportedFields(ref byte managed)
@@ -346,8 +346,10 @@ namespace System.Runtime.InteropServices
                 ref byte from = ref Unsafe.Add(ref managed, step[1]);
                 switch ((Step)step[0])
                 {
-                    case Step.Delegate when Unsafe.As<byte, object?>(ref from) is not null:
-                        throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
+                    case Step.Delegate when Unsafe.As<byte, object?>(ref from) is { } target:
+                        // The pointer stays the delegate's own, so converting it here and in ToNative makes one.
+                        DelegateToNative(step[5], target);
+                        break;
                     case Step.EmbeddedClass when Unsafe.As<byte, object?>(ref from) is { } embedded:
                         StructureMarshallingData nested = Of(step[5]);
                         if (nested.Converts)
@@ -448,10 +450,10 @@ namespace System.Runtime.InteropServices
                             *to = from != 0 ? (byte)1 : (byte)0;
                         break;
                     case Step.Ansi:
-                        *to = StubHelpers.AnsiCharToNative(Unsafe.As<byte, char>(ref from), fBestFit: true, fThrowOnUnmappableChar: false);
+                        *to = StubHelpers.AnsiCharMarshaler.ConvertToNative(Unsafe.As<byte, char>(ref from), fBestFit: true, fThrowOnUnmappableChar: false);
                         break;
                     case Step.Utf8String:
-                        *(nint*)to = Unsafe.As<byte, string?>(ref from) is { } utf8 ? Marshal.StringToCoTaskMemUTF8(utf8) : 0;
+                        *(nint*)to = Unsafe.As<byte, string?>(ref from) is { } utf8 ? NativeUtf8String.StringToCoTaskMemUTF8(utf8) : 0;
                         break;
                     case Step.Utf16String:
                         *(nint*)to = Unsafe.As<byte, string?>(ref from) is { } utf16 ? Marshal.StringToCoTaskMemUni(utf16) : 0;
@@ -464,8 +466,7 @@ namespace System.Runtime.InteropServices
                             text.AsSpan(0, Math.Min(text.Length, count - 1)).CopyTo(new Span<char>(to, count));
                         break;
                     case Step.Delegate:
-                        if (Unsafe.As<byte, object?>(ref from) is not null)
-                            throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
+                        *(nint*)to = Unsafe.As<byte, object?>(ref from) is { } target ? DelegateToNative(step[5], target) : 0;
                         break;
                     case Step.SafeHandle:
                         throw new InvalidOperationException(SR.InvalidOperation_SafeHandleFieldsNotAllowed);
@@ -491,7 +492,8 @@ namespace System.Runtime.InteropServices
             }
         }
 
-        // What NetWasm does not convert, a function pointer that is not null, anywhere in the native structure.
+        // What NetWasm does not convert, a function pointer for a delegate type native code cannot call, anywhere in the
+        // native structure.
         internal void ThrowIfUnsupportedNative(byte* native)
         {
             int* step = FirstStep;
@@ -500,7 +502,7 @@ namespace System.Runtime.InteropServices
                 byte* from = native + step[2];
                 switch ((Step)step[0])
                 {
-                    case Step.Delegate when *(nint*)from != 0:
+                    case Step.Delegate when *(nint*)from != 0 && step[5] == 0:
                         throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
                     case Step.EmbeddedClass when Of(step[5]) is { Converts: true } nested:
                         nested.ThrowIfUnsupportedNative(from);
@@ -536,10 +538,10 @@ namespace System.Runtime.InteropServices
                         to = (size == sizeof(int) ? *(int*)from : *from) != 0 ? (byte)1 : (byte)0;
                         break;
                     case Step.Ansi:
-                        Unsafe.As<byte, char>(ref to) = StubHelpers.AnsiCharToManaged(*from);
+                        Unsafe.As<byte, char>(ref to) = StubHelpers.AnsiCharMarshaler.ConvertToManaged(*from);
                         break;
                     case Step.Utf8String:
-                        Unsafe.As<byte, string?>(ref to) = *(nint*)from is var utf8 and not 0 ? Marshal.PtrToStringUTF8(utf8) : null;
+                        Unsafe.As<byte, string?>(ref to) = *(nint*)from is var utf8 and not 0 ? NativeUtf8String.PtrToStringUTF8(utf8) : null;
                         break;
                     case Step.Utf16String:
                         Unsafe.As<byte, string?>(ref to) = *(nint*)from is var utf16 and not 0 ? Marshal.PtrToStringUni(utf16) : null;
@@ -555,9 +557,7 @@ namespace System.Runtime.InteropServices
                         Unsafe.As<byte, string?>(ref to) = new string(length < 0 ? chars : chars[..length]);
                         break;
                     case Step.Delegate:
-                        if (*(nint*)from != 0)
-                            throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
-                        Unsafe.As<byte, object?>(ref to) = null;
+                        Unsafe.As<byte, object?>(ref to) = *(nint*)from is var pointer and not 0 ? DelegateToManaged(step[5], pointer) : null;
                         break;
                     case Step.SafeHandle:
                         throw new NotSupportedException(SR.NotSupported_SafeHandleField);
@@ -611,6 +611,20 @@ namespace System.Runtime.InteropServices
                 }
             }
         }
+
+        // A delegate field's marshaller, by its type's ID; a field whose type has none (NativeConversionStep) names no type.
+        private static NativeDelegateMarshaller DelegateMarshaller(int typeId) => typeId == 0
+            ? throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate)
+            : Unsafe.As<NativeDelegateMarshaller>(RuntimeHelpersRuntime.AllocateUninitializedObject(typeId))!;
+
+        // CanExist() is false in a program none of whose structures holds a delegate, which so has no code to convert one.
+        private static nint DelegateToNative(int typeId, object target) => NativeDelegatePointer.CanExist()
+            ? DelegateMarshaller(typeId).ToNative(target)
+            : throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
+
+        private static object DelegateToManaged(int typeId, nint pointer) => NativeFunctionPointerWrapper.CanExist()
+            ? DelegateMarshaller(typeId).ToManaged(pointer)
+            : throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
 
         private void DestroyNested(byte* native)
         {

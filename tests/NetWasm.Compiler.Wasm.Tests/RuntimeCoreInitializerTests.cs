@@ -24,7 +24,7 @@ public sealed class RuntimeCoreInitializerTests
             EmitterTestSupport.CreateRuntimeCoreInitializer(layouts, imports);
         var code = new GeneratedFunctionWriterFactory().Create();
 
-        initializer.Initialize(code, 512);
+        initializer.Initialize(code, 512, PatchReserve.None);
 
         var bytes = code.Snapshots.Read();
         Assert.Equal(addressOpcode, bytes[0]);
@@ -40,14 +40,42 @@ public sealed class RuntimeCoreInitializerTests
         var layouts = new RecordingLayoutProvider();
         var initializer = new RuntimeCoreInitializer(
             new FixedDescriptorSource(),
-            layouts,
             imports,
             new AddressInstructionEmitter(layouts));
         var code = new GeneratedFunctionWriterFactory().Create();
 
-        ((IRuntimeCoreInitializer)initializer).Initialize(code, 512);
+        ((IRuntimeCoreInitializer)initializer).Initialize(code, 512, PatchReserve.None);
 
         Assert.Contains((byte)12, code.Snapshots.Read());
+    }
+
+    // The caller tests it (IRuntimeCoreInitializer), so nothing follows the call.
+    [Fact]
+    public void TheRuntimesAnswerStaysOnTheStack()
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var code = new GeneratedFunctionWriterFactory().Create();
+
+        EmitterTestSupport.CreateRuntimeCoreInitializer(new RecordingLayoutProvider(), imports).Initialize(code, 512, PatchReserve.None);
+
+        Assert.Equal(
+            [WasmOpcodes.Call, (byte)imports.Resolve(RuntimeImportSymbol.Initialize)],
+            code.Snapshots.Read()[^2..]);
+    }
+
+    // The runtime's type table holds the type IDs patches add besides the module's own.
+    [Fact]
+    public void TheTypeCapacityIncludesWhatPatchesMayAdd()
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var layouts = new RecordingLayoutProvider();
+        var initializer = new RuntimeCoreInitializer(new FixedDescriptorSource(), imports, new AddressInstructionEmitter(layouts));
+        var code = new GeneratedFunctionWriterFactory().Create();
+
+        initializer.Initialize(code, 512, new PatchReserve(0, TypeIds: 20));
+
+        Assert.Contains((byte)32, code.Snapshots.Read());
+        Assert.Throws<ArgumentNullException>("reserve", () => initializer.Initialize(code, 512, null!));
     }
 
     private sealed class FixedDescriptorSource : ITypeDescriptorSource

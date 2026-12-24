@@ -16,7 +16,7 @@ internal sealed class TypedReferenceCallResolver(
     IMethodRepository methods,
     IMetadataStackTypeResolver stackTypes) : ITypedReferenceCallResolver
 {
-    private readonly Lazy<TypeDefinitionModel> _type = new(() => types.Create(snapshot).FindType("System.TypedReference"));
+    private readonly Lazy<TypeDefinitionModel> _type = new(() => types.Create(snapshot).FindType("System.TypedReference", "a typed reference"));
 
     public MethodInstanceModel Resolve(TypedReferenceInstruction instruction, ImmutableArray<CliTypeIdentity> methodArguments)
     {

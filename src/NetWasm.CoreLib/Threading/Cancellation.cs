@@ -547,12 +547,14 @@ namespace System.Threading
         private ITimer EnsureTimer() => _scheduledCancellation ??=
             CreateTimer(Timeout.InfiniteTimeSpan);
 
+        internal static readonly TimerCallback s_timerCallback = static state => ((CancellationTokenSource)state!).Cancel();
+
         private ITimer CreateTimer(TimeSpan dueTime)
         {
             using (ExecutionContext.SuppressFlowWhileCreatingTimer())
             {
                 return (_timeProvider ?? TimeProvider.System).CreateTimer(
-                    static state => ((CancellationTokenSource)state!).Cancel(),
+                    s_timerCallback,
                     this,
                     dueTime,
                     Timeout.InfiniteTimeSpan);

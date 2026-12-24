@@ -298,7 +298,7 @@ try {
   await second.close();
 
   // Issue #128: a page publishes the worker project it references into its
-  // own deployment, and both load one shared runtime instead of two copies.
+  // own deployment.
   document.body.dataset.testCase = "worker-reference";
   const { createWorker } = await import("./browser/workers/PageWorker/PageWorker.worker-client.mjs");
   const worker = await createWorker();
@@ -308,20 +308,11 @@ try {
     "An int? did not cross into a worker.");
   check(await worker.countWords(["a", null], "x") === 3, "A string[] and an object did not cross into a worker.");
   await worker.dispose();
-  const text = async path => (await fetch(new URL(path, import.meta.url))).text();
-  const runtimeImports = source => [...source.matchAll(/["'](\.\.?\/(?:\.\.\/)*netwasm\.runtime\.[\w.-]+\.mjs)["']/g)]
-    .map(match => match[1]);
-  const pageRuntime = runtimeImports(await text("./browser/netwasm.page.mjs"));
-  const workerRuntime = runtimeImports(await text("./browser/workers/PageWorker/PageWorker.worker.mjs"));
-  const clientRuntime = runtimeImports(await text("./browser/workers/PageWorker/PageWorker.worker-client.mjs"));
-  check(pageRuntime.length !== 0 && pageRuntime.every(path => path.startsWith("./")),
-    "The page does not import the shared runtime beside it.");
-  check(workerRuntime.length !== 0 && [...workerRuntime, ...clientRuntime].every(path => path.startsWith("../../")),
-    "The referenced worker does not import the page's runtime.");
-  const chunks = async path => runtimeImports(await text("./browser/" + path.replace(/^(\.\.\/)+|^\.\//, "")));
-  const pageChunks = new Set((await Promise.all(pageRuntime.map(chunks))).flat());
-  const workerChunks = (await Promise.all(workerRuntime.map(chunks))).flat();
-  check(workerChunks.some(chunk => pageChunks.has(chunk)), "The page and its worker share no runtime code.");
+  // The worker's host is its own, in one file, and so is its client.
+  for (const file of ["PageWorker.worker.mjs", "PageWorker.worker-client.mjs"]) {
+    const source = await (await fetch(new URL(`./browser/workers/PageWorker/${file}`, import.meta.url))).text();
+    check(!/["'][./]*netwasm\.runtime\.[\w.-]+\.mjs["']/.test(source), `${file} imports another host's code.`);
+  }
 
   result.textContent = "passed";
   document.body.dataset.state = "passed";

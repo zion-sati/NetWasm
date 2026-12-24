@@ -8,8 +8,10 @@ using NetWasm.Compiler.Metadata.Inputs;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-internal sealed class ContributionObstacleFinder : IContributionObstacleFinder
+internal sealed class ContributionObstacleFinder(IMissingProgramItemFinder missingItems) : IContributionObstacleFinder
 {
+    private readonly IMissingProgramItemFinder _missingItems = missingItems ?? throw new ArgumentNullException(nameof(missingItems));
+
     public string? Find(EditedMethods analyzed, CompilationInputObservation inputs)
     {
         ArgumentNullException.ThrowIfNull(analyzed);
@@ -27,6 +29,7 @@ internal sealed class ContributionObstacleFinder : IContributionObstacleFinder
             MethodFlowContributionRecorder.Combine(method.Contribution, analyzed.FlowFingerprints[method.Method.CanonicalName])),
             StringComparer.Ordinal);
         return EditedContributions.Compare(EditedContributions.Bodies(inputs.Changes), inputs.Previous.Contributions, contributions)
-            .Obstacle;
+            .Obstacle ??
+            _missingItems.Find(analyzed.Methods, inputs.Previous.Items);
     }
 }

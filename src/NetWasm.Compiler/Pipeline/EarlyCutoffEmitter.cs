@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
@@ -24,6 +26,7 @@ internal sealed class EarlyCutoffEmitter(
     IKeptCompilationReader keptCompilations,
     IKeptSymbolNamer symbolNames,
     IEditedMethodPatcher patches,
+    IModuleDataAppender data,
     IBuildIdReplacer buildIds) : IEarlyCutoffEmitter
 {
     private readonly IEarlyCutoffPreconditions _preconditions =
@@ -34,13 +37,14 @@ internal sealed class EarlyCutoffEmitter(
         keptCompilations ?? throw new ArgumentNullException(nameof(keptCompilations));
     private readonly IKeptSymbolNamer _symbolNames = symbolNames ?? throw new ArgumentNullException(nameof(symbolNames));
     private readonly IEditedMethodPatcher _patches = patches ?? throw new ArgumentNullException(nameof(patches));
+    private readonly IModuleDataAppender _data = data ?? throw new ArgumentNullException(nameof(data));
     private readonly IBuildIdReplacer _buildIds = buildIds ?? throw new ArgumentNullException(nameof(buildIds));
 
     public EarlyCutoffEmission Emit(EarlyCutoffRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (_preconditions.Unmet(request.Inputs) is { } unmet) return Declined(unmet);
-        var metadata = _metadataServices.Create(request.Metadata);
+        var metadata = _metadataServices.Create(request.Metadata, request.Preparation.OptimizationSettings.RelaxedSimd);
         if (!_keptCompilations.Read(request, metadata.Methods, metadata.Fields).Holds(out var kept, out var unread))
             return Declined(unread);
         var edited = request.Inputs.Changes.Assemblies
@@ -50,7 +54,7 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unnamed);
         if (edited.Length == 0)
         {
-            return Served(kept, names, kept.Compile.Module, 0, names.Renaming.BuildId is null
+            return Served(kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger }, names.Renaming.BuildId is null
                 ? "early cutoff: nothing changed\n"
                 : "early cutoff: nothing changed but the lines stack traces name\n");
         }
@@ -58,14 +62,19 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unpatched);
         if (WasmCodePatcher.ReplaceBodies(kept.Compile.Module, patch.Bodies) is not { } module)
             return Declined("the last compile's module cannot be patched");
-        return Served(kept, names, module, patch.Bodies.Count, string.Create(CultureInfo.InvariantCulture,
+        return Served(kept, names, _data.Append(module, patch.Content.Data), patch, string.Create(CultureInfo.InvariantCulture,
             $"early cutoff: patched {patch.Bodies.Count} of the last compile's functions" +
             $"{(names.Renaming.BuildId is null ? "" : ", and named the lines stack traces name again")}\n"));
     }
 
-    private EarlyCutoffEmission Served(KeptCompilation kept, KeptSymbolNames names, byte[] module, int patched, string account) =>
+    private EarlyCutoffEmission Served(KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch, string account) =>
         _buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress) is { } renamed
-            ? new(renamed, patched, account) { Kept = kept.Compile, Facts = names.Renaming.Facts }
+            ? new(renamed, patch.Bodies.Count, account)
+            {
+                Kept = kept.Compile,
+                Facts = names.Renaming.Facts with { PatchLedger = patch.Ledger },
+                Content = patch.Content,
+            }
             : Declined("the last compile's build ID is not in its module once");
 
     private static EarlyCutoffEmission Declined(string reason) => EarlyCutoffEmission.Declined(reason);

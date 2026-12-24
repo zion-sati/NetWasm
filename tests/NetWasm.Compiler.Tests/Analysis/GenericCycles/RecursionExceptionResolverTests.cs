@@ -58,7 +58,7 @@ public sealed class RecursionExceptionResolverTests
     {
         public string? Asked { get; private set; }
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Asked = fullName;
             return new(Type, "System", "TypeLoadException", false, [], [.. methods]);

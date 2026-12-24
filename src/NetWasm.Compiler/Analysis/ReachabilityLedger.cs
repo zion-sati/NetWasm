@@ -28,6 +28,9 @@ internal sealed class ReachabilityLedger
     // What each analyzed method adds to the whole program, by canonical name.
     internal Dictionary<string, MethodContribution> Contributions { get; } = new(StringComparer.Ordinal);
 
+    // The items any analyzed method adds, where the compile keeps them (IMethodItemFingerprinter).
+    internal HashSet<Metadata.Inputs.InputFingerprint> Items { get; } = [];
+
     internal Dictionary<EntityKey, ManagedMethodBody> Methods { get; } = [];
     internal Dictionary<string, ManagedMethodBody> ConstructedMethods { get; } = new(StringComparer.Ordinal);
     // The methods of Methods and ConstructedMethods in the order their bodies were added (AddBody), so a reader that

@@ -165,7 +165,7 @@ internal sealed class ObjectArrayDelegateAdapterPlanner(
     {
         var name = returnsVoid ? $"InvokeVoid{arity}" : $"Invoke{arity}";
         var candidates = _typeFinder.FindType(
-                "System.Runtime.CompilerServices.ObjectArrayDelegateTarget")
+                "System.Runtime.CompilerServices.ObjectArrayDelegateTarget", "a delegate over an object[]")
             .Methods
             .Select(_methods.GetMethod)
             .Where(method =>
@@ -189,7 +189,7 @@ internal sealed class ObjectArrayDelegateAdapterPlanner(
         string name)
     {
         var candidates = _typeFinder.FindType(
-                "System.Runtime.CompilerServices.ObjectArrayDelegateAdapter")
+                "System.Runtime.CompilerServices.ObjectArrayDelegateAdapter", "a delegate over an object[]")
             .Methods
             .Select(_methods.GetMethod)
             .Where(candidate =>

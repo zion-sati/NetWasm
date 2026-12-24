@@ -102,6 +102,27 @@ public sealed class ReceiverFlowSummaryMemoTests
         Assert.Equal(3, observer.Count);
     }
 
+    // A flow that runs again sees the calls as they are named by then; the builds that replay it look for no older name.
+    [Fact]
+    public void ARestartForgetsTheCallsRenamedBeforeIt()
+    {
+        var restart = new ReceiverFlowRestart();
+        var renames = new RenamedCalls();
+        var factory = new ClosureReceiverFlowFactory(Services(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            failOnUnreachedBodies: false, new CountingObserver(), new ReplayedExpansions(verifies: false), renames, restart);
+        var body = Managed();
+        Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        renames.Record("Caller", 4, new RenamedCall("Caller@4", "Declared", "Sealed"));
+
+        Assert.Throws<InvalidOperationException>(() => factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        restart.Requested = true;
+        Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+
+        Assert.Empty(renames.All);
+        Assert.Null(renames.Of("Caller"));
+        Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+    }
+
     [Fact]
     public void RejectsMissingArguments()
     {

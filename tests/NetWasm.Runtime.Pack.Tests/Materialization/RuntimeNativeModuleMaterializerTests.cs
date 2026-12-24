@@ -279,6 +279,35 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.Equal(declaresOther ? 1 : 0, fixture.StandInReads);
     }
 
+    // Both links' modules are redirected before anything reads them or wasm-opt runs.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NativeCallsGoThroughTheTrampolinesThatAsk(bool asks)
+    {
+        var fixture = new Fixture();
+        var baseline = CallbackRequest(fixture.Bytes);
+        var support = baseline.SourceLayout.NativeCallbackSupport!;
+        ImmutableArray<string> asking = asks ? ["netwasm_calli_ii"] : [];
+        var request = baseline with
+        {
+            SourceLayout = baseline.SourceLayout with
+            {
+                NativeCallbackSupport = support with
+                {
+                    TemporaryRuntimeExports = [.. support.TemporaryRuntimeExports, "netwasm_calli_ii"],
+                    Trampolines = ["netwasm_calli_ii"],
+                    AskingTrampolines = asking,
+                },
+            },
+        };
+
+        fixture.Create().Materialize(request);
+
+        Assert.Equal(asks ? 2 : 0, fixture.Redirections.Count);
+        Assert.All(fixture.Redirections, trampolines => Assert.Equal(asking, trampolines));
+    }
+
     [Fact]
     public void WithoutEnvImportsNothingIsMovedOrAllowed()
     {
@@ -666,7 +695,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
         ICommandInvoker, IRuntimeNativeLinkWorkspaceFactory
         , IRuntimeLinkExportPlanBuilder, IRuntimeLinkedImportValidator, IRuntimeNativeModuleValidator, IRuntimeNativeValidationProfileValidator,
         IRuntimeNativeArchiveFeatureValidator, ILinkerCommandFactory, IRuntimeExceptionHandlingTranslator,
-        IRuntimeEnvImportRelocator, IRuntimeUndefinedSymbolReporter
+        IRuntimeEnvImportRelocator, IRuntimeIndirectCallRedirector, IRuntimeUndefinedSymbolReporter
     {
         public RuntimeMemoryPlan Plan { get; } = new("wasm32", 4, 65_536, 16, 65_537, 65_552, 65_536, 2_147_483_648, 65_536);
         public RuntimeLinkedMemoryLayout Expected { get; } = new("wasm32", 65_552, 100_000, 100_000, 165_536, 165_536, 262_144, 2_147_483_648);
@@ -709,7 +738,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
         public IRuntimeNativeModuleMaterializer Create() => Assert.IsAssignableFrom<IRuntimeNativeModuleMaterializer>(
             new RuntimeNativeModuleMaterializer(this, this, this, this,
                 this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
-                this, this, this, this));
+                this, this, this, this, this));
         public List<RuntimeNativeArchiveFeatureValidationRequest> ArchiveFeatureRequests { get; } = [];
         public bool ArchiveBeyondProfile { get; set; }
         public bool ArchiveUsesLegacyExceptions { get; set; }
@@ -726,6 +755,13 @@ public sealed class RuntimeNativeModuleMaterializerTests
         {
             Events.Add("relocate");
             Relocations.Add(imports);
+            return module.ToArray();
+        }
+        public List<ImmutableArray<string>> Redirections { get; } = [];
+        public byte[] Redirect(ReadOnlyMemory<byte> module, ImmutableArray<string> trampolines)
+        {
+            Events.Add("redirect");
+            Redirections.Add(trampolines);
             return module.ToArray();
         }
         public InvalidOperationException? Explanation { get; set; }

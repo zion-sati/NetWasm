@@ -132,7 +132,6 @@ internal static class BrowserHostSource
         if (validate) Import("validateDeploymentManifest", "deployment-manifest-validator.mjs");
     }
 
-    /// <summary>The helper <see cref="AppendProviderCatalog"/> freezes the catalog with; written after the imports.</summary>
     /// <summary>Imports the deployment-manifest validator when the entry validates its manifest.</summary>
     public static void AppendManifestValidatorImport(StringBuilder source, bool validate)
     {
@@ -152,6 +151,7 @@ internal static class BrowserHostSource
         source.Append(indent).Append("snapshotDeploymentManifest: ")
             .Append(validate ? "validateDeploymentManifest" : "deepFreeze").AppendLine(",");
 
+    /// <summary>The helper <see cref="AppendProviderCatalog"/> freezes the catalog with; written after the imports.</summary>
     public static void AppendDeepFreeze(StringBuilder source)
     {
         source.AppendLine("function deepFreeze(value) {");
@@ -216,14 +216,7 @@ internal static class BrowserHostSource
             }
             source.Append(indent).AppendLine("]),");
         }
-        source.Append(indent).Append("arguments: Object.freeze(").Append(Json(arguments)).AppendLine("),");
-        source.Append(indent).AppendLine("environment: Object.freeze([");
-        foreach (var variable in environment)
-        {
-            source.Append(indent).Append("  Object.freeze({ name: ").Append(Json(variable.Name))
-                .Append(", value: ").Append(Json(variable.Value)).AppendLine(" }),");
-        }
-        source.Append(indent).AppendLine("]),");
+        AppendArgumentsAndEnvironment(source, indent, arguments, environment);
         source.Append(indent).AppendLine("grants: Object.freeze({");
         source.Append(indent).Append("  clocks: Object.freeze(").Append(Json(clocks)).AppendLine("),");
         source.Append(indent).Append("  environment: Object.freeze(")
@@ -237,6 +230,61 @@ internal static class BrowserHostSource
         source.Append(indent).AppendLine("}),");
     }
 
+    /// <summary>What the program reads as its command line and its environment.</summary>
+    public static void AppendArgumentsAndEnvironment(
+        StringBuilder source,
+        string indent,
+        IEnumerable<string> arguments,
+        IEnumerable<WorkerEnvironmentVariable> environment)
+    {
+        source.Append(indent).Append("arguments: Object.freeze(").Append(Json(arguments)).AppendLine("),");
+        source.Append(indent).AppendLine("environment: Object.freeze([");
+        foreach (var variable in environment)
+        {
+            source.Append(indent).Append("  Object.freeze({ name: ").Append(Json(variable.Name))
+                .Append(", value: ").Append(Json(variable.Value)).AppendLine(" }),");
+        }
+        source.Append(indent).AppendLine("]),");
+    }
+
+    /// <summary>The imports of a host written for one program: its hosting function, the program and the app's modules.</summary>
+    public static void AppendProgramImports(
+        StringBuilder source, string function, string root, HostProgramSource host, BrowserJavaScriptModule[] modules)
+    {
+        source.Append("import { ").Append(function).Append(" } from ")
+            .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, root))).AppendLine(";");
+        source.Append("import { program } from ").Append(ModuleSpecifier(host.ProgramPath)).AppendLine(";");
+        if (host.FileMounts)
+        {
+            source.Append("import { createBrowserFileMounts } from ")
+                .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, "browser-file-mounts.mjs"))).AppendLine(";");
+        }
+        AppendModuleImports(source, modules);
+        source.AppendLine();
+        if (host.FileMounts) AppendFileMounts(source, host.Worker);
+    }
+
+    /// <summary>Imports each of the app's own modules as a namespace.</summary>
+    public static void AppendModuleImports(StringBuilder source, IReadOnlyList<BrowserJavaScriptModule> modules)
+    {
+        for (var index = 0; index < modules.Count; index++)
+        {
+            source.Append("import * as consumer").Append(index).Append(" from ")
+                .Append(ModuleSpecifier(modules[index].SourcePath)).AppendLine(";");
+        }
+    }
+
+    /// <summary>The namespaces of <see cref="AppendModuleImports"/>, by module name.</summary>
+    public static void AppendModules(StringBuilder source, string indent, IReadOnlyList<BrowserJavaScriptModule> modules)
+    {
+        source.Append(indent).AppendLine("modules: Object.freeze({");
+        for (var index = 0; index < modules.Count; index++)
+        {
+            source.Append(indent).Append("  ").Append(Json(modules[index].Module)).Append(": consumer").Append(index).AppendLine(",");
+        }
+        source.Append(indent).AppendLine("}),");
+    }
+
     public static string ModuleSpecifier(string path) =>
         Json(new Uri(Path.GetFullPath(path)).AbsoluteUri);
 
@@ -245,7 +293,7 @@ internal static class BrowserHostSource
         foreach (var line in lines) source.Append(indent).AppendLine(line);
     }
 
-    private static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
+    public static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
 
     private static string Json(IEnumerable<string> values) => JsonSerializer.Serialize([.. values], HostingBuildJsonContext.Default.StringArray);
 }

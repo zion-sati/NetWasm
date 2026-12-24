@@ -1,0 +1,78 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: MIT
+
+// Runs the command program of one generated host, once for each call of its run().
+
+import { failedExecutionResult } from "./execution-result.mjs";
+import { readCommandRunOptions } from "./command-run-options.mjs";
+import { runHostCommand } from "./host-command-session.mjs";
+import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.mjs";
+import { assertSameInterface } from "./host-interface-check.mjs";
+import { selectClock, selectRandom } from "./host-platform-hooks.mjs";
+import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
+import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
+import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
+import { consoleLine, createLineOutput, mergeEnvironment } from "./session-options.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
+
+// `platform` is what the host runs on: compile, digest and fetch.
+export function createHostCommandFactory({ compile, digest, fetch }) {
+  // `program` is the generated module's, `files` the build's, published at `baseUrl`, `modules` the app's own, and
+  // `hostFiles` the file system of a program that uses one. The first of the arguments is the program's name.
+  return function createHostCommand({ arguments: [programName, ...programArguments], baseUrl, environment, files, hostFiles,
+    modules, program }) {
+    const read = createHostFileReader({ baseUrl, digest, fetch });
+
+    return async function run(given) {
+      const options = readCommandRunOptions(given);
+      const variables = mergeEnvironment({ environment }, options.environment).environment;
+      const stdout = createLineOutput(options.stdout ?? consoleLine("log"));
+      const stderr = createLineOutput(options.stderr ?? consoleLine("error"));
+      // A command has nobody to notify.
+      const bound = bindModules(snapshotNamespaces(modules, "bundled page module"), [], () => {});
+      const isCancelled = () => options.signal?.aborted === true;
+
+      if (isCancelled()) return cancelledRun();
+      let loaded;
+      try {
+        loaded = await loadHostFiles(files, { compile, read });
+        assertSameInterface(loaded.module, program);
+      } catch (cause) {
+        if (isCancelled()) return cancelledRun();
+        reportUnexpectedFailure("host.raw-load", cause);
+        return failedExecutionResult("hostFailure", "instantiation", "host.raw-load",
+          "The execution host could not load the raw deployment artifacts.", cause);
+      }
+      if (isCancelled()) return cancelledRun();
+
+      try {
+        return await runHostCommand(program, loaded.module, {
+          instantiate: WebAssembly.instantiate,
+          loadArtifacts: async () => ({ typeSymbols: loaded.files.byKind.get("type-names") }),
+          modules: bound,
+          output: createManagedExceptionOutput(stderr.sink),
+          pieceSource: { files: files.filter(isLazyPiece), load: file => read(file).then(compile), main: loaded.module },
+          signal: options.signal,
+          stackTraceSymbols: readOptionalStackTraceSymbols(loaded.files.byKind.get("stack-trace-names")),
+          wasi: {
+            arguments: [programName, ...options.arguments ?? programArguments],
+            environment: variables,
+            files: loaded.files.byName,
+            hostFiles,
+            modules: bound,
+            now: selectClock(),
+            random: selectRandom(),
+            stderr: stderr.sink.write,
+            stdout: stdout.sink.write,
+          },
+        });
+      } finally {
+        stdout.flush();
+        stderr.flush();
+      }
+    };
+  };
+}
+
+const cancelledRun = () => failedExecutionResult("callerCancellation", "instantiation", "caller.cancelled",
+  "Raw execution was cancelled by the caller before guest entry.");

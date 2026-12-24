@@ -132,7 +132,7 @@ public sealed class UnitAnswerCodecEdgeTests
         var definition = new MethodDefinitionModel(new(assembly, 0x06000009), new(assembly, 0x02000002), "Fail", true,
             signature, 0);
         MethodInstanceModel method = new(definition, shape, [], signature);
-        DispatchCallSiteModel site = new("Program::Run", 4, method, [new(shape, method)]) { PreciseTargets = true };
+        DispatchCallSiteModel site = new("Program::Run", 4, method, [new(shape, method)]) { PreciseTargets = true, OpenReceivers = audited };
         if (audited) site = site with { AuditedReceivers = [shape], AuditMessage = "outside", AuditFailure = method };
 
         var bytes = UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite, "Program::Run@00000004",
@@ -146,6 +146,7 @@ public sealed class UnitAnswerCodecEdgeTests
         Assert.Equal(site.AuditMessage, read.AuditMessage);
         Assert.Equal(site.AuditFailure?.CanonicalName, read.AuditFailure?.CanonicalName);
         Assert.True(read.PreciseTargets);
+        Assert.Equal(audited, read.OpenReceivers);
         Assert.Equal(method.CanonicalName, read.Targets.Single().Method.CanonicalName);
     }
 

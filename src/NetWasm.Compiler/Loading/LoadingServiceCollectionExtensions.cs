@@ -4,6 +4,7 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.CallReplacements;
 
 namespace NetWasm.Compiler.Loading;
 
@@ -50,6 +51,8 @@ internal static class LoadingServiceCollectionExtensions
         services.AddSingleton<IMetadataCompilationFactory, MetadataCompilationFactory>();
         services.AddSingleton<ILoadedAssemblyNativeStructSourceFactory, LoadedAssemblyNativeStructSourceFactory>();
         services.AddSingleton<IMetadataCompilationLoader, MetadataCompilationLoader>();
+        services.AddSingleton<ICallReplacementResolverFactory, CallReplacementResolverFactory>();
+        services.AddSingleton<ICallReplacementApplier, CallReplacementApplier>();
         services.AddSingleton<IAssemblyIdentityFormatterFactory,
             AssemblyIdentityFormatterFactory>();
         return services;

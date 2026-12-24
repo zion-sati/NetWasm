@@ -6,6 +6,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using NetWasm.Compiler;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Layout;
@@ -144,6 +146,24 @@ public sealed class CompilerHostApplicationTests
 
         Assert.Equal(collector, compiler.Options!.Collector?.Name);
         Assert.Equal(records, compiler.Options.Collector?.HasGenerations ?? false);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, ManagedCheckedMode.Disabled, ManagedStartupSnapshot.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedCheckedMode.Disabled, ManagedStartupSnapshot.Enabled)]
+    [InlineData(FinalWasmOptimization.O2, ManagedCheckedMode.Disabled, ManagedStartupSnapshot.Enabled)]
+    [InlineData(FinalWasmOptimization.O3, ManagedCheckedMode.Memory, ManagedStartupSnapshot.Enabled)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedCheckedMode.Memory, ManagedStartupSnapshot.Auto)]
+    public void CompilesInTheCheckedModeTheRequestNamesAndWithASnapshotAtTheSpeedLevels(
+        FinalWasmOptimization level, ManagedCheckedMode mode, ManagedStartupSnapshot snapshot)
+    {
+        using var files = new HostTestFiles();
+        var compiler = new OptionRecordingCompiler();
+
+        Assert.Equal(0, CreateApplication(compiler, new RecordingMetadataLoader())
+            .Run(Request(files.ModulePath) with { Optimization = level, CheckedMode = mode }, files.ResponsePath));
+
+        Assert.Equal(new WasmOptimizationOverrides(StartupSnapshot: snapshot, CheckedMode: mode), compiler.Options!.OptimizationOverrides);
     }
 
     [Fact]

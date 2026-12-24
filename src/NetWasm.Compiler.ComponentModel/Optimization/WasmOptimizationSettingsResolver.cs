@@ -291,6 +291,22 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             ManagedConstantMathFolding.Enabled => ConstantMathFoldingPolicy.SingleTrigonometry,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
+        // A snapshot trades size for startup, so only the speed mode takes one by itself. The development mode cannot
+        // have one: its rebuilds, and hot reload, edit the module that a snapshot would have replaced.
+        var snapshotOverride = options?.StartupSnapshot ?? ManagedStartupSnapshot.Auto;
+        if (snapshotOverride == ManagedStartupSnapshot.Enabled && mode == ManagedOptimizationMode.Development)
+        {
+            throw ComponentException.Invalid(
+                "A startup snapshot requires optimization: use O1, O2, O3, Os or Oz, or leave NetWasmStartupSnapshot at Auto.");
+        }
+        var snapshot = snapshotOverride switch
+        {
+            ManagedStartupSnapshot.Auto => mode == ManagedOptimizationMode.Speed
+                ? StartupSnapshotPolicy.WorthwhileRuntimeSetup : StartupSnapshotPolicy.Disabled,
+            ManagedStartupSnapshot.Disabled => StartupSnapshotPolicy.Disabled,
+            ManagedStartupSnapshot.Enabled => StartupSnapshotPolicy.RuntimeSetup,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
         // A direct call replaces a dispatch, so it is smaller as well as faster.
         var devirtualizationOverride = options?.Devirtualization ?? ManagedDevirtualization.Auto;
         var devirtualization = devirtualizationOverride switch
@@ -423,6 +439,17 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             ManagedLoopVectorization.Enabled => LoopVectorizationPolicy.CountedLoops,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
+        // A search or a count with vectors costs 150 to 460 bytes a loop and runs a seventh to a half of the instructions over a
+        // long array, so both optimizing modes take it.
+        var conditionalLoopsOverride = options?.ConditionalLoopVectorization ?? ManagedConditionalLoopVectorization.Auto;
+        var conditionalLoops = conditionalLoopsOverride switch
+        {
+            ManagedConditionalLoopVectorization.Auto => mode == ManagedOptimizationMode.Development
+                ? ConditionalLoopVectorizationPolicy.Disabled : ConditionalLoopVectorizationPolicy.OneCondition,
+            ManagedConditionalLoopVectorization.Disabled => ConditionalLoopVectorizationPolicy.Disabled,
+            ManagedConditionalLoopVectorization.Enabled => ConditionalLoopVectorizationPolicy.OneCondition,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
         // A reused result is one call less and no more code, so both
         // optimizing modes take it.
         var pureCallOverride = options?.PureCallReuse ?? ManagedPureCallReuse.Auto;
@@ -550,6 +577,9 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
 
+        var checkedMode = options?.CheckedMode ?? ManagedCheckedMode.Disabled;
+        if (!Enum.IsDefined(checkedMode)) throw new ArgumentOutOfRangeException(nameof(options));
+
         if (preset == FinalWasmOptimization.None &&
             (hint != ManagedInliningHints.Auto ||
              fieldOverride is ManagedLoopInvariantFieldHoisting.Enabled or ManagedLoopInvariantFieldHoisting.NullChecks ||
@@ -575,6 +605,7 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
              loopStoreOverride == ManagedLoopStoreForwarding.Enabled ||
              arrayLoopOverride == ManagedArrayLoopIdioms.Enabled ||
              vectorizationOverride == ManagedLoopVectorization.Enabled ||
+             conditionalLoopsOverride == ManagedConditionalLoopVectorization.Enabled ||
              pureCallOverride == ManagedPureCallReuse.Enabled ||
              fieldLoadsOverride == ManagedFieldLoadReuse.Enabled ||
              storeMergingOverride == ManagedConditionalStoreMerging.Enabled ||
@@ -724,6 +755,31 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             tailRecursion,
             deadValues,
             preinitialization,
-            constantMath);
+            constantMath,
+            // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
+            // enumerates itself then runs as a loop. The size mode takes the ones that cost little.
+            mode switch
+            {
+                ManagedOptimizationMode.Speed => 512,
+                ManagedOptimizationMode.Size => 64,
+                _ => 0,
+            },
+            // A state machine whose blocks each run in one state loses its tests and gains nothing; the speed mode also
+            // copies the blocks that run in several.
+            mode switch
+            {
+                ManagedOptimizationMode.Development => null,
+                ManagedOptimizationMode.Speed => 64,
+                _ => 0,
+            },
+            snapshot,
+            conditionalLoops,
+            checkedMode,
+            // It changes which engines run the module, so no level turns it on.
+            options?.RelaxedSimd ?? false,
+            options is { InlineProtectedMethods: true } ? ProtectedMethodInliningPolicy.Enabled : ProtectedMethodInliningPolicy.Disabled,
+            options?.ProgramTypes ?? ProgramTypesPolicy.Closed,
+            options?.PatchAppends ?? PatchAppendPolicy.Nothing,
+            options?.PatchableAssemblies);
     }
 }

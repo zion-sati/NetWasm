@@ -30,7 +30,8 @@ internal sealed class ImportParityChecker(
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(metadata);
         var options = run.Options;
-        if (!options.VerifyImportParity ||
+        // A hot-reload build keeps code no type runs yet, whose imports O1 drops.
+        if (!options.VerifyImportParity || !options.HotReloadAssemblies.IsEmpty ||
             _optimizationModes.Resolve(options.Optimization) != ManagedOptimizationMode.Development)
         {
             return;

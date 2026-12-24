@@ -127,7 +127,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                             stack.Add(new Element(load, 0, loaded, ByReference: true));
                             break;
                         case SpanAddress address when address.Type.CanonicalName == loaded.CanonicalName:
-                            stack.Add(new Element(address.Reference, address.Offset, loaded, Span: address.Indexer));
+                            stack.Add(new Element(address.Reference, address.Offset, loaded, Span: address.Indexer, StoresBefore: stores.Count));
                             break;
                         default:
                             return null;
@@ -146,6 +146,24 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                         stores.Add(new Store(array, offset, stored, value));
                         break;
                     }
+                // A span's element = value, stored as any type of the element's lane kind.
+                case CilOperation.StoreObject when instruction.Operand is CilOperand.TypeIdentity { Value: var stored }:
+                    {
+                        if (stack.Count < 2) return null;
+                        var value = Pop();
+                        if (Pop() is not SpanAddress target || Lane(target.Type) == CliValueKind.Unknown ||
+                            Lane(stored) != Lane(target.Type))
+                        {
+                            return null;
+                        }
+                        stores.Add(new Store(target.Reference, target.Offset, target.Type, value, target.Indexer));
+                        break;
+                    }
+                // span[i] op= value reads and writes one address.
+                case CilOperation.Duplicate:
+                    if (stack.Count < 1) return null;
+                    stack.Add(stack[^1]);
+                    break;
                 case CilOperation.StoreLocal when instruction.Operand is CilOperand.Index { Value: var local }:
                     {
                         if (stack.Count < 1 || local == counter) return null;
@@ -244,6 +262,10 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                         stack.Add(new SpanAddress(span, offset, add.MethodArguments[0], new SpanIndexer(Copy(instruction), conversion)));
                         break;
                     }
+                // NonZeroAddress.Of(ref element) gives the address back.
+                case CilOperation.Call when stack is [.., SpanAddress marked] && _calledMethods.Resolve(instruction) is { } mark && IsNonZeroAddress(mark):
+                    stack[^1] = marked with { Indexer = marked.Indexer with { NonZero = true } };
+                    break;
                 case CilOperation.Call:
                     {
                         if (_calledMethods.Resolve(instruction) is not { } target || !_pureCalls.IsPure(target)) return null;
@@ -285,6 +307,12 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
         if (index < block.Length && block[index].Operation == CilOperation.LoadNull) index++;
         return index == block.Length - 1 && block[index].Operation == CilOperation.Throw;
     }
+
+    private static bool IsNonZeroAddress(MethodInstanceModel method) => method is
+    {
+        DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.NonZeroAddress",
+        Definition.Name: "Of",
+    };
 
     // Unsafe.Add<T>(ref T, int), (ref T, nint) or (ref T, nuint).
     private static bool IsUnsafeAdd(MethodInstanceModel method) => method is

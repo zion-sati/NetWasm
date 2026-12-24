@@ -18,7 +18,7 @@ public sealed class AsyncJSExportHelperAppenderTests
         var binding = CreateBinding(false);
         var functions = new List<WasmFunctionDefinition>();
         Assert.ThrowsAny<ArgumentException>(() => CreateAppender().Append(functions, 0,
-            new Dictionary<string, int>(), binding, ManagedAsyncBoundaryNames.ForExport(binding),
+            new Dictionary<string, int>(), binding, ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             ManagedAsyncBoundaryKinds.Export, [], observer is null ? null! : new(observer.Value, 8)));
         Assert.Empty(functions);
     }
@@ -50,7 +50,7 @@ public sealed class AsyncJSExportHelperAppenderTests
             5,
             indices,
             binding,
-            ManagedAsyncBoundaryNames.ForExport(binding),
+            ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             ManagedAsyncBoundaryKinds.Export,
             boundaries,
             new(7, 8));
@@ -65,7 +65,7 @@ public sealed class AsyncJSExportHelperAppenderTests
             ManagedBoundaryKind.AsynchronousExportCompletion,
             boundaries[^1].Kind);
         Assert.Equal(hasResult, indices.ContainsKey(
-            JavaScriptAsyncAbiNames.ExportResult(binding.Method)));
+            JavaScriptAsyncAbiNames.ExportResult("run")));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class AsyncJSExportHelperAppenderTests
         var functions = new List<WasmFunctionDefinition>();
         var indices = ImmutableDictionary.CreateBuilder<string, int>();
         var binding = CreateBinding(false);
-        var names = ManagedAsyncBoundaryNames.ForExport(binding);
+        var names = ManagedAsyncBoundaryNames.ForExport(binding, "run");
         var kinds = ManagedAsyncBoundaryKinds.Export;
         var boundaries = new List<ManagedBoundaryPlanEntry>();
         var completion = new AsyncTaskCompletionPlan(7, 8);
@@ -108,9 +108,9 @@ public sealed class AsyncJSExportHelperAppenderTests
             new Dictionary<string, int>(),
             binding,
             new(
-                JavaScriptAsyncAbiNames.ExportStatus(binding.Method),
+                JavaScriptAsyncAbiNames.ExportStatus("run"),
                 null,
-                JavaScriptAsyncAbiNames.ExportComplete(binding.Method)),
+                JavaScriptAsyncAbiNames.ExportComplete("run")),
             ManagedAsyncBoundaryKinds.Export,
             [], new(7, 8)));
     }

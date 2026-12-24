@@ -226,6 +226,8 @@ public sealed class WholeProgramAnalyzerCompositionTests
         var settings = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(FinalWasmOptimization.Oz,
             new(ConstantArgumentPropagation: constants ? ManagedConstantArgumentPropagation.Enabled : ManagedConstantArgumentPropagation.Disabled,
                 StaticArrayPopulationElimination: populations ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled,
+                KnownArgumentSpecialization: constants
+                    ? ManagedKnownArgumentSpecialization.Enabled : ManagedKnownArgumentSpecialization.Disabled,
                 ConstantCallFolding: calls ? ManagedConstantCallFolding.Enabled : ManagedConstantCallFolding.Disabled,
                 UnwrittenStaticFieldFolding: unwrittenStatics
                     ? ManagedUnwrittenStaticFieldFolding.Enabled : ManagedUnwrittenStaticFieldFolding.Disabled));
@@ -257,7 +259,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             methodImplementations,
             symbols,
             resolver.Resolve,
-            intrinsics.Create(symbols, snapshot.Methods),
+            intrinsics.Create(symbols, snapshot.Methods, relaxedSimd: false),
             settings,
             PlatformWorldCapabilities.None);
         var unaliasedSnapshot = snapshot with { ReferenceAssemblyAliases = null };
@@ -276,7 +278,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             methodImplementations,
             symbols,
             resolver.Resolve,
-            intrinsics.Create(symbols, snapshot.Methods),
+            intrinsics.Create(symbols, snapshot.Methods, relaxedSimd: false),
             settings,
             PlatformWorldCapabilities.None);
         var referenceName = snapshot.Assemblies
@@ -302,7 +304,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             methodImplementations,
             symbols,
             resolver.Resolve,
-            intrinsics.Create(symbols, snapshot.Methods),
+            intrinsics.Create(symbols, snapshot.Methods, relaxedSimd: false),
             settings,
             PlatformWorldCapabilities.None);
         foreach (var invalid in new[]
@@ -321,7 +323,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 snapshot, types, fields, methods, typeFinder, typeDefinitions, identities,
                 baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances,
                 methodImplementations, symbols, resolver.Resolve,
-                intrinsics.Create(symbols, snapshot.Methods), invalid, PlatformWorldCapabilities.None));
+                intrinsics.Create(symbols, snapshot.Methods, relaxedSimd: false), invalid, PlatformWorldCapabilities.None));
             Assert.Equal("optimizationSettings", error.ParamName);
             Assert.Equal(3, typeClassifiers.Snapshots.Count);
         }
@@ -418,6 +420,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             IMethodImplementationResolver methodImplementations,
             ITypeRelationshipClassifier relationships,
             IMethodBodyReader methodBodies,
+            NetWasm.Compiler.Analysis.CalleeFacts.CalleeReaders calleeReaders,
             WasmOptimizationSettings optimizationSettings,
             IRuntimeIntrinsicRegistry intrinsics,
             PlatformWorldCapabilities world,
@@ -425,9 +428,13 @@ public sealed class WholeProgramAnalyzerCompositionTests
             NetWasm.Compiler.Analysis.CompositeFormats.IToStringOnlyTypeClassifier toStringOnlyTypes,
             IClosedGenericConstraintClassifier constraints,
             IDispatchTargetResolver dispatchTargets,
+            NetWasm.Compiler.Analysis.InterfaceMembers.IStaticInterfaceMethodResolver staticInterfaceMethods,
             IDelegateMethodClassifier delegateMethods,
             INestedTypeResolver nestedTypes,
             IUnsafeAccessorFieldExposure accessorFields,
+            NetWasm.Compiler.Analysis.TypeFacts.IDynamicCastableClassifier castables,
+            NetWasm.Compiler.Analysis.TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
+            NetWasm.Compiler.Analysis.TypeNames.IClosedTypeNameReader typeNames,
             bool unrollsLiteralComparisons)
         {
             Called = true;
@@ -446,6 +453,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 methodImplementations,
                 relationships,
                 methodBodies,
+                calleeReaders,
                 optimizationSettings,
                 intrinsics,
                 world,
@@ -453,9 +461,13 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 toStringOnlyTypes,
                 constraints,
                 dispatchTargets,
+                staticInterfaceMethods,
                 delegateMethods,
                 nestedTypes,
                 accessorFields,
+                castables,
+                unextendedClasses,
+                typeNames,
                 unrollsLiteralComparisons);
         }
     }
@@ -531,7 +543,8 @@ public sealed class WholeProgramAnalyzerCompositionTests
         public ITypeTestPlanner Create(
             ITypeOperandResolver typeOperands,
             ITypeRelationshipClassifier relationships,
-            ITypeRelationshipKeyResolver relationshipKeys)
+            ITypeRelationshipKeyResolver relationshipKeys,
+            ProgramTypesPolicy programTypes)
         {
             Called = true;
             return new TypeTestPlanner(
@@ -548,10 +561,11 @@ public sealed class WholeProgramAnalyzerCompositionTests
 
         public IRuntimeIntrinsicRegistry Create(
             ISymbolFormatter symbols,
-            IEnumerable<MethodDefinitionModel> methods)
+            IEnumerable<MethodDefinitionModel> methods,
+            bool relaxedSimd)
         {
             Called = true;
-            return new RuntimeIntrinsicRegistry(symbols, methods);
+            return new RuntimeIntrinsicRegistry(symbols, methods, relaxedSimd);
         }
     }
 
@@ -562,13 +576,14 @@ public sealed class WholeProgramAnalyzerCompositionTests
         public IImplicitExceptionDiscovery Create(
             IMethodRepository methods,
             ISymbolFormatter symbols,
-            IRuntimeIntrinsicRegistry intrinsics)
+            IRuntimeIntrinsicRegistry intrinsics,
+            bool failedChecksTrap)
         {
             Called = true;
             return new ImplicitExceptionDiscovery(
                 methods,
                 symbols,
-                new RuntimeIntrinsicExceptionRequirementProvider(intrinsics));
+                new RuntimeIntrinsicExceptionRequirementProvider(intrinsics), new VectorCallClassifier());
         }
     }
 
@@ -577,24 +592,22 @@ public sealed class WholeProgramAnalyzerCompositionTests
         public bool Called { get; private set; }
 
         public IReachableProgramBuilder Create(
-            IAllocationCapabilityAnalyzer allocationCapabilities,
-            IManagedByRefEffectAnalyzer byRefEffects,
             IDelegateBindingPlanner delegateBindings,
             IObjectDispatchSharing objectDispatchSharing,
             IDispatchSiteTargetSelector siteTargets,
             NetWasm.Compiler.Analysis.Constants.IPreinitializedTypeResolver preinitializedTypes,
+            ProgramTypesPolicy programTypes,
             bool verifiesRoundReuse = false)
         {
             Called = true;
             return new ReachableProgramBuilder(
-                allocationCapabilities,
-                byRefEffects,
                 delegateBindings,
                 objectDispatchSharing,
                 siteTargets,
                 new AdmittedDispatchTargetSelector(),
                 UnrecordedAnalysisSteps.Instance,
                 preinitializedTypes,
+                programTypes,
                 verifiesRoundReuse);
         }
     }

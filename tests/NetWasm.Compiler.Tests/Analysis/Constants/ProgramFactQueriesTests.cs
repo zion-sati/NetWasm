@@ -53,7 +53,7 @@ public sealed class ProgramFactQueriesTests
     {
         public int Lookups { get; private set; }
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Lookups++;
             return fullName switch

@@ -49,6 +49,10 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         Add("optimization", options.Optimization);
         Add("overrides", options.OptimizationOverrides);
         foreach (var module in options.ImportModules) Add("import-module", module);
+        foreach (var assembly in options.HotReloadAssemblies) Add("hot-reload-assembly", assembly);
+        // A verified build's edits add nothing to the module (HotReloadPreparationBuilder), so it takes over no module that
+        // edits have added to.
+        if (!options.HotReloadAssemblies.IsEmpty) Add("hot-reload-verified", options.VerifyCompiledUnits);
         Add("binds-linked-native", options.LinkedNativeLibraries is not null);
         foreach (var (name, value) in options.FeatureSwitches.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             Add("feature-switch", $"{name}={value}");
@@ -59,6 +63,8 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         // An archive gives a C variadic function the type its stubs call; one that changes changes them.
         foreach (var (library, path) in options.NativeArchives.IsDefault ? [] : options.NativeArchives)
             Add("native-archive", $"{library}={path}={ArchiveStamp(path)}");
+        foreach (var replacement in options.CallReplacements.IsDefault ? [] : options.CallReplacements)
+            Add("call-replacement", replacement);
         return Convert.ToHexString(XxHash128.Hash(Encoding.UTF8.GetBytes(text.ToString())));
     }
 

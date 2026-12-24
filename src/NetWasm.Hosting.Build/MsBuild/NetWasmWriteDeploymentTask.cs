@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
 using NetWasm.Hosting.Build.Composition;
 using NetWasm.Hosting.Build.Deployment;
 using NetWasm.Hosting.Deployment;
@@ -49,11 +51,14 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
 
     [Output] public string BuildFingerprint { get; private set; } = string.Empty;
     [Output] public string ManifestSha256 { get; private set; } = string.Empty;
+    // The manifest's artifacts, each with its RelativePath, Role, Sha256 and Size in bytes.
+    [Output] public ITaskItem[] PublishedFiles { get; private set; } = [];
 
     public override bool Execute()
     {
         BuildFingerprint = string.Empty;
         ManifestSha256 = string.Empty;
+        PublishedFiles = [];
         try
         {
             var result = _writer.Write(new(
@@ -77,6 +82,10 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
             });
             BuildFingerprint = result.Manifest.BuildFingerprint;
             ManifestSha256 = result.ManifestSha256;
+            var sources = Artifacts.ToDictionary(
+                item => item.GetMetadata("RelativePath").Replace('\\', '/'), item => item.GetMetadata("FullPath"), StringComparer.Ordinal);
+            PublishedFiles = [.. result.Manifest.Artifacts.Select(artifact =>
+                CreatePublishedFile(artifact, new FileInfo(sources[artifact.RelativePath]).Length))];
             return true;
         }
         catch (Exception exception)
@@ -84,6 +93,16 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
             Log.LogError($"NWSDK043: {TaskFailureText.Describe(exception)}");
             return false;
         }
+    }
+
+    private static TaskItem CreatePublishedFile(DeploymentArtifact artifact, long size)
+    {
+        var item = new TaskItem(artifact.RelativePath);
+        item.SetMetadata("RelativePath", artifact.RelativePath);
+        item.SetMetadata("Role", artifact.Role);
+        item.SetMetadata("Sha256", artifact.Sha256);
+        item.SetMetadata("Size", size.ToString(CultureInfo.InvariantCulture));
+        return item;
     }
 
     private static DeploymentKind ParseKind(string value) => value switch
@@ -104,7 +123,7 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
             item.GetMetadata("MediaType"),
             string.IsNullOrWhiteSpace(schemaText)
                 ? null
-                : int.Parse(schemaText, System.Globalization.CultureInfo.InvariantCulture));
+                : int.Parse(schemaText, CultureInfo.InvariantCulture));
     }
 
     private static DeploymentFunction CreateFunction(ITaskItem item) => new(

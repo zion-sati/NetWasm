@@ -83,7 +83,7 @@ public sealed class PlatformServiceBindingResolverTests
         public ICustomAttributeValueDecoder Create(MetadataCompilationSnapshot metadata, ITypeDefinitionResolver definitions,
             ITypeIdentityResolver identities, IMethodInstanceResolver methods, EntityKey systemType)
         {
-            Assert.Equal(types.FindType("System.Type").Key, systemType);
+            Assert.Equal(types.FindType("System.Type", "a test").Key, systemType);
             return this;
         }
 

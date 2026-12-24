@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseCil;
 
@@ -71,8 +72,21 @@ internal static class ElementwiseNodes
             return Hoisted(invariantLeft, [.. invariantRight.Code, Copy(new CilInstruction(0, 1, operation, new CilOperand.None()))],
                 invariantRight.Kind);
         }
-        return new Binary(operation, left, right);
+        // Vectors shift faster than they multiply.
+        return operation != CilOperation.Multiply ? new Binary(operation, left, right)
+            : PowerOfTwo(right) is { } count ? new Shift(CilOperation.ShiftLeft, left, count)
+            : PowerOfTwo(left) is { } leftCount ? new Shift(CilOperation.ShiftLeft, right, leftCount)
+            : new Binary(operation, left, right);
     }
+
+    // The power of an integer constant that is one of two's: an int's, or a long's converted from it.
+    internal static int? PowerOfTwo(ElementwiseNode node) => node switch
+    {
+        Linear { Scale: 0, Offset: > 0 and var value } when BitOperations.IsPow2(value) => BitOperations.Log2((uint)value),
+        Invariant { Code: [{ Operand: CilOperand.ConstantI4 { Value: > 0 and var value } }, { Operation: CilOperation.ConvertInt64 }] }
+            when BitOperations.IsPow2(value) => BitOperations.Log2((uint)value),
+        _ => null,
+    };
 
     internal static Invariant Hoisted(Invariant value, params CilInstruction[] code) =>
         new([.. value.Code, .. code], value.Kind);
@@ -87,10 +101,12 @@ internal static class ElementwiseNodes
         _ => null,
     };
 
-    internal static IEnumerable<CilInstruction> SpanReferences(ElementwiseLoop loop) =>
-        loop.Folds.SelectMany(static fold => Elements(fold.Value)).Concat(loop.Copies.Values)
-            .Where(static element => element.Span is not null)
-            .Select(static element => element.Array);
+    // Every element a loop's body stores and reads, a store as the element it writes.
+    internal static IEnumerable<Element> Accesses(ElementwiseLoop loop) =>
+        loop.Stores.Select(static store => new Element(store.Array, store.Offset, store.Type, Span: store.Span))
+            .Concat(loop.Stores.SelectMany(static store => Elements(store.Value)))
+            .Concat(loop.Folds.SelectMany(static fold => Elements(fold.Value)))
+            .Concat(loop.Copies.Values);
 
     internal static int Depth(List<Store> stores, List<Fold> folds) =>
         stores.Select(static store => Depth(store.Value))

@@ -6,7 +6,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed record Store(CilInstruction Array, int Offset, CliTypeIdentity Type, ElementwiseNode Value);
+// Array[counter + Offset] = Value, or, with Span, the element at the counter plus Offset of the span whose reference
+// Array pushes.
+internal sealed record Store(CilInstruction Array, int Offset, CliTypeIdentity Type, ElementwiseNode Value, SpanIndexer? Span = null);
 
 // Local = Local Operation Value.
 internal sealed record Fold(int Local, CilOperation Operation, ElementwiseNode Value);

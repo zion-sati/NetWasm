@@ -13,6 +13,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal sealed class EditedMethodPatcher(
     IEditedMethodFactsDeriver facts,
     IUnitStoreLoader stores,
+    IEditedStringPlanner strings,
     IEditedAnswerPlanner answers,
     IEditedMethodStructurer structurer,
     IExceptionGroupObstacleFinder exceptionGroups,
@@ -22,6 +23,7 @@ internal sealed class EditedMethodPatcher(
 {
     private readonly IEditedMethodFactsDeriver _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private readonly IUnitStoreLoader _stores = stores ?? throw new ArgumentNullException(nameof(stores));
+    private readonly IEditedStringPlanner _strings = strings ?? throw new ArgumentNullException(nameof(strings));
     private readonly IEditedAnswerPlanner _answers = answers ?? throw new ArgumentNullException(nameof(answers));
     private readonly IEditedMethodStructurer _structurer = structurer ?? throw new ArgumentNullException(nameof(structurer));
     private readonly IExceptionGroupObstacleFinder _exceptionGroups = exceptionGroups ?? throw new ArgumentNullException(nameof(exceptionGroups));
@@ -44,7 +46,8 @@ internal sealed class EditedMethodPatcher(
 
         using var store = _stores.Load(request.Inputs.Directory);
         var last = UnitAnswers.Over(store, metadata.Methods, metadata.Fields);
-        if (!_answers.Plan(facts, stackTraces, last).Holds(out var own, out var unanswered)) return Blocked(unanswered);
+        if (!_strings.Plan(analyzed, kept.Facts.PatchLedger, last, request.Options.Target).Holds(out var literals, out var full)) return Blocked(full);
+        if (!_answers.Plan(facts, stackTraces, literals, last).Holds(out var own, out var unanswered)) return Blocked(unanswered);
         var answers = last.Overlaid(own.ByQuery,
             analyzed.Methods.Select(method => method.Method.CanonicalName).ToHashSet(StringComparer.Ordinal));
 
@@ -54,7 +57,10 @@ internal sealed class EditedMethodPatcher(
         var replay = new UnitReplay(answers, plans,
             _functionIndexResolvers.Create(metadata.Methods, metadata.Symbols, plans.Target.FunctionIndices));
         var rootMaps = _rootMaps.Plan(analyzed, lowering, replay.Values, answers, own, metadata);
-        return _functions.Emit(analyzed, lowering, rootMaps, replay, functions, metadata, request.Options.Target);
+        return _functions.Emit(analyzed, lowering, rootMaps, replay, functions, metadata, request.Options.Target)
+            .Holds(out var patch, out var unemitted)
+            ? patch with { Content = patch.Content with { Data = literals.Added }, Ledger = literals.Ledger }
+            : Blocked(unemitted);
     }
 
     private static CutoffFinding<EditedMethodPatch> Blocked(string obstacle) => CutoffFinding<EditedMethodPatch>.Blocked(obstacle);

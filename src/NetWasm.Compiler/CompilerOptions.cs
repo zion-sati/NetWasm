@@ -7,6 +7,8 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Diagnostics;
@@ -97,6 +99,10 @@ public sealed record CompilerOptions(
     // compile warns NW1023 for it.
     public bool JavaScriptInteropAsError { get; init; }
 
+    // A program without exceptions: a check that fails traps, and code that throws or handles an exception fails the
+    // compile (NW1028), naming every site. Its behavior differs from .NET's, so no optimization level turns it on.
+    public bool Barebones { get; init; }
+
     // Qualification: dispatch sites whose receivers the receiver flow analysis follows precisely check each receiver
     // against its set and fail fast outside it (RECEIVER_TYPE_FLOW_DESIGN.md, step B). Dispatch is unchanged.
     public bool ReceiverFlowAudit { get; init; }
@@ -117,10 +123,20 @@ public sealed record CompilerOptions(
     // runtimeconfig.json's properties.
     public ImmutableArray<(string Name, string Value)> RuntimeProperties { get; init; } = [];
 
+    // Calls of the program that call another method instead of the one they name, as a build step before this compile
+    // chose them. Each must fit the program exactly, or the compile fails (NW1027).
+    public ImmutableArray<CallReplacement> CallReplacements { get; init; } = [];
+
     // Code splitting (NetWasmCodeSplitting): the code only a NetWasm.Splitting.LazyModule.LoadAsync body reaches moves
     // into a lazily loaded piece of its own (docs/code-splitting.md). The closed world, its layouts and type numbering
     // are the whole program's; only where functions live changes. Off, the module is what it was without the option.
     public bool CodeSplitting { get; init; }
+
+    // Hot reload: the assemblies, by name, whose methods a patch may replace in the running program, the solution's own
+    // projects. The module calls them through a table, takes no type for the last one there will be and sets aside room
+    // for a patch's data, types and statics. Only at O0. Empty, the module is what it was without
+    // the option.
+    public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
 
     // A plain core module (a Library build of a WIT world): it imports only the world's
     // functions, with no WASI and no Component Model event loop, for engines without the
@@ -148,6 +164,12 @@ public sealed partial record CompilationResult(
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
     public ImmutableArray<string> RuntimeFeatures { get; init; } = [];
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
+
+    // In a hot-reload build, the functions its module calls through its table, by index.
+    public ImmutableArray<int> SlottedFunctions { get; init; } = [];
+
+    // The room a hot-reload build leaves for what its edits add.
+    internal PatchLedger? PatchLedger { get; init; }
 
     // With code splitting, the lazily loaded pieces cut from the module, in name order; ApplicationModule is then the
     // main module. Empty otherwise.

@@ -40,5 +40,8 @@ internal sealed class EmittedUnitCommitter(
         program.FieldWrites is { } writes
             ? new UnitFieldWrites(writes.Written, writes.Instances.Everywhere, writes.Instances.SomeInstantiation,
                 writes.Instances.Instantiations)
-            : null);
+            : null)
+    {
+        EvaluatedMethods = program.EvaluatedMethods,
+    };
 }

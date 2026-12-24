@@ -22,7 +22,7 @@ internal sealed class ElementwiseLaneSelector(IElementwiseLaneSupportDecider sup
         ArgumentNullException.ThrowIfNull(body);
         var (stores, folds, copies) = (body.Stores, body.Folds, body.Copies);
         // One lane type for every element the loop touches; folds of integers
-        // into locals of that kind, of arrays the loop does not write.
+        // into locals of that kind.
         var kinds = stores.Select(static store => Lane(store.Type))
             .Concat(stores.SelectMany(static store => Elements(store.Value)).Select(static element => Lane(element.Type)))
             .Concat(folds.SelectMany(static fold => Elements(fold.Value)).Select(static element => Lane(element.Type)))
@@ -36,18 +36,10 @@ internal sealed class ElementwiseLaneSelector(IElementwiseLaneSupportDecider sup
             stores.Any(store => Kind(store.Value) != kind || !_support.Decide(store.Value, kind)) ||
             folds.Any(fold => kind is not (CliValueKind.I4 or CliValueKind.I8) || locals[fold.Local] != kind ||
                 Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown ||
-                !_support.Decide(fold.Value, kind) ||
-                Elements(fold.Value).Any(element => stores.Any(store => SameArray(store.Array, element.Array)))))
+                !_support.Decide(fold.Value, kind)))
         {
             return null;
         }
-        var spans = stores.SelectMany(static store => Elements(store.Value))
-            .Concat(folds.SelectMany(static fold => Elements(fold.Value)))
-            .Concat(copies.Values)
-            .Any(static element => element.Span is not null);
-        return _hazards.Find(stores, folds, copies.Values) is null || spans && stores.Count != 0 ||
-            copies.Values.Any(copy => Lane(copy.Type) != kind || stores.Any(store => SameArray(store.Array, copy.Array)))
-            ? null
-            : kind;
+        return copies.Values.Any(copy => Lane(copy.Type) != kind) || _hazards.Find(stores, folds, copies) is null ? null : kind;
     }
 }

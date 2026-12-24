@@ -15,14 +15,16 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 // table's attributes and Type objects, which reach Dictionary<object, ...> keys and other shared callees) does not:
 // a call there keeps the receivers the first build admitted, and a receiver it lacks either fails dispatch
 // (InvalidCastException) or runs the method its override replaces, silently.
+// A reduction that takes away the last object of a type a call was admitted for asks too where that is its purpose: a
+// replay would keep the type's method, and all it reaches, in the program (a type's name written as text).
 // The reducers that change the program set Requested; the closure flow's factory clears it when it starts the flow again.
 internal sealed class ReceiverFlowRestart
 {
     public bool Requested { get; set; }
 }
 
-// A reduction that reaches receivers the first build's flow never saw: when it changes the program, the flow runs again
-// over the rebuilt program.
+// A reduction that reaches receivers the first build's flow never saw, or whose gain is that fewer are left: when it
+// changes the program, the flow runs again over the rebuilt program.
 internal sealed class ReceiverFlowRestartingReducer(IReachableProgramReducer inner, ReceiverFlowRestart restart)
     : IReachableProgramReducer
 {

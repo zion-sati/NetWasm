@@ -143,6 +143,12 @@ public sealed class CanonicalAbiNamesTests
             CanonicalAbiNames.CoreInterfaceName(interfaceName));
     }
 
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, "cm32p2_startup_snapshot")]
+    [InlineData(WasmTarget.Wasm64, "cm64p2_startup_snapshot")]
+    public void NamesTheStartupSnapshotForItsTarget(WasmTarget target, string expected) =>
+        Assert.Equal(expected, CanonicalAbiNames.StartupSnapshot(target));
+
     [Fact]
     public void RejectsUnknownTargets()
     {

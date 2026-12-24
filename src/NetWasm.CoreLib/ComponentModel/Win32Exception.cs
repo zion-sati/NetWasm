@@ -3,7 +3,7 @@
 // Adapted from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 // Explicit code/message storage and formatting retain upstream behavior.
 // The constructors are upstream's: the last P/Invoke error is native AOT's, and an error's message is
-// the WASI C library's (Interop.Sys.StrError), as upstream's Unix GetPInvokeErrorMessage asks strerror.
+// the WASI C library's (strerror), as upstream's Unix GetPInvokeErrorMessage asks strerror.
 // Legacy formatter serialization is under the reflection limitation.
 using System.Globalization;
 using System.Runtime.InteropServices;

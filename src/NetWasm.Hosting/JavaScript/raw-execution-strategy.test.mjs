@@ -69,6 +69,37 @@ function request(prepareInterop, overrides = {}) {
   };
 }
 
+// The reason a command's interop closes with, when its run ends as `service` does.
+async function closeReason(service) {
+  const loaded = await loadedRawModule();
+  const reasons = [];
+  const result = await createRawExecutionStrategy(async () => loaded)(request(() => ({
+    ...terminalActions,
+    imports: { "netwasm.host.v1": { service } },
+    bindInstance() {},
+    close(reason) { reasons.push(reason); },
+  })));
+  return { result, reasons };
+}
+
+test("a command the engine stopped closes its interop with the crash", async () => {
+  for (const crash of [new WebAssembly.RuntimeError("unreachable"), stackExhaustion()]) {
+    const { result, reasons } = await closeReason(() => { throw crash; });
+    assert.equal(result.completionKind, "hostFailure");
+    assert.deepEqual(reasons, [crash]);
+  }
+});
+
+test("a command that ends closes its interop with no reason", async () => {
+  const { result, reasons } = await closeReason(() => 5);
+  assert.equal(result.exitCode, 5);
+  assert.deepEqual(reasons, [undefined]);
+});
+
+function stackExhaustion() {
+  try { return (function recurse() { return recurse() + 1; })(); } catch (error) { return error; }
+}
+
 test("loads, prepares, binds, executes, and closes one real raw instance", async () => {
   const calls = [];
   const loaded = await loadedRawModule();
@@ -138,6 +169,31 @@ test("loads, prepares, binds, executes, and closes one real raw instance", async
     "interop-close",
     "caller-close",
   ]);
+});
+
+test("gives the loader the caller's shared reads", async () => {
+  const loaded = await loadedRawModule();
+  const sharedReads = new Map();
+  const seen = [];
+  const execute = createRawExecutionStrategy(async value => {
+    seen.push(value);
+    return loaded;
+  });
+  const prepare = () => ({
+    ...terminalActions,
+    imports: { "netwasm.host.v1": { service: () => 0 } },
+    bindInstance() {},
+    close() {},
+  });
+
+  await execute(request(prepare, { sharedReads }));
+  await execute(request(prepare));
+
+  assert.equal(Object.isFrozen(seen[0]), true);
+  assert.equal(seen[0].sharedReads, sharedReads);
+  assert.deepEqual(seen[0].artifacts, ["raw-artifacts"]);
+  assert.equal(seen[0].signal, null);
+  assert.equal(Object.hasOwn(seen[1], "sharedReads"), false);
 });
 
 test("normalizes a custom instantiator result and binds that exact instance", async () => {

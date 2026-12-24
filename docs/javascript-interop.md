@@ -53,9 +53,14 @@ await app.close();
 
 `open()` returns a frozen object with one method per export, plus `close()` and
 `failure`. Each call to `open()` starts an independent instance. `failure`
-settles when the instance traps or fails, or after `close()`; calls after
-either throw `NetWasmHostError`. `close()` releases every handle the instance
-holds.
+settles when the instance traps, runs out of call stack or fails, or after
+`close()`; calls after any of these throw `NetWasmHostError`. A C# exception
+that leaves an export is not a failure of the instance: the call throws
+`NetWasmManagedError`, and the instance stays usable. `Environment.Exit` and
+`Environment.FailFast` end the instance as a trap does: the call that led to
+them, calls after it and `failure` give a `NetWasmHostError` whose `exitCode` is
+the program's exit code, 134 for `FailFast`. In a worker, the error's `exitCode`
+is the same. `close()` releases every handle the instance holds.
 
 Every option is optional:
 
@@ -79,8 +84,9 @@ in a worker.
 | --- | --- | --- |
 | `page` (default) | Synchronous exports return values; `Task` exports return Promises. Import modules may use the DOM. | C# drives page UI, or calls are short. |
 | `worker` | Every export returns a Promise. Import modules run in the worker and reach the page through notifications. | Work is long enough to block the page. |
-| `page;worker` | Publishes both, sharing one runtime. | The page needs some calls of each kind. |
+| `page;worker` | Publishes both, each with its own small host. | The page needs some calls of each kind. |
 | `node` | As `page`, from Node.js code. Bundled modules, a project reference's or package's included, are bound as on the page; host-supplied modules are passed to `open()`. | A server, CLI or serverless function calls C#. |
+| `custom` | As `page`. Your code compiles the module and reads its files; see [Load the module yourself](#load-the-module-yourself). | The app's files come from somewhere other than a URL or a folder, such as a cache, an archive or your own server. |
 
 The worker host publishes `browser/<AssemblyName>.worker-client.mjs`; see
 [C# Web Workers](web-workers.md). The node host publishes
@@ -102,6 +108,277 @@ A Node.js host loads the deployment from its files and makes HTTP requests
 with Node.js's `fetch`, so a serverless handler imports the module like any
 other dependency. A `JSObject` stays in the realm that created
 it, so the worker host rejects exports that pass one (NWSDK081).
+
+### Load the module yourself
+
+With `NetWasmJavaScriptHosts` set to `custom`, the build publishes
+`<AssemblyName>.host.mjs`, one file that fetches nothing. Your code gives it
+the compiled module, and the files the app reads when it starts:
+
+```js
+import { readFile } from "node:fs/promises";
+import { createHost, files } from "./publish/Functions.host.mjs";
+
+const read = name => readFile(new URL(`./publish/${name}`, import.meta.url));
+
+const module = await WebAssembly.compile(await read("Functions.wasm"));
+const app = await createHost(module, { readFile: file => read(file.name) });
+console.log(app.Add(1, 2));
+await app.close();
+```
+
+`createHost()` takes the options of `open()`, `readFile` and `loadPiece`, and
+returns what `open()` returns. `files` lists every file the app may ask for, so you can
+fetch them ahead. Each has a `name`, a `kind`, a `size` in bytes, and the
+`sha256` of its bytes:
+
+| Kind | What it is | Without it |
+| --- | --- | --- |
+| `type-names`, `stack-trace-names` | Names for `Type.Name` and stack traces | The app runs without those names |
+| `time-zones` | Time zone data | `createHost()` fails |
+| `lazy-piece` | A part of an app that uses [code splitting](code-splitting.md) | The C# call that needs it fails |
+
+- `createHost()` calls `readFile` once for each file that is not a `lazy-piece`,
+  before the app starts. It returns a `Uint8Array` or an `ArrayBuffer`, or a promise of one. Return
+  `undefined` for a file you leave out.
+- The published `<AssemblyName>.host.d.mts` declares `readFile` only for an app
+  that has such files, and requires it only for time zone data.
+- `createHost()` checks no digests. Check `sha256` yourself if the files come
+  from a place you do not trust.
+- An app that uses code splitting needs `loadPiece`:
+  `createHost(module, { loadPiece: async piece => WebAssembly.compile(await read(piece.name)) })`.
+  It returns the compiled module, or a promise of one. The app calls it when C#
+  first needs the piece, not at the start, and again only if it failed. Its error
+  reaches C# as a `JSException`. A piece from another build is refused.
+- The module must come from the same build as the host. One with other imports or
+  exports, or built with another version of NetWasm, is refused.
+
+An app that uses `System.IO` files gets an in-memory file system here too, and
+the host module exports `mount`, `unmount` and `sync`; see
+[Read and write files the user picked](#read-and-write-files-the-user-picked).
+Every app that one host module starts shares that file system.
+
+`HttpClient` sends its requests through the page's or Node.js's own `fetch`.
+
+An app that uses the clocks, random numbers or the network without the project
+granting them has no custom host: the build stops with NWSDK123 and names what
+it uses.
+
+### Serve what C# asks the system for yourself
+
+C# reads the time, random numbers, files and standard input, writes its output and sends HTTP requests through
+[WASI](https://github.com/WebAssembly/WASI) interfaces. A module named after an
+interface serves it in place of NetWasm's own code, which is then not in the
+bundle:
+
+```xml
+<ItemGroup>
+  <NetWasmJavaScriptModule Include="clock.mjs" Module="wasi:clocks/system-clock" />
+</ItemGroup>
+```
+
+```js
+// clock.mjs
+export const now = () => ({ seconds: 1_700_000_000n, nanoseconds: 0 });
+export const getResolution = () => 1_000_000n;
+```
+
+`DateTime.UtcNow` now returns that time. To choose the module when the app
+starts instead, declare it with
+`<NetWasmJavaScriptModule Include="wasi:clocks/system-clock" HostSupplied="true" />`
+and pass it: `open({ modules: { "wasi:clocks/system-clock": { now, getResolution } } })`.
+
+| Interface | Functions |
+| --- | --- |
+| `wasi:clocks/system-clock` | `now()` returns `{ seconds, nanoseconds }`, a `bigint` and a number. `getResolution()` returns nanoseconds as a `bigint`. |
+| `wasi:clocks/monotonic-clock` | `now()` and `getResolution()` return nanoseconds as a `bigint`. `waitFor(nanoseconds)` takes a `bigint` and returns a promise that resolves after that time, for `Task.Delay` and other timers. |
+| `wasi:random/random` | `getRandomBytes(count)` takes a `bigint` and returns a `Uint8Array` of 1 to `count` bytes. `getRandomU64()` returns a `bigint`. |
+| `wasi:random/insecure` | `getInsecureRandomBytes(count)` and `getInsecureRandomU64()`, as above. |
+| `wasi:random/insecure-seed` | `getInsecureSeed()` returns an array of two `bigint`s. |
+| `wasi:cli/environment` | `getEnvironment()` returns an array of `[name, value]`, `getArguments()` an array of strings, and `getInitialCwd()` a string or `undefined`. |
+| `wasi:cli/stdout`, `wasi:cli/stderr` | `writeViaStream(data)` gets everything C# writes, as an async iterable of `Uint8Array`, and returns `{ tag: "ok" }`, or a promise of it, once it has read that. |
+| `wasi:cli/stdin` | `readViaStream()` returns `[data, { tag: "ok" }]`. `data` is an iterable of `Uint8Array`, arrays of bytes, or single bytes. |
+| `wasi:filesystem/preopens` | `getDirectories()` returns an array of `[directory, path]`: all files of the program. See [Serve files](#serve-files). |
+| `wasi:http/client` | `send(request, { Fields, Request, Response })` returns a `Response`, or a promise of one. See [Send HTTP requests yourself](#send-http-requests-yourself). |
+
+These are the shapes the Component Model's JavaScript bindings use, so a
+function written for them works here. An npm package that has an interface's
+functions needs one module that exports them under WASI's names:
+
+```js
+// clock.mjs, for Module="wasi:clocks/system-clock"
+import { systemClock } from "@bytecodealliance/preview3-shim/clocks";
+export const { now, getResolution } = systemClock;
+```
+
+That package's clocks, random numbers, output and HTTP client work in a NetWasm
+app. Its client needs its `types` too, as `wasi:http/types`. Its files do not
+work: they answer later, and C# needs an answer [at once](#serve-files).
+
+TypeScript can check your module against them. The build writes the types to
+`obj/netwasm-wasi.d.ts`; add that file to `include` in your `tsconfig.json`, and
+import them from `netwasm:wasi`:
+
+```ts
+import type { SystemClock } from "netwasm:wasi";
+export const now: SystemClock["now"] = () => ({ seconds: 0n, nanoseconds: 0 });
+```
+
+In a JavaScript file, with `checkJs`, write
+`/** @type {import("netwasm:wasi").SystemClock["now"]} */` above the function.
+
+```js
+// stdout.mjs, for Module="wasi:cli/stdout"
+export async function writeViaStream(data) {
+  const decoder = new TextDecoder();
+  for await (const chunk of data) {
+    document.querySelector("#output").append(decoder.decode(chunk, { stream: true }));
+  }
+  return { tag: "ok" };
+}
+```
+
+- C# never waits for your output: the bytes arrive after it wrote them, in
+  order. Return `{ tag: "err", val: "pipe" }`, or stop reading, and C# writes
+  into nothing from then on. The options `stdout` and `stderr` of `open()` have no
+  effect on output you serve.
+- C# cannot wait in a JavaScript host, so `data` for `wasi:cli/stdin` must have its
+  bytes at hand. Reading from a `ReadableStream` or another async iterable
+  throws `PlatformNotSupportedException` in C#.
+- An interface is yours as a whole. If the program calls a function your module
+  lacks, the build stops and names it; for a `HostSupplied` module, `open()`
+  fails and names it.
+- Return the value, not a promise: C# waits for it. Only `waitFor` and `send`
+  may return a promise. If C# cancels the wait, the promise is ignored.
+- If a function throws, or returns a value of another type, the instance ends:
+  C# stopped in the middle of its work. The call into C# fails with a
+  `NetWasmHostError` whose `cause` is your error, and `failure` settles with it.
+- Do not call an export from such a function. The call is refused with a
+  `NetWasmHostError`.
+- A clock or random numbers the project denies, with `NetWasmClockGrant` or
+  `NetWasmRandomness`, cannot be served.
+- The name needs no version. With one, such as `wasi:clocks/system-clock@0.3`, the
+  build stops once NetWasm moves to another version of WASI.
+
+#### Serve files
+
+To give C# files that JavaScript has, [mount](#read-and-write-files-the-user-picked) them. Serve
+`wasi:filesystem/preopens` when you have a store of your own, such as a
+database, and C# is to write to it as well. `File`, `Directory`, `FileStream`
+and the rest then work on your objects:
+
+```js
+// store.mjs, for Module="wasi:filesystem/preopens"
+const contents = new Map([["notes.txt", new Uint8Array(0)]]);
+const fail = tag => { throw Object.assign(new Error(tag), { payload: { tag } }); };
+
+class File {
+  constructor(name) { this.name = name; }
+  stat() {
+    return { type: { tag: "regular-file" }, linkCount: 1n, size: BigInt(contents.get(this.name).length) };
+  }
+  readViaStream(offset) {
+    return [[contents.get(this.name).subarray(Number(offset))], { tag: "ok" }];
+  }
+  writeViaStream(data, offset) {
+    const before = contents.get(this.name).subarray(0, Number(offset));
+    contents.set(this.name, Uint8Array.from([before, ...data].flatMap(chunk => [...chunk])));
+    return { tag: "ok" };
+  }
+}
+
+const root = {
+  openAt(pathFlags, path, openFlags, flags) {
+    if (openFlags.create && !contents.has(path)) contents.set(path, new Uint8Array(0));
+    if (!contents.has(path)) fail("no-entry");
+    if (openFlags.truncate) contents.set(path, new Uint8Array(0));
+    return new File(path);
+  },
+  statAt: (pathFlags, path) => contents.has(path) ? new File(path).stat() : fail("no-entry"),
+};
+
+export const getDirectories = () => [[root, "/"]];
+```
+
+A directory and an open file are objects with the methods of `Descriptor` in
+`netwasm:wasi`, `FilesystemTypes.Descriptor` in TypeScript. You need only the
+methods your C# reaches: `readDirectory` for `Directory.GetFiles`, `unlinkFileAt`
+for `File.Delete`, and so on.
+
+- A method that fails throws an error with a `payload`: `{ tag: "no-entry" }`
+  becomes a `FileNotFoundException`, `{ tag: "access" }` an
+  `UnauthorizedAccessException`. An error without one, such as that of a method
+  you left out, is a mistake and ends the instance.
+- Every method answers at once, with contents in an array or another iterable. C#
+  waits for its files, also in `File.ReadAllTextAsync`, and cannot in a JavaScript
+  host: a promise or a `ReadableStream` throws `PlatformNotSupportedException` in
+  C#. Load what a database holds before you call `open()`, and save it after the write.
+- `writeViaStream` is called when C# has written everything, and gets it all:
+  use `for` or `for await`. It may keep the bytes.
+- C# lets go of a file by calling `[Symbol.dispose]()`, if it has that method.
+  The session does so for those still open when it closes.
+- `mount()` is not there for such an app. Its own files, such as the names of
+  its types, stay with the host.
+
+#### Send HTTP requests yourself
+
+Serve `wasi:http/client` to change every request `HttpClient` sends, such as to
+add a token, or to answer some from a cache:
+
+```js
+// client.mjs, for Module="wasi:http/client"
+import { getToken } from "./session.mjs";
+
+const text = bytes => new TextDecoder().decode(bytes);
+const bytes = text => new TextEncoder().encode(text);
+const fail = (tag, cause) => { throw Object.assign(cause, { payload: { tag, val: cause.message } }); };
+
+export async function send(request, { Fields, Request, Response }) {
+  const { tag, val } = request.getMethod();
+  const headers = request.getHeaders().copyAll().map(([name, value]) => [name, text(value)]);
+  const chunks = [];
+  for await (const chunk of Request.consumeBody(request, { tag: "ok" })[0]) chunks.push(chunk);
+
+  const url = `${request.getScheme().tag}://${request.getAuthority()}${request.getPathWithQuery()}`;
+  const answer = await fetch(url, {
+    method: val ?? tag.toUpperCase(),
+    headers: [...headers, ["authorization", `Bearer ${await getToken()}`]],
+    body: chunks.length === 0 ? undefined : new Blob(chunks),
+  }).catch(cause => fail("internal-error", cause));
+  const body = await answer.arrayBuffer().catch(cause => fail("internal-error", cause));
+
+  const [response] = Response.new(
+    Fields.fromList([...answer.headers].map(([name, value]) => [name, bytes(value)])), [body], { tag: "ok" });
+  response.setStatusCode(answer.status);
+  return response;
+}
+```
+
+The request and the three classes are those of `wasi:http/types`,
+`HttpTypes` in `netwasm:wasi`.
+
+- A request that fails throws an error with a `payload`, one of
+  `HttpTypes.ErrorCode`, such as `{ tag: "connection-refused" }`. C# gets an
+  `HttpRequestException`. An error without one is a mistake and ends the instance.
+- The value of a header is a `Uint8Array`.
+- The body of a response is an iterable, an async iterable or a `ReadableStream`
+  of bytes. C# reads it as it arrives.
+- The third argument of `Response.new` tells how the body ended. If the body can break off,
+  give a promise, and settle it with
+  `{ tag: "err", val: { tag: "HTTP-response-incomplete" } }` when it does. The body itself
+  must not throw.
+- If C# cancels the request, your function is not told, and its response is
+  dropped. If C# stops reading the response, the body gets `return()`.
+- `send` may call an export of the app.
+- An implementation with classes of its own serves `wasi:http/types` as well,
+  and gets requests of its own `Request` class.
+- The project has to grant the network, as for the host's own requests.
+
+Only an app with `NetWasmJavaScriptHosts` can do this: the build stops with
+NWSDK124 anywhere else. In a `worker` your functions run in the worker. A page cannot
+hand them to its worker, so there the item has to name a file, and the build
+stops with NWSDK131 for a `HostSupplied` one. The same features that
+rule out a custom host rule it out too, with NWSDK130, which says why.
 
 ## Declare imports and exports
 
@@ -130,6 +407,17 @@ As on .NET, a dotted name is a path through the module: `[JSImport("Format.wrap"
 `this`. An import without a module names a function on `globalThis`, such as
 `[JSImport("globalThis.clearTimeout")]`; any other import without a module stops
 the build.
+
+Several methods can import the same function, also from different assemblies,
+each with its own parameter and result types:
+
+```csharp
+[JSImport("globalThis.console.log")]
+private static extern void Log(int value);
+
+[JSImport("globalThis.console.log")]
+private static extern void Log(string value);
+```
 
 An import may also be declared `static partial`, as on .NET's browser runtime,
 so such declarations compile unchanged; the SDK supplies the implementing
@@ -239,8 +527,8 @@ for the raw browser publish settings.
 
 A page starts the published application with the generated `run()` helper.
 Browser publish writes `browser/<AssemblyName>.mjs` and its `.d.mts`
-declarations next to `deployment.json`. The helper pins that deployment's
-build fingerprint and manifest digest, and uses the project's arguments,
+declarations next to `deployment.json`. The helper runs only the files of its
+own build, which it checks by their digests, and uses the project's arguments,
 environment and grants (`NetWasmArgument`, `NetWasmEnvironmentVariable`,
 `NetWasmClockGrant`, `NetWasmNetworkPolicy` and `NetWasmRandomness`):
 
@@ -258,7 +546,15 @@ if (result.primaryFailure !== null || result.exitCode !== 0) {
 Every option is optional. `arguments` replaces the arguments after the program
 name, as `Main` receives them. `environment` adds or replaces variables.
 `stdout` and `stderr` receive output one line at a time and default to the
-console. `signal` is an `AbortSignal` that cancels the run.
+console. `signal` is an `AbortSignal` that cancels the run. Each call runs the
+program anew, and two calls can run at the same time.
+
+With `NetWasmRawWasm`, `<AssemblyName>.mjs` is the program's whole JavaScript: it
+is written for the program, has only what the program uses, and is the only
+script the page loads. A program that uses something it does not serve, or a
+clock, random numbers or the network without the project's grant, gets a small
+module that loads `netwasm.browser.mjs`, the host for any program. The build log
+says which one it is, and why, at normal verbosity.
 
 A command application ends when `Main` returns, and its exports and callbacks
 end with it. A page that needs C# to keep answering JavaScript, for example
@@ -356,6 +652,10 @@ belongs to JavaScript, as on .NET: the delegate stays alive while JavaScript
 holds the function it received, and is released once JavaScript collects that
 function or at once if the import fails. Return `JSSubscription` instead when
 C# should decide when the callback ends.
+
+A C# exception that leaves a callback reaches the JavaScript code that called it
+as a `NetWasmManagedError`, and the app keeps running, as after an export. A null
+delegate arrives as a function too, as on .NET, and calling it throws.
 
 A synchronous `JSImport` whose parameters and result are all primitive scalars
 (or `void`) compiles to a direct WebAssembly call into the JavaScript function,
@@ -602,8 +902,9 @@ which the managed caller observes as a `JSException`, and the session remains
 usable.
 
 A `JsModule` host does not suspend the guest, so a synchronous .NET call that
-must wait for I/O, such as `Console.ReadLine` or a synchronous socket call,
-throws `PlatformNotSupportedException`; await the async API instead. File APIs answer without waiting, so `File.ReadAllText`
+must wait for I/O, such as a synchronous socket call, throws
+`PlatformNotSupportedException`; await the async API instead. A page and a worker
+have no standard input, so `Console.ReadLine` returns null there. File APIs answer without waiting, so `File.ReadAllText`
 and the other synchronous file calls work.
 
 Calls in both directions run concurrently: while an asynchronous export awaits,
@@ -715,8 +1016,8 @@ boundary, as in .NET's own browser interop.
 
 A browser project whose program uses `System.IO` file APIs gets an in-memory
 file system with an empty `/tmp`, where `Path.GetTempPath()` points. The page
-module (`open`), a command's `run` module and a worker client module also
-export `mount`, `unmount` and `sync`, which put what the user picked at an
+module (`open`), a custom host's module, a command's `run` module and a worker
+client module also export `mount`, `unmount` and `sync`, which put what the user picked at an
 absolute path the program's `File`, `FileStream` and `Directory` calls see:
 
 ```js

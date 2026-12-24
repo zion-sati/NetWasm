@@ -83,7 +83,7 @@ public sealed class ReachabilityRootSeederTests
 
         Assert.True(_closure.Ledger.ImplicitExceptions.SetEquals([ManagedExceptionKind.JSException, ManagedExceptionKind.OutOfMemory]));
         Assert.True(_closure.Ledger.AllocatedTypes.SetEquals([Identity($"{JavaScript}.JSException"), Identity("System.OutOfMemoryException")]));
-        Assert.DoesNotContain(World.FindType("System.Array").Key, _closure.Ledger.Types);
+        Assert.DoesNotContain(World.FindType("System.Array", "a test").Key, _closure.Ledger.Types);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class ReachabilityRootSeederTests
         var hostObject = Identity($"{JavaScript}.JSObject");
         Export(isJavaScript: true, Void, hostObject, hostObject);
 
-        Assert.Contains(World.FindType($"{JavaScript}.JSObject").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType($"{JavaScript}.JSObject", "a test").Key, _closure.Ledger.Types);
         Assert.Contains(hostObject, _closure.Ledger.AllocatedTypes);
     }
 
@@ -105,8 +105,8 @@ public sealed class ReachabilityRootSeederTests
 
         Assert.Contains(Bytes, _closure.Ledger.ConstructedTypes);
         Assert.Contains(Bytes, _closure.Ledger.AllocatedTypes);
-        Assert.Contains(World.FindType("System.Array").Key, _closure.Ledger.Types);
-        Assert.Contains(World.FindType("System.Byte").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType("System.Array", "a test").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType("System.Byte", "a test").Key, _closure.Ledger.Types);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ReachabilityRootSeederTests
         DefineBoundary();
         Export(isJavaScript: true, Identity($"{JavaScript}.JSObject"), Int32);
 
-        Assert.Contains(World.FindType($"{JavaScript}.JSObject").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType($"{JavaScript}.JSObject", "a test").Key, _closure.Ledger.Types);
         Assert.Empty(_closure.Ledger.AllocatedTypes);
         Assert.Empty(_closure.Ledger.ImplicitExceptions);
     }
@@ -166,9 +166,9 @@ public sealed class ReachabilityRootSeederTests
     }
 
     private MethodDefinitionModel Method(string name, string type = "Test.Program") =>
-        World.FindType(type).Methods.Select(World.GetMethod).Single(method => method.Name == name);
+        World.FindType(type, "a test").Methods.Select(World.GetMethod).Single(method => method.Name == name);
 
-    private CliTypeIdentity Identity(string fullName) => World.GetTypeIdentity(World.FindType(fullName).Key);
+    private CliTypeIdentity Identity(string fullName) => World.GetTypeIdentity(World.FindType(fullName, "a test").Key);
 
     private ReachabilityRootSeeder Seeder() => new(World, World, World, World);
 }

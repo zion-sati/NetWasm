@@ -306,6 +306,28 @@ exports additionally reject resource-bearing contracts even though the general
 binding generator supports resources. These are explicit generation failures,
 not silently reduced contracts.
 
+### Cancel an import
+
+Every `async func` import has a second overload that takes a `CancellationToken`
+last:
+
+```csharp
+using var source = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+var weather = await WeatherImports.Forecast("Sydney", source.Token);
+```
+
+A token canceled before the call throws without starting it. Canceling during the
+call asks the host to stop it, and the `await` throws an
+`OperationCanceledException` with that token. The host may have finished by then,
+and the call then returns its result. If the host stops the call before it has
+taken the arguments, the call releases the resources, streams and futures you
+passed. A program that never uses the overload is no larger for it.
+
+A read of a received `stream<u8>` ends the same way when its token is canceled or
+the `Stream` is disposed. Bytes that had already arrived are not lost: the read
+returns them. Nothing ends a pending read of another `stream<T>`, an
+`IAsyncEnumerable<T>`, until the writer sends or closes.
+
 ## Use the same world at runtime
 
 Generation defines managed declarations; it does not select the application's

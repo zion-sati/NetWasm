@@ -8,7 +8,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Constants.SpanParameters;
 
 // The reads are a Length or IsEmpty property, one field load, or the field loads of a scalarized copy. The constant
-// argument reduction answers the length of a span every caller passes empty at these reads.
+// argument reduction answers the length of a span every caller passes at one length at these reads.
 internal sealed class SpanAddressReadDecider(ISpanPropertyReadReader properties, ISpanFieldReadReader fields) : ISpanAddressReadDecider
 {
     private readonly ISpanPropertyReadReader _properties = properties ?? throw new ArgumentNullException(nameof(properties));

@@ -2,8 +2,8 @@
 
 `NetWasm.Toolchain` contains platform-neutral upstream assets used by the
 NetWasm build and deployment boundary. It carries the
-pinned Binaryen JavaScript closure, the audited jco 1.41.0 transpile entry point,
-the WASI 0.3 shim (`preview3-shim` 0.13.0), the official wasm-tools 1.256.0 WASI module and
+pinned Binaryen JavaScript closure, the audited jco 1.44.0 transpile entry point,
+the WASI 0.3 shim (`preview3-shim` 0.15.1), the official wasm-tools 1.256.0 WASI module and
 runner, compiler-owned JavaScript commands and WIT contracts. Every entry point
 and supporting file is selected from the immutable package manifest and
 verified by SHA-256 before use.

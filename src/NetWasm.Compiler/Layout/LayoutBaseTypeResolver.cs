@@ -15,7 +15,7 @@ internal sealed class LayoutBaseTypeResolver(
     public CliTypeIdentity? Resolve(CliTypeIdentity type) => type.Shape switch
     {
         CliTypeShape.SzArray or CliTypeShape.Array =>
-            identities.GetTypeIdentity(types.FindType("System.Array").Key),
+            identities.GetTypeIdentity(types.FindType("System.Array", "an array").Key),
         // A pointer, a function pointer and a by-reference type have no base type, as .NET reports them.
         CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer or
             CliTypeShape.GenericTypeParameter or

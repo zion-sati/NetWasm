@@ -64,6 +64,9 @@ public static class CanonicalAbiNames
 
     public static string Initialize(WasmTarget target) => $"{Prefix(target)}_initialize";
 
+    // The export the build evaluates for a startup snapshot; the evaluation removes it, so no shipped module has it.
+    public static string StartupSnapshot(WasmTarget target) => $"{Prefix(target)}_startup_snapshot";
+
     public static string ModulePrefix(WasmTarget target) => Prefix(target);
 
     private static string Prefix(WasmTarget target) => target switch

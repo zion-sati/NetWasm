@@ -45,6 +45,7 @@ class VerifyReleasePackagesTests(unittest.TestCase):
         dependency_version: str = "[0.1.0-rc.1]",
         repository_commit: str | None = None,
         host_manifest: dict[str, object] | None = None,
+        files: dict[str, str] | None = None,
     ) -> Path:
         repository_commit = repository_commit or "a" * 40
         path = self.root / f"{package_id}.{version}.nupkg"
@@ -68,6 +69,8 @@ class VerifyReleasePackagesTests(unittest.TestCase):
             archive.writestr(f"{package_id}.nuspec", nuspec)
             if host_manifest is not None:
                 archive.writestr("tools/host-tools-manifest.json", json.dumps(host_manifest))
+            for name, content in (files or {}).items():
+                archive.writestr(name, content)
         return path
 
     def test_accepts_exact_allowlisted_package(self) -> None:
@@ -95,6 +98,38 @@ class VerifyReleasePackagesTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "repository commit"):
             MODULE.validate_packages(self.root, self.manifest)
+
+    def test_requires_the_notices_of_the_code_a_package_holds(self) -> None:
+        for package_id, notices in MODULE.REQUIRED_NOTICES.items():
+            complete = {name: "\n".join(phrases) for name, phrases in notices.items()}
+            path = self.create_package(package_id=package_id, files=complete)
+            self.assertEqual(package_id, MODULE.inspect_package(path, self.manifest)["id"])
+            for name, phrases in notices.items():
+                with self.subTest(package=package_id, missing=name):
+                    path = self.create_package(
+                        package_id=package_id, files={key: value for key, value in complete.items() if key != name})
+                    with self.assertRaisesRegex(ValueError, f"missing the license notice {name}"):
+                        MODULE.inspect_package(path, self.manifest)
+                for phrase in phrases:
+                    with self.subTest(package=package_id, name=name, without=phrase):
+                        path = self.create_package(
+                            package_id=package_id, files={**complete, name: complete[name].replace(phrase, "")})
+                        with self.assertRaisesRegex(ValueError, "does not contain"):
+                            MODULE.inspect_package(path, self.manifest)
+
+    def test_the_repository_holds_every_required_notice(self) -> None:
+        source = Path(__file__).parents[2] / "src"
+        vendored = {
+            "native/brotli.LICENSE.txt": "native/external/brotli/LICENSE",
+            "native/openssl.LICENSE.txt": "native/external/openssl/LICENSE.txt",
+            "native/zlib-ng.LICENSE.md": "native/external/zlib-ng/LICENSE.md",
+        }
+        for package_id, notices in MODULE.REQUIRED_NOTICES.items():
+            files = {
+                name: (source / vendored.get(name, f"NetWasm.CoreLib/{name}")).read_text(encoding="utf-8")
+                for name in notices
+            }
+            MODULE.verify_notices(package_id, self.create_package(package_id=package_id, files=files))
 
     def test_writes_hash_bound_receipt(self) -> None:
         self.create_package()

@@ -19,4 +19,6 @@ internal sealed record AssemblyDefinitions(MetadataReader Reader, AssemblyIdenti
     public Dictionary<int, PropertyDefinitionModel> Properties { get; } = new(Reader.PropertyDefinitions.Count);
     public List<int> CrossAssemblyStructMethods { get; } = [];
     public List<int> CrossAssemblyCalliSignatures { get; } = [];
+    // The Invoke methods of delegate types whose native stubs do.
+    public List<int> CrossAssemblyDelegates { get; } = [];
 }

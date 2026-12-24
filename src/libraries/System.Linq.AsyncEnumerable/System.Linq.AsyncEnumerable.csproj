@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AssemblyName>System.Linq.AsyncEnumerable</AssemblyName>
-    <NoWarn>$(NoWarn);CS1998</NoWarn>
+    <NetWasmMicrosoftAssembly>true</NetWasmMicrosoftAssembly>
   </PropertyGroup>
-
+  <!-- What the assembly itself references: a library compiled against it needs these for the types in its API. -->
   <ItemGroup>
-    <!-- CoreLib provides this helper through its System.Linq.AsyncEnumerable friend assembly. -->
+    <ProjectReference Include="../System.Runtime.InteropServices/System.Runtime.InteropServices.csproj" />
+    <ProjectReference Include="../System.Collections/System.Collections.csproj" />
     <ProjectReference Include="../System.Linq/System.Linq.csproj" />
+    <ProjectReference Include="../System.Memory/System.Memory.csproj" />
   </ItemGroup>
 </Project>

@@ -15,13 +15,13 @@ internal sealed class LinkedMemoryLayoutValidator : ILinkedMemoryLayoutValidator
             !string.Equals(observed.Target, plan.Target, StringComparison.Ordinal) ||
             observed.RuntimeGlobalBase != plan.RuntimeGlobalBase ||
             observed.RuntimeGlobalBase < plan.ApplicationStaticDataEnd ||
-            observed.RuntimeGlobalBase < 0 || observed.RuntimeGlobalBase > observed.DataEnd ||
-            observed.DataEnd > observed.StackLow || observed.StackLow > observed.StackHigh ||
-            observed.StackHigh > observed.HeapBase || observed.HeapBase > observed.InitialMemorySizeBytes ||
+            observed.RuntimeGlobalBase > observed.DataEnd ||
+            observed.StackLow != 0 || observed.StackHigh > observed.RuntimeGlobalBase ||
+            observed.DataEnd > observed.HeapBase || observed.HeapBase > observed.InitialMemorySizeBytes ||
             observed.InitialMemorySizeBytes > observed.MaximumMemorySizeBytes ||
             observed.MaximumMemorySizeBytes != plan.MaximumMemorySizeBytes ||
             observed.StackHigh - observed.StackLow != plan.NativeStackSizeBytes ||
-            observed.RuntimeGlobalBase % plan.Alignment != 0 || observed.StackLow % plan.Alignment != 0 ||
+            observed.RuntimeGlobalBase % plan.Alignment != 0 ||
             observed.StackHigh % plan.Alignment != 0 || observed.HeapBase % plan.Alignment != 0 ||
             observed.InitialMemorySizeBytes % plan.WasmPageSize != 0 ||
             observed.MaximumMemorySizeBytes % plan.WasmPageSize != 0)

@@ -248,12 +248,23 @@ internal sealed class UnitModelWriter
             case KnownExactObject exact:
                 Type(exact.Type);
                 break;
+            case KnownObjectOrNull maybe:
+                Type(maybe.Type);
+                break;
             case KnownDelegateObject bound:
                 Type(bound.Type);
                 Method(bound.Method);
                 break;
             case KnownInt32 constant:
                 Int(constant.Value);
+                break;
+            case KnownTypeAnswers tests:
+                Int(tests.Answers.Length);
+                foreach (var answer in tests.Answers)
+                {
+                    Type(answer.Tested);
+                    Byte(answer.Passes ? (byte)1 : (byte)0);
+                }
                 break;
         }
     }
@@ -494,8 +505,20 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
         KnownValueKind.ExactObject => new KnownExactObject(Required()),
         KnownValueKind.Delegate => new KnownDelegateObject(Required(), Method()),
         KnownValueKind.Constant => new KnownInt32(Int()),
+        KnownValueKind.TypeAnswers => new KnownTypeAnswers(TypeAnswers()),
+        KnownValueKind.ObjectOrNull => new KnownObjectOrNull(Required()),
         var kind => throw new InvalidDataException($"Unknown known-value kind {kind} in a compiled unit."),
     };
+
+    private KnownTypeAnswer[] TypeAnswers()
+    {
+        var answers = new KnownTypeAnswer[Int()];
+        for (var index = 0; index < answers.Length; index++)
+        {
+            answers[index] = new(Required(), Byte() != 0);
+        }
+        return answers;
+    }
 
     internal FieldInstanceModel Field()
     {

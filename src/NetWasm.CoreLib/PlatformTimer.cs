@@ -49,6 +49,8 @@ namespace System.Runtime.InteropServices
 
         internal bool HasFired => _hasFired;
 
+        internal bool Runs(TimerCallback callback) => ReferenceEquals(_callback, callback);
+
         internal PlatformTimer(
             IPlatformScheduler scheduler,
             TimerCallback callback,

@@ -38,6 +38,7 @@ internal sealed class ReachabilitySession : IDisposable
     private readonly ITypeRepository _typeRepository;
     private readonly IGenericCycleSession _genericCycleSession;
     private readonly ITypeInitializerResolver _typeInitializers;
+    private readonly bool _failedChecksTrap;
     private readonly IDispatchCandidateIndex _dispatchCandidateIndex;
     private readonly IReadOnlySet<EntityKey> _outwardBoundaries;
     private readonly MethodDefinitionModel? _entryPoint;
@@ -76,8 +77,10 @@ internal sealed class ReachabilitySession : IDisposable
         ITypeFinder typeFinder,
         ITypeIdentityResolver typeIdentities,
         ITypeRepository typeRepository,
-        ITypeInitializerResolver typeInitializers)
+        ITypeInitializerResolver typeInitializers,
+        bool failedChecksTrap)
     {
+        _failedChecksTrap = failedChecksTrap;
         _typeInitializers = typeInitializers;
         _state = state;
         MethodAnalysis = methodAnalysis;
@@ -427,6 +430,16 @@ internal sealed class ReachabilitySession : IDisposable
         }
     }
 
+    // Types only a removed allocation named: a failure in one still says which code led there.
+    internal void AddRequiredTypes(ImmutableArray<CliTypeIdentity> types)
+    {
+        foreach (var type in types)
+        {
+            _state.TypeDependencyPaths.TryAdd(type.CanonicalName, CurrentDependencyPath);
+            _state.RequiredTypes.Add(type);
+        }
+    }
+
     private void AddConstructedIdentity(string identity)
     {
         _state.ConstructedIdentities.Add(identity);
@@ -460,7 +473,7 @@ internal sealed class ReachabilitySession : IDisposable
         }
         if (PrimitiveTypeNames.TryGetFullName(type.CanonicalName, out var primitive))
         {
-            _state.Types.Add(_typeFinder.FindType(primitive).Key);
+            _state.Types.Add(_typeFinder.FindType(primitive, "a primitive type's Type object").Key);
         }
     }
 
@@ -477,7 +490,7 @@ internal sealed class ReachabilitySession : IDisposable
         if (operation == CilOperation.NewArray)
         {
             _state.Types.Add(key);
-            _state.Types.Add(_typeFinder.FindType("System.Array").Key);
+            _state.Types.Add(_typeFinder.FindType("System.Array", "an array").Key);
             return;
         }
         if (operation is CilOperation.CastClass or CilOperation.IsInstance)
@@ -628,7 +641,7 @@ internal sealed class ReachabilitySession : IDisposable
 
     private void AddDescriptorImplementationType(string fullName)
     {
-        var definition = _typeFinder.FindType(fullName);
+        var definition = _typeFinder.FindType(fullName, "a reflected member");
         _state.Types.Add(definition.Key);
         AddAllocatedType(_typeIdentities.GetTypeIdentity(definition.Key));
     }
@@ -717,19 +730,19 @@ internal sealed class ReachabilitySession : IDisposable
             new CliGenericContext(typeArguments, []));
 
     // managed.throw calls the kind's CoreLib getter for a failed check's
-    // exception, or for the report of a stop, which allocates no exception.
+    // exception, or for the report of a stop, which allocates no exception. A program whose failed checks trap calls none.
     internal void AddImplicit(ManagedExceptionKind kind, string? typeName)
     {
-        if (_state.ImplicitExceptions.Add(kind))
+        if (!_failedChecksTrap && _state.ImplicitExceptions.Add(kind))
         {
             if (typeName is not null)
             {
-                var type = _typeFinder.FindType(typeName);
+                var type = _typeFinder.FindType(typeName, RuntimeExceptionGetters.Feature(kind));
                 _state.Types.Add(type.Key);
                 AddAllocatedType(_typeIdentities.GetTypeIdentity(type.Key));
             }
             var getter = RuntimeExceptionGetters.MethodName(kind);
-            EnqueueGenerated(DirectInstance(_typeFinder.FindType(RuntimeExceptionGetters.TypeName).Methods
+            EnqueueGenerated(DirectInstance(_typeFinder.FindType(RuntimeExceptionGetters.TypeName, RuntimeExceptionGetters.Feature(kind)).Methods
                 .Select(_methodRepository.GetMethod)
                 .ContractMember(method => method.Name == getter, RuntimeExceptionGetters.TypeName, getter,
                     $"for implicit {kind} checks")));

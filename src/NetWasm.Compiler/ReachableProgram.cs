@@ -31,6 +31,9 @@ public sealed record ReachableProgram(
     internal IReadOnlyDictionary<string, ImmutableStack<CompilerDependencyStep>> TypeDependencyPaths { get; init; } =
         ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
 
+    // The types only allocations managed optimization removed constructed (ReachableMethodAnalysis.RequiredTypes).
+    internal ImmutableHashSet<CliTypeIdentity> RemovedObjectTypes { get; init; } = [];
+
     // How the closure reached each host import method (WIT, JavaScript or native), by definition.
     internal ImmutableDictionary<EntityKey, ImmutableStack<CompilerDependencyStep>> ImportDependencyPaths { get; init; } =
         ImmutableDictionary<EntityKey, ImmutableStack<CompilerDependencyStep>>.Empty;
@@ -38,6 +41,9 @@ public sealed record ReachableProgram(
     // The writes the unwritten-field folds read every other field's loads as their defaults by, where they ran. A later
     // compile's early cutoff declines an edited method that reads a field they folded. Null where the folds did not run.
     internal Analysis.Constants.ProgramFieldWrites? FieldWrites { get; init; }
+
+    // The methods whose bodies the compile ran to compute a call of constants.
+    internal ImmutableHashSet<EntityKey> EvaluatedMethods { get; init; } = [];
 
     public ImmutableHashSet<EnumMetadataRequirement> EnumMetadataRequirements { get; init; } = [];
 
@@ -66,6 +72,9 @@ public sealed record ReachableProgram(
     public ImmutableDictionary<CliTypeIdentity, MethodInstanceModel> StructMarshallingConstructors { get; init; } =
         ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty;
 
+    // The program has no runtime (CompilerOptions.Barebones): nothing collects its references or reads a type's descriptor.
+    public bool Barebones { get; init; }
+
     public ImmutableArray<EntityKey> ModuleInitializers { get; init; } = [];
 
     // The listed type initializers that need no run, by initializer, with the values their fields start with: the
@@ -77,6 +86,10 @@ public sealed record ReachableProgram(
     // keeps every changed method's contribution leaves the rest of the program as it was.
     internal IReadOnlyDictionary<string, NetWasm.Compiler.Analysis.MethodContribution> MethodContributions { get; init; } =
         ImmutableDictionary<string, NetWasm.Compiler.Analysis.MethodContribution>.Empty;
+
+    // The items any analyzed method adds to the program, in a hot-reload build; empty in any other.
+    internal IReadOnlySet<Metadata.Inputs.InputFingerprint> Items { get; init; } =
+        ImmutableHashSet<Metadata.Inputs.InputFingerprint>.Empty;
 
     public IReadOnlyDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; init; } =
         ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite>.Empty;

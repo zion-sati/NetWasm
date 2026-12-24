@@ -412,4 +412,6 @@ test("validates and snapshots cleanup before creating execution resources", asyn
 test("rejects an invalid interop observer subscription before guest entry", async () => {
   await assert.rejects(() => executeRaw({ ...base(), contractKey: commandComponentContract,
     abi: commandAbi(), instantiate: async () => { assert.fail("must not enter guest"); }, subscribeInteropCompletion: null }), /subscription/);
+  await assert.rejects(() => executeRaw({ ...base(), contractKey: commandComponentContract,
+    abi: commandAbi(), instantiate: async () => { assert.fail("must not enter guest"); }, observeRunFailure: null }), /run failure observer/);
 });

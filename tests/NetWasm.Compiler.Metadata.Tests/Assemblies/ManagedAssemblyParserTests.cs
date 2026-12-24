@@ -120,8 +120,11 @@ public sealed class ManagedAssemblyParserTests
         AssemblyDefinitionReaderFactory.Create(new ValueTypeDefinitionStackKindResolver(), new NativeCallbackDeclarationReader(),
             NativeLibraryBinding.All, JavaScriptImportBinding.HostInterop),
         new Substitutions(substitutions), new AssemblyStructSourceFactory(),
-        new AssemblyStructStubLayer(new NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()), new FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner())),
-        new CrossAssemblyStructStubLayer(new NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()), new FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner())), new ManifestResourceReader());
+        new AssemblyStructStubLayer(new NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()), new FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()), Delegates),
+        new CrossAssemblyStructStubLayer(new NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()), new FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()), Delegates), new ManifestResourceReader());
+
+    private static readonly DelegateStubLayer Delegates = new(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner(),
+        new NativeDelegateDeclarationReader(CompiledAssembly.Attributes, new NativeParameterFactsReader()));
 
     private sealed class Substitutions(Dictionary<int, ImmutableArray<FeatureSwitchStub>> stubs) : IFeatureSwitchSubstitutionReader
     {

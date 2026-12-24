@@ -36,6 +36,7 @@ export async function executeRaw(request = {}) {
     consumeTerminalEvent = () => undefined,
     drainTerminalReports = async () => {},
     subscribeInteropCompletion = () => () => {},
+    observeRunFailure = () => {},
     signal = null,
     instanceReleaseActions = [],
     releaseActions = [],
@@ -73,6 +74,9 @@ export async function executeRaw(request = {}) {
   if (typeof subscribeInteropCompletion !== "function") {
     throw new TypeError("raw interop completion subscription is required");
   }
+  if (typeof observeRunFailure !== "function") {
+    throw new TypeError("raw run failure observer is required");
+  }
   const closeInstanceScope = createExecutionScopeCloser(instanceReleaseActions);
   const closeCallerScope = createExecutionScopeCloser(releaseActions);
 
@@ -88,6 +92,7 @@ export async function executeRaw(request = {}) {
     consumeTerminalEvent,
     drainTerminalReports,
     subscribeInteropCompletion,
+    observeRunFailure,
     signal,
     closeInstanceScope,
     closeCallerScope,
@@ -106,6 +111,7 @@ async function executeRawCommand({
   consumeTerminalEvent,
   drainTerminalReports,
   subscribeInteropCompletion,
+  observeRunFailure,
   signal,
   closeInstanceScope,
   closeCallerScope,
@@ -172,7 +178,7 @@ async function executeRawCommand({
   } catch (error) {
     return closeScope(rawExportFailure(error));
   }
-  const run = createTerminalManagedExport(
+  const runExport = createTerminalManagedExport(
     "run",
     binding.command.run,
     consumeTerminalEvent,
@@ -183,6 +189,10 @@ async function executeRawCommand({
       }
       clearActiveException.call(instance.exports);
     });
+  // The outcome does not carry what ended the run; closing the instance needs it.
+  const run = async () => {
+    try { return await runExport(); } catch (cause) { observeRunFailure(cause); throw cause; }
+  };
   // A JavaScript interop completion gives the guest's event loop a turn to run what it
   // queued.
   const unsubscribe = subscribeInteropCompletion(() => componentModel.wake());

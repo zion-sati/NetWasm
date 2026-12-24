@@ -12,12 +12,13 @@ import {
   closeInteropExecution,
   prepareInteropExecution,
 } from "./interop-execution-preparation.mjs";
-import { parseInteropManifest } from "./interop-manifest-reader.mjs";
+import { importedFunctionName, parseInteropManifest } from "./interop-manifest-reader.mjs";
 import {
   createManagedInteropExport,
 } from "./managed-interop-export.mjs";
 import { createExportDepthGuard } from "./export-depth-guard.mjs";
-import { NetWasmHostError } from "./managed-errors.mjs";
+import { isEngineCrash } from "./engine-crash.mjs";
+import { NetWasmExitError, NetWasmHostError } from "./managed-errors.mjs";
 import { createManagedExceptionReporter } from "./managed-exception-reporter.mjs";
 import { parseStackTraceSymbols } from "./stack-trace-symbol-reader.mjs";
 import { registerStackTraceSymbols } from "./stack-trace-symbol-registrar.mjs";
@@ -70,8 +71,8 @@ export function prepareRawNetWasmInterop(options) {
     bindInstance(instance) {
       return bindInteropExecutionInstance({ preparation, instance });
     },
-    close() {
-      closeInteropExecution({ preparation });
+    close(reason) {
+      closeInteropExecution({ preparation }, reason);
     },
     consumeTerminalEvent() {
       return exceptionReporter.consumeTerminalEvent();
@@ -117,6 +118,12 @@ export function prepareParsedNetWasmInterop({
   const pendingAsyncExports = new Set();
   const enterExport = createExportDepthGuard();
   let closed = false;
+  // What the engine threw when it stopped the module midway, or the program's own exit: nothing enters the module again.
+  let crash;
+  const observeFailure = cause => {
+    if (isEngineCrash(cause)) crash ??= cause;
+    observeAsyncFailure(cause);
+  };
   // The imports on the stack; a subscription callback reads the count.
   const activity = { active: 0 };
   let deferred;
@@ -194,10 +201,11 @@ export function prepareParsedNetWasmInterop({
         if (descriptor.module === builtinModule) {
           continue;
         }
-        const service = observed(resolveJavaScriptImport(consumerModules[descriptor.module], descriptor.name));
+        const functionName = importedFunctionName(descriptor);
+        const service = observed(resolveJavaScriptImport(consumerModules[descriptor.module], functionName));
         if (service === null) {
           throw new NetWasmHostError(
-            `missing host service ${descriptor.module}.${descriptor.name}`);
+            `missing host service ${descriptor.module}.${functionName}`);
         }
         imports[descriptor.module] ??= {};
         imports[descriptor.module][descriptor.name] = createStatusService(
@@ -245,15 +253,18 @@ export function prepareParsedNetWasmInterop({
           target: contract.target,
           targetLayout: contract.targetLayout,
           assertAvailable() {
-            if (closed) throw new NetWasmHostError("NetWasm export session is closed");
+            // The session knows why it ended, so its answer comes first.
             assertAvailable();
+            if (closed) throw new NetWasmHostError("NetWasm export session is closed");
           },
           enterExport,
+          observeCrash: observeFailure,
           staging,
           takeExportFailure: errors.takeExportFailure,
           observeAsyncExport(request) {
             return observeManagedAsyncExport({
               ...request,
+              complete: () => crash === undefined ? request.complete() : undefined,
               takeExportFailure: errors.takeExportFailure,
               registerAbort(abort) {
                 pendingAsyncExports.add(abort);
@@ -281,12 +292,14 @@ export function prepareParsedNetWasmInterop({
       }
       return { instance, exports: managedExports, handles, adapter: targetAdapter };
     },
-    close() {
+    close(reason) {
       closed = true;
+      if (isEngineCrash(reason) || reason instanceof NetWasmExitError) crash ??= reason;
+      const cause = crash ?? reason;
       const releaseActions = [
-        ...[...pendingAsyncOperations.values()].map(operation => () => operation.cancel()),
+        ...(crash !== undefined ? [] : [...pendingAsyncOperations.values()].map(operation => () => operation.cancel())),
         ...[...pendingAsyncExports].map(abort => () =>
-          abort(new NetWasmHostError("NetWasm export session is closed"))),
+          abort(new NetWasmHostError("NetWasm export session is closed", { cause }))),
         () => handles.dispose(),
       ];
       pendingAsyncOperations.clear();
@@ -332,7 +345,7 @@ export function prepareParsedNetWasmInterop({
       handles,
       isClosed: readers.isClosed,
       pendingAsyncOperations,
-      observeAsyncFailure,
+      observeAsyncFailure: observeFailure,
       service,
       staging,
       statusAbi: contract.statusAbi,

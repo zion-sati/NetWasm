@@ -61,6 +61,7 @@ test("compiles a module and names a browser that lacks NetWasm's WebAssembly fea
   await assert.rejects(webPlatform.compileCoreModule(invalid), { name: "CompileError" });
 
   const compileError = new WebAssembly.CompileError("invalid opcode 0x1f");
+  const real = WebAssembly;
   const older = { compile: async () => { throw compileError; }, validate: () => false };
   await withGlobal("WebAssembly", older, async () => {
     const failure = await webPlatform.compileCoreModule(empty).catch(error => error);
@@ -69,6 +70,27 @@ test("compiles a module and names a browser that lacks NetWasm's WebAssembly fea
     assert.match(failure.message, /exception handling and SIMD.*Safari 18\.4/u);
     assert.equal(failure.cause, compileError);
   });
+  // Browsers with everything but relaxed SIMD, 64-bit memory or both: only the probes that use them fail.
+  const usesRelaxedSimd = bytes => bytes.some((byte, index) => byte === 0xfd && bytes[index + 1] === 0x80 && bytes[index + 2] === 0x02);
+  const usesMemory64 = bytes => bytes[8] === 0x05 && bytes[11] === 0x04;
+  const simd = "relaxed SIMD, which an app built with NetWasmRelaxedSimd needs";
+  const memory = "64-bit memory, which a wasm64 app needs";
+  for (const [lacks, features] of [[usesRelaxedSimd, simd], [usesMemory64, memory],
+    [bytes => usesRelaxedSimd(bytes) || usesMemory64(bytes), `${simd}, or ${memory}`]]) {
+    const probed = [];
+    const browser = {
+      compile: async () => { throw compileError; },
+      validate: bytes => { probed.push(real.validate(bytes)); return !lacks(bytes); },
+    };
+    await withGlobal("WebAssembly", browser, async () => {
+      const failure = await webPlatform.compileCoreModule(empty).catch(error => error);
+      assert.ok(failure instanceof NetWasmUnsupportedBrowserError);
+      assert.equal(failure.message, `This browser does not support WebAssembly ${features}.`);
+      assert.equal(failure.cause, compileError);
+    });
+    // Node.js has every feature, so each probe is a valid module.
+    assert.deepEqual(probed, [true, true, true]);
+  }
   // Other failures, and compile errors where the features are present, pass through.
   const linkError = new TypeError("not a module");
   await withGlobal("WebAssembly", { compile: async () => { throw linkError; }, validate: () => false }, async () => {

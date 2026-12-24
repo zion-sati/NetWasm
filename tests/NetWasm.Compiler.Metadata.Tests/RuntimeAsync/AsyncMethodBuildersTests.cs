@@ -22,6 +22,29 @@ public sealed class AsyncMethodBuildersTests
         Assert.False(AsyncMethodBuilders.TakesBuilder(CliTypeIdentity.SzArray(Builder("AsyncTaskMethodBuilder"))));
     }
 
+    [Theory]
+    [InlineData("AsyncTaskMethodBuilder", "Task")]
+    [InlineData("AsyncTaskMethodBuilder`1", "Task`1")]
+    [InlineData("AsyncValueTaskMethodBuilder", "ValueTask")]
+    [InlineData("AsyncValueTaskMethodBuilder`1", "ValueTask`1")]
+    [InlineData("PoolingAsyncValueTaskMethodBuilder", null)]
+    [InlineData("AsyncVoidMethodBuilder", null)]
+    public void ABuilderMakesOneKindOfTask(string builder, string? task)
+    {
+        string[] tasks = ["Task", "Task`1", "ValueTask", "ValueTask`1"];
+
+        Assert.Equal(task is null ? [] : [task], tasks.Where(name => AsyncMethodBuilders.MakesTask(
+            Type("System.Runtime.CompilerServices", builder), Type("System.Threading.Tasks", name))));
+        Assert.False(AsyncMethodBuilders.MakesTask(Type("System.Runtime.CompilerServices", builder), Type("System", "Void")));
+        Assert.False(AsyncMethodBuilders.MakesTask(Type("System.Runtime.CompilerServices", builder), CliTypeIdentity.GenericParameter(method: true, 0)));
+
+        static CliTypeIdentity Type(string typeNamespace, string name)
+        {
+            var type = CliTypeIdentity.Named(new("System.Private.CoreLib"), typeNamespace, name, true);
+            return name.EndsWith("`1", StringComparison.Ordinal) ? CliTypeIdentity.GenericInstantiation(type, [CliTypeIdentity.FromStackKind(CliValueKind.I4)]) : type;
+        }
+    }
+
     [Fact]
     public void OnlyTheAsyncIteratorBuilderIsAnIterators()
     {

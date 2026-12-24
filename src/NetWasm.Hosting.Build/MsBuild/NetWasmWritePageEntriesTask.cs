@@ -35,8 +35,15 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
     public bool Randomness { get; set; }
     public ITaskItem[] RequiredImportModules { get; set; } = [];
     public bool ValidateDeploymentManifest { get; set; } = true;
-    // browser, or node for a host that Node.js code imports.
+    // browser, node for a host that Node.js code imports, custom for one whose caller loads the program, command for one
+    // that runs the program's Main in a page, or local for one that runs it on this machine.
     public string Platform { get; set; } = "browser";
+    // The module NetWasmWriteHostProgramTask generated, or empty for the host that serves any program.
+    public string ProgramPath { get; set; } = string.Empty;
+    // Whether that program uses files, which its host then mounts.
+    public bool FileMounts { get; set; }
+    // The parts of a split program that load later. A custom host gets a function of its caller for them.
+    public ITaskItem[] LazyPieces { get; set; } = [];
 
     public override bool Execute()
     {
@@ -46,7 +53,10 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
             {
                 "browser" => PageHostPlatform.Browser,
                 "node" => PageHostPlatform.Node,
-                _ => throw new InvalidTaskInputException($"Page host platform '{Platform}' must be browser or node."),
+                "custom" => PageHostPlatform.Custom,
+                "command" => PageHostPlatform.Command,
+                "local" => PageHostPlatform.Local,
+                _ => throw new InvalidTaskInputException($"Page host platform '{Platform}' must be browser, node, custom, command or local."),
             };
             // A page may supply a required module to open() instead of bundling
             // it. A declared module that no import uses, such as one for a
@@ -74,7 +84,12 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
                 Randomness,
                 [.. RequiredImportModules.Select(item => item.ItemSpec)],
                 ValidateDeploymentManifest,
-                platform));
+                platform)
+            {
+                ProgramPath = ProgramPath.Length == 0 ? null : Path.GetFullPath(ProgramPath),
+                FileMounts = FileMounts,
+                LazyPieces = LazyPieces.Length != 0,
+            });
             return true;
         }
         catch (Exception exception)
@@ -88,12 +103,14 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
 public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
 {
     private readonly IPageEntryWriter _writer;
+    private readonly IPageHostFileSelector _files;
 
-    public NetWasmWritePageModuleTask() : this(new PageEntryWriter()) { }
+    public NetWasmWritePageModuleTask() : this(new PageEntryWriter(), new PageHostFileSelector()) { }
 
-    internal NetWasmWritePageModuleTask(IPageEntryWriter writer)
+    internal NetWasmWritePageModuleTask(IPageEntryWriter writer, IPageHostFileSelector files)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _files = files ?? throw new ArgumentNullException(nameof(files));
     }
 
     [Required] public string PageFileName { get; set; } = string.Empty;
@@ -108,6 +125,10 @@ public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
     // the deployment's artifacts (RelativePath and Role). Node.js code passes neither.
     public ITaskItem[] RuntimeModules { get; set; } = [];
     public ITaskItem[] DeploymentArtifacts { get; set; } = [];
+    // The published files (RelativePath, Role and Sha256), for a generated host, which the module lists its files for.
+    public ITaskItem[] PublishedFiles { get; set; } = [];
+    // Whether the program of a generated host uses files, which the module then mounts.
+    public bool FileMounts { get; set; }
 
     public override bool Execute()
     {
@@ -121,12 +142,15 @@ public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
                 Path.GetFullPath(DeclarationPath),
                 JavaScriptExportItems.Read(Exports))
             {
-                // A page that links a file system interface exports its file mounts (#142).
-                FileMounts = RequiredImportModules.Any(item =>
-                    item.ItemSpec.StartsWith("wasi:filesystem/", StringComparison.Ordinal)),
+                // The host that serves any program mounts files for each one that links a file system interface (#142). A
+                // generated host knows whether its program does more than read its own files.
+                FileMounts = PublishedFiles.Length == 0
+                    ? RequiredImportModules.Any(item => item.ItemSpec.StartsWith("wasi:filesystem/", StringComparison.Ordinal))
+                    : FileMounts,
                 StartupLoad = DeploymentArtifacts.Length == 0 ? null : new(
                     [.. RuntimeModules.Select(item => item.ItemSpec)],
                     PageStartupArtifacts.Select(DeploymentArtifacts)),
+                HostFiles = PublishedFiles.Length == 0 ? null : _files.Select(PublishedFiles),
             });
             return true;
         }

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.Json;
 using NetWasm.Compiler.Core;
 using NetWasm.Wit.Bindings.Aliases;
+using NetWasm.Wit.Bindings.Cancellation;
 using NetWasm.Wit.Bindings.FlatSlots;
 
 namespace NetWasm.Wit.Bindings;
@@ -18,7 +19,8 @@ public abstract class WitBindingMethodSectionBase(
     ICanonicalAbiMemoryLayoutPlanner layouts,
     IWitBindingFunctionModelBuilder models,
     IWitBindingSyntaxFormatter syntax,
-    IWitFlatSlotCoercionFormatter slotCoercions)
+    IWitFlatSlotCoercionFormatter slotCoercions,
+    IWitSentHandleFinder sentHandles)
 {
     private readonly IWitCanonicalTypeResolver _types = types ??
         throw new ArgumentNullException(nameof(types));
@@ -32,11 +34,14 @@ public abstract class WitBindingMethodSectionBase(
         throw new ArgumentNullException(nameof(syntax));
     private readonly IWitFlatSlotCoercionFormatter _slotCoercions = slotCoercions ??
         throw new ArgumentNullException(nameof(slotCoercions));
+    private readonly IWitSentHandleFinder _sentHandles = sentHandles ??
+        throw new ArgumentNullException(nameof(sentHandles));
 
     protected void WriteImports(
         CodeWriter writer,
         WitDocument document,
-        WitWorld world)
+        WitWorld world,
+        IReadOnlyList<IWitImportCancellation> asyncMethods)
     {
         // Each interface's class is named for the world's name for it, then by
         // its package as well when that collides; the world's own functions
@@ -55,12 +60,12 @@ public abstract class WitBindingMethodSectionBase(
         {
             if (item.InterfaceId is int interfaceId)
             {
-                WriteImportClass(writer, document, classes[item.Name], item.Name, document.Interfaces[interfaceId].Functions);
+                WriteImportClass(writer, document, classes[item.Name], item.Name, document.Interfaces[interfaceId].Functions, asyncMethods);
             }
         }
         if (functions.Length != 0)
         {
-            WriteImportClass(writer, document, worldClass, string.Empty, functions);
+            WriteImportClass(writer, document, worldClass, string.Empty, functions, asyncMethods);
         }
     }
 
@@ -71,7 +76,8 @@ public abstract class WitBindingMethodSectionBase(
         WitDocument document,
         string className,
         string interfaceName,
-        IEnumerable<WitFunction> functions)
+        IEnumerable<WitFunction> functions,
+        IReadOnlyList<IWitImportCancellation> asyncMethods)
     {
         writer.Line($"public static partial class {className}");
         writer.Line("{");
@@ -84,7 +90,7 @@ public abstract class WitBindingMethodSectionBase(
             "imported functions");
         foreach (var function in imported)
         {
-            WriteImport(writer, document, interfaceName, function, names[function.Name]);
+            WriteImport(writer, document, interfaceName, function, names[function.Name], asyncMethods);
             writer.Line();
         }
         writer.Unindent();
@@ -97,7 +103,8 @@ public abstract class WitBindingMethodSectionBase(
         WitDocument document,
         string interfaceName,
         WitFunction function,
-        string methodName)
+        string methodName,
+        IReadOnlyList<IWitImportCancellation> asyncMethods)
     {
         function = TransparentAliases.Resolve(document, function);
         // An async func is lowered with `async`: the call returns a subtask status, the method
@@ -115,17 +122,43 @@ public abstract class WitBindingMethodSectionBase(
             : function.Result is null
                 ? "async global::System.Threading.Tasks.Task"
                 : $"async global::System.Threading.Tasks.Task<{returnType}>";
-        writer.Line($"public static {declaredReturnType} {methodName}({_syntax.Format(new WitBindingSyntaxRequest.Parameters(document, function))})");
-        writer.Line("{");
-        writer.Indent();
-        WriteLoweredCall(writer, document, function, model, $"__Canonical{helperMethodName}", returnType, asynchronous);
-        writer.Unindent();
-        writer.Line("}");
-        writer.Line();
+        var parameters = _syntax.Format(new WitBindingSyntaxRequest.Parameters(document, function));
+        if (asynchronous)
+        {
+            var token = WitBindingNames.Vacant("cancellationToken", [.. function.Parameters.Select(parameter =>
+                _syntax.Format(new WitBindingSyntaxRequest.Variable(parameter.Name)))]);
+            var sendsHandles = model.Function.Parameters.Any(parameter => _sentHandles.Finds(parameter.Type));
+            foreach (var method in asyncMethods)
+            {
+                var sent = sendsHandles ? method.Sent : null;
+                WriteMethod(method.AddParameter(parameters, token), method.Begin(sent, token), sent,
+                    call => method.Await(call, sent, token));
+            }
+        }
+        else
+        {
+            WriteMethod(parameters, [], sent: null, static call => call);
+        }
         writer.Line(asynchronous
             ? $"[ComponentBuiltIn(\"{(interfaceName.Length == 0 ? "$root" : interfaceName)}\", \"[async-lower]{function.Name}\")]"
             : WitAttributeSyntax.Format("WitImport", interfaceName, function.Name));
         writer.Line($"private static extern {RawType(model.Signature.Result)} __Canonical{helperMethodName}({RawParameters(model.Signature)});");
+
+        void WriteMethod(
+            string declaredParameters, IReadOnlyList<string> begin, string? sent, Func<string, string> complete)
+        {
+            writer.Line($"public static {declaredReturnType} {methodName}({declaredParameters})");
+            writer.Line("{");
+            writer.Indent();
+            foreach (var statement in begin)
+            {
+                writer.Line(statement);
+            }
+            WriteLoweredCall(writer, document, function, model, $"__Canonical{helperMethodName}", returnType, sent, complete);
+            writer.Unindent();
+            writer.Line("}");
+            writer.Line();
+        }
     }
 
     // Lowers the function's parameters, calls the core function and lifts its result: the body
@@ -137,10 +170,11 @@ public abstract class WitBindingMethodSectionBase(
         WitBindingFunctionModel model,
         string callee,
         string returnType,
-        bool asynchronous)
+        string? sent,
+        Func<string, string> complete)
     {
         var lowerings = function.Parameters.Select((parameter, index) =>
-            LowerParameter(document, parameter, index)).ToArray();
+            LowerParameter(document, parameter, index, sent)).ToArray();
         foreach (var lowering in lowerings)
         {
             foreach (var declaration in lowering.Declarations)
@@ -166,9 +200,9 @@ public abstract class WitBindingMethodSectionBase(
                 writer.Line(statement);
             }
         }
-        foreach (var lowering in lowerings.Where(lowering => lowering.TransferOwnership))
+        foreach (var statement in lowerings.SelectMany(static lowering => lowering.Transfer))
         {
-            writer.Line(lowering.HighExpression + ".Invalidate();");
+            writer.Line(statement);
         }
 
         var flatArguments = lowerings.SelectMany(lowering => lowering.FlatExpressions)
@@ -203,11 +237,7 @@ public abstract class WitBindingMethodSectionBase(
                 : callArguments + ", __canonicalResult";
         }
 
-        var call = $"{callee}({callArguments})";
-        if (asynchronous)
-        {
-            call = $"await CanonicalAbi.AwaitSubtask({call})";
-        }
+        var call = complete($"{callee}({callArguments})");
         if (function.Result is null)
         {
             writer.Line(call + ";");
@@ -483,7 +513,7 @@ public abstract class WitBindingMethodSectionBase(
         writer.Line(resultType is null
             ? "__task.GetAwaiter().GetResult();"
             : $"var {_syntax.Format(new WitBindingSyntaxRequest.Variable("result"))} = (({taskType})__task).GetAwaiter().GetResult();");
-        WriteLoweredCall(writer, document, taskReturn, returnModel, $"__TaskReturn{helperMethodName}", "void", asynchronous: false);
+        WriteLoweredCall(writer, document, taskReturn, returnModel, $"__TaskReturn{helperMethodName}", "void", sent: null, static call => call);
         writer.Unindent();
         writer.Line("}");
         writer.Line();
@@ -498,7 +528,8 @@ public abstract class WitBindingMethodSectionBase(
     private ParameterLowering LowerParameter(
         WitDocument document,
         WitParameter parameter,
-        int index)
+        int index,
+        string? sent)
     {
         var high = _syntax.Format(new WitBindingSyntaxRequest.Variable(parameter.Name));
         var type = _types.Resolve(document, parameter.Type);
@@ -516,11 +547,19 @@ public abstract class WitBindingMethodSectionBase(
                     ? $"{prefix}Handle"
                     : $"unchecked((int){high}.RawHandle)"],
                 [],
-                transfersOwnership,
-                high);
+                transfersOwnership ? TransferResource() : []);
         }
-        var flat = LowerFlat(document, parameter.Type, high, prefix, exportBoundary: false);
-        return new(flat.Declarations, flat.Setup, flat.Values, flat.Cleanup, false, high);
+        var flat = LowerFlat(document, parameter.Type, high, prefix, exportBoundary: false, sent);
+        return new(flat.Declarations, flat.Setup, flat.Values, flat.Cleanup, []);
+
+        ImmutableArray<string> TransferResource()
+        {
+            var invalidate = $"{high}.Invalidate();";
+            var name = _syntax.Format(new WitBindingSyntaxRequest.TypeName(document, parameter.Type));
+            return sent is null
+                ? [invalidate]
+                : [invalidate, $"{sent}.Add({prefix}Handle, static dropped => new {name}(unchecked((uint)dropped), true).Dispose());"];
+        }
     }
 
     private void WriteLiftImportResult(
@@ -608,7 +647,7 @@ public abstract class WitBindingMethodSectionBase(
         {
             // A result that fits one flat value holds no string or list, so
             // it leaves nothing to clean up.
-            var lowering = LowerFlat(document, result, value, "__flat", exportBoundary: true);
+            var lowering = LowerFlat(document, result, value, "__flat", exportBoundary: true, sent: null);
             foreach (var line in lowering.Declarations.Concat(lowering.Setup))
             {
                 writer.Line(line);
@@ -808,7 +847,8 @@ public abstract class WitBindingMethodSectionBase(
         WitTypeReference reference,
         string value,
         string prefix,
-        bool exportBoundary)
+        bool exportBoundary,
+        string? sent)
     {
         reference = TransparentAliases.Resolve(document, reference);
         if (reference is WitTypeReference.Primitive primitive)
@@ -820,13 +860,14 @@ public abstract class WitBindingMethodSectionBase(
         }
         var type = _types.Resolve(document, reference);
         var id = ((WitTypeReference.Defined)reference).Id;
+        var scope = new WitLoweringScope(exportBoundary ? "true" : "false", sent);
         if (type.Kind is CanonicalAbiTypeKind.Stream or CanonicalAbiTypeKind.Future)
         {
-            return new([], [], [$"__WitIntrinsics.{IntrinsicsClass(type.Kind, id)}.Lower({value})"], []);
+            return new([], [], [$"__WitIntrinsics.{IntrinsicsClass(type.Kind, id)}.Lower({scope.Transfer(value)})"], []);
         }
         if (type.Kind is CanonicalAbiTypeKind.OwnedResource or CanonicalAbiTypeKind.BorrowedResource)
         {
-            var owns = type.Kind == CanonicalAbiTypeKind.OwnedResource ? "true" : "false";
+            var owns = type.Kind == CanonicalAbiTypeKind.OwnedResource ? scope.Transfer("true") : "false";
             return new([], [], [exportBoundary
                 ? $"unchecked((int){value}.LowerExport())"
                 : $"unchecked((int){value}.LowerImport({owns}))"], []);
@@ -837,7 +878,7 @@ public abstract class WitBindingMethodSectionBase(
             case CanonicalAbiTypeKind.List:
                 return new(
                     [$"CanonicalBuffer {prefix} = default;"],
-                    [$"{prefix} = __CanonicalMarshalling.LowerType{id}({value}, {(exportBoundary ? "true" : "false")});"],
+                    [$"{prefix} = __CanonicalMarshalling.LowerType{id}({value}, {scope.Arguments(_sentHandles.Finds(type))});"],
                     [$"{prefix}.Address", $"{prefix}.Length"],
                     [$"if ({prefix}.Address != 0) __CanonicalMarshalling.FreeType{id}({prefix}.Address, {prefix}.Length);"]);
             case CanonicalAbiTypeKind.Enum:
@@ -856,9 +897,9 @@ public abstract class WitBindingMethodSectionBase(
                         .Select(index => $"Item{index}")
                         .ToArray();
                 return Concatenate([.. AggregateFields(document, reference).Select((field, index) =>
-                    LowerFlat(document, field, $"{value}.{names[index]}", $"{prefix}_{index}", exportBoundary))]);
+                    LowerFlat(document, field, $"{value}.{names[index]}", $"{prefix}_{index}", exportBoundary, sent))]);
         }
-        return LowerVariantFlat(document, reference, type, kind, value, prefix, exportBoundary);
+        return LowerVariantFlat(document, reference, type, kind, value, prefix, exportBoundary, sent);
     }
 
     // An option, result or variant sets its discriminant and its case's slots
@@ -870,7 +911,8 @@ public abstract class WitBindingMethodSectionBase(
         JsonProperty kind,
         string value,
         string prefix,
-        bool exportBoundary)
+        bool exportBoundary,
+        string? sent)
     {
         var joined = _flattener.Flatten(type);
         var cases = VariantCases(type);
@@ -900,7 +942,8 @@ public abstract class WitBindingMethodSectionBase(
                     caseReference,
                     CasePayload(type, kind, value, index, variantNames),
                     $"{prefix}_c{index}",
-                    exportBoundary);
+                    exportBoundary,
+                    sent);
                 declarations.AddRange(payload.Declarations);
                 arm.AddRange(payload.Setup);
                 var caseKinds = _flattener.Flatten(cases[index].Type!);
@@ -1580,8 +1623,8 @@ public abstract class WitBindingMethodSectionBase(
         ImmutableArray<string> Setup,
         ImmutableArray<string> FlatExpressions,
         ImmutableArray<string> Cleanup,
-        bool TransferOwnership,
-        string HighExpression);
+        // What gives up a resource the callee takes, once every argument is lowered.
+        ImmutableArray<string> Transfer);
 
     private sealed record LiftedParameters(
         ImmutableArray<string> Arguments,

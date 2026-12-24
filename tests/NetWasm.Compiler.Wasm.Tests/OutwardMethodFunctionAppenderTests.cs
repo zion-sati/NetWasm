@@ -27,7 +27,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         var request = CreateRequest(method) with
         {
             AsyncBinding = binding,
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
             Initialization = TestRuntimeInitialization.Create(64, selection),
         };
@@ -117,7 +117,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         var binding = asynchronous ? CreateBinding(method) : null;
         var names = binding is null
             ? null
-            : ManagedAsyncBoundaryNames.ForExport(binding);
+            : ManagedAsyncBoundaryNames.ForExport(binding, "run");
         var kinds = binding is null ? null : ManagedAsyncBoundaryKinds.Export;
         var selection = new RuntimeImportSelection(WasmModuleProfile.CoreApplication, false,
             IncludeExceptionCapture: true);
@@ -221,13 +221,13 @@ public sealed class OutwardMethodFunctionAppenderTests
         Assert.Throws<ArgumentException>(() => appender.Append(valid with
         {
             AsyncBinding = binding,
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = null,
         }));
         Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
         {
             AsyncBinding = binding with { GetVoidResult = null },
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
         }));
         Assert.Empty(valid.Functions);
@@ -276,7 +276,7 @@ public sealed class OutwardMethodFunctionAppenderTests
             AsyncBinding = binding,
             AsyncNames = binding is null
                 ? null
-                : ManagedAsyncBoundaryNames.ForExport(binding),
+                : ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = binding is null ? null : ManagedAsyncBoundaryKinds.Export,
             Initialization = TestRuntimeInitialization.Create(64, new RuntimeImportSelection(
                 WasmModuleProfile.CoreApplication, false, IncludeExceptionCapture: true)),
@@ -314,7 +314,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         var request = CreateRequest(method) with
         {
             AsyncBinding = binding,
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
             Initialization = TestRuntimeInitialization.Create(64, new RuntimeImportSelection(
                 WasmModuleProfile.CoreApplication, false, IncludeExceptionCapture: true)),

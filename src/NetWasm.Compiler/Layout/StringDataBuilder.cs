@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
@@ -15,7 +14,8 @@ internal sealed class StringDataBuilder(
     ReachableProgram program,
     ManagedTypeLayouts types,
     WasmTargetLayout target,
-    ManagedStaticDataBuildState state) : IStringDataBuilder
+    ManagedStaticDataBuildState state,
+    IStringObjectEncoder encoder) : IStringDataBuilder
 {
     private readonly ITypeFinder _typeFinder = typeFinder ??
         throw new ArgumentNullException(nameof(typeFinder));
@@ -27,6 +27,7 @@ internal sealed class StringDataBuilder(
         throw new ArgumentNullException(nameof(target));
     private readonly ManagedStaticDataBuildState _state = state ??
         throw new ArgumentNullException(nameof(state));
+    private readonly IStringObjectEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
 
     public void Build()
     {
@@ -42,29 +43,15 @@ internal sealed class StringDataBuilder(
         if (values.Length == 0)
             return;
 
-        var stringObject = GetObjectLayout(_typeFinder.FindType("System.String").Key);
+        var stringObject = GetObjectLayout(_typeFinder.FindType("System.String", "a string literal").Key);
+        // The strings lie one after another, for String's table of interned strings to walk.
+        _state.StringLiteralsStart = ManagedTypeLayoutCompiler.Align(_state.Cursor, _target.ObjectReferenceAlignment);
         foreach (var value in values)
         {
             _state.Cursor = ManagedTypeLayoutCompiler.Align(
                 _state.Cursor,
                 _target.ObjectReferenceAlignment);
-            // The characters and the NUL after them, as CoreCLR lays a string out and the runtime allocates one:
-            // native code given a pinned string reads up to it. The bytes start zero, so the NUL is written.
-            var byteLength = ManagedTypeLayoutCompiler.Align(
-                _target.ObjectHeaderSize + sizeof(int) + ((value.Length + 1) * sizeof(char)),
-                _target.ObjectReferenceAlignment);
-            var bytes = new byte[byteLength];
-            BinaryPrimitives.WriteInt32LittleEndian(bytes, stringObject.TypeId);
-            BinaryPrimitives.WriteInt32LittleEndian(
-                bytes.AsSpan(_target.ObjectHeaderSize),
-                value.Length);
-            for (var index = 0; index < value.Length; index++)
-            {
-                BinaryPrimitives.WriteUInt16LittleEndian(
-                    bytes.AsSpan(
-                        _target.ObjectHeaderSize + sizeof(int) + (index * sizeof(char))),
-                    value[index]);
-            }
+            var bytes = _encoder.Encode(value, stringObject.TypeId, _target);
             _state.Strings.Add(value, new StringLayout(
                 _state.Cursor,
                 value.Length,
@@ -72,6 +59,7 @@ internal sealed class StringDataBuilder(
             _state.Segments.Add(new DataSegment(_state.Cursor, [.. bytes]));
             _state.Cursor += bytes.Length;
         }
+        _state.StringLiteralsEnd = _state.Cursor;
     }
 
     private static IEnumerable<string> GetEnumStrings(PendingEnumMetadata metadata)

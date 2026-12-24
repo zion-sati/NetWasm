@@ -93,10 +93,12 @@ internal sealed class EmissionRequestBuilder(
             CompiledUnits = units,
             UseJavaScriptExportBoundary = preparation.World.JavaScriptHost,
             StructuredDiagnostics = options.StructuredDiagnostics,
-            ReferenceWriteBarrier = options.Collector?.HasGenerations ?? false,
+            Barebones = preparation.World.Barebones,
+            ReferenceWriteBarrier = !preparation.World.Barebones && options.Collector?.HasGenerations == true,
             ReachesFilters = program.Methods.Values.Concat(program.ConstructedMethods.Values)
                 .Any(body => body.Body.ExceptionRegions.Any(region => region.Kind == CilExceptionRegionKind.Filter)),
             SourceLocations = _sourceLocations.Read(metadata, options),
+            RegisteredTypeCount = layouts.RegisteredTypeCount,
         }, preparation.OptimizationSettings);
     }
 }

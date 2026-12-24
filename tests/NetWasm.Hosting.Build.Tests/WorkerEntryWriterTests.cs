@@ -102,7 +102,7 @@ public sealed class WorkerEntryWriterTests
 
         var client = Path.Combine(directory.Path, "client.mjs");
         var declarations = Path.Combine(directory.Path, "client.d.mts");
-        new WorkerEntryWriter().WriteClient(new("app.worker.mjs", new string('1', 64), new string('2', 64), client,
+        new WorkerEntryWriter().WriteClient(new(hosting, "app.worker.mjs", new string('1', 64), new string('2', 64), client,
             declarations, [new("add", ["i32", "i32"], "i32", null)])
         { FileMounts = files });
         var clientSource = File.ReadAllText(client);
@@ -177,6 +177,7 @@ public sealed class WorkerEntryWriterTests
         var output = Path.Combine(directory.Path, "calculator.worker-client.mjs");
         var declarations = Path.Combine(directory.Path, "calculator.worker-client.d.mts");
         new WorkerEntryWriter().WriteClient(new(
+            directory.Path,
             "calculator.worker.mjs",
             new string('1', 64),
             new string('2', 64),
@@ -269,6 +270,7 @@ public sealed class WorkerEntryWriterTests
     {
         using var directory = TemporaryDirectory.Create();
         var valid = new WorkerClientEntryRequest(
+            directory.Path,
             "app.worker.mjs",
             new string('1', 64),
             new string('2', 64),
@@ -295,6 +297,7 @@ public sealed class WorkerEntryWriterTests
             "hosting", Path.Combine(directory.Path, "host.mjs"),
             [], [], [], [], "denyAll", false, [], true)));
         Assert.Throws<ArgumentException>(() => new WorkerEntryWriter().WriteClient(new(
+            directory.Path,
             "app.worker.mjs",
             "invalid",
             new string('2', 64),

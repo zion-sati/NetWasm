@@ -21,6 +21,7 @@ NetWasmGC and CompactGC are Apache-2.0.
 | src/NetWasm.Toolchain/wit/deps/wasi-tls/** | Apache-2.0 WITH LLVM-exception (Wasmtime's wasi:tls draft WIT) |
 | src/NetWasm.Toolchain/** | LicenseRef-NetWasm-Community-1.0 |
 | src/NetWasm.Hosting.Build/** | LicenseRef-NetWasm-Community-1.0 |
+| src/NetWasm.Hosting.Generation/** | LicenseRef-NetWasm-Community-1.0 |
 | tools/NetWasm.TimeZones/** | MIT |
 | tools/NetWasm.Hosting.Generator/** | MIT |
 | tools/** | LicenseRef-NetWasm-Community-1.0 |
@@ -47,6 +48,8 @@ NetWasmGC and CompactGC are Apache-2.0.
 | src/NetWasm.JSImportGenerator/** | MIT |
 | src/NetWasm.Templates/** | MIT |
 | src/NetWasm.CoreLib/** | MIT |
+| src/NetWasm.Barebones/** | MIT |
+| src/NetWasm.CoreLib.Facades/** | MIT |
 | src/libraries/** | MIT |
 | src/native/external/zlib-ng/** | Zlib |
 | src/native/external/brotli/** | MIT |
@@ -80,6 +83,13 @@ sources: zlib-ng and Brotli, vendored under `src/native/external/`, and
 OpenSSL, which the build downloads at the release `eng/toolchain.json` pins
 and checks against its SHA-256 (only its license text is in this tree). The
 package carries each license text under `native/`.
+
+It also redistributes, unmodified, the .NET assemblies of the libraries NetWasm
+does not change: the projects under `src/libraries/` that set
+`NetWasmMicrosoftAssembly`. The build takes them from Microsoft's
+`Microsoft.NETCore.App.Runtime.NativeAOT.linux-x64` package (MIT), whose version and
+SHA-512 `eng/NetWasm.PackageVersions.props` pins. .NET's license and third-party
+notices are under `licenses/dotnet-runtime/`.
 
 The Linux `NetWasm.HostTools` NuGet packages also redistribute Ubuntu GCC
 `libatomic.so.1` under GPL-3.0 with the GCC Runtime Library Exception. Each

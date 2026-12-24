@@ -3,9 +3,11 @@
 
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm;
+using NetWasm.Compiler.Wasm.Emission;
 
 namespace NetWasm.Testing.CompilerHost;
 
@@ -46,15 +48,13 @@ internal sealed class CompilerHostArtifactFormatter : ICompilerHostArtifactForma
             };
             if (result.StaticDataEnd < 0)
                 throw new InvalidOperationException("application static-data extent is negative");
-            // Native callbacks need schema 4 and their object file, which this host does not write.
-            if (result.NativeCallbackSupport is not null)
-                throw new InvalidOperationException("the compiler host writes no native callback support");
-            // The layout nwc writes (schema 3): the runtime features the program uses, so the linked test runtime
-            // keeps what the program's own build would, and the reached native imports (the C library functions
-            // CoreLib's Math and MathF import, which the runtime exports; eng/build-netwasm-runtime.sh).
-            Add(request.RuntimeLayoutPath, JsonSerializer.SerializeToUtf8Bytes(new
+            // The layout nwc writes (schema 3, or 4 with native callbacks): the runtime features the program uses, so the
+            // linked test runtime keeps what the program's own build would, and the reached native imports (the C library
+            // functions CoreLib's Math and MathF import, which the runtime exports; eng/build-netwasm-runtime.sh).
+            var callbacks = result.NativeCallbackSupport;
+            var layout = JsonSerializer.SerializeToNode(new
             {
-                schemaVersion = 3,
+                schemaVersion = callbacks is null ? 3 : 4,
                 target,
                 applicationStaticDataEnd = result.StaticDataEnd,
                 managedExecutableEntryPoint = (object?)null,
@@ -67,7 +67,14 @@ internal sealed class CompilerHostArtifactFormatter : ICompilerHostArtifactForma
                     parameters = import.Parameters.Select(ValueTypeName).ToArray(),
                     returnType = import.ReturnType is { } returnType ? ValueTypeName(returnType) : null,
                 }).ToArray(),
-            }, JsonOptions));
+            }, JsonOptions)!;
+            if (callbacks is not null)
+            {
+                var callbackObjectPath = Path.ChangeExtension(request.RuntimeLayoutPath, ".callbacks.o");
+                layout["nativeCallbackSupport"] = CallbackSupport(callbacks, Path.GetFileName(callbackObjectPath));
+                Add(callbackObjectPath, callbacks.ObjectBytes);
+            }
+            Add(request.RuntimeLayoutPath, JsonSerializer.SerializeToUtf8Bytes(layout, JsonOptions));
         }
         if (request.InteropManifestPath is not null)
         {
@@ -75,8 +82,6 @@ internal sealed class CompilerHostArtifactFormatter : ICompilerHostArtifactForma
             Add(request.InteropManifestPath, JsonSerializer.SerializeToUtf8Bytes(result.InteropManifest, JsonOptions));
         }
         return artifacts.ToImmutable();
-
-        static string ValueTypeName(WasmValueType type) => JsonNamingPolicy.CamelCase.ConvertName(type.ToString());
 
         void Add(string? path, byte[] bytes)
         {
@@ -87,4 +92,27 @@ internal sealed class CompilerHostArtifactFormatter : ICompilerHostArtifactForma
             artifacts.Add(new(path, [.. bytes]));
         }
     }
+
+    // The layout's account of the object file the native link takes the program's callbacks and trampolines from.
+    private static JsonNode? CallbackSupport(WasmNativeCallbackSupportArtifact support, string objectFileName) =>
+        JsonSerializer.SerializeToNode(new
+        {
+            fileName = objectFileName,
+            sha256 = support.Sha256,
+            callbacks = support.Callbacks.Select(static callback => new
+            {
+                nativeSymbol = callback.NativeSymbol,
+                runtimeImportSymbol = callback.RuntimeImportSymbol,
+                applicationExportName = callback.ApplicationExportName,
+                runtimeGetterExportName = callback.RuntimeGetterExportName,
+                parameters = callback.Parameters.Select(ValueTypeName).ToArray(),
+                returnType = callback.ReturnType is { } returnType ? ValueTypeName(returnType) : null,
+            }).ToArray(),
+            temporaryApplicationExports = support.TemporaryApplicationExports,
+            temporaryRuntimeExports = support.TemporaryRuntimeExports,
+            trampolines = support.Trampolines,
+            askingTrampolines = support.AskingTrampolines,
+        }, JsonOptions);
+
+    private static string ValueTypeName(WasmValueType type) => JsonNamingPolicy.CamelCase.ConvertName(type.ToString());
 }

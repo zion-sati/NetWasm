@@ -22,8 +22,9 @@ internal static class LayoutServiceCollectionExtensions
         services.AddSingleton<IManagedObjectLayoutBuilderFactory,
             ManagedObjectLayoutBuilderFactory>();
         services.AddSingleton<IExceptionTypeNameResolver, ExceptionTypeNameResolver>();
-        services.AddSingleton<IManagedStaticDataBuilderFactory,
-            ManagedStaticDataBuilderFactory>();
+        services.AddSingleton<ManagedStaticDataBuilderFactory>();
+        services.AddSingleton<IManagedStaticDataBuilderFactory>(provider =>
+            new BarebonesStaticDataBuilderFactory(provider.GetRequiredService<ManagedStaticDataBuilderFactory>()));
         services.AddSingleton<IAssignableTypeMetadataBuilderFactory,
             AssignableTypeMetadataBuilderFactory>();
         services.AddSingleton<IManagedLayoutCompiler, ManagedLayoutCompiler>();

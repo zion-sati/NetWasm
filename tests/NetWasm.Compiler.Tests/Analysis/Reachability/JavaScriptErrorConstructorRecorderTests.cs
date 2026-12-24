@@ -83,7 +83,7 @@ public sealed class JavaScriptErrorConstructorRecorderTests
         public MethodInstanceModel Instance(int method) => new(_methods[method],
             CliTypeIdentity.Named(_type.Key.Assembly, "", _type.Name, isValueType: false), [], _methods[method].Signature);
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Assert.Equal(_type.Name, fullName);
             Lookups++;

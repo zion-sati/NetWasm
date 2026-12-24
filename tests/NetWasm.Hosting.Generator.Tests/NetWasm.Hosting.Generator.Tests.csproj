@@ -14,5 +14,6 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.msbuild" />
     <ProjectReference Include="../../tools/NetWasm.Hosting.Generator/NetWasm.Hosting.Generator.csproj" />
+    <None Include="../../src/NetWasm.Sdk/Sdk/netwasm-wasi.d.ts" Link="netwasm-wasi.d.ts" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -26,6 +26,7 @@ function fixture(overrides = {}) {
     async readText(path) { calls.push(["text", path]); return JSON.stringify({ target: baseRequest.target }); },
     async compileModule(bytes) { calls.push(["compile", bytes]); return { compiled: true }; },
     listImports(module) { calls.push(["imports", module]); return []; },
+    listExports() { return [{ name: "cm32p2_initialize" }]; },
     hash(bytes) { return bytes[0] === 1 ? digest("a") : digest("b"); },
     createRuntimeImports(target, getMemory, getExports, sidecar) {
       calls.push(["runtime", target]);
@@ -105,7 +106,7 @@ test("managed exceptions and raw traps remain distinct observations", async () =
       return {
         instance: { exports: {
           run() {
-            if (current === 0) options.managedExceptionReporting.reportImmediate({ typeId: 17 });
+            if (current === 0) options.reportImmediate({ typeId: 17 });
             throw new WebAssembly.RuntimeError("terminal");
           },
         } },
@@ -139,12 +140,14 @@ test("invalid requests fail before I/O", async () => {
   }
 });
 
-test("artifact, target and Preview 1 mismatches fail before instantiation", async () => {
+test("artifact, target and Preview 1 mismatches and unfinished setup fail before instantiation", async () => {
   for (const overrides of [
     { hash: () => digest("c") },
     { readText: async () => JSON.stringify({ target: "wasm64" }) },
     { listImports: () => [{ module: "wasi_snapshot_preview1" }] },
     { listImports: () => [{ module: "wasi_unstable" }] },
+    { listExports: () => [{ name: "cm32p2_startup_snapshot" }] },
+    { listExports: () => [{ name: "cm64p2_startup_snapshot" }] },
   ]) {
     let instantiated = false;
     const state = fixture({ ...overrides, instantiate: async () => { instantiated = true; } });
@@ -185,7 +188,7 @@ test("a function of sockets, tls or the file system that the module links and th
 
 test("all capabilities are required", () => {
   const valid = fixture();
-  const names = ["readBinary", "readText", "compileModule", "listImports", "hash",
+  const names = ["readBinary", "readText", "compileModule", "listImports", "listExports", "hash",
     "instantiate", "createRuntimeImports"];
   for (const name of names) {
     const dependencies = Object.fromEntries(names.map(capability =>

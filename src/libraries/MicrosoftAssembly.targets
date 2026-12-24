@@ -1,0 +1,31 @@
+<Project>
+  <!-- A library NetWasm does not change is Microsoft's own assembly, not a copy of its source: the project says
+       NetWasmMicrosoftAssembly, has no source, and its output is the assembly .NET ships. A .NET servicing release then
+       arrives with NetWasmMicrosoftAssemblyPackageVersion. The first change NetWasm needs in a library moves it back to
+       source, with the reason. The reference assembly is .NET's. Where CoreLib owns some of that contract's types,
+       NetWasmMicrosoftReference is Implementation: the implementation forwards those types, and its reference assembly
+       would define them a second time. -->
+  <Import Project="MicrosoftAssemblies.targets" />
+  <ItemGroup>
+    <NetWasmMicrosoftImplementation Include="$(AssemblyName)" />
+  </ItemGroup>
+  <PropertyGroup>
+    <SignAssembly>false</SignAssembly>
+    <PublicSign>false</PublicSign>
+    <DebugType>none</DebugType>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <NetWasmMicrosoftImplementationPath>$(NetWasmMicrosoftAssemblyDirectory)$(AssemblyName).dll</NetWasmMicrosoftImplementationPath>
+    <NetWasmMicrosoftReferencePath>$(NetWasmMicrosoftReferenceDirectory)$(AssemblyName).dll</NetWasmMicrosoftReferencePath>
+    <NetWasmMicrosoftReferencePath Condition="'$(NetWasmMicrosoftReference)' == 'Implementation'">$(NetWasmMicrosoftImplementationPath)</NetWasmMicrosoftReferencePath>
+  </PropertyGroup>
+  <Target Name="CoreCompile"
+          DependsOnTargets="NetWasmExtractMicrosoftAssembly"
+          Inputs="$(NetWasmMicrosoftImplementationPath);$(NetWasmMicrosoftReferencePath);$(MSBuildAllProjects)"
+          Outputs="@(IntermediateAssembly);@(IntermediateRefAssembly)">
+    <Error Condition="'@(Compile->WithMetadataValue('Extension', '.cs'))' != ''" Code="NWRF015"
+           Text="$(AssemblyName) is Microsoft's own assembly, so its project compiles no source. To change it, remove NetWasmMicrosoftAssembly and add the source." />
+    <Copy SourceFiles="$(NetWasmMicrosoftImplementationPath)" DestinationFiles="@(IntermediateAssembly)" />
+    <Copy SourceFiles="$(NetWasmMicrosoftReferencePath)" DestinationFiles="@(IntermediateRefAssembly)" />
+    <Touch Files="@(IntermediateAssembly);@(IntermediateRefAssembly)" />
+  </Target>
+</Project>

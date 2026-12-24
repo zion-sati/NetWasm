@@ -95,7 +95,7 @@ public sealed class ObjectRootContributorTests
         var closure = new Closure(new([embedded], [embedded], [RootShapes.Point]) { EnumArrayElements = [RootShapes.Color] });
         var arrays = new RecordedArrays();
 
-        var roots = RootShapes.Contribute(new StructMarshallingRootContributor(new Structures(), closure, arrays),
+        var roots = RootShapes.Contribute(new StructMarshallingRootContributor(new Structures(), closure, arrays, new Marshallers()),
             RootShapes.Sources(new(MarshalStructures: true)));
 
         Assert.Equal([RootShapes.Node], closure.Asked);
@@ -105,11 +105,35 @@ public sealed class ObjectRootContributorTests
         Assert.Equal([RootShapes.Point], roots.AllocatedTypes);
     }
 
+    // Only a program that converts a delegate field creates its type's marshaller, and only a type native code can call has one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADelegateFieldsMarshallerIsCreatedWhereTheProgramConvertsOne(bool converts)
+    {
+        var closure = new Closure(new([], [], []) { Delegates = [Marshallers.Callback, RootShapes.Node] });
+
+        var roots = RootShapes.Contribute(
+            new StructMarshallingRootContributor(new Structures(), closure, new RecordedArrays(), new Marshallers()),
+            RootShapes.Sources(new(AllocateUninitialized: converts, MarshalStructures: true)));
+
+        Assert.Equal(converts ? [Marshallers.Marshaller] : [], roots.UninitializedObjectTypes);
+    }
+
     private static RuntimeIntrinsicTypeRoots Uninitialized(
         CliTypeIdentity[] handles, CliTypeIdentity[] allocated, params (CliTypeIdentity, TypeDefinitionModel)[] definitions) =>
         RootShapes.Contribute(
             new UninitializedObjectRootContributor(new GivenNullables((Nullable, RootShapes.Point)), new GivenDefinitions(definitions)),
             RootShapes.Sources(new(AllocateUninitialized: true), handles: handles, allocated: allocated));
+
+    // One delegate type has a marshaller.
+    private sealed class Marshallers : INativeDelegateMarshallerResolver
+    {
+        internal static readonly CliTypeIdentity Callback = RootShapes.Named("Callback", false);
+        internal static readonly CliTypeIdentity Marshaller = RootShapes.Named("Marshaller", false);
+
+        public CliTypeIdentity? Resolve(CliTypeIdentity delegateType) => delegateType.Equals(Callback) ? Marshaller : null;
+    }
 
     private sealed class Structures : IStructMarshallingTypeFinder
     {

@@ -12,7 +12,8 @@ namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 
 // The body of a P/Invoke, or of an unmanaged calli's stub, that takes runtime marshalling, laid out as desktop .NET's
 // IL stub is:
-//   try { marshal each argument; prepare the result; call the native method; store the result; unmarshal }
+//   try { marshal each argument; prepare the result; call the native method, keeping its errno when the import sets
+//         SetLastError; store the result; unmarshal }
 //   finally { clean up each argument }
 //   return the result
 // The finally is there only when an argument needs cleanup. The native method is the import with the native signature
@@ -23,25 +24,39 @@ internal sealed class NativeMarshallingStubBodyBuilder(
     IMethodRepository methods,
     Func<INativeMarshallingClassifier> classifiers,
     ICilBodyLayout layout,
-    INativeMarshallingStubPlanner stubs) : INativeMarshallingStubBodyBuilder
+    INativeMarshallingStubPlanner stubs,
+    INativeLastErrorPlanner lastErrors,
+    INativeDelegatePointerFinder pointers) : INativeMarshallingStubBodyBuilder
 {
     private readonly Lazy<INativeMarshallingClassifier> _classifier = new(classifiers);
+    private readonly INativeLastErrorPlanner _lastErrors = lastErrors ?? throw new ArgumentNullException(nameof(lastErrors));
+    private readonly INativeDelegatePointerFinder _pointers = pointers ?? throw new ArgumentNullException(nameof(pointers));
 
     public CilMethodBody Build(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
         var stub = method.Definition.NativeMarshallingStub ?? throw new ArgumentException(
             "The method is not a native marshalling stub.", nameof(method));
-        // A function pointer's stub takes the pointer as its last argument, which no marshaller reads.
+        // A function pointer's stub takes the pointer as its last argument, and a delegate's the object that holds it as
+        // its first; no marshaller reads either.
         var pointer = stub.FunctionPointer;
+        var held = pointer is { HeldByFirstArgument: true };
+        if (pointer?.Declaration.UnsupportedCallingConvention is { } unsupported)
+        {
+            throw new CompilerException(new(DiagnosticCode.NativeInterop,
+                $"The delegate's {unsupported}; a native function is called with the C ABI: Winapi, Cdecl, StdCall or ThisCall.",
+                method.DeclaringType.CanonicalName));
+        }
         var native = pointer is null ? methods.GetMethod(stub.NativeMethod) : null;
         var marshalled = pointer is null ? method : method with
         {
             Signature = new(method.Signature.ReturnSignatureType,
-                [.. method.Signature.ParameterSignatureTypes.Take(method.Signature.ParameterSignatureTypes.Length - 1)]),
+                held ? method.Signature.ParameterSignatureTypes.RemoveAt(0)
+                    : method.Signature.ParameterSignatureTypes.RemoveAt(method.Signature.ParameterSignatureTypes.Length - 1)),
         };
-        var streams = _classifier.Value.Classify(marshalled, pointer?.Declaration ?? native!.NativeImport!,
-            pointer?.Native ?? native!.Signature);
+        var declaration = pointer?.Declaration ?? native!.NativeImport!;
+        var streams = _classifier.Value.Classify(marshalled, declaration, pointer?.Native ?? native!.Signature);
+        var lastError = _lastErrors.Plan(declaration);
         var arguments = streams.Arguments;
         var result = streams.Result;
         var cleanup = arguments.Any(argument => argument.NeedsCleanup);
@@ -60,11 +75,13 @@ internal sealed class NativeMarshallingStubBodyBuilder(
                 .Select((argument, index) => (argument.Load, nativeTypes.ParameterSignatureTypes[fixedParameters + index]))]);
             locals.Add(buffer);
             elements.AddRange(store);
+            elements.AddRange(lastError.Clear);
             elements.AddRange(arguments.Take(fixedParameters).SelectMany(argument => argument.Load));
             elements.Add(Load(buffer));
         }
         else
         {
+            elements.AddRange(lastError.Clear);
             elements.AddRange(result.Leading);
             elements.AddRange(arguments.SelectMany(argument => argument.Load));
         }
@@ -74,9 +91,12 @@ internal sealed class NativeMarshallingStubBodyBuilder(
         }
         else
         {
-            elements.Add(Argument(method.Signature.ParameterSignatureTypes.Length - 1));
+            elements.AddRange(held
+                ? [Argument(-1), Op(CilOperation.LoadField, new CilOperand.FieldInstance(_pointers.Find()))]
+                : [Argument(method.Signature.ParameterSignatureTypes.Length - 1)]);
             elements.Add(Op(CilOperation.CallIndirect, new CilOperand.CallSite(pointer.Native, Unmanaged: true)));
         }
+        elements.AddRange(lastError.Save);
         elements.AddRange(result.Store);
         elements.AddRange(arguments.SelectMany(argument => argument.Unmarshal));
         if (cleanup)
@@ -92,9 +112,19 @@ internal sealed class NativeMarshallingStubBodyBuilder(
         return layout.Lay(
             new(
                 [.. arguments.SelectMany(argument => argument.Locals), .. result.Locals, .. locals],
-                [.. elements],
+                held ? [.. elements.Select(AfterTheHolder)] : [.. elements],
                 cleanup ? [new CilBodyRegion(CilExceptionRegionKind.Finally, tryStart, handlerStart, handlerStart, end)] : []),
             method,
             maxStack: Math.Max(method.Signature.ParameterSignatureTypes.Length, stub.Variadic is null ? 3 : 6) + 1);
     }
+
+    // The marshallers number the declared parameters from 0, and the object holding the pointer comes before them.
+    private static CilBodyElement AfterTheHolder(CilBodyElement element) =>
+        element is CilBodyElement.Instruction
+        {
+            Operation: CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.StoreArgument,
+            Operand: CilOperand.Index { Value: var index },
+        } instruction
+            ? instruction with { Operand = new CilOperand.Index(index + 1) }
+            : element;
 }

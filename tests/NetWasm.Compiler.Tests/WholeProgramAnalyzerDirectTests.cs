@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.GenericCycles;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -1129,7 +1130,7 @@ public sealed class WholeProgramAnalyzerDirectTests
             Constructions.Clear();
             var sessions = Make<ReachabilitySessionFactory>(
                 ledgers,
-                new GenericCycleSessionFactory(typeFinder, methods, methodInstances, symbols, new NoCalleeBodies()),
+                new GenericCycleSessionFactory(typeFinder, methods, methodInstances, symbols, new NamedParameterReader(new NoCalleeBodies())),
                 new SynchronousReachableMethodAnalysisSessionFactory(
                     methodAnalyzer,
                     new RecordingReachableMethodBatchObserver()),
@@ -1151,7 +1152,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)));
+                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)),
+                false);
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
                 typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
             var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities);
@@ -1341,7 +1343,7 @@ public sealed class WholeProgramAnalyzerDirectTests
 
     private sealed class FixedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             Key(fullName),
             fullName.Contains('.') ? fullName[..fullName.LastIndexOf('.')] : "",
             fullName.Contains('.') ? fullName[(fullName.LastIndexOf('.') + 1)..] : fullName,

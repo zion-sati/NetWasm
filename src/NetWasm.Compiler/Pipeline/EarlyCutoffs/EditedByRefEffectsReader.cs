@@ -17,12 +17,13 @@ internal sealed class EditedByRefEffectsReader(
     private readonly IManagedByRefMethodSummarizerFactory _summarizers = summarizers ?? throw new ArgumentNullException(nameof(summarizers));
 
     // An edited method's effects may differ where they read their own through a cycle, or come out other than before.
-    public CutoffFinding<EditedByRefEffects> Read(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata)
+    public CutoffFinding<EditedByRefEffects> Read(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata,
+        IReplaceableMethodClassifier replaceable)
     {
         ArgumentNullException.ThrowIfNull(analyzed);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        var summarizer = _summarizers.Create(metadata.Methods, metadata.Intrinsics);
+        var summarizer = _summarizers.Create(metadata.Methods, metadata.Intrinsics, replaceable);
         var identities = program.DirectMethods.Values.Concat(program.ConstructedMethods).ToHashSet(StringComparer.Ordinal);
         var effects = ImmutableDictionary.CreateBuilder<string, ManagedByRefMethodEffects>(StringComparer.Ordinal);
         foreach (var method in analyzed.Methods)

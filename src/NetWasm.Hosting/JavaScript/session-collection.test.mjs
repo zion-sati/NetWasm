@@ -42,6 +42,27 @@ test("asks for the next idle period and times the quiet after each run of the mo
   assert.equal(state.quiet, 2);
 });
 
+test("what is pending when the session ends collects nothing and asks for nothing more", async () => {
+  const state = host();
+  const collected = [];
+  let end;
+  const moduleRan = createSessionCollection({
+    ...state.options,
+    collectWhenIdle: () => collected.push("idle"),
+    collectWhenQuiet: () => collected.push("quiet"),
+    ended: new Promise(resolve => { end = resolve; }),
+  });
+  moduleRan();
+  end();
+  await null;
+  await null;
+  moduleRan();
+  assert.deepEqual([state.idle.length, state.timers.length], [1, 1]);
+  state.idle.shift()();
+  state.timers.shift().run();
+  assert.deepEqual([collected, state.idle.length, state.timers.length], [[], 0, 0]);
+});
+
 test("uses only what the runtime and the host both offer", () => {
   // No idle scheduler: the quiet collection alone.
   const timed = host();

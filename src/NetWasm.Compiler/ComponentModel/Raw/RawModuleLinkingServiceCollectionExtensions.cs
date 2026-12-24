@@ -13,6 +13,8 @@ internal static class RawModuleLinkingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IRawModuleLinkInputValidator, RawModuleLinkInputValidator>();
+        services.AddSingleton<IModuleInterfaceSectionWriter, ModuleInterfaceSectionWriter>();
+        services.AddSingleton<IModuleBuildSectionWriter, ModuleBuildSectionWriter>();
         services.AddSingleton<IRawModuleLinkExecution, RawModuleLinkExecution>();
         services.AddSingleton<IRawModuleLinker, RawModuleLinker>();
         return services;

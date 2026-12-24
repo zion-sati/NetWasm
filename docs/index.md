@@ -14,6 +14,8 @@ repository.
   install to publish.
 - [What a project can build](project-kinds.md): programs, JavaScript modules,
   Web Workers, HTTP services, components and core modules, with their templates.
+- [Barebones C#](barebones.md): C# without a core library, garbage collector or
+  exceptions, for modules of a few bytes that any engine runs.
 - [Files, network and other host capabilities](host-capabilities.md): what each
   host grants and how to grant more.
 - [HTTP services](http-services.md): a `wasi:http` component in C#, and how

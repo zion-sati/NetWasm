@@ -34,6 +34,7 @@ import {
   readString,
   readValueArray,
 } from "./managed-interop-memory-codec.mjs";
+import { isEngineCrash } from "./engine-crash.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 import { createManagedCallbackLifetime } from "./managed-callback-lifetime.mjs";
 
@@ -316,6 +317,8 @@ function liftCallback(
       // Managed code may recover; only external delivery can fail the host
       // observation independently of the managed process status.
       if (external) failure = cause === undefined ? Object.freeze({}) : cause;
+      // No managed code can recover the module from the engine stopping it.
+      else if (isEngineCrash(cause)) request.observeAsyncFailure(cause);
       throw cause;
     } finally {
       queueMicrotask(() => {

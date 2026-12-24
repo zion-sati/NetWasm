@@ -2001,7 +2001,7 @@ public sealed class EnumIntrinsicBranchTests
         public int TypeTypeId => Layouts.TypeTypeId;
         public StringLayout GetStringLayout(string value) => Layouts.GetStringLayout(value);
         public int StaticDataEnd => Layouts.StaticDataEnd;
-        public ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
         public int StringLengthOffset => Layouts.StringLengthOffset;
         public int StringDataOffset => Layouts.StringDataOffset;
@@ -2097,7 +2097,7 @@ public sealed class EnumIntrinsicBranchTests
         }
 
         public StringLayout GetStringLayout(string value) => new(200, value.Length, 8);
-        public ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
         public int GetExceptionObject(ManagedExceptionKind kind) => 300 + (int)kind * 4;
     }

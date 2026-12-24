@@ -22,10 +22,14 @@ internal interface ILinkedCorpusBuildExecutor
         LinkedCorpusBuildPlan plan, CancellationToken cancellationToken = default);
 }
 
-internal sealed class LinkedCorpusBuildExecutor(IQualifiedProcessRunner processes) : ILinkedCorpusBuildExecutor
+internal sealed class LinkedCorpusBuildExecutor(
+    IQualifiedProcessRunner processes,
+    ILinkedRuntimeCallRedirector runtimeCalls) : ILinkedCorpusBuildExecutor
 {
     private readonly IQualifiedProcessRunner _processes =
         processes ?? throw new ArgumentNullException(nameof(processes));
+    private readonly ILinkedRuntimeCallRedirector _runtimeCalls =
+        runtimeCalls ?? throw new ArgumentNullException(nameof(runtimeCalls));
 
     public ImmutableArray<LinkedCorpusBuildStepResult> Execute(
         LinkedCorpusBuildPlan plan, CancellationToken cancellationToken = default)
@@ -41,6 +45,9 @@ internal sealed class LinkedCorpusBuildExecutor(IQualifiedProcessRunner processe
             completed.Add(new(step, result));
             if (!result.Succeeded)
                 throw new LinkedCorpusBuildException(step.Stage, completed.ToImmutable());
+            // Before the merge, which encodes the calls anew.
+            if (step.Stage == LinkedCorpusBuildStage.NativeRuntime)
+                _runtimeCalls.Redirect(plan.RuntimeModulePath, plan.RuntimeLayoutPath);
         }
         return completed.ToImmutable();
     }

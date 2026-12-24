@@ -21,7 +21,7 @@ internal sealed class DeclineMethodFinder(ITypeFinder types, IMethodRepository m
     public MethodInstanceModel Find()
     {
         if (_decline is not null) return _decline;
-        var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName);
+        var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName, "an await of a virtual method");
         var method = runtime.Methods.Select(_methods.GetMethod)
             .ContractMember(candidate => candidate.Name == "DeclineDirect", RuntimeAsyncVirtualRequest.RuntimeAsyncName,
                 "DeclineDirect");

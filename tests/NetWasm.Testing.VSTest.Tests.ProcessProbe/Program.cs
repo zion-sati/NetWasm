@@ -19,6 +19,10 @@ public static class Program
             wait.Wait();
             return 0;
         }
+        if (arguments is ["--netwasm-execution", "--descriptor", _, "--request", var request, "--result", var result, "--"])
+        {
+            return StandInArtifactHost.Run(request, result);
+        }
         if (arguments is not ["emit", var exitCode])
         {
             return 90;

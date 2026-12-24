@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using NetWasm.Splitting;
@@ -16,6 +17,9 @@ public static class WorkerExports
     // Nothing calls this, so trimming removes it and its module is left out.
     [JSImport("optionalFeature", "app.optional")]
     internal static extern string OptionalFeature();
+
+    [JSExport("readFile")]
+    public static string ReadFile(string path) => File.Exists(path) ? File.ReadAllText(path) : "none";
 
     [JSExport("objectCell")]
     public static Task<string> ObjectCell(string cell, bool displace) => InteropCells.Run(cell, displace);

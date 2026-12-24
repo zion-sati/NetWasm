@@ -312,7 +312,12 @@ var componentBuiltIns = {
     throw new Error("the oracle completes every operation, so no waitable has an event");
   },
   "[subtask-drop]"(handle) { componentHandles.delete(handle); forgetWait(handle); },
-  "[subtask-cancel]"(handle) { componentHandles.delete(handle); forgetWait(handle); return 4; },
+  "[subtask-cancel]"(handle) {
+    var state = componentHandles.get(handle)?.neverStarted ? 3 : 4;
+    componentHandles.delete(handle);
+    forgetWait(handle);
+    return state;
+  },
   // The oracle has no other work to run: a yield returns at once, not cancelled.
   "[thread-yield]"() { return 0; },
 };
@@ -931,9 +936,10 @@ var beginThrow = exception => {
 var runtimeValues = {
   memory,
   initialize(staticEnd) {
-    if (runtimeInitialized) return;
+    if (runtimeInitialized) return 0;
     heap = Math.ceil(Number(staticEnd) / 8) * 8;
     runtimeInitialized = true;
+    return 1;
   },
   allocate,
   // This compiler-only oracle retains its allocations. Collection is explicitly
@@ -942,6 +948,8 @@ var runtimeValues = {
   // The write barrier of a collector with generations: this host has no collector to tell.
   record_reference_write() {},
   record_reference_writes() {},
+  // The checked mode asks this before each access: this host has no collector to say what is live.
+  checked_access() {},
   component_realloc: componentReallocate,
   component_free: zero,
   native_alloc: nativeAlloc,
@@ -967,7 +975,7 @@ var runtimeValues = {
   },
   type_base_id(type) { return typeBases.get(type) || 0; },
   type_is_assignable: isTypeAssignable,
-  register_static_root: zero,
+  register_static_roots: zero,
   root_frame_enter: rootEnter,
   root_frame_leave: zero,
   value_frame_enter: valueEnter,
@@ -1270,6 +1278,8 @@ var runtimeValues = {
   is_assignable: isAssignable,
   register_shared_arrays: registerSharedArrays,
   is_assignable_shared: isAssignable,
+  startup_snapshot_begin: zero,
+  startup_snapshot_resume: zero,
   end_catch() { lastException = 0; },
   exception_frame_enter(metadata, count) {
     exceptionFrames.push({
@@ -1338,11 +1348,23 @@ var runtimeValues = {
 };
 // CoreLib's Math and MathF import the C library's math functions (libc, which every program links).
 Object.assign(runtimeValues, await loadOracleLibm(new URL(".", import.meta.url), target, () => memory));
+// The C library's text for an errno value, of the oracle's own: NativeLastErrorIntegration compares the real texts.
+var errorTexts = new Map();
+runtimeValues.strerror = number => {
+  if (!errorTexts.has(number)) {
+    var text = new TextEncoder().encode(`Oracle error ${number}\0`);
+    var pointer = raw(text.length);
+    new Uint8Array(memory.buffer, asNumber(pointer), text.length).set(text);
+    errorTexts.set(number, pointer);
+  }
+  return errorTexts.get(number);
+};
 // NetWasm.App.Runtime's cryptography shim (libSystem.Security.Cryptography.Native.OpenSsl) is not linked here, nor are the
-// address getters of the callbacks a native link would provide.
+// address getters of the callbacks and the trampolines of calls through a function pointer, which a native link would
+// provide.
 var runtime = createDeclaredOracleImports("netwasm.runtime.v1", runtimeValues,
   name => name.startsWith("CryptoNative_") || name.startsWith("NetWasmCryptoNative_") ||
-    name.startsWith("__netwasm_callback_address_"));
+    name.startsWith("__netwasm_callback_address_") || name.startsWith("netwasm_calli_"));
 // Code splitting (docs/code-splitting.md): the oracle links the pieces the configuration names into the application
 // before its entry runs, or, with splitPiecesLinked false, links none while still answering that each is loaded, so a
 // stand-in finds its slot empty. LazyModule's host imports answer through the interop status ABI: success, with the
@@ -1377,6 +1399,8 @@ var splitHostValues = splitPieces === null ? {} : {
 var compiledSplitPieces = splitPieces === null || hostConfiguration.splitPiecesLinked === false
   ? []
   : await Promise.all(splitPieces.map(async path => WebAssembly.compile(await readFile(path))));
+var hotReloadPatches = await Promise.all(
+  (hostConfiguration.hotReloadPatches ?? []).map(async path => WebAssembly.compile(await readFile(path))));
 var host = createDeclaredOracleImports("netwasm.host.v1", {
   ...splitHostValues,
   write_i32: zero,
@@ -1428,6 +1452,7 @@ try {
         [`${canonicalPrefix}|wasi:random/random@0.3`]: wasiRandom,
         ...createStandardStreamOracleImports(),
         ...createSocketOracleImports(),
+        ...createCallOracleImports(),
         }, "the oracle"));
       for (var compiledPiece of compiledSplitPieces) {
         var splitMain = {};
@@ -1439,6 +1464,8 @@ try {
       var initialize = application.exports[
         memory64 ? "cm64p2_initialize" : "cm32p2_initialize"];
       hostPhase = "initialization";
+      // The build runs a snapshot's setup; an unlinked module runs it here.
+      application.exports[canonicalPrefix + "_startup_snapshot"]?.();
       if (typeof initialize === "function") initialize();
       hostPhase = "entry";
       var value;
@@ -1446,6 +1473,18 @@ try {
            invocationIndex < entryInvocationCount;
            invocationIndex++) {
         value = application.exports[entryExportName](input);
+      }
+      // Hot reload: each patch goes into the running instance, whose entry then runs again. The observation holds every
+      // run's value.
+      if (hotReloadPatches.length !== 0) {
+        var values = [value];
+        for (var patch of hotReloadPatches) {
+          hostPhase = "patch";
+          await WebAssembly.instantiate(patch, { "netwasm.hotreload": application.exports });
+          hostPhase = "entry";
+          values.push(application.exports[entryExportName](input));
+        }
+        value = values.join(",");
       }
       if (callbackEntry) {
         var callback = application.exports["netwasm.entry.callback"];
@@ -1471,6 +1510,8 @@ try {
         hostPhase = "exit";
         observations.push(createValue(callbackEntry ? entryResult(error.code) : error.code));
       } else {
+        // A trap's stack names the functions it stopped in.
+        if (error instanceof WebAssembly.RuntimeError) process.stderr.write(`${error.stack}\n`);
         observations.push(createException(error));
       }
     }
@@ -1503,6 +1544,45 @@ function createSocketOracleImports() {
         }
         componentHandles.delete(handle);
       },
+    },
+  };
+}
+
+// test:calls/host, whose calls never return: `refuse` never takes its arguments and `accept` takes them. `dropped` counts
+// the handles the program drops.
+function createCallOracleImports() {
+  var dropped = 0;
+  var drop = handle => {
+    componentHandles.delete(handle);
+    dropped++;
+  };
+  var ends = kind => () => {
+    var readable = newComponentHandle({ kind });
+    return BigInt(newComponentHandle({ kind }) >>> 0) << 32n | BigInt(readable >>> 0);
+  };
+  // Neither call reads a stream or future it is sent.
+  var copy = () => copyDropped;
+  var prefix = memory64 ? "cm64p2" : "cm32p2";
+  return {
+    [`${prefix}|test:calls/host@1`]: {
+      "[constructor]item": () => newComponentHandle({ kind: "item" }),
+      item_drop: drop,
+      dropped: () => dropped,
+    },
+    "test:calls/host@1.0.0": {
+      "[async-lower]refuse": () => newComponentHandle({ kind: "subtask", neverStarted: true }) * 16,
+      "[async-lower]accept": () => newComponentHandle({ kind: "subtask" }) * 16 + subtaskStarted,
+      "[stream-new-0]refuse": ends("stream"),
+      "[async-lower][stream-read-0]refuse": copy,
+      "[async-lower][stream-write-0]refuse": copy,
+      "[stream-cancel-read-0]refuse": copy,
+      "[stream-drop-readable-0]refuse": drop,
+      "[stream-drop-writable-0]refuse": handle => { componentHandles.delete(handle); },
+      "[future-new-1]refuse": ends("future"),
+      "[async-lower][future-read-1]refuse": copy,
+      "[async-lower][future-write-1]refuse": copy,
+      "[future-drop-readable-1]refuse": drop,
+      "[future-drop-writable-1]refuse": handle => { componentHandles.delete(handle); },
     },
   };
 }

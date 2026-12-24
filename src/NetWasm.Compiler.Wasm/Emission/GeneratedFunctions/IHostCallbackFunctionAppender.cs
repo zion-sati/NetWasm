@@ -14,6 +14,7 @@ internal interface IHostCallbackFunctionAppender
         int importCount,
         IDictionary<string, int> indices,
         HostCallbackDeclaration callback,
+        string exportName,
         FunctionIndexMap functionIndices,
         RuntimeInitializationPlan initialization,
         InteropImportPlan interopImports,

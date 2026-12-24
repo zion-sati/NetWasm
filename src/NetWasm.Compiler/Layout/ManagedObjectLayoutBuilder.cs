@@ -186,7 +186,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
             // without one the runtime would take the array's elements for references.
             if (type.ElementType is { Shape: CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer } element)
                 _valueLayouts.Resolve(element);
-            var array = Build(_types.FindType("System.Array").Key);
+            var array = Build(_types.FindType("System.Array", "an array").Key);
             if (type.Shape == CliTypeShape.Array)
             {
                 var rectangular = RectangularArrayLayout.Create(

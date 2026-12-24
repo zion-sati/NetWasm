@@ -53,7 +53,7 @@ internal sealed class MissingMemberBodyBuilder(
     private static MethodInstanceModel Constructor(ITypeFinderFactory types, MetadataCompilationSnapshot snapshot,
         IMethodRepository methods, string exceptionType)
     {
-        var exception = types.Create(snapshot).FindType(exceptionType);
+        var exception = types.Create(snapshot).FindType(exceptionType, "a call to a member that its type lacks");
         var constructor = exception.Methods.Select(methods.GetMethod)
             .Where(static method => method.Name == ".ctor")
             .ContractMember(static method => method.Signature.ParameterSignatureTypes.SequenceEqual(MessageParameter),

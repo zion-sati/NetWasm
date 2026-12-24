@@ -9,7 +9,7 @@ import {
   releaseManagedInteropCallback,
 } from "./managed-interop-callback.mjs";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
-import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
+import { NetWasmExitError, NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 import { createManagedExceptionEventReporter } from "./managed-exception-reporter.mjs";
 import { createValueArrayStaging } from "./value-array-staging.mjs";
 
@@ -172,6 +172,28 @@ test("passes JSObject arguments and lifts string, array and JSObject callback re
   const before = handles.count;
   assert.throws(() => callbackFor("string")(page, 1, "b"), NetWasmManagedError);
   assert.equal(handles.count, before);
+});
+
+test("a call stack that ran out in a callback reaches the caller as the engine's own error", () => {
+  const recurse = () => recurse() + 1;
+  const handles = createInteropHandleTable();
+  const invoke = createManagedInteropCallback(request({
+    callbacks: [callback({ parameters: ["string"] })],
+    handles,
+    getInstance: () => ({ exports: { callback_1: recurse } }),
+  }));
+  assert.throws(() => invoke("temporary"),
+    error => error instanceof RangeError && error.message === "Maximum call stack size exceeded");
+  assert.equal(handles.count, 0);
+});
+
+test("the program's exit in a callback reaches the caller as it is", () => {
+  const exit = new NetWasmExitError(3);
+  const invoke = createManagedInteropCallback(request({
+    callbacks: [callback({ parameters: ["string"] })],
+    getInstance: () => ({ exports: { callback_1() { throw exit; } } }),
+  }));
+  assert.throws(() => invoke("temporary"), error => error === exit);
 });
 
 test("maps callback traps and continues transient cleanup", () => {

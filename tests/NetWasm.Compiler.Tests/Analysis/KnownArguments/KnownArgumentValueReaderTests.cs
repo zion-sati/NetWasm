@@ -148,12 +148,30 @@ public sealed class KnownArgumentValueReaderTests
         var noInstance = plain with { MethodInstance = null };
         Written(noInstance, 0, 1);
         var unreachedAnalyzer = new KnownValueBodyAnalyzer(Graphs(), new Validator { Unreached = { 1, 2 } }, Origins(),
-            new ReachingStores(StoredSlots.Arguments));
+            new ReachingStores(StoredSlots.Arguments), StoredSlots.Arguments);
 
         Assert.Null(Read(joined, 6));
         Assert.Null(Values().Read(unreachedAnalyzer.Analyze(unreached, [0]), 3));
         Assert.Null(Values().Read(Analyzer().Analyze(plain, [0]), 0));
         Assert.Null(Values().Read(Analyzer().Analyze(noInstance, [0]), 0));
+    }
+
+    // A local holds what its stores store when they all store one value, passed from local to local or not.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALocalHoldsTheOneValueItsStoresStore(bool same)
+    {
+        var body = Body(Method("Owner", 1, 1),
+            Argument(0, 0), Row(CilOperation.BranchIfTrue, 1, new CilOperand.BranchTarget(5)),
+            Calls(CilOperation.NewObject, Constructor(30, Square), 0), Row(CilOperation.StoreLocal, 1, new CilOperand.Index(0)),
+            Row(CilOperation.Branch, 0, new CilOperand.BranchTarget(7)),
+            Calls(CilOperation.NewObject, Constructor(31, same ? Square : Circle), 0), Row(CilOperation.StoreLocal, 1, new CilOperand.Index(0)),
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(0)), Row(CilOperation.StoreLocal, 1, new CilOperand.Index(1)),
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(1)), Row(CilOperation.Return, 1));
+        var locals = new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), new ReachingStores(StoredSlots.Locals), StoredSlots.Locals);
+
+        Assert.Equal(same ? new KnownExactObject(Square) : null, Values().Read(locals.Analyze(body, [0, 1]), 9));
     }
 
     // A store whose value comes back to it through a loop, `p = p` or two arguments swapped, meets itself being read and

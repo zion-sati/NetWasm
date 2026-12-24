@@ -23,7 +23,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal static class UnitAnswerCodec
 {
-    private const byte Format = 5;
+    private const byte Format = 6;
 
     // The answer's encoding, or null for a kind that keeps no value. A site's caller is the
     // key's own ("caller@offset"), so it is written only when it is not.
@@ -56,6 +56,7 @@ internal static class UnitAnswerCodec
         switch (kind)
         {
             case UnitQueryKind.StaticDataEnd:
+            case UnitQueryKind.StaticRootTable:
             case UnitQueryKind.TypeTable:
             case UnitQueryKind.TypeObjectTable:
             case UnitQueryKind.MethodDescriptorAddress:
@@ -108,9 +109,6 @@ internal static class UnitAnswerCodec
                     writer.Int(layout.DataOffset);
                     break;
                 }
-            case UnitQueryKind.StaticRootAddresses:
-                writer.Ints((ImmutableArray<int>)value);
-                break;
             case UnitQueryKind.DataSegments:
                 {
                     var segments = (ImmutableArray<DataSegment>)value;
@@ -205,6 +203,8 @@ internal static class UnitAnswerCodec
                     // Whether receiver flow alone decides its targets, so its emission keeps no unchecked fallback: a
                     // site decoded without it replayed with the fallback a compile under receiver flow left out.
                     writer.Bool(site.PreciseTargets);
+                    // Whether the site calls its declaration's shared dispatch function however few its targets are.
+                    writer.Bool(site.OpenReceivers);
                     // The receiver flow audit's receivers, message and failure method, which an audit build's emission
                     // checks the receiver with: a site decoded without them replayed with no check. An audited site
                     // carries all three (ReceiverFlowReportingClosureBuilder sets them together).
@@ -443,6 +443,7 @@ internal static class UnitAnswerCodec
         switch (kind)
         {
             case UnitQueryKind.StaticDataEnd:
+            case UnitQueryKind.StaticRootTable:
             case UnitQueryKind.TypeTable:
             case UnitQueryKind.TypeObjectTable:
             case UnitQueryKind.MethodDescriptorAddress:
@@ -483,9 +484,6 @@ internal static class UnitAnswerCodec
                 break;
             case UnitQueryKind.StringLayout:
                 value = new StringLayout(reader.Int(), reader.Int(), reader.Int());
-                break;
-            case UnitQueryKind.StaticRootAddresses:
-                value = reader.Ints();
                 break;
             case UnitQueryKind.DataSegments:
                 {
@@ -571,6 +569,7 @@ internal static class UnitAnswerCodec
                     var declaration = reader.Method();
                     var shares = reader.Bool();
                     var precise = reader.Bool();
+                    var open = reader.Bool();
                     var audited = reader.Bool() ? reader.Types() : default;
                     var message = audited.IsDefault ? null : reader.String();
                     var failure = audited.IsDefault ? null : reader.Method();
@@ -585,6 +584,7 @@ internal static class UnitAnswerCodec
                     {
                         SharesObjectDispatch = shares,
                         PreciseTargets = precise,
+                        OpenReceivers = open,
                         AuditedReceivers = audited,
                         AuditMessage = message,
                         AuditFailure = failure,

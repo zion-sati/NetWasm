@@ -103,7 +103,12 @@ export function createRawExecutionStrategy(loadArtifacts) {
     } catch (error) {
       return closeCallerScope(rawInteropFailure(error));
     }
-    const closeInteropScope = createExecutionScopeCloser([interop.releaseAction]);
+    // An instance the engine stopped is not entered again: closing its interop is told why the run ended.
+    let runFailure;
+    const releaseInterop = Object.freeze({
+      ...interop.releaseAction, release: () => interop.releaseAction.release(runFailure),
+    });
+    const closeInteropScope = createExecutionScopeCloser([releaseInterop]);
     let outcome;
     try {
       outcome = await executeRaw({
@@ -132,7 +137,8 @@ export function createRawExecutionStrategy(loadArtifacts) {
           return () => { asyncDeliveryAvailable = false; completionObserver = () => {}; };
         },
         signal,
-        instanceReleaseActions: [interop.releaseAction],
+        observeRunFailure(cause) { runFailure = cause; },
+        instanceReleaseActions: [releaseInterop],
         releaseActions: [],
       });
     } catch (error) {

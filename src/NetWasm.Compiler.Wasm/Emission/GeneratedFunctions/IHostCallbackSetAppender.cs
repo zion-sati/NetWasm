@@ -12,7 +12,7 @@ internal interface IHostCallbackSetAppender
 {
     void Append(IList<WasmFunctionDefinition> functions, int importCount,
         IDictionary<string, int> callbackIndices,
-        ImmutableArray<HostCallbackDeclaration> callbacks,
+        WasmEmissionRequest request,
         FunctionIndexMap functionIndices, RuntimeInitializationPlan initialization,
         InteropImportPlan interopImports,
         RuntimeImportSelection runtimeImportSelection,

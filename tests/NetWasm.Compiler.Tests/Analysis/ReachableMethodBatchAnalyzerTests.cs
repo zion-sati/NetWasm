@@ -313,35 +313,36 @@ public sealed class ReachableMethodBatchAnalyzerTests
             session.Batches.Analyze([new ReachableMethodRequest(missingMethod)]).ToArray());
     }
 
+    // The held analysis waits until the session is closed, which its refusal of a new request shows, so nothing here
+    // depends on when the thread pool runs what.
     [Fact]
-    public async Task EndingASessionCancelsQueuedRequestsAndWaitsForRunningOnes()
+    public void EndingASessionCancelsQueuedRequestsAndWaitsForRunningOnes()
     {
         using var held = new ManualResetEventSlim();
-        using var release = new ManualResetEventSlim();
+        ReachableMethodAnalysisSession? session = null;
         var calls = 0;
+        var finished = 0;
         var worker = new DelegatingAnalyzer(request =>
         {
-            if (Interlocked.Increment(ref calls) == 1)
-            {
-                held.Set();
-                release.Wait();
-            }
+            Interlocked.Increment(ref calls);
+            held.Set();
+            WaitUntilClosed(session!.Prefetcher);
+            // Long enough for an end that did not wait for this analysis to be seen.
+            Thread.Sleep(50);
+            Interlocked.Increment(ref finished);
             return CreateAnalysis(request);
         });
-        var session = CreateSession([worker], new DelegatingAnalyzer(CreateAnalysis));
+        session = CreateSession([worker], new DelegatingAnalyzer(CreateAnalysis));
         session.Prefetcher.Prefetch(new ReachableMethodRequest(CreateMethod()));
-        Assert.True(held.Wait(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        held.Wait(TestContext.Current.CancellationToken);
         foreach (var _ in Enumerable.Range(0, 5))
         {
             session.Prefetcher.Prefetch(new ReachableMethodRequest(CreateMethod()));
         }
 
-        var cancellation = TestContext.Current.CancellationToken;
-        var ending = Task.Run(session.Dispose, cancellation);
-        Assert.NotSame(ending, await Task.WhenAny(ending, Task.Delay(100, cancellation)));
-        release.Set();
-        await ending.WaitAsync(TimeSpan.FromMinutes(1), cancellation);
+        session.Dispose();
 
+        Assert.Equal(1, Volatile.Read(ref finished));
         Assert.Equal(1, Volatile.Read(ref calls));
         session.Dispose();
         Assert.Throws<ObjectDisposedException>(() =>
@@ -391,6 +392,22 @@ public sealed class ReachableMethodBatchAnalyzerTests
         Assert.Equal(0, calls);
         Assert.Same(request.Method, Assert.Single(session.Batches.Analyze([request])).Method);
         Assert.Equal(1, calls);
+    }
+
+    private static void WaitUntilClosed(IReachableMethodPrefetcher prefetcher)
+    {
+        while (true)
+        {
+            try
+            {
+                prefetcher.Prefetch(new ReachableMethodRequest(CreateMethod()));
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            Thread.Sleep(1);
+        }
     }
 
     private static ReachableMethodAnalysisSession CreateSession(

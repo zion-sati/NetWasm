@@ -33,6 +33,7 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
         Assert.Equal(PathFor("native-wasm-tools"), task.NativeWasmToolsPath);
         Assert.Equal(PathFor("wasm-opt"), task.BinaryenWasmOptPath);
         Assert.Equal(PathFor("wasm-merge"), task.BinaryenWasmMergePath);
+        Assert.Equal(PathFor("wasm-ctor-eval"), task.BinaryenWasmCtorEvalPath);
         Assert.Equal(PathFor("native-wasm-opt"), task.NativeBinaryenWasmOptPath);
         Assert.Equal("132.0", task.NativeBinaryenWasmOptVersion);
         Assert.Equal("native", task.BinaryenWasmOptImplementation);
@@ -49,8 +50,8 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
         Assert.Equal(PathFor("compiler.wit.wasm"), task.CompilerWitPackagePath);
         Assert.Equal(PathFor("inspect.mjs"), task.RawInspectionCommandPath);
         Assert.Equal(PathFor("jco.mjs"), task.JcoPath);
-        Assert.Equal("1.41.0+netwasm.7", task.JcoVersion);
-        Assert.Equal("0.13.0", task.Preview3ShimVersion);
+        Assert.Equal("1.44.0+netwasm.1", task.JcoVersion);
+        Assert.Equal("0.15.1", task.Preview3ShimVersion);
         Assert.Equal(PathFor("jco"), task.NodeHttpProviderRoot);
         Assert.Equal(PathFor("http.js"), task.NodeHttpProviderEntryPath);
         Assert.Equal($"{PathFor("package.json")};{PathFor("client.js")}", task.NodeHttpProviderFiles);
@@ -94,6 +95,7 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
         Assert.Contains("NWSDK040", Assert.Single(build.Errors), StringComparison.Ordinal);
         Assert.Equal(string.Empty, task.BinaryenWasmOptPath);
         Assert.Equal(string.Empty, task.BinaryenWasmMergePath);
+        Assert.Equal(string.Empty, task.BinaryenWasmCtorEvalPath);
     }
 
     [Fact]
@@ -119,7 +121,7 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
 
         Assert.Equal(1, first.Calls);
         Assert.Equal(("cache.json", "stamp"), (cache.WrittenPath, cache.WrittenStamp));
-        Assert.Equal(37, cache.Outputs!.Count);
+        Assert.Equal(38, cache.Outputs!.Count);
         var second = new RecordingResolver(CreateEnvironment());
         var cached = new NetWasmResolveBuildEnvironmentTask(second, new FixedStamper("stamp"), cache, cache)
         {
@@ -270,12 +272,13 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
                     PathFor("binaryen.js"),
                     PathFor("wasm-opt"),
                     PathFor("wasm-merge"),
+                    PathFor("wasm-ctor-eval"),
                     "132.0.0"),
                 new(
                     "NetWasm.Toolchain",
                     "0.1.0-preview.29",
-                    "1.41.0+netwasm.7",
-                    "0.13.0",
+                    "1.44.0+netwasm.1",
+                    "0.15.1",
                     node.AbsolutePath,
                     nodeCompatibility.Version,
                     PathFor("jco.mjs"),

@@ -14,12 +14,15 @@ internal sealed class ManagedStaticDataBuilderFactory(
     IExceptionTypeNameResolver exceptionTypeNames,
     IAssignableTypeMetadataBuilderFactory assignableTypeMetadata,
     IImplementedInterfaceResolverFactory implementedInterfaces,
+    IMethodRepositoryFactory methodRepositories,
     IAnalysisStepRecorder? steps = null) :
     IManagedStaticDataBuilderFactory
 {
     private readonly IAnalysisStepRecorder _steps = steps ?? UnrecordedAnalysisStepRecorder.Instance;
     private readonly IImplementedInterfaceResolverFactory _implementedInterfaces = implementedInterfaces ??
         throw new ArgumentNullException(nameof(implementedInterfaces));
+    private readonly IMethodRepositoryFactory _methodRepositories = methodRepositories ??
+        throw new ArgumentNullException(nameof(methodRepositories));
     private readonly IExceptionTypeNameResolver _exceptionTypeNames = exceptionTypeNames ??
         throw new System.ArgumentNullException(nameof(exceptionTypeNames));
     private readonly IAssignableTypeMetadataBuilderFactory _assignableTypeMetadata =
@@ -79,7 +82,8 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 state),
             new RuntimeTypeTableBuilder(program, types.Target, state, identities,
                 new RuntimeTypeAssemblyResolver(typeDefinitions), _implementedInterfaces.Create(metadata),
-                new RuntimeTypeTableEncoder(), new ProgramAssemblyNames(metadata), new ProgramManifestResources(metadata, program),
+                new RuntimeTypeTableEncoder(), new RuntimeTypeTableSetupRegionFinder(),
+                new ProgramAssemblyNames(metadata), new ProgramManifestResources(metadata, program),
                 new NullableTypeResolver()),
             MemberDescriptorDataBuilderFactory.Create(
                 typeFinder,
@@ -94,7 +98,8 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 program,
                 types,
                 types.Target,
-                state),
+                state,
+                new StringObjectEncoder()),
             new ExceptionObjectBuilder(
                 typeFinder,
                 fields,
@@ -118,8 +123,10 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 new EnumUnderlyingTypeCodeReader(),
                 new EnumMemberLayouter(state),
                 new EnumRuntimeDescriptorWriter(state, types.Target)),
+            new StaticRootTableBuilder(state),
             StructMarshallingDataCollectorFactory.Create(typeDefinitions, fields, metadata.Methods, identityBaseTypes,
-                new CompilationNativeStructSource(typeDefinitions, fields), program, types, state),
+                new CompilationNativeStructSource(typeDefinitions, fields),
+                new NativeDelegateMarshallerResolver(typeFinder, typeDefinitions, _methodRepositories.Create(metadata)), program, types, state),
             new StructMarshallingDataBuilder(program, types, state),
             program.UninitializedObjectTypes,
             _steps,

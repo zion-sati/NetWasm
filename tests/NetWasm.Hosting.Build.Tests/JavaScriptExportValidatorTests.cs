@@ -65,11 +65,19 @@ public sealed class JavaScriptExportValidatorTests
         var names = new WorkerJavaScriptExportParameterNamer();
         var declarer = new WorkerJavaScriptExportDeclarer(names);
 
-        Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(null!, _validator));
-        Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarer, null!));
-        Assert.Throws<ArgumentNullException>(() => new WorkerEntryWriter(null!, declarer, _validator));
-        Assert.Throws<ArgumentNullException>(() => new WorkerEntryWriter(names, null!, _validator));
-        Assert.Throws<ArgumentNullException>(() => new WorkerEntryWriter(names, declarer, null!));
+        var declarations = new JavaScriptAppDeclarationWriter(declarer);
+        var hosts = new GeneratedPageHostWriter("host.mjs");
+        var builds = new ListedPageBuildWriter(new HostFileListWriter());
+        Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(null!, _validator, hosts, builds));
+        Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarations, null!, hosts, builds));
+        Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarations, _validator, null!, builds));
+        Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarations, _validator, hosts, null!));
+        var workerHosts = new GeneratedWorkerHostWriter();
+        var workerClients = new GeneralWorkerClientWriter(names);
+        Assert.Throws<ArgumentNullException>("exports", () => new WorkerEntryWriter(null!, _validator, workerHosts, workerClients));
+        Assert.Throws<ArgumentNullException>("validator", () => new WorkerEntryWriter(declarer, null!, workerHosts, workerClients));
+        Assert.Throws<ArgumentNullException>("hosts", () => new WorkerEntryWriter(declarer, _validator, null!, workerClients));
+        Assert.Throws<ArgumentNullException>("clients", () => new WorkerEntryWriter(declarer, _validator, workerHosts, null!));
     }
 
     private sealed class RejectsNamed(string name) : IUnsupportedJavaScriptExportDescriber

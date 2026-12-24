@@ -1,15 +1,17 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 
 namespace NetWasm.Compiler.ComponentModel.Tests.Raw;
 
 public sealed class RawModuleLinkExecutionTests
 {
-    private static readonly string[] ExpectedStages = ["environment", "merge", "optimize", "publish"];
+    private static readonly string[] ExpectedStages = ["environment", "merge", "snapshot", "optimize", "publish"];
 
     private static ComponentCoreModuleMergeIntermediates Intermediates => new(
         Path.Combine("temporary", "sanitized.wasm"),
@@ -25,7 +27,7 @@ public sealed class RawModuleLinkExecutionTests
         var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
         { OptimizationOverrides = options };
         var execution = Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(
-            stages, stages, stages, stages, resolver));
+            stages, stages, stages, stages, stages, resolver, stages, stages));
         execution.Run(request, CreateWorkspace(stages));
         Assert.Equal(1, resolver.Calls);
         Assert.Equal((FinalWasmOptimization.Oz, options), resolver.Request);
@@ -34,6 +36,9 @@ public sealed class RawModuleLinkExecutionTests
         Assert.Equal(FinalWasmOptimization.O1, stages.Optimization!.Value.Item4);
         Assert.True(stages.Converge);
         Assert.True(stages.MergeSimilarFunctions);
+        Assert.True(stages.RelaxedSimd);
+        Assert.True(stages.Merge.RelaxedSimd);
+        Assert.True(stages.Snapshot!.Value.Item4);
         Assert.True(stages.LowMemoryUnused);
         Assert.Equal(LoopBranchLayoutPolicy.FallThrough, stages.LoopBranchLayout);
         Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, stages.CommutativeOperandOrder);
@@ -66,6 +71,7 @@ public sealed class RawModuleLinkExecutionTests
                 WasmInlineAnnotationSelection.SizeAware,
                 Converge: true,
                 MergeSimilarFunctions: true,
+                RelaxedSimd: true,
                 LowMemoryUnused: true,
                 LoopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
                 CommutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
@@ -82,7 +88,7 @@ public sealed class RawModuleLinkExecutionTests
 
         CreateExecution(stages).Run(request, CreateWorkspace(stages));
 
-        Assert.Equal(["environment", "merge", "optimize", "publish", "delete"], stages.Calls);
+        Assert.Equal(["environment", "merge", "snapshot", "optimize", "publish", "delete"], stages.Calls);
         Assert.Equal((Path.Combine("temporary", "environment.wasm"), request.Target), stages.Environment);
         // The inputs merge as they are, with Oz's hint selections; no export is removed.
         Assert.Equal(new ComponentCoreModuleMergeRequest("application", "runtime",
@@ -92,17 +98,30 @@ public sealed class RawModuleLinkExecutionTests
             RuntimeInlineAnnotations = WasmInlineAnnotationSelection.SizeAware,
             Intermediates = Intermediates,
         }, stages.Merge);
+        Assert.Equal((Path.Combine("temporary", "merged.wasm"), request.Target, false, false), stages.Snapshot);
         Assert.Equal((Path.Combine("temporary", "merged.wasm"), "linked", request.Target,
             FinalWasmOptimization.Oz), stages.Optimization);
         Assert.Equal(("linked", "output"), stages.Publication);
         Assert.Equal("temporary", stages.DeletedDirectory);
     }
 
+    [Fact]
+    public void AModuleWithItsOwnHostGetsItsIdBeforePublication()
+    {
+        var stages = new RecordingStages();
+        var host = new ModuleHostInterface("interop.json", "1.0");
+        CreateExecution(stages).Run(
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02) { HostInterface = host }, CreateWorkspace(stages));
+        Assert.Equal(["environment", "merge", "snapshot", "optimize", "interface", "publish", "delete"], stages.Calls);
+        Assert.Equal(("linked", host), stages.Interface);
+    }
+
     [Theory]
     [InlineData("environment", 1)]
     [InlineData("merge", 2)]
-    [InlineData("optimize", 3)]
-    [InlineData("publish", 4)]
+    [InlineData("snapshot", 3)]
+    [InlineData("optimize", 4)]
+    [InlineData("publish", 5)]
     public void FailureStopsLaterWorkAndDisposesOwnedWorkspace(string stage, int count)
     {
         var stages = new RecordingStages { FailingStage = stage };
@@ -130,11 +149,14 @@ public sealed class RawModuleLinkExecutionTests
     public void RequiresEveryCapability()
     {
         var stages = new RecordingStages();
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(null!, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, null!, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, null!, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, null!, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, stages, null!));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(null!, stages, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, null!, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, null!, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, null!, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, stages, null!, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, stages, stages, null!, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), null!, stages));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, null!));
         Assert.Empty(stages.Calls);
     }
 
@@ -160,7 +182,7 @@ public sealed class RawModuleLinkExecutionTests
             InternalApplicationExports = [new("callback", 0)],
         };
         CreateExecution(stages).Run(request, CreateWorkspace(stages));
-        Assert.Equal(["environment", "merge", "optimize", "publish", "delete"], stages.Calls);
+        Assert.Equal(["environment", "merge", "snapshot", "optimize", "publish", "delete"], stages.Calls);
         Assert.Null(stages.Merge!.Exports!.ComponentPrefix);
         Assert.Equal(
             request.InternalRuntimeExports.AddRange(
@@ -172,6 +194,7 @@ public sealed class RawModuleLinkExecutionTests
         var hints = optimization == FinalWasmOptimization.None
             ? WasmInlineAnnotationSelection.Remove : WasmInlineAnnotationSelection.Preserve;
         Assert.Equal(hints, stages.Merge.ApplicationInlineAnnotations);
+        Assert.Equal((Path.Combine("temporary", "sanitized.wasm"), request.Target, false, false), stages.Snapshot);
         Assert.Equal((Path.Combine("temporary", "sanitized.wasm"), "linked", request.Target, optimization), stages.Optimization);
     }
 
@@ -191,8 +214,8 @@ public sealed class RawModuleLinkExecutionTests
         Assert.Empty(stages.Calls);
     }
 
-    // Code splitting: each lazily loaded piece is optimized with the linked module's settings, after the linked module
-    // is published, and moved to its own output.
+    // Code splitting: each lazily loaded piece is optimized with the linked module's settings, and moved to its own output
+    // after the linked module.
     [Fact]
     public void OptimizesEachPieceAsTheLinkedModuleAndPublishesItAfterIt()
     {
@@ -202,11 +225,27 @@ public sealed class RawModuleLinkExecutionTests
             Pieces = [new("app.editor.lazy.wasm", "out.editor.lazy.wasm"), new("app.reports.lazy.wasm", "out.reports.lazy.wasm")],
         };
         CreateExecution(stages).Run(request, CreateWorkspace(stages));
-        Assert.Equal(["environment", "merge", "optimize", "publish", "optimize", "publish", "optimize", "publish", "delete"],
+        Assert.Equal(["environment", "merge", "snapshot", "optimize", "optimize", "optimize", "publish", "publish", "publish", "delete"],
             stages.Calls);
         Assert.Equal(("app.reports.lazy.wasm", Path.Combine("temporary", "piece-1.wasm"), request.Target,
             FinalWasmOptimization.Oz), stages.Optimization);
         Assert.Equal((Path.Combine("temporary", "piece-1.wasm"), "out.reports.lazy.wasm"), stages.Publication);
+    }
+
+    [Fact]
+    public void AHostsModuleAndPiecesGetOneBuildId()
+    {
+        var stages = new RecordingStages();
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        {
+            HostInterface = new("interop.json", "1.0"),
+            Pieces = [new("app.editor.lazy.wasm", "out.editor.lazy.wasm")],
+        };
+        CreateExecution(stages).Run(request, CreateWorkspace(stages));
+        Assert.Equal(["environment", "merge", "snapshot", "optimize", "interface", "optimize", "build", "publish", "publish", "delete"],
+            stages.Calls);
+        Assert.Equal("linked", stages.Build?.Module);
+        Assert.Equal([Path.Combine("temporary", "piece-0.wasm")], stages.Build!.Value.Pieces);
     }
 
     [Fact]
@@ -222,13 +261,14 @@ public sealed class RawModuleLinkExecutionTests
     }
 
     private static IRawModuleLinkExecution CreateExecution(RecordingStages stages) =>
-        Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(stages, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+        Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(stages, stages, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()), stages, stages));
 
     private static ComponentPackageWorkspace CreateWorkspace(RecordingStages stages) =>
         new(stages, "temporary", "linked", "embedded", "unstripped", "component");
 
     private sealed class RecordingStages : IEmscriptenEnvironmentShimWriter,
-        IComponentCoreModuleMergeRunner, IComponentCoreModuleOptimizer, IFileMover, IDirectoryDeleter
+        IComponentCoreModuleMergeRunner, IStartupSnapshotEvaluator, IComponentCoreModuleOptimizer, IFileMover, IDirectoryDeleter,
+        IModuleInterfaceSectionWriter, IModuleBuildSectionWriter
     {
         public List<string> Calls { get; } = [];
         public string? FailingStage { get; init; }
@@ -238,6 +278,7 @@ public sealed class RawModuleLinkExecutionTests
         public (string, string, ComponentTarget, FinalWasmOptimization)? Optimization { get; private set; }
         public bool? Converge { get; private set; }
         public bool? MergeSimilarFunctions { get; private set; }
+        public bool? RelaxedSimd { get; private set; }
         public LoopBranchLayoutPolicy? LoopBranchLayout { get; private set; }
         public CommutativeOperandOrderPolicy? CommutativeOperandOrder { get; private set; }
         public bool? LowMemoryUnused { get; private set; }
@@ -256,6 +297,14 @@ public sealed class RawModuleLinkExecutionTests
             Merge = request;
         }
 
+        public (string, ComponentTarget, bool, bool)? Snapshot { get; private set; }
+
+        public void Evaluate(string modulePath, ComponentTarget target, bool keepNames, bool relaxedSimd)
+        {
+            Enter("snapshot");
+            Snapshot = (modulePath, target, keepNames, relaxedSimd);
+        }
+
         public void Optimize(
             string inputPath,
             string outputPath,
@@ -266,8 +315,10 @@ public sealed class RawModuleLinkExecutionTests
             bool keepNames,
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
-            CommutativeOperandOrderPolicy commutativeOperandOrder)
+            CommutativeOperandOrderPolicy commutativeOperandOrder,
+            bool relaxedSimd)
         {
+            RelaxedSimd = relaxedSimd;
             LoopBranchLayout = loopBranchLayout;
             CommutativeOperandOrder = commutativeOperandOrder;
             Enter("optimize");
@@ -281,6 +332,22 @@ public sealed class RawModuleLinkExecutionTests
         {
             Enter("publish");
             Publication = (sourcePath, destinationPath);
+        }
+
+        public (string, ModuleHostInterface)? Interface { get; private set; }
+
+        public void Write(string modulePath, ModuleHostInterface host)
+        {
+            Enter("interface");
+            Interface = (modulePath, host);
+        }
+
+        public (string Module, ImmutableArray<string> Pieces)? Build { get; private set; }
+
+        public void Write(string modulePath, ImmutableArray<string> piecePaths)
+        {
+            Enter("build");
+            Build = (modulePath, piecePaths);
         }
 
         public void Delete(string path)

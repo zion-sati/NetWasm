@@ -17,6 +17,30 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 
+DOTNET_NOTICES = {
+    "licenses/dotnet-runtime/LICENSE.TXT": ("Copyright (c) .NET Foundation and Contributors",),
+    "licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT": (
+        "License notice for Intel Decimal Floating-Point Math Library",
+        "License notice for m-ou-se/floatconv",
+    ),
+}
+CORELIB_NOTICES = {
+    **DOTNET_NOTICES,
+    "licenses/THIRD-PARTY-NOTICES.txt": ("Arm Limited", "Rich Felker", "Sun Microsystems, Inc."),
+}
+# The license notices that must accompany the third-party code a package holds, and text each must contain.
+REQUIRED_NOTICES: dict[str, dict[str, tuple[str, ...]]] = {
+    "NetWasm.App.Runtime": {
+        **DOTNET_NOTICES,
+        "native/brotli.LICENSE.txt": ("Brotli Authors",),
+        "native/openssl.LICENSE.txt": ("Apache License",),
+        "native/zlib-ng.LICENSE.md": ("Jean-loup Gailly and Mark Adler",),
+    },
+    "NetWasm.Runtime.Wasm32": CORELIB_NOTICES,
+    "NetWasm.Runtime.Wasm64": CORELIB_NOTICES,
+}
+
+
 def read_manifest(path: Path) -> dict[str, object]:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     required = {
@@ -151,6 +175,18 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def verify_notices(package_id: str, path: Path) -> None:
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        for name, required in REQUIRED_NOTICES.get(package_id, {}).items():
+            if name not in names:
+                raise ValueError(f"{package_id} is missing the license notice {name}.")
+            notice = archive.read(name).decode("utf-8")
+            for phrase in required:
+                if phrase not in notice:
+                    raise ValueError(f"{package_id} license notice {name} does not contain: {phrase}")
+
+
 def inspect_package(
     path: Path, manifest: dict[str, object], source_root: Path | None = None
 ) -> dict[str, object]:
@@ -185,6 +221,8 @@ def inspect_package(
         raise ValueError(f"{package_id} repository URL does not match the manifest.")
     if repository.get("commit") != manifest["sourceCommit"]:
         raise ValueError(f"{package_id} repository commit does not match the manifest.")
+
+    verify_notices(package_id, path)
 
     dependencies: list[dict[str, str]] = []
     dependencies_element = metadata.find("{*}dependencies")

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -20,8 +21,10 @@ public sealed class AnalyzedSitePlannerTests
     private static readonly CliTypeIdentity Other = Type("Other");
     private static readonly CliTypeIdentity Abstract = Type("Abstract");
 
-    [Fact]
-    public void SitesTakeTheirSlotUsesTargetsThatTheirBoundsAdmit()
+    [Theory]
+    [InlineData(ProgramTypesPolicy.Closed, false)]
+    [InlineData(ProgramTypesPolicy.Open, true)]
+    public void SitesTakeTheirSlotUsesTargetsThatTheirBoundsAdmit(ProgramTypesPolicy programTypes, bool open)
     {
         var definition = new MethodDefinitionModel(
             new EntityKey(Assembly, 1), new EntityKey(Assembly, 2), "Run", false,
@@ -37,7 +40,8 @@ public sealed class AnalyzedSitePlannerTests
             new DispatchCandidateIndexFactory(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
             resolver,
             new DispatchSiteTargetSelector(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
-            new EmptyTypeTestPlanner());
+            new EmptyTypeTestPlanner(),
+            programTypes);
 
         var sites = planner.Plan(
             [
@@ -51,6 +55,8 @@ public sealed class AnalyzedSitePlannerTests
         Assert.Equal([Admitted], sites["bb"].Targets.Select(target => target.ReceiverType));
         Assert.Equal([Admitted, Other], sites["ccc"].Targets.Select(target => target.ReceiverType));
         Assert.Equal(sites["bb"].Targets, sites["dddd"].Targets);
+        // A patch may add receivers to every site of a program open to more types.
+        Assert.All(sites.Values, site => Assert.Equal(open, site.OpenReceivers));
         // Each slot use resolves each receiver once: three receivers for each of the two operations.
         Assert.Equal(6, resolver.Calls);
     }

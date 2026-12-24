@@ -36,12 +36,15 @@ internal sealed class CompiledUnitStateFactory(
     IFieldRepositoryFactory fieldRepositories,
     ISymbolFormatterFactory symbolFormatters,
     IFunctionIndexResolverFactory functionIndexResolvers,
-    IUnitSegmentSealer sealer) : ICompiledUnitStateFactory
+    IUnitSegmentSealer sealer,
+    ICallReplacementFingerprinter callReplacements) : ICompiledUnitStateFactory
 {
     private readonly IUnitStoreLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
     private readonly IUnitSegmentSealer _sealer = sealer ?? throw new ArgumentNullException(nameof(sealer));
     private readonly IWasmMethodLowerer _structuring = structuring ??
         throw new ArgumentNullException(nameof(structuring));
+    private readonly ICallReplacementFingerprinter _callReplacements = callReplacements ??
+        throw new ArgumentNullException(nameof(callReplacements));
 
     public CompiledUnitState? Create(
         CompilerOptions options,
@@ -67,7 +70,8 @@ internal sealed class CompiledUnitStateFactory(
             Inputs = new(
                 UnitMethodBodies.Index(program.Methods.Values, program.ConstructedMethods.Values),
                 $"{options.Target}/{branchPrefixDuplication}/{dispatcherElimination}/{NativeBindingPolicy(options)}" +
-                $"/{FeatureSwitchPolicy(options)}",
+                // Replaced calls change the bodies that make them: units serve only compiles with the same list.
+                $"/{FeatureSwitchPolicy(options)};calls:{_callReplacements.Fingerprint(options.CallReplacements)}",
                 UnitAssemblyShapes.Of(
                     metadata.Assemblies.ToDictionary(assembly => assembly.Identity.Name, assembly => assembly.References,
                         StringComparer.Ordinal),

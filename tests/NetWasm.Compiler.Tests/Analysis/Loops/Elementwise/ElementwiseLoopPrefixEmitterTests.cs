@@ -16,16 +16,79 @@ public sealed class ElementwiseLoopPrefixEmitterTests
     private static readonly CilInstruction Written = I(CilOperation.LoadArgument, new CilOperand.Index(0));
     private static readonly CilInstruction Read = I(CilOperation.LoadArgument, new CilOperand.Index(1));
 
-    // Arrays the vector loop needs to be different objects are compared, and the loop itself runs when they are one.
+    // The hazards found are tested ahead of the vector loop, and the loop itself runs when one holds.
     [Fact]
-    public void ArraysThatWouldDependOnOneAnotherAreCompared()
+    public void HazardsAreTestedAheadOfTheVectorLoop()
     {
-        var code = Emit(Loop([], []), [(Written, Read)]);
+        var hazard = new SameArrayHazard(Written, Read);
+        var tests = new HazardTests();
 
-        var compare = code.FindIndex(static instruction => instruction.Operation == CilOperation.BranchIfEqual);
-        Assert.Equal([Written.Operand, Read.Operand], code[(compare - 2)..compare].Select(static instruction => instruction.Operand));
-        Assert.Equal(new CilOperand.BranchTarget(Test), code[compare].Operand);
-        Assert.DoesNotContain(Emit(Loop([], []), []), static instruction => instruction.Operation == CilOperation.BranchIfEqual);
+        var code = Emit(Loop([], []), [hazard], tests);
+
+        Assert.Equal((hazard, new CilOperand.BranchTarget(Test)), Assert.Single(tests.Tested));
+        Assert.True(code.FindIndex(static instruction => instruction.Operation == CilOperation.Nop) <
+            code.FindLastIndex(static instruction => instruction.Operation == CilOperation.Branch));
+    }
+
+    // A store through a span takes the span's reference and its index as the body extended it, and is checked for
+    // address 0 with the span's other accesses, from the lowest to the highest.
+    [Fact]
+    public void AStoreThroughASpanTakesItsReferenceAndIndex()
+    {
+        var add = I(CilOperation.Call, new CilOperand.None());
+        var indexer = new SpanIndexer(add, I(CilOperation.ConvertNativeUInt, new CilOperand.None()));
+        var loop = Loop([], []) with
+        {
+            Stores = [new Store(Written, 2, Int32, new Element(Written, 1, Int32, Span: indexer), indexer)],
+        };
+
+        var code = Emit(loop, []);
+
+        Assert.DoesNotContain(code, static instruction => instruction.Operation == CilOperation.LoadArrayLength);
+        Assert.Single(code, static instruction => instruction.Operation == CilOperation.DivideUnsigned);
+        var store = code.FindLastIndex(static instruction => instruction.Operation == CilOperation.Call);
+        Assert.Equal(
+            [
+                (Written.Operation, Written.Operand), (CilOperation.LoadLocal, new CilOperand.Index(0)),
+                (CilOperation.LoadInt32, new CilOperand.ConstantI4(2)), (CilOperation.Add, new CilOperand.None()),
+                (CilOperation.ConvertNativeUInt, new CilOperand.None()),
+            ],
+            code[(store - 5)..store].Select(static instruction => (instruction.Operation, instruction.Operand)));
+    }
+
+    // A test ahead of a loop around this one covered every access, or else they are all tested here.
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void AddressesAlreadyTestedAreNotTestedAgain(bool both, int tests)
+    {
+        var indexer = new SpanIndexer(I(CilOperation.Call, new CilOperand.None()), null, NonZero: true);
+        var loop = Loop([], []) with
+        {
+            Stores = [new Store(Written, 0, Int32, new Element(Written, 1, Int32, Span: indexer), indexer with { NonZero = both })],
+        };
+
+        Assert.Equal(tests, Emit(loop, []).Count(static instruction => instruction.Operation == CilOperation.DivideUnsigned));
+    }
+
+    // One check of a span's length for each index, however many accesses made it.
+    [Fact]
+    public void ARepeatedIndexCheckIsMadeOnce()
+    {
+        var length = I(CilOperation.LoadLocal, new CilOperand.Index(3));
+        List<CilInstruction> Checked(params int[] offsets) =>
+            Emit(Loop([], []) with { Checks = [.. offsets.Select((offset, index) => new Check(offset, length with { Offset = index }))] }, []);
+
+        Assert.Equal(Checked(0).Count, Checked(0, 0).Count);
+        Assert.NotEqual(Checked(0).Count, Checked(0, 1).Count);
+    }
+
+    [Fact]
+    public void RejectsMissingCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ElementwiseLoopPrefixEmitter(null!, new Hazards([]), new HazardTests()));
+        Assert.Throws<ArgumentNullException>(() => new ElementwiseLoopPrefixEmitter(new Methods(), null!, new HazardTests()));
+        Assert.Throws<ArgumentNullException>(() => new ElementwiseLoopPrefixEmitter(new Methods(), new Hazards([]), null!));
     }
 
     // The vector loop runs only while a vector of iterations is left, counted as a signed int. An index that wraps
@@ -108,21 +171,35 @@ public sealed class ElementwiseLoopPrefixEmitterTests
         new(0, [I(CilOperation.LoadLocal, new CilOperand.Index(1))],
             [new Store(Written, 0, Int32, new Element(Read, 0, Int32))], [], aliases, copies, CliValueKind.I4, []);
 
-    private static List<CilInstruction> Emit(ElementwiseLoop loop, List<(CilInstruction, CilInstruction)> hazards)
+    private static List<CilInstruction> Emit(ElementwiseLoop loop, List<ElementwiseHazard> hazards, HazardTests? tests = null)
     {
         var kinds = ImmutableArray.CreateBuilder<CliValueKind>();
         kinds.AddRange(Enumerable.Repeat(CliValueKind.I4, 4));
         var types = ImmutableArray.CreateBuilder<CliTypeIdentity>();
         types.AddRange(Enumerable.Repeat(Int32, 4));
-        return new ElementwiseLoopPrefixEmitter(new Methods(), new Hazards(hazards)).Emit(Test, loop, kinds, types, out _);
+        return new ElementwiseLoopPrefixEmitter(new Methods(), new Hazards(hazards), tests ?? new()).Emit(Test, loop, kinds, types, out _);
     }
 
     private static CilInstruction I(CilOperation operation, CilOperand operand) => new(0, 1, operation, operand);
 
-    private sealed class Hazards(List<(CilInstruction, CilInstruction)> pairs) : IElementwiseHazardFinder
+    private sealed class Hazards(List<ElementwiseHazard> hazards) : IElementwiseHazardFinder
     {
-        public List<(CilInstruction, CilInstruction)>? Find(List<Store> stores, IEnumerable<Fold> folds, IEnumerable<Element> copies) =>
-            pairs;
+        public List<ElementwiseHazard>? Find(List<Store> stores, List<Fold> folds, Dictionary<int, Element> copies) => hazards;
+    }
+
+    // Marks each test with a nop.
+    private sealed class HazardTests : IElementwiseHazardTestEmitter
+    {
+        public List<(ElementwiseHazard Hazard, CilOperand.BranchTarget Scalar)> Tested { get; } = [];
+
+        public void Emit(ElementwiseVectorCode code, IEnumerable<ElementwiseHazard> hazards, CilOperand.BranchTarget scalar)
+        {
+            foreach (var hazard in hazards)
+            {
+                Tested.Add((hazard, scalar));
+                code.Add(CilOperation.Nop);
+            }
+        }
     }
 
     private sealed class Methods : IVectorLoopMethodResolver

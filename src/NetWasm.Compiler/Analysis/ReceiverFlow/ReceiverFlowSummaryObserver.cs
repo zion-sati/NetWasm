@@ -47,7 +47,7 @@ internal sealed class ReceiverFlowSummaryFingerprints : IReceiverFlowSummaryObse
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(summary);
         var name = body.Method.CanonicalName;
-        _fingerprints[name] = ReceiverFlowFingerprint.Of(name, summary);
+        _fingerprints[name] = ReceiverFlowFingerprint.OfGraph(name, summary);
     }
 
     public IReadOnlyDictionary<string, InputFingerprint> Fingerprints => _fingerprints;

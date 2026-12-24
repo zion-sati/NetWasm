@@ -53,14 +53,13 @@ public sealed class ReachableProgramBuilderTests
         var resolver = new PreinitializedTypes(constants, resolved);
 
         var program = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            resolving ? resolver : NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
+            resolving ? resolver : NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed).Build(
                 entry, [], ReachabilityLedgerSnapshot.From(ledger), new NoDelegateTypeRecognizer(), new EmptyTypeTestPlanner());
 
         if (resolving)
@@ -90,14 +89,13 @@ public sealed class ReachableProgramBuilderTests
             new ReachabilityLedgerFactory().Create());
         var steps = new RecordingAnalysisSteps();
         var builder = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             steps,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed);
 
         var program = builder.Build(
             entry,
@@ -107,16 +105,11 @@ public sealed class ReachableProgramBuilderTests
             new EmptyTypeTestPlanner());
 
         // Root maps and delegate bindings run beside the call sites and what reads them, so only these places are
-        // fixed: the analyses of the call sites come after them, and the program model, which waits for every lane,
-        // last.
+        // fixed: the type tests come after the call sites, and the program model, which waits for every lane, last.
         Assert.Equal(
-            ["allocation capabilities", "by-ref effects", "delegate bindings", "dispatch call sites", "program model",
-                "root maps", "type test sites"],
+            ["delegate bindings", "dispatch call sites", "program model", "root maps", "type test sites"],
             steps.Steps.Order(StringComparer.Ordinal));
-        var callSites = steps.Steps.IndexOf("dispatch call sites");
-        Assert.All(
-            ["type test sites", "allocation capabilities", "by-ref effects"],
-            step => Assert.True(steps.Steps.IndexOf(step) > callSites, step));
+        Assert.True(steps.Steps.IndexOf("type test sites") > steps.Steps.IndexOf("dispatch call sites"));
         Assert.Equal("program model", steps.Steps[^1]);
         Assert.Same(entry, program.EntryPoint);
         Assert.Empty(program.Methods);
@@ -149,56 +142,19 @@ public sealed class ReachableProgramBuilderTests
         var only = Finalizer(separate);
         ledger.Finalizers[separate] = only;
         var builder = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(), new EmptyByRefEffectAnalyzer(), new EmptyDelegateBindingPlanner(),
+            new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed);
 
         var program = builder.Build(entry, [], ReachabilityLedgerSnapshot.From(ledger), new NoDelegateTypeRecognizer(),
             new EmptyTypeTestPlanner());
 
         Assert.Same(instance, program.Finalizers[compiled]);
         Assert.Same(only, program.Finalizers[separate]);
-    }
-
-    [Fact]
-    public void BuilderPublishesManagedByRefEffectAnalysis()
-    {
-        var assembly = new AssemblyIdentity("in-memory");
-        var entry = new MethodDefinitionModel(
-            new EntityKey(assembly, 1),
-            new EntityKey(assembly, 2),
-            "Run",
-            true,
-            MethodSignatureModel.Create(CliValueKind.Void),
-            1);
-        var expected = new ManagedByRefEffects(
-            ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty.Add(
-                "method",
-                new([0], [], [])));
-        var analyzer = new FixedByRefEffectAnalyzer(expected);
-        var builder = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            analyzer,
-            new EmptyDelegateBindingPlanner(),
-            SizeSharing,
-            SiteTargets,
-            AdmittedTargets,
-            UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
-
-        var program = builder.Build(
-            entry,
-            [],
-            ReachabilityLedgerSnapshot.From(
-                new ReachabilityLedgerFactory().Create()),
-            new NoDelegateTypeRecognizer(),
-            new EmptyTypeTestPlanner());
-
-        Assert.Same(expected, program.ManagedByRefEffects);
-        Assert.Equal(1, analyzer.Calls);
     }
 
     [Fact]
@@ -239,14 +195,13 @@ public sealed class ReachableProgramBuilderTests
         ledger.RequiresGenericArguments = false;
 
         var program = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed).Build(
                 entry,
                 [],
                 snapshot,
@@ -277,14 +232,13 @@ public sealed class ReachableProgramBuilderTests
         var snapshot = ReachabilityLedgerSnapshot.From(ledger);
         ledger.EnumMetadataRequirements.Clear();
         var builder = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed);
 
         var program = builder.Build(entry, [], snapshot,
             new NoDelegateTypeRecognizer(), new EmptyTypeTestPlanner());
@@ -324,14 +278,13 @@ public sealed class ReachableProgramBuilderTests
                 .Add(environmentImport.Key, environmentImport),
         };
         var builder = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed);
 
         var program = builder.Build(
             entry,
@@ -416,14 +369,13 @@ public sealed class ReachableProgramBuilderTests
         ledger.AllocatedTypes.Add(delegateType);
         var planner = new RecordingDelegateBindingPlanner([binding]);
         var builder = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             planner,
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed);
 
         var program = builder.Build(
             targetDefinition,
@@ -466,12 +418,13 @@ public sealed class ReachableProgramBuilderTests
         }
         var planner = new RecordingDelegateBindingPlanner([]);
 
-        _ = new ReachableProgramBuilder(new EmptyAllocationAnalyzer(), new EmptyByRefEffectAnalyzer(), planner,
+        _ = new ReachableProgramBuilder(planner,
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed).Build(
             invokeDefinition, [], ReachabilityLedgerSnapshot.From(ledger), new RecognizingDelegateType(delegateType),
             new EmptyTypeTestPlanner());
 
@@ -530,16 +483,20 @@ public sealed class ReachableProgramBuilderTests
         ledger.WitImports.Add(secondWitImport.Key, secondWitImport);
         ledger.WitImports.Add(firstWitImport.Key, firstWitImport);
         ledger.AllocatedTypes.UnionWith([zulu, alpha]);
-        ledger.HostCallbacks.Add(new HostCallbackDeclaration(
-            entry.Key,
-            0,
-            invoke,
-            "zulu"));
+        // Methods that import the same function keep their declaration order, assembly by assembly.
+        var sameFunction = Enumerable.Range(1, 40)
+            .Select(token => new EntityKey(new(token % 2 == 0 ? "Alpha" : "Beta"), token))
+            .Select(key => entry with { Key = key, JSImport = new InteropImportDeclaration("same", "app.js") })
+            .ToArray();
+        foreach (var import in sameFunction) ledger.JavaScriptImports.Add(import.Key, import);
         ledger.HostCallbacks.Add(new HostCallbackDeclaration(
             entry.Key,
             1,
-            invoke,
-            "alpha"));
+            invoke));
+        ledger.HostCallbacks.Add(new HostCallbackDeclaration(
+            entry.Key,
+            0,
+            invoke));
         ledger.DispatchDeclarations.Add(
             "missing-targets",
             new DispatchDeclaration(
@@ -549,14 +506,13 @@ public sealed class ReachableProgramBuilderTests
                 CilOperation.CallVirtual));
 
         var program = new ReachableProgramBuilder(
-            new EmptyAllocationAnalyzer(),
-            new EmptyByRefEffectAnalyzer(),
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
             AdmittedTargets,
             UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            ProgramTypesPolicy.Closed).Build(
                 entry,
                 [],
                 ReachabilityLedgerSnapshot.From(ledger),
@@ -572,9 +528,11 @@ public sealed class ReachableProgramBuilderTests
         Assert.Equal(2, program.WitImportMethods.Length);
         Assert.Equal("alpha", program.WitImportMethods[0].WitImport!.FunctionName);
         Assert.Equal("zulu", program.WitImportMethods[1].WitImport!.FunctionName);
-        Assert.Equal(2, program.HostCallbacks.Length);
-        Assert.Equal("alpha", program.HostCallbacks[0].ExportName);
-        Assert.Equal("zulu", program.HostCallbacks[1].ExportName);
+        Assert.Equal(
+            sameFunction.OrderBy(import => import.Key.Assembly.Name, StringComparer.Ordinal)
+                .ThenBy(import => import.Key.MetadataToken).Select(import => import.Key),
+            program.JSImportMethods.Select(import => import.Key));
+        Assert.Equal([0, 1], program.HostCallbacks.Select(callback => callback.ParameterIndex));
         Assert.Equal(2, program.DelegateTypes.Length);
         Assert.Equal(alpha, program.DelegateTypes[0]);
         Assert.Equal(zulu, program.DelegateTypes[1]);
@@ -583,8 +541,10 @@ public sealed class ReachableProgramBuilderTests
 
     // A site's targets are those of its slot use (its method and operation) that its receiver bound admits; the sites
     // of one slot use and bound share one array.
-    [Fact]
-    public void ASiteTakesTheTargetsOfItsSlotUseThatItsBoundAdmits()
+    [Theory]
+    [InlineData(ProgramTypesPolicy.Closed, false)]
+    [InlineData(ProgramTypesPolicy.Open, true)]
+    public void ASiteTakesTheTargetsOfItsSlotUseThatItsBoundAdmits(ProgramTypesPolicy programTypes, bool open)
     {
         var assembly = new AssemblyIdentity("Tests");
         CliTypeIdentity Type(string name) => CliTypeIdentity.Named(assembly, "Tests", name, isValueType: false);
@@ -616,13 +576,15 @@ public sealed class ReachableProgramBuilderTests
         var selector = new DispatchSiteTargetSelector(
             new AdmittingRelationshipClassifier(admitted, bound), UnboundedTypeRelationshipKeys.Instance);
 
-        var sites = new ReachableProgramBuilder(new EmptyAllocationAnalyzer(), new EmptyByRefEffectAnalyzer(),
-            new EmptyDelegateBindingPlanner(), SizeSharing, selector, AdmittedTargets, UnrecordedAnalysisSteps.Instance,
-            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
+        var sites = new ReachableProgramBuilder(new EmptyDelegateBindingPlanner(), SizeSharing, selector, AdmittedTargets, UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance,
+            programTypes).Build(
                 null, [], ReachabilityLedgerSnapshot.From(ledger), new NoDelegateTypeRecognizer(),
                 new EmptyTypeTestPlanner())
             .DispatchCallSites;
 
+        // A patch may add receivers to every site of a program open to more types.
+        Assert.All(sites.Values, site => Assert.Equal(open, site.OpenReceivers));
         Assert.Equal([admitted, other], sites["a"].Targets.Select(target => target.ReceiverType));
         Assert.Equal([admitted], sites["c"].Targets.Select(target => target.ReceiverType));
         Assert.True(sites["a"].Targets == sites["b"].Targets);
@@ -636,30 +598,6 @@ public sealed class ReachableProgramBuilderTests
             new(candidate == admitted && target == bound
                 ? TypeRelationshipCharacteristics.Hierarchy
                 : TypeRelationshipCharacteristics.None);
-    }
-
-    private sealed class EmptyAllocationAnalyzer : IAllocationCapabilityAnalyzer
-    {
-        public AllocationCapabilities Analyze(AllocationCapabilityAnalysisRequest request) =>
-            new([], []);
-    }
-
-    private sealed class EmptyByRefEffectAnalyzer : IManagedByRefEffectAnalyzer
-    {
-        public ManagedByRefEffects Analyze(ManagedByRefEffectAnalysisRequest request) =>
-            ManagedByRefEffects.Empty;
-    }
-
-    private sealed class FixedByRefEffectAnalyzer(ManagedByRefEffects result) :
-        IManagedByRefEffectAnalyzer
-    {
-        public int Calls { get; private set; }
-
-        public ManagedByRefEffects Analyze(ManagedByRefEffectAnalysisRequest request)
-        {
-            Calls++;
-            return result;
-        }
     }
 
     private sealed class NoDelegateTypeRecognizer : IDelegateTypeRecognizer

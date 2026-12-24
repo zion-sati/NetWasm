@@ -49,7 +49,7 @@ internal sealed class DrainSession
     {
         Session = new ReachabilitySession(Ledger, new ReachableMethodAnalysisSession(_fakes, _fakes, new Lifetime()), _fakes, null!,
             ImmutableHashSet<EntityKey>.Empty, null, null, _fakes, null!, null!, _fakes, _fakes, _fakes, null!, null!, _fakes,
-            null!, null!, null!, null!, null!, null!, null!);
+            null!, null!, null!, null!, null!, null!, null!, false);
     }
 
     public ReachabilityLedger Ledger { get; } = new();

@@ -789,7 +789,7 @@ public sealed class EntryPointContractCoverageTests
         TypeDefinitionModel type,
         params MethodDefinitionModel[] methods) : ITypeFinder, IMethodRepository
     {
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Assert.Equal(type.FullName, fullName);
             return type;

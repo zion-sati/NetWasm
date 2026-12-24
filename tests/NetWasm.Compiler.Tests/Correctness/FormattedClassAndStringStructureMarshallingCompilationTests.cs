@@ -134,6 +134,29 @@ public sealed class FormattedClassAndStringStructureMarshallingCompilationTests(
                 }
             }
 
+            // Native text that is not UTF-8: a stray continuation, a cut sequence, an overlong form, a surrogate and a byte no
+            // sequence has, each alone and between other text.
+            private static int MalformedNativeText(int hash, int offset)
+            {
+                byte[][] texts =
+                [
+                    [0x80], [0xC3], [0xE2, 0x82], [0xF0, 0x9F, 0x98], [0xC0, 0xAF], [0xED, 0xA0, 0x80], [0xFF],
+                    [0x61, 0xE2, 0x82, 0x62], [0xC3, 0xA9, 0xF0, 0x9F, 0x98, 0xC3, 0xA9], [0xF0, 0x9F, 0x98, 0x80, 0x80, 0x7A],
+                ];
+                var native = Native(Marshal.SizeOf<Utf8Text>());
+                var copy = Marshal.AllocCoTaskMem(16);
+                *(IntPtr*)(native + offset) = copy;
+                foreach (var text in texts)
+                {
+                    text.CopyTo(new Span<byte>((void*)copy, 16));
+                    ((byte*)copy)[text.Length] = 0;
+                    hash = Mix(hash, Marshal.PtrToStructure<Utf8Text>(native).Name);
+                }
+                Marshal.FreeCoTaskMem(copy);
+                Marshal.FreeHGlobal(native);
+                return hash;
+            }
+
             // An inline string's native bytes (no pointers) and the value read back.
             private static int Inline<T>(int hash, T value, Func<T, string> name) where T : struct
             {
@@ -212,6 +235,10 @@ public sealed class FormattedClassAndStringStructureMarshallingCompilationTests(
                 hash = Mix(hash, (long)Marshal.OffsetOf<Utf8Text>("Name") == pointerField ? 1 : 2);
                 hash = Text(hash, new Utf8Text { A = 1, Name = word }, pointerField, false, value => value.Name);
                 hash = Text(hash, new Utf8Text { A = 2, Name = null }, pointerField, false, value => value.Name);
+                // Text no encoding holds as it is: lone surrogates, alone, first, last and beside a pair, and the empty string.
+                foreach (var text in new[] { "", "\ud800", "a\udc00b", "ab\ud83d", "\ud83d\ude00\ud83d", "\udc00\ud800" + input })
+                    hash = Text(hash, new Utf8Text { A = 2, Name = text }, pointerField, false, value => value.Name);
+                hash = MalformedNativeText(hash, pointerField);
                 hash = Text(hash, new WideText { A = 3, Name = "wïde" + input }, pointerField, true, value => value.Name);
                 hash = Text(hash, new ExplicitUtf8 { A = 4, Name = "ütf8" }, pointerField, false, value => value.Name);
                 hash = Text(hash, new AnsiText { A = 5, Name = "lpstr€" }, pointerField, false, value => value.Name);

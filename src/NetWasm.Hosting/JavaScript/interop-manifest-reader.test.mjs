@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { NetWasmHostError } from "./managed-errors.mjs";
-import { parseInteropManifest, requiredImportModules } from "./interop-manifest-reader.mjs";
+import { importedFunctionName, parseInteropManifest, requiredImportModules } from "./interop-manifest-reader.mjs";
 
 const layouts = {
   wasm32: {
@@ -44,6 +44,13 @@ function expectInvalid(manifest, pattern) {
     () => parseInteropManifest(manifest),
     error => error instanceof NetWasmHostError && pattern.test(error.message));
 }
+
+test("an import's function is its name unless the manifest says otherwise", () => {
+  const manifest = createManifest();
+  const log = { call: "status", module: "consumer", name: "log", parameters: [], result: "void" };
+  manifest.imports = [log, { ...log, name: "log#1", function: "log" }];
+  assert.deepEqual(parseInteropManifest(manifest).imports.map(importedFunctionName), ["log", "log"]);
+});
 
 test("parseInteropManifest accepts both target layouts and serialized null optionals", () => {
   for (const target of ["wasm32", "wasm64"]) {
@@ -104,6 +111,8 @@ test("parseInteropManifest validates import descriptors and uniqueness", () => {
     { ...base, module: "" },
     { ...base, name: 1 },
     { ...base, name: "" },
+    { ...base, function: 1 },
+    { ...base, function: "" },
     { ...base, parameters: null },
     { ...base, result: "bogus" },
     { ...base, parameters: ["bogus"] },

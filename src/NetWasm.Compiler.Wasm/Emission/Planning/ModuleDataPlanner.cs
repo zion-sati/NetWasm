@@ -8,7 +8,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -23,7 +22,6 @@ internal sealed record ModuleDataPlan(
 {
     public StaticInitializerFunctionPlan? StaticInitializerFunctions { get; init; }
     public int? NativeCallbackReadinessAddress { get; init; }
-    public int? StateRegistrationGuardAddress { get; init; }
     // The sidecar descriptor and the CoreLib word the runtime initializer stores its address in.
     public int? SidecarDescriptorAddress { get; init; }
     public int? SidecarSlotAddress { get; init; }
@@ -33,19 +31,19 @@ internal sealed class ModuleDataPlanner(
     IStaticDataLayout layouts,
     ITypeLayoutProvider types,
     IExceptionGroupEnumerator exceptionGroups,
-    IStructuredExceptionGroupKeyFactory exceptionGroupKeys) : IModuleDataPlanner
+    IStructuredExceptionGroupKeyFactory exceptionGroupKeys,
+    IFilterFuncletPlanner filterFuncletPlanner) : IModuleDataPlanner
 {
     public ModuleDataPlan Build(
         IEnumerable<StructuredMethodEmission> methods,
         IReadOnlyList<EntityKey> directInitializers,
         IReadOnlyList<string> constructedInitializers,
         bool reserveNativeCallbackReadiness,
-        SidecarDescriptor? sidecars = null,
-        bool reserveStateRegistrationGuard = false)
+        SidecarDescriptor? sidecars = null)
     {
         var metadata = new Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>();
         var segments = layouts.DataSegments.ToList();
-        var filterFunclets = ImmutableArray.CreateBuilder<FilterFunclet>();
+        var filterFunclets = filterFuncletPlanner.Plan(methods);
         var address = Align4(layouts.StaticDataEnd);
 
         foreach (var emission in methods)
@@ -55,7 +53,6 @@ internal sealed class ModuleDataPlanner(
                 var group = emission.Method.ExceptionGroups[groupId];
                 address = AddExceptionGroup(
                     emission.Method,
-                    emission.Identity,
                     group,
                     address,
                     metadata,
@@ -91,14 +88,6 @@ internal sealed class ModuleDataPlanner(
             address += sizeof(int);
         }
 
-        int? stateRegistrationGuardAddress = null;
-        if (reserveStateRegistrationGuard)
-        {
-            stateRegistrationGuardAddress = address;
-            segments.Add(new(address, [0, 0, 0, 0]));
-            address += sizeof(int);
-        }
-
         int? sidecarDescriptorAddress = null;
         if (sidecars is not null)
         {
@@ -110,13 +99,12 @@ internal sealed class ModuleDataPlanner(
 
         return new(
             metadata,
-            filterFunclets.ToImmutable(),
+            filterFunclets.Funclets,
             [.. segments],
             guards.ToImmutable(),
             address)
         {
             NativeCallbackReadinessAddress = nativeCallbackReadinessAddress,
-            StateRegistrationGuardAddress = stateRegistrationGuardAddress,
             SidecarDescriptorAddress = sidecarDescriptorAddress,
             SidecarSlotAddress = sidecars?.SlotAddress,
         };
@@ -124,19 +112,17 @@ internal sealed class ModuleDataPlanner(
 
     private int AddExceptionGroup(
         StructuredMethod method,
-        ManagedMethodIdentity callerIdentity,
         StructuredExceptionGroup group,
         int address,
         Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata> metadata,
         List<DataSegment> segments,
-        ImmutableArray<FilterFunclet>.Builder filterFunclets)
+        FilterFuncletPlan filterFunclets)
     {
         if (group.Clauses.Any(clause =>
                 clause.Kind == CilExceptionRegionKind.Filter))
         {
             return AddFilteredGroup(
                 method,
-                callerIdentity,
                 group,
                 address,
                 metadata,
@@ -170,12 +156,11 @@ internal sealed class ModuleDataPlanner(
 
     private int AddFilteredGroup(
         StructuredMethod method,
-        ManagedMethodIdentity callerIdentity,
         StructuredExceptionGroup group,
         int address,
         Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata> metadata,
         List<DataSegment> segments,
-        ImmutableArray<FilterFunclet>.Builder filterFunclets)
+        FilterFuncletPlan filterFunclets)
     {
         var bytes = new byte[group.Clauses.Length * 3 * sizeof(int)];
         for (var index = 0; index < group.Clauses.Length; index++)
@@ -192,15 +177,12 @@ internal sealed class ModuleDataPlanner(
                             : types.GetObjectLayout(clause.CatchType!.Value).TypeId);
                     break;
                 case CilExceptionRegionKind.Filter:
-                    var funcletId = filterFunclets.Count + 1;
                     BinaryPrimitives.WriteInt32LittleEndian(
                         bytes.AsSpan(entry, sizeof(int)),
                         1);
                     BinaryPrimitives.WriteInt32LittleEndian(
                         bytes.AsSpan(entry + sizeof(int), sizeof(int)),
-                        funcletId);
-                    filterFunclets.Add(new(funcletId, callerIdentity,
-                    method, clause));
+                        filterFunclets.Ids[new(exceptionGroupKeys.Create(method, group.Id), index)]);
                     break;
                 default:
                     throw UnsupportedExceptionShape(

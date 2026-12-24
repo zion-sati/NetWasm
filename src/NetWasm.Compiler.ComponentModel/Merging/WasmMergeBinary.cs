@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.ComponentModel.Merging;
 
 // Positional reading of a core module's bytes, for the merger, which keeps offsets into each
 // input to copy what it does not change.
-internal static class WasmMergeRead
+internal static partial class WasmMergeRead
 {
     public static byte Byte(ReadOnlySpan<byte> bytes, ref int at) =>
         at < bytes.Length ? bytes[at++] : throw Invalid("a core module is truncated");
@@ -66,17 +66,12 @@ internal static class WasmMergeRead
         return true;
     }
 
-    public static Core.CompilerException TypedReferences() =>
-        Invalid("a core module uses typed references, which the merger does not renumber");
-
     public static void Limits(ReadOnlySpan<byte> bytes, ref int at)
     {
         var flags = Byte(bytes, ref at);
         Skip(bytes, ref at);
         if ((flags & 1) != 0) Skip(bytes, ref at);
     }
-
-    public static Core.CompilerException Invalid(string message) => ComponentException.Invalid(message);
 }
 
 // A growing byte buffer the merger writes the module into.

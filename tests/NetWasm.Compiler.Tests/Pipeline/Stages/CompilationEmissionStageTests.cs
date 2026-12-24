@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.Barebones;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -13,6 +14,8 @@ public sealed class CompilationEmissionStageTests
 {
     private readonly List<object?[]> _verified = [];
     private readonly List<object?[]> _cuts = [];
+    private readonly List<object?[]> _linked = [];
+    private readonly List<object?[]> _optimized = [];
 
     [Fact]
     public void AWholeProgramsModuleIsWhatEmissionMade()
@@ -25,6 +28,8 @@ public sealed class CompilationEmissionStageTests
         Assert.Same(StageFixtures.Emission.Result.Module, emitted.ApplicationModule);
         Assert.Empty(emitted.Pieces);
         Assert.Empty(_cuts);
+        Assert.Empty(_linked);
+        Assert.Empty(_optimized);
         Assert.Equal("emission", run.Stage);
         Assert.Same(StageFixtures.Emission.Result.Module, Assert.Single(_verified)[2]);
     }
@@ -43,11 +48,27 @@ public sealed class CompilationEmissionStageTests
         Assert.Equal("code splitting", run.Stage);
     }
 
+    // Nothing links a barebones module later, so the compile optimizes it itself.
+    [Fact]
+    public void ABarebonesModuleIsOptimized()
+    {
+        var run = StageFixtures.Run(EmissionFixtures.Options with { Barebones = true });
+
+        var emitted = Emit(run, CodeSplittingPartition.Empty);
+
+        Assert.Equal([7], emitted.ApplicationModule);
+        Assert.Equal([StageFixtures.Emission.Result, run.Options], Assert.Single(_linked));
+        Assert.Equal([new byte[] { 5 }, run.Options], Assert.Single(_optimized));
+        Assert.Equal("barebones optimization", run.Stage);
+    }
+
     private EmittedCompilation Emit(CompilationRun run, CodeSplittingPartition partition) => new CompilationEmissionStage(
         EmissionFixtures.Fake<ICompilationEmissionBuilder>((_, _) => StageFixtures.Emission),
         StageFixtures.Recording<IEarlyCutoffVerifier>(_verified),
         StageFixtures.Recording<ICodeSplittingModuleCutter>(_cuts,
             (new byte[] { 1 }, ImmutableArray.Create(new CodeSplittingPiece("piece", 1, [2], 1)))),
+        StageFixtures.Recording<IBarebonesLibraryLinker>(_linked, new byte[] { 5 }),
+        StageFixtures.Recording<IBarebonesModuleOptimizer>(_optimized, new byte[] { 7 }),
         StageFixtures.Progress(),
         new CompilationStageStarter(),
         new CompilationRunCounter()).Emit(run, StageFixtures.Metadata, StageFixtures.Prepared, new(StageFixtures.Program, partition),

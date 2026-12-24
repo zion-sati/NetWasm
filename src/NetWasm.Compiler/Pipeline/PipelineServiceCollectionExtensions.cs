@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Compiler.Core.NativeInterop;
-using NetWasm.Compiler.Diagnostics;
-using NetWasm.Compiler.Analysis;
 using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Pipeline.Stages;
 
@@ -35,12 +37,17 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IUnplannedAttributeQueryReporter, UnplannedAttributeQueryReporter>();
         services.AddSingleton<IGenericRecursionReporter, GenericRecursionReporter>();
         services.AddSingleton<IUndefinedUnsafeAccessorReporter, UndefinedUnsafeAccessorReporter>();
+        services.AddSingleton<IUntypedDelegateMarshallingReporter, UntypedDelegateMarshallingReporter>();
         services.AddSingleton<IMissingMemberBodyReaderFactory, MissingMemberBodyReaderFactory>();
         services.AddSingleton<INativeImportBinderFactory, NativeImportBinderFactory>();
         services.AddSingleton<INativeVariadicCallPlannerFactory, NativeVariadicCallPlannerFactory>();
         services.AddSingleton<INativeArchiveFunctionTypeReader, NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader>();
-        services.AddSingleton<ICompilationPreparationBuilder,
-            CompilationPreparationBuilder>();
+        services.AddSingleton<CompilationPreparationBuilder>();
+        services.AddSingleton<IHotReloadRequestValidator, HotReloadRequestValidator>();
+        services.AddSingleton<IPatchLedgerOpener, PatchLedgerOpener>();
+        services.AddSingleton<ICompilationPreparationBuilder>(static provider => new HotReloadPreparationBuilder(
+            provider.GetRequiredService<CompilationPreparationBuilder>(), provider.GetRequiredService<IHotReloadRequestValidator>()));
+        services.AddSingleton<ISlottedFunctionSelector, SlottedFunctionSelector>();
         services.AddSingleton<IProgramReachabilityBuilder, ProgramReachabilityBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
             CompilationAnalysisBuilder>();
@@ -56,8 +63,10 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<Splitting.ICodeSplittingHostValidator, Splitting.CodeSplittingHostValidator>();
         services.AddSingleton<ICompilationLayoutBuilder,
             CompilationLayoutBuilder>();
-        services.AddSingleton<ICompilationRootMapBuilder,
-            CompilationRootMapBuilder>();
+        services.AddSingleton<CompilationRootMapBuilder>();
+        services.AddSingleton<ICompilationRootMapBuilder>(provider =>
+            new Barebones.BarebonesRootMapBuilder(provider.GetRequiredService<CompilationRootMapBuilder>()));
+        services.AddSingleton<IStartupSnapshotSelector, StartupSnapshotSelector>();
         services.AddSingleton<IEmissionPolicySelector, EmissionPolicySelector>();
         services.AddSingleton<IEmissionRequestBuilder, EmissionRequestBuilder>();
         services.AddSingleton<IEmittedUnitCommitter, EmittedUnitCommitter>();
@@ -66,6 +75,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<ISidecarPlanner, SidecarPlanner>();
         services.AddSingleton<ICompilationEmissionBuilder,
             CompilationEmissionBuilder>();
+        services.AddSingleton<ICallReplacementFingerprinter, CallReplacementFingerprinter>();
         services.AddSingleton<ICompiledUnitStateFactory, CompiledUnitStateFactory>();
         // A compile that replays the last one resolves function indices from its kept plans.
         services.AddSingleton<NetWasm.Compiler.Wasm.Emission.Planning.IFunctionIndexResolverFactory,
@@ -79,13 +89,19 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<ISymbolRenamingPlanner, SymbolRenamingPlanner>();
         services.AddSingleton<IKeptSymbolNamer, KeptSymbolNamer>();
         services.AddSingleton<IBuildIdReplacer, BuildIdReplacer>();
+        services.AddSingleton<IModuleDataAppender>(static _ => ModuleDataAppenderFactory.Create());
+        services.AddSingleton<IMissingProgramItemFinder>(static _ => new MissingProgramItemFinder(
+            NetWasm.Compiler.Analysis.MethodContributionComposition.AppendableItems(), new NetWasm.Compiler.Analysis.ProgramItemHasher()));
         services.AddSingleton<IContributionObstacleFinder, ContributionObstacleFinder>();
         services.AddSingleton<NetWasm.Compiler.Analysis.Constants.IFoldedFieldReadFinderFactory,
             NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory>();
         services.AddSingleton<IFoldedReadObstacleFinder, FoldedReadObstacleFinder>();
+        services.AddSingleton<IEvaluatedMethodObstacleFinder, EvaluatedMethodObstacleFinder>();
         services.AddSingleton<IEditedFlowCallPairer, EditedFlowCallPairer>();
         services.AddSingleton<IEditedByRefEffectsReader, EditedByRefEffectsReader>();
         services.AddSingleton<IEditedMethodFactsDeriver, EditedMethodFactsDeriver>();
+        services.AddSingleton<NetWasm.Compiler.Layout.IStringObjectEncoder, NetWasm.Compiler.Layout.StringObjectEncoder>();
+        services.AddSingleton<IEditedStringPlanner, EditedStringPlanner>();
         services.AddSingleton<IEditedAnswerPlanner, EditedAnswerPlanner>();
         services.AddSingleton<IEditedMethodStructurer, EditedMethodStructurer>();
         services.AddSingleton<IExceptionGroupObstacleFinder, ExceptionGroupObstacleFinder>();
@@ -141,6 +157,18 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IMethodContributionAttacher, MethodContributionAttacher>();
         services.AddSingleton<ICompilationInputRecorder, CompilationInputRecorder>();
         services.AddSingleton<IImportParityVerifier, ImportParityVerifier>();
+        services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.ExceptionConstructReader>();
+        services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.AllocationConstructReader>();
+        services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.RuntimeConstructReader>();
+        services.AddSingleton<Barebones.IBarebonesEntryPointValidator, Barebones.BarebonesEntryPointValidator>();
+        services.AddSingleton<Barebones.IBarebonesModuleOptimizer, Barebones.BarebonesModuleOptimizer>();
+        services.AddSingleton<Barebones.INativeLibraryFunctionValidator, Barebones.NativeLibraryFunctionValidator>();
+        services.AddSingleton<Barebones.IBarebonesLibraryLinker, Barebones.BarebonesLibraryLinker>();
+        services.AddSingleton<Barebones.INewObjectDescriber, Barebones.NewObjectDescriber>();
+        services.AddSingleton<Barebones.ILibrarySiteAttributor, Barebones.LibrarySiteAttributor>();
+        services.AddSingleton<Barebones.IBarebonesSiteFinder, Barebones.BarebonesSiteFinder>();
+        services.AddSingleton<Barebones.IBarebonesSiteFormatter, Barebones.BarebonesSiteFormatter>();
+        services.AddSingleton<Barebones.IBarebonesProgramChecker, Barebones.BarebonesProgramChecker>();
         services.AddSingleton<ICompilationAnalysisStage, CompilationAnalysisStage>();
         services.AddSingleton<ICompilationEmissionStage, CompilationEmissionStage>();
         services.AddSingleton<ICompilationEntryStage, CompilationEntryStage>();
@@ -160,8 +188,10 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IProgramMetadataStage, ProgramMetadataStage>();
         services.AddSingleton<CompilationPipelineExecutor>();
         // A function over an engine limit repeats the compile with less inlining into its method.
-        services.AddSingleton<ICompilationPipelineExecutor>(static provider =>
-            new FunctionLimitRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>()));
+        services.AddSingleton<ICompilationPipelineExecutor>(static provider => new FunctionSlottingExecutor(
+            new FunctionLimitRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>()),
+            FunctionSlotWriterFactory.Create(),
+            new PatchBuilder(PatchModuleWriterFactory.Create())));
         services.AddSingleton<NetWasmCompilationPipeline>();
         return services;
     }

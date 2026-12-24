@@ -76,6 +76,10 @@ public sealed class StructuredRegionValidatorTests
         _validator.Validate(new StructuredDispatcher(null, [], []), _method, _scope);
         _validator.Validate(dispatcher with { Blocks = [new(At(0), Id(0), Id(1))] }, _method, _scope);
 
+        // One that starts at a protected block starts at an exit, whose body holds it.
+        _validator.Validate(
+            dispatcher with { EntryBlock = Id(1), Blocks = [new(At(0), Id(0), Id(1))] }, _method, _scope);
+
         Rejects(dispatcher with { EntryBlock = Id(9) });
         Rejects(dispatcher with { Blocks = [new(At(0), Id(9), null)] });
         Rejects(dispatcher with { Blocks = [new(At(0), null, Id(9))] });

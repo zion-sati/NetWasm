@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
-"""Regenerate the deterministic Hosting WASI 0.3 provider catalog."""
+"""Regenerate the Hosting WASI 0.3 provider catalog and the TypeScript types of the interfaces an app can serve."""
 
 from __future__ import annotations
 
@@ -105,7 +105,10 @@ def main() -> None:
     node = resolve_node(arguments.node)
     runner = toolchain / "JavaScript/run-wasm-tools.mjs"
     generator = repository / "tools/NetWasm.Hosting.Generator/NetWasm.Hosting.Generator.csproj"
-    output = repository / "src/NetWasm.Hosting/JavaScript/platform-provider-catalog.generated.mjs"
+    outputs = (
+        repository / "src/NetWasm.Hosting/JavaScript/platform-provider-catalog.generated.mjs",
+        repository / "src/NetWasm.Sdk/Sdk/netwasm-wasi.d.ts",
+    )
     with tempfile.TemporaryDirectory(prefix="netwasm-hosting-catalog-") as temporary_root:
         temporary = Path(temporary_root)
         first_source = temporary / "first-source"
@@ -121,9 +124,9 @@ def main() -> None:
 
         normalized = temporary / "normalized.json"
         normalized.write_bytes(first_json)
-        first_output = temporary / "first.mjs"
-        second_output = temporary / "second.mjs"
-        for candidate in (first_output, second_output):
+        first_outputs = [temporary / f"first-{output.name}" for output in outputs]
+        second_outputs = [temporary / f"second-{output.name}" for output in outputs]
+        for candidates in (first_outputs, second_outputs):
             run([
                 "dotnet",
                 "run",
@@ -131,11 +134,12 @@ def main() -> None:
                 str(generator),
                 "--",
                 str(normalized),
-                str(candidate),
+                *map(str, candidates),
             ])
-        if first_output.read_bytes() != second_output.read_bytes():
-            raise RuntimeError("Hosting platform catalog generation is not deterministic")
-        shutil.copy2(first_output, output)
+        for output, first, second in zip(outputs, first_outputs, second_outputs, strict=True):
+            if first.read_bytes() != second.read_bytes():
+                raise RuntimeError(f"{output.name} is not generated deterministically")
+            shutil.copyfile(first, output)
 
 
 if __name__ == "__main__":

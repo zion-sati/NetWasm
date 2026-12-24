@@ -21,6 +21,9 @@ public sealed class StaticDataLayoutProviderTests
             [], [segment], [], [], [], [32])
         {
             TypeTableAddress = 128,
+            StaticRootTableAddress = 192,
+            StringLiteralsStart = 64,
+            StringLiteralsEnd = 84,
         };
         var factory = new StaticDataLayoutProviderFactory();
         var provider = ((IStaticDataLayoutProviderFactory)factory).Create(
@@ -28,9 +31,10 @@ public sealed class StaticDataLayoutProviderTests
 
         Assert.Equal(layout, provider.GetStringLayout("hello"));
         Assert.Equal(256, provider.StaticDataEnd);
-        Assert.Equal(32, Assert.Single(provider.StaticRootAddresses));
+        Assert.Equal(192, provider.StaticRootTableAddress);
         Assert.Equal(segment, Assert.Single(provider.DataSegments));
         Assert.Equal(128, provider.TypeTableAddress);
+        Assert.Equal((64, 84), (provider.StringLiteralsStart, provider.StringLiteralsEnd));
         Assert.IsNotAssignableFrom<IMemberDescriptorLayout>(provider);
         var error = Assert.Throws<CompilerException>(() =>
             provider.GetStringLayout("missing"));

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.TestInfrastructure;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Correctness;
@@ -31,7 +32,10 @@ internal sealed record CorpusCompilerRequest(
     // The collector the fixture is compiled for, by the compiler's name for it; null for the default.
     string? GarbageCollector = null,
     // The feature switches the compile folds; null for none.
-    ImmutableDictionary<string, bool>? FeatureSwitches = null);
+    ImmutableDictionary<string, bool>? FeatureSwitches = null,
+    string? CallReplacementsPath = null,
+    ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
+    bool InlineProtectedMethods = false);
 
 internal interface ICorpusCompilerRequestFactory
 {
@@ -53,6 +57,9 @@ internal sealed class CorpusCompilerRequestFactory(
         ? null
         : RuntimeCollector.All.FirstOrDefault(collector =>
             string.Equals(collector.Name, tools.Collector, StringComparison.OrdinalIgnoreCase))?.Name;
+
+    // A run that checks memory (NETWASM_CORPUS_CHECK_MEMORY=1) compiles every fixture as one that asks for it.
+    private readonly bool _checksMemory = tools?.CheckMemory == "1";
 
     public CorpusCompilerRequest Create(
         CorpusCompilation compilation, WasmTarget target, string? tracePath,
@@ -101,6 +108,9 @@ internal sealed class CorpusCompilerRequestFactory(
                 ? CompilerEntryPointKind.ManagedExecutable
                 : CompilerEntryPointKind.RawFunction,
             GarbageCollector: _garbageCollector,
-            FeatureSwitches: compilation.Fixture.FeatureSwitches.IsEmpty ? null : compilation.Fixture.FeatureSwitches);
+            FeatureSwitches: compilation.Fixture.FeatureSwitches.IsEmpty ? null : compilation.Fixture.FeatureSwitches,
+            CallReplacementsPath: compilation.Fixture.CallReplacementsPath,
+            CheckedMode: _checksMemory || compilation.Fixture.ChecksMemory ? ManagedCheckedMode.Memory : ManagedCheckedMode.Disabled,
+            InlineProtectedMethods: compilation.Fixture.InlineProtectedMethods);
     }
 }

@@ -83,4 +83,19 @@ public sealed record WasmOptimizationOverrides(
     ManagedTailRecursionElimination TailRecursionElimination = ManagedTailRecursionElimination.Auto,
     ManagedDeadValueElimination DeadValueElimination = ManagedDeadValueElimination.Auto,
     ManagedStaticPreinitialization StaticPreinitialization = ManagedStaticPreinitialization.Auto,
-    ManagedConstantMathFolding ConstantMathFolding = ManagedConstantMathFolding.Auto);
+    ManagedConstantMathFolding ConstantMathFolding = ManagedConstantMathFolding.Auto,
+    ManagedStartupSnapshot StartupSnapshot = ManagedStartupSnapshot.Auto,
+    ManagedConditionalLoopVectorization ConditionalLoopVectorization = ManagedConditionalLoopVectorization.Auto,
+    ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
+    // Lowers the vector operations whose contract lets the result depend on the hardware to relaxed SIMD. Opt-in: the
+    // output then runs only on engines with relaxed SIMD, and those results may differ between them.
+    bool RelaxedSimd = false,
+    // Inlines methods with exception regions as if they had none. No level does, and no project option sets it: it is how
+    // the compiler's tests reach that inlining in every shape.
+    bool InlineProtectedMethods = false,
+    // Whether the types the program allocates are all it will ever have; a hot-reload build's are not.
+    ProgramTypesPolicy ProgramTypes = ProgramTypesPolicy.Closed,
+    // What a compile served from the last one may add to its module; a hot-reload build's edits may add what they need.
+    PatchAppendPolicy PatchAppends = PatchAppendPolicy.Nothing,
+    // The assemblies whose methods no caller may rely on the bodies of; null for none.
+    PatchableAssemblies? PatchableAssemblies = null);

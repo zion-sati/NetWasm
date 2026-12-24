@@ -128,11 +128,14 @@ public interface IStaticDataLayout
 {
     StringLayout GetStringLayout(string value);
     int StaticDataEnd { get; }
-    ImmutableArray<int> StaticRootAddresses { get; }
+    // The static roots, which the runtime initializer registers (StaticRootTableBuilder); 0 in a program without any.
+    int StaticRootTableAddress { get; }
     ImmutableArray<DataSegment> DataSegments { get; }
     // The runtime type table: every registered type's runtime information, which the runtime
     // decodes once at startup and CoreLib reads in place.
     int TypeTableAddress => 0;
+    // Memory that nothing reads once the runtime's setup is done, so a startup snapshot leaves its contents out.
+    ImmutableArray<MemoryRegion> SetupOnlyMemory => [];
 
     // Each type's static Type object by canonical name, which typeof uses
     // instead of asking the runtime.
@@ -149,6 +152,10 @@ public interface IStaticDataLayout
     // by shape, then SharedArrayTargetCount entries; 0 in a program that allocates no shared array.
     int SharedArrayTargetsAddress => 0;
     int SharedArrayTargetCount => 0;
+    // The static strings, each at the next object alignment after the one before: where the first starts and the last
+    // ends; both 0 in a program without any.
+    int StringLiteralsStart => 0;
+    int StringLiteralsEnd => 0;
 }
 
 public interface IMemberDescriptorLayout
@@ -242,7 +249,7 @@ public static class RuntimeAbi
     public const string RuntimeRegisterTypes = "register_types";
     public const string RuntimeTypeBaseId = "type_base_id";
     public const string RuntimeTypeIsAssignable = "type_is_assignable";
-    public const string RuntimeRegisterStaticRoot = "register_static_root";
+    public const string RuntimeRegisterStaticRoots = "register_static_roots";
     public const string RuntimeRootFrameEnter = "root_frame_enter";
     public const string RuntimeRootFrameLeave = "root_frame_leave";
     public const string RuntimeValueFrameEnter = "value_frame_enter";
@@ -285,6 +292,9 @@ public static class RuntimeAbi
     // the object or value that starts at it; and the same for a range of memory that received references.
     public const string RuntimeRecordReferenceWrite = "record_reference_write";
     public const string RuntimeRecordReferenceWrites = "record_reference_writes";
+    // Qualification: stops the program when an access of this many bytes at this address is outside live memory. Only the
+    // runtime's stress build has it.
+    public const string RuntimeCheckedAccess = "checked_access";
     // The generation of an object: the oldest once it has survived a collection, 0 without generations.
     public const string RuntimeGcObjectGeneration = "gc_object_generation";
     // GC.Collect(0): a collection of the youngest generation alone, every object without generations.
@@ -340,6 +350,9 @@ public static class RuntimeAbi
     public const string RuntimeObjectIdentityHash = "object_identity_hash";
     public const string RuntimeBoxedValueClone = "boxed_value_clone";
     public const string RuntimeHelpersEquals = "runtime_helpers_equals";
+    // The runtime half of a startup snapshot: setup evaluated while building, then what each instance does for itself.
+    public const string RuntimeStartupSnapshotBegin = "startup_snapshot_begin";
+    public const string RuntimeStartupSnapshotResume = "startup_snapshot_resume";
     public const string RuntimeRandomSeed = "random_seed";
     public const string RuntimeComponentReallocate = "component_realloc";
     public const string RuntimeComponentFree = "component_free";

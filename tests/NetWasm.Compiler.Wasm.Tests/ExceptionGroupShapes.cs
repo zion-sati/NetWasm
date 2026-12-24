@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -12,6 +13,8 @@ namespace NetWasm.Compiler.Wasm.Tests;
 internal static class ExceptionGroupShapes
 {
     public static ExceptionGroupEnumerator Enumerator() => new(new ExceptionGroupCodeReader(), new SequenceRegionReader());
+
+    public static FilterFuncletPlanner Funclets() => new(Enumerator(), new StructuredExceptionGroupKeyFactory());
 
     public static FilterCaptureFinder Captures() => new(Enumerator(), new FilterBodyReader());
 

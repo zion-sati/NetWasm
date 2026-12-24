@@ -10,6 +10,7 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
 using NetWasm.Compiler.Wasm.Emission.Instructions.NativeIntegers;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Exceptions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -35,6 +36,8 @@ internal static class InstructionEmissionServiceCollectionExtensions
             new SmallValueCopyEmitter(provider.GetRequiredService<BulkValueCopyEmitter>()));
         services.AddSingleton<IImplicitExceptionEmitter, ImplicitExceptionEmitter>();
         services.AddSingleton<IReceiverNullProver, ReceiverNullProver>();
+        services.AddSingleton<IRuledOutExceptionReader, RuledOutExceptionReader>();
+        services.AddSingleton<IProofVerificationRequestFactory, ProofVerificationRequestFactory>();
         services.AddSingleton<IRectangularArrayFailureEmitter, RectangularArrayFailureEmitter>();
         services.AddSingleton<IExceptionPayloadBlockEmitter,
             ExceptionPayloadBlockEmitter>();

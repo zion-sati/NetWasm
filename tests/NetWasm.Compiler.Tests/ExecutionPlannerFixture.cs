@@ -150,7 +150,7 @@ internal sealed class ExecutionPlannerFixture :
         return Delegates.Contains(type);
     }
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Lookups.Add(fullName);
         return Types[fullName];

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Wasm.Emission.NativeInterop;
 
 namespace NetWasm.Compiler.Cli;
@@ -87,7 +88,11 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddSingleton<ICompilerCliCommand, ComponentizeCliCommand>();
         services.AddSingleton<INwcCompilerSessionFactory, NwcCompilerSessionFactory>();
         services.AddSingleton<IManagedEntryPointReader, ManagedEntryPointReader>();
-        services.AddSingleton<ICompilerArtifactWriter, CompilerArtifactWriter>();
+        services.AddSingleton<CompilerArtifactWriter>();
+        services.AddSingleton<ICompilerArtifactWriter>(static provider => new PatchFileArtifactWriter(
+            provider.GetRequiredService<CompilerArtifactWriter>(),
+            provider.GetRequiredService<IBinaryFileWriter>(),
+            provider.GetRequiredService<IFileDeleter>()));
         services.AddSingleton<ICompilerArtifactValidator, CompilerArtifactValidator>();
         services.AddSingleton<ICompilerSymbolSidecarSelector, CompilerSymbolSidecarSelector>();
         services.AddSingleton<ICompilerRuntimeFeatureLister, CompilerRuntimeFeatureLister>();
@@ -96,6 +101,7 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddSingleton<ICompilerCallbackObjectWriter, CompilerCallbackObjectWriter>();
         services.AddSingleton<ILazyPieceWriter, LazyPieceWriter>();
         services.AddSingleton<IManagedCompilerOptimizationOverridesParser, ManagedCompilerOptimizationOverridesParser>();
+        services.AddSingleton<ICallReplacementListReader, CallReplacementListReader>();
         services.AddSingleton<ITextFileReader, SystemTextFileReader>();
         services.AddSingleton<ITextFileWriter, SystemTextFileWriter>();
         services.AddSingleton<IBinaryFileWriter, SystemBinaryFileWriter>();

@@ -112,7 +112,7 @@ public sealed class BitCastCallRewriterTests
     // No cast here becomes a call to another method.
     private sealed class Unused : ITypeFinder, IMethodRepository, IMethodInstanceResolver, ISymbolFormatter
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
         public MethodDefinitionModel GetMethod(EntityKey key) => throw new InvalidOperationException();
         public MethodInstanceModel ResolveMethodInstance(AssemblyIdentity source, int metadataToken, string methodDisplayName,
             int ilOffset, CliGenericContext? genericContext = null) => throw new InvalidOperationException();

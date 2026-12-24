@@ -17,7 +17,8 @@ internal sealed class InliningRequestReader(
     ILoopConditionCallDecider loopConditions,
     ILocalAddressArgumentFinder localAddresses,
     bool nested,
-    bool smallOnly) : IInliningRequestReader
+    bool smallOnly,
+    IReadOnlySet<int> planned) : IInliningRequestReader
 {
     private readonly InliningCaller _caller = caller ?? throw new ArgumentNullException(nameof(caller));
     private readonly IJoinedLocalAddresses _joined = joined ?? throw new ArgumentNullException(nameof(joined));
@@ -25,6 +26,7 @@ internal sealed class InliningRequestReader(
     private readonly IReceiverLocalReader _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
     private readonly ILoopConditionCallDecider _loopConditions = loopConditions ?? throw new ArgumentNullException(nameof(loopConditions));
     private readonly ILocalAddressArgumentFinder _localAddresses = localAddresses ?? throw new ArgumentNullException(nameof(localAddresses));
+    private readonly IReadOnlySet<int> _planned = planned ?? throw new ArgumentNullException(nameof(planned));
     private readonly ImmutableArray<(int Start, int End)> _loops = LoopSpans.Of(caller.Body);
 
     public ManagedInliningRequest? Read(int index)
@@ -41,6 +43,7 @@ internal sealed class InliningRequestReader(
         }
         return new(_caller.Method, instruction)
         {
+            Planned = _planned.Contains(instruction.Offset),
             Nested = nested,
             SmallOnly = smallOnly,
             InLoop = LoopSpans.Contain(_loops, instruction.Offset),

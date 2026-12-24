@@ -33,7 +33,18 @@ internal sealed class RuntimeInitializerFunctionEmitter(
         GeneratedFunctionWriterLease code,
         RuntimeInitializationPlan plan)
     {
-        runtimeCore.Initialize(code, plan.StaticDataEnd);
+        // Several entries reach this function: a component's instantiation and then its entry point, or each call of an
+        // export. All of the state lasts for the instance, so only the first of them readies it.
+        runtimeCore.Initialize(code, plan.StaticDataEnd, plan.PatchReserve);
+        code.Instructions.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.If,
+            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
+        InitializeState(code, plan);
+        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+    }
+
+    private void InitializeState(GeneratedFunctionWriterLease code, RuntimeInitializationPlan plan)
+    {
         if (plan.RuntimeImportSelection.IncludeFinalization)
         {
             code.Instructions.Write(WasmInstruction.WithOperand(
@@ -67,14 +78,7 @@ internal sealed class RuntimeInitializerFunctionEmitter(
                 ? WasmInstruction.WithOperand(WasmOpcodes.I64Store, WasmInstructionOperand.Memory(3, 0))
                 : WasmInstruction.WithOperand(WasmOpcodes.I32Store, WasmInstructionOperand.Memory(2, 0)));
         }
-        if (plan.StateRegistrationGuardAddress is int registrationGuard)
-        {
-            EmitOnce(code, registrationGuard, () => RegisterState(code, plan));
-        }
-        else
-        {
-            RegisterState(code, plan);
-        }
+        RegisterState(code, plan);
         if (plan.NativeCallbackReadinessAddress is int readinessAddress)
         {
             addresses.Emit(code.Instructions, readinessAddress);
@@ -87,30 +91,6 @@ internal sealed class RuntimeInitializerFunctionEmitter(
         }
     }
 
-    // Registrations persist for the instance, so a zero-initialized module-data flag
-    // limits them to the first entry that runs this initializer.
-    private void EmitOnce(GeneratedFunctionWriterLease code, int guardAddress, Action emitBody)
-    {
-        addresses.Emit(code.Instructions, guardAddress);
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Load,
-            WasmInstructionOperand.Memory(2, 0)));
-        code.Instructions.Write(WasmInstruction.NoOperand(
-            WasmOpcodes.I32EqualZero));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        emitBody();
-        addresses.Emit(code.Instructions, guardAddress);
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(1)));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Store,
-            WasmInstructionOperand.Memory(2, 0)));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
     private void RegisterState(GeneratedFunctionWriterLease code, RuntimeInitializationPlan plan)
     {
         // One table registers every type; the runtime keeps what its hot paths read.
@@ -119,13 +99,13 @@ internal sealed class RuntimeInitializerFunctionEmitter(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
                 RuntimeImportSymbol.RegisterTypes))));
-        foreach (var address in staticData.StaticRootAddresses)
+        if (staticData.StaticRootTableAddress != 0)
         {
-            addresses.Emit(code.Instructions, address);
+            addresses.Emit(code.Instructions, staticData.StaticRootTableAddress);
             code.Instructions.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                    RuntimeImportSymbol.RegisterStaticRoot))));
+                    RuntimeImportSymbol.RegisterStaticRoots))));
         }
         // The static Type objects become the objects of the types they name,
         // which are registered above.

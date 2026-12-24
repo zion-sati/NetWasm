@@ -109,6 +109,12 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(prepared.World.Wasi, _capabilities.ArgumentsOf<IPlatformServiceBindingResolver>()[^1]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheWorldKnowsABarebonesProgram(bool barebones) =>
+        Assert.Equal(barebones, Prepare(EmissionFixtures.Options with { Barebones = barebones }).World.Barebones);
+
     // CoreLib's own switches follow the compile's options; the program's others stay as it set them.
     [Theory]
     [InlineData(false)]
@@ -130,6 +136,32 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(on, prepared.World.FeatureSwitches[CodeSplittingPartitioner.FeatureSwitch]);
         Assert.True(prepared.World.FeatureSwitches["App.Feature"]);
         Assert.Equal(on, prepared.CollectorHasGenerations);
+    }
+
+    // A barebones module imports only what the program declares, so it has none of a host's services either.
+    [Fact]
+    public void ABarebonesModuleHasNoHostServices()
+    {
+        _entryPoint = null;
+
+        var world = Prepare(EmissionFixtures.Options with { Barebones = true, EntryPointKind = CompilerEntryPointKind.Library }).World;
+
+        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.Wasi);
+    }
+
+    // A framework library's messages are always decided: full text, as .NET shows them, unless the project asks for keys.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void MessagesAreFullTextUnlessTheProjectAsksForKeys(bool? project, bool usesKeys)
+    {
+        const string ResourceKeys = "System.Resources.UseSystemResourceKeys";
+        var options = EmissionFixtures.Options;
+        if (project is { } value)
+            options = options with { FeatureSwitches = options.FeatureSwitches.SetItem(ResourceKeys, value) };
+
+        Assert.Equal(usesKeys, Prepare(options).World.FeatureSwitches[ResourceKeys]);
     }
 
     // A plain core module imports only what its world declares, so CoreLib gets none of a host's services.

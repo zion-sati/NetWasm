@@ -226,6 +226,7 @@ public sealed class NativeCallbackCacheIntegrationTests
                 support.TemporaryApplicationExports,
                 support.TemporaryRuntimeExports,
                 support.Trampolines,
+                support.AskingTrampolines,
             },
         }, JsonOptions);
         var layoutPath = Path.Combine(root, "runtime-layout.json");

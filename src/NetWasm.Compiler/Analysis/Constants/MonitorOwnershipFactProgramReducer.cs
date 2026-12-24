@@ -91,7 +91,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
     private MonitorMembers Members()
     {
         if (_members is not null) return _members;
-        var monitor = _types.FindType("System.Threading.Monitor").Methods.Select(_methods.GetMethod)
+        var monitor = _types.FindType("System.Threading.Monitor", "a lock statement").Methods.Select(_methods.GetMethod)
             .Where(method => method.IsStatic).ToArray();
         return _members = new MonitorMembers(
             monitor.ContractMember(method => method.Name == "OwnershipObserved", "System.Threading.Monitor", "OwnershipObserved",

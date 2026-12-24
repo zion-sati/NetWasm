@@ -402,6 +402,23 @@ test("preserves host/managed errors and wraps ordinary sync and async failures",
     && error.cause === ordinary);
 });
 
+test("a call stack that ran out reaches the caller as the engine's own error", async () => {
+  const recurse = () => recurse() + 1;
+  const shapes = [
+    {},
+    { parameters: ["string"] },
+    { asyncReturn: "task", statusExport: "status", completeExport: "complete" },
+  ];
+  for (const shape of shapes) {
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor(shape),
+      instance: { exports: { run: recurse, exception_get_active: () => 0 } },
+    }));
+    await assert.rejects(async () => invoke(...(shape.parameters === undefined ? [] : ["text"])),
+      error => error instanceof RangeError && error.message === "Maximum call stack size exceeded");
+  }
+});
+
 test("throws the JavaScript error the export's catch offered in place of the managed failure", () => {
   const offered = new TypeError("offered by JavaScript");
   for (const cause of [new NetWasmHostError("host"), new Error("ordinary")]) {
@@ -413,6 +430,53 @@ test("throws the JavaScript error the export's catch offered in place of the man
     assert.throws(() => invoke(), error => error === offered);
     // Once taken, the offer is gone: the next failure is the export's own.
     assert.throws(() => invoke(), error => error === cause || error.cause === cause);
+  }
+});
+
+test("tells the host of a crash, and of no managed or ordinary failure", async () => {
+  const trap = new WebAssembly.RuntimeError("unreachable");
+  const exhausted = new RangeError("Maximum call stack size exceeded");
+  const ordinary = new Error("ordinary");
+  for (const shape of [{}, { parameters: ["i32", "i32", "i32", "i32", "i32"] }]) {
+    for (const [cause, event, crash] of [
+      [trap, null, true], [exhausted, null, true], [trap, { typeId: 7 }, false], [ordinary, null, false],
+    ]) {
+      const crashes = [];
+      const invoke = createManagedInteropExport(request({
+        descriptor: descriptor(shape),
+        exceptionReporter: { consumeTerminalEvent: () => event },
+        instance: { exports: {
+          run() { throw cause; }, exception_get_active: () => 0, exception_clear_active() {},
+        } },
+        observeCrash: error => crashes.push(error),
+      }));
+      assert.throws(() => invoke());
+      assert.deepEqual(crashes, crash ? [cause] : []);
+    }
+  }
+});
+
+test("tells the host of a crash while an asynchronous export's task is read", async () => {
+  const trap = new WebAssembly.RuntimeError("unreachable");
+  for (const crashing of ["status", "result", "complete", "none"]) {
+    const crashes = [];
+    const step = (name, value) => () => {
+      if (crashing === name) throw trap;
+      if (crashing === "none" && name === "status") throw new Error("ordinary");
+      return value;
+    };
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({
+        asyncReturn: "task", statusExport: "status", completeExport: "complete", completionResult: "exception-handle-v1",
+        resultExport: "result", result: "i32",
+      }),
+      instance: { exports: {
+        run: () => 5, status: step("status", 1), result: step("result", 37), complete: step("complete", 0),
+      } },
+      observeCrash: error => crashes.push(error),
+    }));
+    await assert.rejects(async () => invoke());
+    assert.deepEqual(crashes, crashing === "none" ? [] : [trap], crashing);
   }
 });
 
@@ -691,6 +755,7 @@ test("enters the shared export depth guard for the whole call", () => {
   }));
   assert.throws(() => refused(), /too deep/);
   assert.throws(() => createManagedInteropExport(request({ enterExport: 1 })), /lifetime actions/);
+  assert.throws(() => createManagedInteropExport(request({ observeCrash: 1 })), /lifetime actions/);
 });
 
 // A nullable crosses as its presence and value, a nullable result as the record

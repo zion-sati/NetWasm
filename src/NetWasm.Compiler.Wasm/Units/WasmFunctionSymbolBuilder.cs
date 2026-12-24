@@ -71,6 +71,11 @@ internal sealed class WasmFunctionSymbolBuilder : IWasmFunctionSymbolBuilder
             Add((uint)indices.ManagedThrowFunctionIndex.Value, "managed-throw");
         if (indices.ManagedRethrowFunctionIndex.IsPresent)
             Add((uint)indices.ManagedRethrowFunctionIndex.Value, "managed-rethrow");
+        if (indices.FirstRuledOutThrow.IsPresent)
+        {
+            for (var ruledOut = RuledOutExceptions.None + 1; ruledOut <= RuledOutExceptions.All; ruledOut++)
+                Add((uint)indices.GetRuledOutThrow(ruledOut).Value, $"managed-throw-ruled-out:{(int)ruledOut}");
+        }
         foreach (var guard in data.StaticInitializerGuards.Values)
         {
             if (!guard.FunctionIndex.IsPresent)

@@ -337,7 +337,16 @@ internal static class WasmRuntimeImports
                 CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.NativeInt))),
         new(RuntimeImportSymbol.ReportDispatchMiss, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeReportDispatchMiss,
-            WasmFunctionType.Create(CliValueKind.Void)))
+            WasmFunctionType.Create(CliValueKind.Void))),
+        new(RuntimeImportSymbol.StartupSnapshotBegin, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStartupSnapshotBegin,
+            WasmFunctionType.Create(CliValueKind.Void))),
+        new(RuntimeImportSymbol.StartupSnapshotResume, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStartupSnapshotResume,
+            WasmFunctionType.Create(CliValueKind.Void))),
+        new(RuntimeImportSymbol.CheckedAccess, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeCheckedAccess,
+            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress, CliValueKind.NativeInt)))
     ];
 
     private static RuntimeImportBinding[] CreateCoreBindings() =>
@@ -346,9 +355,8 @@ internal static class WasmRuntimeImports
             RuntimeAbi.RuntimeModule,
             RuntimeAbi.RuntimeInitialize,
             WasmFunctionType.Create(
-                CliValueKind.Void,
-                CliValueKind.ManagedAddress,
                 CliValueKind.I4,
+                CliValueKind.ManagedAddress,
                 CliValueKind.I4))),
         new(RuntimeImportSymbol.Allocate, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,
@@ -365,9 +373,9 @@ internal static class WasmRuntimeImports
             RuntimeAbi.RuntimeModule,
             RuntimeAbi.RuntimeRegisterTypes,
             WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress))),
-        new(RuntimeImportSymbol.RegisterStaticRoot, new WasmFunctionImport(
+        new(RuntimeImportSymbol.RegisterStaticRoots, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,
-            RuntimeAbi.RuntimeRegisterStaticRoot,
+            RuntimeAbi.RuntimeRegisterStaticRoots,
             WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress))),
         new(RuntimeImportSymbol.RootFrameEnter, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,

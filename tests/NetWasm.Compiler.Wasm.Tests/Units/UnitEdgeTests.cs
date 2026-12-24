@@ -258,6 +258,17 @@ public sealed class UnitAnswersReplayTests
             Answers(7).Get<string>(UnitQueryKind.StringTypeId, "")).Message, StringComparison.Ordinal);
     }
 
+    // A question the last compile kept no answer to counts as one it did not ask; an answer laid over it counts.
+    [Fact]
+    public void HoldsOnlyWhatWasKept()
+    {
+        Assert.True(Answers(7).Holds(UnitQueryKind.StringTypeId, ""));
+        Assert.False(Answers(null).Holds(UnitQueryKind.StringTypeId, ""));
+        Assert.False(Answers(7).Holds(UnitQueryKind.StringLayout, "a"));
+        Assert.True(Answers(7).Overlaid(new Dictionary<(UnitQueryKind Kind, string Key), object> { [(UnitQueryKind.StringLayout, "a")] = 1 },
+            new HashSet<string>(StringComparer.Ordinal)).Holds(UnitQueryKind.StringLayout, "a"));
+    }
+
     [Fact]
     public void AnAnswerNotKeptCannotBeReplayed() =>
         Assert.Contains("kept no answer", Assert.Throws<UnitReplayMissException>(() =>
@@ -293,7 +304,7 @@ public sealed class UnitTargetViewEdgeTests
             ["Lib:0x06000001"] = recorded,
             ["Lib:0x06000002"] = recorded,
         });
-        var guards = new ReplayStaticInitializerGuards(found, new([new("Lib:0x06000001", 94, 12, 2048)], 4096, 95));
+        var guards = new ReplayStaticInitializerGuards(found, new([new("Lib:0x06000001", 94, 12, 2048)], new(4096, 95)));
 
         Assert.True(guards.TryGetValue("Lib:0x06000001", out var guard));
         Assert.Equal(recorded with { FunctionIndex = OptionalFunctionIndex.At(94) }, guard);

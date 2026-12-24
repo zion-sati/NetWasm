@@ -45,20 +45,21 @@ internal sealed class ReportingComponentCoreModuleOptimizer(
         bool keepNames = false,
         bool mergeSimilarFunctions = false,
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
-        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled)
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+        bool relaxedSimd = false)
     {
         if (optimization is FinalWasmOptimization.None or FinalWasmOptimization.O0 || !File.Exists(inputPath))
         {
             _optimizer.Optimize(
                 inputPath, outputPath, target, optimization, converge, lowMemoryUnused, keepNames, mergeSimilarFunctions,
-            loopBranchLayout, commutativeOperandOrder);
+            loopBranchLayout, commutativeOperandOrder, relaxedSimd);
             return;
         }
         LogStarted(_logger, new FileInfo(inputPath).Length / 1_000_000d, optimization, null);
         var started = _time.GetTimestamp();
         _optimizer.Optimize(
             inputPath, outputPath, target, optimization, converge, lowMemoryUnused, keepNames, mergeSimilarFunctions,
-            loopBranchLayout, commutativeOperandOrder);
+            loopBranchLayout, commutativeOperandOrder, relaxedSimd);
         LogFinished(_logger, _time.GetElapsedTime(started).TotalSeconds, null);
     }
 }

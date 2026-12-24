@@ -13,12 +13,15 @@ internal static class OptimizerOverridesParser
         WasmOptimizationOverrides? overrides,
         bool converge,
         string lowMemoryUnused,
-        bool mergeSimilarFunctions = false)
+        bool mergeSimilarFunctions = false,
+        bool relaxedSimd = false)
     {
         if (converge)
             overrides = (overrides ?? new()) with { Converge = true };
         if (mergeSimilarFunctions)
             overrides = (overrides ?? new()) with { MergeSimilarFunctions = true };
+        if (relaxedSimd)
+            overrides = (overrides ?? new()) with { RelaxedSimd = true };
         return ParseLowMemoryUnused(lowMemoryUnused) is { } value
             ? (overrides ?? new()) with { LowMemoryUnused = value }
             : overrides;

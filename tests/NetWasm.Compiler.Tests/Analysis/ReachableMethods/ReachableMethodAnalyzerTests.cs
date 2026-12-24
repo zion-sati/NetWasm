@@ -28,6 +28,7 @@ public sealed class ReachableMethodAnalyzerTests
     private readonly Removed _removed = new();
     private readonly SwitchFacts _facts = new();
     private readonly Contributions _contributions = new();
+    private readonly Items _items = new();
 
     [Fact]
     public void PutsTheAnswersOfItsActorsTogether()
@@ -62,6 +63,8 @@ public sealed class ReachableMethodAnalyzerTests
         Assert.Same(Method, _contributions.Analysis!.Method);
         Assert.Equal(_facts.Result.Groups, _contributions.Analysis.TypeSwitchGroups);
         Assert.Equal(_contributions.Result, analysis.Contribution);
+        Assert.Equal(_facts.Result.Groups, _items.Analysis!.TypeSwitchGroups);
+        Assert.Equal([new(3, 4)], analysis.Items);
     }
 
     [Fact]
@@ -106,18 +109,30 @@ public sealed class ReachableMethodAnalyzerTests
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(null!, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, null!, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, null!, _exceptions, _instructions, _removed, _facts, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, null!, _instructions, _removed, _facts, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, null!, _removed, _facts, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, null!, _facts, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, null!, _contributions));
-        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, null!));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(null!, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, null!, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, null!, _exceptions, _instructions, _removed, _facts, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, null!, _instructions, _removed, _facts, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, null!, _removed, _facts, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, null!, _facts, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, null!, _contributions, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, null!, _items));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalyzer(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions, null!));
         Assert.Throws<ArgumentNullException>(() => Create().Analyze(null!));
     }
 
-    private ReachableMethodAnalyzer Create() => new(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions);
+    private ReachableMethodAnalyzer Create() => new(_starting, _optimizer, _typeSwitches, _exceptions, _instructions, _removed, _facts, _contributions, _items);
+
+    private sealed class Items : IMethodItemFingerprinter
+    {
+        internal ReachableMethodAnalysis? Analysis { get; private set; }
+
+        public ImmutableArray<InputFingerprint> Fingerprint(ReachableMethodAnalysis analysis)
+        {
+            Analysis = analysis;
+            return [new(3, 4)];
+        }
+    }
 
     private sealed class Contributions : IMethodContributionFingerprinter
     {

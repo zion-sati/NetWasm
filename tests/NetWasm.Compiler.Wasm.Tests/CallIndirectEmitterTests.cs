@@ -75,7 +75,7 @@ public sealed class CallIndirectEmitterTests
     public void UnmanagedCallPassesItsArgumentsThenThePointerToItsTrampoline(bool memory64)
     {
         var signature = MethodSignatureModel.Create(CliValueKind.I8, CliValueKind.I4, CliValueKind.F8);
-        var callSites = NativeAbiTestSupport.CallSitePlanner().Plan([new(signature, "M", 0)], 23);
+        var callSites = NativeAbiTestSupport.CallSitePlanner().Plan([new(signature, "M", 0)], NativeCallbackPlan.Empty, 23);
         var request = CreateInstructionRequest(
             CilOperation.CallIndirect,
             [CliValueKind.I4, CliValueKind.F8, CliValueKind.NativeInt],
@@ -262,7 +262,7 @@ public sealed class CallIndirectEmitterTests
             new ImplicitExceptionEmitter(layouts),
             new ValueFrameAddressEmitter(layouts),
             new NativeAbiCallEmitter(layouts, new NoInitialization(), new AddressInstructionEmitter(layouts),
-                new ImplicitExceptionEmitter(layouts)), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new CallIndirectTargetMatcher());
+                new HostCallBoundaryEmitter(layouts, new ImplicitExceptionEmitter(layouts))), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new CallIndirectTargetMatcher());
     }
 
     private static MethodInstanceModel CreateCallable(FakeProgram program)

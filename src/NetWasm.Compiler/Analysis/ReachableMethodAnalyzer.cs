@@ -20,7 +20,8 @@ internal sealed class ReachableMethodAnalyzer(
     IReachabilityInstructionAnalyzer instructionAnalyzer,
     IRemovedConstructionFinder removedConstructions,
     ITypeSwitchFactsBuilder typeSwitchFacts,
-    IMethodContributionFingerprinter contributions) : IReachableMethodAnalyzer
+    IMethodContributionFingerprinter contributions,
+    IMethodItemFingerprinter items) : IReachableMethodAnalyzer
 {
     private readonly IStartingBodyReader _startingBodies = startingBodies ?? throw new ArgumentNullException(nameof(startingBodies));
     private readonly IReachableBodyOptimizer _optimizer = optimizer ?? throw new ArgumentNullException(nameof(optimizer));
@@ -32,6 +33,7 @@ internal sealed class ReachableMethodAnalyzer(
         throw new ArgumentNullException(nameof(removedConstructions));
     private readonly ITypeSwitchFactsBuilder _typeSwitchFacts = typeSwitchFacts ?? throw new ArgumentNullException(nameof(typeSwitchFacts));
     private readonly IMethodContributionFingerprinter _contributions = contributions ?? throw new ArgumentNullException(nameof(contributions));
+    private readonly IMethodItemFingerprinter _items = items ?? throw new ArgumentNullException(nameof(items));
 
     public ReachableMethodAnalysis Analyze(ReachableMethodRequest request)
     {
@@ -66,6 +68,6 @@ internal sealed class ReachableMethodAnalyzer(
         };
 
         // Fingerprinted here, on the worker, rather than as the closure applies it.
-        return analysis with { Contribution = _contributions.Fingerprint(analysis) };
+        return analysis with { Contribution = _contributions.Fingerprint(analysis), Items = _items.Fingerprint(analysis) };
     }
 }

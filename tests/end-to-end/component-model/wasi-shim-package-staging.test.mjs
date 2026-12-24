@@ -25,8 +25,8 @@ test("Toolchain owns the pinned platform-neutral jco and WASI 0.3 shim staging i
   assert.equal(policy.lockSha256, hash(lockBytes));
   assert.equal(assets.get("jco.package-lock").sha256, hash(lockBytes));
   assert.equal(assets.get("jco.closure-policy").sha256, hash(policyBytes));
-  assert.equal(policy.selectedPackagePaths.length, 33);
-  assert.equal(policy.runtimeShimClosure.length, 11);
+  assert.equal(policy.selectedPackagePaths.length, 42);
+  assert.equal(policy.runtimeShimClosure.length, 20);
   assert.equal(policy.entryPoint, "node_modules/@bytecodealliance/jco/dist/api.js");
   assert.ok(policy.runtimeShimClosure.every(path =>
     policy.selectedPackagePaths.some(entry => entry.path === path)));

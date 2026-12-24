@@ -37,6 +37,8 @@ internal sealed class NativeReferenceFieldPlanner : INativeFieldPlanner
             pass.Rejected = true;
             return null;
         }
-        return type.Shape == CliTypeShape.Named ? _classes.Plan(field, pass, types) : null;
+        return type.Shape == CliTypeShape.Named || type is { Shape: CliTypeShape.GenericInstantiation, IsValueType: false }
+            ? _classes.Plan(field, pass, types)
+            : null;
     }
 }

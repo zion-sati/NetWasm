@@ -36,6 +36,10 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     public bool Randomness { get; set; }
     public ITaskItem[] RequiredImportModules { get; set; } = [];
     public bool ValidateDeploymentManifest { get; set; } = true;
+    // The module NetWasmWriteHostProgramTask generated, or empty for the host that serves any program.
+    public string ProgramPath { get; set; } = string.Empty;
+    // Whether that program uses files, which the page then mounts.
+    public bool FileMounts { get; set; }
 
     public override bool Execute()
     {
@@ -56,7 +60,8 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
                     StringComparer.Ordinal)
                 .ToDictionary(
                     group => group.Key,
-                    group => group.Select(item => RequiredMetadata(item, "Name")).ToImmutableArray(),
+                    group => group.Select(item => RequiredMetadata(item, "Function"))
+                        .Distinct(StringComparer.Ordinal).ToImmutableArray(),
                     StringComparer.Ordinal);
             var imports = requiredModules.Order(StringComparer.Ordinal)
                 .Select(module => new WorkerJavaScriptImport(
@@ -82,7 +87,11 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
                 Network,
                 Randomness,
                 [.. RequiredImportModules.Select(item => item.ItemSpec)],
-                ValidateDeploymentManifest));
+                ValidateDeploymentManifest)
+            {
+                ProgramPath = ProgramPath.Length == 0 ? null : Path.GetFullPath(ProgramPath),
+                FileMounts = FileMounts,
+            });
             return true;
         }
         catch (Exception exception)
@@ -191,14 +200,17 @@ public sealed class NetWasmWriteWitWorkerClientEntryTask : Microsoft.Build.Utili
 public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilities.Task
 {
     private readonly IWorkerEntryWriter _writer;
+    private readonly IPageHostFileSelector _files;
 
-    public NetWasmWriteWorkerClientEntryTask() : this(new WorkerEntryWriter()) { }
+    public NetWasmWriteWorkerClientEntryTask() : this(new WorkerEntryWriter(), new PageHostFileSelector()) { }
 
-    internal NetWasmWriteWorkerClientEntryTask(IWorkerEntryWriter writer)
+    internal NetWasmWriteWorkerClientEntryTask(IWorkerEntryWriter writer, IPageHostFileSelector files)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _files = files ?? throw new ArgumentNullException(nameof(files));
     }
 
+    [Required] public string HostingJavaScriptRoot { get; set; } = string.Empty;
     [Required] public string WorkerFileName { get; set; } = string.Empty;
     [Required] public string BuildFingerprint { get; set; } = string.Empty;
     [Required] public string ManifestSha256 { get; set; } = string.Empty;
@@ -206,6 +218,10 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
     [Required] public string DeclarationPath { get; set; } = string.Empty;
     [Required] public ITaskItem[] Exports { get; set; } = [];
     public ITaskItem[] RequiredImportModules { get; set; } = [];
+    // The published files (RelativePath, Role and Sha256), for a generated host, which the client lists its files for.
+    public ITaskItem[] PublishedFiles { get; set; } = [];
+    // Whether the program of a generated host uses files, which the page then mounts.
+    public bool FileMounts { get; set; }
 
     public override bool Execute()
     {
@@ -213,6 +229,7 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
         {
             var exports = JavaScriptExportItems.Read(Exports);
             _writer.WriteClient(new(
+                Path.GetFullPath(HostingJavaScriptRoot),
                 WorkerFileName,
                 BuildFingerprint,
                 ManifestSha256,
@@ -220,9 +237,12 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
                 Path.GetFullPath(DeclarationPath),
                 exports)
             {
-                // A worker that links a file system interface takes the page's file mounts (#142).
-                FileMounts = RequiredImportModules.Any(item =>
-                    item.ItemSpec.StartsWith("wasi:filesystem/", StringComparison.Ordinal)),
+                // The host that serves any program takes the page's file mounts for each one that links a file system
+                // interface (#142). A generated host knows whether its program does more than read its own files.
+                FileMounts = PublishedFiles.Length == 0
+                    ? RequiredImportModules.Any(item => item.ItemSpec.StartsWith("wasi:filesystem/", StringComparison.Ordinal))
+                    : FileMounts,
+                HostFiles = PublishedFiles.Length == 0 ? null : _files.Select(PublishedFiles),
             });
             return true;
         }

@@ -37,6 +37,22 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Empty(plan.InternalExports);
     }
 
+    // A program without a startup snapshot keeps neither the runtime's snapshot functions nor what only they reach.
+    [Fact]
+    public void ExportsTheSnapshotFunctionsOnlyForAProgramThatStartsFromOne()
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", "startup_snapshot_begin", "startup_snapshot_resume"];
+
+        var ordinary = builder.Build(new(exports, []) { RuntimeFeatures = [] });
+        var snapshot = builder.Build(new(exports, []) { RuntimeFeatures = ["startup-snapshot"] });
+
+        Assert.Contains("--export=initialize", ordinary.Arguments);
+        Assert.DoesNotContain(ordinary.Arguments, argument => argument.Contains("startup_snapshot", StringComparison.Ordinal));
+        Assert.Contains("--export=startup_snapshot_begin", snapshot.Arguments);
+        Assert.Contains("--export=startup_snapshot_resume", snapshot.Arguments);
+    }
+
     [Fact]
     public void SelectsOptionalExportsFromCompilerRuntimeFeatures()
     {

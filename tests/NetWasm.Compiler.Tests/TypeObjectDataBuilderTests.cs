@@ -44,7 +44,7 @@ public sealed class TypeObjectDataBuilderTests
 
     private sealed class Collaborators : ITypeFinder, IObjectLayoutResolver, ITypeOperandResolver
     {
-        public TypeDefinitionModel FindType(string fullName) => new(TypeKey, "System", "Type", false, [], []);
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(TypeKey, "System", "Type", false, [], []);
 
         public ObjectLayout Resolve(EntityKey type) => throw new InvalidOperationException();
 

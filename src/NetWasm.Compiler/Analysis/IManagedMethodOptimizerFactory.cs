@@ -18,6 +18,8 @@ internal interface IManagedMethodOptimizerFactory
         IMethodSpecializer specializer,
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
+        // Whether a method's IL body is what a call of it runs.
+        Constants.IRunningBodyClassifier runningBodies,
         IMethodSpecializer constantCallFolding,
         IDispatchTargetResolver dispatchTargets,
         IFinalizerResolver finalizers,
@@ -33,5 +35,9 @@ internal interface IManagedMethodOptimizerFactory
         // Methods nothing is inlined into, since their functions came out over an engine limit.
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         // The calls a whole-program reduction chose to inline (FewCallSiteInliningProgramReducer), if any.
-        IMembership<(string Caller, string Callee)>? programInlining = null);
+        IMembership<(string Caller, string Callee)>? programInlining = null,
+        // What a fused method does with the delegates it holds (HeldDelegateRulesFactory); needed where objects fuse.
+        IMethodRewriteRule[]? heldDelegates = null,
+        // Whether a counted loop that only adds up becomes the values it leaves.
+        bool computesLoopFinalValues = false);
 }

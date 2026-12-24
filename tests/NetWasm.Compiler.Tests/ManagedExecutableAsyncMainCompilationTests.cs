@@ -272,6 +272,64 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         Assert.Equal(expectedError, Regex.Replace(error, @"type#\d+", "type#<id>"));
     }
 
+    // AppDomain.ProcessExit's handlers run as the process ends, as desktop .NET runs them: in the order they were added, with
+    // the exit code in Environment.ExitCode, which they may change; after an AssemblyLoadContext's Unloading handlers; and not
+    // after a fail-fast. Every expected value here is desktop .NET 11's.
+    public static TheoryData<string, string, bool, string, int, string> ProcessExitHandlerCases => new()
+    {
+        { "returns", "int", false, "return 3;", 3, "first 3\n" },
+        { "exits", "int", false, "System.Environment.Exit(4); return 1;", 4, "first 4\n" },
+        { "exit zero", "int", false, "System.Environment.ExitCode = 6; System.Environment.Exit(0); return 1;", 0, "first 0\n" },
+        { "int main", "int", false, "System.Environment.ExitCode = 7; return 0;", 0, "first 0\n" },
+        { "second", "int", false, "Domain.ProcessExit += (_, _) => System.Console.WriteLine(\"second\"); return 0;", 0, "first 0\nsecond\n" },
+        { "removed", "int", false, "Domain.ProcessExit -= First; return 0;", 0, "" },
+        { "changes", "int", false, "Domain.ProcessExit += (_, _) => System.Environment.ExitCode = 9; return 3;", 9, "first 3\n" },
+        { "changes exit", "int", false, "Domain.ProcessExit += (_, _) => System.Environment.ExitCode = 9; System.Environment.Exit(4); return 1;", 9, "first 4\n" },
+        { "clears", "int", false, "Domain.ProcessExit += (_, _) => System.Environment.ExitCode = 0; return 3;", 0, "first 3\n" },
+        { "adds", "int", false, "Domain.ProcessExit += (_, _) => Domain.ProcessExit += (_, _) => System.Console.WriteLine(\"late\"); return 0;", 0, "first 0\n" },
+        { "unloading", "int", false, "System.Runtime.Loader.AssemblyLoadContext.Default.Unloading += c => System.Console.WriteLine(ReferenceEquals(c, System.Runtime.Loader.AssemblyLoadContext.Default)); return 0;", 0, "True\nfirst 0\n" },
+        { "void", "void", false, "System.Environment.ExitCode = 5;", 5, "first 5\n" },
+        { "async", "System.Threading.Tasks.Task", true, "await System.Threading.Tasks.Task.Yield(); System.Environment.ExitCode = 3;", 3, "first 3\n" },
+        { "async clears", "System.Threading.Tasks.Task", true, "await System.Threading.Tasks.Task.Yield(); System.Environment.ExitCode = 3; Domain.ProcessExit += (_, _) => System.Environment.ExitCode = 0;", 0, "first 3\n" },
+        { "fail fast", "void", false, "System.Environment.FailFast(\"boom\");", 134, "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ProcessExitHandlerCases))]
+    public async Task ProcessExitHandlersRunAsDesktopDotNetRunsThem(
+        string name, string returnType, bool asynchronous, string body, int expectedExitCode, string expectedOutput)
+    {
+        using var assets = TestAssets.Create();
+        var source = $$"""
+            namespace ManagedExecutableAsyncMainFixture;
+            internal static class Program
+            {
+                private static System.AppDomain Domain => System.AppDomain.CurrentDomain;
+
+                private static void First(object? sender, System.EventArgs e)
+                {
+                    System.Console.WriteLine("first " + System.Environment.ExitCode);
+                    if (!ReferenceEquals(sender, Domain) || !ReferenceEquals(e, System.EventArgs.Empty)) System.Console.WriteLine("arguments");
+                }
+
+                public static {{(asynchronous ? "async " : "")}}{{returnType}} Main()
+                {
+                    Domain.ProcessExit += First;
+                    {{body}}
+                }
+            }
+            """;
+        var component = await PackageCommand(assets, true, source, new(
+            ManagedExecutableParameterShape.None,
+            returnType == "int" ? ManagedExecutableReturnShape.ExitCode : ManagedExecutableReturnShape.Void,
+            asynchronous ? ManagedExecutableCompletionShape.Asynchronous : ManagedExecutableCompletionShape.Synchronous));
+
+        var (exitCode, output, error) = await RunWasmtimeWithOutput(assets.Root, component);
+
+        Assert.True(exitCode == expectedExitCode, $"{name}: exit code {exitCode}: {error}");
+        Assert.Equal(expectedOutput, output);
+    }
+
     // A call that meets a target the compiler's analysis ruled out stops the program: the report goes to standard error
     // and the program traps, which no catch sees (docs/spec-deviations.md, "Unsafe code outside its documented
     // contract"). A function pointer forged from a method's address to one where no method of its signature lives
@@ -583,12 +641,17 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
     }
 
     // A void Main that never sets Environment.ExitCode reads 0 and ends through wasi:cli/run's
-    // result, as an int Main returning 0 does, so its component imports no wasi:cli/exit; one that
-    // sets the exit code still imports it.
+    // result, as an int Main returning 0 does, so its component imports no wasi:cli/exit at any
+    // optimization level; one that sets the exit code still imports it.
     [Theory]
-    [InlineData("", false)]
-    [InlineData("Environment.ExitCode = 3;", true)]
-    public async Task VoidMainImportsProcessExitOnlyWhenItSetsTheExitCode(string statement, bool importsExit)
+    [InlineData("", FinalWasmOptimization.O0, false)]
+    [InlineData("", FinalWasmOptimization.O3, false)]
+    [InlineData("", FinalWasmOptimization.Oz, false)]
+    [InlineData("_ = AppDomain.CurrentDomain.FriendlyName;", FinalWasmOptimization.O0, false)]
+    [InlineData("Environment.ExitCode = 3;", FinalWasmOptimization.O0, true)]
+    [InlineData("Environment.ExitCode = 3;", FinalWasmOptimization.Oz, true)]
+    public async Task VoidMainImportsProcessExitOnlyWhenItSetsTheExitCode(
+        string statement, FinalWasmOptimization optimization, bool importsExit)
     {
         using var assets = TestAssets.Create();
         var assembly = CompileExecutable(assets, true, $$"""
@@ -604,7 +667,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             }
             """);
         var component = await PackageProgram(assets, assembly, ManagedExecutableCompletionShape.Synchronous,
-            ManagedExecutableReturnShape.Void, FinalWasmOptimization.Oz);
+            ManagedExecutableReturnShape.Void, optimization);
 
         var wit = await RunComponentTool("wasm-tools", assets.Root, "component", "wit", component);
 
@@ -2943,7 +3006,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         string assembly,
         ManagedExecutableCompletionShape completion,
         ManagedExecutableReturnShape returnShape = ManagedExecutableReturnShape.ExitCode,
-        FinalWasmOptimization optimization = FinalWasmOptimization.None)
+        FinalWasmOptimization optimization = FinalWasmOptimization.None,
+        bool gcStress = false)
     {
         var entry = ReadEntryPoint(assembly);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -2958,10 +3022,11 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "files.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
+        string[] stress = gcStress ? ["--gc-stress"] : [];
         await RunComponentTool("bash", assets.Root,
-            Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
+            [Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
-            "--target", "wasm32", "--configuration", "release");
+            "--target", "wasm32", "--configuration", "release", .. stress]);
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

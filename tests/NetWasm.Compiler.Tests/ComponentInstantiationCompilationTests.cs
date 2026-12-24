@@ -74,7 +74,7 @@ public sealed class ComponentInstantiationCompilationTests
     public async Task ALibraryComponentReadsLocalTimeOnlyWhenItsCodeDoes(string? timeZone)
     {
         using var assets = TestAssets.Create();
-        var component = await PackageLibrary(assets);
+        var component = await PackageLibrary(assets, LibraryWorld, "local", LibrarySource, "LocalExports");
         string[] environment = timeZone is null ? [] : ["--env", $"TZ={timeZone}"];
 
         var (exitCode, output, error) = await RunWasmtimeWithOutput(
@@ -87,6 +87,45 @@ public sealed class ComponentInstantiationCompilationTests
             assets.Root, [.. environment, "--invoke", "local-offset()", component]);
         Assert.True(localExitCode == 0, $"exit code {localExitCode}: {localError}");
         Assert.Equal("0", localOutput.Trim());
+    }
+
+    // A world may have only asynchronous functions, whichever way they go.
+    [Theory]
+    [InlineData("export answer: async func() -> u32;")]
+    [InlineData("import source: interface { load: async func() -> u32; } export answer: async func() -> u32;")]
+    public async Task AWorldMayHaveOnlyAsynchronousFunctions(string items)
+    {
+        var imports = items.StartsWith("import", StringComparison.Ordinal);
+        using var assets = TestAssets.Create();
+
+        var component = await PackageLibrary(assets, $"package netwasm:probe@1.0.0; world waits {{ {items} }}", "waits", $$"""
+            using System.Threading.Tasks;
+
+            namespace NetWasm.Wit.Netwasm.Probe._1._0._0;
+
+            public static partial class WaitsExports
+            {
+                public static async partial Task<uint> Answer()
+                {
+                    await Task.Yield();
+                    return {{(imports ? "await SourceImports.Load()" : "42")}};
+                }
+
+                public static int Run(int value) => value;
+
+                public static void Main()
+                {
+                }
+            }
+            """, "WaitsExports");
+
+        // wasmtime has no source to offer a world that imports one.
+        if (!imports)
+        {
+            var (exitCode, output, error) = await RunWasmtimeWithOutput(assets.Root, ["--invoke", "answer()", component]);
+            Assert.True(exitCode == 0, $"exit code {exitCode}: {error}");
+            Assert.Equal("42", output.Trim());
+        }
     }
 
     private const string LibraryWorld = """
@@ -135,26 +174,28 @@ public sealed class ComponentInstantiationCompilationTests
         }
         """;
 
-    private static async Task<string> PackageLibrary(TestAssets assets)
+    private static async Task<string> PackageLibrary(
+        TestAssets assets, string wit, string world, string source, string entryType)
     {
-        var wit = Path.Combine(assets.Directory, "wit");
-        Directory.CreateDirectory(wit);
-        File.WriteAllText(Path.Combine(wit, "world.wit"), LibraryWorld);
+        var witPath = Path.Combine(assets.Directory, "wit");
+        var worldName = $"netwasm:probe/{world}@1.0.0";
+        Directory.CreateDirectory(witPath);
+        File.WriteAllText(Path.Combine(witPath, "world.wit"), wit);
         foreach (var package in new[] { "cli", "clocks", "filesystem", "random", "sockets" })
         {
             CopyWitDirectory(
                 Path.Combine(assets.Root, "wit", "wasi-0.3.2", package),
-                Path.Combine(wit, "deps", $"wasi-{package}"));
+                Path.Combine(witPath, "deps", $"wasi-{package}"));
         }
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var document = services.GetRequiredService<IWitDocumentReader>().Read(wit);
-        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "netwasm:probe/local@1.0.0");
-        var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create().Generate(document, world);
-        var assembly = CompileExecutable(assets, true, LibrarySource, bindings);
+        var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
+        var selected = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, worldName);
+        var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create().Generate(document, selected);
+        var assembly = CompileExecutable(assets, true, source, bindings);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "NetWasm.Wit.Netwasm.Probe._1._0._0.LocalExports", "Run", [],
-            WasmTarget.Wasm32, WitPath: wit, WitWorld: "netwasm:probe/local@1.0.0"));
+            assembly, [assets.CoreLib], $"NetWasm.Wit.Netwasm.Probe._1._0._0.{entryType}", "Run", [],
+            WasmTarget.Wasm32, WitPath: witPath, WitWorld: worldName));
         var application = Path.Combine(assets.Directory, "application.wasm");
         var runtime = Path.Combine(assets.Directory, "runtime.wasm");
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
@@ -166,7 +207,7 @@ public sealed class ComponentInstantiationCompilationTests
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
         services.GetRequiredService<IComponentPackager>().Package(new(
-            application, wit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
+            application, witPath, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(selected), component,
             ComponentTarget.Wasm32Wasi02, runtime, Optimization: FinalWasmOptimization.None));
         return component;
     }

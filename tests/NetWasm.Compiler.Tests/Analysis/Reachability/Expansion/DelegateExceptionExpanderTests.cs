@@ -33,6 +33,21 @@ public sealed class DelegateExceptionExpanderTests
         Assert.Equal(3, _closure.Ledger.AllocatedTypes.Count);
     }
 
+    // A program whose failed checks trap has none of the exceptions' types either.
+    [Fact]
+    public void AddsNothingToAProgramWhoseFailedChecksTrap()
+    {
+        var closure = new ExpansionSession(failedChecksTrap: true);
+        var callback = closure.World.Define("Test.Callback").Identity;
+        closure.World.Delegates.Add(callback);
+        closure.Ledger.AllocatedTypes.Add(callback);
+
+        new DelegateExceptionExpander(closure.World).Expand(closure.Session);
+
+        Assert.Empty(closure.Ledger.ImplicitExceptions);
+        Assert.Equal([callback], closure.Ledger.AllocatedTypes);
+    }
+
     [Fact]
     public void AddsNothingWithoutADelegate()
     {

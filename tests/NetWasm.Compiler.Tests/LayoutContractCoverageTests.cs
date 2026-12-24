@@ -446,7 +446,9 @@ public sealed class LayoutContractCoverageTests
         var exceptions = new ManagedExceptionObjectProvider(snapshot);
 
         Assert.Equal(80, data.StaticDataEnd);
-        Assert.Equal(32, Assert.Single(data.StaticRootAddresses));
+        Assert.Equal(192, data.StaticRootTableAddress);
+        // The native stack, below the static data, and what only the runtime's setup reads.
+        Assert.Equal([new(0, 65_536), new(200, 24)], data.SetupOnlyMemory);
         Assert.Equal(48, Assert.Single(data.DataSegments).Address);
         Assert.Equal(48, data.GetStringLayout("hello").Address);
         Assert.Throws<CompilerException>(() => data.GetStringLayout("missing"));
@@ -575,7 +577,11 @@ public sealed class LayoutContractCoverageTests
             [],
             [],
             [],
-            [32]);
+            [32])
+        {
+            StaticRootTableAddress = 192,
+            SetupOnlyData = [new(200, 24)],
+        };
         return new ManagedLayoutSnapshot(types, staticData);
     }
 

@@ -20,13 +20,32 @@ public sealed record PageHostEntryRequest(
     bool Randomness,
     ImmutableArray<string> RequiredImportModules,
     bool ValidateDeploymentManifest,
-    PageHostPlatform Platform = PageHostPlatform.Browser);
+    PageHostPlatform Platform = PageHostPlatform.Browser)
+{
+    /// <summary>
+    /// The JavaScript module generated for this program, which its host is then built around; null for the host that
+    /// serves any program.
+    /// </summary>
+    public string? ProgramPath { get; init; }
 
-/// <summary>Where a page host runs: a browser page, or Node.js code that imports it.</summary>
+    /// <summary>Whether the program of a generated host uses files, which JavaScript may then mount.</summary>
+    public bool FileMounts { get; init; }
+
+    /// <summary>Whether the program is split. The caller of its custom host then loads the pieces.</summary>
+    public bool LazyPieces { get; init; }
+}
+
+/// <summary>
+/// Where a page host runs: a browser page, Node.js code that imports it, or wherever its caller loads the module. A command
+/// host runs a program's Main in a browser page or worker.
+/// </summary>
 public enum PageHostPlatform
 {
     Browser,
     Node,
+    Custom,
+    Command,
+    Local,
 }
 
 public sealed record PageModuleRequest(
@@ -45,6 +64,22 @@ public sealed record PageModuleRequest(
     /// imports the page bundle statically.
     /// </summary>
     public PageStartupLoad? StartupLoad { get; init; }
+
+    /// <summary>
+    /// The files of a generated host, which the module lists for it; null for the host that reads them from
+    /// <c>deployment.json</c>.
+    /// </summary>
+    public ImmutableArray<PageHostFile>? HostFiles { get; init; }
+}
+
+/// <summary>
+/// A published file of a generated host: its name, its kind (program, type-names, stack-trace-names, time-zones or
+/// lazy-piece), its digest, and its length in bytes. The host reads all but the lazy pieces at startup.
+/// </summary>
+public sealed record PageHostFile(string Name, string Kind, string Sha256, long Size)
+{
+    /// <summary>The kind of a part of the program that loads when the program first needs it.</summary>
+    public const string LazyPiece = "lazy-piece";
 }
 
 /// <summary>
@@ -65,76 +100,47 @@ public interface IPageEntryWriter
 
 public sealed partial class PageEntryWriter : IPageEntryWriter
 {
-    private readonly IJavaScriptExportDeclarer _exports;
+    private readonly IJavaScriptAppDeclarationWriter _declarations;
     private readonly IJavaScriptExportValidator _validator;
+    private readonly IPageHostSourceWriter _hosts;
+    private readonly IPageModuleBuildWriter _builds;
 
     public PageEntryWriter()
         : this(
-            new PageJavaScriptExportDeclarer(new PageJavaScriptExportParameterNamer()),
+            new JavaScriptAppDeclarationWriter(new PageJavaScriptExportDeclarer(new PageJavaScriptExportParameterNamer())),
             new JavaScriptExportValidator(
                 JavaScriptExportReservedNames.Page,
-                new PageUnsupportedJavaScriptExportDescriber()))
+                new PageUnsupportedJavaScriptExportDescriber()),
+            new PageHostSourceWriter(
+                new GeneralPageHostWriter(),
+                new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>
+                {
+                    [PageHostPlatform.Browser] = new GeneratedPageHostWriter("host-page-browser.mjs"),
+                    [PageHostPlatform.Node] = new GeneratedPageHostWriter("host-page-node.mjs"),
+                    [PageHostPlatform.Custom] = new CustomHostSourceWriter(),
+                    [PageHostPlatform.Command] = new CommandHostSourceWriter(),
+                    [PageHostPlatform.Local] = new LocalHostSourceWriter(),
+                })),
+            new PageModuleBuildWriter(new ManifestPageBuildWriter(), new ListedPageBuildWriter(new HostFileListWriter())))
     {
     }
 
     internal PageEntryWriter(
-        IJavaScriptExportDeclarer exports,
-        IJavaScriptExportValidator validator)
+        IJavaScriptAppDeclarationWriter declarations,
+        IJavaScriptExportValidator validator,
+        IPageHostSourceWriter hosts,
+        IPageModuleBuildWriter builds)
     {
-        _exports = exports ?? throw new ArgumentNullException(nameof(exports));
+        _declarations = declarations ?? throw new ArgumentNullException(nameof(declarations));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+        _hosts = hosts ?? throw new ArgumentNullException(nameof(hosts));
+        _builds = builds ?? throw new ArgumentNullException(nameof(builds));
     }
 
     public void WriteHost(PageHostEntryRequest request)
     {
         ValidateHost(request);
-        var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
-        var capabilities = RawBrowserHostCapabilities.Select(request.HostingJavaScriptRoot, request.RequiredImportModules);
-        var source = new StringBuilder();
-        if (request.Platform == PageHostPlatform.Node)
-        {
-            // A Node.js host is one self-contained bundle of the hosting sources.
-            source.Append("import { createPageSession } from ")
-                .Append(BrowserHostSource.ModuleSpecifier(
-                    Path.Combine(request.HostingJavaScriptRoot, "page-session-root.mjs"))).AppendLine(";");
-            BrowserHostSource.AppendNodeRawImports(source, request.HostingJavaScriptRoot, capabilities,
-                request.ValidateDeploymentManifest);
-        }
-        else
-        {
-            source.Append("import { createPageSession } from ")
-                .Append(JavaScriptRuntime.Quoted(JavaScriptRuntime.Page)).AppendLine(";");
-            BrowserHostSource.AppendRawImports(source, JavaScriptRuntime.Page, capabilities);
-            BrowserHostSource.AppendManifestValidatorImport(source, request.ValidateDeploymentManifest);
-        }
-        for (var index = 0; index < modules.Length; index++)
-        {
-            source.Append("import * as consumer").Append(index).Append(" from ")
-                .Append(BrowserHostSource.ModuleSpecifier(modules[index].SourcePath)).AppendLine(";");
-        }
-        source.AppendLine();
-        BrowserHostSource.AppendDeepFreeze(source);
-        if (capabilities.LinksFilesystem) BrowserHostSource.AppendFileMounts(source, worker: false);
-        source.AppendLine("export const openPage = createPageSession({");
-        source.AppendLine("  configuration: Object.freeze({");
-        BrowserHostSource.AppendConfiguration(source, "    ", [], request.Arguments, request.Environment,
-            request.Clocks, request.Network, request.Randomness);
-        source.AppendLine("  }),");
-        source.Append("  manifestUrl: new URL(").Append(Json("./" + DeploymentManifestFileName))
-            .AppendLine(", import.meta.url).href,");
-        source.AppendLine("  modules: Object.freeze({");
-        for (var index = 0; index < modules.Length; index++)
-        {
-            source.Append("    ").Append(Json(modules[index].Module)).Append(": consumer").Append(index).AppendLine(",");
-        }
-        source.AppendLine("  }),");
-        source.AppendLine("  platform: Object.freeze({");
-        BrowserHostSource.AppendRawPlatformMembers(source, "    ", capabilities);
-        source.AppendLine("  }),");
-        BrowserHostSource.AppendProviderCatalog(source, "  ", capabilities);
-        BrowserHostSource.AppendManifestSnapshot(source, "  ", request.ValidateDeploymentManifest);
-        source.AppendLine("});");
-        Write(request.OutputPath, source.ToString());
+        Write(request.OutputPath, _hosts.Write(request));
     }
 
     public void WriteModule(PageModuleRequest request)
@@ -152,21 +158,19 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             }
             source.AppendLine();
         }
-        source.AppendLine("const startup = Object.freeze({");
-        source.Append("  buildFingerprint: ").Append(Json(request.BuildFingerprint)).AppendLine(",");
-        source.Append("  manifestSha256: ").Append(Json(request.ManifestSha256)).AppendLine(",");
-        source.AppendLine("});");
+        var build = _builds.Write(request);
+        source.Append(build.Source);
         source.Append("const exports = Object.freeze(")
             .Append(JsonSerializer.Serialize([.. exports.Select(export => export.Name)], HostingBuildJsonContext.Default.StringArray)).AppendLine(");");
         if (request.StartupLoad is null)
         {
             source.AppendLine("export function open(options) {");
-            source.AppendLine("  return openPage(Object.freeze({ exports, options, startup }));");
+            source.Append("  return openPage(Object.freeze({ exports, options, ").Append(build.Name).AppendLine(" }));");
             source.AppendLine("}");
         }
         else
         {
-            AppendStartupLoad(source, "./" + request.PageFileName, request.StartupLoad, request.FileMounts);
+            AppendStartupLoad(source, "./" + request.PageFileName, request.StartupLoad.RuntimeModules, build, request.FileMounts);
         }
         Write(request.OutputPath, source.ToString());
         Write(request.DeclarationPath, Declaration(exports, request.FileMounts));
@@ -176,12 +180,17 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
     // starts every startup download together: the bundle and the runtime modules it imports (modulepreload links,
     // which a static import chain would discover one level at a time), and the deployment files the runtime fetches
     // next, which open() hands to the runtime to verify and use.
-    private static void AppendStartupLoad(StringBuilder source, string page, PageStartupLoad load, bool fileMounts)
+    private static void AppendStartupLoad(
+        StringBuilder source,
+        string page,
+        ImmutableArray<string> runtimeModules,
+        PageModuleBuild build,
+        bool fileMounts)
     {
         source.Append("const page = import(").Append(Json(page)).AppendLine(");");
         source.AppendLine("page.catch(() => {});");
         source.AppendLine("if (typeof document !== \"undefined\" && document.head !== null) {");
-        source.Append("  for (const path of ").Append(JsonArray([page, .. load.RuntimeModules])).AppendLine(") {");
+        source.Append("  for (const path of ").Append(JsonArray([page, .. runtimeModules])).AppendLine(") {");
         source.AppendLine("    const link = document.createElement(\"link\");");
         source.AppendLine("    link.rel = \"modulepreload\";");
         source.AppendLine("    link.href = new URL(path, import.meta.url).href;");
@@ -189,8 +198,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         source.AppendLine("  }");
         source.AppendLine("}");
         source.AppendLine("const prefetched = new Map();");
-        source.Append("for (const path of ").Append(JsonArray([DeploymentManifestFileName, .. load.DeploymentFiles]))
-            .AppendLine(") {");
+        source.Append("for (const path of ").Append(JsonArray([.. build.Downloads])).AppendLine(") {");
         source.AppendLine("  const url = new URL(path, import.meta.url).href;");
         source.AppendLine("  const response = fetch(url);");
         source.AppendLine("  response.catch(() => {});");
@@ -213,44 +221,17 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             source.AppendLine("}");
         }
         source.AppendLine("export function open(options) {");
-        source.AppendLine("  return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, startup })));");
+        source.Append("  return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, ").Append(build.Name)
+            .AppendLine(" })));");
         source.AppendLine("}");
     }
 
     private string Declaration(IEnumerable<WorkerJavaScriptExport> exports, bool fileMounts)
     {
         var source = new StringBuilder();
-        source.AppendLine("export interface NetWasmPagePlatformHooks {");
-        source.AppendLine("  now?: () => number;");
-        source.AppendLine("  random?: (bytes: Uint8Array) => void;");
-        source.AppendLine("}");
-        source.AppendLine("export interface NetWasmPageOpenOptions {");
-        source.AppendLine("  environment?: Record<string, string>;");
-        source.AppendLine("  modules?: Record<string, object>;");
-        source.AppendLine("  onNotification?: (value: { operation: string; arguments: unknown[] }) => void | Promise<void>;");
-        source.AppendLine("  platform?: NetWasmPagePlatformHooks;");
-        source.AppendLine("  stderr?: (line: string) => void;");
-        source.AppendLine("  stdout?: (line: string) => void;");
-        source.AppendLine("}");
-        source.AppendLine("export interface NetWasmCallOptions {");
-        source.AppendLine("  signal?: AbortSignal;");
-        source.AppendLine("}");
-        source.AppendLine("export interface NetWasmPageModule {");
-        foreach (var export in exports) source.Append("  ").AppendLine(_exports.Declare(export));
-        source.AppendLine("  close(): Promise<void>;");
-        source.AppendLine("  readonly failure: Promise<unknown>;");
-        source.AppendLine("}");
+        source.Append(_declarations.Write(exports));
         source.AppendLine("export declare function open(options?: NetWasmPageOpenOptions): Promise<NetWasmPageModule>;");
-        if (fileMounts)
-        {
-            source.AppendLine("/** What the user picked: a File or Blob mounts read-only; a handle mounts read-write. */");
-            source.AppendLine("export type NetWasmMountSource = Blob | FileSystemFileHandle | FileSystemDirectoryHandle;");
-            source.AppendLine("/** Mounts a picked file or directory at an absolute path the program's File APIs see. */");
-            source.AppendLine("export declare function mount(guestPath: string, source: NetWasmMountSource): Promise<void>;");
-            source.AppendLine("export declare function unmount(guestPath: string): void;");
-            source.AppendLine("/** Writes a handle mount's changes back to what the user picked. */");
-            source.AppendLine("export declare function sync(guestPath: string): Promise<void>;");
-        }
+        if (fileMounts) source.AppendLine(PageFileMountDeclarations.Text);
         return source.ToString();
     }
 
@@ -295,9 +276,10 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             || !DigestPattern().IsMatch(request.BuildFingerprint)
             || !DigestPattern().IsMatch(request.ManifestSha256)
             || request.Exports.IsDefaultOrEmpty
+            || request.HostFiles is { } files && files.Count(file => file.Kind == "program") != 1
             || request.StartupLoad is { } load && (!IsRelativeUrlList(load.RuntimeModules)
                 || !IsRelativeUrlList(load.DeploymentFiles)
-                || load.DeploymentFiles.Contains(DeploymentManifestFileName, StringComparer.Ordinal)))
+                || load.DeploymentFiles.Contains(DeploymentFileNames.Manifest, StringComparer.Ordinal)))
         {
             throw new ArgumentException("Page module publication contract is invalid.", nameof(request));
         }
@@ -317,8 +299,6 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             throw new ArgumentException("Page publication paths must be absolute.");
         }
     }
-
-    private const string DeploymentManifestFileName = "deployment.json";
 
     private static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
 

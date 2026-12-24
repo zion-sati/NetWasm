@@ -8,6 +8,7 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 internal interface ILoopEntryTargetFinder
 {
     ImmutableHashSet<int> Find(ControlFlowGraph graph,
+        ControlFlowGraph continuations,
         ImmutableHashSet<int> component,
         ControlFlowDomain domain,
         ControlFlowDomains domains);

@@ -170,6 +170,7 @@ internal sealed class ClosureReceiverFlowFactory(
         if (restarting)
         {
             _restart.Requested = false;
+            _renames.Forget();
             _first = null;
             _admissions = null;
         }

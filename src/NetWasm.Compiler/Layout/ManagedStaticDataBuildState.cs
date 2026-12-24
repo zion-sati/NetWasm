@@ -23,6 +23,8 @@ internal sealed class ManagedStaticDataBuildState
     public int TypeObjectCacheAddress { get; set; }
     public int TypeObjectCount { get; set; }
     public int TypeObjectSize { get; set; }
+    public int StringLiteralsStart { get; set; }
+    public int StringLiteralsEnd { get; set; }
     public int SharedArrayTargetsAddress { get; set; }
     public int SharedArrayTargetCount { get; set; }
     public ImmutableArray<DataSegment>.Builder Segments { get; } =
@@ -51,11 +53,15 @@ internal sealed class ManagedStaticDataBuildState
         new(StringComparer.Ordinal);
     public List<PendingRuntimeTypeFacts> PendingTypeFacts { get; } = [];
     public int TypeTableAddress { get; set; }
+    public ImmutableArray<MemoryRegion> SetupOnlyData { get; set; } = [];
     // The assemblies of the registered types, at their type table index - 1.
     public ImmutableArray<AssemblyIdentity> RuntimeAssemblies { get; set; } = [];
     public int? MemberDescriptorDeclaringTypeIdOffset { get; set; }
     public int? MemberDescriptorRequiresDeclaringTypeOffset { get; set; }
     public ImmutableArray<int>.Builder StaticRoots { get; } =
         ImmutableArray.CreateBuilder<int>();
+    public int StaticRootTableAddress { get; set; }
+    // The roots the table holds, in ascending order.
+    public ImmutableArray<int> StaticRootAddresses { get; set; } = [];
     public int Cursor { get; set; } = ManagedLayoutSnapshot.StaticDataStart;
 }

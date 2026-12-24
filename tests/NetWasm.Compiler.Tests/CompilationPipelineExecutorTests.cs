@@ -13,6 +13,7 @@ using NetWasm.Compiler.EntryPoints;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.StackTraces;
@@ -314,7 +315,8 @@ public sealed class CompilationPipelineExecutorTests
                 new ProgramMetadataOpener(
                     Capability<IMetadataCompilationLoader>("metadata-load", lease),
                     new NativeImportBinderFactory(),
-                    new NativeVariadicCallPlannerFactory(new NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader())),
+                    new NativeVariadicCallPlannerFactory(new NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader()),
+                    new CallReplacementApplier(Capability<ICallReplacementResolverFactory>("call-replacements"))),
                 new ProgramMetadataStage(
                     Capability<ICompilationMetadataStage>("metadata-stage"),
                     Capability<ICompilationInputDetector>("inputs-detect", invoke: (_, _) => inputs),
@@ -331,6 +333,7 @@ public sealed class CompilationPipelineExecutorTests
                 cutoff is null ? new NoEarlyCutoff() : new FixedEarlyCutoff(cutoff),
                 new PatchedCompilationKeeper(keptCompiles, inputRecorder, emissionArtifacts),
                 new CompilationAnalysisStage(
+                    Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesProgramChecker>("barebones"),
                     analysis,
                     new ImportParityChecker(preparation, analysis, new ImportParityVerifier(), new ManagedOptimizationModeResolver()),
                     Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"),
@@ -354,6 +357,8 @@ public sealed class CompilationPipelineExecutorTests
                     Capability<ICompilationEmissionBuilder>("emission", Emission),
                     new EarlyCutoffVerifier(),
                     Capability<NetWasm.Compiler.Splitting.ICodeSplittingModuleCutter>("split-cut"),
+                    Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesLibraryLinker>("barebones-link"),
+                    Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesModuleOptimizer>("barebones-optimize"),
                     progress,
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
@@ -371,6 +376,8 @@ public sealed class CompilationPipelineExecutorTests
                 new CompilationResultStage(
                     Capability<NetWasm.Compiler.Symbols.ICompilationSymbolSidecarBinder>("symbol-binding", invoke: (_, args) =>
                         SymbolBoundResult = Assert.IsType<CompilationResult>(args[0]) with { }),
+                    new NetWasm.Compiler.Pipeline.HotReload.SlottedFunctionSelector(),
+                    new NetWasm.Compiler.Pipeline.HotReload.PatchLedgerOpener(),
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
                 new CompilationKeeper(inputRecorder, keptCompiles, new CompilationOptionsFingerprinter()),
@@ -421,6 +428,7 @@ public sealed class CompilationPipelineExecutorTests
             yield return "symbols";
             yield return "prepare";
             yield return "entry-artifact";
+            yield return "barebones";
             yield return "analysis";
             yield return "program-artifact";
             yield return "layouts";

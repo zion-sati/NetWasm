@@ -61,7 +61,8 @@ throw `PlatformNotSupportedException` when they run. See
 
 .NET exceptions compile to WebAssembly's exception-handling instructions.
 Objects live in the module's linear memory, managed by the linked collector; the
-native stack is fixed at 64 KiB and the heap grows as the host allows. Programs
+native stack is fixed at 64 KiB, below the program's data so that an overflow
+traps, and the heap grows as the host allows. Programs
 are single-threaded: `async` code runs on one thread and resumes when the host
 completes its I/O.
 

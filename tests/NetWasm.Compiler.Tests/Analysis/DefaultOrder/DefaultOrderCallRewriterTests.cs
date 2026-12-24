@@ -99,7 +99,7 @@ public sealed class DefaultOrderCallRewriterTests
         var validator = new Validator();
         validator.Unreached.UnionWith([1, 2, 3, 4, 5, 6]);
         var unreached = new DefaultOrderCallRewriter(KnownArgumentTestKit.Resolver.Instance,
-            new KnownValueBodyAnalyzer(Graphs(), validator, Origins(), new ReachingStores(StoredSlots.Arguments)), Values(),
+            new KnownValueBodyAnalyzer(Graphs(), validator, Origins(), new ReachingStores(StoredSlots.Arguments), StoredSlots.Arguments), Values(),
             new Resolver(), classifier);
         AssertAnswered(unreached.Rewrite(afterReturn), 4, false);
 

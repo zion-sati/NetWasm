@@ -329,7 +329,7 @@ public sealed class TypeRelationshipKeyResolverTests
 
     private sealed class Finder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => Models[fullName];
+        public TypeDefinitionModel FindType(string fullName, string feature) => Models[fullName];
     }
 
     private sealed class Identities : ITypeIdentityResolver

@@ -72,7 +72,9 @@ internal sealed class ReachableMethodAnalyzerFactory(
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
-        IReachabilityInstructionAnalyzer instructionAnalyzer) =>
+        IReachabilityInstructionAnalyzer instructionAnalyzer,
+        Constants.IPureReferenceComparisonClassifier comparisons,
+        CalleeFacts.ICallerViewFingerprinter callerViews) =>
         new DiagnosticReachableMethodAnalyzer(
             ReachableMethodAnalyzerComposition.Create(
             methodBodies,
@@ -91,10 +93,12 @@ internal sealed class ReachableMethodAnalyzerFactory(
             instructionAnalyzer,
             new TypeSwitches.TypeSwitchPartitioner(
                 new TypeSwitches.TypeComparisonSiteFinder(calledMethods,
-                    new Constants.PureReferenceComparisonClassifier(new CalleeMethodBodyReader(methodBodies),
-                        calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics), new NonFallthroughEntryFinder()),
+                    comparisons, new NonFallthroughEntryFinder()),
                 new TypeSwitches.ExceptionalDominanceAnalyzer(new DominatorTreeBuilder()),
-                new TypeSwitches.TypeComparisonGuardFinder(), new TypeSwitches.TypeSwitchRegionAssigner())),
+                new TypeSwitches.TypeComparisonGuardFinder(), new TypeSwitches.TypeSwitchRegionAssigner()),
+            MethodContributionComposition.CreateFingerprinter(settings.PatchAppends,
+                ReplaceableMethodClassifierFactory.Create(settings.PatchableAssemblies), callerViews),
+            MethodContributionComposition.CreateItemFingerprinter(settings.PatchAppends)),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
     // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a

@@ -39,6 +39,11 @@
                       ReferenceOutputAssembly="false"
                       PrivateAssets="all"
                       BuildReference="true" />
+    <!-- The System library of barebones programs, which the package carries as a file. -->
+    <ProjectReference Include="../NetWasm.Barebones/NetWasm.Barebones.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      BuildReference="true" />
   </ItemGroup>
 
   <ItemGroup>
@@ -53,6 +58,7 @@
     <None Include="../../eng/NetWasm.PackageVersions.props" Pack="true" PackagePath="Sdk/NetWasm.PackageVersions.props" LogicalSourcePath="eng/NetWasm.PackageVersions.props" />
     <None Include="Sdk/NetWasm.Sdk.Analyzers.globalconfig" Pack="true" PackagePath="Sdk/NetWasm.Sdk.Analyzers.globalconfig" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.Sdk.Analyzers.globalconfig" />
     <None Include="Sdk/NetWasm.Toolchain.targets" Pack="true" PackagePath="Sdk/NetWasm.Toolchain.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets" />
+    <None Include="Sdk/NetWasm.Barebones.targets" Pack="true" PackagePath="Sdk/NetWasm.Barebones.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.Barebones.targets" />
     <None Include="Sdk/NetWasm.HttpService.targets" Pack="true" PackagePath="Sdk/NetWasm.HttpService.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.HttpService.targets" />
     <None Include="Sdk/HttpServiceExports.cs.template" Pack="true" PackagePath="Sdk/HttpServiceExports.cs.template" LogicalSourcePath="src/NetWasm.Sdk/Sdk/HttpServiceExports.cs.template" />
     <None Include="Sdk/NetWasm.FrameworkReferences.targets" Pack="true" PackagePath="Sdk/NetWasm.FrameworkReferences.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.FrameworkReferences.targets" />
@@ -60,6 +66,7 @@
     <None Include="Sdk/NuGetBuildTasksPackTargets.targets" Pack="true" PackagePath="Sdk/NuGetBuildTasksPackTargets.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NuGetBuildTasksPackTargets.targets" />
     <None Include="Sdk/netwasm-serve.mjs" Pack="true" PackagePath="Sdk/netwasm-serve.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-serve.mjs" />
     <None Include="Sdk/netwasm-dev-server.mjs" Pack="true" PackagePath="Sdk/netwasm-dev-server.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-dev-server.mjs" />
+    <None Include="Sdk/netwasm-wasi.d.ts" Pack="true" PackagePath="Sdk/netwasm-wasi.d.ts" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-wasi.d.ts" />
     <None Include="README.md" Pack="true" PackagePath="README.md" LogicalSourcePath="src/NetWasm.Sdk/README.md" Condition="Exists('README.md')" />
     <None Include="Mono.Cecil.LICENSE.txt" Pack="true" PackagePath="licenses/Mono.Cecil.LICENSE.txt" LogicalSourcePath="src/NetWasm.Sdk/Mono.Cecil.LICENSE.txt" />
   </ItemGroup>
@@ -110,6 +117,11 @@
              Properties="Configuration=$(Configuration);BaseOutputPath=$(BaseOutputPath);BaseIntermediateOutputPath=$(BaseIntermediateOutputPath)">
       <Output TaskParameter="TargetOutputs" ItemName="_NetWasmSdkPackTaskTargetPath" />
     </MSBuild>
+    <MSBuild Projects="../NetWasm.Barebones/NetWasm.Barebones.csproj"
+             Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_NetWasmBarebonesLibraryPath" />
+    </MSBuild>
     <PropertyGroup>
       <NetWasmSdkPackTaskOutput Condition="'$(NetWasmSdkPackTaskOutput)' == ''">@(_NetWasmSdkPackTaskTargetPath)</NetWasmSdkPackTaskOutput>
     </PropertyGroup>
@@ -121,6 +133,10 @@
       <None Include="$([System.IO.Path]::Combine($([System.IO.Path]::GetDirectoryName('$(NetWasmSdkPackTaskOutput)')), 'Mono.Cecil.dll'))"
             Pack="true"
             PackagePath="tools/net10.0/any/Mono.Cecil.dll"
+            Visible="false" />
+      <None Include="@(_NetWasmBarebonesLibraryPath)"
+            Pack="true"
+            PackagePath="barebones/NetWasm.CoreLib.dll"
             Visible="false" />
     </ItemGroup>
   </Target>

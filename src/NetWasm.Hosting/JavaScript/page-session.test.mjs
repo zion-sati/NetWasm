@@ -347,7 +347,7 @@ test("validates the factory, request, export names and open options", async () =
     await assert.rejects(() => openPage({ exports, options: {}, startup }), /export names/);
   }
   for (const [options, pattern] of [
-    [null, /open options is invalid/],
+    [null, /open\(\) options is invalid/],
     [{ extra: true }, /'extra' is unsupported/],
     [{ onNotification: 1 }, /onNotification must be a function/],
     [{ stdout: null }, /stdout must be a function/],

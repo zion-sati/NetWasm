@@ -39,6 +39,7 @@ const entryPointKeys = ["completionShape", "parameterShape", "returnShape"];
 const callbackLayoutKeys = [...layoutKeys, "nativeCallbackSupport"].sort();
 const nativeImportKeys = ["entryPoint", "libraryName", "parameters", "returnType"];
 const nativeCallbackSupportKeys = [
+  "askingTrampolines",
   "callbacks",
   "fileName",
   "sha256",
@@ -147,7 +148,10 @@ export async function loadRawArtifacts(request = {}) {
     adapter,
     diagnosticArtifacts,
     interopManifest: contract,
+    // The program's pieces, for a host that loads them itself.
+    loadPiece: async ({ artifact }) => compileModule((await verify(artifact)).bytes, artifact),
     module,
+    pieces: Object.freeze(lazyPieces.map(({ artifact }) => Object.freeze({ artifact, name: artifact.relativePath }))),
     runtimeLayout,
     stackTraceSymbols,
   });
@@ -276,6 +280,7 @@ function validateNativeCallbackSupport(support) {
       || support.fileName.includes("/") || support.fileName.includes("\\")
       || typeof support.sha256 !== "string" || !digestPattern.test(support.sha256)
       || !Array.isArray(support.callbacks) || !Array.isArray(support.trampolines)
+      || !Array.isArray(support.askingTrampolines)
       || support.callbacks.length === 0 && support.trampolines.length === 0
       || !Array.isArray(support.temporaryApplicationExports)
       || !Array.isArray(support.temporaryRuntimeExports)) {
@@ -311,7 +316,9 @@ function validateNativeCallbackSupport(support) {
       ? []
       : [callback.runtimeGetterExportName]),
   ]).concat(support.trampolines);
-  if (!sameUniqueNames(support.temporaryApplicationExports, applicationExports)
+  const askingTrampolines = support.trampolines.filter(name => support.askingTrampolines.includes(name));
+  if (!sameUniqueNames(support.askingTrampolines, askingTrampolines)
+      || !sameUniqueNames(support.temporaryApplicationExports, applicationExports)
       || !sameUniqueNames(support.temporaryRuntimeExports, runtimeExports)
       || new Set(applicationIdentities).size !== applicationIdentities.length
       || new Set(linkerSymbols).size !== linkerSymbols.length) {

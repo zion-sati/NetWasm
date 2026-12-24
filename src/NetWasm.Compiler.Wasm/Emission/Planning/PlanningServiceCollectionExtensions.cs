@@ -44,6 +44,7 @@ internal static class PlanningServiceCollectionExtensions
         services.AddTransient<ManagedBoundaryPlanBuilder>();
         services.AddTransient<IManagedBoundaryPlanBuilder>(provider =>
             provider.GetRequiredService<ManagedBoundaryPlanBuilder>());
+        services.AddSingleton<IFilterFuncletPlanner, FilterFuncletPlanner>();
         services.AddSingleton<ModuleDataPlanner>();
         services.AddSingleton<IStaticInitializerFunctionPlanner, StaticInitializerFunctionPlanner>();
         services.AddSingleton<IJSImportForwarderPlanner, JSImportForwarderPlanner>();

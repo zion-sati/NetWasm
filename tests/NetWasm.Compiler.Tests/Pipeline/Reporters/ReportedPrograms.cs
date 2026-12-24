@@ -28,6 +28,25 @@ internal static class ReportedPrograms
             .ToProgramDictionary(),
     };
 
+    // Methods of types named here, each calling the ones listed for it.
+    public static ReachableProgram Of(params (MethodInstanceModel Method, MethodInstanceModel[] Calls)[] methods)
+    {
+        var bodies = methods.Select(static method => Body(method.Method.Definition, body => body with
+        {
+            MethodInstance = method.Method,
+            Instructions =
+            [
+                .. method.Calls.Select(static (callee, index) => new CilInstruction(index, index + 1, CilOperation.LoadFunction, new CilOperand.MethodInstance(callee))),
+                .. method.Calls.Select((_, index) => new CilInstruction(method.Calls.Length + index, method.Calls.Length + index + 1, CilOperation.Pop, new CilOperand.None())),
+                new CilInstruction(2 * method.Calls.Length, 2 * method.Calls.Length + 1, CilOperation.Return, new CilOperand.None()),
+            ],
+        }));
+        return ValidationTestData.Program() with
+        {
+            Methods = bodies.ToImmutableDictionary(static body => body.Method.Definition.Key).ToProgramDictionary(),
+        };
+    }
+
     public static MethodDefinitionModel Method(int index) => ValidationTestData.Method() with
     {
         Key = new EntityKey(ValidationTestData.Assembly, 0x06000001 + index),
@@ -44,6 +63,6 @@ internal static class ReportedPrograms
         });
         var graph = ((IControlFlowGraphBuilderFactory)new ControlFlowGraphBuilderFactory()).Create().Build(body);
         var empty = ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty.Add(0, []);
-        return new ManagedMethodBody(instance, new ValidatedControlFlowGraph(graph, empty, empty));
+        return new ManagedMethodBody(body.MethodInstance ?? instance, new ValidatedControlFlowGraph(graph, empty, empty));
     }
 }

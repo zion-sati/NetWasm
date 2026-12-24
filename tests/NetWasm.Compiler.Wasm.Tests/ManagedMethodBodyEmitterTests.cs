@@ -11,10 +11,14 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
+using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -402,11 +406,13 @@ public sealed class ManagedMethodBodyEmitterTests
                 LazyRootFramePlannerFactory.Create(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                     new FallbackPublicationClassifier()),
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+                new LoopRootPublicationPlanner(new StructuredBlockPredecessorReader(), new FallbackPublicationClassifier()),
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
                 new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
                 new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
                 TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
-                new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal()),
+                new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(),
+                new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer())),
             new ManagedMethodSequenceEmitter(
                 layouts,
                 new ExceptionRegionEmitter(
@@ -420,7 +426,8 @@ public sealed class ManagedMethodBodyEmitterTests
                     new ControlFlowDispatcherEmitter(
                         DispatcherFixtures.Planner()),
                     new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts)),
-                    new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())),
+                    new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog()),
+                    new LoopRootPublicationEmitter(layouts, new RootSourceLocalFinder(layouts))),
                 new StructuredLeaveEmitter(),
                 new BranchComparisonEmitter(
                     layouts,
@@ -434,7 +441,10 @@ public sealed class ManagedMethodBodyEmitterTests
                     layouts,
                     new ValueFrameAddressEmitter(layouts)),
                 CreateTerminalBranchValueFrames(program, layouts, imports),
-                new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts))),
+                new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts)),
+                new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.ProofVerificationRequestFactory(
+                    new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.RuledOutExceptionReader()),
+                new BlockFrameAddressEmitter(new ValueFrameAddressEmitter(layouts))),
             new StackTraceMethodIdProvider(),
             heap,
             AddressTakenScalarPromotionPlannerFactory.Create(),

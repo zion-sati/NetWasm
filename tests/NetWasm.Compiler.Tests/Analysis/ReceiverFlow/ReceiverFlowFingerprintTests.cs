@@ -110,6 +110,9 @@ public sealed class ReceiverFlowFingerprintTests
         Assert.Equal(Of(Guarded(0x10, 0)), Of(Guarded(0x24, 0)));
         Assert.NotEqual(Of(Guarded(0x10, 0)), Of(Guarded(0x10, 1)));
         Assert.NotEqual(Of(Summary(0x10)), Of(Guarded(0x10, 0)));
+        var kept = Guarded(0x10, 0);
+        var dropped = kept with { GuardedSites = [(0, kept.GuardedSites[0].Site with { Result = null })] };
+        Assert.NotEqual(Of(kept), Of(dropped));
     }
 
     // A top whose delegates the analysis all saw made (a node past its object cap) is another source than one standing

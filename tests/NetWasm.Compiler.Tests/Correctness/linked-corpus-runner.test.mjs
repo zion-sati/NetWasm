@@ -73,6 +73,7 @@ test("default filesystem adapters preserve JSON and binary bytes", async () => {
     const module = await linkedCorpusProgramDependencies.compileModule(
       await linkedCorpusProgramDependencies.readBinary(binaryPath));
     assert.deepEqual(linkedCorpusProgramDependencies.listImports(module), []);
+    assert.deepEqual(linkedCorpusProgramDependencies.listExports(module), []);
     assert.equal(linkedCorpusProgramDependencies.hash(new Uint8Array()),
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   } finally {

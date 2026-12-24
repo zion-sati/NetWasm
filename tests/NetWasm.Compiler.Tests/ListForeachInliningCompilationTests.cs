@@ -11,8 +11,8 @@ namespace NetWasm.Compiler.Tests;
 
 using static CompilerTestSupport;
 
-// A foreach over a List<T> calls its struct enumerator's MoveNext on the address of a local in every iteration. At O3
-// MoveNext, with its version check, inlines into the loop, as .NET's JIT inlines it, and the enumerator's fields stay in
+// A foreach over a List<T> calls its struct enumerator's MoveNext on the address of a local in every iteration. At Oz
+// and O3 MoveNext, with its version check, inlines into the loop, as .NET's JIT inlines it, and the enumerator's fields stay in
 // locals; a change to the list during the walk still ends it with InvalidOperationException. A user's struct enumerator
 // of the same shape inlines as well, as does one whose MoveNext loops (HashCollectionForeachInliningCompilationTests),
 // and it still walks as on desktop.
@@ -343,7 +343,7 @@ public sealed class ListForeachInliningCompilationTests
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
-    public void SpeedBuildsInlineTheListEnumeratorsMoveNextAndKeepItsVersionCheck(
+    public void OptimizedBuildsInlineTheListEnumeratorsMoveNextAndKeepItsVersionCheck(
         WasmTarget target, FinalWasmOptimization preset)
     {
         using var assets = TestAssets.Create();
@@ -351,7 +351,7 @@ public sealed class ListForeachInliningCompilationTests
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: preset));
 
-        if (preset == FinalWasmOptimization.O3)
+        if (preset is FinalWasmOptimization.Oz or FinalWasmOptimization.O3)
         {
             foreach (var walk in new[]
             {

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -10,12 +11,12 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class RuntimeCoreInitializer(
     ITypeDescriptorSource descriptors,
-    IStaticDataLayout staticData,
     IRuntimeImportResolver runtimeImports,
     IAddressInstructionEmitter addresses) : IRuntimeCoreInitializer
 {
-    public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd)
+    public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, PatchReserve reserve)
     {
+        ArgumentNullException.ThrowIfNull(reserve);
         var typeCapacity = descriptors.TypeDescriptors
             .Select(descriptor => descriptor.TypeId)
             .Concat(descriptors.ConstructedTypeDescriptors.Select(
@@ -25,14 +26,11 @@ internal sealed class RuntimeCoreInitializer(
             .Concat(descriptors.MetadataTypeDescriptors.Select(
                 descriptor => descriptor.TypeId))
             .DefaultIfEmpty(0)
-            .Max() + 1;
+            .Max() + 1 + reserve.TypeIds;
         addresses.Emit(code.Instructions, staticDataEnd);
         code.Instructions.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Constant,
             WasmInstructionOperand.Signed(typeCapacity)));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(staticData.StaticRootAddresses.Length)));
         code.Instructions.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(

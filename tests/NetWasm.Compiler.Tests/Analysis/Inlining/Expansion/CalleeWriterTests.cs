@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Inlining.Expansion;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
@@ -19,17 +20,32 @@ public sealed class CalleeWriterTests
     ]));
 
     private readonly Instructions _instructions = new();
+    private readonly Regions _regions = new();
 
     // The return in the middle branches past the callee; the last one falls out of it.
     [Fact]
     public void ReturnsBranchToTheCodeAfterTheCall()
     {
         var output = ExpansionShapes.Output();
-        new CalleeWriter(new Entry(), _instructions).Write(ExpansionShapes.Inlined(Callee), output);
+        new CalleeWriter(new Entry(), _instructions, _regions).Write(ExpansionShapes.Inlined(Callee), output);
 
         Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 5", "Nop"], Text(output));
         Assert.Equal([(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 5)], _instructions.Offsets);
         Assert.Equal(new CalleeLocals(3, 4), _instructions.Locals);
+    }
+
+    // The callee's regions are imported where its instructions land.
+    [Fact]
+    public void TheCalleesRegionsAreImported()
+    {
+        var region = new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 2, 2, 1, null, null);
+        var output = ExpansionShapes.Output();
+
+        new CalleeWriter(new Entry(), _instructions, _regions).Write(
+            ExpansionShapes.Inlined(Callee with { Body = Callee.Body with { ExceptionRegions = [region] } }), output);
+
+        Assert.Equal([region], _regions.Imported);
+        Assert.Equal((new CalleeLocals(3, 4), 1, 5), (_regions.Locals, _regions.Offsets![0], _regions.Offsets[5]));
     }
 
     // A try region after the call is entered from the nop before it.
@@ -37,7 +53,7 @@ public sealed class CalleeWriterTests
     public void ANopSeparatesTheReturnsFromATryRegion()
     {
         var output = ExpansionShapes.Output();
-        new CalleeWriter(new Entry(), _instructions).Write(ExpansionShapes.Inlined(Callee) with { TryFollows = true }, output);
+        new CalleeWriter(new Entry(), _instructions, _regions).Write(ExpansionShapes.Inlined(Callee) with { TryFollows = true }, output);
 
         Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 5", "Nop", "Nop"], Text(output));
         Assert.Equal(ExpansionShapes.Made(CilOperation.Nop), ExpansionShapes.Written(output)[^1]);
@@ -49,7 +65,7 @@ public sealed class CalleeWriterTests
     public void AConstructedValueIsPushedUnlessItsStoreWasReplaced(int? store, string last)
     {
         var output = ExpansionShapes.Output();
-        new CalleeWriter(new Entry(), _instructions).Write(
+        new CalleeWriter(new Entry(), _instructions, _regions).Write(
             ExpansionShapes.Inlined(Callee, instance: new ConstructedInstance(2, store)), output);
 
         Assert.Equal(last, Text(output)[^1]);
@@ -74,13 +90,26 @@ public sealed class CalleeWriterTests
     public void TheyNeedTheirInputs()
     {
         var call = ExpansionShapes.Inlined(Callee);
-        ICalleeWriter[] writers = [new CalleeWriter(new Entry(), _instructions), new ContinuedCalleeWriter(new Entry(), _instructions)];
+        ICalleeWriter[] writers = [new CalleeWriter(new Entry(), _instructions, _regions), new ContinuedCalleeWriter(new Entry(), _instructions)];
         Assert.All(writers, writer =>
         {
             Assert.Throws<ArgumentNullException>(() => writer.Write(null!, ExpansionShapes.Output()));
             Assert.Throws<ArgumentNullException>(() => writer.Write(call, null!));
         });
         Assert.Throws<ArgumentNullException>(() => writers[1].Write(call, ExpansionShapes.Output()));
+    }
+
+    private sealed class Regions : ICalleeRegionImporter
+    {
+        internal ImmutableArray<CilExceptionRegion> Imported { get; private set; }
+
+        internal CalleeLocals Locals { get; private set; }
+
+        internal IReadOnlyDictionary<int, int>? Offsets { get; private set; }
+
+        public void Import(
+            ImmutableArray<CilExceptionRegion> regions, CalleeLocals locals, IReadOnlyDictionary<int, int> offsets, InliningOutput output) =>
+            (Imported, Locals, Offsets) = (regions, locals, offsets);
     }
 
     private static string[] Text(InliningOutput output) => [.. ExpansionShapes.Written(output).Select(static instruction =>

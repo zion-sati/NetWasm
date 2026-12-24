@@ -43,7 +43,12 @@ public sealed class WitBindingIntrinsicsSectionWriterTests
 
         foreach (var expected in new[]
         {
-            "internal sealed class Stream0 : WitStreamIntrinsics",
+            "internal sealed class Stream0 : WitCancellableStreamIntrinsics",
+            "CanonicalAbi.LiftCancellableByteStream(readable, Instance);",
+            "public override int CancelRead(int readable) => __CancelRead(readable);",
+            "[ComponentBuiltIn(\"example:pipes/host@1.0.0\", \"[stream-cancel-read-0][method]res.pipe\")]",
+            "public override int CancelWrite(int writable) => __CancelWrite(writable);",
+            "[ComponentBuiltIn(\"example:pipes/host@1.0.0\", \"[stream-cancel-write-0][method]res.pipe\")]",
             "[ComponentBuiltIn(\"example:pipes/host@1.0.0\", \"[stream-new-0][method]res.pipe\")]",
             "[ComponentBuiltIn(\"example:pipes/host@1.0.0\", \"[async-lower][stream-read-1][method]res.pipe\")]",
             "[ComponentBuiltIn(\"example:pipes/host@1.0.0\", \"[future-drop-writable-2][method]res.pipe\")]",
@@ -95,7 +100,8 @@ public sealed class WitBindingIntrinsicsSectionWriterTests
 
         Assert.Contains("internal static global::System.Threading.Tasks.Task Lift(int readable) =>", source);
         Assert.Contains("CanonicalAbi.LiftFuture(readable, Instance);", source);
-        Assert.Contains("internal static int Lower(global::System.Threading.Tasks.Task value) =>", source);
+        Assert.Contains("internal static int Lower(global::System.Threading.Tasks.Task value, WitSentHandles? sent = null)", source);
+        Assert.Contains("sent?.Add(readable, static dropped => __DropReadable(dropped));", source);
         Assert.DoesNotContain("Task<", source, StringComparison.Ordinal);
     }
 

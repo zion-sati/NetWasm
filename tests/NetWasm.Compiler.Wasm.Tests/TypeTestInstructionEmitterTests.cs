@@ -195,6 +195,29 @@ public sealed class TypeTestInstructionEmitterTests
         Assert.False(ContainsManagedThrow(code.ToInstructions()));
     }
 
+    // The checked mode stops at an access of address 0, so there the type id is read only behind the test for null.
+    [Fact]
+    public void PlannedIsInstanceKeepsItsBranchOnNullWhenAccessesAreChecked()
+    {
+        var sited = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [ValueType()]);
+        var request = sited with
+        {
+            Target = sited.Target with
+            {
+                RuntimeImportSelection = sited.Target.RuntimeImportSelection with { IncludeCheckedAccess = true },
+            },
+        };
+        var code = new RecordingInstructionWriter();
+        RegisterInstructionWriter(request, code);
+
+        AsTypeTest(CreateEmitter()).Test(request, GetCodeWriter(request), returnNullOnFailure: true);
+
+        var opcodes = code.ToInstructions().Select(instruction => instruction.Opcode).ToArray();
+        Assert.True(Array.IndexOf(opcodes, WasmOpcodes.If) is var guard && guard >= 0 && guard < Array.IndexOf(opcodes, WasmOpcodes.I32Load));
+        Assert.DoesNotContain(WasmOpcodes.Select, opcodes);
+        Assert.False(ContainsManagedThrow(code.ToInstructions()));
+    }
+
     [Fact]
     public void PlannedCastClassKeepsItsBranchOnNull()
     {

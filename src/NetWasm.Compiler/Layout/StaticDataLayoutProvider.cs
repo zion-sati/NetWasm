@@ -16,13 +16,18 @@ internal sealed class StaticDataLayoutProvider(
         throw new ArgumentNullException(nameof(snapshot));
 
     public int StaticDataEnd => _snapshot.StaticDataEnd;
-    public ImmutableArray<int> StaticRootAddresses => _snapshot.StaticRootAddresses;
+    public int StaticRootTableAddress => _snapshot.StaticData.StaticRootTableAddress;
     public ImmutableArray<DataSegment> DataSegments => _snapshot.DataSegments;
+    // No native code runs between the setup and an instance's first call, so the native stack is empty too.
+    public ImmutableArray<MemoryRegion> SetupOnlyMemory =>
+        [new(0, ManagedLayoutSnapshot.StaticDataStart), .. _snapshot.StaticData.SetupOnlyData];
     public int TypeTableAddress => _snapshot.StaticData.TypeTableAddress;
     public int TypeObjectTableAddress => _snapshot.StaticData.TypeObjectTableAddress;
     public int TypeObjectCacheAddress => _snapshot.StaticData.TypeObjectCacheAddress;
     public int TypeObjectCount => _snapshot.StaticData.TypeObjectCount;
     public int TypeObjectSize => _snapshot.StaticData.TypeObjectSize;
+    public int StringLiteralsStart => _snapshot.StaticData.StringLiteralsStart;
+    public int StringLiteralsEnd => _snapshot.StaticData.StringLiteralsEnd;
     public int SharedArrayTargetsAddress => _snapshot.StaticData.SharedArrayTargetsAddress;
     public int SharedArrayTargetCount => _snapshot.StaticData.SharedArrayTargetCount;
 

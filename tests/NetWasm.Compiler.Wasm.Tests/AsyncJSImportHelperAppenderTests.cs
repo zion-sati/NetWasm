@@ -34,11 +34,19 @@ public sealed class AsyncJSImportHelperAppenderTests
             4,
             indices,
             binding,
+            "0.app.js#fetch",
             new FixedFunctionIndexResolver(),
             new InteropImportPlan([], default, default, default, default),
             boundaryEntries);
 
         Assert.Equal(3, functions.Count);
+        Assert.Equal(
+            [
+                "netwasm.async.import.resolve.0.app.js#fetch",
+                "netwasm.async.import.reject.0.app.js#fetch",
+                "netwasm.async.import.cancel.0.app.js#fetch",
+            ],
+            functions.Select(function => function.Name));
         Assert.Equal(3, indices.Count);
         Assert.Equal(3, boundaryEntries.Count);
         Assert.All(boundaryEntries, entry => Assert.Equal(
@@ -59,19 +67,21 @@ public sealed class AsyncJSImportHelperAppenderTests
         var plan = new InteropImportPlan([], default, default, default, default);
 
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            null!, 0, indices, binding, functionIndices, plan, boundaries));
+            null!, 0, indices, binding, "fetch", functionIndices, plan, boundaries));
         Assert.Throws<ArgumentOutOfRangeException>(() => appender.Append(
-            functions, -1, indices, binding, functionIndices, plan, boundaries));
+            functions, -1, indices, binding, "fetch", functionIndices, plan, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, null!, binding, functionIndices, plan, boundaries));
+            functions, 0, null!, binding, "fetch", functionIndices, plan, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, null!, functionIndices, plan, boundaries));
+            functions, 0, indices, null!, "fetch", functionIndices, plan, boundaries));
+        Assert.Throws<ArgumentException>(() => appender.Append(
+            functions, 0, indices, binding, " ", functionIndices, plan, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, binding, null!, plan, boundaries));
+            functions, 0, indices, binding, "fetch", null!, plan, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, binding, functionIndices, null!, boundaries));
+            functions, 0, indices, binding, "fetch", functionIndices, null!, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
-            functions, 0, indices, binding, functionIndices, plan, null!));
+            functions, 0, indices, binding, "fetch", functionIndices, plan, null!));
     }
 
     private static IAsyncJSImportHelperAppender CreateAppender() => new[]

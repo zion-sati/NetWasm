@@ -7,6 +7,7 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Diagnostics;
 
 namespace NetWasm.Compiler.Cli.Tests;
@@ -118,6 +119,23 @@ public sealed class CompileCliCommandTests
         Assert.False(warning.Sessions.Options!.MissingApiAsError);
     }
 
+    // -relaxedsimd+ is an opt-in beside whatever managed overrides the command line has.
+    [Fact]
+    public void PassesTheRelaxedSimdChoice()
+    {
+        var relaxed = new Harness(entryPoint: null);
+        relaxed.Run("App.dll", "-out:app.wasm", "-target:library", "-relaxedsimd+", "-managedmethodinlining:Disabled");
+        var alone = new Harness(entryPoint: null);
+        alone.Run("App.dll", "-out:app.wasm", "-target:library", "-relaxedsimd+");
+        var plain = new Harness(entryPoint: null);
+        plain.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.True(relaxed.Sessions.Options!.OptimizationOverrides!.RelaxedSimd);
+        Assert.Equal(ManagedMethodInlining.Disabled, relaxed.Sessions.Options.OptimizationOverrides.ManagedMethodInlining);
+        Assert.True(alone.Sessions.Options!.OptimizationOverrides!.RelaxedSimd);
+        Assert.False(plain.Sessions.Options!.OptimizationOverrides?.RelaxedSimd ?? false);
+    }
+
     // -javascriptinteroperror+ makes JavaScript interop a program without a JavaScript host reaches fail the compile.
     [Fact]
     public void PassesTheJavaScriptInteropErrorChoice()
@@ -158,6 +176,9 @@ public sealed class CompileCliCommandTests
             "-managedknownargumentspecialization:Disabled", "-manageddeadloopdeletion:Disabled",
             "-managedtailrecursionelimination:Disabled", "-manageddeadvalueelimination:Disabled",
             "-managedstaticpreinitialization:Disabled", "-managedconstantmathfolding:Disabled",
+            "-startupsnapshot:Disabled",
+            "-managedconditionalloopvectorization:Disabled",
+            "-managedcheckedmode:Proofs",
             "-manageddevirtualization:Disabled", "-managedallocationelimination:Enabled",
             "-managedlooprotation:Enabled", "-managedarraystorecheckelimination:Disabled",
             "-manageddispatcherelimination:Disabled",
@@ -227,6 +248,9 @@ public sealed class CompileCliCommandTests
         Assert.Equal(ManagedDeadValueElimination.Disabled, overrides.DeadValueElimination);
         Assert.Equal(ManagedStaticPreinitialization.Disabled, overrides.StaticPreinitialization);
         Assert.Equal(ManagedConstantMathFolding.Disabled, overrides.ConstantMathFolding);
+        Assert.Equal(ManagedStartupSnapshot.Disabled, overrides.StartupSnapshot);
+        Assert.Equal(ManagedConditionalLoopVectorization.Disabled, overrides.ConditionalLoopVectorization);
+        Assert.Equal(ManagedCheckedMode.Proofs, overrides.CheckedMode);
         Assert.Equal(ManagedDevirtualization.Disabled, overrides.Devirtualization);
         Assert.Equal(ManagedAllocationElimination.Enabled, overrides.AllocationElimination);
         Assert.Equal(ManagedLoopRotation.Enabled, overrides.LoopRotation);
@@ -333,14 +357,48 @@ public sealed class CompileCliCommandTests
         var artifacts = new RecordingArtifactWriter();
         var overrides = new ManagedCompilerOptimizationOverridesParser();
         var modes = new ManagedOptimizationModeResolver();
+        var files = new Files("list.txt", "");
+        var lists = new CallReplacementListReader();
         var console = new LinesConsole();
 
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, files, lists, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, files, lists, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, files, lists, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, files, lists, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, files, lists, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!, lists, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, null!, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, null!));
+    }
+
+    [Fact]
+    public void HandsTheCompileTheListedCallReplacements()
+    {
+        var replacement = new CallReplacement(new("App", Guid.NewGuid(), 0x06000001), 0x1a, new("Better", Guid.NewGuid(), 0x06000002));
+        var harness = new Harness(entryPoint: null, files: new("calls.txt", new CallReplacementListWriter().Write([replacement])));
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library", "-callreplacements:calls.txt");
+
+        Assert.Equal([replacement], harness.Sessions.Options!.CallReplacements);
+    }
+
+    [Fact]
+    public void WithoutAListNoCallIsReplaced()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.Empty(harness.Sessions.Options!.CallReplacements);
+    }
+
+    private sealed class Files(string path, string text) : ITextFileReader
+    {
+        public string Read(string name)
+        {
+            Assert.Equal(path, name);
+            return text;
+        }
     }
 
     // -timings+ hands the compile an observer that writes one line of stage timings to nwc's output.
@@ -381,13 +439,13 @@ public sealed class CompileCliCommandTests
 
     private sealed class Harness
     {
-        public Harness(ManagedEntryPoint? entryPoint, ManagedModuleCompilation? compilation = null)
+        public Harness(ManagedEntryPoint? entryPoint, ManagedModuleCompilation? compilation = null, Files? files = null)
         {
             EntryPoints = new RecordingEntryPointReader(entryPoint);
             Sessions = new RecordingSessionFactory(compilation ?? CliTestData.Compilation());
             Command = new CompileCliCommand(
                 Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(),
-                new ManagedOptimizationModeResolver(), Console);
+                new ManagedOptimizationModeResolver(), files ?? new Files("none", ""), new CallReplacementListReader(), Console);
         }
 
         public RecordingEntryPointReader EntryPoints { get; }

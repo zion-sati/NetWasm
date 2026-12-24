@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const [repository, target, manifestPath, modulePath, responsePath, internalExportsPath, profile = "ordinary"] = process.argv.slice(2);
-const { instantiateNetWasm } = await import(pathToFileURL(`${repository}/src/NetWasm.Runtime/browser-host.mjs`));
+const { openLinkedModule } = await import(pathToFileURL(`${repository}/tests/NetWasm.Runtime.Tests/linked-module-host.mjs`));
 const { createRuntimeContractImports } = await import(pathToFileURL(`${repository}/tests/NetWasm.Runtime.Tests/runtime-contract-imports.mjs`));
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 const module = await WebAssembly.compile(await readFile(modulePath));
@@ -24,11 +24,11 @@ let fatalReports = 0;
 for (let index = 0; index < 2; index++) {
   let managed;
   const events = [];
-  managed = await instantiateNetWasm({
+  managed = await openLinkedModule({
     module,
     manifest,
     runtimeModules: createRuntimeContractImports(target, () => managed.instance.exports.memory),
-    managedExceptionReporting: { reportImmediate: event => events.push(event) },
+    reportImmediate: event => events.push(event),
   });
   try {
     const initialMemoryBytes = managed.instance.exports.memory.buffer.byteLength;
@@ -65,8 +65,9 @@ for (let index = 0; index < 2; index++) {
     }
     if (profile !== "callback-failure") assert.equal(events.length, 0);
     const finalMemoryBytes = managed.instance.exports.memory.buffer.byteLength;
-    // Native runtime support, and variadic calls' buffers in the value frame, allocate little managed.
-    if (profile === "native-runtime" || profile === "variadic") {
+    // Native runtime support, variadic calls' buffers in the value frame, calls that set errno and a few short strings
+    // and arrays converted allocate little managed.
+    if (profile === "native-runtime" || profile === "variadic" || profile === "last-errors" || profile === "converted-marshalling" || profile === "native-delegates") {
       assert(finalMemoryBytes >= initialMemoryBytes);
     } else if (profile === "named-callbacks" || profile === "callback-only" || profile === "unmanaged-calls") {
       assert.equal(finalMemoryBytes, initialMemoryBytes);
@@ -82,11 +83,11 @@ for (let index = 0; index < 2; index++) {
 if (profile === "callbacks") {
   let managed;
   const events = [];
-  managed = await instantiateNetWasm({
+  managed = await openLinkedModule({
     module,
     manifest,
     runtimeModules: createRuntimeContractImports(target, () => managed.instance.exports.memory),
-    managedExceptionReporting: { reportImmediate: event => events.push(event) },
+    reportImmediate: event => events.push(event),
   });
   try {
     assert.throws(() => managed.instance.exports.run(0x7fffffff));

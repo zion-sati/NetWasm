@@ -13,6 +13,7 @@ export const runtimeFeatureIds = Object.freeze([
   "random-seed",
   "reference-write-barrier",
   "shared-arrays",
+  "startup-snapshot",
   "structured-command-diagnostics",
   "uninitialized-arrays",
   "weak-handles",

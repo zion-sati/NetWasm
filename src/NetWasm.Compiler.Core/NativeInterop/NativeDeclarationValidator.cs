@@ -45,6 +45,14 @@ public sealed class NativeDeclarationValidator : INativeDeclarationValidator
         {
             throw Unsupported(method, "Native varargs and runtime marshalling are unsupported.");
         }
+        // With runtime marshalling the import's stub keeps errno (NativeMarshallingStub); desktop .NET's call without it
+        // throws MarshalDirectiveException.
+        if ((import.Attributes & MethodImportAttributes.SetLastError) != 0 &&
+            definition.NativeMarshalling == NativeMarshallingRules.Disabled)
+        {
+            throw Unsupported(method,
+                "SetLastError on a DllImport needs runtime marshalling, which the assembly disables; use LibraryImport.");
+        }
         // Winapi, Cdecl, StdCall and ThisCall are each the C ABI, as on desktop .NET's 64-bit
         // platforms (UnmanagedCallingConventions), which fail FastCall. A suppressed GC transition
         // is a promise the call may ignore, so the call keeps its own.
@@ -67,7 +75,8 @@ public sealed class NativeDeclarationValidator : INativeDeclarationValidator
         // NetWasm does not have, so a signature it accepts is the same with them, as on desktop .NET.
         if ((import.Attributes & ~(MethodImportAttributes.CallingConventionMask |
             MethodImportAttributes.ExactSpelling | MethodImportAttributes.CharSetMask |
-            MethodImportAttributes.BestFitMappingMask | MethodImportAttributes.ThrowOnUnmappableCharMask)) != 0)
+            MethodImportAttributes.BestFitMappingMask | MethodImportAttributes.ThrowOnUnmappableCharMask |
+            MethodImportAttributes.SetLastError)) != 0)
         {
             throw Unsupported(method,
                 "Only the C ABI with no additional native import semantics is supported.");

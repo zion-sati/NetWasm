@@ -9,6 +9,7 @@ using NetWasm.Compiler.Core;
 
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -145,6 +146,9 @@ internal sealed record MethodEmissionContext(
     public AddressTakenAggregatePromotionLayout AddressTakenAggregatePromotions
     { get; init; } = AddressTakenAggregatePromotionLayout.Empty;
 
+    // The struct locals whose frame address their one block sets.
+    public BlockFrameAddressPlan BlockFrameAddresses { get; init; } = BlockFrameAddressPlan.Empty;
+
     public ManagedByRefAggregatePromotionLayout ManagedByRefAggregatePromotions
     { get; init; } = ManagedByRefAggregatePromotionLayout.Empty;
 
@@ -176,6 +180,9 @@ internal sealed record MethodEmissionContext(
         ImmutableDictionary<(int Offset, bool ConstructorCall), RootSlotSet>.Empty;
     public IReadOnlyDictionary<int, RootSlotSet> RootValueElisions { get; init; } =
         ImmutableDictionary<int, RootSlotSet>.Empty;
+
+    // The loops that write root slots before they begin.
+    public LoopRoots.LoopRootPublications LoopRoots { get; init; } = Methods.LoopRoots.LoopRootPublications.Empty;
 
     // Whether the method zeroes its root frame on entry, so every slot holds null until written.
     public bool RootFrameStartsZeroed { get; init; }

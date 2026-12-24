@@ -85,6 +85,10 @@ internal sealed record CorpusFixture(
     // rarely ordinary pacing would collect there.
     public bool CollectsAtEveryAllocation { get; init; }
 
+    // The program is compiled in the checked mode's Memory setting and linked with the runtime's stress build, which has the
+    // check: an access outside live memory, or a wrong proof, stops the run.
+    public bool ChecksMemory { get; init; }
+
     // Null preserves differential-only fixtures; a value declares an independent
     // success contract for every input, checked before NetWasm execution.
     public int? ExpectedReturnValue { get; init; }
@@ -124,6 +128,12 @@ internal sealed record CorpusFixture(
     // The feature switches the NetWasm compile folds, as a project's Trim="true" RuntimeHostConfigurationOption items
     // are: a fixture that models what an SDK project compiles passes the SDK's defaults it depends on.
     public ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
+
+    // A list of calls the NetWasm compile makes to other methods, which a build step wrote for the compiled assembly.
+    public string? CallReplacementsPath { get; init; }
+
+    // Inlines methods with try blocks, which no level does (WasmOptimizationOverrides.InlineProtectedMethods).
+    public bool InlineProtectedMethods { get; init; }
 
     public string DesktopEntryMethod { get; init; } = "Run";
 
@@ -351,6 +361,16 @@ internal interface IGeneratedFailureArtifactWriter
 internal interface IValidCSharpFuzzGenerator
 {
     ImmutableArray<GeneratedCorpusCase> Generate(ImmutableArray<int> seeds);
+}
+
+internal interface IProtectedRegionMethodWriter
+{
+    string Write(DeterministicFuzzRandom random);
+}
+
+internal interface IProtectedRegionFuzzGenerator
+{
+    GeneratedCorpusCase Generate(int seed);
 }
 
 internal sealed record CfgPropertyCase(

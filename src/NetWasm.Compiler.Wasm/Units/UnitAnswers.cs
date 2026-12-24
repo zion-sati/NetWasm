@@ -68,6 +68,10 @@ internal sealed class UnitAnswers
         return new(store, methods, fields, index);
     }
 
+    // Whether the last compile kept an answer to a query.
+    internal bool Holds(UnitQueryKind kind, string key) => _overlay.ContainsKey((kind, key)) ||
+        _index.TryGetValue((kind, key), out var at) && !_store.Segments[at.Segment]!.Query(at.Id).Value.IsEmpty;
+
     // The answer to a query, as its provider returned it.
     internal T Get<T>(UnitQueryKind kind, string key)
     {

@@ -29,6 +29,7 @@ internal sealed class RuntimeTypeTableBuilder(
     IRuntimeTypeAssemblyResolver assemblies,
     IImplementedInterfaceResolver interfaces,
     IRuntimeTypeTableEncoder encoder,
+    IRuntimeTypeTableSetupRegionFinder setupRegions,
     IProgramAssemblyNames names,
     IProgramManifestResources resources,
     INullableTypeResolver nullableTypes) : IRuntimeTypeTableBuilder
@@ -50,6 +51,7 @@ internal sealed class RuntimeTypeTableBuilder(
     private readonly IRuntimeTypeAssemblyResolver _assemblies = assemblies ?? throw new ArgumentNullException(nameof(assemblies));
     private readonly IImplementedInterfaceResolver _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
     private readonly IRuntimeTypeTableEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
+    private readonly IRuntimeTypeTableSetupRegionFinder _setupRegions = setupRegions ?? throw new ArgumentNullException(nameof(setupRegions));
     private readonly IProgramAssemblyNames _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IProgramManifestResources _resources = resources ?? throw new ArgumentNullException(nameof(resources));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
@@ -131,6 +133,8 @@ internal sealed class RuntimeTypeTableBuilder(
         });
         _state.RuntimeAssemblies = [.. assemblyIndexes.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
         _state.TypeTableAddress = _state.Cursor;
+        _state.SetupOnlyData = _setupRegions.Find(
+            _state.Cursor, table, _program.RequiresTypeFacts, _program.RequiresInterfaces);
         _state.Segments.Add(new DataSegment(_state.Cursor, table));
         _state.Cursor += table.Length;
 

@@ -3,8 +3,10 @@
 
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -49,6 +51,8 @@ internal sealed class ManagedBodySharedCapabilities(
     public CompiledUnitState? Units { get; } = units?.Directory is null ? null : units;
     // Structures outlined methods when they are emitted after all.
     public IWasmMethodLowerer? Structuring { get; init; } = units?.Structuring;
+    // WasmEmissionRequest.Barebones.
+    public bool Barebones { get; init; }
 }
 
 internal interface IManagedBodyWorkerFactory
@@ -116,6 +120,8 @@ internal static class ManagedBodyWorkerCompositionRoot
                     shared.TypeDefinitions, shared.Fields, new UnitTypeResolver(shared.Fields)),
                 new WasmIndexOperandRewriter());
         }
+        if (shared.Barebones)
+            registrations.UseBarebonesBodies();
         if (shared.Structuring is { } structuring)
             registrations.AddSingleton(structuring);
         var provider = registrations.BuildServiceProvider(

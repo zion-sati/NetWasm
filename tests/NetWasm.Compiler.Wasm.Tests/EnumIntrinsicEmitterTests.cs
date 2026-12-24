@@ -619,7 +619,7 @@ public sealed class EnumIntrinsicEmitterTests
             [new(EnumProgram.TypeKey, 7, 0, 16, [], null)];
         public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
         public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
-        public ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
 
         public ValueLayout GetValueLayout(CliTypeIdentity type)

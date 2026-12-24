@@ -44,6 +44,9 @@ internal sealed class PatchedCompilationKeeper(
             MethodSymbols = facts.MethodSymbols is { Length: > 0 } methodSymbols
                 ? new(SymbolSidecarKind.Method, methodSymbols)
                 : null,
+            SlottedFunctions = facts.SlottedFunctions,
+            PatchLedger = facts.PatchLedger,
+            PatchContent = served.Content,
             PatchedLastCompile = true,
         };
     }

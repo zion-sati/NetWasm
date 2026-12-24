@@ -1,0 +1,147 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.Fusion;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
+
+namespace NetWasm.Compiler.Tests.Analysis.Fusion;
+
+using static ObjectReplacementFixtures;
+
+public sealed class FusionPlannerTests
+{
+    private static readonly MethodInstanceModel Root = Method(9, "Root", isStatic: true, Other);
+    private static readonly MethodInstanceModel Next = Method(1, "Next", isStatic: false, Pair);
+    private readonly Parts _parts = new();
+
+    private FusionPlanner Planner(int maximum = 100) => new(new NonFallthroughEntryFinder(), _parts, _parts, _parts, _parts, maximum);
+
+    private int[] Plan(int maximum = 100) =>
+        [.. Planner(maximum).Plan(Root, Body(new CilBuilder().New(0).New(1).Return())).Select(static call => call.Call)];
+
+    private void Object(int local, params (int Call, int? Size)[] calls)
+    {
+        _parts.Allocations.Add(Allocation(_parts.Allocations.Count * 2, local));
+        _parts.Plans.Add(local, [.. calls.Select(static call => new ObjectCall(call.Call, Next, 0))]);
+        foreach (var (call, size) in calls) _parts.Sizes[call] = size;
+    }
+
+    [Fact]
+    public void TheCallsOfEveryObjectAreGivenInOrder()
+    {
+        Object(0, (7, 10), (3, 10));
+        Object(1, (5, 10));
+
+        Assert.Equal([3, 5, 7], Plan());
+        Assert.All(_parts.Measured, static asked => Assert.Same(Root, asked));
+    }
+
+    // Two objects passed to one call share it.
+    [Fact]
+    public void ACallTwoObjectsShareIsGivenOnce()
+    {
+        Object(0, (3, 10));
+        Object(1, (3, 10));
+
+        Assert.Equal([3], Plan());
+    }
+
+    // All of its calls or none.
+    [Fact]
+    public void AnObjectWithACallTheInlinerKeepsHasNoneOfItsCallsGiven()
+    {
+        Object(0, (3, 10), (5, null));
+        Object(1, (7, 10));
+
+        Assert.Equal([7], Plan());
+    }
+
+    [Fact]
+    public void ObjectsShareTheBudgetInOrder()
+    {
+        Object(0, (3, 40), (5, 20));
+        Object(1, (7, 40));
+
+        Assert.Equal([3, 5, 7], Plan(100));
+        Assert.Equal([3, 5], Plan(99));
+        // What the first does not take is left for the second.
+        Assert.Equal([7], Plan(59));
+    }
+
+    [Fact]
+    public void AnObjectRefusedOrPassedToNoCallGivesNone()
+    {
+        Object(0);
+        _parts.Allocations.Add(Allocation(2, 1));
+
+        Assert.Empty(Plan());
+        Assert.Empty(_parts.Measured);
+    }
+
+    // The common case costs one look at the instructions.
+    [Fact]
+    public void ABodyThatMakesNoObjectIsNotRead()
+    {
+        Assert.Empty(Planner().Plan(Root, Body(new CilBuilder().Return())));
+        Assert.False(_parts.Searched);
+
+        Assert.Empty(Plan());
+        Assert.True(_parts.Searched);
+        Assert.False(_parts.Read);
+    }
+
+    [Fact]
+    public void EveryArgumentIsRequired()
+    {
+        var entries = new NonFallthroughEntryFinder();
+
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(null!, _parts, _parts, _parts, _parts, 1));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, null!, _parts, _parts, _parts, 1));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, null!, _parts, _parts, 1));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, null!, _parts, 1));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, _parts, null!, 1));
+        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, Body(new CilBuilder().Return())));
+        Assert.Throws<ArgumentNullException>(() => Planner().Plan(Root, null!));
+    }
+
+    // Allocations with the calls planned for each by its local, and what each call brings in.
+    private sealed class Parts : IReplaceableAllocationFinder, IObjectReplacementMethodReader, IObjectFusionPlanner, IPlannedCallMeasurer
+    {
+        public List<ReplaceableAllocation> Allocations { get; } = [];
+
+        public Dictionary<int, ImmutableArray<ObjectCall>> Plans { get; } = [];
+
+        public Dictionary<int, int?> Sizes { get; } = [];
+
+        public List<MethodInstanceModel> Measured { get; } = [];
+
+        public bool Searched { get; private set; }
+
+        public bool Read { get; private set; }
+
+        public IReadOnlyList<ReplaceableAllocation> Find(CilMethodBody body, IReadOnlySet<int> entries)
+        {
+            Searched = true;
+            return Allocations;
+        }
+
+        ObjectReplacementMethod IObjectReplacementMethodReader.Read(CilMethodBody body, IReadOnlySet<int> entries)
+        {
+            Read = true;
+            return Facts(body);
+        }
+
+        public ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ReplaceableAllocation allocation) =>
+            Plans.GetValueOrDefault(allocation.Local);
+
+        public int? Measure(MethodInstanceModel method, ObjectCall call, CliTypeIdentity exactType, int limit)
+        {
+            Measured.Add(method);
+            return Sizes[call.Call] is { } size && size <= limit ? size : null;
+        }
+    }
+}

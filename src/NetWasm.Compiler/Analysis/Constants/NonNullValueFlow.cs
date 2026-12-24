@@ -48,6 +48,8 @@ internal sealed class NonNullValueFlow(INonNullSlotFinder slots, INonNullBlockRe
         var returned = new ImmutableHashSet<string>?[graph.Blocks.Length];
         // A block read again records its stores again, with what it knows then.
         var fieldStores = new List<NonNullFieldStore>?[graph.Blocks.Length];
+        var proven = new bool[graph.Blocks.Length];
+        var receivers = new List<int>?[graph.Blocks.Length];
         var queued = new bool[graph.Blocks.Length];
         var work = new Queue<int>();
         var nothing = LocalValueTrie<ImmutableHashSet<string>?>.Empty(values.Crossing);
@@ -69,6 +71,8 @@ internal sealed class NonNullValueFlow(INonNullSlotFinder slots, INonNullBlockRe
             queued[block] = false;
             var outcome = _blocks.Read(body, block, entries[block]!);
             fieldStores[block] = outcome.FieldStores;
+            proven[block] = outcome.ProvenTest;
+            receivers[block] = outcome.ProvenReceivers;
             if (outcome.Returns) (returns[block], returned[block]) = (true, outcome.Returned);
             foreach (var successor in graph.Successors[block])
             {
@@ -87,6 +91,8 @@ internal sealed class NonNullValueFlow(INonNullSlotFinder slots, INonNullBlockRe
         return new(entries, values, needed?.ToImmutable())
         {
             FieldStores = [.. fieldStores.Where(static stores => stores is not null).SelectMany(static stores => stores!)],
+            ProvenTests = [.. graph.Blocks.Where(block => proven[block.Index]).Select(static block => block.Instructions[^1].Offset)],
+            ProvenReceivers = [.. receivers.Where(static offsets => offsets is not null).SelectMany(static offsets => offsets!)],
         };
 
         // Meets what reaches a block from one more edge with what is known of its entry, and reads it again if that

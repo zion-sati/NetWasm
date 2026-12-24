@@ -243,7 +243,7 @@ public sealed class UnusedAllocationComposedTests
 
     private static UnusedAllocationEliminator Compose(AllocationWorld world, bool enabled) => new(
         new UnreadStoreRewriter(),
-        new UnusedPushRewriter(new DroppedValueClassifier(world, world, new PureConstructorClassifier(world, world, world))),
+        new UnusedPushRewriter(new DroppedValueClassifier(world, world, new PureConstructorClassifier(world, world, world, world))),
         new NonFallthroughEntryFinder(),
         enabled);
 

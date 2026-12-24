@@ -48,7 +48,7 @@ public sealed class CompilationInputRecorderTests
         var commit = Assert.Single(_committer.Commits);
         Assert.Equal("units", commit.Location);
         Assert.Equal(observation.Report, commit.Report);
-        Assert.Equal(CompilationInputsFormat.Write(observation.Current with { Contributions = observation.Previous.Contributions }), commit.Inputs);
+        Assert.Equal(CompilationInputsFormat.Write(observation.Current with { Contributions = observation.Previous.Contributions, Items = observation.Previous.Items }), commit.Inputs);
         Assert.Equal(0, _attacher.Asked);
     }
 

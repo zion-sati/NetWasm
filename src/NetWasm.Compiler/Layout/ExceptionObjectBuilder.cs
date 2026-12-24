@@ -44,7 +44,8 @@ internal sealed class ExceptionObjectBuilder(
             _state.Cursor,
             _target.ObjectReferenceAlignment);
         var layout = GetObjectLayout(
-            _typeFinder.FindType(_exceptionTypeNames.Resolve(ManagedExceptionKind.OutOfMemory)).Key);
+            _typeFinder.FindType(_exceptionTypeNames.Resolve(ManagedExceptionKind.OutOfMemory),
+                RuntimeExceptionGetters.Feature(ManagedExceptionKind.OutOfMemory)).Key);
         var bytes = new byte[layout.Size];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(
             bytes,
@@ -65,7 +66,7 @@ internal sealed class ExceptionObjectBuilder(
     // System.Exception._hResult, unless no layout keeps it.
     private int? HResultOffset()
     {
-        var field = _typeFinder.FindType("System.Exception").Fields
+        var field = _typeFinder.FindType("System.Exception", "the preallocated OutOfMemoryException").Fields
             .Select(_fields.GetField)
             .SingleOrDefault(static candidate => candidate.Name == "_hResult");
         return field is not null && _types.ValueLayoutState.Fields.TryGetValue(field.Key, out var layout)

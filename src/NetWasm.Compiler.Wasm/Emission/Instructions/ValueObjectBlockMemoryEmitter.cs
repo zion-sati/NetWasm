@@ -16,7 +16,7 @@ internal sealed class ValueObjectBlockMemoryEmitter(
     ITargetLayout layouts,
     IValueLayoutProvider values,
     ICilTypeOperandResolver types,
-    IRuntimeImportResolver runtimeImports,
+    IValueFrameAllocator frames,
     IAddressTakenAggregateProjectionEmitter aggregateProjections,
     IReferenceWriteBarrierEmitter writeBarrier,
     INullDereferenceCheckEmitter nullChecks) : InstructionCommandProvider
@@ -93,12 +93,15 @@ internal sealed class ValueObjectBlockMemoryEmitter(
     {
         var slot = request.Stack.Count - 1;
         var sizeType = request.Stack[slot];
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(request.Context, slot, sizeType)))));
-        if (layouts.Target.UsesMemory64 && sizeType == CliValueKind.I4)
+        frames.Allocate(code, writer =>
         {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));
-        }
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.ValueFrameEnter)))));
+            writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
+                WasmInstructionOperand.Unsigned((uint)GetStackLocal(request.Context, slot, sizeType))));
+            if (layouts.Target.UsesMemory64 && sizeType == CliValueKind.I4)
+            {
+                writer.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));
+            }
+        });
         if (request.Header.InitializesLocals)
         {
             EmitZeroLocalAllocation(request, code, GetStackLocal(request.Context, slot, sizeType), sizeType);

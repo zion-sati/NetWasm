@@ -75,6 +75,64 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
     }
 
     [Fact]
+    public void AModuleNamedAfterAWasiInterfaceServesIt()
+    {
+        Project("App", "JsModule", """
+            <NetWasmJavaScriptModule Include="app.mjs" Module="app.module" />
+            <NetWasmJavaScriptModule Include="clock.mjs" Module="wasi:clocks/system-clock" />
+            <NetWasmJavaScriptModule Include="wasi:random/random" HostSupplied="true" />
+            """, files: ["app.mjs", "clock.mjs"]);
+
+        var (exit, output) = Run("App", "ProbeModules");
+
+        Assert.True(exit == 0, output);
+        Assert.Equal([$"wasi:clocks/system-clock|{Path.Combine(_root, "App", "clock.mjs")}", "wasi:random/random|"], Lines(output, "__SERVED__"));
+    }
+
+    [Theory]
+    [InlineData("Library")]
+    [InlineData("Exe")]
+    public void OnlyAGeneratedHostUsesTheAppsWasiModules(string outputType)
+    {
+        Project("App", outputType, """<NetWasmJavaScriptModule Include="clock.mjs" Module="wasi:clocks/system-clock" />""", files: ["clock.mjs"]);
+
+        var (exit, output) = Run("App", "_NetWasmMergeJavaScriptModules");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("NWSDK124", output, StringComparison.Ordinal);
+        Assert.Contains("serve wasi:clocks/system-clock", output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""<NetWasmJavaScriptModule Include="clock.mjs" Module="wasi:clocks/system-clock" />""", true)]
+    [InlineData("""<NetWasmJavaScriptModule Include="wasi:clocks/system-clock" HostSupplied="true" />""", false)]
+    public void AWorkerTakesItsWasiModulesFromFiles(string item, bool allowed)
+    {
+        Project("App", "JsModule", item, "<NetWasmJavaScriptHosts>page;worker</NetWasmJavaScriptHosts>", files: ["clock.mjs"]);
+
+        var (exit, output) = Run("App", "_NetWasmMergeJavaScriptModules");
+
+        Assert.Equal(allowed, exit == 0);
+        Assert.Equal(!allowed, output.Contains("NWSDK131: The NetWasmJavaScriptModule item 'wasi:clocks/system-clock'", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("""<NetWasmJavaScriptModule Include="clock.mjs" Module="wasi:clocks/system-clock" />""", true)]
+    [InlineData("""<NetWasmJavaScriptModule Include="wasi:clocks/system-clock" HostSupplied="true" />""", true)]
+    [InlineData("""<NetWasmJavaScriptModule Include="clock.mjs" Module="clock" />""", false)]
+    public void AnAppThatServesWasiGetsItsTypes(string item, bool expected)
+    {
+        Project("App", "JsModule", item, "<NetWasmJavaScriptHosts>custom</NetWasmJavaScriptHosts>", files: ["clock.mjs"]);
+
+        var (exit, output) = Run("App", "_NetWasmMergeJavaScriptModules");
+
+        Assert.True(exit == 0, output);
+        var types = new FileInfo(Path.Combine(_root, "App", "obj", "netwasm-wasi.d.ts"));
+        Assert.Equal(expected, types.Exists);
+        if (expected) Assert.Contains("declare module \"netwasm:wasi\"", File.ReadAllText(types.FullName), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AHostSuppliedDeclarationDoesNotFlowToConsumers()
     {
         Project("Lib", "Library", """<NetWasmJavaScriptModule Include="lib.mjs" Module="lib.module" />""", files: ["lib.mjs"]);
@@ -124,6 +182,8 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
                          Condition="'@(NetWasmJavaScriptModule)' != '' AND '%(NetWasmJavaScriptModule.HostSupplied)' != 'true'" />
                 <Message Importance="High" Text="__BUNDLED__%(_NetWasmBundledJavaScriptModule.Module)|%(_NetWasmBundledJavaScriptModule.NetWasmJavaScriptModuleOwner)|%(_NetWasmBundledJavaScriptModule.FullPath)"
                          Condition="'@(_NetWasmBundledJavaScriptModule)' != ''" />
+                <Message Importance="High" Text="__SERVED__%(_NetWasmServedWasiInterface.Identity)|%(_NetWasmServedWasiInterface.Path)"
+                         Condition="'@(_NetWasmServedWasiInterface)' != ''" />
               </Target>
               <Target Name="ProbeFlowed" DependsOnTargets="GetNetWasmJavaScriptModules">
                 <Message Importance="High" Text="__FLOWED__%(_NetWasmFlowedJavaScriptModule.Module)|%(_NetWasmFlowedJavaScriptModule.NetWasmJavaScriptModuleOwner)|%(_NetWasmFlowedJavaScriptModule.Identity)"

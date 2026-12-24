@@ -82,7 +82,6 @@ internal sealed class RecordingStaticDataLayout(
     IUnitDependencyRecorder recorder) : IStaticDataLayout
 {
     // The collections are fixed for the compile; fingerprint each once per worker.
-    private UnitFingerprint? _staticRoots;
     private UnitFingerprint? _segments;
     private RecordingLookup<string, int>? _typeObjects;
 
@@ -98,16 +97,8 @@ internal sealed class RecordingStaticDataLayout(
 
     public int StaticDataEnd => UnitRecording.Scalar(recorder, UnitQueryKind.StaticDataEnd, "", inner.StaticDataEnd);
 
-    public ImmutableArray<int> StaticRootAddresses
-    {
-        get
-        {
-            var roots = inner.StaticRootAddresses;
-            _staticRoots ??= UnitRecording.Of(roots);
-            recorder.Record(UnitQueryKind.StaticRootAddresses, "", _staticRoots.Value, roots);
-            return roots;
-        }
-    }
+    public int StaticRootTableAddress =>
+        UnitRecording.Scalar(recorder, UnitQueryKind.StaticRootTable, "", inner.StaticRootTableAddress);
 
     public ImmutableArray<DataSegment> DataSegments
     {
@@ -137,6 +128,12 @@ internal sealed class RecordingStaticDataLayout(
     public IEntryLookup<string, int> TypeObjectAddresses =>
         _typeObjects ??= new(inner.TypeObjectAddresses, recorder, UnitQueryKind.TypeObjectAddress,
             static key => key, static (ref answer, address) => answer.Add(address));
+
+    public int StringLiteralsStart =>
+        UnitRecording.Scalar(recorder, UnitQueryKind.StringLiterals, "start", inner.StringLiteralsStart);
+
+    public int StringLiteralsEnd =>
+        UnitRecording.Scalar(recorder, UnitQueryKind.StringLiterals, "end", inner.StringLiteralsEnd);
 
     public int TypeObjectTableAddress =>
         UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "address", inner.TypeObjectTableAddress);
@@ -341,13 +338,6 @@ internal static class UnitRecording
         answer.Add(value);
         recorder.Record(kind, key, answer.Finish(), value);
         return value;
-    }
-
-    public static UnitFingerprint Of(ImmutableArray<int> values)
-    {
-        var answer = new UnitFingerprintBuilder();
-        answer.Add(values);
-        return answer.Finish();
     }
 
     public static UnitFingerprint Of<T>(ImmutableArray<T> values, UnitFingerprintAdder<T> add)

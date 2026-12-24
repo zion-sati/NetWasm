@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.KnownArguments;
@@ -17,6 +18,25 @@ public sealed class KnownArgumentUseFinderTests
     private static readonly MethodInstanceModel Area = Method("Area", 3, 0, isStatic: false, declaringType: Shape,
         facts: static definition => definition with { IsVirtual = true });
     private static readonly MethodInstanceModel Plain = Method("Plain", 4, 1, isStatic: false, declaringType: Square);
+
+    [Fact]
+    public void EachTypeTestIsFoundWithItsType()
+    {
+        var body = Body(Owner,
+            Argument(0, 0), Row(CilOperation.IsInstance, 1, new CilOperand.TypeIdentity(Square)), Row(CilOperation.Pop, 1),
+            Argument(0, 0), Row(CilOperation.CastClass, 1, new CilOperand.TypeIdentity(Circle)), Row(CilOperation.Pop, 1),
+            Argument(0, 0), Row(CilOperation.UnboxAny, 1, new CilOperand.TypeIdentity(Shape)), Row(CilOperation.Pop, 1),
+            Argument(0, 0), Row(CilOperation.UnboxAny, 1, new CilOperand.TypeIdentity(Point)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.Return, 0));
+
+        Assert.Equal(
+            [
+                new(KnownArgumentUseKind.TypeTest, 0, 1, Tested: Square),
+                new(KnownArgumentUseKind.Cast, 3, 4, Tested: Circle),
+                new(KnownArgumentUseKind.Cast, 6, 7, Tested: Shape),
+            ],
+            Find(body, 0));
+    }
 
     [Fact]
     public void EachShapeOfUseIsFound()
@@ -197,7 +217,7 @@ public sealed class KnownArgumentUseFinderTests
         var origins = Origins().Analyze(new Validator().Validate(graph));
         var unreached = new Validator { Unreached = { 1 } }.Validate(graph);
 
-        Assert.Empty(new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader()).Find(body, unreached, origins, 0));
+        Assert.Empty(new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader()).Find(body, unreached, origins, 0));
     }
 
     [Fact]
@@ -210,7 +230,7 @@ public sealed class KnownArgumentUseFinderTests
             Argument(0, 0), Calls(CilOperation.Call, Method("Hidden", 7, 1), 1), Row(CilOperation.Pop, 1),
             Row(CilOperation.Return, 0));
         var (validated, origins) = Analyze(body);
-        var finder = new KnownArgumentUseFinder(new Unresolved(5), new BranchOperandCounter(), new LoweredSwitchTestReader());
+        var finder = new KnownArgumentUseFinder(new Unresolved(5), new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader());
 
         Assert.Empty(finder.Find(body, validated, origins, 0));
     }
@@ -241,9 +261,12 @@ public sealed class KnownArgumentUseFinderTests
     {
         var body = Body(Owner, Row(CilOperation.Return, 0));
         var (validated, origins) = Analyze(body);
-        var finder = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader());
+        var finder = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader());
 
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentUseFinder(null!, new BranchOperandCounter(), new LoweredSwitchTestReader()));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentUseFinder(null!, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader()));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentUseFinder(Resolver.Instance, null!, new LoweredSwitchTestReader(), new TypeTestReader()));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), null!, new TypeTestReader()));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), null!));
         Assert.Throws<ArgumentNullException>(() => finder.Find(null!, validated, origins, 0));
         Assert.Throws<ArgumentNullException>(() => finder.Find(body, null!, origins, 0));
         Assert.Throws<ArgumentNullException>(() => finder.Find(body, validated, null!, 0));
@@ -252,7 +275,7 @@ public sealed class KnownArgumentUseFinderTests
     private static System.Collections.Immutable.ImmutableArray<KnownArgumentUse> Find(CilMethodBody body, int argument)
     {
         var (validated, origins) = Analyze(body);
-        return new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader()).Find(body, validated, origins, argument);
+        return new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader()).Find(body, validated, origins, argument);
     }
 
     private sealed class Unresolved(int offset) : ICalledMethodResolver

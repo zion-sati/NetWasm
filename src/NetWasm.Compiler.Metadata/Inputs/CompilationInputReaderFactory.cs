@@ -7,6 +7,11 @@ namespace NetWasm.Compiler.Metadata.Inputs;
 
 public static class CompilationInputReaderFactory
 {
-    public static ICompilationInputReader Create() =>
-        new CompilationInputReader(StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers());
+    public static ICompilationInputReader Create()
+    {
+        var signatures = new SignatureContentWriter();
+        return new CompilationInputReader(StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers(),
+            new EntityFingerprinterFactory(signatures), new AssemblyShapeFingerprinter(signatures),
+            new MethodBodyContentWriter(signatures, new IlContentWriter()));
+    }
 }

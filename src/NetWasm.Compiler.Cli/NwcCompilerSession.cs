@@ -77,6 +77,7 @@ internal sealed class NwcCompilerSession(INetWasmModuleCompiler compiler, IDispo
             NativeCallbackSupport = result.NativeCallbackSupport,
             SynchronousEntry = result.SynchronousEntry,
             Pieces = result.Pieces,
+            Patch = result.Patch,
         };
     }
 

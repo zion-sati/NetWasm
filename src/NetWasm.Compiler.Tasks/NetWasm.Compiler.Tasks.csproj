@@ -31,6 +31,7 @@
                       BuildReference="true"
                       PrivateAssets="all" />
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

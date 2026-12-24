@@ -82,9 +82,22 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
             resolver,
             buildState,
             metadata.Types);
+        var unusedValues = new ManagedValueLayoutState();
+        var removedObjects = new RemovedObjectLayoutBuilder(program, _objectLayoutBuilders.Create(
+            typeRepository,
+            fields,
+            typeFinder,
+            typeDefinitions,
+            identities,
+            entityBaseTypes,
+            identityBaseTypes,
+            target,
+            new ManagedTypeLayoutBuildState(unusedValues),
+            _valueLayoutResolvers.Create(typeDefinitions, fields, target, unusedValues)));
         var delegateOffsets = new DelegateFieldOffsetResolver(
             typeFinder,
             fields,
+            typeRepository,
             buildState);
         return new ManagedTypeLayoutCompiler(
             buildState,
@@ -94,6 +107,7 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
             methodValues,
             implicitObjects,
             valueTypes,
+            removedObjects,
             delegateOffsets);
     }
 }

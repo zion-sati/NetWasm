@@ -76,6 +76,8 @@ public sealed class RawModuleLinkSessionTests
                 Path.GetFullPath(Path.Combine(Path.GetTempPath(), "wasm-opt"))),
             new(BinaryenToolIds.WasmMerge,
                 Path.GetFullPath(Path.Combine(Path.GetTempPath(), "wasm-merge"))),
+            new(BinaryenToolIds.WasmCtorEval,
+                Path.GetFullPath(Path.Combine(Path.GetTempPath(), "wasm-ctor-eval"))),
         ]);
 
     private sealed class RecordingLinker : IRawModuleLinker

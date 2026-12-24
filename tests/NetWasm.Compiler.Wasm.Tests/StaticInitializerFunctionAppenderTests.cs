@@ -21,7 +21,7 @@ public sealed class StaticInitializerFunctionAppenderTests
         Assert.Empty(initializers.Requests);
         Assert.Null(failures.Request);
         var plan = new StaticInitializerFunctionPlan([
-            new("A", 100, 70, 240), new("B", 101, 71, 244)], 480, 102);
+            new("A", 100, 70, 240), new("B", 101, 71, 244)], new(480, 102));
 
         appender.Append(functions, plan);
 
@@ -30,6 +30,19 @@ public sealed class StaticInitializerFunctionAppenderTests
         Assert.Equal(3, functions.Count);
         Assert.Equal([CliValueKind.ManagedAddress, CliValueKind.ManagedReference], functions[2].Type.Parameters.ToArray());
         Assert.All(functions, function => Assert.Equal(CliValueKind.Void, function.Type.Result));
+    }
+
+    [Fact]
+    public void APlanWithoutAFailureAddsOnlyTheInitializers()
+    {
+        var failures = new RecordingFailures();
+        var functions = new List<WasmFunctionDefinition>();
+
+        new StaticInitializerFunctionAppender(new RecordingInitializers(), failures)
+            .Append(functions, new([new("A", 100, 70, 240)], null));
+
+        Assert.Equal("static.initialize<A>", Assert.Single(functions).Name);
+        Assert.Null(failures.Request);
     }
 
     private sealed class RecordingInitializers : IStaticInitializerFunctionEmitter

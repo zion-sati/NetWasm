@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler;
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Symbols;
 using NetWasm.TestInfrastructure;
@@ -104,11 +105,66 @@ public sealed class TypeSymbolSidecarCompilationTests
             WitWorld: "netwasm:platform/platform@1.0.0",
             EmitTypeNames: true));
 
-        Assert.DoesNotContain(compilation.Program.Methods.Values,
-            method => method.Method.CanonicalName.Contains("ProgramSidecars::LoadTypeSymbols", StringComparison.Ordinal));
+        Assert.False(CarriesLoader(compilation));
         var names = SymbolSidecarContents.Read(compilation.TypeSymbols!.Bytes).Texts;
         Assert.DoesNotContain("NoNameReads.EntryPoint", names);
     }
+
+    // Where the compiler knows the type, an optimized program holds that one name as text and no loader. A development
+    // build reads it from the sidecar as it reads any other.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None, WasmTarget.Wasm32, true)]
+    [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32, false)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32, false)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm64, false)]
+    public void AProgramThatReadsNamesOfKnownTypesCarriesNoLoader(
+        FinalWasmOptimization optimization, WasmTarget target, bool expectLoader)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("KnownNameReads", """
+            using System;
+            namespace KnownNameReads;
+            public static class EntryPoint
+            {
+                private static int Length<T>() => typeof(T).Name.Length + typeof(T).FullName!.Length + typeof(T).ToString().Length;
+                private static string Joined<T>() => "joined " + typeof(T);
+                private static int Compared(IComparable tuple)
+                {
+                    try { return tuple.CompareTo("other"); }
+                    catch (ArgumentException exception) { return exception.Message.Length; }
+                }
+                // The message for a comparison that contradicts itself prints either comparison.
+                private static int Sorted(int length)
+                {
+                    var numbers = new int[length];
+                    Array.Sort(numbers, static (x, y) => y - x);
+                    var texts = new string[length];
+                    Array.Sort(texts, static (x, y) => string.CompareOrdinal(y, x));
+                    return numbers.Length + texts.Length;
+                }
+                public static int Run(int input) => Length<int>() + Sorted(input) + new ReadOnlySpan<long>(new long[input]).ToString().Length +
+                    Joined<string>().Length + new System.Text.StringBuilder().GetType().Name.Length + Compared((input, "a"));
+            }
+            """);
+
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly,
+            [assets.CoreLib],
+            "KnownNameReads.EntryPoint",
+            "Run",
+            [new RequestedExport("run", "KnownNameReads.EntryPoint", "Run")],
+            Target: target,
+            WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld: "netwasm:platform/platform@1.0.0",
+            EmitTypeNames: true,
+            Optimization: optimization));
+
+        Assert.Equal(expectLoader, CarriesLoader(compilation));
+    }
+
+    private static bool CarriesLoader(CompilationResult compilation) => compilation.Program.Methods.Values.Any(method =>
+        method.Method.Definition.Name == "LoadTypeSymbols" &&
+        method.Method.DeclaringType.FullName == "System.Runtime.InteropServices.ProgramSidecars");
 
     [Theory]
     [InlineData(false, WasmTarget.Wasm32)]

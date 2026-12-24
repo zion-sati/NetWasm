@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Metadata;
 // Where a struct's definition and instance fields come from: the assembly being read, or the whole compilation.
 public interface INativeStructSource
 {
-    // The value type's definition and its instance fields in declaration order, or null when they cannot be read here.
+    // The definition of a value type or a delegate type and its instance fields in declaration order, or null when they cannot be
+    // read here.
     (TypeDefinitionModel Definition, ImmutableArray<FieldDefinitionModel> Fields)? Describe(CliTypeIdentity type);
 }
 
@@ -39,7 +40,8 @@ internal sealed record NativeStructField(
     FieldDefinitionModel Field, CliTypeIdentity Type, int Offset, int Size, NativeScalarForm? Conversion,
     NativeStructLayout? Nested)
 {
-    // A reference field Marshal's structure members convert (PlanStructure only): a string, a delegate or an inline array.
+    // A reference field: in a stub's struct a delegate or a string by its pointer, and in a structure Marshal's members convert
+    // also an inline string or array.
     public NativeReference? Reference { get; init; }
 }
 

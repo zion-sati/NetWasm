@@ -22,7 +22,7 @@ internal sealed class AwaitHelperSiblingFinder(ITypeFinder types, IMethodReposit
         ArgumentNullException.ThrowIfNull(helper);
         ArgumentNullException.ThrowIfNull(name);
         var awaited = DefinitionName(helper.Definition.Signature.ParameterSignatureTypes[0]);
-        var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName);
+        var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName, "an await of a virtual method");
         var method = runtime.Methods.Select(_methods.GetMethod).ContractMember(candidate => candidate.Name == name &&
             candidate.GenericArity == helper.Definition.GenericArity &&
             candidate.Signature.ParameterSignatureTypes.Length > 0 &&

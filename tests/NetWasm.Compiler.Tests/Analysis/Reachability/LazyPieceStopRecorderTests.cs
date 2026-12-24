@@ -52,7 +52,7 @@ public sealed class LazyPieceStopRecorderTests
 
     private MethodInstanceModel Method(string type, int index)
     {
-        var key = _closure.World.FindType(type).Methods[index];
+        var key = _closure.World.FindType(type, "a test").Methods[index];
         return _closure.World.ResolveMethodInstance(key.Assembly, key.MetadataToken, "", 0);
     }
 }

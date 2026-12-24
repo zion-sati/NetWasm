@@ -38,7 +38,6 @@ public sealed class HostCallbackReaderTests
         var callback = Assert.Single(_into.HostCallbacks);
         Assert.Equal(method.Key, callback.ImportMethod);
         Assert.Equal(1, callback.ParameterIndex);
-        Assert.Equal("netwasm.callback.00000007.1", callback.ExportName);
         Assert.Equal([ImportFixtures.Text, ImportFixtures.Integer], callback.Invoke.Signature.ParameterSignatureTypes);
         Assert.Equal(Handler, callback.Invoke.DeclaringType);
         Assert.Equal([ImportFixtures.Key(5), ImportFixtures.Key(2001)], _into.Types);

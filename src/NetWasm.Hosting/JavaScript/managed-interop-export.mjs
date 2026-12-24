@@ -28,12 +28,15 @@ import {
   scalarLowerer,
 } from "./interop-scalar-codec.mjs";
 import { observeManagedAsyncExport } from "./managed-async-export-observer.mjs";
+import { isEngineCrash } from "./engine-crash.mjs";
+import { isStackExhaustion } from "./stack-exhaustion.mjs";
 
 const requestKeys = [
   "descriptor", "exceptionReporter", "getMemory", "handles", "instance", "target", "targetLayout",
 ];
 const optionalRequestKeys = new Set([
-  "assertAvailable", "consumeExceptionPayload", "enterExport", "observeAsyncExport", "staging", "takeExportFailure",
+  "assertAvailable", "consumeExceptionPayload", "enterExport", "observeAsyncExport",
+  "observeCrash", "staging", "takeExportFailure",
 ]);
 
 // A host without the runtime's allocator, such as a test of other values, takes no number array. It stages
@@ -71,12 +74,14 @@ export function createManagedInteropExport(request) {
     targetLayout,
     assertAvailable = () => {},
     observeAsyncExport = observeManagedAsyncExport,
+    observeCrash = () => {},
     enterExport = () => () => {},
     consumeExceptionPayload,
     takeExportFailure = () => null,
   } = request;
   if (typeof assertAvailable !== "function" || typeof observeAsyncExport !== "function"
-      || typeof enterExport !== "function" || typeof takeExportFailure !== "function") {
+      || typeof enterExport !== "function" || typeof observeCrash !== "function"
+      || typeof takeExportFailure !== "function") {
     throw new TypeError("managed interop export lifetime actions are invalid");
   }
   if (request.staging !== undefined && (request.staging === null || typeof request.staging !== "object"
@@ -130,9 +135,24 @@ export function createManagedInteropExport(request) {
           managedType: terminalEvent.typeId,
         }));
       }
+      observeCrash(cause);
+      throw cause;
+    }
+    // The engine's error for a call stack that ran out, which no managed code threw, reaches the caller as a trap does.
+    if (isStackExhaustion(cause)) {
+      observeCrash(cause);
       throw cause;
     }
     return offeredOr(new NetWasmManagedError(name, { cause }));
+  };
+  // A crash while an asynchronous export's task is read is the module's too.
+  const readTask = read => {
+    try {
+      return read();
+    } catch (cause) {
+      if (isEngineCrash(cause)) observeCrash(cause);
+      throw cause;
+    }
   };
   if (signature.asyncReturn == null) {
     const direct = createDirectExport({
@@ -172,11 +192,13 @@ export function createManagedInteropExport(request) {
         const normalizedHandle = normalizeInteropHandle(value);
         result = abandonOnAbort(signal, observeAsyncExport({
           name,
-          readStatus: () => instance.exports[signature.statusExport](normalizedHandle),
+          readStatus: () => readTask(() => instance.exports[signature.statusExport](normalizedHandle)),
           // The completed task's result is read as a synchronous export's is.
           readResult: () => liftReturn === null ? undefined : liftReturn(
-            instance.exports[signature.resultExport](normalizedHandle), getMemory, handles, target, targetLayout),
-          complete: () => consumeExceptionPayload(instance.exports[signature.completeExport](normalizedHandle)),
+            readTask(() => instance.exports[signature.resultExport](normalizedHandle)),
+            getMemory, handles, target, targetLayout),
+          complete: () => consumeExceptionPayload(
+            readTask(() => instance.exports[signature.completeExport](normalizedHandle))),
         }));
       } else {
         result = liftReturn === null

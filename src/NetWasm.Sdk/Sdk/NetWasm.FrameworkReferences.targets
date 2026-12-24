@@ -10,7 +10,7 @@
           AfterTargets="ResolveReferences"
           BeforeTargets="CoreCompile"
           DependsOnTargets="ResolveReferences"
-          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmSdkPackTaskAssemblyFile)' != ''">
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmSdkPackTaskAssemblyFile)' != '' AND '$(_NetWasmBarebones)' != 'true'">
     <ItemGroup>
       <_NetWasmFrameworkPlatformReference Include="@(ReferencePath)"
         Condition="'%(ReferencePath.NuGetPackageId)' == 'NetWasm.Ref' AND '%(ReferencePath.Filename)' == 'NetWasm.CoreLib'" />

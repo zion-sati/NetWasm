@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Security;
 namespace MarshalFixture;
+
 public static class EntryPoint
 {
     static bool Throws<T>(Action action) where T : Exception
@@ -137,13 +138,20 @@ public static class EntryPoint
         Marshal.SetLastPInvokeError(13);
         if (Marshal.GetLastPInvokeErrorMessage() != "Permission denied" || Marshal.GetPInvokeErrorMessage(2) != "No such file or directory") return 51;
         if (Marshallers() is var marshallers and not 0) return marshallers;
+        // A delegate keeps one native pointer, which gives the delegate back.
+        Action called = () => { };
+        var pointer = Marshal.GetFunctionPointerForDelegate(called);
+        if (pointer == IntPtr.Zero || Marshal.GetFunctionPointerForDelegate(called) != pointer ||
+            !ReferenceEquals(Marshal.GetDelegateForFunctionPointer<Action>(pointer), called)) return 58;
+        GC.KeepAlive(called);
 #if !DESKTOP_ORACLE
-        // NetWasm boundaries: no COM vtables, no last-error state, no trampolines or type reflection.
+        // NetWasm boundaries: no COM vtables, no last-error state, no delegate whose type is not known when building, no type
+        // reflection.
         if (!Throws<PlatformNotSupportedException>(() => Marshal.AddRef((IntPtr)8)) || !Throws<PlatformNotSupportedException>(() => Marshal.Release((IntPtr)8))) return 34;
         if (!Throws<PlatformNotSupportedException>(() => Marshal.QueryInterface((IntPtr)8, Guid.Empty, out _))) return 35;
         Marshal.SetLastPInvokeError(2);
         if (Marshal.GetLastWin32Error() != 2 || Marshal.GetHRForLastWin32Error() != unchecked((int)0x80070002)) return 36;
-        if (!Throws<PlatformNotSupportedException>(() => Marshal.GetFunctionPointerForDelegate(new Action(() => { }))) || !Throws<PlatformNotSupportedException>(() => Marshal.GetDelegateForFunctionPointer<Action>((IntPtr)8))) return 37;
+        if (!Throws<PlatformNotSupportedException>(() => Marshal.GetFunctionPointerForDelegate((Delegate)new Action(() => { })))) return 37;
         if (!Throws<PlatformNotSupportedException>(() => Marshal.GenerateGuidForType(typeof(int))) || !Throws<PlatformNotSupportedException>(() => Marshal.GenerateProgIdForType(typeof(int)))) return 38;
         if (!Throws<PlatformNotSupportedException>(() => Marshal.PrelinkAll(typeof(EntryPoint)))) return 39;
 #pragma warning disable CS0618

@@ -31,4 +31,11 @@ internal sealed record NonNullBlockOutcome(
     int TestedSuccessor,
     bool Returns,
     ImmutableHashSet<string>? Returned,
-    List<NonNullFieldStore> FieldStores);
+    List<NonNullFieldStore> FieldStores)
+{
+    // Whether the block ends with a null test of a reference that is not null whatever any method returns.
+    public bool ProvenTest { get; init; }
+
+    // The offsets of the block's callvirts and reads of a type on such a reference, or null where it has none.
+    public List<int>? ProvenReceivers { get; init; }
+}

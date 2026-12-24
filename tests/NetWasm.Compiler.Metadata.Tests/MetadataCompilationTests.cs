@@ -165,13 +165,13 @@ public sealed class MetadataCompilationTests
             "[Signature.Library]Signature.Library.Box`1<primitive:string>",
             localType.CanonicalName);
 
-        var pair = typeFinder.FindType("Signature.Library.Pair");
+        var pair = typeFinder.FindType("Signature.Library.Pair", "a test");
         Assert.True(pair.IsValueType);
         Assert.Equal(
             ["primitive:i4", "primitive:string"],
             pair.Fields.Select(fields.GetField)
                 .Select(field => field.SignatureType.CanonicalName));
-        var inner = typeFinder.FindType("Signature.Library.Outer+Inner");
+        var inner = typeFinder.FindType("Signature.Library.Outer+Inner", "a test");
         Assert.Equal(
             "[Signature.Library]Signature.Library.Outer+Inner",
             typeIdentities.GetTypeIdentity(inner.Key).CanonicalName);

@@ -108,7 +108,7 @@ public sealed class ContextChangeFactProgramReducerTests
 
     private sealed class Types : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => fullName switch
+        public TypeDefinitionModel FindType(string fullName, string feature) => fullName switch
         {
             "System.Runtime.CompilerServices.RuntimeAsync" =>
                 new(RuntimeKey, "System.Runtime.CompilerServices", "RuntimeAsync", false, [], [Query.Key]),

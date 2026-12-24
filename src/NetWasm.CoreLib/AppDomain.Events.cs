@@ -5,7 +5,7 @@
 // - DomainUnload: never, as upstream's (the one domain is never unloaded).
 // - UnhandledException: an exception escaping Main aborts the instance; raising the event first is a project
 //   opt-in, not yet available, so it is not raised.
-// - ProcessExit: not raised yet; raising it on the exit path must not cost a program that never subscribes.
+// - ProcessExit: when the process exits, as upstream's; not after an exception that escapes Main, or a fail-fast.
 // - FirstChanceException: not raised (it needs a hook on every throw).
 
 using System.Runtime.ExceptionServices;
@@ -20,8 +20,9 @@ public sealed partial class AppDomain
         remove { AppContext.UnhandledException -= value; }
     }
 
-#pragma warning disable CS0067 // DomainUnload is never raised; ProcessExit is not raised yet (see above)
+#pragma warning disable CS0067 // DomainUnload is never raised (see above)
     public event EventHandler? DomainUnload;
+#pragma warning restore CS0067
 
     public event EventHandler<FirstChanceExceptionEventArgs>? FirstChanceException
     {
@@ -29,6 +30,9 @@ public sealed partial class AppDomain
         remove { AppContext.FirstChanceException -= value; }
     }
 
-    public event EventHandler? ProcessExit;
-#pragma warning restore CS0067
+    public event EventHandler? ProcessExit
+    {
+        add { AppContext.ProcessExit += value; }
+        remove { AppContext.ProcessExit -= value; }
+    }
 }

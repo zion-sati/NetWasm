@@ -287,6 +287,8 @@ jobs:
             dotnet test NetWasm.slnx -c Release --no-build --no-restore \
               --disable-build-servers --nologo \
               --filter 'FullyQualifiedName!~NetWasm.Compiler.Tests.&FullyQualifiedName!~NetWasm.Runtime.Pack.Tests.&Category!=Performance'
+            # The relaxed SIMD build option, with and without it at each compiler mode, on an engine that has the instructions.
+            NETWASM_RELAXED_SIMD_ARTIFACT_DIR="$RUNNER_TEMP/relaxed-simd" bash tests/end-to-end/relaxed-simd/run.sh node
           fi
 
 
@@ -961,9 +963,9 @@ jobs:
             runner: windows-11-vs2026-arm
             rid: win-arm64
           - group: applications
-            kinds: command worker wit
+            kinds: command command-runs worker wit
           - group: page
-            kinds: page hosts timezone
+            kinds: page hosts behavior timezone shim
           - group: issue-89
             kinds: issue89-method-group issue89-finalization issue89-static-roots
           # The command and worker fixtures again, split: the applications group runs them with the default,

@@ -14,6 +14,5 @@ internal interface IModuleDataPlanner
         IReadOnlyList<EntityKey> directInitializers,
         IReadOnlyList<string> constructedInitializers,
         bool reserveNativeCallbackReadiness,
-        SidecarDescriptor? sidecars = null,
-        bool reserveStateRegistrationGuard = false);
+        SidecarDescriptor? sidecars = null);
 }

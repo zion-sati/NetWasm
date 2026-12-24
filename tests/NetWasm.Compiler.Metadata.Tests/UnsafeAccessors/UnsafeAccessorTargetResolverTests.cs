@@ -790,7 +790,7 @@ public sealed class UnsafeAccessorTargetResolverTests
         public CliTypeIdentity Read(FieldDefinitionModel field) => throw new NotSupportedException();
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) { ResolvedOwner = identity; return OwnerDefinition; }
         public UnsafeAccessorMemberMatch Resolve(UnsafeAccessorMemberRequest request) { Requests.Add(request); return Match; }
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             ExceptionNames.Add(fullName);
             var owner = new EntityKey(Assembly, 0x02000010 + ExceptionNames.Count);

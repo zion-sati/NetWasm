@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Generic;
 using System.Linq;
 
 namespace NetWasm.Compiler.Core;
@@ -50,46 +49,13 @@ public static partial class PackedSimdInstructions
     public static bool TryGet(MethodDefinitionModel method, out PackedSimdInstruction instruction)
     {
         instruction = default;
-        return method.IsStatic && method.GenericArity == 0 &&
-            TryKey(method.Name, method.Signature.ParameterSignatureTypes, out var key) &&
+        return PackedSimdOverloadKey.TryCreate(method, out var key) &&
             Table.TryGetValue(key, out instruction);
     }
 
     // Whether the overload's elements or scalars are nint or nuint.
     public static bool IsNativeWidth(MethodSignatureModel signature) =>
         signature.ParameterSignatureTypes.Append(signature.ReturnSignatureType)
-            .Select(Element)
+            .Select(PackedSimdOverloadKey.Element)
             .Any(name => name is "primitive:nativeint" or "primitive:nativeuint");
-
-    private static bool TryKey(string name, IEnumerable<CliTypeIdentity> parameters, out string key)
-    {
-        var tokens = new List<string>();
-        foreach (var parameter in parameters)
-        {
-            var prefix = parameter.Shape switch
-            {
-                CliTypeShape.GenericInstantiation when
-                    parameter.ElementType!.FullName == "System.Runtime.Intrinsics.Vector128`1" => "v:",
-                CliTypeShape.UnmanagedPointer => "p:",
-                CliTypeShape.Primitive => "s:",
-                _ => null,
-            };
-            var element = Element(parameter);
-            if (prefix is null || !element.StartsWith("primitive:", System.StringComparison.Ordinal))
-            {
-                key = "";
-                return false;
-            }
-            tokens.Add(prefix + element["primitive:".Length..]);
-        }
-        key = $"{name}({string.Join(',', tokens)})";
-        return true;
-    }
-
-    private static string Element(CliTypeIdentity type) => type.Shape switch
-    {
-        CliTypeShape.GenericInstantiation when type.TypeArguments is [var element] => element.CanonicalName,
-        CliTypeShape.UnmanagedPointer => type.ElementType!.CanonicalName,
-        _ => type.CanonicalName,
-    };
 }

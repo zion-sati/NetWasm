@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.NativeStructs;
@@ -18,6 +19,7 @@ internal sealed class StructMarshallingDataCollector(
     IFieldRepository fields,
     ImmutableArray<MethodDefinitionModel> methods,
     INativeStructurePlanner structures,
+    INativeDelegateMarshallerResolver delegateMarshallers,
     ReachableProgram program,
     ManagedTypeLayouts types,
     ManagedStaticDataBuildState state) : IStructMarshallingDataCollector
@@ -42,6 +44,8 @@ internal sealed class StructMarshallingDataCollector(
         throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly INativeStructurePlanner _structures = structures ?? throw new ArgumentNullException(nameof(structures));
+    private readonly INativeDelegateMarshallerResolver _delegateMarshallers = delegateMarshallers ??
+        throw new ArgumentNullException(nameof(delegateMarshallers));
     private readonly ReachableProgram _program = program ?? throw new ArgumentNullException(nameof(program));
     private readonly ManagedTypeLayouts _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly ManagedStaticDataBuildState _state = state ?? throw new ArgumentNullException(nameof(state));
@@ -196,6 +200,14 @@ internal sealed class StructMarshallingDataCollector(
                     yield return step;
                 continue;
             }
+            if (field.Reference is { Kind: NativeReferenceKind.Delegate })
+            {
+                yield return new(NativeConversionKind.Delegate, managed, native, field.Size)
+                {
+                    TypeId = MarshallerTypeId(field.Field.SignatureType.Unmodified()),
+                };
+                continue;
+            }
             if (field.Reference is { } reference)
             {
                 // An embedded class or an array of structures converts through its type's own descriptor, and an
@@ -227,13 +239,18 @@ internal sealed class StructMarshallingDataCollector(
     // program creates.
     private int TypeId(CliTypeIdentity type) => _types.Objects[_typeDefinitions.ResolveTypeIdentity(type).Key].TypeId;
 
+    // The ID of the type that converts a delegate field, or 0 when the program converts none of that type.
+    private int MarshallerTypeId(CliTypeIdentity type) =>
+        _delegateMarshallers.Resolve(type) is { } marshaller && _types.ConstructedObjects.TryGetValue(marshaller, out var layout)
+            ? layout.TypeId
+            : 0;
+
     private static NativeConversionKind Kind(NativeReferenceKind kind) => kind switch
     {
         NativeReferenceKind.Utf8Pointer => NativeConversionKind.Utf8String,
         NativeReferenceKind.Utf16Pointer => NativeConversionKind.Utf16String,
         NativeReferenceKind.Utf8Inline => NativeConversionKind.Utf8Inline,
         NativeReferenceKind.Utf16Inline => NativeConversionKind.Utf16Inline,
-        NativeReferenceKind.Delegate => NativeConversionKind.Delegate,
         NativeReferenceKind.ArrayCopy => NativeConversionKind.ArrayCopy,
         NativeReferenceKind.ArrayBoolean => NativeConversionKind.ArrayBoolean,
         NativeReferenceKind.ArrayAnsi => NativeConversionKind.ArrayAnsi,

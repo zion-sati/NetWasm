@@ -143,11 +143,14 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.StringLayout:
                 _ = data.GetStringLayout(key);
                 return true;
+            case UnitQueryKind.StringLiterals:
+                _ = key == "start" ? data.StringLiteralsStart : data.StringLiteralsEnd;
+                return true;
             case UnitQueryKind.StaticDataEnd:
                 _ = data.StaticDataEnd;
                 return true;
-            case UnitQueryKind.StaticRootAddresses:
-                _ = data.StaticRootAddresses;
+            case UnitQueryKind.StaticRootTable:
+                _ = data.StaticRootTableAddress;
                 return true;
             case UnitQueryKind.DataSegments:
                 _ = data.DataSegments;

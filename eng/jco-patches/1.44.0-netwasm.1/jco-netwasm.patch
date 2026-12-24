@@ -1,0 +1,2814 @@
+diff --git a/crates/js-component-bindgen/runtime/runtime-all.js b/crates/js-component-bindgen/runtime/runtime-all.js
+index 32ee3840441eafa16d4a5ef74f62fa69c4547da1..760db6546c19197e289805ab94914994e48fdf12 100644
+--- a/crates/js-component-bindgen/runtime/runtime-all.js
++++ b/crates/js-component-bindgen/runtime/runtime-all.js
+@@ -1,5 +1,5 @@
+-// @bytecodealliance/jco-cm-runtime@0.0.3
+-// generated from commit 6c27b3dbf303abdaa5126bd3e2124cf0066e1382
++// @bytecodealliance/jco-cm-runtime@0.0.4
++// generated from commit 39bd7e2731e644a4906045a405f06f5320dcb84d-dirty
+ //#region runtime/runtime.js
+ /** Experimental JavaScript Component Model runtime contract, independent of package version. */
+ const CM_RUNTIME_API_VERSION = 1;
+@@ -681,7 +681,7 @@ function checkForDeadlock(context) {
+ 		}
+ 		if (storeAsyncState.pendingHostOperations > 0) return;
+ 		for (const state of asyncState.values()) if (state.hasPendingSchedulerWork()) {
+-			state.runTickLoop();
++			state.startTickLoop();
+ 			return;
+ 		}
+ 		trapBlockedStore(context, void 0);
+@@ -910,6 +910,11 @@ function setAllError(states) {
+ const TICK_DONE = "done";
+ const TICK_RESUMED = "resumed";
+ const TICK_IDLE = "idle";
++/** What the tick loop has scheduled while a tick runs: nothing, but it is running. */
++const TICKING = {
++	cancel: () => {},
++	idlePoll: false
++};
+ const IDLE_POLL_MS = 10;
+ function afterDelay(callback, ms) {
+ 	const handle = setTimeout(callback, ms);
+@@ -944,7 +949,7 @@ function defineComponentAsyncState() {
+ 		#backpressureWaiters = 0n;
+ 		#handlers = [];
+ 		#nextHandlerID = 0n;
+-		/** Cancels the scheduled tick while the tick loop runs. */
++		/** The scheduled tick while the tick loop runs. A wakeup brings one that is an idle poll forward. */
+ 		#tickLoop = null;
+ 		#onExclusiveReleaseHandlers;
+ 		#mayLeave = true;
+@@ -1029,6 +1034,7 @@ function defineComponentAsyncState() {
+ 		setBackpressure(v) {
+ 			this.#backpressure = v;
+ 			for (const handler of this.#handlers.filter((handler) => handler.event === "backpressure-change")) handler.fn(v);
++			this.wakeTickLoop();
+ 			return this.#backpressure;
+ 		}
+ 		getBackpressure() {
+@@ -1477,7 +1483,7 @@ function defineComponentAsyncState() {
+ 			return top !== void 0 && top.componentIdx !== this.#componentIdx;
+ 		}
+ 		stop() {
+-			this.#tickLoop?.();
++			this.#tickLoop?.cancel();
+ 			this.#tickLoop = null;
+ 			this.abandonLockWaiters();
+ 			this.abandonEntrySlotWaiters();
+@@ -1492,23 +1498,52 @@ function defineComponentAsyncState() {
+ 			}
+ 			for (const thread of [...this.#suspendedThreadsByRef.keys()]) this.resumeThread(thread);
+ 		}
++		/** Start the tick loop, or bring its next tick forward if it is idle: a thread may be ready. */
+ 		runTickLoop() {
++			this.startTickLoop();
++			this.wakeTickLoop();
++		}
++		/** Start the tick loop unless it is running already. */
++		startTickLoop() {
+ 			if (this.#context.storeTrap.stopped || this.#tickLoop !== null) return;
+-			const run = () => {
+-				if (this.#context.storeTrap.stopped) {
+-					this.#tickLoop = null;
+-					return;
+-				}
+-				const result = this.tick();
+-				if (this.#context.storeTrap.stopped || result === TICK_DONE) {
+-					this.#tickLoop = null;
+-					return;
+-				}
+-				if (result === TICK_IDLE) checkForDeadlock(this.#context.deadlock);
+-				this.#tickLoop = result === TICK_RESUMED ? onNextMacrotask(run) : afterDelay(run, IDLE_POLL_MS);
++			this.#tickNext();
++		}
++		#tickNext() {
++			this.#tickLoop = {
++				cancel: onNextMacrotask(this.#runTick),
++				idlePoll: false
+ 			};
+-			this.#tickLoop = onNextMacrotask(run);
+ 		}
++		/**
++		* Tick in the next macrotask if the tick loop is idle, because something that a
++		* suspended thread may wait on has changed. Polling remains for what nothing reports.
++		*/
++		wakeTickLoop() {
++			if (!this.#tickLoop?.idlePoll) return;
++			this.#tickLoop.cancel();
++			this.#tickNext();
++		}
++		#runTick = () => {
++			if (this.#context.storeTrap.stopped) {
++				this.#tickLoop = null;
++				return;
++			}
++			this.#tickLoop = TICKING;
++			const result = this.tick();
++			if (this.#context.storeTrap.stopped || result === TICK_DONE) {
++				this.#tickLoop = null;
++				return;
++			}
++			if (result === TICK_RESUMED) {
++				this.#tickNext();
++				return;
++			}
++			checkForDeadlock(this.#context.deadlock);
++			this.#tickLoop = {
++				cancel: afterDelay(this.#runTick, IDLE_POLL_MS),
++				idlePoll: true
++			};
++		};
+ 		tick() {
+ 			const held = this.#heldBySyncCall();
+ 			for (const [thread, meta] of this.#suspendedThreadsByRef) {
+@@ -1531,7 +1566,9 @@ function defineComponentAsyncState() {
+ 		createWaitable(args) {
+ 			const Waitable = this.#context.Waitable;
+ 			if (!Waitable) throw new TypeError("this component state does not support waitables");
+-			return new Waitable({ target: args?.target });
++			const waitable = new Waitable({ target: args?.target });
++			waitable.setScheduler?.(this);
++			return waitable;
+ 		}
+ 	};
+ }
+@@ -2777,8 +2814,14 @@ function defineManagedBuffer() {
+ 			this.#ptr = this.#start;
+ 			this.capacity = args.capacity;
+ 			this.#elemMeta = args.elemMeta;
+-			if (args.data !== void 0 && !Array.isArray(args.data)) throw new TypeError("host-only data must be an array");
+-			this.#hostOnlyData = args.data;
++			if (args.data instanceof Uint8Array && args.elemMeta.payloadTypeName === "U8") {
++				this.#hostBytes = args.data;
++				this.#hostByteLength = args.data.length;
++				this.#hostOnlyData = [];
++			} else {
++				if (args.data !== void 0 && !Array.isArray(args.data)) throw new TypeError("host-only data must be an array");
++				this.#hostOnlyData = args.data;
++			}
+ 			this.target = args.target;
+ 		}
+ 		setTarget(tgt) {
+@@ -2971,7 +3014,6 @@ function initializeManagedBufferClass(context) {
+ function defineBufferManager() {
+ 	return class BufferManager {
+ 		#ManagedBuffer;
+-		#buffers = /* @__PURE__ */ new Map();
+ 		#bufferIDs = /* @__PURE__ */ new Map();
+ 		constructor(ManagedBuffer) {
+ 			this.#ManagedBuffer = ManagedBuffer;
+@@ -2986,13 +3028,7 @@ function defineBufferManager() {
+ 			this.#bufferIDs.set(componentIdx, next);
+ 			return next;
+ 		}
+-		getBuffer(componentIdx, bufferID) {
+-			DEBUG: debugLog("[BufferManager#getBuffer()] args", {
+-				componentIdx,
+-				bufferID
+-			});
+-			return this.#buffers.get(componentIdx)?.get(bufferID);
+-		}
++		/** Create a buffer, which lives as long as the copy that uses it: the manager keeps only its ID. */
+ 		createBuffer(args) {
+ 			DEBUG: debugLog("[BufferManager#createBuffer()] args", args);
+ 			if (!args || typeof args !== "object") throw new TypeError("missing/invalid argument object");
+@@ -3001,32 +3037,19 @@ function defineBufferManager() {
+ 			if (args.count === void 0) throw new TypeError("missing/invalid obj count");
+ 			if (!args.elemMeta) throw new TypeError("missing/invalid element metadata for use with managed buffer");
+ 			const { componentIdx } = args;
+-			if (!this.#buffers.has(componentIdx)) this.#buffers.set(componentIdx, /* @__PURE__ */ new Map());
+-			const instanceBuffers = this.#buffers.get(componentIdx);
+-			const nextBufID = this.getNextBufferID(componentIdx);
+-			const buffer = new this.#ManagedBuffer({
+-				componentIdx,
+-				memory: args.memory,
+-				start: args.start,
+-				capacity: args.count,
+-				elemMeta: args.elemMeta,
+-				data: args.data,
+-				target: args.target
+-			});
+-			if (instanceBuffers.has(nextBufID)) throw new Error(`managed buffer with ID [${nextBufID}] already exists`);
+-			instanceBuffers.set(nextBufID, buffer);
+ 			return {
+-				id: nextBufID,
+-				buffer
++				id: this.getNextBufferID(componentIdx),
++				buffer: new this.#ManagedBuffer({
++					componentIdx,
++					memory: args.memory,
++					start: args.start,
++					capacity: args.count,
++					elemMeta: args.elemMeta,
++					data: args.data,
++					target: args.target
++				})
+ 			};
+ 		}
+-		deleteBuffer(componentIdx, bufferID) {
+-			DEBUG: debugLog("[BufferManager#deleteBuffer()] args", {
+-				componentIdx,
+-				bufferID
+-			});
+-			return this.#buffers.get(componentIdx)?.delete(bufferID);
+-		}
+ 	};
+ }
+ let sharedBufferManager;
+@@ -4086,6 +4109,7 @@ function defineWaitable() {
+ 		#waitableSet = null;
+ 		#hasSyncWaiter = false;
+ 		#idx = null;
++		#scheduler = null;
+ 		target;
+ 		constructor(args) {
+ 			const { componentIdx } = args;
+@@ -4116,6 +4140,9 @@ function defineWaitable() {
+ 		setTarget(tgt) {
+ 			this.target = tgt;
+ 		}
++		setScheduler(scheduler) {
++			this.#scheduler = scheduler;
++		}
+ 		#resetPromise() {
+ 			const { promise, resolve, reject } = promiseWithResolvers();
+ 			this.#promise = promise;
+@@ -4140,6 +4167,7 @@ function defineWaitable() {
+ 				inSet: this.#waitableSet
+ 			});
+ 			this.#pendingEventFn = fn;
++			this.#scheduler?.wakeTickLoop();
+ 		}
+ 		getPendingEvent() {
+ 			DEBUG: debugLog("[Waitable#getPendingEvent()] args", {
+@@ -6115,13 +6143,15 @@ function defineAsyncTask() {
+ 		createSubtask(args) {
+ 			DEBUG: debugLog("[AsyncTask#createSubtask()] args", args);
+ 			const { componentIdx, childTask, callMetadata, fnName, isAsync, isManualAsync } = args;
+-			if (!getOrCreateAsyncState(this.#context.lookup, this.#componentIdx)) throw new Error(`invalid/missing async state for component idx [${componentIdx}]`);
++			const cstate = getOrCreateAsyncState(this.#context.lookup, this.#componentIdx);
++			if (!cstate) throw new Error(`invalid/missing async state for component idx [${componentIdx}]`);
+ 			const { AsyncSubtask, Waitable } = this.#context;
+ 			if (!AsyncSubtask || !Waitable) throw new TypeError("this task context does not support subtasks");
+ 			const waitable = new Waitable({
+ 				componentIdx: this.#componentIdx,
+ 				target: `subtask (internal ID [${this.#id}])`
+ 			});
++			waitable.setScheduler?.(cstate);
+ 			const newSubtask = new AsyncSubtask({
+ 				componentIdx,
+ 				childTask,
+@@ -6479,6 +6509,7 @@ function defineAsyncSubtask() {
+ 				this.#hostPendingResult = null;
+ 			}
+ 			this.setResult(subtaskValue);
++			if (this.#componentIdx >= 0) this.#getComponentState().wakeTickLoop();
+ 			for (const f of this.#onResolveHandlers ?? NONE) try {
+ 				f(subtaskValue);
+ 			} catch (err) {
+@@ -7348,6 +7379,13 @@ function createStream(_context, cstate, args) {
+ 	const writeEndHandle = writeEnd.handle();
+ 	writeWaitable.setTarget(`waitable for stream write end (waitable [${writeEndWaitableIdx}])`);
+ 	writeEnd.setTarget(`stream write end (waitable [${writeEndWaitableIdx}])`);
++	stream.setReleaseFn?.(() => {
++		_context.streams.remove(stream.globalStreamMapRep());
++		if (cstate.handles.get(writeEndWaitableIdx) === writeEnd) {
++			cstate.handles.remove(writeEndWaitableIdx);
++			localStreamTable.remove(writeEndHandle);
++		}
++	});
+ 	return {
+ 		writeEnd,
+ 		writeEndWaitableIdx,
+@@ -7382,8 +7420,10 @@ function addStreamEndToTable(_context, args) {
+ 	const handle = table.insert(streamEnd);
+ 	streamEnd.setHandle(handle);
+ 	streamEnd.setStreamTableIdx(tableIdx);
+-	const waitableIdx = getOrCreateAsyncState(_context.lookup, componentIdx).handles.insert(streamEnd);
++	const cstate = getOrCreateAsyncState(_context.lookup, componentIdx);
++	const waitableIdx = cstate.handles.insert(streamEnd);
+ 	streamEnd.setWaitableIdx(waitableIdx);
++	streamEnd.getWaitable().setScheduler?.(cstate);
+ 	DEBUG: debugLog("[addStreamEndToTable()] added stream end", {
+ 		tableIdx,
+ 		table,
+@@ -7413,6 +7453,23 @@ function removeStreamEndFromTable(_context, args) {
+ 	if (!removed) throw new Error(`failed to remove streamEnd from table (handle [${handle}]), table [${tableIdx}], component [${componentIdx}])`);
+ 	return streamEnd;
+ }
++/**
++* Drop an end that was lifted to the host. It leaves the tables of the instance it was lifted
++* from, as when a guest drops its end.
++*
++* @param _context - the tables that hold the end
++* @param streamEnd - the end the host has finished with
++*/
++function dropLiftedStreamEnd(_context, streamEnd) {
++	if (streamEnd.isDropped()) return;
++	const tableIdx = streamEnd.streamTableIdx();
++	const streamWaitableIdx = streamEnd.waitableIdx();
++	if (getOrCreateAsyncState(_context.lookup, _context.tables[tableIdx].componentIdx).handles.get(streamWaitableIdx) === streamEnd) removeStreamEndFromTable(_context, {
++		tableIdx,
++		streamWaitableIdx
++	});
++	streamEnd.drop({ allowPendingEvent: true });
++}
+ 
+ //#endregion
+ //#region runtime/intrinsics/future/state.js
+@@ -7455,6 +7512,13 @@ function createFuture(_context, cstate, args) {
+ 	const writeEndHandle = writeEnd.handle();
+ 	writeWaitable.setTarget(`waitable for future write end (waitable [${writeEndWaitableIdx}])`);
+ 	writeEnd.setTarget(`future write end (waitable [${writeEndWaitableIdx}])`);
++	future.setReleaseFn?.(() => {
++		_context.futures.remove(future.globalFutureMapRep());
++		if (cstate.handles.get(writeEndWaitableIdx) === writeEnd) {
++			cstate.handles.remove(writeEndWaitableIdx);
++			futureTable.remove(writeEndHandle);
++		}
++	});
+ 	return {
+ 		writeEnd,
+ 		writeEndWaitableIdx,
+@@ -7491,8 +7555,10 @@ function addFutureEndToTable(_context, args) {
+ 	const handle = table.insert(futureEnd);
+ 	futureEnd.setHandle(handle);
+ 	futureEnd.setFutureTableIdx(tableIdx);
+-	const waitableIdx = getOrCreateAsyncState(_context.lookup, componentIdx).handles.insert(futureEnd);
++	const cstate = getOrCreateAsyncState(_context.lookup, componentIdx);
++	const waitableIdx = cstate.handles.insert(futureEnd);
+ 	futureEnd.setWaitableIdx(waitableIdx);
++	futureEnd.getWaitable().setScheduler?.(cstate);
+ 	DEBUG: debugLog("[addFutureEndToTable()] added future end", {
+ 		tableIdx,
+ 		table,
+@@ -7523,6 +7589,25 @@ function removeFutureEndFromTable(_context, args) {
+ 	if (!removed) throw new Error(`failed to remove futureEnd from table (handle [${handle}]), table [${tableIdx}], component [${componentIdx}])`);
+ 	return futureEnd;
+ }
++/**
++* Name what happens once the host has read or dropped an end that was lifted to it: the end
++* leaves the tables of the instance it was lifted from, as when a guest drops its end.
++*
++* @param _context - the tables that hold the end
++* @param futureEnd - the end being lifted
++* @param onRelease - also called when the host has finished with the end
++*/
++function releaseLiftedFutureEnd(_context, futureEnd, onRelease) {
++	futureEnd.setHostReleaseFn?.(() => {
++		onRelease?.();
++		const tableIdx = futureEnd.futureTableIdx();
++		const futureWaitableIdx = futureEnd.waitableIdx();
++		if (getOrCreateAsyncState(_context.lookup, _context.tables[tableIdx].componentIdx).handles.get(futureWaitableIdx) === futureEnd) removeFutureEndFromTable(_context, {
++			tableIdx,
++			futureWaitableIdx
++		});
++	});
++}
+ 
+ //#endregion
+ //#region runtime/intrinsics/decode-utf8.js
+@@ -8313,6 +8398,7 @@ function liftFlatFuture(_context, meta) {
+ 		if (futureEnd.isDoneState()) throw new _context.RuntimeError("cannot lift future after previous read succeeded");
+ 		if (!futureEnd.isIdleState()) throw new _context.RuntimeError("futures must be in idle state");
+ 		if (futureEnd.isInSet()) throw new _context.RuntimeError("cannot lift future while it's in a waitable set");
++		releaseLiftedFutureEnd(_context, futureEnd);
+ 		return [futureEnd.promise(), ctx];
+ 	};
+ }
+@@ -8355,9 +8441,7 @@ function liftFlatStream(_context, meta) {
+ 			readFn: (opts) => {
+ 				return streamEnd.read(opts);
+ 			},
+-			dropFn: () => {
+-				return streamEnd.drop({ allowPendingEvent: true });
+-			}
++			dropFn: () => dropLiftedStreamEnd(_context, streamEnd)
+ 		}), ctx];
+ 	};
+ }
+@@ -8430,8 +8514,17 @@ function genStreamHostInjectFn(_context, genArgs) {
+ 		if (hostWriteEnd.hasPendingEvent()) hostWriteEnd.getPendingEvent();
+ 	};
+ 	const elemMeta = hostWriteEnd.getElemMeta();
++	const isByteStream = elemMeta.payloadTypeName === "U8";
+ 	const pendingValues = new _context.PendingValueQueue(readFn, elemMeta);
+ 	hostWriteEnd.setSourceRebufferFn((items) => pendingValues.prepend(items));
++	/** Takes up to `maxCount` values from the queue, those of a byte stream as a `Uint8Array`. */
++	const takeValues = (maxCount) => {
++		const bytes = isByteStream ? pendingValues.drainBytes?.(maxCount) : void 0;
++		if (bytes) return bytes;
++		const values = [];
++		pendingValues.drainInto(values, maxCount);
++		return values;
++	};
+ 	readEnd.setHostSource?.({
+ 		values: pendingValues,
+ 		close: () => {
+@@ -8444,28 +8537,18 @@ function genStreamHostInjectFn(_context, genArgs) {
+ 		if (count < 0) throw new Error("invalid count");
+ 		if (readEnd.hasPendingEvent()) return resetWriteEndToIdleFn;
+ 		if (hostWriteEnd.isDoneState()) return doNothingFn;
+-		const values = [];
+ 		const hasPendingReadBuffer = () => !!readEnd.getPendingBufferMeta?.().buffer;
+-		const drainPendingValues = () => {
+-			count -= pendingValues.drainInto(values, count);
+-		};
+-		const writeValues = async (writeValues, dropAfterCopy = false) => {
++		const writeValues = async (values, dropAfterCopy = false) => {
+ 			resetWriteEndToIdleFn();
+-			const writePromise = hostWriteEnd.writeMany(writeValues, { dropAfterCopy });
++			const writePromise = hostWriteEnd.writeMany(values, { dropAfterCopy });
+ 			if (hostWriteEnd.hasPendingEvent()) writePromise.catch(() => {});
+ 			else await writePromise;
+ 			resetWriteEndToIdleFn();
+ 		};
+-		const bail = () => {
+-			pendingValues.prepend(values);
+-			return doNothingFn;
+-		};
+ 		readEnd.setHostCancelFn?.(() => {
+ 			const buffer = readEnd.getPendingBufferMeta?.().buffer;
+-			if (!buffer || pendingValues.length === 0 && values.length === 0) return false;
+-			if (values.length > 0) pendingValues.prepend(values.splice(0));
+-			const cancelValues = [];
+-			pendingValues.drainInto(cancelValues, buffer.remaining());
++			if (!buffer || pendingValues.length === 0) return false;
++			const cancelValues = takeValues(buffer.remaining());
+ 			if (cancelValues.length === 0) return false;
+ 			resetWriteEndToIdleFn();
+ 			const remaining = buffer.remaining();
+@@ -8492,25 +8575,21 @@ function genStreamHostInjectFn(_context, genArgs) {
+ 			}
+ 			return doNothingFn;
+ 		}
+-		drainPendingValues();
+-		while (count > 0 && !pendingValues.done && (values.length === 0 || pendingValues.sourceIsSync)) {
++		while (pendingValues.length < count && !pendingValues.done && (pendingValues.length === 0 || pendingValues.sourceIsSync)) {
+ 			const result = pendingValues.readSourceOrPromise?.(args.componentIdx) ?? pendingValues.readSource(args.componentIdx);
+ 			const appended = typeof result === "number" ? result : await result;
+-			if (readEnd.hasPendingEvent()) return bail();
+-			if (!hasPendingReadBuffer()) return bail();
+-			drainPendingValues();
+-			if (values.length > 0 && !pendingValues.sourceIsSync) break;
++			if (readEnd.hasPendingEvent() || !hasPendingReadBuffer()) return doNothingFn;
++			if (pendingValues.length > 0 && !pendingValues.sourceIsSync) break;
+ 			if (appended === 0 && !pendingValues.done) count -= 1;
+ 			if (pendingValues.done) break;
+ 		}
+-		if (pendingValues.done && values.length === 0 && pendingValues.length > 0 && hasPendingReadBuffer()) drainPendingValues();
+-		if (pendingValues.done && values.length === 0) {
++		if (pendingValues.done && pendingValues.length === 0) {
+ 			hostWriteEnd.getPendingEvent();
+ 			hostWriteEnd.drop();
+ 			return doNothingFn;
+ 		}
+-		if (!hasPendingReadBuffer()) return bail();
+-		await writeValues(values, pendingValues.done);
++		if (!hasPendingReadBuffer()) return doNothingFn;
++		await writeValues(takeValues(count), pendingValues.done);
+ 		return doNothingFn;
+ 	};
+ }
+@@ -8549,7 +8628,7 @@ function futureNewFromLift(_context, ctx) {
+ 		payloadLowerFn
+ 	});
+ 	const rep = _context.futures.insert(future);
+-	future.setRep(rep);
++	future.setRep(rep, () => _context.futures.remove(rep));
+ 	return future.createUserFuture();
+ }
+ /**
+@@ -9554,6 +9633,7 @@ function initializeFutureEndClass(events, tracking) {
+ 		#pendingBufferMeta;
+ 		#waitable;
+ 		#copyState = _a.CopyState.IDLE;
++		#pendingEventWaiters = [];
+ 		#dropped = false;
+ 		#isPeerDroppedFn;
+ 		#notifyPeerDroppedFn;
+@@ -9644,6 +9724,14 @@ function initializeFutureEndClass(events, tracking) {
+ 				componentIdx: this.#waitable.componentIdx()
+ 			});
+ 			this.#waitable.setPendingEvent(fn);
++			this.#wakePendingEventWaiters();
++		}
++		#wakePendingEventWaiters() {
++			for (const wake of this.#pendingEventWaiters.splice(0)) wake();
++		}
++		/** Settles once an event is pending or the end is dropped, before the scheduler's next tick. */
++		async waitForPendingEvent() {
++			while (!this.hasPendingEvent() && !this.isDropped()) await new Promise((resolve) => this.#pendingEventWaiters.push(resolve));
+ 		}
+ 		hasPendingEvent() {
+ 			if (!this.#waitable) throw new Error("missing/invalid waitable");
+@@ -9685,7 +9773,11 @@ function initializeFutureEndClass(events, tracking) {
+ 			if (this.#dropped) return;
+ 			this.resetPendingBufferMeta();
+ 			this.notifyDropped();
++			this.#markDropped();
++		}
++		#markDropped() {
+ 			this.#dropped = true;
++			this.#wakePendingEventWaiters();
+ 			this.#notifyPeerDroppedFn();
+ 			this.#waitable.drop();
+ 		}
+@@ -9695,9 +9787,7 @@ function initializeFutureEndClass(events, tracking) {
+ 				if (!this.#pendingBufferMeta.isWrite) throw new Error("non-writable pending buffer during drop (reader blocked)");
+ 				this.resetAndNotifyPending(_a.CopyResult.DROPPED);
+ 			}
+-			this.#dropped = true;
+-			this.#notifyPeerDroppedFn();
+-			this.#waitable.drop();
++			this.#markDropped();
+ 		}
+ 	}
+ 	_a = FutureEnd;
+@@ -9717,6 +9807,7 @@ function initializeFutureReadableEndClass(_context) {
+ 		#hostInjectFn;
+ 		#elemMeta;
+ 		#handle;
++		#hostReleaseFn = null;
+ 		#promise;
+ 		target;
+ 		constructor(args) {
+@@ -9771,6 +9862,19 @@ function initializeFutureReadableEndClass(_context) {
+ 			if (this.#hostInjectFn) throw new Error("host injection fn is already set");
+ 			this.#hostInjectFn = f;
+ 		}
++		hasHostInject() {
++			return !!this.#hostInjectFn;
++		}
++		/** Name what takes the end out of the tables that hold it, once the host has finished with it. */
++		setHostReleaseFn(f) {
++			this.#hostReleaseFn = f;
++		}
++		#releaseFromHost() {
++			const release = this.#hostReleaseFn;
++			this.#hostReleaseFn = null;
++			release?.();
++			return release !== null;
++		}
+ 		promise() {
+ 			if (this.#promise) return this.#promise;
+ 			this.#promise = new FutureValue(() => this.hostRead({ stringEncoding: "utf8" }), () => this.hostDrop());
+@@ -9866,13 +9970,7 @@ function initializeFutureReadableEndClass(_context) {
+ 			});
+ 			if (!this.hasPendingEvent()) {
+ 				this.setCopyState(FutureEnd.CopyState.ASYNC_COPYING);
+-				await new Promise((resolve) => {
+-					let waitInterval = setInterval(() => {
+-						if (!this.hasPendingEvent() && !this.isDropped()) return;
+-						clearInterval(waitInterval);
+-						resolve();
+-					});
+-				});
++				await this.waitForPendingEvent();
+ 				if (!this.hasPendingEvent()) throw new Error("future dropped while being read");
+ 			}
+ 			const { code, payload0: index, payload1: payload } = this.getPendingEvent();
+@@ -9881,6 +9979,7 @@ function initializeFutureReadableEndClass(_context) {
+ 			if (payload === FutureEnd.CopyResult.DROPPED && _context.storeTrap.stopped) throw _context.storeTrap.error;
+ 			const vs = buffer.read(1);
+ 			if (vs.length !== 1) throw new Error("multiple results from future");
++			if (this.#releaseFromHost() && !this.isDropped()) this.drop();
+ 			const componentIdx = this.getWaitable().componentIdx();
+ 			if (componentIdx !== -1) await getOrCreateAsyncState(_context.lookup, componentIdx).waitForExclusiveRelease();
+ 			return { value: vs[0] };
+@@ -9890,6 +9989,7 @@ function initializeFutureReadableEndClass(_context) {
+ 			if (this.isDropped()) return;
+ 			const meta = this.getPendingBufferMeta();
+ 			if (meta.buffer && !meta.isWrite) this.resetPendingBufferMeta();
++			this.#releaseFromHost();
+ 			this.drop();
+ 		}
+ 		drop() {
+@@ -10062,13 +10162,7 @@ function initializeFutureWritableEndClass(_context) {
+ 			});
+ 			if (!this.hasPendingEvent()) {
+ 				this.setCopyState(FutureEnd.CopyState.ASYNC_COPYING);
+-				await new Promise((resolve) => {
+-					let waitInterval = setInterval(() => {
+-						if (!this.hasPendingEvent()) return;
+-						clearInterval(waitInterval);
+-						resolve();
+-					});
+-				});
++				await this.waitForPendingEvent();
+ 				if (!this.hasPendingEvent()) throw new Error("missing pending event after blocked future write");
+ 			}
+ 			const { code, payload0: index, payload1: payload } = this.getPendingEvent();
+@@ -10100,6 +10194,7 @@ function defineInternalFuture() {
+ 		#elemMeta;
+ 		#readEnd;
+ 		#writeEnd;
++		#releaseFn = null;
+ 		constructor(context, args) {
+ 			DEBUG: debugLog("[InternalFuture#constructor()] args", args);
+ 			if (!args.elemMeta) throw new Error("missing/invalid future element metadata");
+@@ -10116,7 +10211,10 @@ function defineInternalFuture() {
+ 				waitable: readWaitable,
+ 				hostInjectFn: args.hostInjectFn,
+ 				isPeerDroppedFn: () => this.#writeEnd?.isDropped() ?? false,
+-				notifyPeerDroppedFn: () => this.#writeEnd?.notifyDropped()
++				notifyPeerDroppedFn: () => {
++					this.#writeEnd?.notifyDropped();
++					this.#releaseWhenFinished();
++				}
+ 			});
+ 			this.#writeEnd = new context.FutureWritableEnd({
+ 				tableIdx,
+@@ -10126,14 +10224,29 @@ function defineInternalFuture() {
+ 				waitable: writeWaitable,
+ 				hostOwned: true,
+ 				isPeerDroppedFn: () => this.#readEnd.isDropped(),
+-				notifyPeerDroppedFn: () => this.#readEnd.notifyDropped()
++				notifyPeerDroppedFn: () => {
++					this.#readEnd.notifyDropped();
++					this.#releaseWhenFinished();
++				}
+ 			});
+ 		}
+ 		/** Stop both endpoints so pending host and guest operations are released. */
+ 		onInstanceStop() {
++			this.#releaseFn = null;
+ 			this.#readEnd.onInstanceStop();
+ 			this.#writeEnd.onInstanceStop();
+ 		}
++		/** Name what forgets the future once neither end can be used again. */
++		setReleaseFn(f) {
++			this.#releaseFn = f;
++		}
++		#releaseWhenFinished() {
++			if (this.#readEnd.isDropped() && (this.#writeEnd.isDropped() || this.#readEnd.hasHostInject?.())) {
++				const release = this.#releaseFn;
++				this.#releaseFn = null;
++				release?.();
++			}
++		}
+ 		elemMeta() {
+ 			return this.#elemMeta;
+ 		}
+@@ -10183,6 +10296,7 @@ function defineHostFuture() {
+ 		#payloadLowerFn;
+ 		#userFuture;
+ 		#rep = null;
++		#releaseFn;
+ 		constructor(context, args) {
+ 			DEBUG: debugLog("[HostFuture#constructor()] args", args);
+ 			this.#context = context;
+@@ -10197,8 +10311,13 @@ function defineHostFuture() {
+ 			this.#futureEndWaitableIdx = args.futureEndWaitableIdx;
+ 			this.#futureTableIdx = args.futureTableIdx;
+ 		}
+-		setRep(rep) {
++		/**
++		* @param rep - what the host future is known by in the store
++		* @param releaseFn - forgets it there, once the host has read or dropped the future
++		*/
++		setRep(rep, releaseFn) {
+ 			this.#rep = rep;
++			this.#releaseFn = releaseFn;
+ 		}
+ 		getFutureEndWaitableIdx() {
+ 			return this.#futureEndWaitableIdx;
+@@ -10228,6 +10347,7 @@ function defineHostFuture() {
+ 			if (futureEnd.isDoneState()) throw new this.#context.RuntimeError("cannot lift future after previous read succeeded");
+ 			if (futureEnd.isInSet()) throw new this.#context.RuntimeError("cannot lift future while it's in a waitable set");
+ 			futureEnd.markHostHeld();
++			releaseLiftedFutureEnd(this.#context.ends, futureEnd, this.#releaseFn);
+ 			return futureEnd.promise();
+ 		}
+ 	};
+@@ -10397,12 +10517,14 @@ function initializeStreamEndClass(_context) {
+ 			this.#waitable.setPendingEvent(fn);
+ 			for (const wake of this.#pendingEventWaiters.splice(0)) wake();
+ 		}
+-		/** Settles once an event is pending, in a later macrotask than the one that set it. */
++		/**
++		* Settles once an event is pending. The event is set from inside the peer's copy, which is
++		* synchronous and so has unwound by the microtask that continues. A later macrotask would be
++		* too late: the scheduler may resume a guest in the next one, and a guest that then computes
++		* without waiting again keeps the host from what it wrote.
++		*/
+ 		async waitForPendingEvent() {
+-			do {
+-				if (!this.hasPendingEvent()) await new Promise((resolve) => this.#pendingEventWaiters.push(resolve));
+-				await yieldToHost();
+-			} while (!this.hasPendingEvent());
++			while (!this.hasPendingEvent()) await new Promise((resolve) => this.#pendingEventWaiters.push(resolve));
+ 		}
+ 		hasPendingEvent() {
+ 			return this.#waitable.hasPendingEvent();
+@@ -10779,6 +10901,7 @@ function defineHostStream() {
+ 		#payloadLiftFn;
+ 		#payloadLowerFn;
+ 		#rep = null;
++		#releaseFn = null;
+ 		constructor(context, args) {
+ 			this.#context = context;
+ 			DEBUG: debugLog("[HostStream#constructor()] args", args);
+@@ -10793,8 +10916,13 @@ function defineHostStream() {
+ 			this.#streamEndWaitableIdx = args.streamEndWaitableIdx;
+ 			this.#streamTableIdx = args.streamTableIdx;
+ 		}
+-		setRep(rep) {
++		/**
++		* @param rep - what the host stream is known by in the store
++		* @param releaseFn - forgets it there, once the host has dropped the stream
++		*/
++		setRep(rep, releaseFn) {
+ 			this.#rep = rep;
++			this.#releaseFn = releaseFn ?? null;
+ 		}
+ 		getStreamEndWaitableIdx() {
+ 			return this.#streamEndWaitableIdx;
+@@ -10831,7 +10959,12 @@ function defineHostStream() {
+ 				writeFn: async (v) => {
+ 					await streamEnd.write(v);
+ 				},
+-				dropFn: () => streamEnd.drop({ allowPendingEvent: true })
++				dropFn: () => {
++					const release = this.#releaseFn;
++					this.#releaseFn = null;
++					release?.();
++					dropLiftedStreamEnd(this.#context.ends, streamEnd);
++				}
+ 			});
+ 		}
+ 	};
+@@ -10862,6 +10995,7 @@ function defineInternalStream() {
+ 		#globalStreamMapRep;
+ 		#readEnd;
+ 		#writeEnd;
++		#releaseFn = null;
+ 		constructor(context, args) {
+ 			DEBUG: debugLog("[InternalStream#constructor()] args", args);
+ 			if (!args.elemMeta) throw new Error("missing/invalid stream element metadata");
+@@ -10877,7 +11011,10 @@ function defineInternalStream() {
+ 				target: "stream read end (@ init)",
+ 				waitable: readWaitable,
+ 				isPeerDroppedFn: () => this.#writeEnd?.isDropped() ?? false,
+-				notifyPeerDroppedFn: () => this.#writeEnd?.notifyDropped()
++				notifyPeerDroppedFn: () => {
++					this.#writeEnd?.notifyDropped();
++					this.#releaseWhenFinished();
++				}
+ 			});
+ 			this.#writeEnd = new context.StreamWritableEnd({
+ 				tableIdx,
+@@ -10886,9 +11023,23 @@ function defineInternalStream() {
+ 				target: "stream write end (@ init)",
+ 				waitable: writeWaitable,
+ 				isPeerDroppedFn: () => this.#readEnd.isDropped(),
+-				notifyPeerDroppedFn: () => this.#readEnd.notifyDropped()
++				notifyPeerDroppedFn: () => {
++					this.#readEnd.notifyDropped();
++					this.#releaseWhenFinished();
++				}
+ 			});
+ 		}
++		/** Name what forgets the stream once neither end can be used again. */
++		setReleaseFn(f) {
++			this.#releaseFn = f;
++		}
++		#releaseWhenFinished() {
++			if (this.#readEnd.isDropped() && (this.#writeEnd.isDropped() || this.#readEnd.hasHostInject())) {
++				const release = this.#releaseFn;
++				this.#releaseFn = null;
++				release?.();
++			}
++		}
+ 		elemMeta() {
+ 			return this.#elemMeta;
+ 		}
+@@ -10907,6 +11058,7 @@ function defineInternalStream() {
+ 			return this.#writeEnd;
+ 		}
+ 		onInstanceStop() {
++			this.#releaseFn = null;
+ 			this.#readEnd.onInstanceStop();
+ 			this.#writeEnd.drop({ allowPendingEvent: true });
+ 		}
+@@ -11071,6 +11223,23 @@ function definePendingValueQueue() {
+ 			}
+ 			return transferred;
+ 		}
++		drainBytes(maxCount) {
++			let remaining = Math.min(maxCount, this.#length);
++			if (remaining === 0) return;
++			const bytes = new Uint8Array(remaining);
++			let offset = 0;
++			while (remaining > 0) {
++				const cursor = this.#front();
++				const transfer = Math.min(remaining, cursor.data.length - cursor.offset);
++				const end = cursor.offset + transfer;
++				if (cursor.data instanceof Uint8Array) bytes.set(cursor.data.subarray(cursor.offset, end), offset);
++				else for (let i = cursor.offset; i < end; i++) bytes[offset + i - cursor.offset] = cursor.data[i];
++				this.#advance(cursor, transfer);
++				offset += transfer;
++				remaining -= transfer;
++			}
++			return bytes;
++		}
+ 		takeBytes(maxCount, allowShort) {
+ 			const cursor = this.#front();
+ 			if (!cursor || !(cursor.data instanceof Uint8Array)) return;
+@@ -11441,12 +11610,13 @@ function initializeStreamWritableEndClass(_context) {
+ 			return this.writeMany(data);
+ 		}
+ 		/**
+-		* Offers `values` to the reader. Every writable end is written by the host, just in time
+-		* for a guest read, so a write the reader has not taken yet stays pending and is not awaited.
++		* Offers `values` to the reader, which takes over a `Uint8Array` given to a byte stream.
++		* Every writable end is written by the host, just in time for a guest read, so a write the
++		* reader has not taken yet stays pending and is not awaited.
+ 		*/
+ 		async writeMany(values, opts = {}) {
+ 			DEBUG: debugLog("[StreamWritableEnd#writeMany()] args", { values });
+-			if (!Array.isArray(values)) throw new TypeError("writeMany values must be an array");
++			if (!Array.isArray(values) && !(values instanceof Uint8Array)) throw new TypeError("writeMany values must be an array");
+ 			const count = values.length;
+ 			const { id: bufferID, buffer } = _context.buffers.createBuffer({
+ 				componentIdx: -1,
+@@ -11485,7 +11655,7 @@ function initializeStreamWritableEndClass(_context) {
+ 			if (!pending.buffer) {
+ 				if (this.#sourceRebufferFn && buffer.isHostOwned()) {
+ 					const remaining = buffer.remaining();
+-					if (remaining > 0) this.#sourceRebufferFn(buffer.read(remaining));
++					if (remaining > 0) this.#sourceRebufferFn(buffer.readBytes?.(remaining) ?? buffer.read(remaining));
+ 					onCopyDoneFn(StreamEnd.CopyResult.COMPLETED);
+ 					return;
+ 				}
+@@ -11585,7 +11755,7 @@ function streamNewFromLift(_context, ctx) {
+ 		payloadLowerFn
+ 	});
+ 	const rep = _context.streams.insert(stream);
+-	stream.setRep(rep);
++	stream.setRep(rep, () => _context.streams.remove(rep));
+ 	return stream.createUserStream();
+ }
+ const READABLE = {
+diff --git a/crates/js-component-bindgen/src/function_bindgen.rs b/crates/js-component-bindgen/src/function_bindgen.rs
+index 3a29fe774cc17371f3960a0604c178c13b65f25a..d0f517e23d5cc29dae6709808e91fb1eaa52ba64 100644
+--- a/crates/js-component-bindgen/src/function_bindgen.rs
++++ b/crates/js-component-bindgen/src/function_bindgen.rs
+@@ -471,6 +471,13 @@ fn instruction_requires_task_runtime(inst: &Instruction<'_>) -> bool {
+ }
+ 
+ impl FunctionBindgen<'_> {
++    /// Whether lowering instructions are given the results of an async import. The subtask lowers
++    /// those into the caller's memory when it returns, so lowering them inline as well would
++    /// allocate guest memory or register a resource that nothing releases.
++    fn lowers_async_import_results(&self) -> bool {
++        self.is_async && self.for_import.unwrap_or_default()
++    }
++
+     /// Whether the function creates a task, and for an import joins a subtask, for its call.
+     fn task_managed(&self) -> bool {
+         !self.skip_fn_call_task_management && !self.sync_fast_path && !self.direct_sync_import
+@@ -2035,6 +2042,10 @@ impl Bindgen for FunctionBindgen<'_> {
+             // when a list of lists or list of Uint8Arrays is sent.
+             //
+             Instruction::ListCanonLower { element, .. } => {
++                if self.lowers_async_import_results() {
++                    results.extend(["0".into(), "0".into()]);
++                    return;
++                }
+                 self.intrinsic(Intrinsic::Conversion(
+                     ConversionIntrinsic::RequireValidNumericPrimitive,
+                 ));
+@@ -2124,6 +2135,10 @@ impl Bindgen for FunctionBindgen<'_> {
+             }
+ 
+             Instruction::StringLower { .. } => {
++                if self.lowers_async_import_results() {
++                    results.extend(["0".into(), "0".into()]);
++                    return;
++                }
+                 // Only Utf8 and Utf16 supported for now
+                 assert!(matches!(
+                     self.encoding,
+@@ -2247,6 +2262,10 @@ impl Bindgen for FunctionBindgen<'_> {
+             Instruction::ListLower { element, .. } => {
+                 let (body, body_results) = self.blocks.pop().unwrap();
+                 assert!(body_results.is_empty());
++                if self.lowers_async_import_results() {
++                    results.extend(["0".into(), "0".into()]);
++                    return;
++                }
+                 let tmp = self.tmp();
+                 let vec = format!("vec{tmp}");
+                 let result = format!("result{tmp}");
+@@ -3666,6 +3685,10 @@ impl Bindgen for FunctionBindgen<'_> {
+             }
+ 
+             Instruction::HandleLower { handle, name, .. } => {
++                if self.lowers_async_import_results() {
++                    results.push(operands[0].clone());
++                    return;
++                }
+                 let (Handle::Own(ty) | Handle::Borrow(ty)) = handle;
+                 let is_own = matches!(handle, Handle::Own(_));
+                 let ResourceTable { imported, data } =
+@@ -3948,7 +3971,7 @@ impl Bindgen for FunctionBindgen<'_> {
+                 // (see `AsyncTaskIntrinsic::LowerImport` and `task.resolve`), so
+                 // lowering the value inline here as well would consume/settle the
+                 // `Promise` and double-lower it.
+-                if self.is_async && self.for_import.unwrap_or_default() {
++                if self.lowers_async_import_results() {
+                     results.push(future_arg.clone());
+                     return;
+                 }
+@@ -4316,7 +4339,7 @@ impl Bindgen for FunctionBindgen<'_> {
+                 // (see `AsyncTaskIntrinsic::LowerImport` and `task.resolve`), so
+                 // lowering the value inline here as well would consume/lock the
+                 // stream (e.g. a host `ReadableStream`) and double-lower it.
+-                if self.is_async && self.for_import.unwrap_or_default() {
++                if self.lowers_async_import_results() {
+                     results.push(stream_arg.clone());
+                     return;
+                 }
+diff --git a/crates/js-component-bindgen/tests/async_import_results.rs b/crates/js-component-bindgen/tests/async_import_results.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..41cbe3d586d84df862bca550ebbc8dd35909082f
+--- /dev/null
++++ b/crates/js-component-bindgen/tests/async_import_results.rs
+@@ -0,0 +1,80 @@
++//! An async import's results are lowered once: by the subtask that delivers them.
++
++use js_component_bindgen::{InstantiationMode, TranspileConfig, TranspileOpts, transpile_with_config};
++
++/// Imports that return, asynchronously, each kind of value that lowering allocates for.
++const ASYNC_IMPORTS: &str = r#"
++(component
++  (import "host" (instance $host
++    (export "thing" (type $thing (sub resource)))
++    (export "text" (func async (result string)))
++    (export "bytes" (func async (result (list u8))))
++    (export "texts" (func async (result (list string))))
++    (export "open" (func async (result (own $thing))))))
++  (core module $memory
++    (memory (export "memory") 1)
++    (func (export "realloc") (param i32 i32 i32 i32) (result i32) i32.const 8))
++  (core instance $memory (instantiate $memory))
++  (alias core export $memory "memory" (core memory $mem))
++  (alias core export $memory "realloc" (core func $realloc))
++  (core func $text (canon lower (func $host "text") async (memory $mem) (realloc $realloc)))
++  (core func $bytes (canon lower (func $host "bytes") async (memory $mem) (realloc $realloc)))
++  (core func $texts (canon lower (func $host "texts") async (memory $mem) (realloc $realloc)))
++  (core func $open (canon lower (func $host "open") async (memory $mem)))
++  (core module $m
++    (import "" "text" (func (param i32) (result i32)))
++    (import "" "bytes" (func (param i32) (result i32)))
++    (import "" "texts" (func (param i32) (result i32)))
++    (import "" "open" (func (param i32) (result i32)))
++    (func (export "run")))
++  (core instance $i (instantiate $m (with "" (instance
++    (export "text" (func $text))
++    (export "bytes" (func $bytes))
++    (export "texts" (func $texts))
++    (export "open" (func $open))))))
++  (func (export "run") (canon lift (core func $i "run"))))
++"#;
++
++/// The generated functions that call the host, by the name of the imported function.
++fn host_calls(js: &str) -> Vec<(&'static str, &str)> {
++    ["text", "bytes", "texts", "open"]
++        .into_iter()
++        .map(|name| {
++            let end = js
++                .find(&format!(".fnName = 'host#{name}'"))
++                .unwrap_or_else(|| panic!("no import of `{name}`"));
++            let start = js[..end]
++                .rfind("const _trampoline")
++                .expect("the import's function precedes its name");
++            (name, &js[start..end])
++        })
++        .collect()
++}
++
++#[test]
++fn results_are_not_lowered_where_the_host_is_called() {
++    let component = wat::parse_str(ASYNC_IMPORTS).expect("fixture should be valid WAT");
++    let opts = TranspileOpts {
++        name: "component".into(),
++        no_typescript: true,
++        instantiation_mode: Some(InstantiationMode::Async),
++        base64_cutoff: 0,
++        ..Default::default()
++    };
++    let config = TranspileConfig::builder().opts(opts).build();
++    let transpiled = transpile_with_config(&component, config).expect("transpilation succeeds");
++    let (_, js) = transpiled
++        .files
++        .iter()
++        .find(|(name, _)| name == "component.js")
++        .expect("the bindings are generated");
++    let js = std::str::from_utf8(js).unwrap();
++    for (name, body) in host_calls(js) {
++        for lowering in ["realloc", "utf8Encode", "ResourceTableCreateOwn", "instanceof"] {
++            assert!(
++                !body.to_lowercase().contains(&lowering.to_lowercase()),
++                "`{name}` lowers its result inline ({lowering}):\n{body}"
++            );
++        }
++    }
++}
+diff --git a/packages/jco-cm-runtime/src/intrinsics/async-task/async-subtask.ts b/packages/jco-cm-runtime/src/intrinsics/async-task/async-subtask.ts
+index 4072c6ad0bd90b4a0f7a93cb5a69b7522b265f00..0caaaf256c33adde484657ca16f6d3ba3d2a384f 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/async-task/async-subtask.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/async-task/async-subtask.ts
+@@ -342,6 +342,10 @@ function defineAsyncSubtask() {
+                 this.#hostPendingResult = null;
+             }
+             this.setResult(subtaskValue);
++            // A thread waiting for this subtask to resolve may be ready.
++            if (this.#componentIdx >= 0) {
++                this.#getComponentState().wakeTickLoop();
++            }
+             for (const f of this.#onResolveHandlers ?? NONE) {
+                 try {
+                     f(subtaskValue);
+diff --git a/packages/jco-cm-runtime/src/intrinsics/async-task/async-task.ts b/packages/jco-cm-runtime/src/intrinsics/async-task/async-task.ts
+index beeed54375851ae60341182486ada46c357833a6..7be60c998c03fe87d383fd2746c5d2f1730d5074 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/async-task/async-task.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/async-task/async-task.ts
+@@ -1248,6 +1248,7 @@ function defineAsyncTask() {
+                 componentIdx: this.#componentIdx,
+                 target: `subtask (internal ID [${this.#id}])`,
+             });
++            waitable.setScheduler?.(cstate);
+             const newSubtask = new AsyncSubtask({
+                 componentIdx,
+                 childTask,
+diff --git a/packages/jco-cm-runtime/src/intrinsics/buffers.ts b/packages/jco-cm-runtime/src/intrinsics/buffers.ts
+index c8306d17f2ed3b12ce626085391637ff000e5b4a..172c8c948b8ec964d80599e8463419ca7b5f1507 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/buffers.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/buffers.ts
+@@ -107,10 +107,16 @@ function defineManagedBuffer() {
+             this.capacity = args.capacity;
+             this.#elemMeta = args.elemMeta;
+ 
+-            if (args.data !== undefined && !Array.isArray(args.data)) {
+-                throw new TypeError('host-only data must be an array');
++            if (args.data instanceof Uint8Array && args.elemMeta.payloadTypeName === 'U8') {
++                this.#hostBytes = args.data;
++                this.#hostByteLength = args.data.length;
++                this.#hostOnlyData = [];
++            } else {
++                if (args.data !== undefined && !Array.isArray(args.data)) {
++                    throw new TypeError('host-only data must be an array');
++                }
++                this.#hostOnlyData = args.data!;
+             }
+-            this.#hostOnlyData = args.data!;
+ 
+             this.target = args.target;
+         }
+@@ -399,7 +405,6 @@ function defineBufferManager() {
+     return class BufferManager {
+         #ManagedBuffer: ManagedBufferConstructor;
+ 
+-        #buffers = new Map<number, Map<bigint, ManagedBufferType>>();
+         #bufferIDs = new Map<number, bigint>();
+ 
+         constructor(ManagedBuffer: ManagedBufferConstructor) {
+@@ -418,11 +423,7 @@ function defineBufferManager() {
+             return next;
+         }
+ 
+-        getBuffer(componentIdx: number, bufferID: bigint) {
+-            DEBUG: debugLog('[BufferManager#getBuffer()] args', { componentIdx, bufferID });
+-            return this.#buffers.get(componentIdx)?.get(bufferID);
+-        }
+-
++        /** Create a buffer, which lives as long as the copy that uses it: the manager keeps only its ID. */
+         createBuffer(args: CreateBufferOptions) {
+             DEBUG: debugLog('[BufferManager#createBuffer()] args', args);
+             if (!args || typeof args !== 'object') {
+@@ -445,11 +446,6 @@ function defineBufferManager() {
+ 
+             const { componentIdx } = args;
+ 
+-            if (!this.#buffers.has(componentIdx)) {
+-                this.#buffers.set(componentIdx, new Map());
+-            }
+-            const instanceBuffers = this.#buffers.get(componentIdx)!;
+-
+             const nextBufID = this.getNextBufferID(componentIdx);
+ 
+             const buffer = new this.#ManagedBuffer({
+@@ -462,18 +458,8 @@ function defineBufferManager() {
+                 target: args.target,
+             });
+ 
+-            if (instanceBuffers.has(nextBufID)) {
+-                throw new Error(`managed buffer with ID [${nextBufID}] already exists`);
+-            }
+-            instanceBuffers.set(nextBufID, buffer);
+-
+             return { id: nextBufID, buffer };
+         }
+-
+-        deleteBuffer(componentIdx: number, bufferID: bigint) {
+-            DEBUG: debugLog('[BufferManager#deleteBuffer()] args', { componentIdx, bufferID });
+-            return this.#buffers.get(componentIdx)?.delete(bufferID);
+-        }
+     };
+ }
+ let sharedBufferManager: ReturnType<typeof defineBufferManager>;
+diff --git a/packages/jco-cm-runtime/src/intrinsics/component.ts b/packages/jco-cm-runtime/src/intrinsics/component.ts
+index b8b29e39782485b4c88f301b7076523c9e048883..b3e8d18a0f63234e6a99425092d8a7dd5aab653e 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/component.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/component.ts
+@@ -129,7 +129,8 @@ export function checkForDeadlock(context: ComponentDeadlockContext) {
+         }
+         for (const state of asyncState.values()) {
+             if (state.hasPendingSchedulerWork()) {
+-                state.runTickLoop();
++                // Not `runTickLoop`: an idle loop schedules this check, which must not hurry it on.
++                state.startTickLoop();
+                 return;
+             }
+         }
+@@ -493,6 +494,8 @@ export function setAllError(states: Pick<ComponentAsyncStates, 'values'>) {
+ const TICK_DONE = 'done';
+ const TICK_RESUMED = 'resumed';
+ const TICK_IDLE = 'idle';
++/** What the tick loop has scheduled while a tick runs: nothing, but it is running. */
++const TICKING = { cancel: () => {}, idlePoll: false } as const;
+ 
+ const IDLE_POLL_MS = 10;
+ 
+@@ -543,8 +546,8 @@ function defineComponentAsyncState() {
+         #handlers: { id: bigint; fn(value: number): void; event: string }[] = [];
+         #nextHandlerID = 0n;
+ 
+-        /** Cancels the scheduled tick while the tick loop runs. */
+-        #tickLoop: (() => void) | null = null;
++        /** The scheduled tick while the tick loop runs. A wakeup brings one that is an idle poll forward. */
++        #tickLoop: { readonly cancel: () => void; readonly idlePoll: boolean } | null = null;
+ 
+         #onExclusiveReleaseHandlers?: { callbacks: ((() => void) | undefined)[]; next: number };
+ 
+@@ -681,6 +684,8 @@ function defineComponentAsyncState() {
+             for (const handler of this.#handlers.filter((handler) => handler.event === 'backpressure-change')) {
+                 handler.fn(v);
+             }
++            // A thread waiting for backpressure to clear may be ready.
++            this.wakeTickLoop();
+             return this.#backpressure;
+         }
+         getBackpressure() {
+@@ -1374,7 +1379,7 @@ function defineComponentAsyncState() {
+         }
+ 
+         stop() {
+-            this.#tickLoop?.();
++            this.#tickLoop?.cancel();
+             this.#tickLoop = null;
+             this.abandonLockWaiters();
+             this.abandonEntrySlotWaiters();
+@@ -1393,33 +1398,60 @@ function defineComponentAsyncState() {
+             }
+         }
+ 
++        /** Start the tick loop, or bring its next tick forward if it is idle: a thread may be ready. */
+         runTickLoop() {
++            this.startTickLoop();
++            this.wakeTickLoop();
++        }
++
++        /** Start the tick loop unless it is running already. */
++        startTickLoop() {
+             if (this.#context.storeTrap.stopped || this.#tickLoop !== null) {
+                 return;
+             }
+-            const run = () => {
+-                if (this.#context.storeTrap.stopped) {
+-                    this.#tickLoop = null;
+-                    return;
+-                }
+-                const result = this.tick();
+-                if (this.#context.storeTrap.stopped || result === TICK_DONE) {
+-                    this.#tickLoop = null;
+-                    return;
+-                }
+-                if (result === TICK_IDLE) {
+-                    // This also runs while a synchronous call into another
+-                    // instance holds this one back: the loop keeps polling, so
+-                    // that it notices readiness and takes part in the store-wide
+-                    // idle check both during the call and after it ends.
+-                    checkForDeadlock(this.#context.deadlock);
+-                }
+-                // Let resumed microtasks drain before the next turn; otherwise poll at the idle cadence.
+-                this.#tickLoop = result === TICK_RESUMED ? onNextMacrotask(run) : afterDelay(run, IDLE_POLL_MS);
+-            };
+-            this.#tickLoop = onNextMacrotask(run);
++            this.#tickNext();
++        }
++
++        #tickNext() {
++            this.#tickLoop = { cancel: onNextMacrotask(this.#runTick), idlePoll: false };
++        }
++
++        /**
++         * Tick in the next macrotask if the tick loop is idle, because something that a
++         * suspended thread may wait on has changed. Polling remains for what nothing reports.
++         */
++        wakeTickLoop() {
++            if (!this.#tickLoop?.idlePoll) {
++                return;
++            }
++            this.#tickLoop.cancel();
++            this.#tickNext();
+         }
+ 
++        #runTick = () => {
++            if (this.#context.storeTrap.stopped) {
++                this.#tickLoop = null;
++                return;
++            }
++            this.#tickLoop = TICKING;
++            const result = this.tick();
++            if (this.#context.storeTrap.stopped || result === TICK_DONE) {
++                this.#tickLoop = null;
++                return;
++            }
++            if (result === TICK_RESUMED) {
++                // Let resumed microtasks drain before the next turn.
++                this.#tickNext();
++                return;
++            }
++            // This also runs while a synchronous call into another
++            // instance holds this one back: the loop keeps polling, so
++            // that it notices readiness and takes part in the store-wide
++            // idle check both during the call and after it ends.
++            checkForDeadlock(this.#context.deadlock);
++            this.#tickLoop = { cancel: afterDelay(this.#runTick, IDLE_POLL_MS), idlePoll: true };
++        };
++
+         tick() {
+             // (resuming returns immediately below, so the map is never
+             // mutated while this loop is still iterating it)
+@@ -1459,7 +1491,9 @@ function defineComponentAsyncState() {
+             if (!Waitable) {
+                 throw new TypeError('this component state does not support waitables');
+             }
+-            return new Waitable({ target: args?.target });
++            const waitable = new Waitable({ target: args?.target });
++            waitable.setScheduler?.(this);
++            return waitable;
+         }
+     };
+ }
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/end.ts b/packages/jco-cm-runtime/src/intrinsics/future/end.ts
+index 347c57089e166d1c50171628e673111e4222b72f..f1fd775c1e1f75fd1d316f3e5806fd9658d9a701 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/end.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/end.ts
+@@ -44,6 +44,9 @@ export function initializeFutureEndClass(
+         #waitable: ComponentWaitable;
+         #copyState = FutureEnd.CopyState.IDLE;
+ 
++        // host reads and writes blocked on the peer, until an event is set or the end is dropped
++        #pendingEventWaiters: (() => void)[] = [];
++
+         #dropped = false;
+         #isPeerDroppedFn: () => boolean;
+         #notifyPeerDroppedFn: () => void;
+@@ -164,6 +167,20 @@ export function initializeFutureEndClass(
+                 componentIdx: this.#waitable.componentIdx(),
+             });
+             this.#waitable.setPendingEvent(fn);
++            this.#wakePendingEventWaiters();
++        }
++
++        #wakePendingEventWaiters() {
++            for (const wake of this.#pendingEventWaiters.splice(0)) {
++                wake();
++            }
++        }
++
++        /** Settles once an event is pending or the end is dropped, before the scheduler's next tick. */
++        async waitForPendingEvent() {
++            while (!this.hasPendingEvent() && !this.isDropped()) {
++                await new Promise<void>((resolve) => this.#pendingEventWaiters.push(resolve));
++            }
+         }
+ 
+         hasPendingEvent() {
+@@ -222,7 +239,12 @@ export function initializeFutureEndClass(
+             }
+             this.resetPendingBufferMeta();
+             this.notifyDropped();
++            this.#markDropped();
++        }
++
++        #markDropped() {
+             this.#dropped = true;
++            this.#wakePendingEventWaiters();
+             this.#notifyPeerDroppedFn();
+             this.#waitable.drop();
+         }
+@@ -239,9 +261,7 @@ export function initializeFutureEndClass(
+                 this.resetAndNotifyPending(FutureEnd.CopyResult.DROPPED);
+             }
+ 
+-            this.#dropped = true;
+-            this.#notifyPeerDroppedFn();
+-            this.#waitable.drop();
++            this.#markDropped();
+         }
+     }
+ 
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/host.ts b/packages/jco-cm-runtime/src/intrinsics/future/host.ts
+index 467c28081e51bb722c2ccf186bd9e9798fed68a8..f68badde3705bfde95effedcb571ac43d32e7ee9 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/host.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/host.ts
+@@ -8,7 +8,7 @@ import type {
+ } from '../../runtime.js';
+ import { debugLog } from '../core/debug.js';
+ import { getOrCreateAsyncState } from '../component.js';
+-import { getFutureEnd } from './state.js';
++import { getFutureEnd, releaseLiftedFutureEnd } from './state.js';
+ 
+ function defineHostFuture() {
+     return class HostFuture {
+@@ -24,6 +24,7 @@ function defineHostFuture() {
+         #userFuture?: FutureValue;
+ 
+         #rep: number | null = null;
++        #releaseFn?: () => void;
+ 
+         constructor(context: HostFutureClassContext, args: HostFutureOptions) {
+             DEBUG: debugLog('[HostFuture#constructor()] args', args);
+@@ -53,8 +54,13 @@ function defineHostFuture() {
+             this.#futureTableIdx = args.futureTableIdx;
+         }
+ 
+-        setRep(rep: number) {
++        /**
++         * @param rep - what the host future is known by in the store
++         * @param releaseFn - forgets it there, once the host has read or dropped the future
++         */
++        setRep(rep: number, releaseFn?: () => void) {
+             this.#rep = rep;
++            this.#releaseFn = releaseFn;
+         }
+         getFutureEndWaitableIdx() {
+             return this.#futureEndWaitableIdx;
+@@ -103,6 +109,7 @@ function defineHostFuture() {
+                 throw new this.#context.RuntimeError("cannot lift future while it's in a waitable set");
+             }
+             futureEnd.markHostHeld();
++            releaseLiftedFutureEnd(this.#context.ends, futureEnd, this.#releaseFn);
+ 
+             return futureEnd.promise();
+         }
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/internal.ts b/packages/jco-cm-runtime/src/intrinsics/future/internal.ts
+index 59a4bfbc3fe272654c5c809fc0da769f3b77dfbd..6e36421c76c71cc49ae018aa66e0bc84a7d02a1b 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/internal.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/internal.ts
+@@ -17,6 +17,7 @@ function defineInternalFuture() {
+ 
+         #readEnd: FutureReadableEnd;
+         #writeEnd: FutureWritableEnd;
++        #releaseFn: (() => void) | null = null;
+ 
+         constructor(context: InternalFutureClassContext, args: InternalFutureOptions) {
+             DEBUG: debugLog('[InternalFuture#constructor()] args', args);
+@@ -48,7 +49,10 @@ function defineInternalFuture() {
+                 // from inside the guest.
+                 hostInjectFn: args.hostInjectFn,
+                 isPeerDroppedFn: () => this.#writeEnd?.isDropped() ?? false,
+-                notifyPeerDroppedFn: () => this.#writeEnd?.notifyDropped(),
++                notifyPeerDroppedFn: () => {
++                    this.#writeEnd?.notifyDropped();
++                    this.#releaseWhenFinished();
++                },
+             });
+ 
+             this.#writeEnd = new context.FutureWritableEnd({
+@@ -59,16 +63,35 @@ function defineInternalFuture() {
+                 waitable: writeWaitable,
+                 hostOwned: true,
+                 isPeerDroppedFn: () => this.#readEnd.isDropped(),
+-                notifyPeerDroppedFn: () => this.#readEnd.notifyDropped(),
++                notifyPeerDroppedFn: () => {
++                    this.#readEnd.notifyDropped();
++                    this.#releaseWhenFinished();
++                },
+             });
+         }
+ 
+         /** Stop both endpoints so pending host and guest operations are released. */
+         onInstanceStop() {
++            // A guest that is still on the stack keeps its handles, and the tables end with the store.
++            this.#releaseFn = null;
+             this.#readEnd.onInstanceStop();
+             this.#writeEnd.onInstanceStop();
+         }
+ 
++        /** Name what forgets the future once neither end can be used again. */
++        setReleaseFn(f: () => void) {
++            this.#releaseFn = f;
++        }
++
++        // The writer that feeds a guest from the host has no guest that would drop it.
++        #releaseWhenFinished() {
++            if (this.#readEnd.isDropped() && (this.#writeEnd.isDropped() || this.#readEnd.hasHostInject?.())) {
++                const release = this.#releaseFn;
++                this.#releaseFn = null;
++                release?.();
++            }
++        }
++
+         elemMeta() {
+             return this.#elemMeta;
+         }
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/operations.ts b/packages/jco-cm-runtime/src/intrinsics/future/operations.ts
+index 5056bec925156faf249921c1ec928064b42a691a..f5d9d47951aa336e006a1192b313ebf5208d23a5 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/operations.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/operations.ts
+@@ -71,7 +71,7 @@ export function futureNewFromLift(_context: FutureNewFromLiftContext, ctx: Futur
+     });
+ 
+     const rep = _context.futures.insert(future);
+-    future.setRep(rep);
++    future.setRep(rep, () => _context.futures.remove(rep));
+ 
+     return future.createUserFuture();
+ }
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/readable.ts b/packages/jco-cm-runtime/src/intrinsics/future/readable.ts
+index 292a4ffb992bdb60e3c765a9a100608564c4c978..fb49902fe477069b6b34fd7e5f132758746622cd 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/readable.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/readable.ts
+@@ -26,6 +26,7 @@ export function initializeFutureReadableEndClass(_context: FutureReadableClassCo
+         #hostInjectFn?: FutureHostInjectFn;
+         #elemMeta: FutureElementMetadata;
+         #handle?: number;
++        #hostReleaseFn: (() => void) | null = null;
+         #promise?: FutureValue;
+ 
+         target: unknown;
+@@ -98,6 +99,20 @@ export function initializeFutureReadableEndClass(_context: FutureReadableClassCo
+             }
+             this.#hostInjectFn = f;
+         }
++        hasHostInject() {
++            return !!this.#hostInjectFn;
++        }
++
++        /** Name what takes the end out of the tables that hold it, once the host has finished with it. */
++        setHostReleaseFn(f: () => void) {
++            this.#hostReleaseFn = f;
++        }
++        #releaseFromHost() {
++            const release = this.#hostReleaseFn;
++            this.#hostReleaseFn = null;
++            release?.();
++            return release !== null;
++        }
+ 
+         promise() {
+             if (this.#promise) {
+@@ -260,15 +275,7 @@ export function initializeFutureReadableEndClass(_context: FutureReadableClassCo
+                 this.setCopyState(FutureEnd.CopyState.ASYNC_COPYING);
+ 
+                 // Wait for the write to complete
+-                await new Promise<void>((resolve) => {
+-                    let waitInterval = setInterval(() => {
+-                        if (!this.hasPendingEvent() && !this.isDropped()) {
+-                            return;
+-                        }
+-                        clearInterval(waitInterval);
+-                        resolve();
+-                    });
+-                });
++                await this.waitForPendingEvent();
+ 
+                 if (!this.hasPendingEvent()) {
+                     throw new Error('future dropped while being read');
+@@ -293,6 +300,11 @@ export function initializeFutureReadableEndClass(_context: FutureReadableClassCo
+                 throw new Error('multiple results from future');
+             }
+ 
++            // A future delivers one value, so nothing uses the end after this read.
++            if (this.#releaseFromHost() && !this.isDropped()) {
++                this.drop();
++            }
++
+             // The copy event is published from inside the guest's current
+             // callback turn.
+             //
+@@ -317,6 +329,7 @@ export function initializeFutureReadableEndClass(_context: FutureReadableClassCo
+             if (meta.buffer && !meta.isWrite) {
+                 this.resetPendingBufferMeta();
+             }
++            this.#releaseFromHost();
+             this.drop();
+         }
+ 
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/state.ts b/packages/jco-cm-runtime/src/intrinsics/future/state.ts
+index 21f914820d0028ab7fc2c92dd2dea5cd5bc1783e..f8a364a0bd82969761b0e98f6cacfe18c3ad7480 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/state.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/state.ts
+@@ -80,6 +80,15 @@ export function createFuture(
+     writeWaitable.setTarget(`waitable for future write end (waitable [${writeEndWaitableIdx}])`);
+     writeEnd.setTarget(`future write end (waitable [${writeEndWaitableIdx}])`);
+ 
++    future.setReleaseFn?.(() => {
++        _context.futures.remove(future.globalFutureMapRep()!);
++        // A guest that dropped the writer has taken it out of the tables already.
++        if (cstate.handles.get(writeEndWaitableIdx!) === writeEnd) {
++            cstate.handles.remove(writeEndWaitableIdx!);
++            futureTable.remove(writeEndHandle!);
++        }
++    });
++
+     return {
+         writeEnd,
+         writeEndWaitableIdx,
+@@ -147,6 +156,7 @@ export function addFutureEndToTable(_context: FutureTableContext, args: FutureEn
+     const cstate = getOrCreateAsyncState(_context.lookup, componentIdx);
+     const waitableIdx = cstate.handles.insert(futureEnd);
+     futureEnd.setWaitableIdx(waitableIdx);
++    futureEnd.getWaitable().setScheduler?.(cstate);
+ 
+     DEBUG: debugLog('[addFutureEndToTable()] added future end', {
+         tableIdx,
+@@ -199,3 +209,27 @@ export function removeFutureEndFromTable(_context: FutureTableContext, args: Fut
+ 
+     return futureEnd;
+ }
++
++/**
++ * Name what happens once the host has read or dropped an end that was lifted to it: the end
++ * leaves the tables of the instance it was lifted from, as when a guest drops its end.
++ *
++ * @param _context - the tables that hold the end
++ * @param futureEnd - the end being lifted
++ * @param onRelease - also called when the host has finished with the end
++ */
++export function releaseLiftedFutureEnd(
++    _context: FutureTableContext,
++    futureEnd: FuturePayloadEnd,
++    onRelease?: () => void,
++) {
++    futureEnd.setHostReleaseFn?.(() => {
++        onRelease?.();
++        const tableIdx = futureEnd.futureTableIdx();
++        const futureWaitableIdx = futureEnd.waitableIdx()!;
++        const cstate = getOrCreateAsyncState(_context.lookup, _context.tables[tableIdx].componentIdx);
++        if (cstate.handles.get(futureWaitableIdx) === futureEnd) {
++            removeFutureEndFromTable(_context, { tableIdx, futureWaitableIdx });
++        }
++    });
++}
+diff --git a/packages/jco-cm-runtime/src/intrinsics/future/writable.ts b/packages/jco-cm-runtime/src/intrinsics/future/writable.ts
+index 5c8c6f8fbf56dbe308e70704b37042cdfeeeda2f..426b8796e071ed2fb681f78dede32218efec124d 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/future/writable.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/future/writable.ts
+@@ -242,15 +242,7 @@ export function initializeFutureWritableEndClass(_context: FutureEndpointClassCo
+                 this.setCopyState(FutureEnd.CopyState.ASYNC_COPYING);
+ 
+                 // Wait for the write to complete
+-                await new Promise<void>((resolve) => {
+-                    let waitInterval = setInterval(() => {
+-                        if (!this.hasPendingEvent()) {
+-                            return;
+-                        }
+-                        clearInterval(waitInterval);
+-                        resolve();
+-                    });
+-                });
++                await this.waitForPendingEvent();
+ 
+                 if (!this.hasPendingEvent()) {
+                     throw new Error('missing pending event after blocked future write');
+diff --git a/packages/jco-cm-runtime/src/intrinsics/lift.ts b/packages/jco-cm-runtime/src/intrinsics/lift.ts
+index 5386716865a68db0a57a99243d65a321afe4f212..8a8ab78e20fabb2c778ffb32301c95358a8ae2df 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/lift.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/lift.ts
+@@ -25,8 +25,8 @@ import type {
+     LocalErrorContext,
+     LiftFlagsContext,
+ } from '../runtime.js';
+-import { getStreamEnd } from './stream/state.js';
+-import { getFutureEnd } from './future/state.js';
++import { dropLiftedStreamEnd, getStreamEnd } from './stream/state.js';
++import { getFutureEnd, releaseLiftedFutureEnd } from './future/state.js';
+ import { debugLog } from './core/debug.js';
+ import { compactUtf16Decode } from './string.js';
+ import { i32ToChar } from './conversion.js';
+@@ -1268,6 +1268,7 @@ export function liftFlatFuture(
+             throw new _context.RuntimeError("cannot lift future while it's in a waitable set");
+         }
+ 
++        releaseLiftedFutureEnd(_context, futureEnd);
+         return [futureEnd.promise(), ctx];
+     };
+ }
+@@ -1345,12 +1346,7 @@ export function liftFlatStream(
+             readFn: (opts) => {
+                 return (streamEnd as StreamReadableEnd).read(opts);
+             },
+-            // A host can dispose an in-flight read after its event has
+-            // been published but before its polling continuation consumes
+-            // it. Detach the endpoint without discarding that completion.
+-            dropFn: () => {
+-                return streamEnd.drop({ allowPendingEvent: true });
+-            },
++            dropFn: () => dropLiftedStreamEnd(_context, streamEnd),
+         });
+ 
+         return [stream, ctx];
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/end.ts b/packages/jco-cm-runtime/src/intrinsics/stream/end.ts
+index 370ded9e07af53b133cadc828c30c30d07838fa8..40ba580cf10460df7cb3bb683286d0ea9ab166e1 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/end.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/end.ts
+@@ -13,7 +13,6 @@ import type {
+     StreamEvent,
+     StreamCleanup,
+ } from '../../runtime.js';
+-import { yieldToHost } from '../core/scheduling.js';
+ import { debugLog } from '../core/debug.js';
+ import { trackHostOperation } from '../component.js';
+ import { trackGuestWaitOnHost } from '../component/host-wait.js';
+@@ -232,15 +231,16 @@ export function initializeStreamEndClass(_context: StreamEndClassContext): Strea
+             }
+         }
+ 
+-        /** Settles once an event is pending, in a later macrotask than the one that set it. */
++        /**
++         * Settles once an event is pending. The event is set from inside the peer's copy, which is
++         * synchronous and so has unwound by the microtask that continues. A later macrotask would be
++         * too late: the scheduler may resume a guest in the next one, and a guest that then computes
++         * without waiting again keeps the host from what it wrote.
++         */
+         async waitForPendingEvent() {
+-            do {
+-                if (!this.hasPendingEvent()) {
+-                    await new Promise<void>((resolve) => this.#pendingEventWaiters.push(resolve));
+-                }
+-                // The event is set from inside the peer's copy, which must unwind first.
+-                await yieldToHost();
+-            } while (!this.hasPendingEvent());
++            while (!this.hasPendingEvent()) {
++                await new Promise<void>((resolve) => this.#pendingEventWaiters.push(resolve));
++            }
+         }
+ 
+         hasPendingEvent() {
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/host.ts b/packages/jco-cm-runtime/src/intrinsics/stream/host.ts
+index 851825e8961dc367c6f275a1d96513e4a066e854..9acb7f1a4e347a96df94d0263480675aad456686 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/host.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/host.ts
+@@ -9,7 +9,7 @@ import type {
+     StreamWritableEnd,
+ } from '../../runtime.js';
+ import { debugLog } from '../core/debug.js';
+-import { getStreamEnd } from './state.js';
++import { dropLiftedStreamEnd, getStreamEnd } from './state.js';
+ 
+ function defineHostStream() {
+     return class HostStream {
+@@ -23,6 +23,7 @@ function defineHostStream() {
+         #payloadLowerFn: TaskLowerFn;
+ 
+         #rep: number | null = null;
++        #releaseFn: (() => void) | null = null;
+ 
+         constructor(context: HostStreamClassContext, args: HostStreamOptions) {
+             this.#context = context;
+@@ -52,8 +53,13 @@ function defineHostStream() {
+             this.#streamTableIdx = args.streamTableIdx;
+         }
+ 
+-        setRep(rep: number) {
++        /**
++         * @param rep - what the host stream is known by in the store
++         * @param releaseFn - forgets it there, once the host has dropped the stream
++         */
++        setRep(rep: number, releaseFn?: () => void) {
+             this.#rep = rep;
++            this.#releaseFn = releaseFn ?? null;
+         }
+         getStreamEndWaitableIdx() {
+             return this.#streamEndWaitableIdx;
+@@ -102,10 +108,12 @@ function defineHostStream() {
+                 writeFn: async (v: unknown) => {
+                     await (streamEnd as StreamWritableEnd).write(v);
+                 },
+-                // The host may dispose while an already-completed read is
+-                // between event publication and its polling continuation.
+-                // Preserve that event for the in-flight host promise.
+-                dropFn: () => streamEnd.drop({ allowPendingEvent: true }),
++                dropFn: () => {
++                    const release = this.#releaseFn;
++                    this.#releaseFn = null;
++                    release?.();
++                    dropLiftedStreamEnd(this.#context.ends, streamEnd);
++                },
+             });
+         }
+     };
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/injection.ts b/packages/jco-cm-runtime/src/intrinsics/stream/injection.ts
+index fd88a8f12f67fedeaa5e2d5da13ddc4b966b7423..9fc0b205a1f410d9ff2508d7d45d1a0b9e3c755a 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/injection.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/injection.ts
+@@ -28,9 +28,20 @@ export function genStreamHostInjectFn(
+     };
+ 
+     const elemMeta = hostWriteEnd.getElemMeta();
++    const isByteStream = elemMeta.payloadTypeName === 'U8';
+ 
+     const pendingValues = new _context.PendingValueQueue(readFn, elemMeta);
+     hostWriteEnd.setSourceRebufferFn((items) => pendingValues.prepend(items));
++    /** Takes up to `maxCount` values from the queue, those of a byte stream as a `Uint8Array`. */
++    const takeValues = (maxCount: number): unknown[] | Uint8Array => {
++        const bytes = isByteStream ? pendingValues.drainBytes?.(maxCount) : undefined;
++        if (bytes) {
++            return bytes;
++        }
++        const values: unknown[] = [];
++        pendingValues.drainInto(values, maxCount);
++        return values;
++    };
+     // A host read of the stream takes from the same queue as the writes injected for the guest,
+     // so values the guest left behind still come first.
+     readEnd.setHostSource?.({
+@@ -54,21 +65,16 @@ export function genStreamHostInjectFn(
+             return doNothingFn;
+         }
+ 
+-        const values: unknown[] = [];
+         const hasPendingReadBuffer = () => !!readEnd.getPendingBufferMeta?.().buffer;
+ 
+-        const drainPendingValues = () => {
+-            count -= pendingValues.drainInto(values, count);
+-        };
+-
+-        const writeValues = async (writeValues: unknown[], dropAfterCopy = false) => {
++        const writeValues = async (values: unknown[] | Uint8Array, dropAfterCopy = false) => {
+             // The previous injected write's completion event is consumed lazily,
+             // and consuming it is what returns the write end to idle. A guest
+             // that issues reads back to back within one turn can start the next
+             // injected write before that happens, which would fail as a
+             // concurrent operation and leave the read with no completion.
+             resetWriteEndToIdleFn();
+-            const writePromise = hostWriteEnd.writeMany(writeValues, { dropAfterCopy });
++            const writePromise = hostWriteEnd.writeMany(values, { dropAfterCopy });
+             if (hostWriteEnd.hasPendingEvent()) {
+                 void writePromise.catch(() => {});
+             } else {
+@@ -77,22 +83,12 @@ export function genStreamHostInjectFn(
+             resetWriteEndToIdleFn();
+         };
+ 
+-        const bail = () => {
+-            pendingValues.prepend(values);
+-            return doNothingFn;
+-        };
+-
+         readEnd.setHostCancelFn?.(() => {
+             const buffer = readEnd.getPendingBufferMeta?.().buffer;
+-            if (!buffer || (pendingValues.length === 0 && values.length === 0)) {
++            if (!buffer || pendingValues.length === 0) {
+                 return false;
+             }
+-            // Earlier values drained during this batch must precede its queued tail.
+-            if (values.length > 0) {
+-                pendingValues.prepend(values.splice(0));
+-            }
+-            const cancelValues: unknown[] = [];
+-            pendingValues.drainInto(cancelValues, buffer.remaining());
++            const cancelValues = takeValues(buffer.remaining());
+             if (cancelValues.length === 0) {
+                 return false;
+             }
+@@ -139,27 +135,28 @@ export function genStreamHostInjectFn(
+             }
+             return doNothingFn;
+         }
+-        drainPendingValues();
+ 
++        // The values stay queued until they are written, where a cancelled read leaves them.
++        //
+         // Values already buffered from an asynchronous source complete the read at
+         // once: waiting on the source for more would hold them until it produces
+         // again, and a read cancelled meanwhile would strand them
+-        while (count > 0 && !pendingValues.done && (values.length === 0 || pendingValues.sourceIsSync)) {
++        while (
++            pendingValues.length < count &&
++            !pendingValues.done &&
++            (pendingValues.length === 0 || pendingValues.sourceIsSync)
++        ) {
+             const result =
+                 pendingValues.readSourceOrPromise?.(args.componentIdx) ?? pendingValues.readSource(args.componentIdx);
+             const appended = typeof result === 'number' ? result : await result;
+-            if (readEnd.hasPendingEvent()) {
+-                return bail();
++            if (readEnd.hasPendingEvent() || !hasPendingReadBuffer()) {
++                return doNothingFn;
+             }
+-            if (!hasPendingReadBuffer()) {
+-                return bail();
+-            }
+-            drainPendingValues();
+             // Deliver data as soon as any is available rather than
+             // waiting on the source for a full count -- except for
+             // synchronous sources, which can be drained eagerly
+             // without waiting
+-            if (values.length > 0 && !pendingValues.sourceIsSync) {
++            if (pendingValues.length > 0 && !pendingValues.sourceIsSync) {
+                 break;
+             }
+             if (appended === 0 && !pendingValues.done) {
+@@ -171,19 +168,16 @@ export function genStreamHostInjectFn(
+         }
+ 
+         // Iterator provided `done: true` with no final value
+-        if (pendingValues.done && values.length === 0 && pendingValues.length > 0 && hasPendingReadBuffer()) {
+-            drainPendingValues();
+-        }
+-        if (pendingValues.done && values.length === 0) {
++        if (pendingValues.done && pendingValues.length === 0) {
+             hostWriteEnd.getPendingEvent();
+             hostWriteEnd.drop();
+             return doNothingFn;
+         }
+ 
+         if (!hasPendingReadBuffer()) {
+-            return bail();
++            return doNothingFn;
+         }
+-        await writeValues(values, pendingValues.done);
++        await writeValues(takeValues(count), pendingValues.done);
+ 
+         return doNothingFn;
+     };
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/internal.ts b/packages/jco-cm-runtime/src/intrinsics/stream/internal.ts
+index da4a1d523269d92dd233f700a20966494241dad3..76c21fdb8e2613e1092725f370a6c31e92fd022f 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/internal.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/internal.ts
+@@ -18,6 +18,7 @@ function defineInternalStream() {
+ 
+         #readEnd: StreamReadableEnd;
+         #writeEnd: StreamWritableEnd;
++        #releaseFn: (() => void) | null = null;
+ 
+         constructor(context: InternalStreamClassContext, args: InternalStreamOptions) {
+             DEBUG: debugLog('[InternalStream#constructor()] args', args);
+@@ -44,7 +45,10 @@ function defineInternalStream() {
+                 target: 'stream read end (@ init)',
+                 waitable: readWaitable,
+                 isPeerDroppedFn: () => this.#writeEnd?.isDropped() ?? false,
+-                notifyPeerDroppedFn: () => this.#writeEnd?.notifyDropped(),
++                notifyPeerDroppedFn: () => {
++                    this.#writeEnd?.notifyDropped();
++                    this.#releaseWhenFinished();
++                },
+             });
+ 
+             this.#writeEnd = new context.StreamWritableEnd({
+@@ -54,10 +58,27 @@ function defineInternalStream() {
+                 target: 'stream write end (@ init)',
+                 waitable: writeWaitable,
+                 isPeerDroppedFn: () => this.#readEnd.isDropped(),
+-                notifyPeerDroppedFn: () => this.#readEnd.notifyDropped(),
++                notifyPeerDroppedFn: () => {
++                    this.#readEnd.notifyDropped();
++                    this.#releaseWhenFinished();
++                },
+             });
+         }
+ 
++        /** Name what forgets the stream once neither end can be used again. */
++        setReleaseFn(f: () => void) {
++            this.#releaseFn = f;
++        }
++
++        // The writer that feeds a guest from the host has no guest that would drop it.
++        #releaseWhenFinished() {
++            if (this.#readEnd.isDropped() && (this.#writeEnd.isDropped() || this.#readEnd.hasHostInject())) {
++                const release = this.#releaseFn;
++                this.#releaseFn = null;
++                release?.();
++            }
++        }
++
+         elemMeta() {
+             return this.#elemMeta;
+         }
+@@ -81,6 +102,8 @@ function defineInternalStream() {
+         // The instance stopped. Dropping an end settles a copy pending on either,
+         // whose event the host's polling read or write is yet to consume.
+         onInstanceStop() {
++            // A guest that is still on the stack keeps its handles, and the tables end with the store.
++            this.#releaseFn = null;
+             this.#readEnd.onInstanceStop();
+             this.#writeEnd.drop({ allowPendingEvent: true });
+         }
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/operations.ts b/packages/jco-cm-runtime/src/intrinsics/stream/operations.ts
+index caeb6439b2df1e26a80a396ea654f1272e6e68e1..379584039e653a6efee73560c5ac41982a2e29d9 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/operations.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/operations.ts
+@@ -92,7 +92,7 @@ export function streamNewFromLift(_context: StreamNewFromLiftContext, ctx: Strea
+     });
+ 
+     const rep = _context.streams.insert(stream);
+-    stream.setRep(rep);
++    stream.setRep(rep, () => _context.streams.remove(rep));
+ 
+     return stream.createUserStream();
+ }
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/queue.ts b/packages/jco-cm-runtime/src/intrinsics/stream/queue.ts
+index 7adf6473a2933554a071427cb861bbd6da3bdf6d..88ded331215383cddaba57ddfc87f59939b6ae3a 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/queue.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/queue.ts
+@@ -201,6 +201,31 @@ function definePendingValueQueue() {
+             return transferred;
+         }
+ 
++        drainBytes(maxCount: number): Uint8Array | undefined {
++            let remaining = Math.min(maxCount, this.#length);
++            if (remaining === 0) {
++                return undefined;
++            }
++            const bytes = new Uint8Array(remaining);
++            let offset = 0;
++            while (remaining > 0) {
++                const cursor = this.#front()!;
++                const transfer = Math.min(remaining, cursor.data.length - cursor.offset);
++                const end = cursor.offset + transfer;
++                if (cursor.data instanceof Uint8Array) {
++                    bytes.set(cursor.data.subarray(cursor.offset, end), offset);
++                } else {
++                    for (let i = cursor.offset; i < end; i++) {
++                        bytes[offset + i - cursor.offset] = cursor.data[i] as number;
++                    }
++                }
++                this.#advance(cursor, transfer);
++                offset += transfer;
++                remaining -= transfer;
++            }
++            return bytes;
++        }
++
+         takeBytes(maxCount: number, allowShort: boolean): Uint8Array | undefined {
+             const cursor = this.#front();
+             if (!cursor || !(cursor.data instanceof Uint8Array)) {
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/state.ts b/packages/jco-cm-runtime/src/intrinsics/stream/state.ts
+index c024f2295ea31be876981387725e346c86bec1b5..1f0d5f1652d3cc662cf69f84d6a9e6599b642b64 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/state.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/state.ts
+@@ -76,6 +76,15 @@ export function createStream(
+     writeWaitable.setTarget(`waitable for stream write end (waitable [${writeEndWaitableIdx}])`);
+     writeEnd.setTarget(`stream write end (waitable [${writeEndWaitableIdx}])`);
+ 
++    stream.setReleaseFn?.(() => {
++        _context.streams.remove(stream.globalStreamMapRep()!);
++        // A guest that dropped the writer has taken it out of the tables already.
++        if (cstate.handles.get(writeEndWaitableIdx!) === writeEnd) {
++            cstate.handles.remove(writeEndWaitableIdx!);
++            localStreamTable.remove(writeEndHandle!);
++        }
++    });
++
+     return {
+         writeEnd,
+         writeEndWaitableIdx,
+@@ -144,6 +153,7 @@ export function addStreamEndToTable(
+     const cstate = getOrCreateAsyncState(_context.lookup, componentIdx);
+     const waitableIdx = cstate.handles.insert(streamEnd);
+     streamEnd.setWaitableIdx(waitableIdx);
++    streamEnd.getWaitable().setScheduler?.(cstate);
+ 
+     DEBUG: debugLog('[addStreamEndToTable()] added stream end', {
+         tableIdx,
+@@ -196,3 +206,25 @@ export function removeStreamEndFromTable(_context: StreamTableContext, args: Str
+ 
+     return streamEnd;
+ }
++
++/**
++ * Drop an end that was lifted to the host. It leaves the tables of the instance it was lifted
++ * from, as when a guest drops its end.
++ *
++ * @param _context - the tables that hold the end
++ * @param streamEnd - the end the host has finished with
++ */
++export function dropLiftedStreamEnd(_context: StreamTableContext, streamEnd: StreamPayloadEnd) {
++    if (streamEnd.isDropped()) {
++        return;
++    }
++    const tableIdx = streamEnd.streamTableIdx();
++    const streamWaitableIdx = streamEnd.waitableIdx()!;
++    const cstate = getOrCreateAsyncState(_context.lookup, _context.tables[tableIdx].componentIdx);
++    if (cstate.handles.get(streamWaitableIdx) === streamEnd) {
++        removeStreamEndFromTable(_context, { tableIdx, streamWaitableIdx });
++    }
++    // The host may dispose while an already-completed read is between event publication and its
++    // continuation. Preserve that event for the in-flight host promise.
++    streamEnd.drop({ allowPendingEvent: true });
++}
+diff --git a/packages/jco-cm-runtime/src/intrinsics/stream/writable.ts b/packages/jco-cm-runtime/src/intrinsics/stream/writable.ts
+index aa03d3078fff072bd46cce361dec9d89afd25239..77c3930d2cabd7629ce6a7adc8c67ee214c4c2d7 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/stream/writable.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/stream/writable.ts
+@@ -13,7 +13,7 @@ export function initializeStreamWritableEndClass(_context: StreamEndpointClassCo
+ 
+     class StreamWritableEnd extends StreamEnd {
+         #elemMeta: StreamElementMetadata;
+-        #sourceRebufferFn: ((items: unknown[]) => void) | null = null;
++        #sourceRebufferFn: ((items: unknown[] | Uint8Array) => void) | null = null;
+ 
+         constructor(args: StreamEndOptions) {
+             DEBUG: debugLog('[StreamWritableEnd#constructor()] args', args);
+@@ -28,7 +28,7 @@ export function initializeStreamWritableEndClass(_context: StreamEndpointClassCo
+             return true;
+         }
+ 
+-        setSourceRebufferFn(f: (items: unknown[]) => void) {
++        setSourceRebufferFn(f: (items: unknown[] | Uint8Array) => void) {
+             this.#sourceRebufferFn = f;
+         }
+ 
+@@ -51,12 +51,13 @@ export function initializeStreamWritableEndClass(_context: StreamEndpointClassCo
+         }
+ 
+         /**
+-         * Offers `values` to the reader. Every writable end is written by the host, just in time
+-         * for a guest read, so a write the reader has not taken yet stays pending and is not awaited.
++         * Offers `values` to the reader, which takes over a `Uint8Array` given to a byte stream.
++         * Every writable end is written by the host, just in time for a guest read, so a write the
++         * reader has not taken yet stays pending and is not awaited.
+          */
+-        async writeMany(values: unknown[], opts: { dropAfterCopy?: boolean } = {}) {
++        async writeMany(values: unknown[] | Uint8Array, opts: { dropAfterCopy?: boolean } = {}) {
+             DEBUG: debugLog('[StreamWritableEnd#writeMany()] args', { values });
+-            if (!Array.isArray(values)) {
++            if (!Array.isArray(values) && !(values instanceof Uint8Array)) {
+                 throw new TypeError('writeMany values must be an array');
+             }
+ 
+@@ -114,7 +115,7 @@ export function initializeStreamWritableEndClass(_context: StreamEndpointClassCo
+                 if (this.#sourceRebufferFn && buffer.isHostOwned()) {
+                     const remaining = buffer.remaining();
+                     if (remaining > 0) {
+-                        this.#sourceRebufferFn(buffer.read(remaining));
++                        this.#sourceRebufferFn(buffer.readBytes?.(remaining) ?? buffer.read(remaining));
+                     }
+                     onCopyDoneFn(StreamEnd.CopyResult.COMPLETED);
+                     return;
+diff --git a/packages/jco-cm-runtime/src/intrinsics/waitable.ts b/packages/jco-cm-runtime/src/intrinsics/waitable.ts
+index 8e6dd445d651104a4058dafaf3f04806dd794a73..4c399ef73e8e037255ad3ac851384e8286697e7a 100644
+--- a/packages/jco-cm-runtime/src/intrinsics/waitable.ts
++++ b/packages/jco-cm-runtime/src/intrinsics/waitable.ts
+@@ -18,6 +18,7 @@ import type {
+     WaitableSet as WaitableSetType,
+     WaitableSetRemoveContext,
+     ComponentAsyncState,
++    TickLoopWaker,
+ } from '../runtime.js';
+ import { debugLog } from './core/debug.js';
+ import { promiseWithResolvers } from './core/promises.js';
+@@ -42,6 +43,9 @@ function defineWaitable() {
+ 
+         #idx: number | null = null; // to component-global waitables
+ 
++        // the component whose threads wait on this waitable
++        #scheduler: TickLoopWaker | null = null;
++
+         target: unknown;
+ 
+         constructor(args: { componentIdx?: number; target?: unknown }) {
+@@ -80,6 +84,10 @@ function defineWaitable() {
+             this.target = tgt;
+         }
+ 
++        setScheduler(scheduler: TickLoopWaker) {
++            this.#scheduler = scheduler;
++        }
++
+         #resetPromise() {
+             const { promise, resolve, reject } = promiseWithResolvers<void>();
+             this.#promise = promise;
+@@ -113,6 +121,8 @@ function defineWaitable() {
+                 inSet: this.#waitableSet,
+             });
+             this.#pendingEventFn = fn;
++            // A thread waiting for the event may be ready.
++            this.#scheduler?.wakeTickLoop();
+         }
+ 
+         getPendingEvent() {
+diff --git a/packages/jco-cm-runtime/src/runtime.ts b/packages/jco-cm-runtime/src/runtime.ts
+index 43724855bf7bfced099c69c4deeea566cfb9f892..9e8ead5b4b7e9452ff3d11f82cfceedd2284abae 100644
+--- a/packages/jco-cm-runtime/src/runtime.ts
++++ b/packages/jco-cm-runtime/src/runtime.ts
+@@ -517,7 +517,8 @@ export interface ManagedBufferOptions {
+     elemMeta: BufferElementMetadata;
+     memory?: RuntimeMemory;
+     start?: number;
+-    data?: unknown[];
++    /** Initial values of a host-owned buffer; it takes over a `Uint8Array`, which only bytes allow. */
++    data?: unknown[] | Uint8Array;
+     target?: unknown;
+ }
+ export interface ManagedBuffer {
+@@ -562,12 +563,10 @@ export type CreateBufferOptions = Omit<ManagedBufferOptions, 'capacity'> & {
+ };
+ export interface BufferManager {
+     readonly getNextBufferID: (componentIdx: number) => bigint;
+-    readonly getBuffer: (componentIdx: number, bufferID: bigint) => ManagedBuffer | undefined;
+     readonly createBuffer: (args: CreateBufferOptions) => {
+         id: bigint;
+         buffer: ManagedBuffer;
+     };
+-    readonly deleteBuffer: (componentIdx: number, bufferID: bigint) => boolean | undefined;
+ }
+ export interface BufferManagerConstructor {
+     new (): BufferManager;
+@@ -822,6 +821,12 @@ export interface ComponentWaitable {
+     readonly getPendingEvent: () => WaitableEvent | null;
+     readonly join: (set: ComponentWaitableSet | null) => void;
+     readonly drop: () => void;
++    /** Optional capability to name the component to wake once an event is pending. */
++    readonly setScheduler?: (scheduler: TickLoopWaker) => void;
++}
++/** Brings forward the next tick of a component whose suspended threads may be ready. */
++export interface TickLoopWaker {
++    readonly wakeTickLoop: () => void;
+ }
+ export interface ComponentWaitableSet {
+     readonly addWaitable: (waitable: ComponentWaitable) => void;
+@@ -902,7 +907,12 @@ export interface ComponentAsyncState {
+     readonly endSyncCall: (task: ComponentTask) => void;
+     readonly resumeWhenNotHeld: (task: ComponentTask | null | undefined, resume: () => void) => void;
+     readonly stop: () => void;
++    /** Start the tick loop, or bring its next tick forward if it is idle. */
+     readonly runTickLoop: () => void;
++    /** Start the tick loop unless it is running already. */
++    readonly startTickLoop: () => void;
++    /** Bring the next tick forward if the tick loop is idle. */
++    readonly wakeTickLoop: () => void;
+     readonly tick: () => ComponentTickResult;
+     readonly createWaitable: (args?: { target?: unknown }) => ComponentWaitable;
+ }
+@@ -2424,6 +2434,8 @@ export interface FutureEndBase {
+     readonly resetAndNotifyPending: (result: number) => void;
+     readonly setPendingEvent: (fn: () => WaitableEvent) => void;
+     readonly hasPendingEvent: () => boolean;
++    /** Settles once an event is pending or the end is dropped. */
++    readonly waitForPendingEvent: () => Promise<void>;
+     readonly isInSet: () => boolean;
+     readonly getPendingEvent: () => WaitableEvent | null;
+     readonly isDropped: () => boolean;
+@@ -2495,6 +2507,9 @@ export interface FuturePayloadEnd extends FutureEndBase {
+     readonly handle: () => number | undefined;
+     readonly setHandle: (index: number) => void;
+     readonly setHostInjectFn: (fn: FutureHostInjectFn) => void;
++    readonly hasHostInject?: () => boolean;
++    /** Optional capability to act once the host has read or dropped the end. */
++    readonly setHostReleaseFn?: (fn: () => void) => void;
+     readonly promise: () => FutureValue;
+     readonly cancel: () => void;
+ }
+@@ -2548,6 +2563,8 @@ export interface InternalFuture {
+     readonly writeEnd: () => FutureWritableEnd;
+     readonly globalFutureMapRep: () => number | undefined;
+     readonly setGlobalFutureMapRep: (index: number) => void;
++    /** Optional capability to act once neither end can be used again. */
++    readonly setReleaseFn?: (fn: () => void) => void;
+ }
+ export interface InternalFutureConstructor {
+     new (options: InternalFutureOptions): InternalFuture;
+@@ -2573,7 +2590,7 @@ export interface HostFutureOptions {
+     readonly payloadLowerFn: TaskLowerFn;
+ }
+ export interface HostFuture {
+-    readonly setRep: (rep: number) => void;
++    readonly setRep: (rep: number, releaseFn?: () => void) => void;
+     readonly getFutureEndWaitableIdx: () => number;
+     readonly createUserFuture: () => FutureValue;
+     /** Hand the end back to the guest it was lifted from. */
+@@ -2913,8 +2930,8 @@ export interface StreamReadableEnd extends StreamPayloadEnd {
+ }
+ export interface StreamWritableEnd extends StreamPayloadEnd {
+     readonly write: (value: unknown) => Promise<void>;
+-    readonly writeMany: (values: unknown[], opts?: { dropAfterCopy?: boolean }) => Promise<void>;
+-    readonly setSourceRebufferFn: (fn: (items: unknown[]) => void) => void;
++    readonly writeMany: (values: unknown[] | Uint8Array, opts?: { dropAfterCopy?: boolean }) => Promise<void>;
++    readonly setSourceRebufferFn: (fn: (items: unknown[] | Uint8Array) => void) => void;
+ }
+ export interface StreamReadableEndConstructor extends Pick<StreamEndConstructor, 'CopyState' | 'CopyResult'> {
+     new (args: StreamEndOptions): StreamReadableEnd;
+@@ -2950,6 +2967,8 @@ export interface InternalStream {
+     readonly writeEnd: () => StreamWritableEnd;
+     readonly globalStreamMapRep: () => number | undefined;
+     readonly setGlobalStreamMapRep: (rep: number) => void;
++    /** Optional capability to act once neither end can be used again. */
++    readonly setReleaseFn?: (fn: () => void) => void;
+     /** Drops both ends once the instance stopped, failing an interrupted host read. */
+     readonly onInstanceStop: () => void;
+ }
+@@ -2969,7 +2988,7 @@ export interface HostStreamOptions {
+     readonly payloadLowerFn: TaskLowerFn;
+ }
+ export interface HostStream {
+-    readonly setRep: (rep: number) => void;
++    readonly setRep: (rep: number, releaseFn?: () => void) => void;
+     readonly getStreamEndWaitableIdx: () => number;
+     readonly createUserStream: () => ExternalStream;
+     /** Hand the end back to the guest it was lifted from. */
+@@ -3026,6 +3045,8 @@ export interface PendingValueQueue {
+     readonly readSourceOrPromise?: (componentIdx: number | null) => number | Promise<number>;
+     readonly prepend: (source: StreamChunk) => void;
+     readonly drainInto: (target: unknown[], maxCount: number) => number;
++    /** Optional capability to remove up to `maxCount` queued bytes, joined in a new array. */
++    readonly drainBytes?: (maxCount: number) => Uint8Array | undefined;
+     /**
+      * Optional capability to remove up to `maxCount` bytes of the first queued chunk, as a copy.
+      * Returns nothing unless that chunk is a `Uint8Array`, and one that holds `maxCount` bytes
+diff --git a/packages/jco-cm-runtime/test/component-wakeup.ts b/packages/jco-cm-runtime/test/component-wakeup.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a12fbbf7fd0aa4b5175f779436d8bc104beefc3
+--- /dev/null
++++ b/packages/jco-cm-runtime/test/component-wakeup.ts
+@@ -0,0 +1,205 @@
++import { expect, test, vi } from 'vitest';
++import * as future from '../src/intrinsics/future.js';
++import * as stream from '../src/intrinsics/stream.js';
++import { create, task } from './component-helpers.js';
++import { create as createFutureStore } from './future-helpers.js';
++import { createPair } from './stream-helpers.js';
++import type { WaitableEvent } from '../src/runtime.js';
++
++/** Runs what the current macrotask scheduled for the next ones, without advancing timers. */
++async function drainMacrotasks(count = 5) {
++    for (let i = 0; i < count; i++) {
++        await new Promise<void>((resolve) => setImmediate(resolve));
++    }
++}
++
++/**
++ * Suspends a thread that becomes ready when `ready` returns true, and leaves its component's tick
++ * loop idle. Only timers are faked, so a tick that needs none was brought forward.
++ */
++async function withIdleThread(
++    ready: () => boolean,
++    body: (s: ReturnType<typeof create>, resumed: () => boolean) => Promise<void> | void,
++    s: ReturnType<typeof create> = create(),
++) {
++    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
++    try {
++        const state = s.component.getOrCreateAsyncState(0);
++        const waiting = task(1n);
++        waiting.unlock();
++        let resumed = false;
++        state.suspendThread({
++            thread: waiting.thread,
++            readyFn: ready,
++            cancellable: false,
++            onResume: () => {
++                resumed = true;
++            },
++        });
++        state.runTickLoop();
++        await drainMacrotasks();
++        expect(resumed).toBe(false);
++        await body(s, () => resumed);
++    } finally {
++        vi.useRealTimers();
++    }
++}
++
++const event = (): WaitableEvent => ({ code: 1, payload0: 1, payload1: 0 });
++
++test.sequential('a pending event wakes the idle tick loop of the component that owns the waitable', async () => {
++    let ready = false;
++    await withIdleThread(
++        () => ready,
++        async ({ component }, resumed) => {
++            const waitable = component.getOrCreateAsyncState(0).createWaitable();
++            ready = true;
++            waitable.setPendingEvent(event);
++            expect(resumed()).toBe(false);
++            await drainMacrotasks();
++            expect(resumed()).toBe(true);
++        },
++    );
++});
++
++test.sequential('releasing backpressure wakes the idle tick loop', async () => {
++    let ready = false;
++    await withIdleThread(
++        () => ready,
++        async ({ component }, resumed) => {
++            ready = true;
++            component.getOrCreateAsyncState(0).setBackpressure(0);
++            await drainMacrotasks();
++            expect(resumed()).toBe(true);
++        },
++    );
++});
++
++test.sequential('an end moved to another component wakes the component it moved to', async () => {
++    const s = createPair();
++    s.addTable(1, 3);
++    const source = vi.spyOn(s.component.getOrCreateAsyncState(0), 'wakeTickLoop');
++    const destination = vi.spyOn(s.component.getOrCreateAsyncState(1), 'wakeTickLoop');
++    stream.streamTransfer(s.ends, s.readIdx, 2, 3);
++    source.mockClear();
++    s.write.drop();
++    expect(s.read.hasPendingEvent()).toBe(true);
++    expect(destination).toHaveBeenCalled();
++    expect(source).not.toHaveBeenCalled();
++});
++
++test.sequential('checking for a deadlock leaves an idle tick loop on its timer', async () => {
++    const state = create().component.getOrCreateAsyncState(0);
++    const ticks: string[] = [];
++    Object.defineProperty(state, 'tick', { value: () => (ticks.push('idle'), 'idle') });
++    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
++    try {
++        state.runTickLoop();
++        await drainMacrotasks();
++        state.startTickLoop();
++        await drainMacrotasks();
++        expect(ticks).toHaveLength(1);
++        state.wakeTickLoop();
++        state.wakeTickLoop();
++        await drainMacrotasks();
++        expect(ticks).toHaveLength(2);
++        vi.advanceTimersByTime(10);
++        expect(ticks).toHaveLength(3);
++    } finally {
++        state.stop();
++        vi.useRealTimers();
++    }
++});
++
++test.sequential('what a stopped component is told later does not wake it', async () => {
++    await withIdleThread(
++        () => false,
++        async ({ component }) => {
++            const state = component.getOrCreateAsyncState(0);
++            const waitable = state.createWaitable();
++            state.stop();
++            const tick = vi.spyOn(state, 'tick');
++            waitable.setPendingEvent(event);
++            state.setBackpressure(0);
++            await drainMacrotasks();
++            vi.advanceTimersByTime(20);
++            expect(tick).not.toHaveBeenCalled();
++        },
++    );
++});
++
++test.sequential('a wakeup from inside an idle poll does not start a second tick loop', async () => {
++    const state = create().component.getOrCreateAsyncState(0);
++    let ticks = 0;
++    Object.defineProperty(state, 'tick', {
++        value: () => {
++            ticks += 1;
++            state.wakeTickLoop();
++            return 'idle';
++        },
++    });
++    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
++    try {
++        state.runTickLoop();
++        await drainMacrotasks();
++        expect(ticks).toBe(1);
++        for (const expected of [2, 3, 4]) {
++            vi.advanceTimersByTime(10);
++            await drainMacrotasks();
++            expect(ticks).toBe(expected);
++        }
++    } finally {
++        state.stop();
++        vi.useRealTimers();
++    }
++});
++
++// A guest that writes and yields is resumed in the next macrotask, and may then compute without
++// waiting again. The host must have what it wrote by then.
++test.sequential.each(['stream', 'future'])(
++    'a pending host read of a %s settles before the tick after the write',
++    async (kind) => {
++        let state: ReturnType<ReturnType<typeof create>['component']['getOrCreateAsyncState']>;
++        let read: Promise<unknown>;
++        let write: () => void;
++        let dispose = () => {};
++        if (kind === 'stream') {
++            const s = createPair();
++            state = s.component.getOrCreateAsyncState(0);
++            const memory = new WebAssembly.Memory({ initial: 1 });
++            const options = { streamTableIdx: 2, componentIdx: 0, getMemoryFn: () => memory, isAsync: true } as never;
++            read = s.read.read(1);
++            write = () => stream.streamWrite(s.operations().writable, options, s.writeIdx, 0, 1);
++            dispose = () => s.stopInstance();
++        } else {
++            const s = createFutureStore();
++            state = s.addTable(0, 2);
++            const pair = future.createFuture(s.creation, state, {
++                tableIdx: 2,
++                elemMeta: { align32: 4, size32: 4, isNumeric: true },
++            });
++            read = pair.readEnd.hostRead({ stringEncoding: 'utf8' });
++            write = () =>
++                void pair.writeEnd.guestWrite({ data: [5], componentIdx: -1, stringEncoding: 'utf8' } as never);
++        }
++        const order: string[] = [];
++        void read.then(() => order.push('host has it'));
++        await Promise.resolve();
++        const results = ['resumed', 'done'];
++        Object.defineProperty(state, 'tick', {
++            value: () => {
++                const result = results.shift();
++                if (result === 'resumed') {
++                    write();
++                } else {
++                    order.push('guest goes on');
++                }
++                return result;
++            },
++        });
++        state.runTickLoop();
++        await drainMacrotasks();
++        expect(order).toEqual(['host has it', 'guest goes on']);
++        dispose();
++    },
++);
+diff --git a/packages/jco-cm-runtime/test/core-tables.ts b/packages/jco-cm-runtime/test/core-tables.ts
+index 7ed9ad12812d7ea6935c12ddf49828abe71778ae..b55f83996d9173095389c5dbc5a7668762ded4ec 100644
+--- a/packages/jco-cm-runtime/test/core-tables.ts
++++ b/packages/jco-cm-runtime/test/core-tables.ts
+@@ -155,7 +155,7 @@ test.concurrent('managed structured buffers transfer resource ownership through
+     expect(resource.tableGet(resource.state.handleTables[1], transferred)).toEqual({ rep: 42, scope: 0, own: true });
+ });
+ 
+-test.concurrent('buffer managers keep per-component IDs and support deletion', () => {
++test.concurrent('buffer managers number the buffers of each component', () => {
+     const { core } = create();
+     const manager = core.bufferManager;
+     const args = { componentIdx: 0, data: [], count: 2, elemMeta: { align32: 1 }, target: 'test' };
+@@ -164,10 +164,6 @@ test.concurrent('buffer managers keep per-component IDs and support deletion', (
+     const c = manager.createBuffer({ ...args, componentIdx: 1 });
+     expect([a.id, b.id, c.id]).toEqual([1n, 2n, 1n]);
+     expect(a.buffer).toBeInstanceOf(core.ManagedBuffer);
+-    expect(manager.getBuffer(0, a.id)).toBe(a.buffer);
+-    expect(manager.deleteBuffer(0, a.id)).toBe(true);
+-    expect(manager.getBuffer(0, a.id)).toBeUndefined();
+-    expect(manager.deleteBuffer(99, a.id)).toBeUndefined();
+     expect(() => manager.createBuffer({ ...args, count: core.ManagedBuffer.MAX_LENGTH + 1 })).toThrow(
+         'greater than max length',
+     );
+diff --git a/packages/jco-cm-runtime/test/future-endpoints.ts b/packages/jco-cm-runtime/test/future-endpoints.ts
+index 2ca8e411f93d24c4bd196e60b157b20b59a302e0..f3993f1fd548823ed2031ad20716cfc7ff60f625 100644
+--- a/packages/jco-cm-runtime/test/future-endpoints.ts
++++ b/packages/jco-cm-runtime/test/future-endpoints.ts
+@@ -205,3 +205,23 @@ test.concurrent.each([false, true])(
+         expect(pair.writeEnd().isDropped()).toBe(true);
+     },
+ );
++
++test.concurrent.each(['read', 'write'] as const)('a host %s waits for the event without polling', async (direction) => {
++    const { pair } = setup();
++    const interval = vi.spyOn(globalThis, 'setInterval');
++    const read = pair.readEnd(),
++        write = pair.writeEnd();
++    const values = { data: [] as unknown[], componentIdx: -1, stringEncoding: 'utf8' };
++    if (direction === 'read') {
++        const pending = read.hostRead({ stringEncoding: 'utf8' });
++        await Promise.resolve();
++        write.guestWrite({ ...values, data: [5] });
++        expect(await pending).toEqual({ value: 5 });
++    } else {
++        const pending = write.hostWrite({ value: 5, stringEncoding: 'utf8' });
++        await Promise.resolve();
++        read.guestRead(values);
++        expect(await pending).toBe(true);
++    }
++    expect(interval).not.toHaveBeenCalled();
++});
+diff --git a/packages/jco-cm-runtime/test/lift.ts b/packages/jco-cm-runtime/test/lift.ts
+index b78bef1fe4fb065c5469fed259395ef7d5a58135..77e37be4ce9980e4c8fce8fc48a850dfea0cb89b 100644
+--- a/packages/jco-cm-runtime/test/lift.ts
++++ b/packages/jco-cm-runtime/test/lift.ts
+@@ -446,7 +446,7 @@ test.concurrent('future lifts return the pending promise, reject unreadable ends
+     const received = Promise.resolve(promise);
+     await pair.writeEnd.hostWrite({ value: 42, stringEncoding: 'utf8' });
+     expect(await received).toBe(42);
+-    read.drop();
++    expect(read.isDropped()).toBe(true);
+     pair.writeEnd.drop();
+ });
+ 
+diff --git a/packages/jco-cm-runtime/test/release.ts b/packages/jco-cm-runtime/test/release.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5f0bbc1450ec1b9f0c72782f54c46d6eb4976f6
+--- /dev/null
++++ b/packages/jco-cm-runtime/test/release.ts
+@@ -0,0 +1,186 @@
++import { expect, suite, test } from 'vitest';
++import * as stream from '../src/intrinsics/stream.js';
++import * as future from '../src/intrinsics/future.js';
++import * as lift from '../src/intrinsics/lift.js';
++import { lowerFlatFuture } from '../src/intrinsics/lower.js';
++import { create as createFutureStore } from './future-helpers.js';
++import { asyncSource, createLowered, createPair, scalar } from './stream-helpers.js';
++import type { ExternalStream, FutureElementMetadata, TaskLiftContext } from '../src/runtime.js';
++
++const direct = (params: unknown[]) =>
++    ({ useDirectParams: true, params, memory: null, componentIdx: 0 }) as unknown as TaskLiftContext;
++const elemMeta: FutureElementMetadata = { align32: 4, size32: 4, isNumeric: true };
++const hostOptions = { componentIdx: 0, payloadLiftFn: () => {}, payloadLowerFn: () => {} } as never;
++
++/** The number of ends and streams or futures that a store still holds. */
++const held = (s: {
++    component: ReturnType<typeof createPair>['component'];
++    tables: Record<number, { table: { size(): number } }>;
++}) => ({
++    handles: s.component.getOrCreateAsyncState(0).handles.size(),
++    table: s.tables[2].table.size(),
++});
++const nothing = { handles: 0, table: 0 };
++
++suite.concurrent('streams', () => {
++    test('one whose guest dropped both ends leaves the store', () => {
++        const s = createPair();
++        const { readable, writable } = s.operations();
++        stream.streamDropReadable(readable, { streamTableIdx: 2, componentIdx: 0 } as never, s.readIdx);
++        expect(s.streams.size()).toBe(1);
++        s.write.getPendingEvent();
++        stream.streamDropWritable(writable, { streamTableIdx: 2, componentIdx: 0 } as never, s.writeIdx);
++        expect(s.streams.size()).toBe(0);
++        expect(held(s)).toEqual(nothing);
++    });
++
++    test('one fed by the host leaves the store with its reader, writer included', () => {
++        const s = createLowered(asyncSource());
++        expect(held(s)).toEqual({ handles: 2, table: 2 });
++        const options = { streamTableIdx: 2, componentIdx: 0 } as never;
++        stream.streamDropReadable(s.operations().readable, options, s.index);
++        expect(s.streams.size()).toBe(0);
++        expect(held(s)).toEqual(nothing);
++    });
++
++    test.each(['flat lift', 'host stream'])(
++        'the end of a %s leaves its tables when the host drops it',
++        async (kind) => {
++            const s = createPair();
++            let lifted: ExternalStream;
++            if (kind === 'flat lift') {
++                const context = { ...s.ends, Stream: s.Stream };
++                [lifted] = lift.liftFlatStream(context, { componentIdx: 0, streamTableIdx: 2 })(
++                    direct([s.readIdx]),
++                ) as [ExternalStream, unknown];
++            } else {
++                const HostStream = stream.initializeHostStreamClass({
++                    RuntimeError: s.core.RuntimeError,
++                    ends: s.ends,
++                    Stream: s.Stream,
++                });
++                lifted = stream.streamNewFromLift({ HostStream, streams: s.streams }, {
++                    ...(hostOptions as object),
++                    streamEndWaitableIdx: s.readIdx,
++                    streamTableIdx: 2,
++                } as never);
++                expect(s.streams.size()).toBe(2);
++            }
++            await lifted.return!();
++            await lifted.return!();
++            expect(s.read.isDropped()).toBe(true);
++            expect(held(s)).toEqual({ handles: 1, table: 1 });
++            expect(s.streams.size()).toBe(1);
++            s.write.drop();
++            expect(s.streams.size()).toBe(0);
++        },
++    );
++
++    test('dropping a stale lift leaves the end that reused its index alone', async () => {
++        const s = createPair();
++        const context = { ...s.ends, Stream: s.Stream };
++        const [lifted] = lift.liftFlatStream(context, { componentIdx: 0, streamTableIdx: 2 })(direct([s.readIdx])) as [
++            ExternalStream,
++            unknown,
++        ];
++        stream.removeStreamEndFromTable(s.ends, { tableIdx: 2, streamWaitableIdx: s.readIdx });
++        const next = stream.createStream(s.creation, s.component.getOrCreateAsyncState(0), {
++            tableIdx: 2,
++            elemMeta: { ...scalar },
++        });
++        expect(next.readEndWaitableIdx).toBe(s.readIdx);
++        await lifted.return!();
++        expect(s.component.getOrCreateAsyncState(0).handles.get(s.readIdx)).toBe(next.readEnd);
++    });
++
++    // A host object that the guest drops can stop the store while the guest runs: the guest then
++    // still learns what became of its copy through its own end.
++    test('stopping the instance leaves the ends in the hands of a guest that is still running', () => {
++        const s = createPair();
++        const before = held(s);
++        s.stopInstance();
++        expect(s.read.isDropped()).toBe(true);
++        expect(s.write.isDropped()).toBe(true);
++        expect(held(s)).toEqual(before);
++        expect(s.component.getOrCreateAsyncState(0).handles.get(s.writeIdx)).toBe(s.write);
++    });
++});
++
++suite.concurrent('futures', () => {
++    function createFuturePair() {
++        const s = createFutureStore();
++        const pair = future.createFuture(s.creation, s.addTable(0, 2), { tableIdx: 2, elemMeta });
++        return { ...s, pair };
++    }
++    function liftToHost(s: ReturnType<typeof createFuturePair>, kind: string) {
++        const waitable = s.pair.readEndWaitableIdx!;
++        if (kind === 'flat lift') {
++            return lift.liftFlatFuture(s.ends, { componentIdx: 0, futureTableIdx: 2 })(direct([waitable]))[0];
++        }
++        return future.futureNewFromLift({ HostFuture: s.HostFuture, futures: s.futures }, {
++            ...(hostOptions as object),
++            futureEndWaitableIdx: waitable,
++            futureTableIdx: 2,
++        } as never);
++    }
++
++    test.each(['flat lift', 'host future'])(
++        'the end of a %s leaves its tables once the host has read it',
++        async (kind) => {
++            const s = createFuturePair();
++            const received = Promise.resolve(liftToHost(s, kind));
++            await s.pair.writeEnd.hostWrite({ value: 42, stringEncoding: 'utf8' });
++            expect(await received).toBe(42);
++            expect(s.pair.readEnd.isDropped()).toBe(true);
++            expect(held(s)).toEqual({ handles: 1, table: 1 });
++            future.removeFutureEndFromTable(s.ends, { tableIdx: 2, futureWaitableIdx: s.pair.writeEndWaitableIdx! });
++            s.pair.writeEnd.drop();
++            expect(held(s)).toEqual(nothing);
++            expect(s.futures.size()).toBe(0);
++        },
++    );
++
++    test.each(['flat lift', 'host future'])('the end of a %s leaves its tables when the host drops it', (kind) => {
++        const s = createFuturePair();
++        (liftToHost(s, kind) as Record<symbol, () => void>)[s.core.symbolDispose]();
++        expect(s.pair.readEnd.isDropped()).toBe(true);
++        expect(held(s)).toEqual({ handles: 1, table: 1 });
++        expect(s.futures.size()).toBe(1);
++    });
++
++    test('stopping the instance leaves the ends in the hands of a guest that is still running', () => {
++        const s = createFuturePair();
++        const before = held(s);
++        const { readEnd, writeEnd, writeEndWaitableIdx } = s.pair;
++        (s.futures.get(readEnd.globalFutureMapRep()!) as { onInstanceStop(): void }).onInstanceStop();
++        expect(readEnd.isDropped()).toBe(true);
++        expect(writeEnd.isDropped()).toBe(true);
++        expect(held(s)).toEqual(before);
++        expect(s.component.getOrCreateAsyncState(0).handles.get(writeEndWaitableIdx!)).toBe(writeEnd);
++    });
++
++    test('one fed by the host leaves the store with its reader', async () => {
++        const s = createFutureStore();
++        s.addTable(0, 2);
++        const lower = {
++            numeric: { strict: true },
++            lookup: s.lookup,
++            resourceRep: s.core.symbolResourceRep,
++            futures: s.futures,
++            creation: s.creation,
++            injection: s.injection,
++        };
++        const waitable = lowerFlatFuture(
++            lower as never,
++            { componentIdx: 0, futureTableIdx: 2, elemMeta } as never,
++        )({
++            vals: [Promise.resolve(7)],
++        } as never) as unknown as number;
++        const read = future.getFutureEnd(s.ends, { tableIdx: 2, futureEndWaitableIdx: waitable });
++        expect(held(s)).toEqual({ handles: 2, table: 2 });
++        future.removeFutureEndFromTable(s.ends, { tableIdx: 2, futureWaitableIdx: waitable });
++        read.drop();
++        expect(s.futures.size()).toBe(0);
++        expect(held(s)).toEqual(nothing);
++    });
++});
+diff --git a/packages/jco-cm-runtime/test/stream-bytes.ts b/packages/jco-cm-runtime/test/stream-bytes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..55e0d7e2f69058087d4062678d205cdf1774b33c
+--- /dev/null
++++ b/packages/jco-cm-runtime/test/stream-bytes.ts
+@@ -0,0 +1,79 @@
++import { expect, suite, test, vi } from 'vitest';
++import * as stream from '../src/intrinsics/stream.js';
++import { asyncSource, bytes, create, createLowered, guestOptions } from './stream-helpers.js';
++
++/** Reads up to `count` bytes the way a guest does, waiting for the event of a read that blocks. */
++async function guestRead(s: ReturnType<typeof createLowered>, count: number) {
++    const memory = { buffer: new ArrayBuffer(count) };
++    const options = { ...guestOptions(memory), elemMeta: bytes };
++    let packed = stream.streamRead(s.operations().readable, options, s.index, 0, count) as number;
++    if (packed === 0xffffffff) {
++        await s.read.waitForPendingEvent();
++        packed = s.read.getPendingEvent()!.payload1;
++    }
++    return [...new Uint8Array(memory.buffer, 0, packed >>> 4)];
++}
++const chunk = (value: unknown) => ({ value, done: false }) as IteratorResult<unknown>;
++
++suite.concurrent('bytes from a host source', () => {
++    test('reach a guest in bulk, across reads smaller than a chunk', async () => {
++        const s = createLowered(asyncSource(chunk(new Uint8Array([1, 2, 3, 4, 5])), chunk(new Uint8Array([6]))), bytes);
++        const createBuffer = vi.spyOn(s.core.bufferManager, 'createBuffer');
++        expect(await guestRead(s, 3)).toEqual([1, 2, 3]);
++        expect(await guestRead(s, 3)).toEqual([4, 5]);
++        expect(await guestRead(s, 3)).toEqual([6]);
++        const written = createBuffer.mock.calls.map(([args]) => args.data).filter((data) => data !== undefined);
++        expect(written).toHaveLength(3);
++        for (const data of written) {
++            expect(data).toBeInstanceOf(Uint8Array);
++        }
++    });
++
++    test('of a synchronous source fill the read from several chunks', async () => {
++        const s = createLowered([[1, 2], new Uint8Array([3, 4]), 5], bytes);
++        expect(await guestRead(s, 8)).toEqual([1, 2, 3, 4, 5]);
++    });
++
++    test('left by a cancelled read come first in the next one', async () => {
++        const s = createLowered(asyncSource(chunk(new Uint8Array([1, 2]))), bytes);
++        const options = { ...guestOptions({ buffer: new ArrayBuffer(4) }), elemMeta: bytes };
++        stream.streamRead(s.operations().readable, options, s.index, 0, 4);
++        s.read.resetPendingBufferMeta();
++        s.read.setCopyState(s.StreamEnd.CopyState.IDLE);
++        await new Promise((resolve) => setTimeout(resolve));
++        expect(await guestRead(s, 4)).toEqual([1, 2]);
++    });
++});
++
++test.concurrent('a queue joins bytes of partly read, prepended and plain chunks', () => {
++    const s = create();
++    const queue = new s.PendingValueQueue(() => ({ done: true, value: undefined }), bytes);
++    expect(queue.drainBytes!(4)).toBeUndefined();
++    queue.push(new Uint8Array([1, 2, 3]));
++    queue.push([4, 5]);
++    expect(queue.drainBytes!(1)).toEqual(new Uint8Array([1]));
++    queue.prepend(new Uint8Array([9]));
++    expect(queue.drainBytes!(4)).toEqual(new Uint8Array([9, 2, 3, 4]));
++    expect(queue.drainBytes!(4)).toEqual(new Uint8Array([5]));
++    expect(queue.length).toBe(0);
++});
++
++test.concurrent('a write takes bytes and returns those that find no reader to the source', async () => {
++    const s = createLowered(asyncSource(), bytes);
++    const write = (
++        s.streams.get(s.read.globalStreamMapRep()!) as import('../src/runtime.js').InternalStream
++    ).writeEnd();
++    const returned: unknown[] = [];
++    write.setSourceRebufferFn((items) => returned.push(items));
++    await write.writeMany(new Uint8Array([1, 2]));
++    expect(returned).toEqual([new Uint8Array([1, 2])]);
++    expect(
++        () =>
++            new s.core.ManagedBuffer({
++                componentIdx: -1,
++                capacity: 1,
++                elemMeta: { align32: 4 },
++                data: new Uint8Array(1),
++            }),
++    ).toThrow('must be an array');
++});
+diff --git a/packages/jco-cm-runtime/test/stream.ts b/packages/jco-cm-runtime/test/stream.ts
+index 149b14f4a4ebd1f3412e89898d9144400b8c6923..343c0bdd7be5ef33d25b15e8cebd86e5c2936541 100644
+--- a/packages/jco-cm-runtime/test/stream.ts
++++ b/packages/jco-cm-runtime/test/stream.ts
+@@ -93,17 +93,13 @@ suite.concurrent('stream state', () => {
+         s.write.drop();
+     });
+ 
+-    test('waitForPendingEvent wakes for an event set later, but not in the microtask turn that set it', async () => {
++    test('waitForPendingEvent wakes for an event set later, once the code that set it has unwound', async () => {
+         const s = createPair();
+         let woken = false;
+         const waiting = s.read.waitForPendingEvent().then(() => {
+             woken = true;
+         });
+         s.read.setPendingEvent(() => ({ code: 1, payload0: 1, payload1: 1 }));
+-        // Enough microtask turns for a wake-up that did not wait for a macrotask to be observed.
+-        for (let turn = 0; turn < 10; turn++) {
+-            await Promise.resolve();
+-        }
+         expect(woken).toBe(false);
+         await waiting;
+         expect(s.read.hasPendingEvent()).toBe(true);

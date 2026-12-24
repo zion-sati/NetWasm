@@ -33,6 +33,7 @@ internal static class UnitNativePlanCodec
             writer.String(trampoline.Symbol);
             writer.FunctionType(trampoline.Type);
             writer.Int(trampoline.Index.Value);
+            writer.String(trampoline.DelegateStubFinder);
         }
         writer.Int(imports.CallSites.BySignature.Count);
         foreach (var (key, site) in imports.CallSites.BySignature.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -69,7 +70,7 @@ internal static class UnitNativePlanCodec
         {
             var symbol = reader.String()!;
             var type = reader.FunctionType();
-            trampolines.Add(new(symbol, type, new(reader.Int())));
+            trampolines.Add(new(symbol, type, new(reader.Int())) { DelegateStubFinder = reader.String() });
         }
         var bySymbol = trampolines.ToDictionary(trampoline => trampoline.Symbol, StringComparer.Ordinal);
         var sites = ImmutableDictionary.CreateBuilder<string, NativeCallSiteLowering>();

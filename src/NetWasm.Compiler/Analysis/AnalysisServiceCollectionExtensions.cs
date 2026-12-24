@@ -25,6 +25,7 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddAttributeAnalysis();
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<INullableTypeResolver, NullableTypeResolver>();
+        services.AddSingleton<GenericCycles.ITypeDisplayNamer, GenericCycles.TypeDisplayNamer>();
         services.AddSingleton<ICalledMethodResolverFactory,
             CalledMethodResolverFactory>();
         services.AddSingleton<PlatformServices.IPlatformServiceBindingResolverFactory,

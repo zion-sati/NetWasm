@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
+import { NetWasmExitError, NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 import {
   bindNetWasmInterop,
   disposeNetWasmInterop,
@@ -432,6 +432,85 @@ test("rejects missing memory and every declared managed instance family", () => 
   });
 });
 
+test("a closed export says why its session ended when the session knows", () => {
+  const ended = new NetWasmExitError(3);
+  let end;
+  const preparation = prepareRawNetWasmInterop({
+    manifest: manifest({ exports: [exportDescriptor("run", "void")] }),
+    runtimeModules: {},
+    assertAvailable() { if (end !== undefined) throw end; },
+    managedExceptionReporting: reporting(),
+  });
+  const boundary = preparation.bindInstance({ exports: {
+    memory: new WebAssembly.Memory({ initial: 1 }), run() {}, exception_get_active: () => 0, handle_release() {},
+  } });
+  boundary.exports.run();
+  preparation.close();
+  assert.throws(() => boundary.exports.run(), /^NetWasmHostError: NetWasm export session is closed$/);
+  end = ended;
+  assert.throws(() => boundary.exports.run(), error => error === ended);
+});
+
+test("a crash or the program's exit fails the session, and closing doesn't enter the module again", async () => {
+  const closed = "NetWasm export session is closed";
+  const trap = new WebAssembly.RuntimeError("unreachable");
+  const stopped = new Error("stopped");
+  const exit = new NetWasmExitError(3);
+  // The event loop's crash and an exit are known to the session, which gives them as the reason for closing.
+  for (const through of ["export", "callback", "event loop", "exit", "failure", "none"]) {
+    const crashed = !["failure", "none"].includes(through);
+    const reason = { "event loop": trap, exit, failure: stopped }[through];
+    const calls = [];
+    const observed = [];
+    let callback;
+    const preparation = prepareRawNetWasmInterop({
+      manifest: manifest({
+        imports: [
+          { ...importDescriptor("consumer", "wait", "void"),
+            asyncReturn: "task", resolveExport: "resolve", rejectExport: "reject", cancelExport: "cancel" },
+          importDescriptor("consumer", "subscribe", "subscription", ["callback"]),
+          importDescriptor("consumer", "invoke", "void"),
+        ],
+        exports: [exportDescriptor("run", "void"), { ...exportDescriptor("later", "i32"), asyncReturn: "task",
+          statusExport: "status", completeExport: "complete", completionResult: "exception-handle-v1", resultExport: "result" }],
+        callbacks: [{
+          module: "consumer", importName: "subscribe", parameterIndex: 0,
+          exportName: "callback", parameters: [], result: "void",
+        }],
+      }),
+      runtimeModules: {},
+      consumerModules: { consumer: {
+        wait: () => new Promise(() => {}),
+        subscribe(value) { callback = value; return { dispose() {} }; },
+        invoke() { callback(); },
+      } },
+      observeAsyncFailure: cause => observed.push(cause),
+      managedExceptionReporting: reporting(),
+    });
+    const boundary = preparation.bindInstance({ exports: {
+      memory: new WebAssembly.Memory({ initial: 1 }),
+      run() { if (through === "export") throw trap; },
+      callback() { throw through === "callback" ? trap : new Error("ordinary"); },
+      exception_get_active: () => 0,
+      handle_release() {},
+      resolve() {}, reject() {}, cancel() { calls.push("cancel"); },
+      later: () => 5, status: () => 0, result: () => 0, complete() { calls.push("complete"); return 0; },
+    } });
+    preparation.imports.consumer.wait(1, 0);
+    assert.equal(preparation.imports.consumer.subscribe(7, 0), 0);
+    // A call that still waits when the session closes: it learns why, and its task is not touched after a crash.
+    const waiting = boundary.exports.later().then(() => null, error => error);
+    if (through === "export") assert.throws(() => boundary.exports.run(), error => error === trap);
+    else assert.equal(preparation.imports.consumer.invoke(0), 1);
+    assert.deepEqual(observed, ["export", "callback"].includes(through) ? [trap] : []);
+    preparation.close(reason);
+    const error = await waiting;
+    assert.equal(error.message, closed);
+    assert.equal(error.cause, ["export", "callback"].includes(through) ? trap : reason);
+    assert.deepEqual(calls, crashed ? [] : ["cancel", "complete"], through);
+  }
+});
+
 test("routes session availability and asynchronous completion failures", async () => {
   const failure = new Error("session failed");
   const completionFailure = new Error("completion failed");
@@ -755,6 +834,32 @@ test("binds a direct import to a call that returns its result", () => {
   assert.equal(raw.imports.consumer.note(-3n), undefined);
   assert.deepEqual(noted, [-3n]);
   assert.throws(() => raw.imports.consumer.scale(-1, 2), NetWasmHostError);
+});
+
+// Each method that imports a function has its own import, which converts its own types.
+test("binds several imports to one function", () => {
+  const prepare = consumerModules => prepareRawNetWasmInterop({
+    manifest: {
+      ...manifest({
+        imports: [
+          { ...importDescriptor("consumer", "Math.half#1", "f64", ["f64"]), call: "direct", function: "Math.half" },
+          { ...importDescriptor("consumer", "Math.half#2", "u32", ["u32"]), call: "direct", function: "Math.half" },
+        ],
+      }),
+      importModules: ["consumer"],
+    },
+    runtimeModules: {},
+    consumerModules,
+    diagnosticArtifacts: null,
+    managedExceptionReporting: reporting(),
+    stackTraceSymbols: [],
+  });
+  const consumer = { Math: { half: value => value / 2 }, log() {} };
+  const raw = prepare({ consumer });
+  assert.equal(raw.imports.consumer["Math.half#1"](5), 2.5);
+  assert.equal(raw.imports.consumer["Math.half#2"](-2) >>> 0, 0x7fffffff);
+  assert.strictEqual(raw.imports.consumer.log, consumer.log);
+  assert.throws(() => prepare({ consumer: {} }), /missing host service consumer\.Math\.half$/);
 });
 
 // The final module calls an import module's functions as they are.

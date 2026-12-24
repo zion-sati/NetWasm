@@ -36,6 +36,8 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         {
             public int X;
 
+            // Its own method, so what it stores to its this stays there to look at.
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Base(int x)
             {
                 X = x;
@@ -46,6 +48,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         {
             public int Y;
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Derived(int y) : base(y + 1)
             {
                 Y = y;
@@ -54,13 +57,15 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         """;
 
     // Each field access and callvirt in Probe, in order, and whether its object is
-    // proven non-null.
+    // proven non-null. A read of a field Probe has just stored is that value, so only
+    // the reads after another method had the object are left.
     [Theory]
-    [InlineData("var b = new Box(); b.A = index; result = b.A;", "stfld+ ldfld+")]
-    [InlineData("var b = new Box { A = index, B = 2 }; result = b.A + b.B;", "stfld+ stfld+ ldfld+ ldfld+")]
+    [InlineData("var b = new Box(); b.A = index; result = b.A;", "stfld+")]
+    [InlineData("var b = new Box(); b.A = index; Keep(b); result = b.A;", "stfld+ ldfld+")]
+    [InlineData("var b = new Box { A = index, B = 2 }; Keep(b); result = b.A + b.B;", "stfld+ stfld+ ldfld+ ldfld+")]
     [InlineData("result = new Box { A = index }.Get();", "stfld+ callvirt+")]
     [InlineData("var b = new Box(); Keep(b); if (index > 0) result = b.A;", "ldfld+")]
-    [InlineData("Box b = null; for (var i = 0; i < index; i++) { b = new Box(); result += b.A; }", "ldfld+")]
+    [InlineData("Box b = null; for (var i = 0; i < index; i++) { b = new Box(); Keep(b); result += b.A; }", "ldfld+")]
     [InlineData("var b = new Box(); if (index > 0) b = null; result = b.A;", "ldfld-")]
     [InlineData("var b = index > 0 ? new Box() : null; result = b.A;", "ldfld-")]
     [InlineData("var b = new Box(); Touch(ref b); result = b.A;", "ldfld-")]
@@ -120,11 +125,10 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         var program = Compile(assets, assembly, ManagedNewObjectNullCheckElimination.Enabled);
 
         Assert.Equal("stfld+", Describe(Method(program, "Base", ".ctor").Body));
-        // Base's constructor is inlined into Derived's, which stores both fields.
-        Assert.Equal("stfld+ stfld+", Describe(Method(program, "Derived", ".ctor").Body));
+        Assert.Equal("stfld+", Describe(Method(program, "Derived", ".ctor").Body));
         var disabled = Compile(assets, assembly, ManagedNewObjectNullCheckElimination.Disabled);
         Assert.Equal("stfld-", Describe(Method(disabled, "Base", ".ctor").Body));
-        Assert.Equal("stfld- stfld-", Describe(Method(disabled, "Derived", ".ctor").Body));
+        Assert.Equal("stfld-", Describe(Method(disabled, "Derived", ".ctor").Body));
     }
 
     // Every level from O1 proves objects newobj produced within each method, and a constructor's this through the
@@ -143,7 +147,13 @@ public sealed class ConstructedObjectNullCheckCompilationTests
 
             public static class EntryPoint
             {
-                public static int Run(int count) => Probe(count) + new Base(count).X;
+                public static int Run(int count)
+                {
+                    // Escapes, or the object is its one field's value and no constructor runs.
+                    var made = new Base(count);
+                    Keep(made);
+                    return Probe(count) + made.X;
+                }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static int Probe(int index)
@@ -191,7 +201,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
     }
 
     // The same call on null, with the constructors free to inline: the copies inlined at the
-    // call keep their checks, wherever the inliner places them, and throw as desktop .NET does.
+    // call keep the first one's check, wherever the inliner places them, and throw as desktop .NET does.
     [Theory]
     [InlineData(FinalWasmOptimization.Oz)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -208,7 +218,8 @@ public sealed class ConstructedObjectNullCheckCompilationTests
 
         var stores = Describe(Method(compilation.Program, "EntryPoint", "Run").Body).Split(' ')
             .Where(static store => store.StartsWith("stfld", StringComparison.Ordinal)).ToArray();
-        if (stores.Length != 0) Assert.All(stores, static store => Assert.Equal("stfld-", store));
+        // Root's store runs first and throws on null, so Leaf's, on the same object, needs no check of its own.
+        if (stores.Length != 0) Assert.Equal(["stfld-", "stfld+"], stores);
         else Assert.Equal("stfld-", Describe(Method(compilation.Program, "Leaf", ".ctor").Body).Split(' ')[0]);
         CompilerTestSupport.ValidateWithNode(compilation.ApplicationModule, assets.Directory);
         Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(

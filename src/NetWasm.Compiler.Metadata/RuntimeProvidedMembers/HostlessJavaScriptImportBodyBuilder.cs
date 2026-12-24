@@ -16,7 +16,8 @@ internal sealed class HostlessJavaScriptImportBodyBuilder(
 {
     private readonly Lazy<MethodInstanceModel> _unsupported = new(() =>
     {
-        var support = types.Create(snapshot).FindType("System.Runtime.InteropServices.JavaScript.JSBindingSupport");
+        var support = types.Create(snapshot).FindType("System.Runtime.InteropServices.JavaScript.JSBindingSupport",
+            "a [JSImport] method of a program without a JavaScript host");
         var unsupported = support.Methods.Select(methods.GetMethod)
             .ContractMember(static method => method.Name == "Unsupported" && method.Signature.ParameterTypes.IsEmpty,
                 support.FullName, "Unsupported", "of no parameters");

@@ -142,7 +142,7 @@ fi
             self.modules / "playwright",
             "printf 'Version 1.62.1\\n'",
         )
-        self._write_executable(self.modules / "jco", "printf '1.41.0\\n'")
+        self._write_executable(self.modules / "jco", "printf '1.44.0\\n'")
 
     def _write_node(self, version: str) -> None:
         self._write_executable(

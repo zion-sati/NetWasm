@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Pipeline;
 
 internal interface IProgramMetadataServicesFactory
 {
-    ProgramMetadataServices Create(MetadataCompilationSnapshot metadata);
+    ProgramMetadataServices Create(MetadataCompilationSnapshot metadata, bool relaxedSimd);
 }

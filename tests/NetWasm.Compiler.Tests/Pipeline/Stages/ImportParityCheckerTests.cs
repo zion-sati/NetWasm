@@ -29,6 +29,20 @@ public sealed class ImportParityCheckerTests
         Assert.Empty(_verified);
     }
 
+    // A hot-reload build keeps the code of types a patch may add, whose imports O1 drops.
+    [Fact]
+    public void AHotReloadBuildHasNoReference()
+    {
+        Check(StageFixtures.Run(EmissionFixtures.Options with
+        {
+            VerifyImportParity = true,
+            Optimization = FinalWasmOptimization.O0,
+            HotReloadAssemblies = ["app"],
+        }));
+
+        Assert.Empty(_prepared);
+    }
+
     // The reference is the program O1 reaches without the folds across methods, under the compile's own switches; it writes
     // no diagnostics over the compile's own.
     [Theory]

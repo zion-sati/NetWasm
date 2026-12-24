@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
@@ -418,21 +419,34 @@ public sealed class StructMarshallingDataBuilderTests
         Assert.Empty(pending.Steps);
     }
 
-    // A delegate is a function pointer; an inline array of a structure names the structure by its type ID.
-    [Fact]
-    public void ADelegateAndAnArrayOfStructuresConvertByTheirKind()
+    // A delegate names its marshaller by its type ID, or none when it has none or the program creates none; an inline array of a
+    // structure names the structure.
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 0)]
+    [InlineData(true, true, Fixture.MarshallerId)]
+    public void ADelegateAndAnArrayOfStructuresConvertByTheirKind(bool hasMarshaller, bool isConstructed, int marshallerId)
     {
         var fixture = new Fixture(WasmTargetLayout.Wasm32);
         var element = fixture.Struct("Element", 4, 4, ("X", Int32, 0));
         var callback = fixture.Class("Callback", CliTypeLayoutKind.Auto);
         fixture.Bases[callback] = CliTypeIdentity.Named(Assembly, "System", "MulticastDelegate", false);
+        var marshaller = fixture.Class("Marshaller", CliTypeLayoutKind.Auto);
+        if (hasMarshaller)
+        {
+            fixture.Marshallers.Add(callback, marshaller);
+        }
+        if (isConstructed)
+        {
+            fixture.ConstructedMarshallers.Add(marshaller);
+        }
         var holder = fixture.FormattedClass("Holder", ("Callback", callback, 8), ("Items", CliTypeIdentity.SzArray(element), 12));
         fixture.ChangeField(holder, "Items", field => Inline(field, UnmanagedType.ByValArray, 2));
         var state = new ManagedStaticDataBuildState();
 
         fixture.Collector([holder], false, state).Collect();
 
-        Assert.Equal([new NativeConversionStep(NativeConversionKind.Delegate, 8, 0, 4),
+        Assert.Equal([new NativeConversionStep(NativeConversionKind.Delegate, 8, 0, 4) { TypeId = marshallerId },
             new NativeConversionStep(NativeConversionKind.ArrayStructure, 12, 4, 8) { Count = 2, TypeId = 40 }],
             Assert.Single(state.PendingStructMarshalling).Steps);
     }
@@ -467,7 +481,7 @@ public sealed class StructMarshallingDataBuilderTests
         size == sizeof(int) ? Int(bytes, offset) : checked((int)BinaryPrimitives.ReadInt64LittleEndian(bytes[offset..]));
 
     private sealed class Fixture(WasmTargetLayout target) : ITypeDefinitionResolver, IFieldRepository,
-        IMetadataIdentityBaseTypeResolver, INativeStructSource
+        IMetadataIdentityBaseTypeResolver, INativeStructSource, INativeDelegateMarshallerResolver
     {
         private readonly Dictionary<CliTypeIdentity, TypeDefinitionModel> _types = [];
         private readonly Dictionary<EntityKey, FieldDefinitionModel> _fields = [];
@@ -554,7 +568,15 @@ public sealed class StructMarshallingDataBuilderTests
             Collector(Program(types, fieldNames), state);
 
         internal StructMarshallingDataCollector Collector(ReachableProgram program, ManagedStaticDataBuildState state) =>
-            StructMarshallingDataCollectorFactory.Create(this, this, [.. _methods], this, this, program, Layouts(), state);
+            StructMarshallingDataCollectorFactory.Create(this, this, [.. _methods], this, this, this, program, Layouts(), state);
+
+        internal const int MarshallerId = 77;
+
+        // The marshallers of delegate types, and those that the program creates.
+        internal Dictionary<CliTypeIdentity, CliTypeIdentity> Marshallers { get; } = [];
+        internal HashSet<CliTypeIdentity> ConstructedMarshallers { get; } = [];
+
+        public CliTypeIdentity? Resolve(CliTypeIdentity delegateType) => Marshallers.GetValueOrDefault(delegateType);
 
         // A formatted class's base, when a test sets one; none otherwise.
         internal Dictionary<CliTypeIdentity, CliTypeIdentity> Bases { get; } = [];
@@ -572,7 +594,8 @@ public sealed class StructMarshallingDataBuilderTests
             new(_objects.ToImmutableDictionary(),
                 ImmutableDictionary<CliTypeIdentity, ObjectLayout>.Empty,
                 ImmutableDictionary<string, ObjectLayout>.Empty,
-                ImmutableDictionary<CliTypeIdentity, ObjectLayout>.Empty,
+                Marshallers.Values.Where(ConstructedMarshallers.Contains)
+                    .ToImmutableDictionary(type => type, _ => new ObjectLayout(MarshallerId, 16, [])),
                 _values, target, -1, -1, -1, -1);
 
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => _types[identity];

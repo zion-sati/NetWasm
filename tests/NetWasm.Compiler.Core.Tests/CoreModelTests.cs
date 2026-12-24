@@ -207,6 +207,7 @@ public sealed class CoreModelTests
         Assert.Same(function, contract.Exports[0]);
         Assert.False(contract.IsEmpty);
         Assert.True(ComponentBoundaryContract.Empty.IsEmpty);
+        Assert.False((contract with { Imports = [], Exports = [] }).IsEmpty);
     }
 
     [Fact]
@@ -935,6 +936,9 @@ public sealed class CoreModelTests
         // Nor a shared arrays' cast table.
         Assert.Equal(0, staticDataLayout.SharedArrayTargetsAddress);
         Assert.Equal(0, staticDataLayout.SharedArrayTargetCount);
+        // Nor static strings.
+        Assert.Equal(0, staticDataLayout.StringLiteralsStart);
+        Assert.Equal(0, staticDataLayout.StringLiteralsEnd);
         Assert.Empty(layout.ConstructedTypeDescriptors);
         Assert.Empty(layout.ValueTypeDescriptors);
 
@@ -1108,7 +1112,7 @@ public sealed class CoreModelTests
         Assert.Equal("type_base_id", RuntimeAbi.RuntimeTypeBaseId);
         Assert.Equal("type_is_assignable", RuntimeAbi.RuntimeTypeIsAssignable);
         Assert.Equal("allocate_uninitialized_value_array", RuntimeAbi.RuntimeAllocateUninitializedValueArray);
-        Assert.Equal("register_static_root", RuntimeAbi.RuntimeRegisterStaticRoot);
+        Assert.Equal("register_static_roots", RuntimeAbi.RuntimeRegisterStaticRoots);
         Assert.Equal("root_frame_enter", RuntimeAbi.RuntimeRootFrameEnter);
         Assert.Equal("root_frame_leave", RuntimeAbi.RuntimeRootFrameLeave);
         Assert.Equal("value_frame_enter", RuntimeAbi.RuntimeValueFrameEnter);
@@ -1160,7 +1164,7 @@ public sealed class CoreModelTests
         public ImmutableArray<TypeDescriptorLayout> TypeDescriptors => [];
         public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
         public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
-        public ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
     }
 

@@ -11,9 +11,13 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
+using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -379,11 +383,13 @@ public sealed class ManagedMethodEmitterTests
                 LazyRootFramePlannerFactory.Create(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                     new FallbackPublicationClassifier()),
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+                new LoopRootPublicationPlanner(new StructuredBlockPredecessorReader(), new FallbackPublicationClassifier()),
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
             new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
                 new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
             TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
-            new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(), structResults: structResults,
+            new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(),
+            new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer()), structResults: structResults,
             fieldArgumentPlanner: fieldArguments);
     }
 

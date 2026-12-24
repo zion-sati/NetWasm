@@ -54,7 +54,7 @@ internal sealed class TypeObjectDataBuilder(
             return;
         }
 
-        var facade = _types.Objects.TryGetValue(_typeFinder.FindType(RuntimeTypeObjects.ClassName).Key, out var layout)
+        var facade = _types.Objects.TryGetValue(_typeFinder.FindType(RuntimeTypeObjects.ClassName, "typeof or GetType").Key, out var layout)
             ? layout
             : throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.RuntimeContract,

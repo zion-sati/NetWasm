@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using NetWasm.Compiler.Core;
+using NetWasm.Wit.Bindings.Cancellation;
 
 namespace NetWasm.Wit.Bindings;
 
@@ -19,7 +20,8 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
     ICanonicalAbiMemoryLayoutPlanner layouts,
     IWitCanonicalTypeReachabilityResolver reachability,
     IWitBindingSyntaxFormatter syntax,
-    ICodeWriterFactory writers) : IWitCanonicalMarshallingTypeSectionWriter
+    ICodeWriterFactory writers,
+    IWitSentHandleFinder sentHandles) : IWitCanonicalMarshallingTypeSectionWriter
 {
     private readonly IWitCanonicalTypeResolver _types = types ??
         throw new ArgumentNullException(nameof(types));
@@ -31,6 +33,8 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         throw new ArgumentNullException(nameof(syntax));
     private readonly ICodeWriterFactory _writers = writers ??
         throw new ArgumentNullException(nameof(writers));
+    private readonly IWitSentHandleFinder _sentHandles = sentHandles ??
+        throw new ArgumentNullException(nameof(sentHandles));
 
     public string Generate(WitDocument document, WitWorld world)
     {
@@ -92,14 +96,16 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         WitTypeReference reference)
     {
         var type = _types.Resolve(document, reference);
-        writer.Line($"internal static CanonicalBuffer LowerType{id}({typeName} value, bool exportBoundary)");
+        var sendsHandles = _sentHandles.Finds(type);
+        var scope = new WitLoweringScope("exportBoundary", "sent");
+        writer.Line($"internal static CanonicalBuffer LowerType{id}({typeName} value, {WitLoweringScope.Parameters(sendsHandles)})");
         writer.Line("{");
         writer.Indent();
         writer.Line($"var address = CanonicalAbi.Allocate({Size(type)}, {Alignment(type)});");
         writer.Line("try");
         writer.Line("{");
         writer.Indent();
-        writer.Line($"WriteType{id}(address, value, exportBoundary);");
+        writer.Line($"WriteType{id}(address, value, {scope.Arguments(sendsHandles)});");
         writer.Line("return new CanonicalBuffer(address, 0);");
         writer.Unindent();
         writer.Line("}");
@@ -113,7 +119,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         writer.Unindent();
         writer.Line("}");
         writer.Line();
-        writer.Line($"internal static void WriteType{id}(nuint address, {typeName} value, bool exportBoundary)");
+        writer.Line($"internal static void WriteType{id}(nuint address, {typeName} value, {WitLoweringScope.Parameters(sendsHandles)})");
         writer.Line("{");
         writer.Indent();
         WriteValue(
@@ -123,7 +129,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
             "address",
             "0",
             "value",
-            "exportBoundary");
+            scope);
         writer.Unindent();
         writer.Line("}");
         writer.Line();
@@ -177,7 +183,9 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         var elementReference = Reference(
             definition.Kind.EnumerateObject().Single().Value);
         var elementType = _types.Resolve(document, elementReference);
-        writer.Line($"internal static CanonicalBuffer LowerType{id}({typeName} value, bool exportBoundary)");
+        var sendsHandles = _sentHandles.Finds(elementType);
+        var scope = new WitLoweringScope("exportBoundary", "sent");
+        writer.Line($"internal static CanonicalBuffer LowerType{id}({typeName} value, {WitLoweringScope.Parameters(sendsHandles)})");
         writer.Line("{");
         writer.Indent();
         writer.Line("if (value == null) throw new ArgumentNullException();");
@@ -195,7 +203,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
             "buffer.Address",
             $"(nuint)index * {Size(elementType)}",
             "value[index]",
-            "exportBoundary");
+            scope);
         writer.Unindent();
         writer.Line("}");
         writer.Line("return buffer;");
@@ -255,7 +263,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         if (reference is WitTypeReference.Primitive primitive)
         {
@@ -272,7 +280,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                 address,
                 offset,
                 value,
-                exportBoundary);
+                scope);
             return;
         }
         var kind = definition.Kind.EnumerateObject().Single();
@@ -285,25 +293,25 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     address,
                     offset,
                     value,
-                    exportBoundary),
+                    scope),
             ["list"] = () =>
             {
                 writer.Line("{");
-                writer.Line($"    var __list{defined.Id} = LowerType{defined.Id}({value}, {exportBoundary});");
+                writer.Line($"    var __list{defined.Id} = LowerType{defined.Id}({value}, {scope.Arguments(_sentHandles.Finds(_types.Resolve(document, reference)))});");
                 writer.Line($"    CanonicalAbi.WriteAddress({address}, {offset}, __list{defined.Id}.Address);");
                 writer.Line($"    CanonicalAbi.WriteAddress({address}, {Add(offset, "(nuint)UIntPtr.Size")}, __list{defined.Id}.Length);");
                 writer.Line("}");
             },
             ["record"] = () => WriteRecord(
-                writer, document, reference, kind.Value, address, offset, value, exportBoundary),
+                writer, document, reference, kind.Value, address, offset, value, scope),
             ["tuple"] = () => WriteTuple(
-                writer, document, reference, kind.Value, address, offset, value, exportBoundary),
+                writer, document, reference, kind.Value, address, offset, value, scope),
             ["option"] = () => WriteOption(
-                writer, document, reference, kind.Value, address, offset, value, exportBoundary),
+                writer, document, reference, kind.Value, address, offset, value, scope),
             ["result"] = () => WriteResult(
-                writer, document, reference, kind.Value, address, offset, value, exportBoundary),
+                writer, document, reference, kind.Value, address, offset, value, scope),
             ["variant"] = () => WriteVariant(
-                writer, document, reference, kind.Value, address, offset, value, exportBoundary),
+                writer, document, reference, kind.Value, address, offset, value, scope),
             ["enum"] = () => WriteDiscriminant(
                 writer, document, reference, address, offset, $"(int){value}"),
             ["flags"] = () => WriteFlags(writer, kind.Value, address, offset, value),
@@ -313,11 +321,11 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     address,
                     offset,
                     value,
-                    exportBoundary),
+                    scope),
             ["stream"] = () => writer.Line(
-                $"CanonicalAbi.WriteInt32({address}, {offset}, __WitIntrinsics.Stream{defined.Id}.Lower({value}));"),
+                $"CanonicalAbi.WriteInt32({address}, {offset}, __WitIntrinsics.Stream{defined.Id}.Lower({scope.Transfer(value)}));"),
             ["future"] = () => writer.Line(
-                $"CanonicalAbi.WriteInt32({address}, {offset}, __WitIntrinsics.Future{defined.Id}.Lower({value}));"),
+                $"CanonicalAbi.WriteInt32({address}, {offset}, __WitIntrinsics.Future{defined.Id}.Lower({scope.Transfer(value)}));"),
         };
         operations[kind.Name]();
     }
@@ -328,13 +336,13 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         var transferOwnership = kind == CanonicalAbiTypeKind.OwnedResource
-            ? "true"
+            ? scope.Transfer("true")
             : "false";
         writer.Line(
-            $"CanonicalAbi.WriteInt32({address}, {offset}, unchecked((int)({exportBoundary} ? {value}.LowerExport() : {value}.LowerImport({transferOwnership}))));");
+            $"CanonicalAbi.WriteInt32({address}, {offset}, unchecked((int)({scope.Exports} ? {value}.LowerExport() : {value}.LowerImport({transferOwnership}))));");
     }
 
     private static void WritePrimitive(
@@ -386,7 +394,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         var fields = record.GetProperty("fields").EnumerateArray().ToArray();
         var typeName = _syntax.Format(
@@ -414,7 +422,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     layout32.Fields[index].Offset,
                     layout64.Fields[index].Offset)),
                 $"{value}.{memberNames.Fields[index]}",
-                exportBoundary);
+                scope);
         }
     }
 
@@ -426,7 +434,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         var fields = tuple.GetProperty("types").EnumerateArray().ToArray();
         var layout32 = _layouts.Plan(_types.Resolve(document, reference), WasmTarget.Wasm32);
@@ -441,7 +449,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                 Add(offset, Width(layout32.Fields[index].Offset,
                     layout64.Fields[index].Offset)),
                 $"{value}.Item{index + 1}",
-                exportBoundary);
+                scope);
         }
     }
 
@@ -453,7 +461,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         writer.Line($"CanonicalAbi.WriteByte({address}, {offset}, {value}.HasValue ? (byte)1 : (byte)0);");
         writer.Line($"if ({value}.HasValue)");
@@ -461,7 +469,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         writer.Indent();
         WriteValue(writer, document, Reference(element), address,
             Add(offset, PayloadOffset(document, reference)), $"{value}.Value",
-            exportBoundary);
+            scope);
         writer.Unindent();
         writer.Line("}");
     }
@@ -474,7 +482,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         writer.Line($"CanonicalAbi.WriteByte({address}, {offset}, {value}.IsOk ? (byte)0 : (byte)1);");
         writer.Line($"if ({value}.IsOk)");
@@ -482,7 +490,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         writer.Indent();
         WriteResultArm(writer, document, result, "ok", address,
             Add(offset, PayloadOffset(document, reference)), $"{value}.Ok",
-            exportBoundary);
+            scope);
         writer.Unindent();
         writer.Line("}");
         writer.Line("else");
@@ -490,7 +498,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         writer.Indent();
         WriteResultArm(writer, document, result, "err", address,
             Add(offset, PayloadOffset(document, reference)), $"{value}.Error",
-            exportBoundary);
+            scope);
         writer.Unindent();
         writer.Line("}");
     }
@@ -503,7 +511,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         var type = result.GetProperty(arm);
         if (type.ValueKind != JsonValueKind.Null)
@@ -515,7 +523,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                 address,
                 offset,
                 value,
-                exportBoundary);
+                scope);
         }
     }
 
@@ -527,7 +535,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string address,
         string offset,
         string value,
-        string exportBoundary)
+        WitLoweringScope scope)
     {
         var typeName = _syntax.Format(
             new WitBindingSyntaxRequest.TypeName(document, reference));
@@ -568,7 +576,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     address,
                     Add(offset, PayloadOffset(document, reference)),
                     $"{value}.{names.PayloadProperties[index]}",
-                    exportBoundary);
+                    scope);
             }
 
             writer.Line("break;");

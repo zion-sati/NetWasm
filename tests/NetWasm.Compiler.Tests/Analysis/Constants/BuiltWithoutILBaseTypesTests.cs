@@ -47,7 +47,7 @@ public sealed class BuiltWithoutILBaseTypesTests
 
         public List<string> Asked { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Asked.Add(fullName);
             if (!_tokens.TryGetValue(fullName, out var token)) _tokens[fullName] = token = _tokens.Count + 1;

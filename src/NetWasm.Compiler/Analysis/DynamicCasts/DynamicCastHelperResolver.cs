@@ -29,7 +29,8 @@ internal sealed class DynamicCastHelperResolver(
         ArgumentException.ThrowIfNullOrEmpty(name);
         return _resolved.GetOrAdd($"{name}<{string.Join(',', methodArguments.Select(type => type.CanonicalName))}>", _ =>
         {
-            var definition = _types.FindType(HelpersType).Methods.Select(_methods.GetMethod)
+            var definition = _types.FindType(HelpersType,
+                "a cast of an object that implements IDynamicInterfaceCastable").Methods.Select(_methods.GetMethod)
                 .ContractMember(method => method.Name == name, HelpersType, name);
             return _instances.ResolveMethodInstance(definition.Key.Assembly, definition.Key.MetadataToken,
                 _symbols.Format(definition), 0, new CliGenericContext([], methodArguments));

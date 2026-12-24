@@ -42,7 +42,7 @@ internal sealed class BuiltWithoutILBaseTypes(
 
         void Add(string name)
         {
-            foreach (var key in _chains.Read(_typeIdentities.GetTypeIdentity(_types.FindType(name).Key)))
+            foreach (var key in _chains.Read(_typeIdentities.GetTypeIdentity(_types.FindType(name, "a field whose value is known").Key)))
             {
                 if (!keys.Add(key)) return;
             }

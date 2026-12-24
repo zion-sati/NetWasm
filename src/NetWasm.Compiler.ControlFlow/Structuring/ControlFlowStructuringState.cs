@@ -102,4 +102,9 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
         new(ReferenceEqualityComparer.Instance);
 
     internal Dictionary<int, ImmutableHashSet<int>> DispatchersByNode { get; set; } = [];
+
+    // Whether each dispatcher holds a whole scope (ScopeDispatcherStateBuilder). A scope that starts with a protected
+    // block then enters its dispatcher first, so that the block's leaves go on through it. Otherwise a protected block
+    // that a dispatcher holds is laid out before it, with its continuations' own code after it.
+    internal bool DispatchesScopes { get; init; }
 }

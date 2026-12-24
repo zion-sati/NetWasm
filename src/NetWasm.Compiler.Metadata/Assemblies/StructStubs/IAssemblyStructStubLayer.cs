@@ -6,5 +6,5 @@ namespace NetWasm.Compiler.Metadata.Assemblies.StructStubs;
 // Lays out an assembly's struct stubs, and records those that need another assembly's structs.
 internal interface IAssemblyStructStubLayer
 {
-    void Lay(AssemblyDefinitions definitions, IAssemblyStructSource structs);
+    void Lay(AssemblyDefinitions definitions, IAssemblyStructSource structs, bool disablesRuntimeMarshalling);
 }

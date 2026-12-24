@@ -113,6 +113,7 @@ public sealed class DefaultComparerCallRewriterTests
 
         var rewritten = fixture.Rewriter().Rewrite(original);
 
+        Assert.Same(original, fixture.Rewriter(devirtualize: false).Rewrite(original));
         var direct = Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[3].Operand).Value;
         Assert.Equal((CilOperation.Call, 0x06000012), (rewritten.Instructions[3].Operation, direct.Definition.Key.MetadataToken));
         Assert.Equal(keepsReceiver ? CilOperation.Call : CilOperation.LoadNull, rewritten.Instructions[0].Operation);
@@ -124,6 +125,36 @@ public sealed class DefaultComparerCallRewriterTests
             new DefaultComparerSelector(new Fixture(true, "reference", false), new Fixture(true, "reference", false),
                 new Fixture(true, "reference", false), new Fixture(true, "reference", false),
                 new NullableTypeResolver()).Select(null!));
+
+    [Fact]
+    public void EveryCollaboratorIsRequired()
+    {
+        var all = new Fixture(true, "reference", false);
+        var consumers = new StackValueConsumerFinder(new StackEffectResolver(all));
+        var receivers = new FirstArgumentReadDetector(all);
+        var entries = new NonFallthroughEntryFinder();
+
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            null!, all, all, all, all, all, consumers, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), null!, all, all, all, all, consumers, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, null!, all, all, all, consumers, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, all, null!, all, all, consumers, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, all, all, null!, all, consumers, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, all, all, all, null!, consumers, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, all, all, all, all, null!, receivers, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, all, all, all, all, consumers, null!, entries, devirtualize: true));
+        Assert.Throws<ArgumentNullException>(() => new DefaultComparerCallRewriter(
+            Selector(all), all, all, all, all, all, consumers, receivers, null!, devirtualize: true));
+    }
+
+    private static DefaultComparerSelector Selector(Fixture all) => new(all, all, all, all, new NullableTypeResolver());
 
     private sealed class Fixture : ITypeDefinitionResolver, IMethodRepository, IMethodInstanceResolver,
         ITypeFinder, ICalledMethodResolver, ISymbolFormatter, ITypeRelationshipClassifier, IConstrainedCallTargetResolver,
@@ -167,9 +198,10 @@ public sealed class DefaultComparerCallRewriterTests
                 [Compared]), [], signature);
         }
 
-        public DefaultComparerCallRewriter Rewriter() => new(
+        public DefaultComparerCallRewriter Rewriter(bool devirtualize = true) => new(
             new DefaultComparerSelector(this, this, this, this, new NullableTypeResolver()), this, this, this, this, this,
-            new StackValueConsumerFinder(new StackEffectResolver(this)), this, new NonFallthroughEntryFinder(), devirtualize: true);
+            new StackValueConsumerFinder(new StackEffectResolver(this)), new FirstArgumentReadDetector(this), new NonFallthroughEntryFinder(),
+            devirtualize: devirtualize);
         // A callee body only where a test gives one, so a devirtualized call keeps its receiver otherwise.
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)
         {
@@ -198,7 +230,7 @@ public sealed class DefaultComparerCallRewriterTests
             Assert.Equal(Compared, Assert.Single(target.TypeArguments));
             return new(_compatible ? TypeRelationshipCharacteristics.Hierarchy : TypeRelationshipCharacteristics.None);
         }
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             TypeLookups.Add(fullName);
             var split = fullName.LastIndexOf('.');

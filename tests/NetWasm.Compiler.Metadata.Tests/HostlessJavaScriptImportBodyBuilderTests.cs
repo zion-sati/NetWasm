@@ -87,7 +87,7 @@ public sealed class HostlessJavaScriptImportBodyBuilderTests
 
         public ITypeFinder Create(MetadataCompilationSnapshot snapshot) => this;
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Assert.Equal("System.Runtime.InteropServices.JavaScript.JSBindingSupport", fullName);
             Lookups++;

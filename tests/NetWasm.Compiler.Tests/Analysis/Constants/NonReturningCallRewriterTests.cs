@@ -57,11 +57,14 @@ public sealed class NonReturningCallRewriterTests
         AssertStays(Facts(called, Throws), Body(Call(called) with { Operation = CilOperation.CallVirtual }, Instruction(1, CilOperation.Return)));
         AssertStays(Facts(called, Throws), Body(Call(called) with { Operand = new CilOperand.None() }, Instruction(1, CilOperation.Return)));
         Assert.Throws<ArgumentNullException>(() => Rewriter(new()).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>("methodBodies", () => new ReturningMethodClassifier(null!, new MethodFacts()));
+        Assert.Throws<ArgumentNullException>("intrinsics", () => new ReturningMethodClassifier(new MethodFacts(), null!));
+        Assert.Throws<ArgumentNullException>("method", () => new ReturningMethodClassifier(new MethodFacts(), new MethodFacts()).Classify(null!));
     }
 
     private static void AssertStays(MethodFacts facts, CilMethodBody body) => Assert.Same(body, Rewriter(facts).Rewrite(body));
 
-    private static NonReturningCallRewriter Rewriter(MethodFacts facts) => new(facts, facts, facts);
+    private static NonReturningCallRewriter Rewriter(MethodFacts facts) => new(facts, new ReturningMethodClassifier(facts, facts));
 
     private static MethodFacts Facts(MethodInstanceModel called, CilMethodBody body)
     {

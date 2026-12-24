@@ -14,7 +14,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 // an opaque block (the method's entry among them). Starting from the opaque blocks, exits only
 // shrink, so the iteration stops at the greatest fixpoint; a block no path reaches gets the empty
 // fact. The method's entry block may start with a fact of its own (what the frame's entry
-// establishes) when no ordinary edge returns to it.
+// establishes) when no ordinary edge returns to it. What is emitted on an edge, as the writes before a loop, changes the
+// predecessor's exit on its way (edge).
 internal static class RootFactFlow
 {
     public static ImmutableDictionary<StructuredBlockId, TFact> Solve<TFact>(
@@ -33,7 +34,8 @@ internal static class RootFactFlow
         TFact methodEntry,
         Func<TFact, TFact, TFact> meet,
         Func<TFact, TFact, bool> equal,
-        Func<StructuredBlockDefinition, TFact, TFact> transfer)
+        Func<StructuredBlockDefinition, TFact, TFact> transfer,
+        Func<StructuredBlockId, StructuredBlockId, TFact, TFact>? edge = null)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(flow);
@@ -75,13 +77,15 @@ internal static class RootFactFlow
             var predecessors = flow.Predecessors[id];
             var first = 0;
             while (!exits.ContainsKey(predecessors[first])) first++;
-            var fact = exits[predecessors[first]];
+            var fact = Along(predecessors[first], id, exits[predecessors[first]]);
             for (var index = first + 1; index < predecessors.Length; index++)
             {
-                if (exits.TryGetValue(predecessors[index], out var exit)) fact = meet(fact, exit);
+                if (exits.TryGetValue(predecessors[index], out var exit)) fact = meet(fact, Along(predecessors[index], id, exit));
             }
             return fact;
         }
+
+        TFact Along(StructuredBlockId from, StructuredBlockId to, TFact exit) => edge is null ? exit : edge(from, to, exit);
     }
 
     // Each block the roots reach, numbered in reverse postorder of a depth-first walk from the roots in turn.

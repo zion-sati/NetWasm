@@ -85,7 +85,7 @@ public sealed class RegexSourceGenerationAcceptanceTests
             target,
             SourceGenerationFixtureBuild.CreateRegexFallback);
 
-    private static void AssertExecutes(
+    internal static void AssertExecutes(
         string profileName,
         WasmTarget target,
         Func<CompilerCorrectnessEnvironment,
@@ -125,7 +125,7 @@ public sealed class RegexSourceGenerationAcceptanceTests
         Assert.Empty(failures);
     }
 
-    private static int CountOccurrences(string value, string token)
+    internal static int CountOccurrences(string value, string token)
     {
         var count = 0;
         var offset = 0;

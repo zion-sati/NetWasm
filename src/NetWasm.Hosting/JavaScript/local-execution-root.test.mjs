@@ -24,6 +24,10 @@ const { createLocalComponentNetWasmExecution } = await import(
   new URL("./local-component-execution-root.mjs", import.meta.url));
 const { createLocalRawNetWasmExecution } = await import(
   new URL("./local-raw-execution-root.mjs", import.meta.url));
+const { createLocalGeneratedNetWasmExecution } = await import(
+  new URL("./local-generated-execution-root.mjs", import.meta.url));
+const { commandModules, createTestCommand } = await import(
+  new URL("./host-command.test-support.mjs", import.meta.url));
 
 const digest = "1".repeat(64);
 const encoder = new TextEncoder();
@@ -117,6 +121,44 @@ test("executes a verified raw deployment through the local composition root", as
       });
       assert.deepEqual([outcome.completionKind, outcome.exitCode], ["normal", 37]);
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("executes a raw deployment in the host generated for its program", async () => {
+  const root = await mkdtemp(join(tmpdir(), "netwasm-local-generated-root-"));
+  try {
+    const manifestPath = join(root, "deployment.json");
+    const files = [
+      ["app.wasm", "application", "application/wasm", commandModules.adapted],
+      ["app.reports.lazy.wasm", "lazy-piece", "application/wasm", commandModules.nothing],
+      ["app.raw-adapter.mjs", "raw-adapter", "text/javascript", rawAdapter],
+      ["app.runtime-layout.json", "runtime-layout", "application/json", runtimeLayout],
+      ["app.interop.json", "interop-manifest", "application/json", interopManifest],
+    ];
+    const manifestBytes = encoder.encode(JSON.stringify(deployment("raw", files.map(file => artifact(...file)))));
+    await Promise.all([
+      writeFile(manifestPath, manifestBytes), ...files.map(([name, , , bytes]) => writeFile(join(root, name), bytes)),
+    ]);
+    const seen = {};
+    const program = {
+      ...createTestCommand({ functions: { run: () => 1, resume: () => 0, code: () => 41 }, seen }),
+      createWasiImports(host, wasi) { wasi.createImports(host); return {}; },
+    };
+    const outcome = await createLocalGeneratedNetWasmExecution(program)({
+      manifestPath,
+      platform: {
+        createFilesystem: preopens => createWasiFilesystem(Object.freeze({ hostFiles: null, preopens })),
+        createImports() { assert.fail("an empty WIT provider set must not create imports"); },
+      },
+    })({ request: executionRequest(sha256(manifestBytes)), signal: null, stderr: sink, stdin: null, stdout: sink });
+    assert.deepEqual([outcome.completionKind, outcome.exitCode], ["normal", 41]);
+    const { files: pieces, load } = seen.host.pieceSource;
+    assert.deepEqual(pieces.map(piece => piece.name), ["app.reports.lazy.wasm"]);
+    assert.ok(await load(pieces[0]) instanceof WebAssembly.Module);
+    await writeFile(join(root, "app.reports.lazy.wasm"), application);
+    await assert.rejects(load(pieces[0]), /integrity check failed/u);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

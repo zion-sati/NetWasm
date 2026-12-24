@@ -337,8 +337,7 @@ public sealed class DispatchTargetResolverTests
     }
 
     // IOutput<object>.Get through IOutput<string>: the implementation's
-    // signature is the method's as the declared interface gives it. An exact
-    // implementation anywhere comes before a variant one.
+    // signature is the method's as the declared interface gives it.
     [Fact]
     public void AVariantInterfaceMapsThroughItsDeclaredInstantiation()
     {
@@ -358,6 +357,70 @@ public sealed class DispatchTargetResolverTests
         AssertRuns(exact, program, program.On(get, outputOfObject), both);
     }
 
+    // One type's variant implementation comes before its base type's exact one, as in CoreCLR; its own exact one comes first.
+    [Fact]
+    public void ATypesVariantImplementationComesBeforeItsBasesExactOne()
+    {
+        var program = new Program();
+        var output = program.Type("IOutput`1", isInterface: true, arity: 1);
+        var outputOfObject = CliTypeIdentity.GenericInstantiation(output, [Object]);
+        var outputOfString = CliTypeIdentity.GenericInstantiation(output, [String]);
+        program.Variant(outputOfString, outputOfObject);
+        var get = program.Method(output, "Get", newSlot: true, isAbstract: true, returns: CliTypeIdentity.GenericParameter(method: false, 0));
+        var exact = program.Type("Exact", interfaces: [outputOfObject]);
+        program.Method(exact, "Get", newSlot: true, returns: Object);
+        var variant = program.Type("Variant", exact, interfaces: [outputOfString]);
+        var produces = program.Method(variant, "Get", newSlot: true, returns: String);
+        var both = program.Type("Both", exact, interfaces: [outputOfString, outputOfObject]);
+        program.Method(both, "Get", newSlot: true, returns: String);
+        var own = program.Method(both, "Get", newSlot: true, returns: Object);
+
+        AssertRuns(produces, program, program.On(get, outputOfObject), variant);
+        AssertRuns(own, program, program.On(get, outputOfObject), both);
+    }
+
+    // The first interface of the type's map that converts and has an implementation decides, whichever way it has it.
+    [Fact]
+    public void TheFirstInterfaceThatConvertsDecides()
+    {
+        var program = new Program();
+        var output = program.Type("IOutput`1", isInterface: true, arity: 1);
+        var outputOfObject = CliTypeIdentity.GenericInstantiation(output, [Object]);
+        var outputOfString = CliTypeIdentity.GenericInstantiation(output, [String]);
+        var other = program.Type("Other");
+        var outputOfOther = CliTypeIdentity.GenericInstantiation(output, [other]);
+        program.Variant(outputOfString, outputOfObject);
+        program.Variant(outputOfOther, outputOfObject);
+        var get = program.Method(output, "Get", newSlot: true, isAbstract: true, returns: CliTypeIdentity.GenericParameter(method: false, 0));
+        var type = program.Type("Type", interfaces: [outputOfOther, outputOfString]);
+        var body = program.Method(type, "IOutput.Get", newSlot: true, isPublic: false, returns: String);
+        program.Implements(type, body, program.On(get, outputOfString));
+        var implicitBody = program.Method(type, "Get", newSlot: true, returns: other);
+
+        AssertRuns(implicitBody, program, program.On(get, outputOfObject), type);
+        AssertRuns(body, program, program.On(get, outputOfString), type);
+    }
+
+    // A type that declares its base type's interface again replaces the mapping only with a method of its own, so the base's
+    // explicit implementation still runs, not the public method of the same name.
+    [Fact]
+    public void DeclaringABasesInterfaceAgainKeepsTheBasesMapping()
+    {
+        var program = new Program();
+        var contract = program.Type("I", isInterface: true);
+        var method = program.Method(contract, "M", newSlot: true, isAbstract: true);
+        var type = program.Type("Base", interfaces: [contract]);
+        var body = program.Method(type, "I.M", newSlot: true, isPublic: false);
+        program.Implements(type, body, method);
+        program.Method(type, "M", newSlot: true);
+        var again = program.Type("Again", type, interfaces: [contract]);
+        var replaces = program.Type("Replaces", type, interfaces: [contract]);
+        var own = program.Method(replaces, "M");
+
+        AssertRuns(body, program, method, again);
+        AssertRuns(own, program, method, replaces);
+    }
+
     [Fact]
     public void AVariantExplicitImplementationMapsTheInterface()
     {
@@ -373,6 +436,23 @@ public sealed class DispatchTargetResolverTests
         program.Implements(producer, body, program.On(get, outputOfString));
 
         AssertRuns(body, program, program.On(get, outputOfObject), producer);
+    }
+
+    // The type's bases are searched from the nearest up, and with no public virtual method on any the default one runs.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInterfaceIsImplementedByTheNearestBasesMethodOrNone(bool found)
+    {
+        var program = new Program();
+        var contract = program.Type("I", isInterface: true);
+        var method = program.Method(contract, "M", newSlot: true);
+        var root = program.Type("Root");
+        var body = program.Method(root, found ? "M" : "N", newSlot: true);
+        var middle = program.Type("Middle", root);
+        var type = program.Type("Type", middle, interfaces: [contract]);
+
+        AssertRuns(found ? body : method, program, method, type);
     }
 
     [Fact]
@@ -474,7 +554,7 @@ public sealed class DispatchTargetResolverTests
 
     private sealed class Resolver(Program program) : IDispatchTargetResolver
     {
-        private readonly DispatchTargetResolver _resolver = new(
+        private readonly IDispatchTargetResolver _resolver = new DispatchTargetResolverFactory().Create(
             new NoTypes(), program, program, program, program, program, new Names(), program, program);
 
         public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver) =>
@@ -483,7 +563,7 @@ public sealed class DispatchTargetResolverTests
 
     private sealed class NoTypes : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException(fullName);
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException(fullName);
     }
 
     private sealed class Names : ISymbolFormatter

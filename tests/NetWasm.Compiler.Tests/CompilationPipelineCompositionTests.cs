@@ -8,6 +8,7 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
@@ -716,10 +717,11 @@ public sealed class CompilationPipelineCompositionTests
             ReachableProgram program,
             ImmutableArray<ProgramExport> exports,
             ManagedLayoutSnapshot layouts,
-            ImmutableArray<string> importModules)
+            ImmutableArray<string> importModules,
+            ImmutableArray<HostImportIdentity> unchangedImports)
         {
             calls.Add("manifest");
-            return inner.Build(program, exports, layouts, importModules);
+            return inner.Build(program, exports, layouts, importModules, unchangedImports);
         }
     }
 }
