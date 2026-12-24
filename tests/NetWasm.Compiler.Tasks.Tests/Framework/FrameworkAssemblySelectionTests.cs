@@ -140,7 +140,8 @@ public sealed class FrameworkAssemblySelectionTests
         linq.SetMetadata("Origin", "framework");
         var package = new TaskItem("/pkg/System.Text.Json.dll");
         package.SetMetadata("NuGetPackageId", "System.Text.Json");
-        var selector = new FixedSelector(new(["/fw/System.Linq.dll"], ["/pkg/System.Text.Json.dll"]));
+        // The task hands the selector each item's full path, as MSBuild's FullPath metadata gives it.
+        var selector = new FixedSelector(new([Path.GetFullPath("/fw/System.Linq.dll")], [Path.GetFullPath("/pkg/System.Text.Json.dll")]));
         var task = new NetWasmSelectFrameworkAssembliesTask(selector)
         {
             BuildEngine = new RecordingBuildEngine(),
@@ -153,7 +154,7 @@ public sealed class FrameworkAssemblySelectionTests
         var selected = Assert.Single(task.SelectedAssemblies);
         Assert.Equal("/fw/System.Linq.dll", selected.ItemSpec);
         Assert.Equal("framework", selected.GetMetadata("Origin"));
-        Assert.Equal(["/ref/netstandard.dll"], selector.Facades);
+        Assert.Equal([Path.GetFullPath("/ref/netstandard.dll")], selector.Facades);
         var displaced = Assert.Single(task.DisplacedAssemblies);
         Assert.Equal("System.Text.Json", displaced.GetMetadata("NuGetPackageId"));
     }

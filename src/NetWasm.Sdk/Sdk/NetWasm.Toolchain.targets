@@ -554,7 +554,9 @@
         <BindingPath>$(_NetWasmWitBindingDirectory)/%(_NetWasmWitBinding.Filename)%(_NetWasmWitBinding.Extension).g.cs</BindingPath>
         <GeneratorInput>%(_NetWasmWitBinding.Identity)</GeneratorInput>
       </_NetWasmWitBinding>
-      <_NetWasmWitBinding Condition="'$(_NetWasmWorkerKind)' == 'wit' AND Exists('%(_NetWasmWitBinding.Identity)/')">
+      <!-- Directory.Exists, not Exists('path/'): Windows accepts a trailing separator on a file, so that test
+           would take a single WIT file for a package directory. -->
+      <_NetWasmWitBinding Condition="'$(_NetWasmWorkerKind)' == 'wit' AND $([System.IO.Directory]::Exists('%(_NetWasmWitBinding.Identity)'))">
         <GeneratorInput>$(_NetWasmWitBindingDirectory)/%(_NetWasmWitBinding.Filename)%(_NetWasmWitBinding.Extension).package</GeneratorInput>
       </_NetWasmWitBinding>
       <_NetWasmWitBinding>
@@ -568,9 +570,9 @@
       </_NetWasmWitBinding>
       <_NetWasmWitBindingInput Remove="@(_NetWasmWitBindingInput)" />
       <_NetWasmWitBindingInput Include="%(_NetWasmWitBinding.Identity)/**/*.wit"
-                               Condition="Exists('%(_NetWasmWitBinding.Identity)/')" />
+                               Condition="$([System.IO.Directory]::Exists('%(_NetWasmWitBinding.Identity)'))" />
       <_NetWasmWitBindingInput Include="@(_NetWasmWitBinding)"
-                               Condition="!Exists('%(_NetWasmWitBinding.Identity)/')" />
+                               Condition="!$([System.IO.Directory]::Exists('%(_NetWasmWitBinding.Identity)'))" />
       <_NetWasmWitBindingOutput Remove="@(_NetWasmWitBindingOutput)" />
       <_NetWasmWitBindingOutput Include="@(_NetWasmWitBinding->'%(BindingPath)')" />
     </ItemGroup>

@@ -208,7 +208,8 @@ public sealed class JavaScriptModuleSupplyTaskTests : IDisposable
 
     private string File(string relativePath, string contents)
     {
-        var path = Path.Combine(_root, relativePath);
+        // Normalized as MSBuild's FullPath metadata is, which the tasks report.
+        var path = Path.GetFullPath(Path.Combine(_root, relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         System.IO.File.WriteAllText(path, contents);
         return path;

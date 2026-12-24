@@ -25,6 +25,9 @@ public sealed class LinkedCorpusToolPathsProviderTests
         Assert.Equal(environment.WasmToolsPath, tools.Validate);
         Assert.Equal(environment.NodePath, tools.Node);
         Assert.Equal("compact", tools.Collector);
+        Assert.Equal("bash", tools.Bash);
+        Assert.Equal("/usr/bin/bash", new LinkedCorpusToolPathsProvider(
+            environment with { BashPath = "/usr/bin/bash" }).Get().Bash);
         Assert.Equal("netwasm", new LinkedCorpusToolPathsProvider(
             environment with { Collector = "netwasm" }).Get().Collector);
         Assert.Equal("netwasmgen", new LinkedCorpusToolPathsProvider(

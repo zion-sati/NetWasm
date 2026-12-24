@@ -134,10 +134,12 @@ def load_timing_weights(
         if duration > 0:
             known[method_name] = (float(duration), cases)
 
-    if not known:
-        raise ValueError("Compiler-test timing history matches no discovered test methods.")
-    seconds_per_case = sum(item[0] for item in known.values()) / sum(
-        item[1] for item in known.values()
+    # A selection of classes new to the repository has no history yet
+    # (docs/review-standards.md): every case then weighs the same.
+    seconds_per_case = (
+        sum(item[0] for item in known.values()) / sum(item[1] for item in known.values())
+        if known
+        else 1.0
     )
     weights = {
         method_name: known[method_name][0]
