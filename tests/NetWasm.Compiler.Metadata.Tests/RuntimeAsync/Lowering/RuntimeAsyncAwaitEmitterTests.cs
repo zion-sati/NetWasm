@@ -40,6 +40,8 @@ public sealed class RuntimeAsyncAwaitEmitterTests
         var elements = Emitter().Emit(request);
 
         string[] path = outlined ? ["Call SuspendPath"] : [];
+        // The state clears before VirtualResumed, which throws the exception of an override's faulted task: a handler of
+        // the method's own that catches it must not enter a protected block or loop that dispatches to its await.
         string[] resumed = isVirtual
             ? ["LoadLocalAddress temporary", "Call VirtualResumed(System.Threading.Tasks.Task)"]
             : [];
@@ -47,7 +49,7 @@ public sealed class RuntimeAsyncAwaitEmitterTests
         [
             "StoreLocal temporary", "StoreLocal second", "StoreLocal first", "Call Check", "LoadInt32 1",
             "StoreLocal suspending", .. path, "Call Create", "Call Save", "Call Subscribe", "Nop", "Mark resume",
-            "Call Restore", .. resumed, "LoadInt32 0", "StoreLocal state", "Mark done", "LoadLocal first",
+            "Call Restore", "LoadInt32 0", "StoreLocal state", .. resumed, "Mark done", "LoadLocal first",
             "LoadLocal second", "Call Take",
         ], Text(elements, Names(locals, (site.Temporary, "temporary"), (first, "first"), (second, "second"),
             (site.Resume, "resume"), (_steps.Done!, "done"))));

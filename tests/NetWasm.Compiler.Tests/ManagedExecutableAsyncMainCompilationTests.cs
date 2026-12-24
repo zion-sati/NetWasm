@@ -2943,7 +2943,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         string assembly,
         ManagedExecutableCompletionShape completion,
         ManagedExecutableReturnShape returnShape = ManagedExecutableReturnShape.ExitCode,
-        FinalWasmOptimization optimization = FinalWasmOptimization.None)
+        FinalWasmOptimization optimization = FinalWasmOptimization.None,
+        FinalWasmOptimization compilerOptimization = FinalWasmOptimization.Oz)
     {
         var entry = ReadEntryPoint(assembly);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -2951,7 +2952,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform/platform@1.0.0",
             EntryMethodToken: entry.Token,
-            EntryPointKind: CompilerEntryPointKind.ManagedExecutable));
+            EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
+            Optimization: compilerOptimization));
         var application = Path.Combine(assets.Directory, "application.wasm");
         var runtime = Path.Combine(assets.Directory, "runtime.wasm");
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
