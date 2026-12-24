@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Frozen;
-using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
 
@@ -15,24 +13,23 @@ namespace NetWasm.Compiler.Analysis;
 // T = object). A generic type's definition named by its token (typeof(Box<>)) has no parameters in its identity, and
 // is answered as .NET answers for it.
 internal sealed class ClosedTypePropertyCallRewriter(
-    ICalledMethodResolver calledMethods,
-    ISymbolFormatter symbols,
-    ITypeDefinitionResolver types) : IMethodRewriteRule
+    ITypePropertyCallReader properties,
+    IClosedTypePropertyAnswerer answers,
+    INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
-    // The types Type.IsPrimitive reports, as signature primitives and by their full names.
-    private static readonly FrozenSet<string> PrimitiveNames = FrozenSet.Create(StringComparer.Ordinal,
-        "primitive:bool", "primitive:char", "primitive:i1", "primitive:u1", "primitive:i2", "primitive:u2",
-        "primitive:i4", "primitive:u4", "primitive:i8", "primitive:u8", "primitive:f4", "primitive:f8",
-        "primitive:nativeint", "primitive:nativeuint", "System.Boolean", "System.Char", "System.SByte", "System.Byte",
-        "System.Int16", "System.UInt16", "System.Int32", "System.UInt32", "System.Int64", "System.UInt64",
-        "System.IntPtr", "System.UIntPtr", "System.Single", "System.Double");
+    private readonly ITypePropertyCallReader _properties = properties ??
+        throw new ArgumentNullException(nameof(properties));
+    private readonly IClosedTypePropertyAnswerer _answers = answers ??
+        throw new ArgumentNullException(nameof(answers));
+    private readonly INonFallthroughEntryFinder _entries = entries ??
+        throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
 
         var instructions = body.Instructions.ToArray();
-        var entryOffsets = GetNonFallthroughEntries(body);
+        var entryOffsets = _entries.Find(body);
         var changed = false;
         for (var index = 2; index < instructions.Length; index++)
         {
@@ -48,7 +45,7 @@ internal sealed class ClosedTypePropertyCallRewriter(
                 materialization.NextOffset != call.Offset ||
                 entryOffsets.Contains(materialization.Offset) ||
                 entryOffsets.Contains(call.Offset) ||
-                Property(call) is not { } property)
+                _properties.Read(call) is not { } property)
             {
                 continue;
             }
@@ -66,81 +63,11 @@ internal sealed class ClosedTypePropertyCallRewriter(
             instructions[index] = call with
             {
                 Operation = CilOperation.LoadInt32,
-                Operand = new CilOperand.ConstantI4(Answer(property, type) ? 1 : 0),
+                Operand = new CilOperand.ConstantI4(_answers.Answer(property, type) ? 1 : 0),
             };
             changed = true;
         }
 
         return changed ? body with { Instructions = [.. instructions] } : body;
-    }
-
-    private bool Answer(string property, CliTypeIdentity type)
-    {
-        while (type.Shape == CliTypeShape.Modified) type = type.ElementType!;
-        return property switch
-        {
-            // A pointer, function pointer or by-reference type holds a value but is no value type, as .NET reports it.
-            "get_IsValueType" => type.IsValueType && type.Shape is not
-                (CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer or CliTypeShape.ManagedByReference),
-            "get_IsEnum" => HasDefinition(type) && types.ResolveTypeIdentity(type).IsEnum,
-            // A generic definition is a generic type as much as its instantiations are.
-            "get_IsGenericType" => type.Shape == CliTypeShape.GenericInstantiation ||
-                type.Shape == CliTypeShape.Named && types.ResolveTypeIdentity(type).GenericArity != 0,
-            "get_IsPrimitive" => type.Shape switch
-            {
-                CliTypeShape.Primitive => PrimitiveNames.Contains(type.CanonicalName),
-                // A named type always has its full name.
-                CliTypeShape.Named => PrimitiveNames.Contains(type.FullName!),
-                _ => false,
-            },
-            // TypedReference is byref-like, as .NET reports it.
-            _ => type.Shape == CliTypeShape.Primitive
-                ? type.CanonicalName == "primitive:typedref"
-                : HasDefinition(type) && types.ResolveTypeIdentity(type).IsByRefLike,
-        };
-    }
-
-    private static bool HasDefinition(CliTypeIdentity type) =>
-        type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation;
-
-    // The Type property the call reads, when it is one this rule answers.
-    private string? Property(CilInstruction call)
-    {
-        var target = calledMethods.Resolve(call);
-        return target is not null &&
-            !target.Definition.IsStatic &&
-            target.Definition.Name is "get_IsValueType" or "get_IsEnum" or "get_IsGenericType" or "get_IsPrimitive" or
-                "get_IsByRefLike" &&
-            symbols.Format(target.Definition.DeclaringType) == "System.Type" &&
-            target.Signature.ReturnSignatureType.StackKind == CliValueKind.I4 &&
-            target.Signature.ParameterSignatureTypes.IsEmpty
-            ? target.Definition.Name
-            : null;
-    }
-
-    private static HashSet<int> GetNonFallthroughEntries(CilMethodBody body)
-    {
-        var result = new HashSet<int>();
-        foreach (var instruction in body.Instructions)
-        {
-            if (instruction.Operand is CilOperand.BranchTarget target)
-            {
-                result.Add(target.Offset);
-            }
-        }
-
-        foreach (var region in body.ExceptionRegions)
-        {
-            result.Add(region.TryOffset);
-            result.Add(checked(region.TryOffset + region.TryLength));
-            result.Add(region.HandlerOffset);
-            result.Add(checked(region.HandlerOffset + region.HandlerLength));
-            if (region.FilterOffset is { } filterOffset)
-            {
-                result.Add(filterOffset);
-            }
-        }
-
-        return result;
     }
 }

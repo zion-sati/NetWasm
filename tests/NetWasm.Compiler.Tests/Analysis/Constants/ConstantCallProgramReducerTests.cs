@@ -31,7 +31,7 @@ public sealed class ConstantCallProgramReducerTests
         var program = Program(body) with
         {
             // The same method reached as constructed is reduced once.
-            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(body.Method.CanonicalName, body),
+            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(body.Method.CanonicalName, body).ToProgramDictionary(),
         };
 
         var result = AsReducer(new ConstantCallProgramReducer(new Folding(changes))).Reduce(program, ReachabilityRoots.Empty);

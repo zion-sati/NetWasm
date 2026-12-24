@@ -19,13 +19,16 @@ namespace NetWasm.Compiler.Analysis;
 // (AssignableTargetIndex), so a new receiver or contract is classified only against those its keys can match.
 internal sealed class DispatchCandidateIndex(
     ITypeRelationshipClassifier relationships,
-    ITypeRelationshipKeyResolver relationshipKeys)
+    ITypeRelationshipKeyResolver relationshipKeys,
+    IRememberedTypeRelationships? remembered = null)
     : IDispatchCandidateIndex
 {
     private readonly ITypeRelationshipClassifier _relationships =
         relationships ?? throw new ArgumentNullException(nameof(relationships));
     private readonly ITypeRelationshipKeyResolver _relationshipKeys =
         relationshipKeys ?? throw new ArgumentNullException(nameof(relationshipKeys));
+    // The pairs this compile's classifier remembers, recalled before any is classified; null when it remembers none.
+    private readonly IRememberedTypeRelationships? _remembered = remembered;
     private readonly Dictionary<string, List<(int Order, CliTypeIdentity Receiver)>> _receiversByKey =
         new(StringComparer.Ordinal);
     private readonly List<(int Order, CliTypeIdentity Receiver)> _unboundedReceivers = [];
@@ -105,14 +108,13 @@ internal sealed class DispatchCandidateIndex(
             return [];
         }
 
-        // The receiver is classified against its groups' contracts side by side, as a group's receivers are against
-        // its contract (CreateGroup).
-        var groups = GroupsFor(candidate.Receiver).ToArray();
-        var compatible = OrderedParallel.Map(groups.Length,
-            index => _relationships.Classify(candidate.Receiver, groups[index].Contract).IsAssignmentCompatible);
+        // The receiver is classified against its groups' contracts as a group's receivers are against its contract
+        // (CreateGroup): the pairs not remembered side by side.
+        var groups = GroupsFor(candidate.Receiver);
+        var compatible = Assignable(groups.Count, index => (candidate.Receiver, groups[index].Contract));
         var slots = new List<SlotUse>();
         var compatibleGroups = new List<ContractGroup>();
-        for (var index = 0; index < groups.Length; index++)
+        for (var index = 0; index < groups.Count; index++)
         {
             if (!compatible[index])
             {
@@ -149,20 +151,57 @@ internal sealed class DispatchCandidateIndex(
     private bool Admits(CliTypeIdentity bound, CliTypeIdentity receiver) =>
         _relationships.Classify(receiver, bound).IsAssignmentCompatible;
 
-    // The receivers are classified against the contract side by side: one at a time they took 5 s of the issue-253
-    // SampleApp's closure on the i7, most of it the first build's, which meets each pair first.
+    // The receivers not remembered against the contract are classified side by side: one at a time they took 5 s of
+    // the issue-253 SampleApp's closure on the i7, most of it the first build's, which meets each pair first.
     private ContractGroup CreateGroup(CliTypeIdentity contract)
     {
-        var found = ReceiversFor(contract);
-        var receivers = found as IReadOnlyList<CliTypeIdentity> ?? [.. found];
-        var compatible = OrderedParallel.Map(receivers.Count,
-            index => _relationships.Classify(receivers[index], contract).IsAssignmentCompatible);
+        var receivers = ReceiversFor(contract);
+        var compatible = Assignable(receivers.Count, index => (receivers[index], contract));
         var compatibleReceivers = new List<CliTypeIdentity>();
         for (var index = 0; index < receivers.Count; index++)
         {
             if (compatible[index]) compatibleReceivers.Add(receivers[index]);
         }
         return new ContractGroup(contract, compatibleReceivers);
+    }
+
+    // Whether each pair's candidate is assignable to its target, in the pairs' order. A pair classified before (in a
+    // closure after a reduction, nearly every one) is recalled here, on the closure's thread, and only the rest are
+    // classified side by side: fanning out pairs that cost one memo probe each woke a thread for every few of them.
+    private bool[] Assignable(int count, Func<int, (CliTypeIdentity Candidate, CliTypeIdentity Target)> pair)
+    {
+        if (_remembered is null)
+        {
+            return OrderedParallel.Map(count, index =>
+            {
+                var (candidate, target) = pair(index);
+                return _relationships.Classify(candidate, target).IsAssignmentCompatible;
+            });
+        }
+        var assignable = new bool[count];
+        var unknown = new List<int>();
+        for (var index = 0; index < count; index++)
+        {
+            var (candidate, target) = pair(index);
+            if (_remembered.TryRecall(candidate, target, out var relationship))
+            {
+                assignable[index] = relationship.IsAssignmentCompatible;
+            }
+            else
+            {
+                unknown.Add(index);
+            }
+        }
+        var classified = OrderedParallel.Map(unknown.Count, at =>
+        {
+            var (candidate, target) = pair(unknown[at]);
+            return _relationships.Classify(candidate, target).IsAssignmentCompatible;
+        });
+        for (var at = 0; at < unknown.Count; at++)
+        {
+            assignable[unknown[at]] = classified[at];
+        }
+        return assignable;
     }
 
     private void FileReceiver(CliTypeIdentity receiver)
@@ -187,7 +226,7 @@ internal sealed class DispatchCandidateIndex(
 
     // The receivers that may be assignable to the contract, in the order they arrived: those filed under its own key
     // and those under every key, each list already in that order, merged.
-    private IEnumerable<CliTypeIdentity> ReceiversFor(CliTypeIdentity contract)
+    private List<CliTypeIdentity> ReceiversFor(CliTypeIdentity contract)
     {
         var keys = _relationshipKeys.Resolve(contract);
         if (keys.Unbounded)
@@ -197,23 +236,25 @@ internal sealed class DispatchCandidateIndex(
         return Merged(_receiversByKey.GetValueOrDefault(keys.Own) ?? [], _unboundedReceivers);
     }
 
-    private static IEnumerable<CliTypeIdentity> Merged(
+    private static List<CliTypeIdentity> Merged(
         List<(int Order, CliTypeIdentity Receiver)> left,
         List<(int Order, CliTypeIdentity Receiver)> right)
     {
+        var merged = new List<CliTypeIdentity>(left.Count + right.Count);
         var (l, r) = (0, 0);
         while (l < left.Count && r < right.Count)
         {
-            yield return left[l].Order < right[r].Order ? left[l++].Receiver : right[r++].Receiver;
+            merged.Add(left[l].Order < right[r].Order ? left[l++].Receiver : right[r++].Receiver);
         }
-        while (l < left.Count) yield return left[l++].Receiver;
-        while (r < right.Count) yield return right[r++].Receiver;
+        for (; l < left.Count; l++) merged.Add(left[l].Receiver);
+        for (; r < right.Count; r++) merged.Add(right[r].Receiver);
+        return merged;
     }
 
     private void FileGroup(ContractGroup group) => _groupTargets.Add(group, group.Contract);
 
     // The contract groups the receiver may be assignable to.
-    private IEnumerable<ContractGroup> GroupsFor(CliTypeIdentity receiver) => _groupTargets.Targets(receiver);
+    private List<ContractGroup> GroupsFor(CliTypeIdentity receiver) => _groupTargets.Targets(receiver);
 
     // A slot use, its sites' bounds (none once an unbounded site calls it) and the receivers some site of it admits.
     private sealed class SlotUse(int ordinal, DispatchSlot key, DispatchDeclaration firstSite)

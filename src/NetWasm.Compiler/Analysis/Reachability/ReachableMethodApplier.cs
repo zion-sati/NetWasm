@@ -19,8 +19,12 @@ namespace NetWasm.Compiler.Analysis.Reachability;
 internal sealed class ReachableMethodApplier(
     IReachabilityInstructionApplier instructions,
     IJavaScriptErrorConstructorRecorder exportFailures,
-    ILazyPieceStopRecorder lazyPieceStops) : IReachableMethodApplier
+    ILazyPieceStopRecorder lazyPieceStops,
+    IReachableCatchTypeApplier catchTypes) : IReachableMethodApplier
 {
+    private readonly IReachableCatchTypeApplier _catchTypes = catchTypes ??
+        throw new ArgumentNullException(nameof(catchTypes));
+
     private readonly ILazyPieceStopRecorder _lazyPieceStops = lazyPieceStops ??
         throw new ArgumentNullException(nameof(lazyPieceStops));
 
@@ -42,16 +46,9 @@ internal sealed class ReachableMethodApplier(
         {
             session.State.Types.Add(catchType);
         }
-        ApplyCatchTypes(session, analysis.ReachableRegions);
+        _catchTypes.Apply(session, analysis.ReachableRegions);
         session.State.Contributions[analysis.Method.CanonicalName] = new(analysis.Method.Definition.Key, analysis.Contribution);
-        if (analysis.Method.IsConstructed)
-        {
-            session.State.ConstructedMethods.Add(analysis.Method.CanonicalName, analysis.Body);
-        }
-        else
-        {
-            session.State.Methods.Add(analysis.Method.Definition.Key, analysis.Body);
-        }
+        session.State.AddBody(analysis.Method, analysis.Body);
         _instructions.Apply(session, analysis.Instructions);
         _exportFailures.Record(session, analysis.Method);
         _lazyPieceStops.Record(session, analysis.Method);
@@ -63,20 +60,5 @@ internal sealed class ReachableMethodApplier(
         // their types (TypeSwitches.TypeSwitchLedger).
         if (ReachabilityMarkers.ScansTypeTable(analysis.Method)) session.State.TypeSwitches.Scan();
         session.State.TypeSwitches.File(analysis);
-    }
-
-    // The catch types of the handlers that can run: each catch's exception can be made and caught.
-    internal static void ApplyCatchTypes(ReachabilitySession session, ImmutableArray<CilExceptionRegion> regions)
-    {
-        foreach (var region in regions)
-        {
-            if (region.CatchTypeIdentity is not { } identity)
-                continue;
-            if (identity.ContainsGenericParameters)
-                throw new CompilerException(new CompilerDiagnostic(
-                    DiagnosticCode.UnsupportedMetadata, "An executable catch type must be closed."));
-            session.AddRuntimeType(identity);
-            session.AddConstructedType(identity);
-        }
     }
 }

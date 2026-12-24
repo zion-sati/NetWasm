@@ -29,6 +29,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
     private readonly IStructMarshallingDataCollector _structMarshallingCollector;
     private readonly IStructMarshallingDataBuilder _structMarshalling;
     private readonly ISharedArrayTargetDataBuilder _sharedArrayTargets;
+    private readonly IPreinitializedStaticDataBuilder _preinitializedStatics;
     private readonly ImmutableArray<CliTypeIdentity> _uninitializedObjectTypes;
     private readonly WasmTargetLayout _target;
     private readonly IAnalysisStepRecorder _steps;
@@ -52,8 +53,10 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
         IStructMarshallingDataBuilder? structMarshalling = null,
         ImmutableArray<CliTypeIdentity> uninitializedObjectTypes = default,
         IAnalysisStepRecorder? steps = null,
-        ISharedArrayTargetDataBuilder? sharedArrayTargets = null)
+        ISharedArrayTargetDataBuilder? sharedArrayTargets = null,
+        IPreinitializedStaticDataBuilder? preinitializedStatics = null)
     {
+        _preinitializedStatics = preinitializedStatics ?? EmptyPreinitializedStaticDataBuilder.Instance;
         _sharedArrayTargets = sharedArrayTargets ?? EmptySharedArrayTargetDataBuilder.Instance;
         _steps = steps ?? UnrecordedAnalysisStepRecorder.Instance;
         _structMarshallingCollector = structMarshallingCollector ?? EmptyStructMarshallingDataCollector.Instance;
@@ -93,6 +96,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
         _steps.Record("static data: enum metadata collection", () => _enumMetadataCollector.Collect());
         _steps.Record("static data: struct marshalling collection", () => _structMarshallingCollector.Collect());
         _steps.Record("static data: strings", () => _strings.Build());
+        _steps.Record("static data: preinitialized statics", () => _preinitializedStatics.Build());
         _steps.Record("static data: member descriptors", () => _memberDescriptors.Build());
         _steps.Record("static data: type table", () => _typeTable.Build());
         _steps.Record("static data: enum metadata", () => _enumMetadata.Build());
@@ -116,6 +120,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
             [.. _state.StaticRoots.Order()])
         {
             MetadataTypeDescriptors = _state.MetadataTypeDescriptors.ToImmutable(),
+            PreinitializedInitializers = [.. _state.PreinitializedInitializers],
             EnumMetadata = _state.EnumMetadata.ToImmutable(),
             StructMarshalling = _state.StructMarshalling.ToImmutable(),
             UninitializedObjectTypes = _uninitializedObjectTypes,

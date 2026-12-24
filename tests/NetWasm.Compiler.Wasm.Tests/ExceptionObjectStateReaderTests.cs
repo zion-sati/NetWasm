@@ -19,9 +19,9 @@ public sealed class ExceptionObjectStateReaderTests
         var program = new FakeProgram();
 
         Assert.Throws<ArgumentNullException>(() => new ExceptionObjectStateReader(
-            null!, layouts, new ExceptionFieldLayoutResolver(layouts, program, program, layouts)));
+            null!, layouts, new ExceptionFieldLayoutResolver(new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()), program, layouts)));
         Assert.Throws<ArgumentNullException>(() => new ExceptionObjectStateReader(
-            layouts, null!, new ExceptionFieldLayoutResolver(layouts, program, program, layouts)));
+            layouts, null!, new ExceptionFieldLayoutResolver(new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()), program, layouts)));
     }
 
     [Theory]
@@ -38,8 +38,7 @@ public sealed class ExceptionObjectStateReaderTests
             new ExceptionObjectStateReader(
                 layouts,
                 layouts, new ExceptionFieldLayoutResolver(
-                new FixedDescriptorSource(),
-                new ExceptionTypeRepository(),
+                new ProgramCoreLibraryTypeFinder(new FixedDescriptorSource(), new ExceptionTypeRepository(), new TypeNamesakeResolver()),
                 new MessageFieldRepository(),
                 fieldLayouts)),
         }.Cast<IExceptionObjectStateReader>().Single();
@@ -65,8 +64,7 @@ public sealed class ExceptionObjectStateReaderTests
             new ExceptionObjectStateReader(
                 layouts,
                 layouts, new ExceptionFieldLayoutResolver(
-                layouts,
-                program,
+                new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()),
                 program,
                 layouts)),
         }.Cast<IExceptionObjectStateReader>().Single();
@@ -96,8 +94,7 @@ public sealed class ExceptionObjectStateReaderTests
         contract(new ExceptionObjectStateReader(
             layouts,
             layouts, new ExceptionFieldLayoutResolver(
-            layouts,
-            program,
+            new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()),
             program,
             layouts)));
 
@@ -146,7 +143,7 @@ public sealed class ExceptionObjectStateReaderTests
         IInstanceFieldLayoutProvider,
         IExceptionFieldLayoutResolver> CreateFieldResolver =
         static (descriptors, types, fields, layouts) =>
-            new ExceptionFieldLayoutResolver(descriptors, types, fields, layouts);
+            new ExceptionFieldLayoutResolver(new ProgramCoreLibraryTypeFinder(descriptors, types, new TypeNamesakeResolver()), fields, layouts);
 
     private sealed class FixedDescriptorSource : ITypeDescriptorSource
     {

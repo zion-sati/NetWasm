@@ -35,7 +35,7 @@ internal sealed class StructResultEmitter(ITargetLayout layouts) : IStructResult
         ArgumentNullException.ThrowIfNull(emitAddress);
         if (locals.Length != shape.Fields.Length)
             throw new ArgumentException("One local per returned field is required.", nameof(locals));
-        Methods.CallResultLanes.Take(code, locals);
+        StructFieldStoreEmitter.Take(code, locals);
         StructFieldStoreEmitter.Emit(code, _layouts.Target, shape, locals, emitAddress, scratch);
     }
 }

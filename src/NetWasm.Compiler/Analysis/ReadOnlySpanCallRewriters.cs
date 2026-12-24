@@ -11,13 +11,18 @@ namespace NetWasm.Compiler.Analysis;
 
 internal sealed class CreateSpanCallRewriter(
     ICalledMethodResolver calledMethods,
-    IReadOnlySpanDataResolver spanData) : IMethodRewriteRule
+    IReadOnlySpanDataResolver spanData,
+    INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IReadOnlySpanDataResolver _spanData = spanData ?? throw new ArgumentNullException(nameof(spanData));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions.ToArray();
-        var entryOffsets = GetEntryOffsets(body);
+        var entryOffsets = _entries.Find(body);
         var changed = false;
 
         for (var index = 1; index < instructions.Length; index++)
@@ -33,8 +38,8 @@ internal sealed class CreateSpanCallRewriter(
                 continue;
             }
 
-            var target = calledMethods.Resolve(call);
-            var resolved = spanData.Resolve(target, fieldOperand.Value);
+            var target = _calledMethods.Resolve(call);
+            var resolved = _spanData.Resolve(target, fieldOperand.Value);
             if (resolved is null)
             {
                 continue;
@@ -55,30 +60,6 @@ internal sealed class CreateSpanCallRewriter(
 
         return changed ? body with { Instructions = [.. instructions] } : body;
     }
-
-    internal static HashSet<int> GetEntryOffsets(CilMethodBody body)
-    {
-        var offsets = new HashSet<int>();
-        foreach (var instruction in body.Instructions)
-        {
-            if (instruction.Operand is CilOperand.BranchTarget branch)
-            {
-                offsets.Add(branch.Offset);
-            }
-        }
-        foreach (var region in body.ExceptionRegions)
-        {
-            offsets.Add(region.TryOffset);
-            offsets.Add(checked(region.TryOffset + region.TryLength));
-            offsets.Add(region.HandlerOffset);
-            offsets.Add(checked(region.HandlerOffset + region.HandlerLength));
-            if (region.FilterOffset is int filterOffset)
-            {
-                offsets.Add(filterOffset);
-            }
-        }
-        return offsets;
-    }
 }
 
 // Roslyn creates a ReadOnlySpan<byte> over constant data as
@@ -92,13 +73,21 @@ internal sealed class RvaPointerSpanRewriter(
     IFieldRepository fields,
     ITypeIdentityResolver typeIdentities,
     ITypeDefinitionResolver typeDefinitions,
-    IMethodRepository methods) : IMethodRewriteRule
+    IMethodRepository methods,
+    INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly ITypeIdentityResolver _typeIdentities = typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
+    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions.ToArray();
-        var entryOffsets = CreateSpanCallRewriter.GetEntryOffsets(body);
+        var entryOffsets = _entries.Find(body);
         var changed = false;
 
         for (var index = 2; index < instructions.Length; index++)
@@ -114,7 +103,7 @@ internal sealed class RvaPointerSpanRewriter(
                 entryOffsets.Contains(construction.Offset) ||
                 Field(address.Operand) is not { } field ||
                 HasStaticConstructor(field.DeclaringType) ||
-                View(calledMethods.Resolve(construction), field, length.Value, typeDefinitions) is not { } view)
+                View(_calledMethods.Resolve(construction), field, length.Value, _typeDefinitions) is not { } view)
             {
                 continue;
             }
@@ -137,11 +126,11 @@ internal sealed class RvaPointerSpanRewriter(
         MethodInstanceModel? constructor, FieldInstanceModel field, int length, ITypeDefinitionResolver typeDefinitions)
     {
         if (constructor is not { Definition: { Name: ".ctor", IsStatic: false } } ||
-            !ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(constructor.DeclaringType, out var elementType) ||
+            !ReadOnlySpanElements.TryGetReadOnlySpanElement(constructor.DeclaringType, out var elementType) ||
             elementType.ContainsGenericParameters ||
             constructor.Signature.ParameterSignatureTypes is not
                 [{ Shape: CliTypeShape.UnmanagedPointer }, { StackKind: CliValueKind.I4 }] ||
-            !ReadOnlySpanDataResolver.TryGetElementSize(elementType, typeDefinitions, out var elementSize) ||
+            !ReadOnlySpanElements.TryGetElementSize(elementType, typeDefinitions, out var elementSize) ||
             !field.Definition.IsStatic ||
             !field.Definition.IsInitOnly ||
             field.Definition.InitialData.IsDefaultOrEmpty ||
@@ -157,11 +146,11 @@ internal sealed class RvaPointerSpanRewriter(
     private FieldInstanceModel? Field(CilOperand operand) => operand switch
     {
         CilOperand.FieldInstance instance => instance.Value,
-        CilOperand.Entity { Key: var key } when fields.GetField(key) is var definition =>
-            new(definition, typeIdentities.GetTypeIdentity(definition.DeclaringType), definition.SignatureType),
+        CilOperand.Entity { Key: var key } when _fields.GetField(key) is var definition =>
+            new(definition, _typeIdentities.GetTypeIdentity(definition.DeclaringType), definition.SignatureType),
         _ => null,
     };
 
     private bool HasStaticConstructor(CliTypeIdentity type) =>
-        typeDefinitions.ResolveTypeIdentity(type).FindStaticConstructor(methods) is not null;
+        _typeDefinitions.ResolveTypeIdentity(type).FindStaticConstructor(_methods) is not null;
 }

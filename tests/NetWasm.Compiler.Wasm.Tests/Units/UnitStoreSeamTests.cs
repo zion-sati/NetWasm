@@ -145,7 +145,10 @@ public sealed unsafe class UnitMemoryPrefetchTests
     {
         Assert.Throws<ArgumentNullException>(() => new UnitMemoryPrefetcherFactory(null!));
         Assert.Throws<ArgumentNullException>(() => new MappedFileUnitStoreLoader(null!));
-        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(null!));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(null!, new UnitFileWriter()));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(new UnitFileDeleter(), null!));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitSegmentSealer(null!));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitKeptCompileCommitter(null!));
         Assert.Throws<ArgumentNullException>(() => new NativeLibraryExportResolver().Resolve(null!));
     }
 
@@ -264,7 +267,7 @@ public sealed class FileUnitStoreCommitterTests
                 ["units-x.seg"] = new UnauthorizedAccessException("denied"),
             });
 
-            new FileUnitStoreCommitter(files).Commit(location, Change());
+            new FileUnitStoreCommitter(files, new UnitFileWriter()).Commit(location, Change());
 
             Assert.Equal(["units-1.seg", "units-x.seg"], files.Asked.Order(StringComparer.Ordinal));
             // Directory enumeration order is the file system's, so each kept segment is checked on its own.
@@ -291,7 +294,7 @@ public sealed class FileUnitStoreCommitterTests
             var files = new HoldingDeleter(new() { ["units-x.seg"] = new InvalidOperationException("broken") });
 
             Assert.Same(files.Failures["units-x.seg"],
-                Assert.Throws<InvalidOperationException>(() => new FileUnitStoreCommitter(files).Commit(location, Change())));
+                Assert.Throws<InvalidOperationException>(() => new FileUnitStoreCommitter(files, new UnitFileWriter()).Commit(location, Change())));
             Assert.False(File.Exists(Path.Combine(UnitStoreFiles.Directory(location), "last-compile.txt")));
         }
         finally
@@ -314,7 +317,7 @@ public sealed class FileUnitStoreCommitterTests
             var held = Path.Combine(directory, "units-1.seg");
             File.WriteAllBytes(held, [1]);
             using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read))
-                new FileUnitStoreCommitter(new UnitFileDeleter()).Commit(location, Change());
+                new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change());
 
             Assert.Equal(OperatingSystem.IsWindows(), File.Exists(held));
             Assert.Equal(OperatingSystem.IsWindows(), File.ReadAllText(Path.Combine(directory, "last-compile.txt"))

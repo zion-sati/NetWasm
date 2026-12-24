@@ -17,8 +17,13 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // stored one to (a literal, a new object of a class, an array), and a dup of either: it decides brtrue and brfalse,
 // as an inlined callee's null test of the literal a caller passed, and compares unequal to a null; nothing is known
 // of two such references compared, or of one in arithmetic.
-internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IConstantValueFlow flow) : IMethodRewriteRule
+internal sealed class ConstantBranchRewriter(
+    IControlFlowGraphBuilder graphs,
+    IConstantValueFlow flow,
+    IComparisonOperationDecider<long> comparisons) : IMethodRewriteRule
 {
+    private readonly IComparisonOperationDecider<long> _comparisons =
+        comparisons ?? throw new ArgumentNullException(nameof(comparisons));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IConstantValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
 
@@ -289,39 +294,27 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
     private static int Value(CilInstruction producer, HashSet<int> nulls) =>
         nulls.Contains(producer.Offset) ? 0 : ((CilOperand.ConstantI4)producer.Operand).Value;
 
-    // The int32 result of a binary operation, comparison or two-operand branch
-    // (1 when taken) on constants, wrapping as the instruction does; null when
+    // The int32 result of a binary operation, comparison or two-operand branch (1 when taken) on constants; null when
     // the instruction is none of these or would throw.
-    private static int? Binary(CilOperation operation, int left, int right) => operation switch
+    private int? Binary(CilOperation operation, int left, int right) =>
+        _comparisons.Decide(operation, left, right) is { } holds ? (holds ? 1 : 0) : Arithmetic(operation, left, right);
+
+    // The int32 result of an arithmetic or bitwise operation on constants, wrapping as the instruction does; null when
+    // the instruction is none of these or would throw.
+    private static int? Arithmetic(CilOperation operation, int left, int right) =>
+        WrappingArithmetic.Evaluate(operation, left, right) is { } wrapped ? unchecked((int)wrapped) : Throwing(operation, left, right);
+
+    // The operations that throw on some operands, or whose count the width masks.
+    private static int? Throwing(CilOperation operation, int left, int right) => operation switch
     {
-        CilOperation.Add => unchecked(left + right),
-        CilOperation.Subtract => unchecked(left - right),
-        CilOperation.Multiply => unchecked(left * right),
         CilOperation.Divide when right != 0 && !(left == int.MinValue && right == -1) => left / right,
         CilOperation.Remainder when right != 0 && !(left == int.MinValue && right == -1) => left % right,
         CilOperation.DivideUnsigned when right != 0 => (int)((uint)left / (uint)right),
         CilOperation.RemainderUnsigned when right != 0 => (int)((uint)left % (uint)right),
-        CilOperation.BitwiseAnd => left & right,
-        CilOperation.BitwiseOr => left | right,
-        CilOperation.BitwiseXor => left ^ right,
         // Wasm masks the count, as the emitted shift does.
         CilOperation.ShiftLeft => left << (right & 31),
         CilOperation.ShiftRightSigned => left >> (right & 31),
         CilOperation.ShiftRightUnsigned => (int)((uint)left >> (right & 31)),
-        CilOperation.CompareGreaterThanSigned => left > right ? 1 : 0,
-        CilOperation.CompareGreaterThanUnsigned => (uint)left > (uint)right ? 1 : 0,
-        CilOperation.CompareLessThanSigned => left < right ? 1 : 0,
-        CilOperation.CompareLessThanUnsigned => (uint)left < (uint)right ? 1 : 0,
-        CilOperation.BranchIfEqual => left == right ? 1 : 0,
-        CilOperation.BranchIfNotEqual => left != right ? 1 : 0,
-        CilOperation.BranchIfGreaterThanSigned => left > right ? 1 : 0,
-        CilOperation.BranchIfGreaterThanUnsigned => (uint)left > (uint)right ? 1 : 0,
-        CilOperation.BranchIfGreaterThanOrEqualSigned => left >= right ? 1 : 0,
-        CilOperation.BranchIfGreaterThanOrEqualUnsigned => (uint)left >= (uint)right ? 1 : 0,
-        CilOperation.BranchIfLessThanSigned => left < right ? 1 : 0,
-        CilOperation.BranchIfLessThanUnsigned => (uint)left < (uint)right ? 1 : 0,
-        CilOperation.BranchIfLessThanOrEqualSigned => left <= right ? 1 : 0,
-        CilOperation.BranchIfLessThanOrEqualUnsigned => (uint)left <= (uint)right ? 1 : 0,
         _ => null,
     };
 }

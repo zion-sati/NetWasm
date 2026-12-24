@@ -90,11 +90,11 @@ public sealed class JavaScriptHostRequirementReporterTests
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty
                 .Add(log.Method.Definition.Key, log)
                 .Add(plain.Method.Definition.Key, plain)
-                .Add(global.Method.Definition.Key, global),
+                .Add(global.Method.Definition.Key, global).ToProgramDictionary(),
             [], [], [], [], [], [], [], [], [])
         {
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.WithComparers(StringComparer.Ordinal)
-                .Add(global.Method.CanonicalName, global),
+                .Add(global.Method.CanonicalName, global).ToProgramDictionary(),
         };
     }
 

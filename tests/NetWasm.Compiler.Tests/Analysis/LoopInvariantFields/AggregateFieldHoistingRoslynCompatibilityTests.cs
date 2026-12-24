@@ -32,7 +32,7 @@ public sealed class AggregateFieldHoistingRoslynCompatibilityTests
             snapshot.EntryAssemblyIdentity,
             "NetWasm.Compiler.Tests.Fixtures.EntryPoint",
             "Run");
-        var body = new ValueTypeFieldReadRewriter().Rewrite(
+        var body = new ValueTypeFieldReadRewriter(new NonFallthroughEntryFinder(), new ValueTypeAddressLoadSelector()).Rewrite(
             bodies.ReadMethodBody(method));
         var calledMethods = new CalledMethodResolver(methods, methodInstances, symbols);
         var projections = Assert.IsAssignableFrom<IFieldProjectionResolver>(
@@ -42,7 +42,7 @@ public sealed class AggregateFieldHoistingRoslynCompatibilityTests
                 MetadataCompilationTestActors.Fields(snapshot),
                 MetadataCompilationTestActors.TypeDefinitions(snapshot)));
         var planner = Assert.IsAssignableFrom<IAggregateFieldHoistingPlanner>(
-            new AggregateFieldHoistingPlanner(
+            AggregateFieldHoistingPlannerFactory.Create(
                 new ControlFlowGraphBuilderFactory(),
                 new ControlFlowGraphAnalyzerFactory(),
                 projections,

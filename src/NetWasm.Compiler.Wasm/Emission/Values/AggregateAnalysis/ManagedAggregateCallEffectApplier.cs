@@ -41,8 +41,7 @@ internal sealed class ManagedAggregateCallEffectApplier(
         {
             if (IsAliasPreservingIntrinsic(intrinsic))
             {
-                var expectedConsumed = operand.Value.Signature.ParameterTypes.Length +
-                    (operand.Value.Definition.IsStatic ? 0 : 1);
+                var expectedConsumed = operand.Value.ArgumentCount;
                 if (consumed != 1 || consumed != expectedConsumed)
                 {
                     session.RejectConsumed(stack, consumed);

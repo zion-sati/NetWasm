@@ -63,6 +63,35 @@ public sealed class ImportParityCompilationTests
         Assert.NotEmpty(NetWasmCompiler.Compile(options).ApplicationModule);
     }
 
+    // A guard another method answers with a constant decides a branch only where the optimizer reads across methods, so
+    // the path behind it is reached at O0, as in the reference.
+    [Fact]
+    public void AnImportBehindAGuardThatAnotherMethodAnswersIsNoDifference()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("ImportParity", """
+            using System.Runtime.InteropServices;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input) => HasRoom() ? input : Add(input, 1);
+
+                private static bool HasRoom() => true;
+
+                [WasmImportLinkage]
+                [DllImport("native_math", EntryPoint = "add")]
+                private static extern int Add(int a, int b);
+            }
+            """);
+        var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.O0)
+        { VerifyImportParity = true };
+
+        var result = NetWasmCompiler.Compile(options);
+
+        Assert.Contains(result.Program.MethodInstances.Values, static method => method.Definition.NativeImport is not null);
+    }
+
     // A build without a world that reaches a WIT import fails NW1009 naming how the import was reached.
     [Fact]
     public void AWitImportWithoutAWorldNamesHowItWasReached()

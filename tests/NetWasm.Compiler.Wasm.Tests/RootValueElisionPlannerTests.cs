@@ -14,7 +14,7 @@ using static EmitterTestSupport;
 public sealed class RootValueElisionPlannerTests
 {
     private readonly IRootValueElisionPlanner _planner =
-        Assert.IsAssignableFrom<IRootValueElisionPlanner>(new RootValueElisionPlanner(new StructuredBlockPredecessorReader()));
+        Assert.IsAssignableFrom<IRootValueElisionPlanner>(new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()));
     private static readonly RootSource Source = new(RootSourceKind.Argument, 0);
 
     [Theory]
@@ -38,8 +38,11 @@ public sealed class RootValueElisionPlannerTests
     }
 
     [Fact]
-    public void RejectsAMissingReader() =>
-        Assert.Throws<ArgumentNullException>(() => new RootValueElisionPlanner(null!));
+    public void RejectsAMissingCollaborator()
+    {
+        Assert.Throws<ArgumentNullException>(() => new RootValueElisionPlanner(null!, new DeferredRootSelector()));
+        Assert.Throws<ArgumentNullException>(() => new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), null!));
+    }
 
     // A loop's block meets its back edge: a value published before the loop and in it, never
     // assigned, still holds its slot when the block repeats.

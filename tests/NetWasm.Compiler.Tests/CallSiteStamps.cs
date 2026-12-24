@@ -5,16 +5,24 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests;
 
-// Call sites for rewriter tests: each instruction of a body stamped with a site of its own, as though every one were a
-// call, so a rewrite's copies show which instruction they copy. Only a call's site is read; a rewrite that writes an
-// instruction in another's place keeps its site as a copy does, so what carries a stamp may be another operation.
+// Call sites for rewriter tests: each instruction of a body stamped with a site and an inline chain of its own, as
+// though every one were a call inlined through a method of its own, so a rewrite's copies show which instruction they
+// copy. Only a call's site and chain are read; a rewrite that writes an instruction in another's place keeps both as a
+// copy does, so what carries a stamp may be another operation.
 internal static class CallSiteStamps
 {
     private const long First = 1000;
 
     public static CilMethodBody Stamp(CilMethodBody body) => body with
     {
-        Instructions = [.. body.Instructions.Select((instruction, index) => instruction with { CallSite = First + index })],
+        Instructions =
+        [
+            .. body.Instructions.Select((instruction, index) => instruction with
+            {
+                CallSite = First + index,
+                InlinedFrom = new InlineChain($"Stamp{index}", null),
+            }),
+        ],
     };
 
     // How many instructions of a rewritten body carry the stamp of a stamped body's instruction at an index; a copy of a
@@ -23,6 +31,8 @@ internal static class CallSiteStamps
     {
         var source = stamped.Instructions[index];
         var copies = rewritten.Instructions.Where(instruction => instruction.CallSite == source.CallSite).ToArray();
+        // A copy of a call keeps the methods it was inlined through with its key.
+        Assert.All(copies, copy => Assert.Equal(source.InlinedFrom, copy.InlinedFrom));
         if (source.Operation is CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject)
             Assert.All(copies, copy => Assert.Equal(source.Operation, copy.Operation));
         return copies.Length;

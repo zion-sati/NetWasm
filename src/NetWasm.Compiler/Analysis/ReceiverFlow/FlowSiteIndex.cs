@@ -27,6 +27,7 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
         new(TypeSequenceComparer.Instance);
     private readonly List<BoundGroup> _groups = [];
     private readonly List<CliTypeIdentity> _receivers = [];
+    private readonly Dictionary<CliTypeIdentity, int> _receiverNumbers = [];
 
     // The bounds with one list of types: the calls that gained one, and the receivers within them so far.
     private sealed class BoundGroup(FlowBound bound)
@@ -34,6 +35,8 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
         public FlowBound Bound { get; } = bound;
         public List<int> Sites { get; } = [];
         public List<CliTypeIdentity> Within { get; } = [];
+        // Whether each receiver the group tested is within its bound, by the receiver's number.
+        public List<bool> Admits { get; } = [];
         public int Checked { get; set; }
     }
 
@@ -41,6 +44,7 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
     internal void AddReceiver(CliTypeIdentity type)
     {
         ArgumentNullException.ThrowIfNull(type);
+        _receiverNumbers.Add(type, _receivers.Count);
         _receivers.Add(type);
     }
 
@@ -63,23 +67,35 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
             _groups.Add(group);
         }
         group.Sites.Add(site);
-        for (; group.Checked < _receivers.Count; group.Checked++)
-        {
-            if (_within(_receivers[group.Checked], group.Bound)) group.Within.Add(_receivers[group.Checked]);
-        }
+        Check(group, _receivers.Count);
         return group.Within;
     }
 
+    // Tests the group's bound against the list's receivers up to count, in the order the list gained them.
+    private void Check(BoundGroup group, int count)
+    {
+        for (; group.Checked < count; group.Checked++)
+        {
+            var receiver = _receivers[group.Checked];
+            var admits = _within(receiver, group.Bound);
+            group.Admits.Add(admits);
+            if (admits) group.Within.Add(receiver);
+        }
+    }
+
     // The calls a target for the type serves, in the order they joined the list: those the type arrived at and those
-    // with a bound it is within.
+    // with a bound it is within. A receiver of the list is tested against each group's bound once, as Bounded tests
+    // it (up to the receiver, in the order the list gained them); another type is tested here.
     internal List<int> Sites(CliTypeIdentity type)
     {
         ArgumentNullException.ThrowIfNull(type);
         var sites = new List<int>();
         if (_arrivedAt.TryGetValue(type, out var arrived)) sites.AddRange(arrived);
+        var isReceiver = _receiverNumbers.TryGetValue(type, out var number);
         foreach (var group in _groups)
         {
-            if (_within(type, group.Bound)) sites.AddRange(group.Sites);
+            if (isReceiver) Check(group, number + 1);
+            if (isReceiver ? group.Admits[number] : _within(type, group.Bound)) sites.AddRange(group.Sites);
         }
         sites.Sort();
         var kept = 0;

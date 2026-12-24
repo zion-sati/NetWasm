@@ -178,6 +178,7 @@ internal sealed class FinallyCloner(int budget, IUnwindOnlyInstructionClassifier
                 OriginalOffset = source.SourceOffset,
                 SequencePointOffset = source.SequencePointOffset,
                 CallSite = source.CallSite,
+                InlinedFrom = source.InlinedFrom,
                 Suspends = source.Suspends,
             });
         }

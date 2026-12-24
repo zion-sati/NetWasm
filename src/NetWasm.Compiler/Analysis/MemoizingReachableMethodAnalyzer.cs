@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Core;
 
@@ -28,6 +29,12 @@ internal sealed class ReachableMethodAnalysisMemo
             return analysis;
         analysis = analyze();
         return _analyses.GetOrAdd(key, analysis);
+    }
+
+    internal bool TryGet(ReachableMethodRequest request, [NotNullWhen(true)] out ReachableMethodAnalysis? analysis)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _analyses.TryGetValue(new Key(request.Method.CanonicalName, request.RewrittenBody), out analysis);
     }
 
     // A rewritten body is the reduction's own object, so it is compared by reference.

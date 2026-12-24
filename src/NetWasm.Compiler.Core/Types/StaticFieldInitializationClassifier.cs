@@ -7,11 +7,16 @@ using System.Linq;
 
 namespace NetWasm.Compiler.Core.Types;
 
-public sealed class StaticFieldInitializationClassifier(ITypeRepository types, IFieldRepository fields) :
-    IStaticFieldInitializationClassifier
+public sealed class StaticFieldInitializationClassifier(
+    ITypeRepository types,
+    IStaticFieldAccessClassifier accesses,
+    IStaticFieldOwnerReader owners,
+    IEntryStaticAccessReader entries) : IStaticFieldInitializationClassifier
 {
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IStaticFieldAccessClassifier _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IStaticFieldOwnerReader _owners = owners ?? throw new ArgumentNullException(nameof(owners));
+    private readonly IEntryStaticAccessReader _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public bool IsInitializedFor(
         MethodDefinitionModel accessor,
@@ -22,9 +27,9 @@ public sealed class StaticFieldInitializationClassifier(ITypeRepository types, I
     {
         ArgumentNullException.ThrowIfNull(accessor);
         ArgumentNullException.ThrowIfNull(access);
-        if (!IsStaticFieldAccess(access))
+        if (!_accesses.Classify(access))
             return false;
-        var owner = Owner(access, _fields);
+        var owner = _owners.Read(access);
         return IsOwnInstanceMethod(accessor, accessorDeclaringType, owner) ||
             proof is not null && proof.Instructions == body && proof.Contains(access) &&
             proof.ProvesInitialized(access.Offset) ||
@@ -32,8 +37,8 @@ public sealed class StaticFieldInitializationClassifier(ITypeRepository types, I
             // and when its check fails the method leaves before any other access.
             // Only the entry accesses before this one have run, so of two entry
             // accesses to one type, the first keeps its check.
-            EntryAccesses(body).TakeWhile(entry => entry.Offset != access.Offset)
-                .Any(entry => Owner(entry, _fields).Initializes(owner));
+            _entries.Read(body).TakeWhile(entry => entry.Offset != access.Offset)
+                .Any(entry => _owners.Read(entry).Initializes(owner));
     }
 
     // ECMA-335 I.8.9.5: a precise type initializes before any of its
@@ -53,31 +58,5 @@ public sealed class StaticFieldInitializationClassifier(ITypeRepository types, I
         var definition = _types.GetTypeDefinition(owner.Type);
         return !definition.IsBeforeFieldInit && !definition.IsValueType &&
             new StaticFieldOwner(accessor.DeclaringType, accessorDeclaringType).Initializes(owner);
-    }
-
-    public static bool IsStaticFieldAccess(CilInstruction instruction) =>
-        instruction.Operation is CilOperation.LoadStaticField or CilOperation.StoreStaticField or
-            CilOperation.LoadStaticFieldAddress &&
-        instruction.Operand is CilOperand.FieldInstance or CilOperand.Entity;
-
-    public static StaticFieldOwner Owner(CilInstruction access, IFieldRepository fields) => access.Operand switch
-    {
-        CilOperand.FieldInstance field => new(field.Value.Definition.DeclaringType, field.Value.DeclaringType),
-        CilOperand.Entity entity => new(fields.GetField(entity.Key).DeclaringType, null),
-        _ => throw new ArgumentException("The instruction does not access a static field.", nameof(access)),
-    };
-
-    // The field addresses a body takes and discards before anything else, which
-    // check their types' initialization on entry.
-    public static ImmutableArray<CilInstruction> EntryAccesses(ImmutableArray<CilInstruction> body)
-    {
-        var accesses = ImmutableArray.CreateBuilder<CilInstruction>();
-        for (var index = 0; index < body.Length - 1 &&
-             body[index].Operation == CilOperation.LoadStaticFieldAddress && IsStaticFieldAccess(body[index]) &&
-             body[index + 1].Operation == CilOperation.Pop; index += 2)
-        {
-            accesses.Add(body[index]);
-        }
-        return accesses.ToImmutable();
     }
 }

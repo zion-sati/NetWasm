@@ -62,7 +62,7 @@ public sealed class RawBindingServiceCollectionExtensionsTests
         var validated = provider.GetRequiredService<IRawFinalImportSignatureValidator>()
             .Validate(new(plan, [], [], observed));
         var source = Encoding.UTF8.GetString(
-            provider.GetRequiredService<IRawAdapterWriter>().Write(validated));
+            provider.GetRequiredService<IRawAdapterWriter>().Write(new([validated])));
 
         Assert.Contains(plan.Imports, layout =>
             layout.Identity == new RawCanonicalImportIdentity(
@@ -338,7 +338,7 @@ public sealed class RawBindingServiceCollectionExtensionsTests
 
         Assert.Same(services, services.AddCompilerRawBindings());
 
-        Assert.Equal(20, services.Count);
+        Assert.Equal(26, services.Count);
         var identity = services[0];
         Assert.Equal(typeof(IRawCanonicalImportIdentityFormatter), identity.ServiceType);
         Assert.Equal(typeof(RawCanonicalImportIdentityFormatter), identity.ImplementationType);
@@ -363,59 +363,83 @@ public sealed class RawBindingServiceCollectionExtensionsTests
         Assert.Equal(typeof(IRawResourceIntrinsicLayoutPlanner), resource.ServiceType);
         Assert.Equal(typeof(RawResourceIntrinsicLayoutPlanner), resource.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, resource.Lifetime);
-        var dispatcher = services[6];
+        var namer = services[6];
+        Assert.Equal(typeof(IRawPayloadImportNamer), namer.ServiceType);
+        Assert.Equal(typeof(RawPayloadImportNamer), namer.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, namer.Lifetime);
+        var signatures = services[7];
+        Assert.Equal(typeof(IRawPayloadCoreSignaturePlanner), signatures.ServiceType);
+        Assert.Equal(typeof(RawPayloadCoreSignaturePlanner), signatures.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, signatures.Lifetime);
+        var dispatcher = services[8];
         Assert.Equal(typeof(IRawWitImportLayoutBuilder), dispatcher.ServiceType);
         Assert.NotNull(dispatcher.ImplementationFactory);
         Assert.Equal(ServiceLifetime.Singleton, dispatcher.Lifetime);
-        var plan = services[7];
+        var plan = services[9];
         Assert.Equal(typeof(IRawWitBindingPlanBuilder), plan.ServiceType);
         Assert.Equal(typeof(RawWitBindingPlanBuilder), plan.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, plan.Lifetime);
-        var projector = services[8];
+        var projector = services[10];
         Assert.Equal(typeof(IRawCliCoreSignatureProjector), projector.ServiceType);
         Assert.Equal(typeof(RawCliCoreSignatureProjector), projector.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, projector.Lifetime);
-        var validator = services[9];
+        var validator = services[11];
         Assert.Equal(typeof(IRawFinalImportSignatureValidator), validator.ServiceType);
         Assert.Equal(typeof(RawFinalImportSignatureValidator), validator.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, validator.Lifetime);
-        var adapterWriter = services[10];
+        var adapterWriter = services[12];
         Assert.Equal(typeof(IRawAdapterWriter), adapterWriter.ServiceType);
         Assert.Equal(typeof(RawAdapterWriter), adapterWriter.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, adapterWriter.Lifetime);
-        var inspectionProcess = services[11];
+        var inspectionProcess = services[13];
         Assert.Equal(typeof(IRawModuleInspectionProcess), inspectionProcess.ServiceType);
         Assert.Equal(typeof(RawModuleInspectionProcess), inspectionProcess.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, inspectionProcess.Lifetime);
-        var protocol = services[12];
+        var protocol = services[14];
         Assert.Equal(typeof(IRawModuleInspectionProtocolReader), protocol.ServiceType);
         Assert.Equal(typeof(RawModuleInspectionProtocolReader), protocol.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, protocol.Lifetime);
-        var nodeInspection = services[13];
+        var nodeInspection = services[15];
         Assert.Equal(typeof(RawModuleImportSignatureReader), nodeInspection.ServiceType);
         Assert.Equal(typeof(RawModuleImportSignatureReader), nodeInspection.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, nodeInspection.Lifetime);
-        var inspection = services[14];
+        var functionImports = services[16];
+        Assert.Equal(typeof(IWasmFunctionImportReader), functionImports.ServiceType);
+        Assert.Equal(typeof(WasmFunctionImportReader), functionImports.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, functionImports.Lifetime);
+        var inspection = services[17];
         Assert.Equal(typeof(IRawModuleImportSignatureReader), inspection.ServiceType);
         Assert.NotNull(inspection.ImplementationFactory);
         Assert.Equal(ServiceLifetime.Singleton, inspection.Lifetime);
-        var declarations = services[15];
+        var declarations = services[18];
         Assert.Equal(typeof(IRawCompilerImportDeclarationBuilder), declarations.ServiceType);
         Assert.Equal(typeof(RawCompilerImportDeclarationBuilder), declarations.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, declarations.Lifetime);
-        var runtimeDeclarations = services[16];
+        var runtimeDeclarations = services[19];
         Assert.Equal(typeof(IRawCoreRuntimeImportDeclarationBuilder), runtimeDeclarations.ServiceType);
         Assert.Equal(typeof(RawCoreRuntimeImportDeclarationBuilder), runtimeDeclarations.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, runtimeDeclarations.Lifetime);
-        var sourceValidator = services[17];
+        var sourceValidator = services[20];
         Assert.Equal(typeof(IRawBuildImportSourceValidator), sourceValidator.ServiceType);
         Assert.Equal(typeof(RawBuildImportSourceValidator), sourceValidator.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, sourceValidator.Lifetime);
-        var buildValidator = services[18];
+        var buildValidator = services[21];
         Assert.Equal(typeof(IRawBuildImportValidator), buildValidator.ServiceType);
         Assert.Equal(typeof(RawBuildImportValidator), buildValidator.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, buildValidator.Lifetime);
-        var deploymentFunctions = services[19];
+        var runtimePlans = services[22];
+        Assert.Equal(typeof(IRawRuntimeBindingPlanner), runtimePlans.ServiceType);
+        Assert.Equal(typeof(RawRuntimeBindingPlanner), runtimePlans.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, runtimePlans.Lifetime);
+        var bindingFunctions = services[23];
+        Assert.Equal(typeof(IRawBindingFunctionProjector), bindingFunctions.ServiceType);
+        Assert.Equal(typeof(RawBindingFunctionProjector), bindingFunctions.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, bindingFunctions.Lifetime);
+        var functionMerger = services[24];
+        Assert.Equal(typeof(IWitInterfaceFunctionMerger), functionMerger.ServiceType);
+        Assert.Equal(typeof(WitInterfaceFunctionMerger), functionMerger.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, functionMerger.Lifetime);
+        var deploymentFunctions = services[25];
         Assert.Equal(typeof(IRawDeploymentFunctionProjector), deploymentFunctions.ServiceType);
         Assert.Equal(typeof(RawDeploymentFunctionProjector), deploymentFunctions.ImplementationType);
         Assert.Equal(ServiceLifetime.Singleton, deploymentFunctions.Lifetime);
@@ -446,6 +470,9 @@ public sealed class RawBindingServiceCollectionExtensionsTests
         Assert.IsType<RawCoreRuntimeImportDeclarationBuilder>(provider.GetRequiredService<IRawCoreRuntimeImportDeclarationBuilder>());
         Assert.IsType<RawBuildImportValidator>(provider.GetRequiredService<IRawBuildImportValidator>());
         Assert.IsType<RawDeploymentFunctionProjector>(provider.GetRequiredService<IRawDeploymentFunctionProjector>());
+        Assert.IsType<RawRuntimeBindingPlanner>(provider.GetRequiredService<IRawRuntimeBindingPlanner>());
+        Assert.IsType<RawBindingFunctionProjector>(provider.GetRequiredService<IRawBindingFunctionProjector>());
+        Assert.IsType<WitInterfaceFunctionMerger>(provider.GetRequiredService<IWitInterfaceFunctionMerger>());
         Assert.IsType<WitCanonicalFunctionBuilder>(provider.GetRequiredService<IWitCanonicalFunctionBuilder>());
     }
 }

@@ -37,6 +37,7 @@ public sealed class ReductionLoopRewriterTests
         { "maximum of longs as doubles", false },
         { "maximum of ints widened unsigned", false },
         { "maximum of ints widened to longs", true },
+        { "a program's own Math.Max", false },
         { "maximum of uints widened to ulongs", true },
         // An eight-byte element loads as signed whatever its sign: the comparison orders it.
         { "maximum of longs as ulongs", true },
@@ -193,6 +194,9 @@ public sealed class ReductionLoopRewriterTests
             CilOperation.ConvertInt64Unsigned)),
         "maximum of ints widened to longs" => Loop(code => code.Maximum(Int32, Primitive("i8", CliValueKind.I8),
             CilOperation.ConvertInt64)),
+        // A program's own System.Math, such as a polyfill, returns whatever its Max computes.
+        "a program's own Math.Max" => Loop(code => code.Maximum(Int32, Primitive("i8", CliValueKind.I8),
+            CilOperation.ConvertInt64, new AssemblyIdentity("Program"))),
         "maximum of uints widened to ulongs" => Loop(code => code.Maximum(Primitive("u4", CliValueKind.I4),
             Primitive("u8", CliValueKind.I8), CilOperation.ConvertInt64Unsigned)),
         "maximum of longs as ulongs" => Loop(code => code.Maximum(Primitive("i8", CliValueKind.I8), Primitive("u8", CliValueKind.I8))),
@@ -285,21 +289,22 @@ internal static class ReductionCil
             .Element(element).Op(operation).Local(CilOperation.StoreLocal, 1);
 
         // x = Math.Max(x, [conversion] a[i]) over the comparison type.
-        public CilBuilder Maximum(CliTypeIdentity element, CliTypeIdentity comparison, CilOperation? conversion = null)
+        public CilBuilder Maximum(CliTypeIdentity element, CliTypeIdentity comparison, CilOperation? conversion = null,
+            AssemblyIdentity? mathOwner = null)
         {
             code.Local(CilOperation.LoadLocal, 1).Element(element);
             if (conversion is { } widening) code.Op(widening);
-            return code.Max(comparison);
+            return code.Max(comparison, mathOwner);
         }
 
         // x = Math.Max([conversion] a[i], x) over the comparison type.
         public CilBuilder MaximumFirst(CliTypeIdentity element, CliTypeIdentity comparison, CilOperation conversion) =>
             code.Element(element).Op(conversion).Local(CilOperation.LoadLocal, 1).Max(comparison);
 
-        private CilBuilder Max(CliTypeIdentity comparison)
+        private CilBuilder Max(CliTypeIdentity comparison, AssemblyIdentity? owner = null)
         {
             var signature = new MethodSignatureModel(comparison, [comparison, comparison]);
-            var math = CliTypeIdentity.Named(new("System.Runtime"), "System", "Math", isValueType: false);
+            var math = CliTypeIdentity.Named(owner ?? new(CoreLibrary.Name), "System", "Math", isValueType: false);
             var max = new MethodInstanceModel(
                 new MethodDefinitionModel(new(new("System.Runtime"), 0x06000030), new(new("System.Runtime"), 0x02000005), "Max", true, signature, 1),
                 math, [], signature);

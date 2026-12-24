@@ -324,9 +324,10 @@ tasks. Type names and exception messages are also NetWasm's own (see
   including classes outside the tier
   (`python3 eng/run-compiler-tests-sharded.py --filter "FullyQualifiedName~Area"`),
   or the whole compiler suite (`python3 eng/run-compiler-tests-sharded.py`).
-  The Coverage workflow runs the whole suite. The Validation workflow runs the
-  differential classes under GC stress with each collector, at `O3` and at the
-  dev-loop levels. A release runs both.
+  The Coverage workflow runs the whole suite at the default `Oz`. The Validation
+  workflow runs it at `O0` and `O3`, and the differential classes under GC stress
+  with each collector and on the linked runtime at `O3` and the dev-loop levels.
+  A release runs both.
 - **Run what CI runs on every change:**
   `dotnet format whitespace NetWasm.slnx --no-restore --verify-no-changes`, and
   for changes under `eng/`,

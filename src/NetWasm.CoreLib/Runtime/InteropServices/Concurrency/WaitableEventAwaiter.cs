@@ -37,6 +37,8 @@ internal sealed class WaitableEventAwaiter : IWaitableEventAwaiter
 
         if (PlatformWorld.HasSynchronousExports() && WebAssembly.SynchronousExportScope.Depth != 0)
         {
+            // The operation is still in progress, so its buffers are kept.
+            WebAssembly.SynchronousExportScope.KeepFreedBlocks();
             throw new InvalidOperationException(
                 "A synchronous WIT export cannot wait for asynchronous I/O before it returns; use the asynchronous API or declare the export an async func.");
         }

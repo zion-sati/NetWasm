@@ -1,0 +1,34 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Analysis;
+
+namespace NetWasm.Compiler.Analysis.Constants.NonNullBlocks;
+
+// The locals the flow does not follow, and the arguments no caller passes null that stay what the caller passed.
+internal sealed record NonNullSlots(HashSet<int> UnfollowedLocals, HashSet<int> NonNullArguments);
+
+// One method body being solved.
+internal sealed record NonNullBody(
+    ManagedMethodBody Method,
+    IReadOnlyDictionary<string, DispatchCallSiteModel> Sites,
+    BlockLocalValues<ImmutableHashSet<string>?> Values,
+    NonNullSlots Slots)
+{
+    // How many values the stack holds where the block starts.
+    public int Height(BasicBlock block) => Method.ControlFlow.InstructionEntryStacks[block.Instructions[0].Offset].Length;
+}
+
+// What reading a block once says: what reaches its successors, and what reaches the one successor where a tested value
+// is not null instead (-1: none); what its ret returns, where it returns; and the references it stores into fields.
+internal sealed record NonNullBlockOutcome(
+    NonNullBlockEntry? Exit,
+    NonNullBlockEntry? TestedExit,
+    int TestedSuccessor,
+    bool Returns,
+    ImmutableHashSet<string>? Returned,
+    List<NonNullFieldStore> FieldStores);

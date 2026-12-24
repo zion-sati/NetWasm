@@ -30,7 +30,7 @@ internal sealed class CilLoopHeads
         for (var position = 0; position < instructions.Length; position++)
         {
             var instruction = instructions[position];
-            if (CilLiveness.FallsThrough(instruction.Operation) && position + 1 < instructions.Length)
+            if (CilControl.FallsThrough(instruction.Operation) && position + 1 < instructions.Length)
                 edges.Add((instructions[position + 1].Offset, instruction.Offset));
             if (instruction.Operand is CilOperand.BranchTarget branch) edges.Add((branch.Offset, instruction.Offset));
         }

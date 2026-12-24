@@ -10,9 +10,6 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.ImplicitThrows;
 
-// A body whose throws branch to one block per exception kind, and the sites of its calls in body order.
-internal readonly record struct FoldedBody(byte[] Body, ImmutableArray<long> CallSites);
-
 // Gives a body one block per exception kind its throws make, around all of its code, outermost first in kind order:
 //
 //   block ... block <code> return end call <kind's throw function> unreachable ... end call ... unreachable end
@@ -21,7 +18,7 @@ internal readonly record struct FoldedBody(byte[] Body, ImmutableArray<long> Cal
 // kind's throw function: the condition the if took is the one br_if takes, and nothing runs between the check and the
 // throw either way. The body's code ends in `return`, which takes what its last end left. A branch that named the
 // function's own block names it past the new blocks.
-internal static class ImplicitThrowTailRewriter
+internal sealed class ImplicitThrowTailRewriter : IImplicitThrowTailRewriter
 {
     private const byte Unreachable = 0x00;
     private const byte Block = 0x02;
@@ -31,7 +28,7 @@ internal static class ImplicitThrowTailRewriter
     private const byte Call = 0x10;
     private const byte EmptyBlockType = 0x40;
 
-    public static FoldedBody Rewrite(
+    public FoldedBody Rewrite(
         byte[] body,
         ImplicitThrowTailScan scan,
         IReadOnlyDictionary<ManagedExceptionKind, int> throwFunctions,

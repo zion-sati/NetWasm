@@ -27,7 +27,7 @@ public sealed class RootMapInvariantValidatorTests
         var key = managed.Method.Definition.Key;
         var program = ValidationTestData.Program() with
         {
-            Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(key, managed),
+            Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(key, managed).ToProgramDictionary(),
             RootMaps = ImmutableDictionary<EntityKey, MethodRootMap>.Empty.Add(key, new(key, [], [])),
         };
         var validator = CreateValidator();
@@ -160,7 +160,7 @@ public sealed class RootMapInvariantValidatorTests
                 new MethodRootMap(program.EntryPoint!.Key, [], [])),
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(
                 "constructed",
-                managed),
+                managed).ToProgramDictionary(),
         };
 
         var exception = Assert.Throws<CompilerException>(() => CreateValidator().Validate(
@@ -340,13 +340,13 @@ public sealed class RootMapInvariantValidatorTests
         var instance = managed.Method;
         var program = new ReachableProgram(
             method,
-            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Key, managed),
+            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Key, managed).ToProgramDictionary(),
             [method.DeclaringType],
             [], [], [], [], [], [], [], [])
         {
             MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(
                 instance.CanonicalName,
-                instance),
+                instance).ToProgramDictionary(),
             RootMaps = ImmutableDictionary<EntityKey, MethodRootMap>.Empty.Add(
                 method.Key,
                 new MethodRootMap(
@@ -379,7 +379,7 @@ public sealed class RootMapInvariantValidatorTests
                 new MethodRootMap(method, [], [])),
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(
                 constructedKey,
-                managed),
+                managed).ToProgramDictionary(),
             ConstructedRootMaps = ImmutableDictionary<string, MethodRootMap>.Empty.Add(
                 constructedKey,
                 new MethodRootMap(method, [], [])),
@@ -472,7 +472,7 @@ public sealed class RootMapInvariantValidatorTests
             safepointMethod,
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(
                 safepointMethod.Key,
-                managed),
+                managed).ToProgramDictionary(),
             [safepointMethod.DeclaringType],
             [], [], [], [], [], [], [], [])
         {

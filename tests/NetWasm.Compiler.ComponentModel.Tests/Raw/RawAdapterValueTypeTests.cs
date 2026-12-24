@@ -9,8 +9,10 @@ namespace NetWasm.Compiler.ComponentModel.Tests.Raw;
 
 public sealed class RawAdapterValueTypeTests
 {
-    private readonly RawAdapterValuePlanner _wasm32 = new(4);
-    private readonly RawAdapterValuePlanner _wasm64 = new(8);
+    private readonly RawAdapterValueLayoutPlanner _wasm32 = new(4);
+    private readonly RawAdapterValueLayoutPlanner _wasm64 = new(8);
+    private readonly RawAdapterValueFlattener _flat32 = new(4);
+    private readonly RawAdapterValueFlattener _flat64 = new(8);
 
     [Fact]
     public void RejectsAKindItDoesNotKnow()
@@ -55,8 +57,8 @@ public sealed class RawAdapterValueTypeTests
     {
         Assert.Equal((8, 4), Size(_wasm32.Layout(Type("""{"kind":"text"}"""))));
         Assert.Equal((16, 8), Size(_wasm64.Layout(Type("""{"kind":"list","element":{"kind":"u8"}}"""))));
-        Assert.Equal(["i32", "i32"], _wasm32.Flatten(Type("""{"kind":"text"}""")));
-        Assert.Equal(["i64", "i64"], _wasm64.Flatten(Type("""{"kind":"text"}""")));
+        Assert.Equal(["i32", "i32"], _flat32.Flatten(Type("""{"kind":"text"}""")));
+        Assert.Equal(["i64", "i64"], _flat64.Flatten(Type("""{"kind":"text"}""")));
     }
 
     [Theory]
@@ -87,7 +89,7 @@ public sealed class RawAdapterValueTypeTests
     [InlineData("""{"kind":"result","ok":{"kind":"unit"},"error":{"kind":"f32"}}""", "i32,f32")]
     public void FlattensEachKindToItsCoreValues(string type, string expected)
     {
-        Assert.Equal(expected, string.Join(",", _wasm32.Flatten(Type(type))));
+        Assert.Equal(expected, string.Join(",", _flat32.Flatten(Type(type))));
     }
 
     [Theory]
@@ -110,7 +112,7 @@ public sealed class RawAdapterValueTypeTests
             {"kind":"variant","cases":[{"name":"a","type":{"kind":"{{{first}}}"}},{"name":"b","type":{"kind":"{{{second}}}"}}]}
             """);
 
-        Assert.Equal(["i32", joined], _wasm32.Flatten(variant));
+        Assert.Equal(["i32", joined], _flat32.Flatten(variant));
     }
 
     [Theory]
@@ -161,7 +163,7 @@ public sealed class RawAdapterValueTypeTests
         var alias = Type("""{"kind":"alias","element":{"kind":"alias","element":{"kind":"u8"}}}""");
 
         Assert.Equal(CanonicalAbiTypeKind.U8, alias.Underlying.Kind);
-        Assert.Equal(["i32"], _wasm32.Flatten(alias));
+        Assert.Equal(["i32"], _flat32.Flatten(alias));
     }
 
     private static RawAdapterValueType Type(string json)

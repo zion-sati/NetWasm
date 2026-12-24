@@ -14,5 +14,6 @@ internal sealed class TypeRelationshipKeyResolverFactory : ITypeRelationshipKeyR
         ITypeIdentityResolver identities,
         IImplementedInterfaceResolver interfaces,
         IBaseTypeResolver baseTypes) =>
-        new TypeRelationshipKeyResolver(types, typeDefinitions, identities, interfaces, baseTypes);
+        new TypeRelationshipKeyResolver(types, typeDefinitions, identities, interfaces, baseTypes,
+            new ReducedArrayElementResolver(typeDefinitions));
 }

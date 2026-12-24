@@ -5,354 +5,196 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using static NetWasm.Compiler.Tests.Analysis.NarrowingFixtures;
 
 namespace NetWasm.Compiler.Tests.Analysis;
 
-// Every value stored to a narrow local or argument, passed to a narrow parameter or returned as a narrow type is
-// found unless it is known to fit: by the instruction that pushed it in the consumer's block (through the consumer's
-// prefixes), or by its range across the paths that join before it. A found value carries the conversion that
-// truncates it to the declared type, an enum's by its underlying type.
+// The finder over fakes of what it asks: the stored values each instruction reports, whether the fit prover knows a
+// value fits, and the entry stacks the range analysis is asked for.
 public sealed class NarrowingCoercionFinderTests
 {
-    private static readonly AssemblyIdentity Fixture = new("fixture");
-    private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-    private static readonly CliTypeIdentity NativeInt = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
-    private static readonly CliTypeIdentity Owner = CliTypeIdentity.Named(Fixture, "Fixture", "Owner", isValueType: false);
-    private static readonly CliTypeIdentity StoredEnum = CliTypeIdentity.Named(Fixture, "Fixture", "Small", isValueType: true)
-        .WithStackStorageType(Type("u1"));
-    private static readonly CliTypeIdentity DefinedEnum = CliTypeIdentity.Named(Fixture, "Fixture", "Short", isValueType: true);
+    private static readonly CliTypeIdentity Byte = Type("u1");
+
+    // ldarg.0; stloc.0; ldarg.0; ldc.i4 255; and; stloc.1; ldc.i4.0; ret: the stores are instructions 1 and 5, the and 4.
+    private static CilMethodBody Body() => Typed(
+        new IntegerCode().Arg(0).Store(0).Arg(0).Ld(255).Op(CilOperation.BitwiseAnd).Store(1).Ld(0).Op(CilOperation.Return)
+            .Body([CliValueKind.I4, CliValueKind.I4]),
+        locals: [Int32Type, Int32Type]);
 
     [Fact]
-    public void RejectsMissingCollaborators()
+    public void ConstructorRejectsMissingDependency()
     {
-        var program = new Program();
-        var types = new Enums();
-        var declared = new DeclaredValueRanges(program, program, types);
-        var ranges = Ranges();
-        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(null!, types, declared, ranges));
-        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(program, null!, declared, ranges));
-        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(program, types, null!, ranges));
-        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(program, types, declared, null!));
-        Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
-        Assert.Throws<ArgumentNullException>(() => new DeclaredValueRanges(null!, program, types));
-        Assert.Throws<ArgumentNullException>(() => new DeclaredValueRanges(program, null!, types));
-        Assert.Throws<ArgumentNullException>(() => new DeclaredValueRanges(program, program, null!));
-        var body = new IntegerCode().Ld(0).Op(CilOperation.Return).Body();
-        Assert.Throws<ArgumentNullException>(() => declared.Of(null!, body.Instructions[0]));
-        Assert.Throws<ArgumentNullException>(() => declared.Of(body, null!));
+        var stores = new Stores(_ => null);
+        var prover = new Prover((_, _) => true);
+        var ranges = new Ranges();
+        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(null!, new Types(), prover, ranges));
+        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(stores, null!, prover, ranges));
+        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(stores, new Types(), null!, ranges));
+        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(stores, new Types(), prover, null!));
+        Assert.Throws<ArgumentNullException>(() => new NarrowingCoercionFinder(stores, new Types(), prover, ranges).Find(null!));
     }
 
-    public static TheoryData<string, int, bool> NarrowTypes() => new()
+    [Fact]
+    public void AsksTheReaderOnceForEveryInstruction()
     {
-        { "u1", 8, true },
-        { "bool", 8, true },
-        { "i1", 8, false },
-        { "u2", 16, true },
-        { "char", 16, true },
-        { "i2", 16, false },
-        { "stored enum", 8, true },
-        { "defined enum", 16, false },
-    };
+        var stores = new Stores(_ => null);
+        var finder = new NarrowingCoercionFinder(stores, new Types(), new Prover((_, _) => true), new Ranges());
 
-    // ldarg.0; stloc.1 (the local of the type); ldc.i4.0; ret
-    [Theory]
-    [MemberData(nameof(NarrowTypes))]
-    public void AnArgumentStoredToANarrowLocalIsTruncatedToItsType(string type, int bits, bool zeroExtends)
-    {
-        var body = Typed(new IntegerCode().Arg(0).Store(1).Ld(0).Op(CilOperation.Return).Body([CliValueKind.I4, CliValueKind.I4]),
-            locals: [Int32, Named(type)]);
-
-        Assert.Equal([new NarrowingCoercion(1, 0, new(bits, zeroExtends, false, false, false))], Find(body));
+        Assert.Empty(finder.Find(Validate(Body())));
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], stores.Asked);
     }
 
-    // Each fits a u1 local (or, for the comparison, a bool one): stored as it is.
-    public static TheoryData<string> Fitting() =>
-    [
-        "constant", "conversion", "checked conversion", "comparison", "same local", "narrow argument", "address load",
-        "element load", "field load", "entity field load", "unboxed", "call", "entity call", "indirect call",
-        "join of constants", "join of loads", "duplicate", "mask", "or", "xor", "nested bitwise", "through a prefix",
-        "or across a join", "taken address",
-    ];
-
-    [Theory]
-    [MemberData(nameof(Fitting))]
-    public void AValueKnownToFitIsStoredAsItIs(string shape)
+    [Fact]
+    public void NothingStoredToANarrowTypeNeedsNeitherTheProverNorTheAnalysis()
     {
-        var code = new IntegerCode();
-        _ = shape switch
-        {
-            "constant" => code.Ld(255),
-            "conversion" => code.Arg(0).Op(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(8, true, false, false, false)),
-            "checked conversion" => code.Arg(0).Op(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(8, true, true, true, false)),
-            "comparison" => code.Arg(0).Arg(1).Op(CilOperation.CompareLessThanUnsigned),
-            "same local" => code.Load(2),
-            "narrow argument" => code.Arg(1),
-            "address load" => code.Op(CilOperation.LoadArgumentAddress, 0).Op(CilOperation.LoadObject, Element("u1")),
-            "element load" => code.Op(CilOperation.LoadNull).Ld(0).Op(CilOperation.LoadArrayElement, Element("u1")),
-            "field load" => code.Op(CilOperation.LoadStaticField, new CilOperand.FieldInstance(new(Field(), Owner, Type("u1")))),
-            "entity field load" => code.Op(CilOperation.LoadStaticField, new CilOperand.Entity(Field().Key)),
-            "unboxed" => code.Op(CilOperation.LoadNull).Op(CilOperation.UnboxAny, Element("u1")),
-            "call" => code.Op(CilOperation.Call, Call("Byte", Type("u1"))),
-            "entity call" => code.Op(CilOperation.Call, new CilOperand.Entity(Definition("Byte", Type("u1")).Key)),
-            "indirect call" => code.Ld(0).Op(CilOperation.ConvertNativeInt)
-                .Op(CilOperation.CallIndirect, new CilOperand.CallSite(new(Type("u1"), []))),
-            "join of constants" => code.Arg(0).Go(CilOperation.BranchIfTrue, "one").Ld(7).Go(CilOperation.Branch, "store")
-                .Label("one").Ld(200).Label("store"),
-            "duplicate" => code.Arg(1).Op(CilOperation.Duplicate).Store(2),
-            "join of loads" => code.Arg(0).Go(CilOperation.BranchIfTrue, "one").Ld(48).Go(CilOperation.Branch, "store")
-                .Label("one").Op(CilOperation.LoadArgumentAddress, 0).Op(CilOperation.LoadObject, Element("u1")).Label("store"),
-            "mask" => code.Arg(0).Ld(127).Op(CilOperation.BitwiseAnd),
-            "or" => code.Arg(1).Load(2).Op(CilOperation.BitwiseOr),
-            "xor" => code.Arg(1).Ld(3).Op(CilOperation.BitwiseXor),
-            "nested bitwise" => code.Arg(1).Arg(1).Op(CilOperation.BitwiseOr).Ld(255).Op(CilOperation.BitwiseAnd)
-                .Load(2).Op(CilOperation.BitwiseXor),
-            "or across a join" => code.Arg(1).Arg(0).Go(CilOperation.BranchIfTrue, "one").Ld(0).Go(CilOperation.Branch, "or")
-                .Label("one").Ld(1).Label("or").Op(CilOperation.BitwiseOr),
-            "taken address" => code.Op(CilOperation.LoadLocalAddress, 3).Op(CilOperation.Pop).Arg(0)
-                .Go(CilOperation.BranchIfTrue, "one").Load(3).Go(CilOperation.Branch, "store").Label("one").Ld(1).Label("store"),
-            _ => code.Op(CilOperation.LoadArgumentAddress, 0).Op(CilOperation.LoadObject, Element("u1"))
-                .Op(CilOperation.Constrained, Element("u1")).Op(CilOperation.Call, Call("Pass", Type("u1"), Type("u2"))),
-        };
-        var body = Typed(code.Store(shape == "comparison" ? 3 : 2).Ld(0).Op(CilOperation.Return)
-                .Body([CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.I4]),
-            locals: [Int32, Int32, Type("u1"), Type("bool")], parameters: [Int32, Type("u1"), Int32]);
+        var prover = new Prover((_, _) => true);
+        var ranges = new Ranges();
+        var finder = new NarrowingCoercionFinder(new Stores(_ => null), new Types(), prover, ranges);
 
-        Assert.Empty(Find(body));
+        Assert.Empty(finder.Find(Validate(Body())));
+        Assert.Empty(prover.Asked);
+        Assert.Equal(0, ranges.Asks);
     }
 
-    // Each may not fit a u1 local: truncated.
-    public static TheoryData<string> NotFitting() =>
-    [
-        "constant", "signed conversion", "wider conversion", "signed local", "wide argument",
-        "signed load", "wide field", "wide call", "join with a wide value", "sum", "native int", "not a load",
-        "negative or", "wide and", "deep bitwise", "or across a join", "taken address", "word conversion",
-        "short conversion", "negative left or",
-    ];
-
-    [Theory]
-    [MemberData(nameof(NotFitting))]
-    public void AValueThatMayNotFitIsTruncated(string shape)
+    // A store to a wide type, or of a value that is not an int32 or a native int, is no site.
+    [Fact]
+    public void AValueOfAWideDeclaredTypeIsNotASite()
     {
-        var code = new IntegerCode();
-        _ = shape switch
-        {
-            "constant" => code.Ld(256),
-            "signed conversion" => code.Arg(0).Op(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(8, false, false, false, false)),
-            "wider conversion" => code.Arg(0).Op(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(16, true, false, false, false)),
-            "negative left or" => code.Ld(-1).Arg(1).Op(CilOperation.BitwiseOr),
-            "short conversion" => code.Arg(0).Op(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(16, false, false, false, false)),
-            "word conversion" => code.Arg(0).Op(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(32, true, false, false, false)),
-            "signed local" => code.Load(3),
-            "wide argument" => code.Arg(0),
-            "signed load" => code.Op(CilOperation.LoadArgumentAddress, 0).Op(CilOperation.LoadObject, Element("i1")),
-            "wide field" => code.Op(CilOperation.LoadStaticField, new CilOperand.FieldInstance(new(Field(), Owner, Int32))),
-            "wide call" => code.Op(CilOperation.Call, Call("Int", Int32)),
-            "join with a wide value" => code.Arg(0).Go(CilOperation.BranchIfTrue, "one").Ld(7).Go(CilOperation.Branch, "store")
-                .Label("one").Arg(0).Label("store"),
-            "sum" => code.Arg(1).Arg(1).Op(CilOperation.Add),
-            "native int" => code.Arg(0).Op(CilOperation.ConvertNativeInt),
-            "negative or" => code.Arg(1).Ld(-1).Op(CilOperation.BitwiseOr),
-            "wide and" => code.Arg(1).Arg(0).Op(CilOperation.BitwiseAnd).Ld(256).Op(CilOperation.BitwiseOr),
-            "deep bitwise" => code.Arg(1).Arg(1).Op(CilOperation.BitwiseOr).Arg(1).Op(CilOperation.BitwiseOr).Arg(1)
-                .Op(CilOperation.BitwiseOr).Arg(1).Op(CilOperation.BitwiseOr).Arg(1).Op(CilOperation.BitwiseOr),
-            "or across a join" => code.Arg(1).Arg(0).Go(CilOperation.BranchIfTrue, "one").Ld(0).Go(CilOperation.Branch, "or")
-                .Label("one").Ld(256).Label("or").Op(CilOperation.BitwiseOr),
-            "taken address" => code.Op(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Pop).Arg(0)
-                .Go(CilOperation.BranchIfTrue, "one").Load(0).Go(CilOperation.Branch, "store").Label("one").Ld(1).Label("store"),
-            _ => code.Op(CilOperation.LoadArgumentAddress, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)),
-        };
-        var body = Typed(code.Store(2).Ld(0).Op(CilOperation.Return).Body([CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.I4]),
-            locals: [Int32, Int32, Type("u1"), Type("i1")], parameters: [Int32, Type("u1"), Int32]);
+        var prover = new Prover((_, _) => false);
+        var finder = new NarrowingCoercionFinder(new Stores(instruction => instruction.Operation == CilOperation.StoreLocal ? Int32Type : null), new Types(), prover, new Ranges());
 
-        var store = body.Instructions.Single(instruction => instruction.Operation == CilOperation.StoreLocal).Offset;
-        Assert.Equal([new NarrowingCoercion(store, 0, new(8, true, false, false, false))], Find(body));
+        Assert.Empty(finder.Find(Validate(Body())));
+        Assert.Empty(prover.Asked);
     }
 
-    public static TheoryData<string> Sites() =>
-        ["argument", "instance argument", "this", "return", "instance return", "call", "generic call", "virtual call",
-            "new object", "indirect call", "unreached"];
-
-    // Each site takes argument 0, an int32, where a u1 is declared (but this, which is no narrow type, and the
-    // unreached store, which nothing runs); an instantiated method's own signature declares its narrow return, and a call
-    // of a generic method instance passes what its instantiation substitutes (Id<byte>), not the definition's T.
-    [Theory]
-    [MemberData(nameof(Sites))]
-    public void EverySiteThatDeclaresANarrowTypeTruncates(string site)
+    [Fact]
+    public void AReferenceStoredWhereANarrowTypeIsReportedIsNotASite()
     {
-        var code = new IntegerCode();
-        var instance = site is "instance argument" or "this";
-        var returns = site == "return" ? Type("u1") : Int32;
-        (int Offset, int Slot)? expected = site switch
+        var body = Typed(new IntegerCode().Op(CilOperation.LoadNull).Store(0).Ld(0).Op(CilOperation.Return)
+            .Body([CliValueKind.ManagedReference]), locals: [Byte]);
+        var prover = new Prover((_, _) => false);
+        var finder = new NarrowingCoercionFinder(new Stores(instruction => instruction.Operation == CilOperation.StoreLocal ? Byte : null), new Types(), prover, new Ranges());
+
+        Assert.Empty(finder.Find(Validate(body)));
+        Assert.Empty(prover.Asked);
+    }
+
+    [Fact]
+    public void ANativeIntStoredWhereANarrowTypeIsReportedIsASite()
+    {
+        var body = Typed(new IntegerCode().Arg(0).Op(CilOperation.ConvertNativeInt).Store(0).Ld(0).Op(CilOperation.Return)
+            .Body([CliValueKind.NativeInt]), locals: [Byte]);
+        var prover = new Prover((_, _) => false);
+        var finder = new NarrowingCoercionFinder(new Stores(instruction => instruction.Operation == CilOperation.StoreLocal ? Byte : null),
+            new Types(), prover, new Ranges());
+
+        var found = finder.Find(Validate(body));
+
+        Assert.Equal([new NarrowingCoercion(2, 0, ToByte)], found);
+    }
+
+    // Every site its producer proves is done with: no range is asked of the analysis.
+    [Fact]
+    public void ValuesTheProverKnowsFitWithoutTheAnalysisAreLeftAsTheyAre()
+    {
+        var prover = new Prover((_, known) => !known);
+        var ranges = new Ranges();
+        var finder = new NarrowingCoercionFinder(NarrowStores(), new Types(), new Prover((_, _) => true), ranges);
+        var onlyFirstPass = new NarrowingCoercionFinder(NarrowStores(), new Types(), prover, ranges);
+
+        Assert.Empty(finder.Find(Validate(Body())));
+        Assert.Empty(onlyFirstPass.Find(Validate(Body())));
+        Assert.Equal(0, ranges.Asks);
+        Assert.Equal([(1, false), (5, false)], prover.Asked.Select(ask => (ask.Consumer, ask.WithKnown)));
+    }
+
+    // The analysis is asked for the entry stacks of the consumers not yet proven and of every bitwise operation, which the
+    // proof follows back; then each of those is asked again with what the analysis found.
+    [Fact]
+    public void AValueNotProvenByItsProducerIsAskedAgainWithTheAnalysisAndKeptWhenItStillMayNotFit()
+    {
+        var prover = new Prover((consumer, known) => consumer == 1 && !known);
+        var ranges = new Ranges();
+        var finder = new NarrowingCoercionFinder(NarrowStores(), new Types(), prover, ranges);
+
+        var found = finder.Find(Validate(Body()));
+
+        Assert.Equal([new NarrowingCoercion(5, 0, ToByte)], found);
+        Assert.Equal(1, ranges.Asks);
+        Assert.Equal([4, 5], ranges.Offsets!.Order());
+        Assert.Equal([(1, false, false), (5, false, false), (5, true, true)],
+            prover.Asked.Select(ask => (ask.Consumer, ask.WithKnown, ReferenceEquals(ask.Known, ranges.Answer))));
+    }
+
+    [Fact]
+    public void AValueTheAnalysisProvesFitsIsDropped()
+    {
+        var prover = new Prover((_, known) => known);
+        var finder = new NarrowingCoercionFinder(NarrowStores(), new Types(), prover, new Ranges());
+
+        Assert.Empty(finder.Find(Validate(Body())));
+    }
+
+    [Fact]
+    public void EachSiteTheAnalysisCannotProveCarriesTheConversionOfItsDeclaredType()
+    {
+        var finder = new NarrowingCoercionFinder(
+            new Stores(instruction => instruction.Operation == CilOperation.StoreLocal ? (instruction.Offset == 1 ? Byte : Type("i2")) : null),
+            new Types(), new Prover((_, _) => false), new Ranges());
+
+        Assert.Equal(
+            [new NarrowingCoercion(1, 0, ToByte), new NarrowingCoercion(5, 0, new(16, false, false, false, false))],
+            finder.Find(Validate(Body())));
+    }
+
+    private static Stores NarrowStores() =>
+        new(instruction => instruction.Operation == CilOperation.StoreLocal ? Byte : null);
+
+    private sealed class Stores(Func<CilInstruction, CliTypeIdentity?> declared) : IStoredValueReader
+    {
+        public List<int> Asked { get; } = [];
+
+        public void Read(CilMethodBody body, CilInstruction instruction, List<StoredValue> stored)
         {
-            "argument" => (code.Arg(0).Op(CilOperation.StoreArgument, 1).Ld(0).Op(CilOperation.Return).Body()
-                .Instructions.Length - 3, 0),
-            "instance argument" => (code.Arg(1).Op(CilOperation.StoreArgument, 2).Ld(0).Op(CilOperation.Return).Body()
-                .Instructions.Length - 3, 0),
-            "this" => Unexpected(code.Op(CilOperation.LoadNull).Op(CilOperation.StoreArgument, 0).Ld(0).Op(CilOperation.Return)),
-            "return" or "instance return" => (code.Arg(0).Op(CilOperation.Return).Body().Instructions.Length - 1, 0),
-            "call" => (code.Ld(1).Arg(0).Ld(2).Op(CilOperation.Call, Call("Three", Int32, Int32, Type("u1"), Int32))
-                .Op(CilOperation.Return).Body().Instructions.Length - 2, 1),
-            "generic call" => (code.Arg(0).Op(CilOperation.Call, GenericCall()).Op(CilOperation.Return).Body().Instructions.Length - 2, 0),
-            "virtual call" => (code.Op(CilOperation.LoadNull).Arg(0).Op(CilOperation.CallVirtual, Call("Virtual", Int32, false, Type("u1")))
-                .Op(CilOperation.Return).Body().Instructions.Length - 2, 1),
-            "new object" => (code.Arg(0).Op(CilOperation.NewObject, Call(".ctor", CliTypeIdentity.FromStackKind(CliValueKind.Void), false, Type("u1")))
-                .Op(CilOperation.Pop).Ld(0).Op(CilOperation.Return).Body().Instructions.Length - 4, 0),
-            "indirect call" => (code.Arg(0).Ld(0).Op(CilOperation.ConvertNativeInt)
-                .Op(CilOperation.CallIndirect, new CilOperand.CallSite(new(Int32, [Type("u1")]))).Op(CilOperation.Return)
-                .Body().Instructions.Length - 2, 0),
-            _ => Unexpected(code.Ld(0).Op(CilOperation.Return).Arg(0).Op(CilOperation.StoreLocal, 0).Ld(0).Op(CilOperation.Return)),
-        };
-        var body = code.Body([CliValueKind.I4]);
-        body = body with
-        {
-            Method = body.Method with
-            {
-                IsStatic = !instance,
-                Signature = new MethodSignatureModel(returns, [Int32, Type("u1"), Int32]),
-            },
-            LocalSignatureTypes = [Type("u1")],
-        };
-        if (site == "instance return")
-        {
-            var instantiated = new MethodSignatureModel(Type("u1"), [Int32, Type("u1"), Int32]);
-            body = body with { MethodInstance = new MethodInstanceModel(body.Method, Owner, [], instantiated) };
+            Asked.Add(instruction.Offset);
+            if (declared(instruction) is { } type) stored.Add(new(1, type));
         }
-
-        Assert.Equal(expected is { } at ? [new NarrowingCoercion(at.Offset, at.Slot, new(8, true, false, false, false))] : [],
-            Find(body));
-
-        static (int, int)? Unexpected(IntegerCode code) => null;
     }
 
-    public static TheoryData<string> ProvenByTheProducer() => ["constant", "comparison", "and", "or"];
-
-    // An sbyte local stores a value its producer alone proves fits, with no range analysis to fall back on: the and
-    // is at most its lesser operand, the or of 64 and 63 at most 127.
-    [Theory]
-    [MemberData(nameof(ProvenByTheProducer))]
-    public void AValueItsProducerProvesFitsNeedsNoAnalysis(string shape)
+    private sealed class Prover(Func<int, bool, bool> fits) : IValueFitProver
     {
-        var code = new IntegerCode();
-        _ = shape switch
+        public List<(int Consumer, bool WithKnown, IReadOnlyDictionary<int, ImmutableArray<IntegerRange?>>? Known)> Asked { get; } = [];
+
+        public bool Fits(StackSlotProducers producers, CilMethodBody body, int consumer, int slot, NarrowIntegerType target,
+            IReadOnlyDictionary<int, ImmutableArray<IntegerRange?>>? known)
         {
-            "constant" => code.Ld(127),
-            "comparison" => code.Arg(0).Arg(2).Op(CilOperation.CompareLessThanSigned),
-            "and" => code.Arg(1).Ld(127).Op(CilOperation.BitwiseAnd),
-            _ => code.Ld(64).Ld(63).Op(CilOperation.BitwiseOr),
-        };
-        var body = Typed(code.Store(2).Ld(0).Op(CilOperation.Return).Body([CliValueKind.I4, CliValueKind.I4, CliValueKind.I4]),
-            locals: [Int32, Int32, Type("i1")], parameters: [Int32, Type("u1"), Int32]);
-        var program = new Program();
-
-        Assert.Empty(Find(body, new NarrowingCoercionFinder(program, new Enums(), new DeclaredValueRanges(program, program, new Enums()),
-            new Silent())));
+            Asked.Add((consumer, known is not null, known));
+            return fits(consumer, known is not null);
+        }
     }
 
-    // A value from a join of two constants that fit, where the analysis says nothing: in a method too large for it, or
-    // past a branch it finds always taken.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AValueTheAnalysisSaysNothingOfIsTruncated(bool givesUp)
+    private sealed class Ranges : IIntegerRangeAnalysis
     {
-        var code = new IntegerCode();
-        if (!givesUp) code.Ld(1).Go(CilOperation.BranchIfTrue, "end");
-        var body = Typed(code.Arg(0).Go(CilOperation.BranchIfTrue, "one").Ld(7).Go(CilOperation.Branch, "store")
-                .Label("one").Ld(200).Label("store").Store(2).Label("end").Ld(0).Op(CilOperation.Return)
-                .Body([CliValueKind.I4, CliValueKind.I4, CliValueKind.I4]),
-            locals: [Int32, Int32, Type("u1")]);
-        var program = new Program();
-        var declared = new DeclaredValueRanges(program, program, new Enums());
+        public int Asks { get; private set; }
 
-        var store = body.Instructions.Single(instruction => instruction.Operation == CilOperation.StoreLocal).Offset;
-        Assert.Equal([new NarrowingCoercion(store, 0, new(8, true, false, false, false))],
-            Find(body, new NarrowingCoercionFinder(program, new Enums(), declared, givesUp ? new Silent() : Ranges(declared))));
-    }
+        public IReadOnlySet<int>? Offsets { get; private set; }
 
-    private static IReadOnlyList<NarrowingCoercion> Find(CilMethodBody body, NarrowingCoercionFinder? finder = null)
-    {
-        var program = new Program();
-        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program)
-            .Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
-        return (finder ?? Finder()).Find(validated);
-    }
+        public IReadOnlyDictionary<int, ImmutableArray<IntegerRange?>> Answer { get; } =
+            ImmutableDictionary<int, ImmutableArray<IntegerRange?>>.Empty;
 
-    private sealed class Silent : IIntegerRangeAnalysis
-    {
         public IReadOnlyDictionary<int, ImmutableArray<IntegerRange?>> StacksAt(ValidatedControlFlowGraph controlFlow,
-            IReadOnlySet<int> offsets) => ImmutableDictionary<int, ImmutableArray<IntegerRange?>>.Empty;
-    }
-
-    private static CilMethodBody Typed(CilMethodBody body, CliTypeIdentity[] locals, CliTypeIdentity[]? parameters = null) =>
-        body with
+            IReadOnlySet<int> offsets)
         {
-            Method = body.Method with { Signature = new MethodSignatureModel(Int32, [.. parameters ?? [Int32, Int32, Int32]]) },
-            LocalSignatureTypes = [.. locals],
-        };
-
-    private static CliTypeIdentity Type(string name) => CliTypeIdentity.Primitive(name, CliValueKind.I4);
-
-    private static CliTypeIdentity Named(string type) => type switch
-    {
-        "stored enum" => StoredEnum,
-        "defined enum" => DefinedEnum,
-        _ => Type(type),
-    };
-
-    private static CilOperand.TypeIdentity Element(string name) => new(Type(name));
-
-    private static FieldDefinitionModel Field() =>
-        new(new(Fixture, 0x04000001), new(Fixture, 0x02000003), "Value", CliValueKind.I4, true) { SignatureType = Type("u1") };
-
-    private static MethodDefinitionModel Definition(string name, CliTypeIdentity returns, params CliTypeIdentity[] parameters) =>
-        new(new(Fixture, 0x06000002), new(Fixture, 0x02000003), name, true, new MethodSignatureModel(returns, [.. parameters]), 1);
-
-    private static CilOperand.MethodInstance Call(string name, CliTypeIdentity returns, params CliTypeIdentity[] parameters) =>
-        Call(name, returns, true, parameters);
-
-    private static CilOperand.MethodInstance Call(string name, CliTypeIdentity returns, bool isStatic, params CliTypeIdentity[] parameters)
-    {
-        var definition = Definition(name, returns, parameters) with { IsStatic = isStatic, IsVirtual = !isStatic && name != ".ctor" };
-        return new(new MethodInstanceModel(definition, Owner, [], definition.Signature));
+            Asks++;
+            Offsets = offsets;
+            return Answer;
+        }
     }
 
-    // static T Id<T>(T value), called as Id<byte>.
-    private static CilOperand.MethodInstance GenericCall()
-    {
-        var parameter = CliTypeIdentity.GenericParameter(method: true, 0);
-        var definition = Definition("Id", parameter, parameter);
-        return new(new MethodInstanceModel(definition, Owner, [Type("u1")], new MethodSignatureModel(Type("u1"), [Type("u1")])));
-    }
-
-    private static NarrowingCoercionFinder Finder()
-    {
-        var program = new Program();
-        var declared = new DeclaredValueRanges(program, program, new Enums());
-        return new(program, new Enums(), declared, Ranges(declared));
-    }
-
-    private static IntegerRangeAnalysis Ranges(IDeclaredValueRanges? declared = null) =>
-        new(new StackEffectResolver(new Calls()), declared ?? NoDeclaredValueRanges.Instance);
-
-    private sealed class Calls : ICalledMethodResolver
-    {
-        public MethodInstanceModel? Resolve(CilInstruction instruction) => null;
-    }
-
-    // The fixture's field and method, by their keys, declared by a class.
-    private sealed class Program : ITypeRepository, IFieldRepository, IMethodRepository
-    {
-        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => new(key, "Fixture", "Owner", false, [], []);
-
-        public FieldDefinitionModel GetField(EntityKey key) => Field();
-
-        public MethodDefinitionModel GetMethod(EntityKey key) => Definition("Byte", Type("u1"));
-    }
-
-    // The defined enum's underlying type is a short.
-    private sealed class Enums : ITypeDefinitionResolver
+    // The narrow types are the primitives; nothing here is an enum.
+    private sealed class Types : ITypeDefinitionResolver
     {
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
-            new(new(Fixture, 0x02000004), "Fixture", "Short", true, [], []) { IsEnum = true, EnumUnderlyingType = Type("i2") };
+            new(new(Fixture, 0x02000004), "Fixture", "Plain", false, [], []);
     }
 }

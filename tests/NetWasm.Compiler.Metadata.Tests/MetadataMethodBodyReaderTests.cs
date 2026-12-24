@@ -8,6 +8,7 @@ using NetWasm.Compiler.Core.UnsafeAccessors;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 using NetWasm.Compiler.Metadata.UnsafeAccessors;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 
 namespace NetWasm.Compiler.Metadata.Tests;
 
@@ -306,8 +307,8 @@ public sealed class MetadataMethodBodyReaderTests
             _ = imageBuilder.DefineDynamicModule("Accessors").DefineType("Owner").CreateType();
             using var image = new MemoryStream();
             imageBuilder.Save(image);
-            _assembly = ManagedAssembly.Parse("memory/accessors.dll", image.ToArray(),
-                AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+            _assembly = ManagedAssemblyTestFactory.Parse("memory/accessors.dll", image.ToArray(),
+                AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
             var signature = new MethodSignatureModel(CliValueKind.Void, []);
             var definition = new MethodDefinitionModel(new(_assembly.Identity, 0x06000001),
                 new(_assembly.Identity, 0x02000002), "Accessor", true, signature, physical ? 1 : 0)
@@ -329,7 +330,7 @@ public sealed class MetadataMethodBodyReaderTests
 
         internal IMethodBodyReader CreateReader() => Assert.IsAssignableFrom<IMethodBodyReader>(
             new MetadataMethodBodyReader(this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
-                this, this, this, this,
+                this, this, this, this, new RuntimeAsyncOwnerResolver(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this)));
         public void Dispose() => _assembly.Dispose();

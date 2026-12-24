@@ -24,7 +24,7 @@ public sealed class JSImportCallEmitterTests
             JSImport = new("run", "tests"),
         });
         var instruction = CreateInstructionRequest(CilOperation.Call);
-        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics());
+        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()));
 
         Assert.Equal(
             CallEmissionKind.Direct,

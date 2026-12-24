@@ -29,14 +29,3 @@ public sealed record ManagedByRefMethodSummaryRequest(
 
 /// <summary>A method's effects, and the methods whose effects they were read from.</summary>
 public sealed record ManagedByRefMethodSummary(ManagedByRefMethodEffects Effects, ImmutableArray<string> Callees);
-
-public sealed class ManagedByRefMethodSummarizer(
-    IMethodRepository methods,
-    IRuntimeIntrinsicRegistry intrinsics,
-    IIndexedWorkExecutor work) : IManagedByRefMethodSummarizer
-{
-    private readonly ManagedByRefEffectAnalyzer _analyzer = new(methods, intrinsics, work, 1);
-
-    public ManagedByRefMethodSummary Summarize(ManagedByRefMethodSummaryRequest request) =>
-        _analyzer.AnalyzeAlone(request);
-}

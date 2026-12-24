@@ -6,7 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
 using NetWasm.Compiler.Wasm.Emission.Methods;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
@@ -19,7 +19,8 @@ internal sealed class AsyncJSImportCallEmitter(
     IRuntimeImportResolver runtimeImports,
     IJavaScriptImportArgumentEmitter arguments,
     ITransferredHostCallbackEmitter transferredCallbacks,
-    IImplicitExceptionEmitter exceptions) : ICallEmitter
+    IImplicitExceptionEmitter exceptions,
+    IObjectAllocationCallEmitter allocationCalls) : ICallEmitter
 {
     public void Emit(CallEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
@@ -29,8 +30,7 @@ internal sealed class AsyncJSImportCallEmitter(
             request.Method.Definition.Key];
         var taskLayout = typeLayouts.GetObjectLayout(binding.TaskType);
 
-        EmitAddressConstant(code, taskLayout.Size);
-        ObjectAllocationCall.EmitAfterSize(code, runtimeImports, instruction.Target.ObjectAllocation, taskLayout);
+        allocationCalls.Emit(code, instruction.Target.ObjectAllocation, taskLayout);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(context.ObjectTemporary))));
         EmitReferenceFailure(code, context.ObjectTemporary, request.Instruction.Context.ManagedThrowFunction);
 

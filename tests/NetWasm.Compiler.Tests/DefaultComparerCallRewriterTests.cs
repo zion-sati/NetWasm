@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
@@ -121,7 +122,8 @@ public sealed class DefaultComparerCallRewriterTests
     public void TheSelectorRejectsAMissingMember() =>
         Assert.Throws<ArgumentNullException>(() =>
             new DefaultComparerSelector(new Fixture(true, "reference", false), new Fixture(true, "reference", false),
-                new Fixture(true, "reference", false), new Fixture(true, "reference", false)).Select(null!));
+                new Fixture(true, "reference", false), new Fixture(true, "reference", false),
+                new NullableTypeResolver()).Select(null!));
 
     private sealed class Fixture : ITypeDefinitionResolver, IMethodRepository, IMethodInstanceResolver,
         ITypeFinder, ICalledMethodResolver, ISymbolFormatter, ITypeRelationshipClassifier, IConstrainedCallTargetResolver,
@@ -166,8 +168,8 @@ public sealed class DefaultComparerCallRewriterTests
         }
 
         public DefaultComparerCallRewriter Rewriter() => new(
-            new DefaultComparerSelector(this, this, this, this), this, this, this, this, this,
-            new StackValueConsumerFinder(new StackEffectResolver(this)), this, devirtualize: true);
+            new DefaultComparerSelector(this, this, this, this, new NullableTypeResolver()), this, this, this, this, this,
+            new StackValueConsumerFinder(new StackEffectResolver(this)), this, new NonFallthroughEntryFinder(), devirtualize: true);
         // A callee body only where a test gives one, so a devirtualized call keeps its receiver otherwise.
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)
         {

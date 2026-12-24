@@ -34,9 +34,9 @@ internal sealed class ArrayStoreProver(IExactArrayStoreAnalysis stores, bool ena
             return body;
         }
         var signature = body.MethodInstance?.Signature ?? body.Method.Signature;
-        var instance = body.Method.IsStatic ? 0 : 1;
+        var firstParameter = body.Method.FirstParameterArgument;
         var exact = _stores.ExactStores(body.Instructions, instructionEntryStacks, body.LocalSignatureTypes,
-            index => index < instance ? This : signature.ParameterSignatureTypes[index - instance]);
+            index => index < firstParameter ? This : signature.ParameterSignatureTypes[index - firstParameter]);
         return exact.IsEmpty ? body : body with { ArrayStoreProof = new(body.Instructions, exact) };
     }
 }

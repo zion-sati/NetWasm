@@ -228,8 +228,11 @@ public sealed class ControlFlowDispatcherEmitterTests
             instruction.Operand == WasmInstructionOperand.Unsigned(7)));
     }
 
-    [Fact]
-    public void DenseEndFinallyCasesLeaveTheDispatcher()
+    [Theory]
+    [InlineData(null, 33u)]
+    [InlineData(0, 34u)]
+    [InlineData(3, 37u)]
+    public void DenseEndFinallyCasesLeaveTheHandler(int? handlerEndDepth, uint expected)
     {
         var blocks = Enumerable.Range(0, 32)
             .Select(index => new StructuredDispatcherBlock(
@@ -246,14 +249,14 @@ public sealed class ControlFlowDispatcherEmitterTests
         EmitThroughCapability(
             CreateEmitter(),
             code,
-            new(Method(dispatcher, CilOperation.EndFinally), dispatcher, 7),
+            new(Method(dispatcher, CilOperation.EndFinally), dispatcher, 7, handlerEndDepth),
             _ => { },
             _ => { },
             (_, _) => { });
 
         Assert.Contains(code.ToInstructions(), instruction =>
             instruction.Opcode == WasmOpcodes.Branch &&
-            instruction.Operand == WasmInstructionOperand.Unsigned(33));
+            instruction.Operand == WasmInstructionOperand.Unsigned(expected));
     }
 
     [Fact]
@@ -501,8 +504,11 @@ public sealed class ControlFlowDispatcherEmitterTests
             instruction.Operand == WasmInstructionOperand.Unsigned(1));
     }
 
-    [Fact]
-    public void EndFinallyTerminalLeavesTheDispatcher()
+    [Theory]
+    [InlineData(null, 2u)]
+    [InlineData(0, 3u)]
+    [InlineData(4, 7u)]
+    public void EndFinallyTerminalLeavesTheHandler(int? handlerEndDepth, uint expected)
     {
         var dispatcher = new StructuredDispatcher(
             new StructuredBlockId(3),
@@ -517,7 +523,7 @@ public sealed class ControlFlowDispatcherEmitterTests
         EmitThroughCapability(
             emitter,
             code,
-            new(Method(dispatcher, CilOperation.EndFinally), dispatcher, 7),
+            new(Method(dispatcher, CilOperation.EndFinally), dispatcher, 7, handlerEndDepth),
             _ => { },
             _ => { },
             (_, _) => { });
@@ -527,7 +533,7 @@ public sealed class ControlFlowDispatcherEmitterTests
             instruction.Opcode == WasmOpcodes.Unreachable));
         Assert.Contains(instructions, instruction =>
             instruction.Opcode == WasmOpcodes.Branch &&
-            instruction.Operand == WasmInstructionOperand.Unsigned(2));
+            instruction.Operand == WasmInstructionOperand.Unsigned(expected));
     }
 
     [Fact]
@@ -679,7 +685,7 @@ public sealed class ControlFlowDispatcherEmitterTests
     }
 
     private static ControlFlowDispatcherEmitter CreateEmitter() =>
-        new(new DispatcherBranchTablePlanner());
+        new(DispatcherFixtures.Planner());
 
     private static StructuredBlockOccurrence Block(
         int index,

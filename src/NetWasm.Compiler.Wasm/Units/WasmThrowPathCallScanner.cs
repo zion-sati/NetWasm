@@ -95,7 +95,7 @@ internal sealed class WasmThrowPathCallScanner : IWasmThrowPathCallScanner
                 case Br or BrIf or BrTable or BrOnNull or BrOnNonNull:
                     {
                         labels.Clear();
-                        WasmIndexOperandScanner.BranchLabels(body, position, labels);
+                        WasmBranchLabels.Read(body, position, labels);
                         var targetsThrow = labels.All(label => label < frames.Count && frames[frames.Count - 1 - (int)label].Throws);
                         throws = opcode is Br or BrTable ? targetsThrow : throws && targetsThrow;
                         break;
@@ -115,13 +115,13 @@ internal sealed class WasmThrowPathCallScanner : IWasmThrowPathCallScanner
     {
         var instructions = new List<(int Position, byte Opcode, uint Callee)>();
         var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
-        var position = WasmIndexOperandScanner.CodeStart(body);
+        var position = WasmBodyReader.AtCode(body).Position;
         while (position < body.Length)
         {
             var opcode = body[position];
             if (opcode is Try or Catch or CatchAll or Delegate) return null;
             operands.Clear();
-            var next = WasmIndexOperandScanner.Next(body, position, operands);
+            var next = WasmInstructionDecoder.Next(body, position, operands);
             instructions.Add((position, opcode, opcode == Call ? operands[0].Index : 0));
             position = next;
         }

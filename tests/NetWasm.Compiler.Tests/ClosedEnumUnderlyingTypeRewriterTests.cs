@@ -104,15 +104,15 @@ public sealed class ClosedEnumUnderlyingTypeRewriterTests
     public void RejectsMissingArguments()
     {
         Assert.Throws<ArgumentNullException>(() => Rewriter(TypeGetEnumUnderlyingType()).Rewrite(null!));
-        Assert.Throws<ArgumentNullException>(() => new ClosedEnumUnderlyingTypeRewriter(null!, new Symbols(), new Definitions()));
+        Assert.Throws<ArgumentNullException>(() => new ClosedEnumUnderlyingTypeRewriter(null!, new Symbols(), new Definitions(), new BranchTargetFinder()));
         Assert.Throws<ArgumentNullException>(() =>
-            new ClosedEnumUnderlyingTypeRewriter(new FixedMethodResolver(null), null!, new Definitions()));
+            new ClosedEnumUnderlyingTypeRewriter(new FixedMethodResolver(null), null!, new Definitions(), new BranchTargetFinder()));
         Assert.Throws<ArgumentNullException>(() =>
-            new ClosedEnumUnderlyingTypeRewriter(new FixedMethodResolver(null), new Symbols(), null!));
+            new ClosedEnumUnderlyingTypeRewriter(new FixedMethodResolver(null), new Symbols(), null!, new BranchTargetFinder()));
     }
 
     private static ClosedEnumUnderlyingTypeRewriter Rewriter(MethodInstanceModel? method) =>
-        new(new FixedMethodResolver(method), new Symbols(), new Definitions());
+        new(new FixedMethodResolver(method), new Symbols(), new Definitions(), new BranchTargetFinder());
 
     private static CilMethodBody Body(CliTypeIdentity type, CilOperation call) => new(Caller, 1, [],
     [

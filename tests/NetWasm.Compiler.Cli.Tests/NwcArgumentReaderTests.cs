@@ -12,11 +12,10 @@ public sealed class NwcArgumentReaderTests
     [Fact]
     public void ReadsEveryCscOptionForm()
     {
-        var read = NwcArgumentReader.Read(
+        var read = Reader(new InMemoryTextFiles()).Read(
             ["-out:a.wasm", "/OUT:b.wasm", "-R:C:/lib/x.dll", "-jsexportboundary+", "-JsExportBoundary-",
                 "-jsexportboundary", "App.dll", "/abs/path/Other.dll", "-"],
-            Known,
-            new InMemoryTextFiles());
+            Known);
 
         Assert.Equal(
             [
@@ -35,7 +34,7 @@ public sealed class NwcArgumentReaderTests
     [Fact]
     public void EveryCommandTakesTheCommonOptions()
     {
-        var read = NwcArgumentReader.Read(["-nologo", "/help", "-?"], new HashSet<string>(), new InMemoryTextFiles());
+        var read = Reader(new InMemoryTextFiles()).Read(["-nologo", "/help", "-?"], new HashSet<string>());
 
         Assert.Equal(["nologo", "help", "?"], read.Options.Select(option => option.Name));
         Assert.Empty(read.Errors);
@@ -44,10 +43,9 @@ public sealed class NwcArgumentReaderTests
     [Fact]
     public void ReportsEveryUnrecognizedOptionAndKeepsReading()
     {
-        var read = NwcArgumentReader.Read(
+        var read = Reader(new InMemoryTextFiles()).Read(
             ["-unknown", "App.dll", "-also:1", "-+", "-out:a.wasm"],
-            Known,
-            new InMemoryTextFiles());
+            Known);
 
         Assert.Equal(
             ["unrecognized option '-unknown'", "unrecognized option '-also:1'", "unrecognized option '-+'"],
@@ -69,7 +67,7 @@ public sealed class NwcArgumentReaderTests
                 """.Replace("\n", "\r\n", StringComparison.Ordinal),
         });
 
-        var read = NwcArgumentReader.Read(["-jsexportboundary", "@build.rsp", "-r:last.dll"], Known, files);
+        var read = Reader(files).Read(["-jsexportboundary", "@build.rsp", "-r:last.dll"], Known);
 
         Assert.Equal(["build.rsp"], files.Reads);
         Assert.Equal(
@@ -90,7 +88,7 @@ public sealed class NwcArgumentReaderTests
     {
         var files = new InMemoryTextFiles(new() { ["build.rsp"] = line });
 
-        var read = NwcArgumentReader.Read(["@build.rsp"], Known, files);
+        var read = Reader(files).Read(["@build.rsp"], Known);
 
         Assert.Empty(read.Errors);
         Assert.Equal(value, new NwcOptionValues(read).Single("out"));
@@ -107,7 +105,7 @@ public sealed class NwcArgumentReaderTests
                 """,
         });
 
-        var read = NwcArgumentReader.Read(["@build.rsp", "-r:f.dll;g.dll"], Known, files);
+        var read = Reader(files).Read(["@build.rsp", "-r:f.dll;g.dll"], Known);
 
         Assert.Equal(
             ["lib/NetWasm,Version=v0.1/A.dll", "b.dll", "c d.dll", "say \"hi\";.dll", "e.dll", "f.dll", "g.dll"],
@@ -122,7 +120,7 @@ public sealed class NwcArgumentReaderTests
             ["outer.rsp"] = "@inner.rsp\n-out:\"unterminated\n-r:kept.dll\n",
         });
 
-        var read = NwcArgumentReader.Read(["@", "@missing.rsp", "@outer.rsp"], Known, files);
+        var read = Reader(files).Read(["@", "@missing.rsp", "@outer.rsp"], Known);
 
         Assert.Equal(
             [
@@ -137,39 +135,14 @@ public sealed class NwcArgumentReaderTests
     }
 
     [Fact]
-    public void ReportsAResponseFileItCannotAccess()
-    {
-        var read = NwcArgumentReader.Read(
-            ["@locked.rsp"],
-            Known,
-            new ThrowingTextFiles(new UnauthorizedAccessException("Access denied.")));
-
-        Assert.Equal("cannot read response file 'locked.rsp': Access denied.", Assert.Single(read.Errors));
-    }
-
-    [Fact]
-    public void PropagatesAnyOtherResponseFileFailure()
-    {
-        var failure = new InvalidOperationException("reader failure");
-
-        var actual = Assert.Throws<InvalidOperationException>(() =>
-            NwcArgumentReader.Read(["@build.rsp"], Known, new ThrowingTextFiles(failure)));
-
-        Assert.Same(failure, actual);
-    }
-
-    [Fact]
     public void RejectsMissingInputs()
     {
-        var files = new InMemoryTextFiles();
+        var reader = Reader(new InMemoryTextFiles());
 
-        Assert.Throws<ArgumentNullException>(() => NwcArgumentReader.Read(null!, Known, files));
-        Assert.Throws<ArgumentNullException>(() => NwcArgumentReader.Read([], null!, files));
-        Assert.Throws<ArgumentNullException>(() => NwcArgumentReader.Read([], Known, null!));
+        Assert.Throws<ArgumentNullException>(() => reader.Read(null!, Known));
+        Assert.Throws<ArgumentNullException>(() => reader.Read([], null!));
+        Assert.Throws<ArgumentNullException>(() => new NwcArgumentReader(null!));
     }
 
-    private sealed class ThrowingTextFiles(Exception failure) : ITextFileReader
-    {
-        public string Read(string path) => throw failure;
-    }
+    private static NwcArgumentReader Reader(ITextFileReader files) => new(new NwcResponseFileReader(files));
 }

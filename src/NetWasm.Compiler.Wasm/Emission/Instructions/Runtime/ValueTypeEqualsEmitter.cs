@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
-using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -13,15 +11,11 @@ internal sealed class ValueTypeEqualsEmitter(
     ITargetLayout layouts,
     ITypeLayoutProvider typeLayouts,
     IValueLayoutProvider values,
-    ITypeDescriptorSource descriptors,
-    ITypeRepository types,
-    IMethodRepository methods,
+    ICoreLibraryMethods coreLibrary,
     IReferenceComparisonEmitter references,
     IValueTypeEqualityFieldPlanner fields,
     IRootPublicationEmitter roots) : IValueTypeEqualsEmitter
 {
-    private readonly Lazy<EntityKey> _objectEquals = new(
-        () => ResolveObjectEquals(descriptors, types, methods));
 
     public void Emit(
         RuntimeIntrinsicEmissionRequest request,
@@ -69,7 +63,7 @@ internal sealed class ValueTypeEqualsEmitter(
                 receiverKind,
                 right,
                 payloadOffset,
-                functionIndices.Resolve(_objectEquals.Value));
+                functionIndices.Resolve(coreLibrary.ObjectEquals));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
             BranchIf(code, 0);
         }
@@ -185,23 +179,6 @@ internal sealed class ValueTypeEqualsEmitter(
             offset,
             type,
             values.GetValueLayout(type).Size);
-    }
-
-    private static EntityKey ResolveObjectEquals(
-        ITypeDescriptorSource descriptors,
-        ITypeRepository types,
-        IMethodRepository methods)
-    {
-        var objectType = descriptors.TypeDescriptors
-            .Select(descriptor => types.GetTypeDefinition(descriptor.Type))
-            .Single(type => type.FullName == "System.Object");
-        return objectType.Methods
-            .Select(methods.GetMethod)
-            .Single(method =>
-                method.Name == "Equals" &&
-                method.IsStatic &&
-                method.Signature.ParameterTypes.Length == 2)
-            .Key;
     }
 
     private static void GetLocal(IWasmInstructionWriter code, int local) =>

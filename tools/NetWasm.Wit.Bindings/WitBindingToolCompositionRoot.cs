@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
+
 namespace NetWasm.Wit.Bindings;
 
 internal static class WitBindingToolCompositionRoot
@@ -23,6 +25,7 @@ internal static class WitBindingToolCompositionRoot
             WitBindingCompositionRoot.Create(),
             new WitBindingSourceAccessibilityRewriter(),
             new SystemTextFileWriter(),
-            Console.Out);
+            Console.Out,
+            new WitWorldSelector(new WitWorldSpecifierFormatter()));
     }
 }

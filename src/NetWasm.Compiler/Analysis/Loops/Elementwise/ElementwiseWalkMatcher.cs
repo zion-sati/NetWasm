@@ -11,9 +11,11 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseNodes;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed class ElementwiseWalkMatcher(IElementwiseBodyParser parser) : IElementwiseWalkMatcher
+internal sealed class ElementwiseWalkMatcher(IElementwiseBodyParser parser, IElementwiseLaneSupportDecider support) :
+    IElementwiseWalkMatcher
 {
     private readonly IElementwiseBodyParser _parser = parser ?? throw new ArgumentNullException(nameof(parser));
+    private readonly IElementwiseLaneSupportDecider _support = support ?? throw new ArgumentNullException(nameof(support));
 
     // A walk the vector loop can take: its body only folds and copies the
     // element p points to, of 32-bit or 64-bit integers. It has no counter to
@@ -34,7 +36,7 @@ internal sealed class ElementwiseWalkMatcher(IElementwiseBodyParser parser) : IE
             folds.SelectMany(static fold => Elements(fold.Value)).Concat(copies.Values)
                 .Any(found => found.Type.CanonicalName != element.CanonicalName) ||
             folds.Any(fold => locals[fold.Local] != kind ||
-                Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown || !Supported(fold.Value, kind)))
+                Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown || !_support.Decide(fold.Value, kind)))
         {
             return null;
         }

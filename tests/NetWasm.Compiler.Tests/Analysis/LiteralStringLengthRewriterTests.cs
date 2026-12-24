@@ -93,15 +93,12 @@ public sealed class LiteralStringLengthRewriterTests
     [Fact]
     public void RejectsNulls()
     {
-        var program = new Program();
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
-        var called = new OperandCalledMethodResolver();
-        var stores = new ReachingStores(StoredSlots.Locals);
-        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(null!, stacks, called, stores));
-        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(graphs, null!, called, stores));
-        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(graphs, stacks, null!, stores));
-        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(graphs, stacks, called, null!));
+        var stringLengths = new StringLengthCallClassifier(new OperandCalledMethodResolver());
+        var lengths = KnownLengthAnalyzerFactory.Create(Stacks(), new OperandCalledMethodResolver());
+        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(null!, stringLengths, lengths));
+        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(graphs, null!, lengths));
+        Assert.Throws<ArgumentNullException>(() => new LiteralStringLengthRewriter(graphs, stringLengths, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -152,12 +149,14 @@ public sealed class LiteralStringLengthRewriterTests
         return new(new MethodInstanceModel(definition, owner ?? String, [], signature));
     }
 
-    private static LiteralStringLengthRewriter Rewriter()
+    private static LiteralStringLengthRewriter Rewriter() => new(new ControlFlowGraphBuilderFactory().Create(),
+        new StringLengthCallClassifier(new OperandCalledMethodResolver()),
+        KnownLengthAnalyzerFactory.Create(Stacks(), new OperandCalledMethodResolver()));
+
+    private static ITypedStackValidator Stacks()
     {
         var program = new Program();
-        return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new OperandCalledMethodResolver(), new ReachingStores(StoredSlots.Locals));
+        return new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
     }
 
     private static CilMethodBody Body(CliTypeIdentity[] locals, Func<CilBuilder, CilBuilder> write)

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -30,8 +31,10 @@ internal sealed class AssignableTypeMetadataBuilder(
                 target.Type))
             .ToArray();
 
-    // The runtime types filed by their relationship keys, built for the first candidate.
+    // The runtime types filed by their relationship keys, built once for the first candidate. Candidates are built on
+    // several threads at once; the index is only read once filed.
     private AssignableTargetIndex<(CliTypeIdentity Type, int TypeId)>? _targets;
+    private object? _filing;
 
     public ImmutableArray<int> Build(CliTypeIdentity candidate)
     {
@@ -54,17 +57,14 @@ internal sealed class AssignableTypeMetadataBuilder(
             .Order()];
     }
 
-    private IEnumerable<(CliTypeIdentity Type, int TypeId)> Targets(CliTypeIdentity candidate)
+    private List<(CliTypeIdentity Type, int TypeId)> Targets(CliTypeIdentity candidate) =>
+        LazyInitializer.EnsureInitialized(ref _targets, ref _filing, FileTargets).Targets(candidate);
+
+    private AssignableTargetIndex<(CliTypeIdentity Type, int TypeId)> FileTargets()
     {
-        if (_targets is null)
-        {
-            _targets = new(relationshipKeys);
-            foreach (var target in _runtimeAssignableTypes)
-            {
-                _targets.Add(target, target.Type);
-            }
-        }
-        return _targets.Targets(candidate);
+        var targets = new AssignableTargetIndex<(CliTypeIdentity Type, int TypeId)>(relationshipKeys);
+        foreach (var target in _runtimeAssignableTypes) targets.Add(target, target.Type);
+        return targets;
     }
 
     private static bool IsClosedRuntimeAssignableTarget(

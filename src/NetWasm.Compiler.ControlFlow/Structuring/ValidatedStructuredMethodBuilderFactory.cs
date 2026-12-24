@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ControlFlow.Structuring.Branching;
+using NetWasm.Compiler.ControlFlow.Structuring.ClosedRegions;
 using Draft = NetWasm.Compiler.ControlFlow.Draft;
 using Final = NetWasm.Compiler.ControlFlow.Structured;
 
@@ -87,6 +89,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var switchChains = new SwitchChainReader();
         var switchTables = new SwitchTablePolicy(16, 16384);
         var entryTargets = new LoopEntryTargetFinder();
+        var continuations = new CatchContinuationFinder();
         var loops = new SwitchLoopRegionFactory(
             new LoopRegionFactory(
                 _reachableSetOverlaps,
@@ -97,8 +100,9 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                 exitPartitions,
                 new LoopContinueTargetFinder(joins, reachableBlocks),
                 loopEligibility,
-                new TerminatingExitJoinFinder(),
+                new TerminatingExitJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier()),
                 entryTargets,
+                new LoopExitTargetFinder(continuations),
                 branchPrefixDuplication),
             switchChains,
             switchTables,
@@ -106,6 +110,13 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             exitPartitions,
             loopEligibility,
             entryTargets);
+        var conditionalArms = new ConditionalArmsReader(new CilConditionalBranchClassifier());
+        var conditionalDrafts = new ConditionalDraftBuilder();
+        var regionTerminals = new RegionTerminalFinder();
+        var reservedBlocks = new ReservedBlockClassifier();
+        var closedRegions = new ClosedRegionFinder(reservedBlocks);
+        var orderedArms = new OrderedComparisonArmFinder();
+        var orderedNesting = new OrderedChainNestingPolicy();
         var structuredControlFlow = new StructuredControlFlowBuilder(
             exceptionAwareDispatcherShells,
             new StructuredSequenceStepChain(
@@ -123,16 +134,22 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                     new DispatcherSequenceStepExecutor(
                         new ActiveControlFlowBlockClipper(),
                         activeBlockRetention),
-                    new SwitchSequenceStepExecutor(postDominators, switchChains, new SwitchJoinSelector(), switchTables),
+                    new SwitchSequenceStepExecutor(postDominators, switchChains, new SwitchJoinSelector(), switchTables,
+                        regionTerminals, reservedBlocks, closedRegions),
                     new BranchingSequenceStepExecutor(
-                        joins,
-                        reachableBlocks,
-                        branchJoins,
-                        branchOverlaps,
-                        new DispatcherExitSelector(),
-                        elseIfChains)]));
+                        conditionalArms,
+                        new BranchPlanner(
+                            branchJoins,
+                            new ReachedDispatcherFinder(reachableBlocks),
+                            new DispatcherExitSelector(),
+                            joins,
+                            branchOverlaps),
+                        new BranchDispatcherPlanner(reachableBlocks, joins),
+                        new ElseIfChainFinder(conditionalArms, regionTerminals, reservedBlocks, closedRegions),
+                        new ElseIfChainStructurer(new ElseIfChainAssembler(elseIfChains, conditionalDrafts, orderedArms, orderedNesting)),
+                        conditionalDrafts)]));
         var stateBuilder = new ControlFlowStructuringStateBuilder(
-            new ExceptionContinuationGraphProjector(),
+            new ExceptionContinuationGraphProjector(continuations),
             _components,
             _naturalLoops,
             domains,
@@ -140,24 +157,18 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             cycles);
         var reducibleControlFlow = dispatcherElimination == DispatcherEliminationPolicy.Reducible
             ? new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), elseIfChains,
-                new IrreducibleCycleSplitter())
+                new IrreducibleCycleSplitter(), orderedArms, orderedNesting)
             : null;
         var ranges = new BlockRangeStructurer(structuredControlFlow, reducibleControlFlow);
-        var exceptionGroups = new ExceptionGroupStructurer(
+        var exceptionGroups = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new LoopContinuationBuilder(ranges),
-            new NestedFlowClassifier(),
+            new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), new PartTransferClassifier()),
             ranges,
             new NormalLeaveTargetFinder(),
             new TerminalContinuationFinder(),
             new ContinuationExtentFinder(reachableBlocks));
-        var finalValidator = new Final.StructuredMethodValidator(
-            new Final.StructuredInstructionContractValidator(),
-            new Final.StructuredBlockOwnershipValidator(),
-            new Final.StructuredTargetValidator(),
-            new Final.StructuredExceptionValidator(),
-            new Final.StructuredStackContractValidator(),
-            new Final.StructuredEdgeValidator());
+        var finalValidator = new Final.StructuredMethodValidatorFactory().Create();
         return new ValidatedStructuredMethodBuilder(
             stateBuilder,
             exceptionGroups,

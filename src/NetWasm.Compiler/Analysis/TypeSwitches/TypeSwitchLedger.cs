@@ -9,21 +9,11 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.TypeSwitches;
 
-// One closure build's comparisons with typeof: the types whose Type object the program can make so far, the groups that
-// wait for their type, and the groups opened, in order. A type's Type object exists for a run-time type (a typeof, a type
-// handle, an exact GetType(), a member descriptor's type), for an allocated or uninitialized object's type and a
-// marshalled structure, and for the element of an array type the program has (the seeds); a type fact read makes the
-// types the type facts closure plans from them; a scan of the type table makes every type's
-// (TypeObjectProducibilityAnalyzer, which checks the final program). Each seed is planned once under the reads it was
-// planned for, and the reads grow at most once per kind, so the planning is linear in the seeds. Each group is filed
-// once and opened at most once.
+// One closure build's comparisons with typeof: the groups that wait for the Type object of their type to be made
+// (MadeTypeObjects), and the groups opened, in order. Each group is filed once and opened at most once.
 internal sealed class TypeSwitchLedger
 {
-    private readonly HashSet<CliTypeIdentity> _seeds = [];
-    private readonly List<CliTypeIdentity> _seedOrder = [];
-    private readonly HashSet<CliTypeIdentity> _seen = [];
-    private int _planned;
-    private RuntimeTypeFactsClosure? _closure;
+    private readonly MadeTypeObjects _made = new();
 
     // The groups that wait for each type, in the order they were filed.
     internal Dictionary<CliTypeIdentity, List<(TypeSwitchMethod Method, int Group)>> Waiting { get; } = [];
@@ -42,45 +32,36 @@ internal sealed class TypeSwitchLedger
     internal HashSet<string> GuardedDispatchSites { get; } = new(StringComparer.Ordinal);
 
     // Whether the program reaches a scan of the type table, which can make any type's Type object.
-    internal bool Scans { get; private set; }
+    internal bool Scans => _made.Scans;
 
-    internal bool CanMake(CliTypeIdentity type) => Scans || _seen.Contains(type);
+    internal bool CanMake(CliTypeIdentity type) => _made.CanMake(type);
 
     // A type whose Type object the program makes.
     internal void See(CliTypeIdentity type)
     {
-        if (!_seeds.Add(type)) return;
-        _seedOrder.Add(type);
-        Mark(type);
+        if (_made.AddSeed(type)) Release(type);
+    }
+
+    // A type whose Type object a type fact read makes, planned from the types seen (TakeUnplanned).
+    internal void SeePlanned(CliTypeIdentity type)
+    {
+        if (_made.AddPlanned(type)) Release(type);
     }
 
     // The program reaches a scan of the type table: every group can open, in the order of its type's name.
     internal void Scan()
     {
-        if (Scans) return;
-        Scans = true;
+        if (_made.Scans) return;
+        _made.Scans = true;
         foreach (var type in Waiting.Keys.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)) Opening.Enqueue(type);
     }
 
     // Whether a group can open, or a seed waits to be planned for a group that waits.
-    internal bool HasWork(RuntimeTypeFactReads reads) =>
-        Opening.Count != 0 || Waiting.Count != 0 && (_planned < _seedOrder.Count || _closure is null || _closure.Reads != reads);
+    internal bool HasWork(RuntimeTypeFactReads reads) => Opening.Count != 0 || Waiting.Count != 0 && _made.HasUnplanned(reads);
 
-    // Plans the type facts the reads give the seeds not yet planned under them; nothing while no group waits.
-    internal void Plan(IRuntimeTypeFactsClosurePlanner planner, RuntimeTypeFactReads reads)
-    {
-        ArgumentNullException.ThrowIfNull(planner);
-        if (Waiting.Count == 0) return;
-        if (_closure is null || _closure.Reads != reads)
-        {
-            _closure = new RuntimeTypeFactsClosure(reads);
-            _planned = 0;
-        }
-        if (_planned == _seedOrder.Count) return;
-        var seeds = ImmutableArray.CreateRange(_seedOrder.Skip(_planned));
-        _planned = _seedOrder.Count;
-        foreach (var type in planner.Plan(seeds, _closure)) Mark(type);
-    }
+    // The types seen whose type facts are not yet planned under the reads; none while no group waits.
+    internal UnplannedTypeFacts? TakeUnplanned(RuntimeTypeFactReads reads) =>
+        Waiting.Count == 0 ? null : _made.TakeUnplanned(reads);
 
     // A method's groups: those in no other group wait for their type.
     internal void File(ReachableMethodAnalysis analysis)
@@ -122,9 +103,10 @@ internal sealed class TypeSwitchLedger
         if (CanMake(type)) Opening.Enqueue(type);
     }
 
-    private void Mark(CliTypeIdentity type)
+    // The groups that wait for a type just made can open.
+    private void Release(CliTypeIdentity type)
     {
-        if (_seen.Add(type) && Waiting.ContainsKey(type)) Opening.Enqueue(type);
+        if (Waiting.ContainsKey(type)) Opening.Enqueue(type);
     }
 }
 

@@ -91,7 +91,7 @@ internal sealed class FieldResultConvention(StructResultShape shape, IStructResu
         var locals = site.Locals.For(_shape);
         if (site.InLanes)
         {
-            CallResultLanes.Take(code, locals);
+            StructFieldStoreEmitter.Take(code, locals);
             return;
         }
         _fields.Emit(code, _shape, locals, emitDestination, site.Scratch);

@@ -290,7 +290,7 @@ internal sealed class ReductionLoopRewriter(
                 _calledMethods.Resolve(combine) is
                 {
                     Definition: { Name: "Min" or "Max" } definition,
-                    DeclaringType.FullName: "System.Math",
+                    DeclaringType.CoreLibFullName: "System.Math",
                     Signature.ParameterSignatureTypes: [var left, var right],
                 } &&
                 left.CanonicalName == right.CanonicalName && !chained &&
@@ -436,7 +436,7 @@ internal sealed class ReductionLoopRewriter(
         void Add(CilOperation operation, CilOperand? operand = null) =>
             prefix.Add(new CilInstruction(0, 1, operation, operand ?? new CilOperand.None()));
         void Copy(CilInstruction instruction) =>
-            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite });
+            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite, InlinedFrom = instruction.InlinedFrom });
         void Bound() { foreach (var instruction in bound) Copy(instruction); }
         void Index(int offset)
         {

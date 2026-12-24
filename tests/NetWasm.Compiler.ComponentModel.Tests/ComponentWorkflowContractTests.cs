@@ -32,7 +32,7 @@ public sealed class ComponentWorkflowContractTests
                     environment,
                     new RecordingHostShim(),
                     new RecordingManagedExecutableAdapter(),
-                    optimizer, new WasmOptimizationSettingsResolver()))),
+                    optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())))),
             application,
             runtime,
             output,
@@ -71,7 +71,7 @@ public sealed class ComponentWorkflowContractTests
                     new RecordingEnvironmentShim(),
                     new RecordingHostShim(),
                     new RecordingManagedExecutableAdapter(),
-                    optimizer, new WasmOptimizationSettingsResolver()))),
+                    optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())))),
             application,
             runtime,
             files.PathFor("component-core.wasm"),
@@ -103,7 +103,7 @@ public sealed class ComponentWorkflowContractTests
                 new RecordingEnvironmentShim(),
                 host,
                 adapter,
-                new RecordingOptimizer(), new WasmOptimizationSettingsResolver())));
+                new RecordingOptimizer(), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()))));
 
         linker.Link(new(
             application,
@@ -141,7 +141,7 @@ public sealed class ComponentWorkflowContractTests
                     new ComponentPackageOperationRunner(tools),
                     linker,
                     new SystemFileMover(),
-                    new PlainCoreModuleImportValidator(),
+                    PlainCoreModuleImports.Validator(),
                     new RecordingDebugInformation()),
                 capability)),
             new ComponentPackageRequest(
@@ -213,7 +213,7 @@ public sealed class ComponentWorkflowContractTests
                     new ComponentPackageOperationRunner(new RecordingWasmTools()),
                     linker,
                     new SystemFileMover(),
-                    new PlainCoreModuleImportValidator(),
+                    PlainCoreModuleImports.Validator(),
                     new RecordingDebugInformation()),
                 new RecordingCapability())),
             new ComponentPackageRequest(

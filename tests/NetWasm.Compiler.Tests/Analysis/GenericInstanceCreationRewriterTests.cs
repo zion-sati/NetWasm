@@ -3,175 +3,89 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests.Analysis;
 
 using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantRewriteTestSupport;
+using static GenericCreationShapes;
 
 public sealed class GenericInstanceCreationRewriterTests
 {
-    private static readonly AssemblyIdentity CoreLib = new("System.Private.CoreLib");
-    private static readonly EntityKey RuntimeTypeKey = new(CoreLib, 0x02000020);
-    private static readonly EntityKey HelperKey = new(CoreLib, 0x02000030);
-    private static readonly EntityKey ConstructorKey = new(CoreLib, 0x06000300);
-    private static readonly EntityKey OtherConstructorKey = new(CoreLib, 0x06000301);
-    private static readonly CliTypeIdentity RuntimeType = CliTypeIdentity.Named(CoreLib, "System", "RuntimeType", false);
-    private static readonly CliTypeIdentity Helper = CliTypeIdentity.Named(CoreLib, "System.Collections.Generic", "GenericArraySortHelper`1", false);
-    private static readonly CliTypeIdentity Pair = CliTypeIdentity.Named(CoreLib, "Fixture", "Pair`2", false);
-    private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Named(CoreLib, "System", "Int32", true);
-    private static readonly CliTypeIdentity Text = CliTypeIdentity.Named(CoreLib, "System", "String", false);
-
     [Fact]
-    public void ACreationOverConstantClosedTypesBecomesTheConstruction()
+    public void ACreationWhoseArgumentsAndConstructorResolveBecomesTheConstruction()
     {
         var body = CreationBody(Helper, Int32, null);
-        var resolver = new Instances();
+        var calls = new Calls(isCreation: true);
+        var arguments = new Arguments(new GenericCreationArguments(0, [Helper, Int32]));
+        var constructors = new Constructors(Resolved());
 
-        var rewritten = Rule(body, resolver: resolver).Rewrite(body);
+        var rewritten = Rule(body, calls, arguments, constructors).Rewrite(body);
 
         Assert.All(rewritten.Instructions.Take(5), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
         var construction = rewritten.Instructions[5];
         Assert.Equal(CilOperation.NewObject, construction.Operation);
-        var constructor = Assert.IsType<CilOperand.MethodInstance>(construction.Operand).Value;
-        Assert.Equal(CliTypeIdentity.GenericInstantiation(Helper, [Int32]), constructor.DeclaringType);
-        Assert.Equal(ConstructorKey.MetadataToken, resolver.Token);
-        Assert.Equal([Int32], resolver.Context!.Value.TypeArguments);
+        Assert.Same(constructors.Result, Assert.IsType<CilOperand.MethodInstance>(construction.Operand).Value);
+        Assert.Equal(CilOperation.Return, rewritten.Instructions[6].Operation);
+        Assert.Equal(5, arguments.Call);
+        Assert.Equal([Helper, Int32], constructors.Types);
     }
 
     [Fact]
-    public void ATwoArgumentCreationConstructsBoth()
+    public void OnlyTheArgumentsFromWhereTheyStartAreConsumed()
     {
-        var body = CreationBody(Pair, Int32, Text);
+        var body = CreationBody(Helper, Int32, null);
+        var arguments = new Arguments(new GenericCreationArguments(2, [Helper, Int32]));
 
-        var rewritten = Rule(body, arity: 2).Rewrite(body);
+        var rewritten = Rule(body, new Calls(isCreation: true), arguments, new Constructors(Resolved())).Rewrite(body);
 
-        Assert.All(rewritten.Instructions.Take(6), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
-        Assert.Equal(CliTypeIdentity.GenericInstantiation(Pair, [Int32, Text]),
-            Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[6].Operand).Value.DeclaringType);
+        Assert.Equal(body.Instructions[0], rewritten.Instructions[0]);
+        Assert.Equal(body.Instructions[1], rewritten.Instructions[1]);
+        Assert.All(rewritten.Instructions.Skip(2).Take(3), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
+        Assert.Equal(CilOperation.NewObject, rewritten.Instructions[5].Operation);
     }
 
     [Fact]
-    public void ArgumentsCastToRuntimeTypeAreConstantsToo()
+    public void ACallThatIsNoCreationAsksNeitherOfTheOtherActors()
     {
-        var body = Body(
-            Instruction(0, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Helper)),
-            Instruction(1, CilOperation.MaterializeType),
-            Instruction(2, CilOperation.CastClass, new CilOperand.TypeIdentity(RuntimeType)),
-            Instruction(3, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Int32)),
-            Instruction(4, CilOperation.MaterializeType),
-            Instruction(5, CilOperation.CastClass, new CilOperand.TypeIdentity(RuntimeType)),
-            Instruction(6, CilOperation.LoadNull),
-            Instruction(7, CilOperation.Call, new CilOperand.MethodInstance(Creation())),
-            Instruction(8, CilOperation.Return));
+        var body = CreationBody(Helper, Int32, null);
+        var arguments = new Arguments(new GenericCreationArguments(0, [Helper, Int32]));
+        var constructors = new Constructors(Resolved());
 
-        var rewritten = Rule(body).Rewrite(body);
-
-        Assert.All(rewritten.Instructions.Take(7), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
-        Assert.Equal(CilOperation.NewObject, rewritten.Instructions[7].Operation);
-    }
-
-    public static TheoryData<string> Declined() =>
-    [
-        "constraints",
-        "struct",
-        "interface",
-        "abstract",
-        "arity",
-        "open argument",
-        "not named",
-        "no public constructor",
-        "constructor with parameters",
-    ];
-
-    [Theory]
-    [MemberData(nameof(Declined))]
-    public void ATypeTheCompilerCannotConstructIsLeftToTheMethod(string reason)
-    {
-        var generic = reason == "not named" ? CliTypeIdentity.SzArray(Helper) : Helper;
-        var argument = reason == "open argument" ? CliTypeIdentity.GenericParameter(false, 0) : Int32;
-        var definition = Definition(arity: reason == "arity" ? 2 : 1) with
-        {
-            IsValueType = reason == "struct",
-            IsInterface = reason == "interface",
-            IsAbstract = reason == "abstract",
-        };
-        var constructor = reason switch
-        {
-            "no public constructor" => Constructor() with { IsPublic = false },
-            "constructor with parameters" => Constructor() with
-            {
-                Signature = MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4),
-            },
-            _ => Constructor(),
-        };
-        var body = CreationBody(generic, argument, null);
-
-        var rule = new GenericInstanceCreationRewriter(Graph(body), new MethodFacts(), new Symbols(), new Definitions(definition),
-            new Methods(constructor), new Instances(), new Constraints(reason != "constraints"));
-
-        Assert.Same(body, rule.Rewrite(body));
+        Assert.Same(body, Rule(body, new Calls(isCreation: false), arguments, constructors).Rewrite(body));
+        Assert.Null(arguments.Call);
+        Assert.Null(constructors.Types);
     }
 
     [Fact]
-    public void ANonConstantArgumentIsLeftToTheMethod()
+    public void ArgumentsThatAreNoConstantTypesLeaveTheCallAndAskNoConstructor()
     {
-        var body = Body(
-            Instruction(0, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Helper)),
-            Instruction(1, CilOperation.MaterializeType),
-            Instruction(2, CilOperation.LoadArgument, new CilOperand.ConstantI4(0)),
-            Instruction(3, CilOperation.LoadNull),
-            Instruction(4, CilOperation.Call, new CilOperand.MethodInstance(Creation())),
-            Instruction(5, CilOperation.Return));
+        var body = CreationBody(Helper, Int32, null);
+        var constructors = new Constructors(Resolved());
 
-        Assert.Same(body, Rule(body).Rewrite(body));
+        Assert.Same(body, Rule(body, new Calls(isCreation: true), new Arguments(null), constructors).Rewrite(body));
+        Assert.Null(constructors.Types);
     }
 
-    public static TheoryData<string> OtherCalls() =>
-    [
-        "instance",
-        "other name",
-        "other type",
-        "two parameters",
-        "call virtual",
-    ];
-
-    [Theory]
-    [MemberData(nameof(OtherCalls))]
-    public void AnyOtherCallIsLeftAsWritten(string call)
+    [Fact]
+    public void ATypeNoConstructorResolvesForLeavesTheCall()
     {
-        var method = call switch
-        {
-            "instance" => Creation(isStatic: false),
-            "other name" => Creation(name: "CreateInstanceDefaultCtor"),
-            "other type" => Creation(declaringType: HelperKey),
-            "two parameters" => Creation(parameters: 2),
-            _ => Creation(),
-        };
-        var operation = call == "call virtual" ? CilOperation.CallVirtual : CilOperation.Call;
-        var body = CreationBody(Helper, Int32, null, new CilInstruction(5, 6, operation, new CilOperand.MethodInstance(method)));
+        var body = CreationBody(Helper, Int32, null);
+        var arguments = new Arguments(new GenericCreationArguments(0, [Helper, Int32]));
 
-        Assert.Same(body, Rule(body).Rewrite(body));
+        Assert.Same(body, Rule(body, new Calls(isCreation: true), arguments, new Constructors(null)).Rewrite(body));
     }
 
     [Fact]
     public void ABodyWithoutTypeObjectsIsReturnedWithoutBuildingItsGraph()
     {
         var body = Body(Instruction(0, CilOperation.LoadNull), Instruction(1, CilOperation.Return));
-        var rule = new GenericInstanceCreationRewriter(new UnbuiltGraph(), new MethodFacts(), new Symbols(), new Definitions(Definition(1)),
-            new Methods(Constructor()), new Instances(), new Constraints(true));
+        var rule = new GenericInstanceCreationRewriter(
+            new UnbuiltGraph(), new Calls(isCreation: true), new Arguments(null), new Constructors(null));
 
         Assert.Same(body, rule.Rewrite(body));
-    }
-
-    [Fact]
-    public void DoesNotConsumeArgumentsAcrossBlockEntries()
-    {
-        var body = CreationBody(Helper, Int32, null);
-        body = body with { Instructions = body.Instructions.Add(Instruction(7, CilOperation.Branch, new CilOperand.BranchTarget(2))) };
-
-        Assert.Same(body, Rule(body).Rewrite(body));
     }
 
     [Fact]
@@ -179,117 +93,95 @@ public sealed class GenericInstanceCreationRewriterTests
     {
         var body = CreationBody(Helper, Int32, null);
         var graph = Graph(body);
-        var calls = new MethodFacts();
-        var symbols = new Symbols();
-        var definitions = new Definitions(Definition(1));
-        var methods = new Methods(Constructor());
-        var instances = new Instances();
-        var constraints = new Constraints(true);
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(null!, calls, symbols, definitions, methods, instances, constraints));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, null!, symbols, definitions, methods, instances, constraints));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, null!, definitions, methods, instances, constraints));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, symbols, null!, methods, instances, constraints));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, symbols, definitions, null!, instances, constraints));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, symbols, definitions, methods, null!, constraints));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, symbols, definitions, methods, instances, null!));
-        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, symbols, definitions, methods, instances, constraints).Rewrite(null!));
+        var calls = new Calls(isCreation: true);
+        var arguments = new Arguments(null);
+        var constructors = new Constructors(null);
+
+        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(null!, calls, arguments, constructors));
+        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, null!, arguments, constructors));
+        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, null!, constructors));
+        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, arguments, null!));
+        Assert.Throws<ArgumentNullException>(() => new GenericInstanceCreationRewriter(graph, calls, arguments, constructors).Rewrite(null!));
     }
 
-    private static GenericInstanceCreationRewriter Rule(CilMethodBody body, int arity = 1, Instances? resolver = null) =>
-        new(Graph(body), new MethodFacts(), new Symbols(), new Definitions(Definition(arity)), new Methods(Constructor()),
-            resolver ?? new Instances(), new Constraints(true));
-
-    // GenericArraySortHelper`1, or Pair`2 for two arguments.
-    private static TypeDefinitionModel Definition(int arity) =>
-        new(HelperKey, arity == 2 ? "Fixture" : "System.Collections.Generic", arity == 2 ? "Pair`2" : "GenericArraySortHelper`1",
-            false, [], [OtherConstructorKey, ConstructorKey])
-        {
-            GenericArity = arity,
-        };
-
-    private static MethodDefinitionModel Constructor() =>
-        new(ConstructorKey, HelperKey, ".ctor", false, MethodSignatureModel.Create(CliValueKind.Void), 0) { IsPublic = true };
-
-    private static MethodInstanceModel Creation(string name = "CreateInstanceForAnotherGenericParameter", bool isStatic = true,
-        EntityKey? declaringType = null, int parameters = 3)
+    // The rewriter composed of its real actors.
+    [Fact]
+    public void ComposedOfItsActorsACreationOverConstantClosedTypesBecomesTheConstruction()
     {
-        var signature = MethodSignatureModel.Create(CliValueKind.ManagedReference,
-            [.. Enumerable.Repeat(CliValueKind.ManagedReference, parameters)]);
-        return new(new(new(CoreLib, 0x06000200), declaringType ?? RuntimeTypeKey, name, isStatic, signature, parameters),
-            RuntimeType, [], signature);
+        var body = CreationBody(Helper, Int32, null);
+
+        var rewritten = Composed(body).Rewrite(body);
+
+        Assert.All(rewritten.Instructions.Take(5), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
+        var constructor = Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[5].Operand).Value;
+        Assert.Equal(CilOperation.NewObject, rewritten.Instructions[5].Operation);
+        Assert.Equal(CliTypeIdentity.GenericInstantiation(Helper, [Int32]), constructor.DeclaringType);
     }
 
-    private static CilMethodBody CreationBody(CliTypeIdentity generic, CliTypeIdentity first, CliTypeIdentity? second, CilInstruction? call = null)
+    [Fact]
+    public void ComposedOfItsActorsATwoArgumentCreationConstructsBoth()
     {
-        var instructions = new List<CilInstruction>
-        {
-            Instruction(0, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(generic)),
-            Instruction(1, CilOperation.MaterializeType),
-            Instruction(2, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(first)),
-            Instruction(3, CilOperation.MaterializeType),
-        };
-        if (second is null)
-        {
-            instructions.Add(Instruction(4, CilOperation.LoadNull));
-        }
-        else
-        {
-            instructions.Add(Instruction(4, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(second)));
-            instructions.Add(Instruction(5, CilOperation.MaterializeType));
-        }
-        var offset = instructions.Count;
-        instructions.Add((call ?? Instruction(offset, CilOperation.Call, new CilOperand.MethodInstance(Creation()))) with
-        {
-            Offset = offset,
-            NextOffset = offset + 1,
-        });
-        instructions.Add(Instruction(offset + 1, CilOperation.Return));
-        return Body([.. instructions]);
+        var body = CreationBody(Pair, Int32, Text);
+
+        var rewritten = Composed(body, arity: 2).Rewrite(body);
+
+        Assert.All(rewritten.Instructions.Take(6), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
+        Assert.Equal(CliTypeIdentity.GenericInstantiation(Pair, [Int32, Text]),
+            Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[6].Operand).Value.DeclaringType);
     }
 
-    private sealed class Symbols : ISymbolFormatter
+    [Fact]
+    public void ComposedOfItsActorsDoesNotConsumeArgumentsAcrossBlockEntries()
     {
-        public string Format(EntityKey key) => key == RuntimeTypeKey ? "System.RuntimeType" : "System.Collections.Generic.Helper";
+        var body = CreationBody(Helper, Int32, null);
+        body = body with { Instructions = body.Instructions.Add(Instruction(7, CilOperation.Branch, new CilOperand.BranchTarget(2))) };
 
-        public string Format(MethodDefinitionModel method) => method.Name;
+        Assert.Same(body, Composed(body).Rewrite(body));
     }
 
-    private sealed class Definitions(TypeDefinitionModel definition) : ITypeDefinitionResolver
+    private static GenericInstanceCreationRewriter Composed(CilMethodBody body, int arity = 1) =>
+        new(Graph(body),
+            new GenericCreationCallClassifier(new MethodFacts(), new Symbols()),
+            new GenericCreationArgumentReader(),
+            new GenericInstanceConstructorResolver(
+                new Symbols(), new Definitions(Definition(arity)), new Methods(Constructor()), new Instances(), new Constraints(true)));
+
+    private static GenericInstanceCreationRewriter Rule(
+        CilMethodBody body, Calls calls, Arguments arguments, Constructors constructors) =>
+        new(Graph(body), calls, arguments, constructors);
+
+    private static MethodInstanceModel Resolved()
     {
-        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => definition;
+        var signature = MethodSignatureModel.Create(CliValueKind.Void);
+        return new(new(ConstructorKey, HelperKey, ".ctor", false, signature, 0), Helper, [], signature);
     }
 
-    // The definition's other method is a static constructor; its instance constructor is the one given.
-    private sealed class Methods(MethodDefinitionModel constructor) : IMethodRepository
+    private sealed class Calls(bool isCreation) : IGenericCreationCallClassifier
     {
-        public MethodDefinitionModel GetMethod(EntityKey key) => key == ConstructorKey
-            ? constructor
-            : constructor with { Key = key, Name = ".cctor", IsStatic = true };
+        public bool IsCreation(CilInstruction call) => call.Operation == CilOperation.Call && isCreation;
     }
 
-    private sealed class Instances : IMethodInstanceResolver
+    private sealed class Arguments(GenericCreationArguments? result) : IGenericCreationArgumentReader
     {
-        internal int Token { get; private set; }
+        public int? Call { get; private set; }
 
-        internal CliGenericContext? Context { get; private set; }
-
-        public MethodInstanceModel ResolveMethodInstance(
-            AssemblyIdentity source, int metadataToken, string methodDisplayName, int ilOffset, CliGenericContext? genericContext = null)
+        public GenericCreationArguments? Read(CilInstruction[] operations, int call)
         {
-            Token = metadataToken;
-            Context = genericContext;
-            var signature = MethodSignatureModel.Create(CliValueKind.Void);
-            return new(new(new(source, metadataToken), HelperKey, ".ctor", false, signature, 0), Helper, [], signature);
+            Call = call;
+            return result;
         }
     }
 
-    private sealed class Constraints(bool satisfied) : IClosedGenericConstraintClassifier
+    private sealed class Constructors(MethodInstanceModel? result) : IGenericInstanceConstructorResolver
     {
-        public bool Satisfies(CliTypeIdentity type) => satisfied;
-    }
+        public MethodInstanceModel? Result => result;
 
-    private sealed class UnbuiltGraph : NetWasm.Compiler.ControlFlow.IControlFlowGraphBuilder
-    {
-        public NetWasm.Compiler.ControlFlow.ControlFlowGraph Build(CilMethodBody body) => throw new InvalidOperationException("built");
+        public ImmutableArray<CliTypeIdentity>? Types { get; private set; }
+
+        public MethodInstanceModel? Resolve(ImmutableArray<CliTypeIdentity> types)
+        {
+            Types = types;
+            return result;
+        }
     }
 }

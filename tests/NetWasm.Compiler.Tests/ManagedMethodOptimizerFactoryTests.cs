@@ -21,6 +21,7 @@ public sealed class ManagedMethodOptimizerFactoryTests
         var dependencies = new Dependencies();
         var settings = new WasmOptimizationSettings(
             NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O3,
+            ManagedOptimizationMode.Speed,
             WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve,
             LoopInvariantFieldHoistingPolicy.Conservative,
@@ -50,6 +51,7 @@ public sealed class ManagedMethodOptimizerFactoryTests
             dependencies,
             dependencies,
             dependencies,
+            dependencies,
             settings,
             4);
 
@@ -62,6 +64,7 @@ public sealed class ManagedMethodOptimizerFactoryTests
         var dependencies = new Dependencies();
         var settings = new WasmOptimizationSettings(
             NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O3,
+            ManagedOptimizationMode.Speed,
             WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve);
         var factory = Factory();
@@ -93,35 +96,37 @@ public sealed class ManagedMethodOptimizerFactoryTests
             new RepeatedArrayAccessEliminatorFactory(), new ObjectNullCheckEliminatorFactory(), null!, new IntegerCheckEliminatorFactory()));
 
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, settings, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, dependencies, settings, 4));
         Assert.Throws<ArgumentNullException>(() => factory.Create(
-            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, 4));
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, settings, 4));
+        Assert.Throws<ArgumentNullException>(() => factory.Create(
+            dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, dependencies, null!, 4));
     }
 
     private static ManagedMethodOptimizerFactory Factory() => new(
@@ -131,6 +136,7 @@ public sealed class ManagedMethodOptimizerFactoryTests
         new ObjectNullCheckEliminatorFactory(), new ByRefNullCheckEliminatorFactory(), new IntegerCheckEliminatorFactory());
 
     private sealed class Dependencies :
+        IStaticAccessInitializerClassifier,
         NetWasm.Compiler.Metadata.IMethodBodyReader,
         NetWasm.Compiler.Core.ITypeRepository,
         NetWasm.Compiler.Core.IFieldRepository,
@@ -171,6 +177,8 @@ public sealed class ManagedMethodOptimizerFactoryTests
         public NetWasm.Compiler.Core.CilMethodBody ReadMethodBody(
             NetWasm.Compiler.Core.MethodInstanceModel method) =>
             throw new InvalidOperationException();
+
+        public bool MayRunInitializer(NetWasm.Compiler.Core.EntityKey type) => true;
 
         public NetWasm.Compiler.Core.TypeDefinitionModel GetTypeDefinition(
             NetWasm.Compiler.Core.EntityKey key) =>

@@ -12,6 +12,4 @@ internal interface IArrayMetadataSnapshotEmitter
     void Emit(IWasmInstructionWriter code, MethodEmissionContext context);
 
     void Emit(IWasmInstructionWriter code, MethodEmissionContext context, ArrayReferenceSlot slot);
-
-    void Emit(IWasmInstructionWriter code, MethodEmissionContext context, StructuredBlockId loopCondition);
 }

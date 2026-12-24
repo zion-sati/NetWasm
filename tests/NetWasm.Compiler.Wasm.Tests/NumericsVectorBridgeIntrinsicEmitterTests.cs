@@ -113,10 +113,10 @@ public sealed class NumericsVectorBridgeIntrinsicEmitterTests
     }
 
     private static CliTypeIdentity Numerics(string name) =>
-        CliTypeIdentity.Named(Assembly, "System.Numerics", name, isValueType: true);
+        CliTypeIdentity.Named(CoreLib, "System.Numerics", name, isValueType: true);
 
     private static CliTypeIdentity Float128() => CliTypeIdentity.GenericInstantiation(
-        CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", true),
+        CliTypeIdentity.Named(CoreLib, "System.Runtime.Intrinsics", "Vector128`1", true),
         [CliTypeIdentity.Primitive("f4", CliValueKind.F4)]);
 
     private static IRuntimeIntrinsicEmitter ThroughContract(IRuntimeIntrinsicEmitter emitter) => emitter;

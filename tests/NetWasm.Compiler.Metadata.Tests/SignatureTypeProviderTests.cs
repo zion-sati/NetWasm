@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.TypeNames;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Metadata.Tests;
@@ -43,7 +44,7 @@ public sealed class SignatureTypeProviderTests
             .Add((source, "Example.Outer+Nested"), nestedPlatform);
         var aliases = new AssemblyIdentityAliases(ImmutableDictionary<string, string>.Empty
             .Add("Backport", "Fallback"), forwards);
-        var provider = new SignatureTypeProvider(source, reader, aliases);
+        var provider = SignatureTypeProviderFactory.Create(source, reader, aliases);
 
         Assert.Equal(platform, provider.GetTypeFromDefinition(reader, outer, 0x12).Assembly);
         Assert.Equal(nestedPlatform, provider.GetTypeFromDefinition(reader, nested, 0x12).Assembly);
@@ -58,7 +59,7 @@ public sealed class SignatureTypeProviderTests
     [Fact]
     public void AccessorMatchingCanPreserveNonCallingConventionModifiers()
     {
-        var provider = new SignatureTypeProvider(new("System.Runtime"), preserveCustomModifiers: true);
+        var provider = SignatureTypeProviderFactory.Create(new("System.Runtime"), preserveCustomModifiers: true);
         var element = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var modifier = CliTypeIdentity.Named(new("System.Runtime"),
             "System.Runtime.CompilerServices", "IsExternalInit", false);
@@ -75,7 +76,7 @@ public sealed class SignatureTypeProviderTests
     public void ResolvesGenericArgumentsOnlyFromTheMatchingContextAndPosition(bool method)
     {
         var provider = Assert.IsAssignableFrom<ISignatureTypeProvider<CliTypeIdentity, object?>>(
-            new SignatureTypeProvider(new("System.Runtime")));
+            SignatureTypeProviderFactory.Create(new("System.Runtime")));
         Func<object?, int, CliTypeIdentity> resolve = method
             ? provider.GetGenericMethodParameter
             : provider.GetGenericTypeParameter;
@@ -93,7 +94,7 @@ public sealed class SignatureTypeProviderTests
     [Fact]
     public void ProvidesStandardSignatureShapesThroughItsPublicContract()
     {
-        var provider = new SignatureTypeProvider(new("System.Runtime"));
+        var provider = SignatureTypeProviderFactory.Create(new("System.Runtime"));
         var element = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var signature = provider.GetArrayType(
             element,
@@ -125,7 +126,7 @@ public sealed class SignatureTypeProviderTests
     [InlineData((byte)9)]
     public void PreservesFunctionPointerHeaderAndCallingConventionModifiers(byte header)
     {
-        var provider = new SignatureTypeProvider(new("System.Runtime"));
+        var provider = SignatureTypeProviderFactory.Create(new("System.Runtime"));
         var element = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var modifier = CliTypeIdentity.Named(new("System.Runtime"),
             "System.Runtime.CompilerServices", "CallConvCdecl", false);
@@ -152,7 +153,7 @@ public sealed class SignatureTypeProviderTests
     [Fact]
     public void RetainsTypedReferenceIdentityForUnreachableDesktopSignatures()
     {
-        var provider = new SignatureTypeProvider(new("System.Runtime"));
+        var provider = SignatureTypeProviderFactory.Create(new("System.Runtime"));
 
         var identity = provider.GetPrimitiveType(PrimitiveTypeCode.TypedReference);
 
@@ -168,7 +169,7 @@ public sealed class SignatureTypeProviderTests
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CoreLib);
         Assert.True(assembly.Reader.GetTableRowCount(TableIndex.TypeSpec) > 0);
         var handle = MetadataTokens.TypeSpecificationHandle(1);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
 
         var identity = provider.GetTypeFromSpecification(
             assembly.Reader,
@@ -184,7 +185,7 @@ public sealed class SignatureTypeProviderTests
     {
         using var assets = TestAssets.Create();
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CoreLib);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
 
         Assert.Throws<CompilerException>(() => provider.GetTypeFromDefinition(
             assembly.Reader,
@@ -195,7 +196,7 @@ public sealed class SignatureTypeProviderTests
     [Fact]
     public void HandlesEveryRuntimePrimitiveCodeAndRejectsUnknownCodes()
     {
-        var provider = new SignatureTypeProvider(new("System.Runtime"));
+        var provider = SignatureTypeProviderFactory.Create(new("System.Runtime"));
 
         foreach (var code in Enum.GetValues<PrimitiveTypeCode>())
         {
@@ -211,7 +212,7 @@ public sealed class SignatureTypeProviderTests
     {
         using var assembly = ManagedAssemblyTestFactory.Load(
             typeof(SignatureTypeProviderTests).Assembly.Location);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
         var references = assembly.Reader.TypeReferences
             .Select(handle => provider.GetTypeFromReference(assembly.Reader, handle, 0x12))
             .ToArray();
@@ -224,7 +225,7 @@ public sealed class SignatureTypeProviderTests
     public void ResolvesEnumDefinitionsAndNestedDefinitionNames()
     {
         using var assembly = ManagedAssemblyTestFactory.Load(typeof(DayOfWeek).Assembly.Location);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
         var definitions = assembly.Reader.TypeDefinitions
             .Select(handle => provider.GetTypeFromDefinition(
                 assembly.Reader,
@@ -240,7 +241,7 @@ public sealed class SignatureTypeProviderTests
     public void ResolvesEnumDefinitionsUsingTheReaderArgumentWhenNoOwningReaderExists()
     {
         using var assembly = ManagedAssemblyTestFactory.Load(typeof(DayOfWeek).Assembly.Location);
-        var provider = new SignatureTypeProvider(assembly.Identity);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity);
 
         var enumHandle = assembly.Reader.TypeDefinitions.Single(handle =>
             assembly.Reader.GetString(assembly.Reader.GetTypeDefinition(handle).Name) ==
@@ -278,7 +279,7 @@ public sealed class SignatureTypeProviderTests
         root.Serialize(image, 1, 0);
         using var provider = MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray());
         var reader = provider.GetMetadataReader();
-        var signatureProvider = new SignatureTypeProvider(new("Synthetic"), reader);
+        var signatureProvider = SignatureTypeProviderFactory.Create(new("Synthetic"), reader);
 
         var identities = reader.TypeReferences
             .Select(handle => signatureProvider.GetTypeFromReference(reader, handle, 0x12))
@@ -318,9 +319,20 @@ public sealed class SignatureTypeProviderTests
         using var provider = MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray());
         var reader = provider.GetMetadataReader();
 
-        var identity = new SignatureTypeProvider(new("Synthetic"))
+        var identity = SignatureTypeProviderFactory.Create(new("Synthetic"))
             .GetTypeFromDefinition(reader, derivedType, 0x11);
 
         Assert.Equal("Derived", identity.FullName);
+    }
+
+    [Fact]
+    public void ItsCollaboratorsAreRequired()
+    {
+        var names = new TypeDefinitionNameReader();
+        var references = new TypeReferenceIdentityReader();
+        var enums = new EnumBaseChecker();
+        Assert.Throws<ArgumentNullException>("definitions", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, null!, references, enums));
+        Assert.Throws<ArgumentNullException>("references", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, names, null!, enums));
+        Assert.Throws<ArgumentNullException>("enums", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, names, references, null!));
     }
 }

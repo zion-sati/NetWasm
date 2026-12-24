@@ -44,25 +44,6 @@ internal sealed record ValueFrameReferenceMap(
         RootSourceKind.Argument => Storages.Contains((true, source.Index)),
         _ => false,
     };
-
-    // The root map without the sources the frame's map covers, its slots
-    // allocated again for what remains.
-    public MethodRootMap Exclude(MethodRootMap map, IRootSlotAllocator slots)
-    {
-        if (Storages.IsEmpty) return map;
-        var safepoints = map.Safepoints.ToImmutableDictionary(
-            pair => pair.Key,
-            pair => pair.Value with
-            {
-                Roots = [.. pair.Value.Roots.Where(source => !Covers(source))],
-                ConstructorCallRoots = [.. pair.Value.ConstructorCallRoots.Where(source => !Covers(source))],
-            });
-        return map with
-        {
-            Slots = slots.Allocate([.. safepoints.Values.OrderBy(safepoint => safepoint.IlOffset)]),
-            Safepoints = safepoints,
-        };
-    }
 }
 
 internal interface IValueFrameReferenceMapPlanner
@@ -172,7 +153,7 @@ internal sealed class ValueFrameReferenceMapPlanner(
 
     private ImmutableArray<int> Lanes(CliTypeIdentity type)
     {
-        while (type.Shape == CliTypeShape.Modified) type = type.ElementType!;
+        type = type.Unmodified();
         return type.StackKind switch
         {
             CliValueKind.ManagedReference or CliValueKind.ManagedAddress => [0],

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.NativeStructs;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 
@@ -26,7 +27,7 @@ public sealed class NativeStructCopierTests
         var flagged = source.Add("Flagged", fields: [("A", Int32, null), ("B", Bool, null)]);
         var point = source.Add("Point", fields: [("X", Int32, null)]);
         var unknown = CliTypeIdentity.Named(NativeStructSource.Assembly, "Native", "Unknown", true);
-        var factory = new NativeStructCopierFactory(source);
+        var factory = new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(source));
 
         Assert.Throws<ArgumentNullException>(() => new NativeStructCopierFactory(null!));
         Assert.Equal(8, factory.Create(flagged, Conversions)!.NativeSize);
@@ -41,7 +42,7 @@ public sealed class NativeStructCopierTests
     {
         var source = new NativeStructSource();
         var flagged = source.Add("Flagged", fields: [("A", Int32, null), ("B", Bool, null)]);
-        var copier = new NativeStructCopierFactory(source).Create(flagged, Conversions)!;
+        var copier = new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(source)).Create(flagged, Conversions)!;
         var buffer = new CilBodyLocal(NativeInt);
 
         var toNative = Operations(copier.Copy([Argument(0)], buffer, NativeCopyDirection.ToNative));
@@ -75,7 +76,7 @@ public sealed class NativeStructCopierTests
             "NestedGrows" => source.Add(name, fields: [("G", grows, null)]),
             _ => source.Add(name, fields: [("F", flag, null), ("X", Int32, null)]),
         };
-        var copier = new NativeStructCopierFactory(source).Create(type, Conversions)!;
+        var copier = new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(source)).Create(type, Conversions)!;
 
         foreach (var direction in new[] { NativeCopyDirection.ToNative, NativeCopyDirection.ToManaged })
         {

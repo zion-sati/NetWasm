@@ -26,7 +26,7 @@ public sealed class ReachabilityImportClassifierTests
         };
         var planner = new RecordingNativeDeclarationValidator(reject);
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(
-            new ReachabilityImportClassifier(
+            ReachabilityImportClassifierFactory.Compose(
                 new UnusedTypeFinder(), new UnusedTypeDefinitionResolver(),
                 new UnusedMethodRepository(), new UnusedDelegateTypeRecognizer(),
                 new NoAsyncBindingResolver(), new UnusedIntrinsicRegistry(),
@@ -62,7 +62,7 @@ public sealed class ReachabilityImportClassifierTests
     public void NativeDeclarationValidatorIsRequiredByClassifierAndFactory()
     {
         var classifierError = Assert.Throws<ArgumentNullException>(() =>
-            new ReachabilityImportClassifier(
+            ReachabilityImportClassifierFactory.Compose(
                 new UnusedTypeFinder(), new UnusedTypeDefinitionResolver(),
                 new UnusedMethodRepository(), new UnusedDelegateTypeRecognizer(),
                 new NoAsyncBindingResolver(), new UnusedIntrinsicRegistry(),
@@ -117,7 +117,7 @@ public sealed class ReachabilityImportClassifierTests
                 false, false, null),
         };
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(
-            new ReachabilityImportClassifier(
+            ReachabilityImportClassifierFactory.Compose(
                 new UnusedTypeFinder(), resolver, new UnusedMethodRepository(),
                 new UnusedDelegateTypeRecognizer(), new NoAsyncBindingResolver(),
                 new UnusedIntrinsicRegistry(), new SimpleSymbolFormatter(),
@@ -158,7 +158,7 @@ public sealed class ReachabilityImportClassifierTests
             true,
             MethodSignatureModel.Create(CliValueKind.I4),
             0);
-        var classifier = new ReachabilityImportClassifier(
+        var classifier = ReachabilityImportClassifierFactory.Compose(
             new UnusedTypeFinder(),
             new UnusedTypeDefinitionResolver(),
             new UnusedMethodRepository(),
@@ -469,7 +469,7 @@ public sealed class ReachabilityImportClassifierTests
             GetVoidResult = missingObserver ? null : instance with { Definition = method with { Name = "GetVoidResult" } },
         };
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(
-            new ReachabilityImportClassifier(
+            ReachabilityImportClassifierFactory.Compose(
                 new FixedTypeFinder(),
                 new ConfigurableTypeDefinitionResolver(),
                 new ConfigurableMethodRepository(),
@@ -538,7 +538,7 @@ public sealed class ReachabilityImportClassifierTests
             ResultField = resultField,
             GetVoidResult = getVoidResult,
         };
-        var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(new ReachabilityImportClassifier(
+        var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(ReachabilityImportClassifierFactory.Compose(
             new FixedTypeFinder(), new ConfigurableTypeDefinitionResolver(),
             new ConfigurableMethodRepository(), new FixedDelegateRecognizer(false),
             new FixedAsyncBindingResolver(binding), new FalseIntrinsicRegistry(),
@@ -630,7 +630,7 @@ public sealed class ReachabilityImportClassifierTests
         ITypeFinder typeFinder,
         IDelegateTypeRecognizer delegateTypes,
         IRuntimeIntrinsicRegistry intrinsics) =>
-        new(
+        ReachabilityImportClassifierFactory.Compose(
             typeFinder,
             typeDefinitions,
             methods,

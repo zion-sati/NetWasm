@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.AsyncExports;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -17,9 +18,24 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<IStaticInitializerFunctionAppender, StaticInitializerFunctionAppender>();
         services.AddSingleton<IGeneratedFunctionWriterFactory,
             GeneratedFunctionWriterFactory>();
+        services.AddSingleton<IExceptionGetterFinder, ExceptionGetterFinder>();
+        services.AddSingleton<IExceptionGetterDispatchEmitter, ExceptionGetterDispatchEmitter>();
         services.AddSingleton<IManagedThrowFunctionAppender,
             ManagedThrowFunctionAppender>();
+        services.AddSingleton<IRequestedExportMethodSelector, RequestedExportMethodSelector>();
+        services.AddSingleton<ImplicitThrows.IImplicitThrowTailScanner, ImplicitThrows.ImplicitThrowTailScanner>();
+        services.AddSingleton<ImplicitThrows.IImplicitThrowTailRewriter, ImplicitThrows.ImplicitThrowTailRewriter>();
         services.AddSingleton<ImplicitThrows.IImplicitThrowFolder, ImplicitThrows.ImplicitThrowFolder>();
+        services.AddSingleton<Outlining.Regions.IOutlineDropChecker, Outlining.Regions.OutlineDropChecker>();
+        services.AddSingleton<Outlining.Regions.ITailRegionBoundsReader, Outlining.Regions.TailRegionBoundsReader>();
+        services.AddSingleton<Outlining.Regions.IOutlineOpenerChecker, Outlining.Regions.OutlineOpenerChecker>();
+        services.AddSingleton<Outlining.Regions.IOutlineBranchReader, Outlining.Regions.OutlineBranchReader>();
+        services.AddSingleton<Outlining.Regions.ITailRegionFlowReader, Outlining.Regions.TailRegionFlowReader>();
+        services.AddSingleton<Outlining.Regions.ITailRegionPlanner, Outlining.Regions.TailRegionPlanner>();
+        services.AddSingleton<Outlining.IWasmOutlineRegionAnalyzer, Outlining.WasmOutlineRegionAnalyzer>();
+        services.AddSingleton<Outlining.IWasmOutlineFunctionTypePlanner, Outlining.WasmOutlineFunctionTypePlanner>();
+        services.AddSingleton<Outlining.IWasmOutlineFunctionWriter, Outlining.WasmOutlineFunctionWriter>();
+        services.AddSingleton<Outlining.IWasmOutlinedBodyWriter, Outlining.WasmOutlinedBodyWriter>();
         services.AddSingleton<Outlining.IWasmFunctionOutliner, Outlining.WasmFunctionOutliner>();
         services.AddSingleton<Outlining.IWasmOutlineRegionSelectorProvider, Outlining.SuspendPathRegionSelectorFactory>();
         services.AddSingleton<IReferenceComparisonEmitter,
@@ -72,6 +88,7 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<IAsyncJSImportHelperAppender,
             AsyncJSImportHelperAppender>();
         services.AddSingleton<IAsyncJSImportSetAppender, AsyncJSImportSetAppender>();
+        services.AddAsyncExportEmission();
         services.AddSingleton<IAsyncJSExportWrapperEmitter,
             AsyncJSExportWrapperEmitter>();
         services.AddSingleton<IAsyncJSExportStatusEmitter,

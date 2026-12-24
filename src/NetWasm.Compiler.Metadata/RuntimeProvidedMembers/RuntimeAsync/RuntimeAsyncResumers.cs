@@ -25,12 +25,4 @@ internal static class RuntimeAsyncResumers
 
     internal static bool Needs(MethodSignatureModel signature) =>
         signature.ParameterSignatureTypes.Length > MaximumParameters;
-
-    // The stub of the method's instance, over the same declaring type and method arguments.
-    internal static MethodInstanceModel For(IMethodRepository methods, MethodInstanceModel method)
-    {
-        var stub = methods.GetMethod(new EntityKey(method.Definition.Key.Assembly, Token(method.Definition.Key.MetadataToken)));
-        return new(stub, method.DeclaringType, method.MethodArguments,
-            stub.Signature.Substitute(method.DeclaringType.TypeArguments, method.MethodArguments));
-    }
 }

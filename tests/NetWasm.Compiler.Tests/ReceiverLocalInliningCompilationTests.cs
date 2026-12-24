@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Tests;
 
 using static CompilerTestSupport;
 
-// Under the loops policy (O2, Oz), a value type's instance methods called on a local's address inline where that frees
+// Under the loops policy (Os, Oz), a value type's instance methods called on a local's address inline where that frees
 // the local: the body takes its address only as their receiver and every one of them is within the leaf budget and does
 // not allocate. HTML's entities copied from literal spans with TryCopyTo (Entity) and a sliced span local's TryCopyTo
 // (Sliced) then keep no value frame. A local whose address the body also passes by reference (Shared) stays in memory,
@@ -231,14 +231,15 @@ public sealed partial class ReceiverLocalInliningCompilationTests
     };
 
     [Theory]
-    [InlineData(FinalWasmOptimization.O2)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void ReceiverCallsThatFreeTheirLocalInline(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O2, ManagedMethodInlining.Loops)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto)]
+    public void ReceiverCallsThatFreeTheirLocalInline(FinalWasmOptimization optimization, ManagedMethodInlining inlining)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource($"ReceiverLocalInlining_{optimization}", Source);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization,
+            OptimizationOverrides: new(ManagedMethodInlining: inlining)));
 
         Assert.Equal(
             new Dictionary<string, bool> { ["Entity"] = false, ["Utf8"] = false, ["Sliced"] = false, ["Shared"] = true },

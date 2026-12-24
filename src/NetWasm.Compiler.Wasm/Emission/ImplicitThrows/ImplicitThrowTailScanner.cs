@@ -10,35 +10,12 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Emission.ImplicitThrows;
 
-// A failed check's throw, `if; i32.const tag; call managed.throw; unreachable; end` (i64.const on wasm64): where its if
-// starts and its end ends, how many blocks of the body are open around it, which of the body's calls its call is, and
-// the exception kind its tag names.
-internal readonly record struct ImplicitThrowTail(int Start, int End, int Depth, int Call, ManagedExceptionKind Kind);
-
-// A branch target operand: where its LEB128 starts and ends, its value, and how many blocks of the body are open where
-// it is read. A value of at least that count names the function's own block.
-internal readonly record struct BranchLabel(int Start, int End, uint Value, int Depth)
-{
-    public bool NamesFunction => Value >= Depth;
-}
-
-// What the fold reads of a function body: its throws outside every try_table, its branch targets, both in body order,
-// where its code starts and where its last end is.
-internal sealed record ImplicitThrowTailScan(
-    ImmutableArray<ImplicitThrowTail> Tails,
-    ImmutableArray<BranchLabel> Labels,
-    int CodeStart,
-    int LastEnd)
-{
-    public static ImplicitThrowTailScan Empty { get; } = new([], [], 0, 0);
-}
-
 // Reads a body the compiler wrote for the throws a failed check makes. A throw inside a try_table stays: a branch out
 // of the try_table would leave its catches. A throw at the body's top level, outside every block, loop and if, stays
 // too: its check runs once per call, so folding it saves no work in a loop, and wasm-opt turns a br_if at the top
 // level of the block around the body into an if around the rest of the body, which the engine then compiles as a
 // different function, slower in some loops and faster in others. A body with the legacy exception instructions, which the compiler does not write, has none to fold.
-internal static class ImplicitThrowTailScanner
+internal sealed class ImplicitThrowTailScanner : IImplicitThrowTailScanner
 {
     private const byte Unreachable = 0x00;
     private const byte Block = 0x02;
@@ -62,10 +39,10 @@ internal static class ImplicitThrowTailScanner
     private const byte BranchOnNull = 0xD5;
     private const byte BranchOnNonNull = 0xD6;
 
-    public static ImplicitThrowTailScan Scan(byte[] body, int throwFunction)
+    public ImplicitThrowTailScan Scan(byte[] body, int throwFunction)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var codeStart = WasmIndexOperandScanner.CodeStart(body);
+        var codeStart = WasmBodyReader.AtCode(body).Position;
         var tails = ImmutableArray.CreateBuilder<ImplicitThrowTail>();
         var labels = ImmutableArray.CreateBuilder<BranchLabel>();
         var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
@@ -117,7 +94,7 @@ internal static class ImplicitThrowTailScanner
                     return ImplicitThrowTailScan.Empty;
             }
             operands.Clear();
-            var next = WasmIndexOperandScanner.Next(body, position, operands);
+            var next = WasmInstructionDecoder.Next(body, position, operands);
             foreach (var operand in operands)
             {
                 if (operand.Space == WasmIndexSpace.Function && body[operand.Offset - 1] != RefFunc) calls++;

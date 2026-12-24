@@ -30,7 +30,7 @@ internal sealed class StaticDataViewResolver(
         if (!producer.Definition.IsStatic ||
             !producer.Definition.HasManagedBody ||
             !producer.Signature.ParameterSignatureTypes.IsEmpty ||
-            !ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(
+            !ReadOnlySpanElements.TryGetReadOnlySpanElement(
                 producer.Signature.ReturnSignatureType,
                 out var returnElement) ||
             producer.Signature.ReturnSignatureType.ContainsGenericParameters)

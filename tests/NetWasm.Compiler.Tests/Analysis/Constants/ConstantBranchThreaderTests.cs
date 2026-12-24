@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -28,7 +29,7 @@ public sealed class ConstantBranchThreaderTests
             Instruction(8, CilOperation.LoadInt32, new CilOperand.ConstantI4(9)),
             Instruction(9, CilOperation.Return));
 
-        var rewritten = new ConstantBranchThreader().Rewrite(body);
+        var rewritten = new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[2].Operation);
         Assert.Equal(new CilOperand.BranchTarget(6), rewritten.Instructions[3].Operand);
@@ -58,10 +59,40 @@ public sealed class ConstantBranchThreaderTests
             Instruction(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
             Instruction(7, CilOperation.Return));
 
-        var rewritten = new ConstantBranchThreader().Rewrite(body);
+        var rewritten = new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(new CilOperand.BranchTarget(target), rewritten.Instructions[1].Operand);
+    }
+
+    // `if ((a ? b : null) == null) { try { } ... }`: the null arm would go on into the try, which only falling into it
+    // enters, so it stays. An arm that goes to the brtrue's target does not enter the try.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void ABrIsNotSentIntoATry(int value, bool threaded)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(value)),
+            Instruction(1, CilOperation.Branch, new CilOperand.BranchTarget(3)),
+            Instruction(2, CilOperation.Return),
+            Instruction(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
+            Instruction(4, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            Instruction(5, CilOperation.EndFinally),
+            Instruction(6, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 4, 1, 5, 1, null, null)],
+        };
+
+        var rewritten = new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body);
+
+        if (!threaded)
+        {
+            Assert.Same(body, rewritten);
+            return;
+        }
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
+        Assert.Equal(new CilOperand.BranchTarget(6), rewritten.Instructions[1].Operand);
     }
 
     // A br another branch also reaches (here with a 5 under the stack's top, not the 0 pushed before the br) stays.
@@ -79,7 +110,7 @@ public sealed class ConstantBranchThreaderTests
             Instruction(7, CilOperation.Return),
             Instruction(8, CilOperation.Return));
 
-        Assert.Same(body, new ConstantBranchThreader().Rewrite(body));
+        Assert.Same(body, new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body));
     }
 
     // A br after a constant to anything but a conditional branch, and a br after no constant, stay.
@@ -100,6 +131,6 @@ public sealed class ConstantBranchThreaderTests
             Instruction(4, CilOperation.Return),
             Instruction(5, CilOperation.Return));
 
-        Assert.Same(body, new ConstantBranchThreader().Rewrite(body));
+        Assert.Same(body, new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body));
     }
 }

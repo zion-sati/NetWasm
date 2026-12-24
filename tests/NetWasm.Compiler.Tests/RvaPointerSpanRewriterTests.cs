@@ -195,7 +195,7 @@ public sealed class RvaPointerSpanRewriterTests
         public CilMethodBody Rewrite(CilMethodBody body) =>
             new RvaPointerSpanRewriter(
                 new FixedCalledMethodResolver(_fault == Fault.UnresolvedConstructor ? null : _constructor),
-                this, this, this, this)
+                this, this, this, this, new NonFallthroughEntryFinder())
                 .Rewrite(body);
 
         public FieldDefinitionModel GetField(EntityKey key) =>

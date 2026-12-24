@@ -123,6 +123,46 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             ["Enabled"] = ManagedKnownArgumentSpecialization.Enabled,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    private static readonly FrozenDictionary<string, ManagedDeadLoopDeletion> DeadLoopDeletionValues =
+        new Dictionary<string, ManagedDeadLoopDeletion>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedDeadLoopDeletion.Auto,
+            ["Disabled"] = ManagedDeadLoopDeletion.Disabled,
+            ["Enabled"] = ManagedDeadLoopDeletion.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, ManagedTailRecursionElimination> TailRecursionEliminationValues =
+        new Dictionary<string, ManagedTailRecursionElimination>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedTailRecursionElimination.Auto,
+            ["Disabled"] = ManagedTailRecursionElimination.Disabled,
+            ["Enabled"] = ManagedTailRecursionElimination.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, ManagedDeadValueElimination> DeadValueEliminationValues =
+        new Dictionary<string, ManagedDeadValueElimination>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedDeadValueElimination.Auto,
+            ["Disabled"] = ManagedDeadValueElimination.Disabled,
+            ["Enabled"] = ManagedDeadValueElimination.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, ManagedStaticPreinitialization> StaticPreinitializationValues =
+        new Dictionary<string, ManagedStaticPreinitialization>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedStaticPreinitialization.Auto,
+            ["Disabled"] = ManagedStaticPreinitialization.Disabled,
+            ["Enabled"] = ManagedStaticPreinitialization.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, ManagedConstantMathFolding> ConstantMathFoldingValues =
+        new Dictionary<string, ManagedConstantMathFolding>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedConstantMathFolding.Auto,
+            ["Disabled"] = ManagedConstantMathFolding.Disabled,
+            ["Enabled"] = ManagedConstantMathFolding.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
     private static readonly FrozenDictionary<string, ManagedConditionalSelects> ConditionalSelectValues =
         new Dictionary<string, ManagedConditionalSelects>(StringComparer.Ordinal)
         {
@@ -391,7 +431,12 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
         string? unwrittenStaticFieldFolding = null,
         string? conditionalSelects = null,
         string? byRefNullCheckElimination = null,
-        string? knownArgumentSpecialization = null)
+        string? knownArgumentSpecialization = null,
+        string? deadLoopDeletion = null,
+        string? tailRecursionElimination = null,
+        string? deadValueElimination = null,
+        string? staticPreinitialization = null,
+        string? constantMathFolding = null)
     {
         var fieldHoisting = ParseFieldHoisting(loopInvariantFieldHoisting);
         var staticDataViews = ParseStaticDataViews(staticDataViewElimination);
@@ -550,6 +595,24 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             ? knownArgumentsParsed
             : throw ComponentException.Invalid(
                 "Managed known-argument specialization must be Auto, Disabled or Enabled.");
+        var deadLoopsValue = DeadLoopDeletionValues.TryGetValue(deadLoopDeletion ?? "Auto", out var deadLoopsParsed)
+            ? deadLoopsParsed
+            : throw ComponentException.Invalid("Managed dead loop deletion must be Auto, Disabled or Enabled.");
+        var tailRecursionValue = TailRecursionEliminationValues.TryGetValue(
+            tailRecursionElimination ?? "Auto", out var tailRecursionParsed)
+            ? tailRecursionParsed
+            : throw ComponentException.Invalid(
+                "Managed tail recursion elimination must be Auto, Disabled or Enabled.");
+        var deadValuesValue = DeadValueEliminationValues.TryGetValue(deadValueElimination ?? "Auto", out var deadValuesParsed)
+            ? deadValuesParsed
+            : throw ComponentException.Invalid("Managed dead value elimination must be Auto, Disabled or Enabled.");
+        var preinitializationValue = StaticPreinitializationValues.TryGetValue(
+            staticPreinitialization ?? "Auto", out var preinitializationParsed)
+            ? preinitializationParsed
+            : throw ComponentException.Invalid("Managed static preinitialization must be Auto, Disabled or Enabled.");
+        var constantMathValue = ConstantMathFoldingValues.TryGetValue(constantMathFolding ?? "Auto", out var constantMathParsed)
+            ? constantMathParsed
+            : throw ComponentException.Invalid("Managed constant math folding must be Auto, Disabled or Enabled.");
         return fieldHoisting == ManagedLoopInvariantFieldHoisting.Auto &&
                staticDataViews == ManagedStaticDataViewElimination.Auto &&
                valuePromotion == ManagedAddressTakenValuePromotion.Auto &&
@@ -588,7 +651,12 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                unwrittenStaticFieldsValue == ManagedUnwrittenStaticFieldFolding.Auto &&
                conditionalSelectsValue == ManagedConditionalSelects.Auto &&
                byRefNullChecksValue == ManagedByRefNullCheckElimination.Auto &&
-               knownArgumentsValue == ManagedKnownArgumentSpecialization.Auto
+               knownArgumentsValue == ManagedKnownArgumentSpecialization.Auto &&
+               deadLoopsValue == ManagedDeadLoopDeletion.Auto &&
+               tailRecursionValue == ManagedTailRecursionElimination.Auto &&
+               deadValuesValue == ManagedDeadValueElimination.Auto &&
+               preinitializationValue == ManagedStaticPreinitialization.Auto &&
+               constantMathValue == ManagedConstantMathFolding.Auto
             ? null
             : new(
                 LoopInvariantFieldHoisting: fieldHoisting,
@@ -629,7 +697,12 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                 UnwrittenStaticFieldFolding: unwrittenStaticFieldsValue,
                 ConditionalSelects: conditionalSelectsValue,
                 ByRefNullCheckElimination: byRefNullChecksValue,
-                KnownArgumentSpecialization: knownArgumentsValue);
+                KnownArgumentSpecialization: knownArgumentsValue,
+                DeadLoopDeletion: deadLoopsValue,
+                TailRecursionElimination: tailRecursionValue,
+                DeadValueElimination: deadValuesValue,
+                StaticPreinitialization: preinitializationValue,
+                ConstantMathFolding: constantMathValue);
     }
 
     private static ManagedLoopInvariantFieldHoisting ParseFieldHoisting(string? value) =>

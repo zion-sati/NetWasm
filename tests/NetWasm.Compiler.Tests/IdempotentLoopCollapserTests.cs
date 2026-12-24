@@ -158,8 +158,8 @@ public sealed class IdempotentLoopCollapserTests
             .Op(CilOperation.Pop)),
     };
 
-    private static IdempotentLoopCollapser Collapser() =>
-        new(new ControlFlowGraphBuilderFactory().Create(), Validator(), new Program(), enabled: true);
+    private static IIdempotentLoopCollapser Collapser() =>
+        IdempotentLoopCollapserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), Validator(), new Program(), enabled: true);
 
     private static ITypedStackValidator Validator()
     {

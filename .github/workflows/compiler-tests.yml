@@ -264,6 +264,7 @@ jobs:
           fi
           dotnet test "$project" -c Release --no-build --no-restore \
             --disable-build-servers --nologo --settings "$settings" \
+            --blame-hang-timeout 45m --blame-hang-dump-type none \
             --results-directory "$RUNNER_TEMP/compiler-test-results" \
             --logger "trx;LogFileName=compiler-${{ strategy.job-index }}.trx" "${collection[@]}"
           python3 eng/check-compiler-test-shard.py "$plan" \

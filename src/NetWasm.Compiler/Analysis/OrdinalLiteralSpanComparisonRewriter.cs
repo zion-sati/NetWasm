@@ -20,7 +20,8 @@ namespace NetWasm.Compiler.Analysis;
 // branch or protected region enters what it moves past.
 internal sealed class OrdinalLiteralSpanComparisonRewriter(
     ICalledMethodResolver calledMethods,
-    IOrdinalLiteralHelperResolver helpers) : IMethodRewriteRule
+    IOrdinalLiteralHelperResolver helpers,
+    INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
     // The core library's OrdinalLiteralComparison values a span takes.
     private const int EqualComparison = 0;
@@ -31,6 +32,7 @@ internal sealed class OrdinalLiteralSpanComparisonRewriter(
 
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IOrdinalLiteralHelperResolver _helpers = helpers ?? throw new ArgumentNullException(nameof(helpers));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -42,7 +44,7 @@ internal sealed class OrdinalLiteralSpanComparisonRewriter(
             return body;
         }
         var instructions = body.Instructions;
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         List<CilInstruction>[]? replacements = null;
         // A comparison takes two spans, so the earliest call has two instructions before it.
         for (var call = 2; call < instructions.Length; call++)
@@ -51,7 +53,7 @@ internal sealed class OrdinalLiteralSpanComparisonRewriter(
             {
                 continue;
             }
-            entries ??= InstructionEntries.Of(body);
+            entries ??= _entries.Find(body);
             if (Enumerable.Range(literal + 1, call - literal).Any(inner => entries.Contains(instructions[inner].Offset)))
             {
                 continue;
@@ -145,7 +147,7 @@ internal sealed class OrdinalLiteralSpanComparisonRewriter(
     // Whether the parameter is a ReadOnlySpan<char>, its element named or the method's char type argument.
     private static bool IsCharSpan(CliTypeIdentity parameter, ImmutableArray<CliTypeIdentity> methodArguments)
     {
-        if (!ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(parameter, out var element))
+        if (!ReadOnlySpanElements.TryGetReadOnlySpanElement(parameter, out var element))
         {
             return false;
         }

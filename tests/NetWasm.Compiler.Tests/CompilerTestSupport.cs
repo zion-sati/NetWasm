@@ -88,7 +88,7 @@ internal static class CompilerTestSupport
             symbols,
             _ => null,
             intrinsics,
-            new WasmOptimizationSettingsResolver().Resolve(
+            new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(
                 FinalWasmOptimization.Oz),
             PlatformWorldCapabilities.None);
     }

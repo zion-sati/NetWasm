@@ -23,7 +23,7 @@ public sealed class StackValueConsumerFinderTests
             new(3, 4, CilOperation.Return, new CilOperand.None()),
         ];
 
-        Assert.Equal(1, Consumers.Find(instructions, [3], 0));
+        Assert.Equal(1, Consumers.Find(instructions, new HashSet<int> { 3 }, 0));
     }
 
     // A value below a branch's operand also leaves on the branch, where this
@@ -38,7 +38,7 @@ public sealed class StackValueConsumerFinderTests
             new(4, 5, CilOperation.Pop, new CilOperand.None()),
         ];
 
-        Assert.Null(Consumers.Find(instructions, [4], 0));
+        Assert.Null(Consumers.Find(instructions, new HashSet<int> { 4 }, 0));
     }
 
     // A branch back to an earlier block ends the method with the value live.
@@ -50,7 +50,7 @@ public sealed class StackValueConsumerFinderTests
             Load(0, 0), new(1, 2, CilOperation.Branch, new CilOperand.BranchTarget(0)),
         ];
 
-        Assert.Null(Consumers.Find(instructions, [0], 0));
+        Assert.Null(Consumers.Find(instructions, new HashSet<int> { 0 }, 0));
     }
 
     [Fact]

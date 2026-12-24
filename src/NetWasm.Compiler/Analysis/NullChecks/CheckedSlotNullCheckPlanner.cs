@@ -17,17 +17,18 @@ namespace NetWasm.Compiler.Analysis.NullChecks;
 // right before it, and beq and bne.un of it against ldnull. An access that throws on null proves it from that access
 // on: a field access, callvirt, an array element access, ldlen, and a static runtime intrinsic that checks the array it
 // takes first (MemoryMarshal.GetArrayDataReference, as the vectorized loops and Span's array constructors call it, and
-// Array's InternalGetValue and InternalPrimitiveElementType). A store of a value known non-null proves it, as do
-// newobj of a class, newarr and ldstr. Within a block a fact lasts until a store of the slot. It reaches the blocks the
-// block dominates when the block stores the slot nowhere after the fact and none of them stores it: a path from the
-// block to one of them that does not pass through the block again stays among the blocks it dominates, and a path
-// through the block again is proven again there. A handler or filter's first block roots the dominance, so no fact
-// reaches a handler. A slot whose address the method takes can change without a store, so it is not followed. A
-// direct call of an instance method checks nothing; one whose object is known non-null tells the receiver prover so.
-// A known-argument copy's argument fixed to an object, a delegate or what newobj makes (KnownArgumentSet), is that
-// object at every call that reaches the copy; one the method never stores holds it everywhere, handlers included. So
-// does an argument no caller passes null (CilMethodBody.NonNullArguments, which the program's reducer found);
-// one the method stores is non-null from its start, where no branch enters, to the first store.
+// Array's InternalGetValue and InternalPrimitiveElementType). A store of a value known non-null proves it, as do newobj
+// of a class, newarr, ldstr and a load of a field that never holds null (CilMethodBody.NonNullFields). Within a block a
+// fact lasts until a store of the slot. It reaches the blocks the block dominates when the block stores the slot
+// nowhere after the fact and none of them stores it: a path from the block to one of them that does not pass through
+// the block again stays among the blocks it dominates, and a path through the block again is proven again there. A
+// handler or filter's first block roots the dominance, so no fact reaches a handler. A slot whose address the method
+// takes can change without a store, so it is not followed. A direct call of an instance method checks nothing; one
+// whose object is known non-null tells the receiver prover so. A known-argument copy's argument fixed to an object, a
+// delegate or what newobj makes (KnownArgumentSet), is that object at every call that reaches the copy; one the method
+// never stores holds it everywhere, handlers included. So does an argument no caller passes null
+// (CilMethodBody.NonNullArguments, which the program's reducer found); one the method stores is non-null from its
+// start, where no branch enters, to the first store.
 //
 // Cost: one walk of the instructions, one of the dominator tree, and a binary search over a slot's sorted store blocks
 // for each fact that could reach further.
@@ -35,7 +36,8 @@ internal sealed class CheckedSlotNullCheckPlanner(
     IControlFlowDominanceAnalyzer dominance,
     IStackEffectResolver stackEffects,
     ICalledMethodResolver calledMethods,
-    IRuntimeIntrinsicRegistry intrinsics) : IObjectNullCheckPlanner
+    IObjectReferenceAccesses accesses,
+    IAddressTakenVariableFinder addressTaken) : IObjectNullCheckPlanner
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
@@ -43,18 +45,14 @@ internal sealed class CheckedSlotNullCheckPlanner(
         throw new ArgumentNullException(nameof(stackEffects));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ??
         throw new ArgumentNullException(nameof(calledMethods));
-    private readonly ObjectReferenceAccesses _accesses = new(calledMethods, intrinsics ??
-        throw new ArgumentNullException(nameof(intrinsics)));
+    private readonly IObjectReferenceAccesses _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
     public ImmutableHashSet<int> Plan(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         var graph = controlFlow.Graph;
-        var exposed = graph.MethodBody.Instructions
-            .Where(static instruction => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
-            .Select(static instruction => new Slot(instruction.Operation == CilOperation.LoadArgumentAddress,
-                ((CilOperand.Index)instruction.Operand).Value))
-            .ToHashSet();
+        var exposed = _addressTaken.Find(graph.MethodBody.Instructions);
         var tree = DominatorTreeWalk.Of(graph, _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks));
         var stores = StoreBlocks(graph, tree, exposed);
         var finallyStored = FinallyStored(graph.MethodBody);
@@ -169,8 +167,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
             if (NullTest(controlFlow, block) is not var (slot, nonNullTaken) || exposed.Contains(slot)) continue;
             var (taken, notTaken) = graph.GetConditionalTargets(block.Index);
             var entered = nonNullTaken ? taken : notTaken;
-            // Control enters a handler only from a throw, never by a branch.
-            if (taken != notTaken && entered != block.Index && graph.Predecessors[entered] is [var only] && only == block.Index)
+            if (taken != notTaken && entered != block.Index && graph.SolePredecessor(entered) == block.Index)
             {
                 tested[entered] = slot;
             }
@@ -253,7 +250,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
                         break;
                 }
             }
-            Track(instruction, origins, local, inherited, exposed);
+            Track(instruction, origins, local, inherited, exposed, controlFlow.Graph.MethodBody.NonNullFields);
         }
         return local;
     }
@@ -263,7 +260,8 @@ internal sealed class CheckedSlotNullCheckPlanner(
         List<Origin> origins,
         HashSet<Slot> local,
         Dictionary<Slot, int> inherited,
-        HashSet<Slot> exposed)
+        HashSet<Slot> exposed,
+        ImmutableHashSet<EntityKey> nonNullFields)
     {
         // A branch only pops its operands; the tracked stack is as deep as the validated one here, so they are there.
         if (BranchOperands(instruction.Operation) is { } operands)
@@ -301,17 +299,20 @@ internal sealed class CheckedSlotNullCheckPlanner(
                 origins.Add(origins[^1]);
                 return;
         }
-        var result = Creates(instruction) ? Origin.NonNull : Origin.Unknown;
+        var result = Creates(instruction, nonNullFields) ? Origin.NonNull : Origin.Unknown;
         origins.RemoveRange(origins.Count - pops, pops);
         for (var push = 0; push < pushes; push++) origins.Add(result);
     }
 
     // Whether the instruction pushes a reference that is never null. A newobj gets here only once its constructor
-    // resolved, for its stack effect.
-    private bool Creates(CilInstruction instruction) => instruction.Operation switch
+    // resolved, for its stack effect. A load of a field the body's NonNullFields names gives one (the program's
+    // reducer found every store of it stores one, and the object or class initialized before any load).
+    private bool Creates(CilInstruction instruction, ImmutableHashSet<EntityKey> nonNullFields) => instruction.Operation switch
     {
         CilOperation.LoadString or CilOperation.NewArray => true,
         CilOperation.NewObject => !_calledMethods.Resolve(instruction)!.DeclaringType.IsValueType,
+        CilOperation.LoadField or CilOperation.LoadStaticField =>
+            !nonNullFields.IsEmpty && nonNullFields.Contains(CilOperands.FieldKey(instruction.Operand)),
         _ => false,
     };
 

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 
 namespace NetWasm.Compiler.Core;
 
@@ -68,21 +69,6 @@ public static class JavaScriptMarshalAsRules
 {
     public const string Int52 = "i52";
 
-    /// <summary>
-    /// Null when the marker fits the type; otherwise the marker the type takes.
-    /// <paramref name="invoke"/> gives a delegate's Invoke signature, null for any other type.
-    /// </summary>
-    public static string? Mismatch(
-        CliTypeIdentity type,
-        string marker,
-        Func<CliTypeIdentity, MethodSignatureModel?> invoke)
-    {
-        ArgumentNullException.ThrowIfNull(type);
-        ArgumentNullException.ThrowIfNull(marker);
-        ArgumentNullException.ThrowIfNull(invoke);
-        return Fits(type, Parse(marker), invoke) ? null : Expected(type, invoke);
-    }
-
     /// <summary>Whether a marker makes a long or nullable long cross as a Number.</summary>
     public static bool SelectsInt52(CliTypeIdentity type, string? marker) =>
         marker == "Number" && JavaScriptNullable.Unwrap(type).CanonicalName == "primitive:i8";
@@ -91,119 +77,16 @@ public static class JavaScriptMarshalAsRules
     public static string Describe(string marker)
     {
         ArgumentNullException.ThrowIfNull(marker);
-        return marker == "no JSType" ? marker : Describe(Parse(marker));
+        return marker == "no JSType" ? marker : Describe(JavaScriptMarker.Parse(marker));
 
-        static string Describe(Marker marker) => marker.Arguments.IsEmpty
+        static string Describe(JavaScriptMarker marker) => marker.Arguments.IsEmpty
             ? $"JSType.{marker.Name}"
             : $"JSType.{marker.Name}<{string.Join(", ", marker.Arguments.Select(Describe))}>";
     }
 
     /// <summary>A marker's type arguments, such as a Promise's value or a Function's values.</summary>
     public static ImmutableArray<string> Arguments(string? marker) =>
-        marker is null ? [] : [.. Parse(marker).Arguments.Select(Format)];
-
-    private sealed record Marker(string Name, ImmutableArray<Marker> Arguments);
-
-    private static bool Fits(CliTypeIdentity type, Marker marker, Func<CliTypeIdentity, MethodSignatureModel?> invoke)
-    {
-        if (JavaScriptNullable.Underlying(type) is { } underlying) type = underlying;
-        if (invoke(type) is { } signature)
-        {
-            return marker.Name == "Function" && (marker.Arguments.IsEmpty || FitsFunction(signature, marker, invoke));
-        }
-        if (JavaScriptAsyncSignature.Classify(type) is { IsAsync: true } asyncReturn)
-        {
-            return marker is { Name: "Promise", Arguments: [var value] } &&
-                (asyncReturn.ResultType is { } result
-                    ? Fits(result, value, invoke)
-                    : value is { Name: "Void", Arguments.IsEmpty: true });
-        }
-        if (JavaScriptValueArray.IsSupported(type) ||
-            (JavaScriptConversion.IsHandleValue(type) && type.Shape == CliTypeShape.SzArray))
-        {
-            return marker is { Name: "Array", Arguments: [var item] } && Fits(type.ElementType!, item, invoke);
-        }
-        return marker.Arguments.IsEmpty && Simple(type).Contains(marker.Name);
-    }
-
-    // A Function lists the delegate's parameters, then its result unless it returns void.
-    private static bool FitsFunction(
-        MethodSignatureModel signature,
-        Marker marker,
-        Func<CliTypeIdentity, MethodSignatureModel?> invoke)
-    {
-        var values = signature.ParameterSignatureTypes.ToList();
-        if (signature.ReturnType != CliValueKind.Void) values.Add(signature.ReturnSignatureType);
-        return marker.Arguments.Length == values.Count &&
-            values.Zip(marker.Arguments).All(pair => Fits(pair.First, pair.Second, invoke));
-    }
-
-    private static string[] Simple(CliTypeIdentity type) => type.CanonicalName switch
-    {
-        "primitive:void" => ["Void", "Discard", "DiscardNoWait"],
-        "primitive:bool" => ["Boolean"],
-        "primitive:char" or "primitive:string" => ["String"],
-        "primitive:i8" => ["Number", "BigInt"],
-        "primitive:u8" => ["BigInt"],
-        "primitive:object" => ["Any"],
-        _ when JavaScriptDirectImport.IsScalar(type) => ["Number"],
-        _ when JavaScriptConversion.IsDate(type) => ["Date"],
-        _ when JavaScriptMemoryView.IsSupported(type) || JavaScriptArraySegment.IsSupported(type) => ["MemoryView"],
-        _ when type.FullName == "System.Exception" => ["Error"],
-        _ when type.FullName == "System.Runtime.InteropServices.JavaScript.JSObject" => ["Object"],
-        _ => [],
-    };
-
-    // The marker a type takes, for a mismatch's message.
-    private static string Expected(CliTypeIdentity type, Func<CliTypeIdentity, MethodSignatureModel?> invoke)
-    {
-        if (JavaScriptNullable.Underlying(type) is { } underlying) type = underlying;
-        if (invoke(type) is { } signature)
-        {
-            var values = signature.ParameterSignatureTypes.ToList();
-            if (signature.ReturnType != CliValueKind.Void) values.Add(signature.ReturnSignatureType);
-            return values.Count == 0 ? "Function" : $"Function<{string.Join(",", values.Select(value => Expected(value, invoke)))}>";
-        }
-        if (JavaScriptAsyncSignature.Classify(type) is { IsAsync: true } asyncReturn)
-        {
-            return $"Promise<{(asyncReturn.ResultType is { } result ? Expected(result, invoke) : "Void")}>";
-        }
-        if (type.Shape == CliTypeShape.SzArray && type.ElementType is { } element)
-        {
-            return $"Array<{Expected(element, invoke)}>";
-        }
-        return Simple(type) is [var first, ..] ? first : "no JSType";
-    }
-
-    private static Marker Parse(string text)
-    {
-        var position = 0;
-        var marker = Read();
-        return position == text.Length ? marker : new(text, []);
-
-        Marker Read()
-        {
-            var start = position;
-            while (position < text.Length && text[position] is not ('<' or ',' or '>')) position++;
-            var name = text[start..position];
-            var arguments = ImmutableArray.CreateBuilder<Marker>();
-            if (position < text.Length && text[position] == '<')
-            {
-                do
-                {
-                    position++;
-                    arguments.Add(Read());
-                }
-                while (position < text.Length && text[position] == ',');
-                if (position < text.Length && text[position] == '>') position++;
-            }
-            return new(name, arguments.ToImmutable());
-        }
-    }
-
-    private static string Format(Marker marker) => marker.Arguments.IsEmpty
-        ? marker.Name
-        : $"{marker.Name}<{string.Join(",", marker.Arguments.Select(Format))}>";
+        marker is null ? [] : [.. JavaScriptMarker.Parse(marker).Arguments.Select(argument => argument.Format())];
 }
 
 public enum JavaScriptAsyncReturnKind
@@ -310,7 +193,7 @@ public static class JavaScriptConversion
 
     // What an export's catch calls with the exception leaving it: a JSException holding a JavaScript error gives the
     // host that error, which the host throws or rejects with instead of a managed failure, as .NET's browser runtime
-    // does. Reached only where the program builds such an exception (JavaScriptExportFailureRooting.cs).
+    // does. Reached only where the program builds such an exception (JavaScriptExportFailureRooter.cs).
     public const string ExportFailure = "OfferExportFailure";
     public const string DateTimeType = "System.DateTime";
     public const string DateTimeOffsetType = "System.DateTimeOffset";

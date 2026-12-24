@@ -29,6 +29,15 @@ public sealed class KnownSizeRewriterTests
         Assert.Equal(size, KnownSizeRewriter.Size(CliTypeIdentity.GenericInstantiation(
             CliTypeIdentity.Named(CoreLib, @namespace, name, isValueType: true), [Primitive("primitive:i4")])));
 
+    // A program's own Vector128<T> is a struct of its own layout, so its sizeof stays the compiled target's.
+    [Theory]
+    [InlineData("System.Runtime.Intrinsics", "Vector64`1")]
+    [InlineData("System.Runtime.Intrinsics", "Vector128`1")]
+    [InlineData("System.Numerics", "Vector`1")]
+    public void AProgramsOwnVectorTypeSizeIsUnknown(string @namespace, string name) =>
+        Assert.Null(KnownSizeRewriter.Size(CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new AssemblyIdentity("Program"), @namespace, name, isValueType: true), [Primitive("primitive:i4")])));
+
     // Pointer-sized and laid-out types keep their sizeof.
     [Fact]
     public void OtherSizesStayUnknown()

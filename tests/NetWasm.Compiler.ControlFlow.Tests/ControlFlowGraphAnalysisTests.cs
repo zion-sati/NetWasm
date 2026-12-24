@@ -42,6 +42,41 @@ public sealed class ControlFlowGraphAnalysisTests
         Assert.Equal(analysis.Entry, graph.Entry.Index);
     }
 
+    // One edge into a block is not one way in: the caller enters the method's first block (0), and a leave enters the
+    // finally (4), though each has only its own loop's branch, and the finally enters the leave's target (7).
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(2, 0)]
+    [InlineData(4, null)]
+    [InlineData(7, null)]
+    [InlineData(9, 7)]
+    [InlineData(11, null)]
+    public void ASolePredecessorIsTheOnlyWayIn(int block, int? sole)
+    {
+        var graph = ControlFlowGraphBuilder.Build(Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(0)),
+            I(2, CilOperation.Nop),
+            I(3, CilOperation.Leave, new CilOperand.BranchTarget(7)),
+            I(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+            I(6, CilOperation.EndFinally),
+            I(7, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(8, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(11)),
+            I(9, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(10, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(12)),
+            I(11, CilOperation.Nop),
+            I(12, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 2, 2, 4, 3, null, null)],
+        });
+
+        Assert.Equal(sole is { } offset ? graph.GetBlockAtOffset(offset).Index : null, graph.SolePredecessor(graph.GetBlockAtOffset(block).Index));
+    }
+
     [Fact]
     public void RejectsAnEntryOutsideTheRequestedDomain()
     {

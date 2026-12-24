@@ -14,8 +14,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 // a leave target (a finally may run on the way), an exception group's continuation join, or a
 // block no ordinary edge reaches. Nothing is known at an opaque block's entry, nor at the method's.
 internal sealed record StructuredBlockPredecessors(
-    ImmutableDictionary<StructuredBlockId, ImmutableArray<StructuredBlockId>> Predecessors,
-    ImmutableHashSet<StructuredBlockId> Opaque);
+    IReadOnlyDictionary<StructuredBlockId, ImmutableArray<StructuredBlockId>> Predecessors,
+    IReadOnlySet<StructuredBlockId> Opaque);
 
 internal interface IStructuredBlockPredecessorReader
 {
@@ -40,8 +40,9 @@ internal sealed class StructuredBlockPredecessorReader : IStructuredBlockPredece
                     Add(branch.Target, id);
                     break;
                 case StructuredConditionalExit conditional:
+                    // A block has one exit, so a predecessor repeats only where both arms go to one block.
                     Add(conditional.WhenTaken, id);
-                    Add(conditional.WhenNotTaken, id);
+                    if (conditional.WhenNotTaken != conditional.WhenTaken) Add(conditional.WhenNotTaken, id);
                     break;
                 case StructuredLeaveExit leave:
                     opaque.Add(leave.Target);
@@ -62,9 +63,12 @@ internal sealed class StructuredBlockPredecessorReader : IStructuredBlockPredece
         {
             if (incoming.Count == 0) opaque.Add(id);
         }
-        return new(
-            predecessors.ToImmutableDictionary(pair => pair.Key, pair => pair.Value.Distinct().ToImmutableArray()),
-            opaque.ToImmutableHashSet());
+        // The collections built here are the answer, read only: copying them into immutable trees allocated about
+        // 1.8 GB over the issue-253 SampleApp's emission, and the solvers look blocks up in them for every block they
+        // take. Without removals, the dictionary enumerates in the method's block order.
+        var arrays = new Dictionary<StructuredBlockId, ImmutableArray<StructuredBlockId>>(predecessors.Count);
+        foreach (var (id, incoming) in predecessors) arrays.Add(id, [.. incoming]);
+        return new(arrays, opaque);
 
         void Add(StructuredBlockId target, StructuredBlockId source)
         {

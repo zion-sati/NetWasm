@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Assemblies;
 using NetWasm.Compiler.Core.NativeInterop;
 
 namespace NetWasm.Compiler.Metadata;
@@ -33,12 +34,6 @@ public sealed class ManagedAssemblyLoader(
         INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
         JavaScriptImportBinding? javaScriptBinding = null) =>
-        ManagedAssembly.Parse(
-            path,
-            _images.Read(path),
-            new AssemblyIdentityAliases(referenceAssemblyAliases, typeForwarders),
-            _stackKinds,
-            _nativeImports,
-            _nativeCallbacks,
-            nativeBinding, nativeVariadics, javaScriptBinding);
+        ManagedAssemblyParserFactory.Create(_stackKinds, _nativeImports, _nativeCallbacks, nativeBinding, nativeVariadics, javaScriptBinding)
+            .Parse(path, _images.Read(path), new AssemblyIdentityAliases(referenceAssemblyAliases, typeForwarders));
 }

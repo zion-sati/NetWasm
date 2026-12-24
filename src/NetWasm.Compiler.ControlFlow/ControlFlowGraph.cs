@@ -117,6 +117,7 @@ public sealed record ControlFlowGraph
     private ImmutableHashSet<int>? _protectedEntries;
     private ImmutableHashSet<int>? _handlerEntries;
     private ExceptionRegionBlocks? _regionBlocks;
+    private ExceptionRegionRanges? _regionRanges;
     private LeaveEdges? _finallyEdges;
 
     internal ControlFlowGraph(
@@ -167,11 +168,23 @@ public sealed record ControlFlowGraph
     internal ExceptionRegionBlocks RegionBlocks =>
         Volatile.Read(ref _regionBlocks) ?? Publish(ref _regionBlocks, new ExceptionRegionBlocks(MethodBody, Blocks));
 
+    // The method's exception regions as sorted offset ranges, sorted once.
+    internal ExceptionRegionRanges RegionRanges =>
+        Volatile.Read(ref _regionRanges) ?? Publish(ref _regionRanges, new ExceptionRegionRanges(MethodBody.ExceptionRegions));
+
     // Where a leave runs through the finally handlers it exits (FinallyLeaveEdges), which the normal edges skip: for
     // dataflow that follows what a finally reads and stores. Structuring takes a leave and its finally from the
     // method's exception regions instead.
     public BlockEdgeDictionary FinallySuccessors => FinallyEdges.Successors;
     public BlockEdgeDictionary FinallyPredecessors => FinallyEdges.Predecessors;
+
+    // The block control always comes from when it enters this one, or none. The edges alone do not say: the caller enters
+    // the method's first block, a throw or a leave enters a handler's or a filter's, and a finally that a leave runs on its
+    // way enters the leave's target, whatever branches there too.
+    public int? SolePredecessor(int block) =>
+        Predecessors[block] is [var only] && block != Entry.Index && !HandlerEntries.Contains(block) && FinallyPredecessors[block].IsEmpty
+            ? only
+            : null;
 
     public BasicBlock GetBlock(int index) => Blocks[index];
     public BasicBlock GetBlockAtOffset(int offset) => _blocksByOffset[offset];

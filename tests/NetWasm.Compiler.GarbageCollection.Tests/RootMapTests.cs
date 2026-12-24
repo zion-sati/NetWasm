@@ -93,7 +93,7 @@ public sealed class RootMapTests
         Assert.Contains(closedCaller.CanonicalName, capabilities.ConstructedMethods);
         var decisions = ThroughContract(new RootDecisionClassifier(program, program, program,
             Lookups.Of(dispatch), new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.True(decisions.Decide(new(entry, 0, call, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()))));
     }
 
@@ -283,7 +283,7 @@ public sealed class RootMapTests
             ImmutableDictionary<string, StructuredMethod>.Empty, dispatch));
         var classifier = ThroughContract(new RootDecisionClassifier(program, program, program,
             Lookups.Of(dispatch), new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
 
         Assert.Equal(expected, capabilities.Methods.Contains(EntryKey));
         Assert.Equal(expected, capabilities.Methods.Contains(AllocatorKey));
@@ -406,7 +406,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -415,7 +415,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -424,7 +424,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -433,11 +433,11 @@ public sealed class RootMapTests
                 null!,
                 EmptyIntrinsics.Instance,
                 program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), null!, program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -446,23 +446,28 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 null!, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
                 Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), null!));
+                StaticInitialization(program, program), null!, new UnconditionalSafepointClassifier()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new AllocationCapabilityAnalyzer(program, program, program,
+                new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
+                Triggers(program),
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), null!));
         Assert.Throws<ArgumentNullException>(() => new CollectionReturnPathAnalyzer().Analyze(null!));
         Assert.Throws<ArgumentNullException>(() =>
             allocationAnalyzer.Analyze(null!));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program, null!,
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
-                Triggers(program), null!, new CollectionReturnPathAnalyzer()));
+                Triggers(program), null!, new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             allocationAnalyzer.Analyze(new AllocationCapabilityAnalysisRequest(
                 null!,
@@ -603,8 +608,7 @@ public sealed class RootMapTests
         };
         var methods = new Dictionary<EntityKey, StructuredMethod>
         {
-            [EntryKey] = CreateStructuredMethod(new TypedStackValidator(program, program, program,
-                new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(
+            [EntryKey] = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(CreateGraphBuilder().Build(
                     body with { MethodInstance = DirectInstance(program, entry) }))),
             [AllocatorKey] = Structured(program, Method(AllocatorKey, parameters: [CliValueKind.ManagedReference]),
                 I(0, CilOperation.LoadNull),
@@ -642,8 +646,7 @@ public sealed class RootMapTests
         };
         var methods = new Dictionary<EntityKey, StructuredMethod>
         {
-            [EntryKey] = CreateStructuredMethod(new TypedStackValidator(program, program, program,
-                new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(
+            [EntryKey] = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(CreateGraphBuilder().Build(
                     body with { MethodInstance = DirectInstance(program, entry) }))),
             [AllocatorKey] = Structured(program, Method(AllocatorKey, parameters: [CliValueKind.ManagedReference]),
                 I(0, CilOperation.LoadNull),
@@ -691,7 +694,7 @@ public sealed class RootMapTests
             new RuntimeAllocationSafepointClassifier(),
             new SingleIntrinsic(LeafKey),
             program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer());
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier());
 
         var capabilities = analyzer.Analyze(new AllocationCapabilityAnalysisRequest(
             new Dictionary<EntityKey, StructuredMethod>
@@ -998,7 +1001,7 @@ public sealed class RootMapTests
         var decisions = ThroughContract(new RootDecisionClassifier(program, program, program,
             Lookups.Of(sites), new RuntimeAllocationSafepointClassifier(), program,
             Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
 
         Assert.Contains(EntryKey, capabilities.Methods);
         Assert.True(decisions.Decide(new(caller, 0, call,
@@ -1098,13 +1101,13 @@ public sealed class RootMapTests
         var analyzer = new RootMapAnalyzer(
             EmptyValueLayouts.Instance,
             new StackStorageTypeAnalyzer(program, program, program, EmptyValueLayouts.Instance,
-                new StackStorageContinuationAnalyzer()),
-            new StackStorageContinuationAnalyzer(),
-            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
+                new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
+            new StackStorageContinuationAnalyzerFactory().Create(),
+            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
             CreateRootDecisions(program),
             CreateCalleeArguments(program),
             new RootSlotAllocator(),
-            new YoungObjectStoreFinder(), new NullStackValueFinder(),
+            new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier(),
             new CallAt(classified ? 3 : -1));
 
         var map = analyzer.Analyze(new RootMapAnalysisRequest(
@@ -1232,7 +1235,7 @@ public sealed class RootMapTests
             : null;
         var classifier = new CalleeArgumentRootingClassifier(program, program, dispatch is null ? null : Lookups.Of(dispatch),
             new RuntimeAllocationSafepointClassifier(), program,
-            Triggers(program));
+            Triggers(program), InitializerAllocations(program));
         var allocating = new HashSet<EntityKey> { AllocatorKey, LeafKey, ReferenceVirtualKey };
         if (callee.EndsWith("initializer", StringComparison.Ordinal) && callee != "quiet initializer")
             allocating.Add(StaticInitializerKey);
@@ -1247,16 +1250,19 @@ public sealed class RootMapTests
         var program = new FakeProgram();
         var safepoints = new RuntimeAllocationSafepointClassifier();
         var triggers = Triggers(program);
+        var allocations = InitializerAllocations(program);
         Assert.Throws<ArgumentNullException>(() =>
-            new CalleeArgumentRootingClassifier(null!, program, null, safepoints, program, triggers));
+            new CalleeArgumentRootingClassifier(null!, program, null, safepoints, program, triggers, allocations));
         Assert.Throws<ArgumentNullException>(() =>
-            new CalleeArgumentRootingClassifier(program, null!, null, safepoints, program, triggers));
+            new CalleeArgumentRootingClassifier(program, null!, null, safepoints, program, triggers, allocations));
         Assert.Throws<ArgumentNullException>(() =>
-            new CalleeArgumentRootingClassifier(program, program, null, null!, program, triggers));
+            new CalleeArgumentRootingClassifier(program, program, null, null!, program, triggers, allocations));
         Assert.Throws<ArgumentNullException>(() =>
-            new CalleeArgumentRootingClassifier(program, program, null, safepoints, null!, triggers));
+            new CalleeArgumentRootingClassifier(program, program, null, safepoints, null!, triggers, allocations));
         Assert.Throws<ArgumentNullException>(() =>
-            new CalleeArgumentRootingClassifier(program, program, null, safepoints, program, null!));
+            new CalleeArgumentRootingClassifier(program, program, null, safepoints, program, null!, allocations));
+        Assert.Throws<ArgumentNullException>(() =>
+            new CalleeArgumentRootingClassifier(program, program, null, safepoints, program, triggers, null!));
     }
 
     [Fact]
@@ -1348,8 +1354,7 @@ public sealed class RootMapTests
             LocalSignatureTypes = [reference],
             PinnedLocals = pinned ? [0] : [],
         };
-        var structured = CreateStructuredMethod(new TypedStackValidator(program, program, program,
-            new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(body)));
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(CreateGraphBuilder().Build(body)));
 
         var map = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
             structured, Lookups.Of(new HashSet<EntityKey> { AllocatorKey }), Lookups.Of(new HashSet<string>())));
@@ -1418,8 +1423,7 @@ public sealed class RootMapTests
             LocalSignatureTypes = [reference, reference],
             ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 4, 4, 4, TypeKey, null)],
         };
-        var structured = CreateStructuredMethod(new TypedStackValidator(program, program, program,
-            new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(body)));
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(CreateGraphBuilder().Build(body)));
 
         var map = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
             structured, Lookups.Of(new HashSet<EntityKey> { AllocatorKey }), Lookups.Of(new HashSet<string>())));
@@ -1446,8 +1450,7 @@ public sealed class RootMapTests
             LocalSignatureTypes = [PairType],
             ExceptionRegions = regions,
         };
-        var structured = CreateStructuredMethod(new TypedStackValidator(program, program, program,
-            new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(body)));
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(CreateGraphBuilder().Build(body)));
         return CreateAnalyzer(program, new FakeLayouts(PairType)).Analyze(new RootMapAnalysisRequest(
             structured, Lookups.Of(new HashSet<EntityKey> { AllocatorKey }), Lookups.Of(new HashSet<string>())));
     }
@@ -1466,35 +1469,38 @@ public sealed class RootMapTests
 
         Assert.Empty(result.Safepoints);
         Assert.Empty(result.Slots);
-        var continuations = new StackStorageContinuationAnalyzer();
-        var anchors = new StackStorageAnchorPlanner(continuations);
-        var storage = new StackStorageTypeAnalyzer(program, program, program, EmptyValueLayouts.Instance, continuations);
+        var continuations = new StackStorageContinuationAnalyzerFactory().Create();
+        var anchors = new StackStorageAnchorPlanner(continuations, new ExceptionalTransferClassifier());
+        var storage = new StackStorageTypeAnalyzer(program, program, program, EmptyValueLayouts.Instance, continuations, new ExceptionalTransferClassifier());
         Assert.Throws<ArgumentNullException>(() =>
-            new RootMapAnalyzer(null!, storage, continuations, anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
+            new RootMapAnalyzer(null!, storage, continuations, anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, null!, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, null!,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations, null!,
-                CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
+                CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations, anchors, null!,
-                CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
+                CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations, anchors,
-                CreateRootDecisions(program), null!, new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
+                CreateRootDecisions(program), null!, new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), null!, new YoungObjectStoreFinder(), new NullStackValueFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), null!, new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), null!, new NullStackValueFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), null!, new NullStackValueFinder(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), null!));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), null!, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), null!));
         Assert.Throws<ArgumentNullException>(() => analyzer.Analyze(null!));
         Assert.Throws<ArgumentNullException>(() => analyzer.Analyze(
             new RootMapAnalysisRequest(
@@ -1520,7 +1526,7 @@ public sealed class RootMapTests
             program,
             null,
             new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier());
         IRootDecisionClassifierFactory factory = new RootDecisionClassifierFactory(
             new RuntimeAllocationSafepointClassifier());
 #pragma warning restore CA1859
@@ -1574,34 +1580,46 @@ public sealed class RootMapTests
             new RootDecisionClassifier(
                 null!, program, program, null,
                 new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(
                 program, null!, program, null,
                 new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(
                 program, program, null!, null,
                 new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(program, program, program, null, null!, program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(program, program, program, null,
                 new RuntimeAllocationSafepointClassifier(), null!, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(program, program, program, null,
                 new RuntimeAllocationSafepointClassifier(), program,
-                Triggers(program), null!));
+                Triggers(program), null!, InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifierFactory(null!));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(program, program, program, null,
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
+                StaticInitialization(program, program), null!, new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new RootDecisionClassifier(program, program, program, null,
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
+                StaticInitialization(program, program), InitializerAllocations(program), null!, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new RootDecisionClassifier(program, program, program, null,
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            new RootDecisionClassifier(program, program, program, null,
                 new RuntimeAllocationSafepointClassifier(), program, null!,
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
     }
 
     [Fact]
@@ -1620,7 +1638,7 @@ public sealed class RootMapTests
             program,
             null,
             runtimeSafepoints, program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier());
 
         Assert.True(classifier.Decide(new(
             method,
@@ -1668,7 +1686,7 @@ public sealed class RootMapTests
                 program,
                 Lookups.Of(dispatch),
                 new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier()));
         var methods = new HashSet<EntityKey>();
         var instances = new HashSet<string>();
         if (allocates)
@@ -1711,14 +1729,13 @@ public sealed class RootMapTests
             ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 3, 3, 2, TypeKey, null)],
         };
         var graph = CreateGraphBuilder().Build(body);
-        var structured = CreateStructuredMethod(new TypedStackValidator(
-            program, program, program, new StackTypeCompatibilityValidator()).Validate(graph));
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(graph));
         var block = Assert.Single(graph.Blocks, candidate => candidate.StartOffset == (inProtectedBlock ? 0 : 5)).Index;
         Assert.Equal(inProtectedBlock, !graph.ExceptionalSuccessors[block].IsEmpty);
         var classifier = new RootDecisionClassifier(program, program, program, null,
             new RuntimeAllocationSafepointClassifier(), program,
             Triggers(program),
-            new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+            StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier());
         var field = new CilOperand.Entity(hasInitializer ? StaticFieldKey : UninitializedStaticFieldKey);
         var none = Lookups.Of(new HashSet<EntityKey>());
         var noInstances = Lookups.Of(new HashSet<string>());
@@ -1759,7 +1776,7 @@ public sealed class RootMapTests
         var classifier = new RootDecisionClassifier(program, program, program, null,
             new RuntimeAllocationSafepointClassifier(), program,
             Triggers(program),
-            new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+            StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier());
         var instances = new HashSet<string> { $"{fieldOwner.CanonicalName}::0x{StaticInitializerKey.MetadataToken:x8}" };
 
         Assert.Equal(expected, ((IRootDecisionClassifier)classifier).Decide(
@@ -1864,11 +1881,7 @@ public sealed class RootMapTests
             ]);
         var graph = CreateGraphBuilder().Build(body);
         var structured = CreateStructuredMethod(
-            new TypedStackValidator(
-                program,
-                program,
-                program,
-                new StackTypeCompatibilityValidator()).Validate(graph));
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(graph));
 
         var map = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
             structured,
@@ -1905,11 +1918,7 @@ public sealed class RootMapTests
             ]);
         var graph = CreateGraphBuilder().Build(body);
         var structured = CreateStructuredMethod(
-            new TypedStackValidator(
-                program,
-                program,
-                program,
-                new StackTypeCompatibilityValidator()).Validate(graph));
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(graph));
 
         var map = CreateAnalyzer(program, new FakeLayouts(PairType)).Analyze(
             new RootMapAnalysisRequest(
@@ -2033,8 +2042,7 @@ public sealed class RootMapTests
             ],
         };
         var graph = CreateGraphBuilder().Build(body);
-        var structured = CreateStructuredMethod(new TypedStackValidator(
-            program, program, program, new StackTypeCompatibilityValidator()).Validate(graph));
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(graph));
 
         var roots = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
             structured, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>())));
@@ -2120,8 +2128,7 @@ public sealed class RootMapTests
                 new(CilExceptionRegionKind.Catch, 30, 2, 32, 4, TypeKey, null),
             ],
         };
-        var structured = CreateStructuredMethod(new TypedStackValidator(
-            program, program, program, new StackTypeCompatibilityValidator())
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program)
             .Validate(CreateGraphBuilder().Build(body)));
 
         var roots = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
@@ -2176,8 +2183,7 @@ public sealed class RootMapTests
                 new(CilExceptionRegionKind.Catch, 2, 6, 16, 4, TypeKey, null),
             ],
         };
-        var structured = CreateStructuredMethod(new TypedStackValidator(
-            program, program, program, new StackTypeCompatibilityValidator())
+        var structured = CreateStructuredMethod(new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program)
             .Validate(CreateGraphBuilder().Build(body)));
 
         var roots = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
@@ -2222,11 +2228,7 @@ public sealed class RootMapTests
             ],
         };
         var structured = CreateStructuredMethod(
-            new TypedStackValidator(
-                program,
-                program,
-                program,
-                new StackTypeCompatibilityValidator()).Validate(
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(
                 CreateGraphBuilder().Build(body)));
 
         var roots = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
@@ -2277,11 +2279,7 @@ public sealed class RootMapTests
             ],
         };
         var structured = CreateStructuredMethod(
-            new TypedStackValidator(
-                program,
-                program,
-                program,
-                new StackTypeCompatibilityValidator()).Validate(
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(
                 CreateGraphBuilder().Build(body)));
 
         var roots = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
@@ -2323,11 +2321,7 @@ public sealed class RootMapTests
             LocalSignatureTypes = [],
         };
         var structured = CreateStructuredMethod(
-            new TypedStackValidator(
-                program,
-                program,
-                program,
-                new StackTypeCompatibilityValidator()).Validate(
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(
                 CreateGraphBuilder().Build(body)));
 
         var rootMapAnalyzer = CreateAnalyzer(program, new FakeLayouts(pair));
@@ -2373,7 +2367,7 @@ public sealed class RootMapTests
             LocalSignatureTypes = [],
         };
         var structured = CreateStructuredMethod(
-            new TypedStackValidator(program, program, program, new StackTypeCompatibilityValidator())
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program)
                 .Validate(CreateGraphBuilder().Build(body)));
         var storage = new FixedStackStorage(new StackStorageAnalysis(
             ImmutableDictionary<int, ImmutableArray<StackStorageType>>.Empty.Add(
@@ -2382,11 +2376,11 @@ public sealed class RootMapTests
         var analyzer = new RootMapAnalyzer(
             new FakeLayouts(pair),
             storage,
-            new StackStorageContinuationAnalyzer(),
-            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
+            new StackStorageContinuationAnalyzerFactory().Create(),
+            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
             CreateRootDecisions(program),
             CreateCalleeArguments(program),
-            new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder());
+            new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier());
         var request = new RootMapAnalysisRequest(
             structured, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()));
 
@@ -2891,12 +2885,12 @@ public sealed class RootMapTests
 
         var map = new RootMapAnalyzer(
             EmptyValueLayouts.Instance,
-            new StackStorageTypeAnalyzer(program, program, program, EmptyValueLayouts.Instance, new StackStorageContinuationAnalyzer()),
-            new StackStorageContinuationAnalyzer(),
-            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
+            new StackStorageTypeAnalyzer(program, program, program, EmptyValueLayouts.Instance, new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
+            new StackStorageContinuationAnalyzerFactory().Create(),
+            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
             CreateRootDecisions(program),
             CreateCalleeArguments(program),
-            new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()).Analyze(new RootMapAnalysisRequest(
+            new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()).Analyze(new RootMapAnalysisRequest(
                 body,
                 Lookups.Of(new HashSet<EntityKey>()),
                 Lookups.Of(new HashSet<string>())));
@@ -2916,7 +2910,7 @@ public sealed class RootMapTests
             classifier,
             EmptyIntrinsics.Instance,
             program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer());
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier());
         var declaringType = CliTypeIdentity.Named(
             Assembly,
             "Roots",
@@ -2982,11 +2976,7 @@ public sealed class RootMapTests
             MethodInstance = method,
         };
         var graph = CreateGraphBuilder().Build(body);
-        var validated = new TypedStackValidator(
-            program,
-            program,
-            program,
-            new StackTypeCompatibilityValidator()).Validate(graph);
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(graph);
         return CreateStructuredMethod(validated);
     }
 
@@ -3003,11 +2993,7 @@ public sealed class RootMapTests
             MethodInstance = DirectInstance(program, method),
         };
         var graph = CreateGraphBuilder().Build(body);
-        var validated = new TypedStackValidator(
-            program,
-            program,
-            program,
-            new StackTypeCompatibilityValidator()).Validate(graph);
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program).Validate(graph);
         return CreateStructuredMethod(validated);
     }
 
@@ -3095,12 +3081,12 @@ public sealed class RootMapTests
         {
             new RootMapAnalyzer(
                 layouts,
-                new StackStorageTypeAnalyzer(program, program, program, layouts, new StackStorageContinuationAnalyzer()),
-                new StackStorageContinuationAnalyzer(),
-                new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
+                new StackStorageTypeAnalyzer(program, program, program, layouts, new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
+                new StackStorageContinuationAnalyzerFactory().Create(),
+                new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
                 CreateRootDecisions(program),
                 CreateCalleeArguments(program),
-                new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()),
+                new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()),
         };
         return analyzers[0];
     }
@@ -3113,15 +3099,17 @@ public sealed class RootMapTests
             program,
             null,
             new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+                StaticInitialization(program, program), InitializerAllocations(program), new UnconditionalSafepointClassifier(), new ExceptionalTransferClassifier());
 #pragma warning restore CA1859
 
     private static NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier Triggers(FakeProgram program) =>
         new(program, new NetWasm.Compiler.Core.Types.PreciseStaticConstructorClassifier(program));
 
+    private static TypeInitializerAllocationClassifier InitializerAllocations(FakeProgram program) => new(program, program);
+
     private static CalleeArgumentRootingClassifier CreateCalleeArguments(FakeProgram program) =>
         new(program, program, null, new RuntimeAllocationSafepointClassifier(), program,
-            Triggers(program));
+            Triggers(program), InitializerAllocations(program));
 
     private static IAllocationCapabilityAnalyzer CreateAllocationAnalyzer(
         FakeProgram program)
@@ -3135,7 +3123,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, Triggers(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()),
+                StaticInitialization(program, program), new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
         };
         return analyzers[0];
     }
@@ -3299,5 +3287,14 @@ public sealed class RootMapTests
     {
         public ValueLayout GetValueLayout(CliTypeIdentity type) =>
             type == pair ? new(type, 8, 4, [4]) : new(type, 4, 4, []);
+    }
+
+    // The static field initialization rules as the compiler composes them.
+    private static NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier StaticInitialization(
+        ITypeRepository types, IFieldRepository fields)
+    {
+        var accesses = new NetWasm.Compiler.Core.Types.StaticFieldAccessClassifier();
+        return new(types, accesses, new NetWasm.Compiler.Core.Types.StaticFieldOwnerReader(fields),
+            new NetWasm.Compiler.Core.Types.EntryStaticAccessReader(accesses));
     }
 }

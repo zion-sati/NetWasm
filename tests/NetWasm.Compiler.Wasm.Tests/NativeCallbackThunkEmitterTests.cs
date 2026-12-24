@@ -170,7 +170,7 @@ public sealed class NativeCallbackThunkEmitterTests
     {
         var pair = CliTypeIdentity.Named(EmitterTestSupport.Assembly, "Test", "Pair", true);
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(EmitterTestSupport.Assembly, "System.Runtime.Intrinsics", "Vector128`1", true),
+            CliTypeIdentity.Named(EmitterTestSupport.CoreLib, "System.Runtime.Intrinsics", "Vector128`1", true),
             [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
         var i4 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var i8 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);

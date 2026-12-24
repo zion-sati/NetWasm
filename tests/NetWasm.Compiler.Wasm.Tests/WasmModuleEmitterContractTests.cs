@@ -240,7 +240,7 @@ public sealed class WasmModuleEmitterContractTests
                     new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null)),
                 Capability<NetWasm.Compiler.Wasm.Emission.ImplicitThrows.IImplicitThrowFolder>("implicitThrows"),
                 Capability<NetWasm.Compiler.Wasm.Outlining.IWasmFunctionOutliner>("outliner"),
-                Capability<NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelectorProvider>("outlineSelectors"));
+                Capability<NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelectorProvider>("outlineSelectors"), new RequestedExportMethodSelector());
         }
 
         public WasmModuleEmitter Emitter { get; }

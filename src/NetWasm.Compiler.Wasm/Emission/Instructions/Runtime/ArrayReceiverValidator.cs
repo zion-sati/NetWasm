@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 internal sealed class ArrayReceiverValidator(
     IImplicitExceptionEmitter exceptions,
-    IAddressInstructionEmitter addresses) : IArrayReceiverValidator
+    IAddressInstructionEmitter addresses,
+    IReceiverNullProver receiverNulls) : IArrayReceiverValidator
 {
     public void Validate(
         RuntimeIntrinsicEmissionRequest request,
@@ -18,7 +19,7 @@ internal sealed class ArrayReceiverValidator(
         int receiverLocal)
     {
         // A reference a null test or an earlier access proved non-null needs no check.
-        if (ReceiverNullProof.Proves(request.Instruction)) return;
+        if (receiverNulls.Proves(request.Instruction)) return;
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
             WasmInstructionOperand.Unsigned((uint)receiverLocal)));

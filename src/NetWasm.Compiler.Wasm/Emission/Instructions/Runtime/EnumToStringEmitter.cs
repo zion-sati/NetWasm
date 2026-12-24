@@ -14,18 +14,13 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 internal sealed class EnumToStringEmitter(
     IEnumMetadataSource metadata,
-    ITypeRepository types,
-    IMethodRepository methods,
-    ITypeDescriptorSource descriptors,
+    ICoreLibraryMethods coreLibrary,
     IValueLayoutProvider values,
     ITargetLayout layouts,
     IAddressInstructionEmitter addresses,
     IEnumTypeArgumentValidator typeArguments,
     IKeyedDispatchEmitter keyedDispatch) : IEnumToStringEmitter
 {
-    private readonly Lazy<EntityKey> _managedFormat = new(
-        () => ResolveManagedFormat(descriptors, types, methods));
-
     public void EmitToString(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         if (request.Method.Definition.Name == "InternalFormat")
@@ -167,27 +162,8 @@ internal sealed class EnumToStringEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)request.FunctionIndices.Resolve(
-                _managedFormat.Value))));
+                coreLibrary.EnumFormat))));
         Set(code, result);
-    }
-
-    private static EntityKey ResolveManagedFormat(
-        ITypeDescriptorSource descriptors,
-        ITypeRepository types,
-        IMethodRepository methods)
-    {
-        var algorithms = descriptors.TypeDescriptors
-            .Select(descriptor => types.GetTypeDefinition(descriptor.Type))
-            .Single(type => type.FullName == "System.EnumAlgorithms");
-        return algorithms.Methods
-            .Select(methods.GetMethod)
-            .Single(method =>
-                method.Name == "Format" &&
-                method.IsStatic &&
-                method.Signature.ParameterSignatureTypes.Length == 3 &&
-                method.Signature.ParameterSignatureTypes[0].StackKind ==
-                    CliValueKind.NativeInt)
-            .Key;
     }
 
     private static int? GetFormatLocal(RuntimeIntrinsicEmissionRequest request)

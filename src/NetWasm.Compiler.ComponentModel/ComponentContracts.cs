@@ -108,44 +108,7 @@ public sealed record WitDocument(
     ImmutableArray<WitInterface> Interfaces,
     ImmutableArray<WitWorld> Worlds,
     ImmutableArray<WitTypeDefinition> Types,
-    string NormalizedJson)
-{
-    public WitWorld SelectWorld(string? requestedWorld)
-    {
-        if (requestedWorld is null)
-        {
-            return Worlds.Length == 1
-                ? Worlds[0]
-                : throw ComponentException.Invalid(
-                    "WIT input must contain exactly one world when no world is selected");
-        }
-
-        var matches = Worlds.Where(world =>
-                string.Equals(world.Name, requestedWorld, StringComparison.Ordinal) ||
-                string.Equals($"{world.Package}/{world.Name}", requestedWorld,
-                    StringComparison.Ordinal) ||
-                string.Equals(FormatWorldSpecifier(world), requestedWorld,
-                    StringComparison.Ordinal) ||
-                // wasm-tools' form, with WIT keywords escaped.
-                string.Equals(EscapedSpecifiers.Format(world), requestedWorld,
-                    StringComparison.Ordinal))
-            .ToArray();
-        return matches.Length == 1
-            ? matches[0]
-            : throw ComponentException.Invalid(
-                $"WIT world '{requestedWorld}' was not found or is ambiguous");
-    }
-
-    private static readonly Worlds.WitWorldSpecifierFormatter EscapedSpecifiers = new();
-
-    private static string FormatWorldSpecifier(WitWorld world)
-    {
-        var versionIndex = world.Package.LastIndexOf('@');
-        return versionIndex < 0
-            ? $"{world.Package}/{world.Name}"
-            : $"{world.Package[..versionIndex]}/{world.Name}{world.Package[versionIndex..]}";
-    }
-}
+    string NormalizedJson);
 
 internal static class ComponentException
 {

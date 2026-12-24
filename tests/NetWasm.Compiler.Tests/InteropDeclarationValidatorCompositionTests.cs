@@ -6,6 +6,7 @@ using NetWasm.TestInfrastructure;
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Interop;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -19,7 +20,8 @@ public sealed class InteropDeclarationValidatorCompositionTests
             assets.Application,
             [assets.Library, assets.CoreLib]);
         var validator = new InteropDeclarationValidator(
-            new DelegateTypeRecognizerFactory());
+            new DelegateTypeRecognizerFactory(), JavaScriptSignatureValidatorFactory.CreateImports(),
+            JavaScriptSignatureValidatorFactory.CreateExports());
 
         validator.Validate(
             compilation.Snapshot,

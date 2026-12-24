@@ -600,7 +600,7 @@ public sealed class ValueObjectBlockMemoryEmitterTests
             WasmRuntimeImports.CreateCatalog(),
             projections ?? new AddressTakenAggregateProjectionEmitter(layouts),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(layouts)),
-            new NullDereferenceCheckEmitter(exceptions ?? new RecordingExceptions(), new AddressInstructionEmitter(layouts)));
+            new NullDereferenceCheckEmitter(exceptions ?? new RecordingExceptions(), new AddressInstructionEmitter(layouts), new ReceiverNullProver()));
     }
 
     private static InstructionEmissionRequest CreateRequest(

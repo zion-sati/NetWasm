@@ -34,7 +34,7 @@ internal sealed class ObjectReferenceAccesses(ICalledMethodResolver calledMethod
             (rank + 1, true),
         CilOperation.StoreRectangularArrayElement when Rank(instruction) is { } rank => (rank + 2, true),
         CilOperation.Call or CilOperation.CallVirtual when _calledMethods.Resolve(instruction) is { Definition.IsStatic: false } callee =>
-            (callee.Signature.ParameterTypes.Length + 1, instruction.Operation == CilOperation.CallVirtual),
+            (callee.ArgumentCount, instruction.Operation == CilOperation.CallVirtual),
         CilOperation.Call when _calledMethods.Resolve(instruction) is { Definition.IsStatic: true, Signature.ParameterTypes.Length: > 0 and var count } callee &&
             _intrinsics.TryGetIntrinsic(callee.Definition.Key, out var intrinsic) && ChecksItsArray(intrinsic) =>
             (count, true),

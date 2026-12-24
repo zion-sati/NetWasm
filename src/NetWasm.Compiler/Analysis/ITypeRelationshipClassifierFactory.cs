@@ -8,13 +8,14 @@ namespace NetWasm.Compiler.Analysis;
 
 internal interface ITypeRelationshipClassifierFactory
 {
+    // A classifier that remembers the pairs it classifies in `relationships`, which other readers may share.
     ITypeRelationshipClassifier Create(
         ITypeFinder types,
         ITypeDefinitionResolver typeDefinitions,
         ITypeIdentityResolver identities,
         IImplementedInterfaceResolver interfaces,
         IBaseTypeResolver baseTypes,
-        TypeNumbering numbering);
+        TypePairMemo relationships);
 }
 
 internal interface IUnrememberedTypeRelationshipClassifierFactory

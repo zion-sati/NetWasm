@@ -8,9 +8,12 @@ using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 
@@ -140,7 +143,7 @@ public sealed class VirtualDispatchCallEmitterTests
         var request = new CallEmissionRequest(instruction, method, 0, 2);
         Assert.Equal(
             CallEmissionKind.VirtualDispatch,
-            new CallEmissionKindResolver(program, new FakeIntrinsics()).Resolve(request, code));
+            new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics())).Resolve(request, code));
         Emit((ICallEmitter)emitter, request, CreateFunctionIndexResolver(program, indices));
 
         Assert.Equal([CliValueKind.I4], instruction.Stack);
@@ -359,14 +362,13 @@ public sealed class VirtualDispatchCallEmitterTests
             request = request with { ConstrainedType = CliTypeIdentity.Named(Assembly, "Test", "Value", isValueType: true) };
         var layouts = new RecordingLayoutProvider();
 
-        var kind = new CallEmissionKindResolver(new FakeProgram(), new FakeIntrinsics())
+        var kind = new CallEmissionKindResolver(new FakeProgram(), new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()))
             .Resolve(request, GetCodeWriter(request.Instruction));
         Assert.Equal(redirected ? CallEmissionKind.SharedObjectDispatch : CallEmissionKind.VirtualDispatch, kind);
         if (constrainedToValue)
             return;
         Emit(redirected
-            ? new SharedObjectDispatchCallEmitter(layouts, new ImplicitExceptionEmitter(layouts),
-                new ConstrainedReferenceReceiverEmitter(layouts))
+            ? new SharedObjectDispatchCallEmitter(layouts, CreateReceivers(layouts))
             : (ICallEmitter)CreateEmitter(layouts), request, indices);
 
         var instructions = ((RecordingInstructionWriter)GetCodeWriter(request.Instruction)).ToInstructions();
@@ -402,8 +404,7 @@ public sealed class VirtualDispatchCallEmitterTests
             request = request with { Instruction = WithNonNullProof(request.Instruction, stale: false) };
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
 
-        Emit(new SharedObjectDispatchCallEmitter(layouts, new ImplicitExceptionEmitter(layouts),
-            new ConstrainedReferenceReceiverEmitter(layouts)), request, indices);
+        Emit(new SharedObjectDispatchCallEmitter(layouts, CreateReceivers(layouts)), request, indices);
 
         var instructions = ((RecordingInstructionWriter)GetCodeWriter(request.Instruction)).ToInstructions();
         Assert.Equal(!proven, instructions.Any(instruction => instruction.Opcode == equalZero));
@@ -418,16 +419,14 @@ public sealed class VirtualDispatchCallEmitterTests
     public void TheSharedBodyCallNeedsItsCollaboratorsAndRequest()
     {
         var layouts = new RecordingLayoutProvider();
-        var exceptions = new ImplicitExceptionEmitter(layouts);
-        var receivers = new ConstrainedReferenceReceiverEmitter(layouts);
-        var emitter = new SharedObjectDispatchCallEmitter(layouts, exceptions, receivers);
+        var receivers = CreateReceivers(layouts);
+        var emitter = new SharedObjectDispatchCallEmitter(layouts, receivers);
         var request = CreateDispatchRequest(Method(Key(0x06000052), ReferenceType(), MethodSignatureModel.Create(
             CliValueKind.Void)), [], [CliValueKind.ManagedReference], consumed: 1, out var indices);
         var code = GetCodeWriter(request.Instruction);
 
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchCallEmitter(null!, exceptions, receivers));
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchCallEmitter(layouts, null!, receivers));
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchCallEmitter(layouts, exceptions, null!));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchCallEmitter(null!, receivers));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchCallEmitter(layouts, null!));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, code, indices));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(request, null!, indices));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(request, code, null!));
@@ -978,32 +977,51 @@ public sealed class VirtualDispatchCallEmitterTests
         IStaticInitializationEmitter? initialization = null,
         IMethodInitializationTriggerClassifier? initializationTriggers = null,
         IVirtualDispatchCasePlanner? cases = null,
-        IVirtualDispatchCaseSharing? caseSharing = null) => new(
+        IVirtualDispatchCaseSharing? caseSharing = null)
+    {
+        var known = intrinsics ?? new FakeIntrinsics();
+        var addresses = CreateAddressInstructions(layouts);
+        var frameAddresses = CreateValueFrameAddresses(layouts);
+        var targets = new DispatchTargetEmitter(
+            initializationTriggers ?? new MethodInitializationTriggerClassifier(
+                new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
+            initialization ?? new StaticInitializationEmitter(
+                new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()), addresses),
+            new DispatchIntrinsicEmitterFinder(known,
+            [
+                new(RuntimeIntrinsic.EnumEquals, new EnumEqualsDispatchEmitter(layouts, enumEquals ?? new RecordingEnumEqualsEmitter())),
+                new(RuntimeIntrinsic.EnumGetHashCode, new EnumHashCodeDispatchEmitter(layouts, enumHashCode ?? new RecordingEnumHashCodeEmitter())),
+                new(RuntimeIntrinsic.EnumCompareTo, new EnumCompareToDispatchEmitter(layouts, enumCompareTo ?? new RecordingEnumCompareToEmitter())),
+                new(RuntimeIntrinsic.EnumGetTypeCode, new EnumTypeCodeDispatchEmitter(
+                    layouts, enumTypeCode ?? new RecordingEnumTypeCodeEmitter(), enumValueReturn ?? new RecordingEnumValueReturnEmitter())),
+                new(RuntimeIntrinsic.EnumHasFlag, new EnumHasFlagDispatchEmitter(layouts, enumHasFlag ?? new RecordingEnumHasFlagEmitter())),
+                new(RuntimeIntrinsic.EnumToString, new EnumToStringDispatchEmitter(layouts, enumToString ?? new RecordingEnumToStringEmitter())),
+                new(RuntimeIntrinsic.EnumConvert, new EnumConvertDispatchEmitter(layouts, enumConvert ?? new RecordingEnumConvertEmitter())),
+                new(RuntimeIntrinsic.ValueTypeEquals, new ValueTypeEqualsDispatchEmitter(layouts, valueTypeEquals ?? new RecordingValueTypeEqualsEmitter())),
+                new(RuntimeIntrinsic.ValueTypeGetHashCode, new ValueTypeHashCodeDispatchEmitter(
+                    layouts, valueTypeHashCode ?? new RecordingValueTypeHashCodeEmitter())),
+            ]),
+            new DispatchTargetCallEmitter(layouts, layouts, addresses, frameAddresses,
+                new StackArgumentConventionFactory(), new BufferResultConventionFactory()));
+        return new(
+            layouts,
+            new DispatchCallSiteReader(),
+            new VirtualDispatchEmissionPlanBuilder(),
+            cases ?? new VirtualDispatchCasePlanner(layouts, known),
+            caseSharing ?? new VirtualDispatchCaseSharing(known),
+            CreateReceivers(layouts),
+            new NoReceiverFlowAudits(),
+            targets,
+            new ReceiverTypeDispatchEmitter(new KeyedDispatchEmitter(), targets, new ImplicitExceptionEmitter(layouts)),
+            frameAddresses);
+    }
+
+    private static DispatchReceiverEmitter CreateReceivers(RecordingLayoutProvider layouts) => new(
         layouts,
-        layouts,
-        new VirtualDispatchEmissionPlanBuilder(),
-        cases ?? new VirtualDispatchCasePlanner(layouts, intrinsics ?? new FakeIntrinsics()),
-        caseSharing ?? new VirtualDispatchCaseSharing(intrinsics ?? new FakeIntrinsics()),
-        new KeyedDispatchEmitter(),
-        intrinsics ?? new FakeIntrinsics(),
-        new ImplicitExceptionEmitter(layouts),
-        enumEquals ?? new RecordingEnumEqualsEmitter(),
-        enumHashCode ?? new RecordingEnumHashCodeEmitter(),
-        enumCompareTo ?? new RecordingEnumCompareToEmitter(),
-        enumTypeCode ?? new RecordingEnumTypeCodeEmitter(),
-        enumValueReturn ?? new RecordingEnumValueReturnEmitter(),
-        enumHasFlag ?? new RecordingEnumHasFlagEmitter(),
-        enumToString ?? new RecordingEnumToStringEmitter(),
-        enumConvert ?? new RecordingEnumConvertEmitter(),
-        valueTypeEquals ?? new RecordingValueTypeEqualsEmitter(),
-        valueTypeHashCode ?? new RecordingValueTypeHashCodeEmitter(),
         new ConstrainedReferenceReceiverEmitter(layouts),
-        initialization ?? new StaticInitializationEmitter(new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()),
-            new NetWasm.Compiler.Wasm.Emission.Support.AddressInstructionEmitter(layouts)),
-        initializationTriggers ?? new MethodInitializationTriggerClassifier(
-            new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
-        new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(),
-        new NoReceiverFlowAudits());
+        CreateAddressInstructions(layouts),
+        new ConditionalExceptionEmitter(new ImplicitExceptionEmitter(layouts)),
+        new ReceiverNullProver());
 
     // These sites are not audited; ReceiverFlowAuditCompilationTests covers audited calls end to end.
     private sealed class NoReceiverFlowAudits : IReceiverFlowAuditEmitter

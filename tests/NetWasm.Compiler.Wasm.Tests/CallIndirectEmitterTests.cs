@@ -213,6 +213,45 @@ public sealed class CallIndirectEmitterTests
         Assert.Contains(WasmOpcodes.I64Equal, GetCodeBytes(originalRequest));
     }
 
+    // Two callable targets can share one function address; the call keeps one of them, and which one decides the
+    // queries the method's unit records. Enumerated in either order, the table keeps the first by name.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TargetsSharingAnAddressKeepTheFirstByName(bool descending)
+    {
+        var program = new FakeProgram();
+        var definition = program.GetMethod(EntryKey);
+        var alpha = Instance(definition, "Alpha");
+        var beta = Instance(definition, "Beta");
+        IComparer<string> order = descending
+            ? Comparer<string>.Create(static (left, right) => string.CompareOrdinal(right, left))
+            : StringComparer.Ordinal;
+        var callables = new SortedDictionary<string, MethodInstanceModel>(order)
+        {
+            [alpha.CanonicalName] = alpha,
+            [beta.CanonicalName] = beta,
+        };
+        var request = CreateInstructionRequest(
+            CilOperation.CallIndirect,
+            [CliValueKind.I4, CliValueKind.NativeInt],
+            new CilOperand.CallSite(definition.Signature));
+        var originalRequest = request;
+        request = request with
+        {
+            Target = CreateInstructionModuleTarget(program) with
+            {
+                CallableMethods = Lookups.Whole<IReadOnlyDictionary<string, MethodInstanceModel>>(callables),
+            },
+        };
+        var functions = new SharedAddressResolver(CreateFunctionIndexResolver(program));
+
+        CreateEmitter().Emit(request, GetCodeWriter(originalRequest), functions);
+
+        var first = string.CompareOrdinal(alpha.CanonicalName, beta.CanonicalName) < 0 ? alpha : beta;
+        Assert.Equal([first.CanonicalName], functions.Called);
+    }
+
     private static CallIndirectEmitter CreateEmitter(
         WasmTargetLayout? target = null)
     {
@@ -223,7 +262,7 @@ public sealed class CallIndirectEmitterTests
             new ImplicitExceptionEmitter(layouts),
             new ValueFrameAddressEmitter(layouts),
             new NativeAbiCallEmitter(layouts, new NoInitialization(), new AddressInstructionEmitter(layouts),
-                new ImplicitExceptionEmitter(layouts)), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+                new ImplicitExceptionEmitter(layouts)), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new CallIndirectTargetMatcher());
     }
 
     private static MethodInstanceModel CreateCallable(FakeProgram program)
@@ -254,5 +293,27 @@ public sealed class CallIndirectEmitterTests
             IFunctionIndexResolver functionIndices)
         {
         }
+    }
+
+    // Every target's address is the same function; records the targets the call itself names.
+    private sealed class SharedAddressResolver(IFunctionIndexResolver inner) : IFunctionIndexResolver
+    {
+        public List<string> Called { get; } = [];
+
+        public OptionalFunctionIndex ManagedThrowFunction => inner.ManagedThrowFunction;
+
+        public int Resolve(EntityKey method) => inner.Resolve(method);
+
+        public int Resolve(string method) => inner.Resolve(method);
+
+        public int Resolve(MethodInstanceModel method)
+        {
+            Called.Add(method.CanonicalName);
+            return 7;
+        }
+
+        public int Resolve(InteropImportKey import) => inner.Resolve(import);
+
+        public int Resolve(FunctionAddress address) => 7;
     }
 }

@@ -9,6 +9,7 @@ using System.Reflection.PortableExecutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachines;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Metadata.Tests.RuntimeAsync;
@@ -41,7 +42,7 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
     private readonly MethodInstanceModel _disposeAsync;
 
     private readonly CilMethodBody _moveNextBody;
-    private readonly AsyncIteratorRewriter _rewriter;
+    private readonly IAsyncIteratorRewriter _rewriter;
 
     public AsyncIteratorRewriterDeclineTests()
     {
@@ -68,7 +69,8 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
 
         _moveNextBody = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot).ReadMethodBody(_moveNext);
         var members = MetadataCapabilityTestData.RuntimeAsyncMembers(_lease.Snapshot);
-        _rewriter = new AsyncIteratorRewriter(() => members, MetadataCapabilityTestData.Fields(_lease.Snapshot), new CilBodyLayout());
+        _rewriter = AsyncIteratorRewriterFactory.Create(() => members, MetadataCapabilityTestData.Fields(_lease.Snapshot), new CilBodyLayout(),
+            new IntegerComparisonOperationDecider());
     }
 
     public void Dispose()
@@ -82,6 +84,26 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
     {
         Assert.NotNull(Rewrite(_moveNextAsync, _moveNextBody));
         Assert.NotNull(Rewrite(_disposeAsync, _moveNextBody, DisposeBody(state: true, mode: true, unsupported: true)));
+    }
+
+    // A generic machine names its fields as instances of its instantiation.
+    [Fact]
+    public void AMachineOfFieldInstancesIsRewrittenAsOneOfDefinitions()
+    {
+        var fields = MetadataCapabilityTestData.Fields(_lease.Snapshot);
+        var instances = _moveNextBody with
+        {
+            Instructions = [.. _moveNextBody.Instructions.Select(instruction => instruction is
+            {
+                Operation: CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.StoreField,
+                Operand: CilOperand.Entity { Key: var key },
+            } && fields.GetField(key) is var definition
+                ? instruction with { Operand = new CilOperand.FieldInstance(new(definition, _moveNext.DeclaringType, definition.SignatureType)) }
+                : instruction)],
+        };
+
+        Assert.Equal(Rewrite(_moveNextAsync, _moveNextBody)!.Instructions.Select(instruction => instruction.Operation),
+            Rewrite(_moveNextAsync, instances)!.Instructions.Select(instruction => instruction.Operation));
     }
 
     public static TheoryData<string> Changes =>
@@ -168,18 +190,43 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
     [InlineData(true)]
     public void ADeclinedRewriteKeepsTheMemberAsRoslynWroteIt(bool missingMember)
     {
+        var body = Builder(new Declining(missingMember)).Build(_moveNextAsync);
+
+        Assert.Contains(body.Instructions, instruction => instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: var called } &&
+            called == "Await");
+    }
+
+    // DisposeAsync is rewritten with the MoveNextAsync of its own machine.
+    [Fact]
+    public void ARewrittenMemberIsTheBody()
+    {
+        var rewriter = new Rewriting(_moveNextBody);
+
+        Assert.Same(_moveNextBody, Builder(rewriter).Build(_disposeAsync));
+
+        Assert.Equal((_disposeAsync.Definition.Key, _moveNextAsync.Definition.Key, _moveNext.Definition.Key), rewriter.Asked);
+    }
+
+    private AsyncIteratorBodyBuilder Builder(IAsyncIteratorRewriter rewriter)
+    {
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
         object Kept(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(field => field.FieldType == type).GetValue(reader)!;
         var members = MetadataCapabilityTestData.RuntimeAsyncMembers(_lease.Snapshot);
-        var builder = new AsyncIteratorBodyBuilder((ICilDecoderFactory)Kept(typeof(ICilDecoderFactory)),
-            (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver)), MetadataCapabilityTestData.Methods(_lease.Snapshot),
-            new Declining(missingMember), () => members, new CilBodyLayout());
+        return new((ICilDecoderFactory)Kept(typeof(ICilDecoderFactory)), (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver)),
+            MetadataCapabilityTestData.Methods(_lease.Snapshot), rewriter, new KickoffAwaitBuilder(() => members, new CilBodyLayout()));
+    }
 
-        var body = builder.Build(_moveNextAsync);
+    private sealed class Rewriting(CilMethodBody rewritten) : IAsyncIteratorRewriter
+    {
+        public (EntityKey Member, EntityKey MoveNextAsync, EntityKey MoveNext) Asked { get; private set; }
 
-        Assert.Contains(body.Instructions, instruction => instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: var called } &&
-            called == "Await");
+        public CilMethodBody? Rewrite(MethodInstanceModel member, CilMethodBody memberBody, MethodInstanceModel moveNextAsync,
+            MethodInstanceModel moveNext, CilMethodBody moveNextBody)
+        {
+            Asked = (member.Definition.Key, moveNextAsync.Definition.Key, moveNext.Definition.Key);
+            return rewritten;
+        }
     }
 
     private sealed class Declining(bool missingMember) : IAsyncIteratorRewriter

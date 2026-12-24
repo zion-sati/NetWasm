@@ -67,6 +67,41 @@ public sealed class UnitModelTypeTests
         UnitModelWriter.Return(again);
     }
 
+    // An encoding inside another rents the thread's second spare: both levels' writers come back for the next answer.
+    [Fact]
+    public void ANestedRentTakesTheThreadsNextSpare()
+    {
+        var outer = UnitModelWriter.Rent();
+        var inner = UnitModelWriter.Rent();
+        inner.Type(Point);
+        UnitModelWriter.Return(inner);
+        UnitModelWriter.Return(outer);
+        var outerAgain = UnitModelWriter.Rent();
+        var innerAgain = UnitModelWriter.Rent();
+        innerAgain.Type(Point);
+        var fresh = new UnitModelWriter();
+        fresh.Type(Point);
+
+        Assert.Same(outer, outerAgain);
+        Assert.Same(inner, innerAgain);
+        Assert.Equal(fresh.ToArray(), innerAgain.ToArray());
+        UnitModelWriter.Return(innerAgain);
+        UnitModelWriter.Return(outerAgain);
+    }
+
+    // A thread keeps four spares: a fifth writer returned while four wait is let go, and the fifth rent is a new writer.
+    [Fact]
+    public void AThreadKeepsFourSpares()
+    {
+        var rented = Enumerable.Range(0, 5).Select(_ => UnitModelWriter.Rent()).ToArray();
+        foreach (var writer in rented) UnitModelWriter.Return(writer);
+        var again = Enumerable.Range(0, 5).Select(_ => UnitModelWriter.Rent()).ToArray();
+
+        Assert.Equal(Enumerable.Reverse(rented[..4]), again[..4]);
+        Assert.DoesNotContain(again[4], rented);
+        foreach (var writer in again) UnitModelWriter.Return(writer);
+    }
+
     // A writer grown past what is kept is emptied as well, its buffer and type table replaced.
     [Fact]
     public void AWriterGrownPastWhatIsKeptIsEmptiedAsWell()

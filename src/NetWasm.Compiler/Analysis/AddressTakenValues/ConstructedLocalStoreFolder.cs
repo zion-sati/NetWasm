@@ -14,9 +14,9 @@ namespace NetWasm.Compiler.Analysis.AddressTakenValues;
 // no effect, and the store still follows the construction, so a constructor that throws leaves the local unchanged.
 // Once the constructor is inlined, its branches would otherwise hold the address on the stack across blocks, where
 // the scalar replacer cannot follow it, and the local would stay in memory.
-internal static class ConstructedLocalStoreFolder
+internal sealed class ConstructedLocalStoreFolder : IConstructedLocalStoreFolder
 {
-    public static CilMethodBody Rewrite(CilMethodBody body, IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> entryStacks)
+    public CilMethodBody Fold(CilMethodBody body, IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> entryStacks)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(entryStacks);

@@ -4,6 +4,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -71,17 +72,19 @@ public sealed partial class ClampInliningCompilationTests
         }
     }
 
-    // AggressiveInlining is honored at O1, O2, O3 and Oz; Os ignores it.
+    // AggressiveInlining is honored at every optimizing level, until inlining is switched off.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1, true)]
-    [InlineData(FinalWasmOptimization.Oz, true)]
-    [InlineData(FinalWasmOptimization.Os, false)]
-    public void ClampInlinesWhereverAggressiveInliningIsHonored(FinalWasmOptimization preset, bool inlined)
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, true)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto, true)]
+    [InlineData(FinalWasmOptimization.Os, ManagedMethodInlining.Auto, true)]
+    [InlineData(FinalWasmOptimization.Os, ManagedMethodInlining.Disabled, false)]
+    public void ClampInlinesWhereverAggressiveInliningIsHonored(
+        FinalWasmOptimization preset, ManagedMethodInlining inlining, bool inlined)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("ClampPolicy", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
-            Optimization: preset));
+            Optimization: preset, OptimizationOverrides: new(ManagedMethodInlining: inlining)));
 
         var module = Path.Combine(assets.Directory, "application.wasm");
         File.WriteAllBytes(module, result.ApplicationModule);

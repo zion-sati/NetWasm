@@ -54,7 +54,7 @@ internal sealed class ConstantJoinRewriter : IMethodRewriteRule
         CilInstruction[]? rewritten = null;
         foreach (var (target, sources) in branches)
         {
-            // Every branch names an instruction (ControlTargets).
+            // Every branch names an instruction (IControlTargetFinder).
             var join = index[target];
             if (otherwiseEntered.Contains(target) || join == 0) continue;
             var fallIn = instructions[join - 1];

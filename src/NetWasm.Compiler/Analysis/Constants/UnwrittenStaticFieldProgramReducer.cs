@@ -21,7 +21,9 @@ internal sealed class UnwrittenStaticFieldProgramReducer(
     ITypeIdentityResolver typeIdentities,
     ITypeDefinitionResolver typeDefinitions,
     IMethodRepository methods,
-    IMethodSpecializer rewrites) : IReachableProgramReducer
+    IMethodSpecializer rewrites,
+    IFoldableStaticFieldClassifier foldable,
+    IConstantFieldStorageReader storages) : IReachableProgramReducer
 {
     private readonly IFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
@@ -29,6 +31,8 @@ internal sealed class UnwrittenStaticFieldProgramReducer(
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
+    private readonly IFoldableStaticFieldClassifier _foldable = foldable ?? throw new ArgumentNullException(nameof(foldable));
+    private readonly IConstantFieldStorageReader _storages = storages ?? throw new ArgumentNullException(nameof(storages));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -71,11 +75,11 @@ internal sealed class UnwrittenStaticFieldProgramReducer(
     // type has no constant load.
     private CilInstruction? Default(FieldDefinitionModel field)
     {
-        if (!StaticFieldConstantLoads.HoldsFoldableDefault(field, _typeDefinitions))
+        if (!_foldable.Classify(field))
         {
             return null;
         }
-        var (reference, type) = StaticFieldConstantLoads.Storage(field.SignatureType, _typeDefinitions)!.Value;
+        var (reference, type) = _storages.Read(field.SignatureType)!;
         return StaticFieldConstantLoads.Load(reference, type, StaticFieldConstantLoads.StackKind(reference, type), 0, 0);
     }
 

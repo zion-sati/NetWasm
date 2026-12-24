@@ -85,7 +85,7 @@ public sealed class ObjectNullCheckEliminatorTests
     {
         var calls = new CalledMethodResolverFactory().Create(ValidationTestData.Methods(), ValidationTestData.MethodInstances(),
             ValidationTestData.Symbols());
-        var receivers = new ConstructedReceiverPlanner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+        var receivers = ConstructedReceiverPlannerFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
             new StackEffectResolver(calls), calls);
         var flow = new PassThrough().Validate(new ControlFlowGraphBuilderFactory().Create().Build(Body));
 

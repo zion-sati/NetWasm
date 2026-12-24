@@ -270,6 +270,19 @@ class CompilerTestShardFilterTests(unittest.TestCase):
         self.assertTrue(all(item.display_name is None for item in items))
         self.assertEqual([2, 2, 2], [item.cases for item in items])
 
+    def test_cases_that_differ_only_in_case_are_never_split(self):
+        # VSTest's DisplayName filter ignores case, so selecting one of these alone would run the other as well, in
+        # this shard and in the one that selects the other.
+        method = "NetWasm.Compiler.Tests.CaseTests.Theory"
+        cases = [f'{method}(name: "Sin")', f'{method}(name: "sin")', f'{method}(name: "Cos")']
+
+        items = SHARDS.create_execution_items({method: cases}, {method: 900.0})
+        unrecorded = SHARDS.create_execution_items({method: cases}, {method: 20.0}, {})
+
+        for result in (items, unrecorded):
+            self.assertEqual([None], [item.display_name for item in result])
+            self.assertEqual([3], [item.cases for item in result])
+
     def test_a_theory_without_case_history_is_split(self):
         # Its weight is the average case's, which says nothing about how long
         # its cases take, so they are placed one by one.

@@ -6,8 +6,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Core.Tests;
 
-// The Invoke signatures of Action and Func, which .NET's JavaScript binding generator accepts as delegate parameters,
-// and an import whose [JSMarshalAs] does not fit its parameter.
+// The Invoke signatures of Action and Func, which .NET's JavaScript binding generator accepts as delegate parameters.
 public sealed class JavaScriptBoundaryShapesTests
 {
     private static readonly AssemblyIdentity Assembly = new("NetWasm.CoreLib");
@@ -36,15 +35,16 @@ public sealed class JavaScriptBoundaryShapesTests
         if (invoke is not null) Assert.Equal(parameters, invoke.ParameterTypes.Length);
     }
 
-    [Fact]
-    public void AnImportWhoseMarshalAsDoesNotFitItsParameterIsUnsupported()
+    [Theory]
+    [InlineData("JSObject", true, false)]
+    [InlineData("JSSubscription", false, true)]
+    [InlineData("JSHost", false, false)]
+    public void AHostObjectIsAJavaScriptObjectOrASubscription(string name, bool isObject, bool isSubscription)
     {
-        var signature = MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4) with { ParameterSignatureTypes = [Int32] };
+        var type = Named("System.Runtime.InteropServices.JavaScript", name);
 
-        var unsupported = JavaScriptBoundaryShapes.UnsupportedImport(signature, new JavaScriptMarshalAs(["String"], null), false,
-            JavaScriptBoundaryShapes.StandardDelegateInvoke);
-
-        Assert.StartsWith("JSMarshalAs<", unsupported);
+        Assert.Equal((isObject, isSubscription, isObject || isSubscription), (JavaScriptBoundaryShapes.IsJSObject(type),
+            JavaScriptBoundaryShapes.IsJSSubscription(type), JavaScriptBoundaryShapes.IsHostObject(type)));
     }
 
     private static CliTypeIdentity Named(string @namespace, string name) => CliTypeIdentity.Named(Assembly, @namespace, name, false);

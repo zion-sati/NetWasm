@@ -15,7 +15,7 @@ internal sealed class FilterEnvironmentLayoutPlanner(
     IValueLayoutProvider values,
     IArgumentTypeResolver argumentTypes,
     IArgumentSignatureTypeResolver types,
-    IExceptionGroupEnumerator exceptionGroups) : IFilterEnvironmentLayoutPlanner
+    IFilterCaptureFinder captures) : IFilterEnvironmentLayoutPlanner
 {
     public FilterEnvironmentLayout Create(
         StructuredMethod method,
@@ -27,7 +27,7 @@ internal sealed class FilterEnvironmentLayoutPlanner(
         ArgumentNullException.ThrowIfNull(rootMap);
 
         var header = method.Header;
-        if (FilterCapturedSlots.Find(method, exceptionGroups, rootMap) is not { } slots)
+        if (captures.Find(method, rootMap) is not { } slots)
         {
             return FilterEnvironmentLayout.Empty;
         }
@@ -46,7 +46,7 @@ internal sealed class FilterEnvironmentLayoutPlanner(
             size = checked(size + layouts.Target.AddressSize);
         }
         var rootSlot = 0;
-        var captures = ImmutableDictionary.CreateBuilder<CapturedSlot, FilterCapture>();
+        var captured = ImmutableDictionary.CreateBuilder<CapturedSlot, FilterCapture>();
         foreach (var slot in slots
                      .OrderBy(slot => slot.IsArgument ? 0 : 1)
                      .ThenBy(slot => slot.Index))
@@ -86,16 +86,23 @@ internal sealed class FilterEnvironmentLayoutPlanner(
             var roots = referenceOffsets
                 .Select(referenceOffset => (referenceOffset, rootSlot++))
                 .ToImmutableArray();
-            captures.Add(slot, new FilterCapture(slot, type, offset, roots));
+            captured.Add(slot, new FilterCapture(slot, type, offset, roots));
         }
         return new FilterEnvironmentLayout(
             Align(size, layouts.Target.ObjectReferenceAlignment),
             rootSlot,
             rootFrameOffset,
-            captures.ToImmutable())
+            captured.ToImmutable())
         {
             ParentRootFrameOffset = parentRootFrameOffset,
             AnchorOffsets = anchorOffsets.ToImmutable(),
+            Storage = new(0, [], [], valueLayout.TemporaryOffsets, [])
+            {
+                DirectValueLoadOffsets = valueLayout.DirectValueLoadOffsets,
+                NativeArgumentOffsets = valueLayout.NativeArgumentOffsets,
+                MemberResultOffsets = valueLayout.MemberResultOffsets,
+                CallReceiverOffsets = valueLayout.CallReceiverOffsets,
+            },
         };
     }
 

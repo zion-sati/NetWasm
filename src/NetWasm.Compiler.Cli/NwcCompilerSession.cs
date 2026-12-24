@@ -24,7 +24,7 @@ internal sealed class NwcCompilerSessionFactory(IConsole console) : INwcCompiler
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public INwcCompilerSession Create(ExternalToolCommand? wasmTools) =>
-        NwcCompilerComposition.CreateSession(_console, wasmTools, CachingWasmTools.DefaultDirectory());
+        NwcCompilerComposition.CreateSession(_console, wasmTools, CachingWasmToolsFactory.DefaultDirectory());
 }
 
 // The composition root of one compilation: the compiler with the wasm-tools the
@@ -34,7 +34,7 @@ internal static class NwcCompilerComposition
 {
     // The wasm-tools a command names, cached in the directory, if there is one.
     internal static IWasmTools Tools(IWasmTools tools, ExternalToolCommand command, string? cacheDirectory) =>
-        cacheDirectory is { } cache ? new CachingWasmTools(tools, command, cache) : tools;
+        cacheDirectory is { } cache ? CachingWasmToolsFactory.Create(tools, command, cache) : tools;
 
     public static NwcCompilerSession CreateSession(IConsole console, ExternalToolCommand? wasmTools, string? cacheDirectory)
     {

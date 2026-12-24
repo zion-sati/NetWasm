@@ -11,6 +11,7 @@ public sealed class RuntimeTypeNameFormatterTests
 {
     private static readonly AssemblyIdentity Assembly = new("type-facts");
     private static readonly Dictionary<CliTypeIdentity, string> NoParameterNames = [];
+    private static readonly RuntimeTypeNameFormatter Formatter = new(new RuntimeTypeNameReader());
 
     [Fact]
     public void FormsConstructedArrayNamesWithTheArgumentsAssembly()
@@ -26,7 +27,7 @@ public sealed class RuntimeTypeNameFormatterTests
                 "Fixtures",
                 "Fixtures.Box`1[[System.Int32, " + AssemblyName(CliTypeIdentity.Primitive("i4", CliValueKind.I4)) + "]][]",
                 "Fixtures.Box`1[System.Int32][]"),
-            RuntimeTypeNameFormatter.Format(
+            Formatter.Format(
                 7, CliTypeIdentity.SzArray(constructed), new TypeDefinitions(box, int32), NoParameterNames, AssemblyName));
     }
 
@@ -140,7 +141,7 @@ public sealed class RuntimeTypeNameFormatterTests
     {
         var parameter = CliTypeIdentity.ScopedGenericParameter("Fixtures.Box`1", method: false, 0);
 
-        var symbol = RuntimeTypeNameFormatter.Format(
+        var symbol = Formatter.Format(
             3, CliTypeIdentity.SzArray(parameter), new TypeDefinitions(), new Dictionary<CliTypeIdentity, string>
             {
                 [parameter] = "T",
@@ -175,8 +176,19 @@ public sealed class RuntimeTypeNameFormatterTests
         Assert.Equal("Fixtures.Box`1[!0]", symbol.DisplayName);
     }
 
+    [Fact]
+    public void RejectsMissingInputs()
+    {
+        var sample = Identity(Definition("Sample"));
+        var definitions = new TypeDefinitions();
+        Assert.Throws<ArgumentNullException>(() => Formatter.Format(1, null!, definitions, NoParameterNames, AssemblyName));
+        Assert.Throws<ArgumentNullException>(() => Formatter.Format(1, sample, null!, NoParameterNames, AssemblyName));
+        Assert.Throws<ArgumentNullException>(() => Formatter.Format(1, sample, definitions, null!, AssemblyName));
+        Assert.Throws<ArgumentNullException>(() => Formatter.Format(1, sample, definitions, NoParameterNames, null!));
+    }
+
     private static RuntimeTypeSymbol Format(CliTypeIdentity identity, params TypeDefinitionModel[] definitions) =>
-        RuntimeTypeNameFormatter.Format(1, identity, new TypeDefinitions(definitions), NoParameterNames, AssemblyName);
+        Formatter.Format(1, identity, new TypeDefinitions(definitions), NoParameterNames, AssemblyName);
 
     private static string AssemblyName(CliTypeIdentity type) => "Assembly of " + type.CanonicalName;
 

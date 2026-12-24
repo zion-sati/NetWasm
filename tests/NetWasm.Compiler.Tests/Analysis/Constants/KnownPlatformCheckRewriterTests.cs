@@ -42,7 +42,7 @@ public sealed class KnownPlatformCheckRewriterTests
             ],
         };
 
-        var rewritten = new KnownPlatformCheckRewriter(new OperandMethods()).Rewrite(body);
+        var rewritten = new KnownPlatformCheckRewriter(new OperandMethods(), new ControlTargetFinder()).Rewrite(body);
 
         if (!folds)
         {

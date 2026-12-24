@@ -23,7 +23,8 @@ internal interface ICachedDelegateCreationView
 // bound a protected region inside it.
 internal sealed class CachedDelegateCreationView(
     ICachedDelegateFieldClassifier cachedFields,
-    ICalledMethodResolver calledMethods) : ICachedDelegateCreationView
+    ICalledMethodResolver calledMethods,
+    INonFallthroughEntryFinder entries) : ICachedDelegateCreationView
 {
     // The window's instructions past nops; the target, fifth, is matched on its own.
     private static readonly CilOperation[] Shape =
@@ -35,16 +36,17 @@ internal sealed class CachedDelegateCreationView(
 
     private readonly ICachedDelegateFieldClassifier _cachedFields = cachedFields ?? throw new ArgumentNullException(nameof(cachedFields));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody AsCreated(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         CilInstruction[]? created = null;
-        HashSet<int>? entered = null;
+        IReadOnlySet<int>? entered = null;
         for (var start = 0; start < body.Instructions.Length; start++)
         {
             if (body.Instructions[start].Operation == CilOperation.LoadStaticField &&
-                Window(body, start, entered ??= CachedDelegateFieldClassifier.Entered(body)) is { } window)
+                Window(body, start, entered ??= _entries.Find(body)) is { } window)
             {
                 created ??= [.. body.Instructions];
                 foreach (var position in window[..4])
@@ -62,14 +64,15 @@ internal sealed class CachedDelegateCreationView(
 
     // The indices of the window's nine instructions, when the window starts at `start` and its field holds only the
     // delegate it makes.
-    private int[]? Window(CilMethodBody body, int start, HashSet<int> entered)
+    private int[]? Window(CilMethodBody body, int start, IReadOnlySet<int> entered)
     {
+        var sequence = new InstructionSequence(body.Instructions);
         var window = new int[Shape.Length];
         window[0] = start;
         for (var position = 1; position < Shape.Length; position++)
         {
-            window[position] = Next(body, window[position - 1]);
-            if (window[position] < 0)
+            window[position] = sequence.Next(window[position - 1]);
+            if (window[position] == body.Instructions.Length)
             {
                 return null;
             }
@@ -94,16 +97,5 @@ internal sealed class CachedDelegateCreationView(
             _cachedFields.HoldsOnly(field, constructor, method)
                 ? window
                 : null;
-    }
-
-    // The index of the closest instruction after `index` that is no nop, or -1.
-    private static int Next(CilMethodBody body, int index)
-    {
-        do
-        {
-            index++;
-        }
-        while (index < body.Instructions.Length && body.Instructions[index].Operation == CilOperation.Nop);
-        return index < body.Instructions.Length ? index : -1;
     }
 }

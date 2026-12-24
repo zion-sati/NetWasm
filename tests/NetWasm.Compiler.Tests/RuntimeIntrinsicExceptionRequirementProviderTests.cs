@@ -83,7 +83,7 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             return token[0] switch
             {
                 'v' => CliTypeIdentity.GenericInstantiation(
-                    CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", true), [primitive]),
+                    CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", true), [primitive]),
                 'p' => CliTypeIdentity.UnmanagedPointer(primitive),
                 _ => primitive,
             };

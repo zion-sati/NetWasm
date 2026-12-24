@@ -253,11 +253,7 @@ internal sealed class StaticDataViewEliminator(
             return false;
         }
 
-        var returnType = target.Signature.ReturnSignatureType;
-        while (returnType.Shape == CliTypeShape.Modified)
-        {
-            returnType = returnType.ElementType!;
-        }
+        var returnType = target.Signature.ReturnSignatureType.Unmodified();
         return returnType.Shape == CliTypeShape.ManagedByReference &&
             returnType.ElementType!.Equals(view.ElementType);
     }

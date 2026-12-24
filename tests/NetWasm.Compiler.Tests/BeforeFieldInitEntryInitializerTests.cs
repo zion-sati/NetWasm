@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -337,29 +338,21 @@ public sealed class BeforeFieldInitEntryInitializerTests
             _ => plain,
         };
         var program = new Program(beforeFieldInit: true);
-        var initializer = new BeforeFieldInitEntryInitializer(new ControlFlowGraphBuilderFactory().Create(), program, program,
-            program, enabled: body != "disabled");
+        var initializer = BeforeFieldInitEntryInitializerFactory.Create(new ControlFlowGraphBuilderFactory().Create(), program, program,
+            Accesses, new StaticFieldOwnerReader(program), Entries, enabled: body != "disabled");
 
         Assert.Equal(body == "moved", !ReferenceEquals(input, initializer.Rewrite(input)));
     }
 
-    [Fact]
-    public void ItNeedsEachCollaborator()
-    {
-        var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var program = new Program(beforeFieldInit: true);
-        Assert.Equal("graphs", Assert.Throws<ArgumentNullException>(() => new BeforeFieldInitEntryInitializer(null!, program, program, program, true)).ParamName);
-        Assert.Equal("types", Assert.Throws<ArgumentNullException>(() => new BeforeFieldInitEntryInitializer(graphs, null!, program, program, true)).ParamName);
-        Assert.Equal("methods", Assert.Throws<ArgumentNullException>(() => new BeforeFieldInitEntryInitializer(graphs, program, null!, program, true)).ParamName);
-        Assert.Equal("fields", Assert.Throws<ArgumentNullException>(() => new BeforeFieldInitEntryInitializer(graphs, program, program, null!, true)).ParamName);
-        Assert.Throws<ArgumentNullException>(() => Initializer().Rewrite(null!));
-    }
-
-    private static BeforeFieldInitEntryInitializer Initializer(bool beforeFieldInit = true)
+    private static IBeforeFieldInitEntryInitializer Initializer(bool beforeFieldInit = true)
     {
         var program = new Program(beforeFieldInit);
-        return new(new ControlFlowGraphBuilderFactory().Create(), program, program, program, enabled: true);
+        return BeforeFieldInitEntryInitializerFactory.Create(new ControlFlowGraphBuilderFactory().Create(), program, program, Accesses, new StaticFieldOwnerReader(program),
+            Entries, enabled: true);
     }
+
+    private static readonly StaticFieldAccessClassifier Accesses = new();
+    private static readonly EntryStaticAccessReader Entries = new(Accesses);
 
     private static CilInstruction Arg(int offset = 0) => I(offset, CilOperation.LoadArgument, new CilOperand.Index(0));
 

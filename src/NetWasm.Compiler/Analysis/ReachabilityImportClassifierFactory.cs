@@ -5,6 +5,7 @@ using NetWasm.Compiler.Core.GenericConstraints;
 using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Analysis.Reachability.ImportReading;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
 
@@ -29,15 +30,51 @@ internal sealed class ReachabilityImportClassifierFactory(
         IRuntimeIntrinsicRegistry intrinsics,
         ISymbolFormatter symbols,
         IClosedGenericConstraintValidator constraints) =>
-        new DiagnosticReachabilityImportClassifier(new GenericConstraintValidatingImportClassifier(new ReachabilityImportClassifier(
-            types,
-            typeDefinitions,
-            methods,
-            delegateTypes,
-            javaScriptAsyncBindings,
+        new DiagnosticReachabilityImportClassifier(new GenericConstraintValidatingImportClassifier(
+            Compose(
+                types,
+                typeDefinitions,
+                methods,
+                delegateTypes,
+                javaScriptAsyncBindings,
+                intrinsics,
+                symbols,
+                _enumMetadataRequirements,
+                _nativeDeclarations,
+                conversions),
+            constraints), new CompilerDiagnosticProvenanceBinder());
+
+    // The classifier over its readers.
+    internal static ReachabilityImportClassifier Compose(
+        ITypeFinder typeFinder,
+        ITypeDefinitionResolver typeDefinitions,
+        IMethodRepository methods,
+        IDelegateTypeRecognizer delegateTypes,
+        IJavaScriptAsyncBindingResolver javaScriptAsyncBindings,
+        IRuntimeIntrinsicRegistry intrinsics,
+        ISymbolFormatter symbols,
+        IEnumMetadataRequirementClassifier enumMetadataRequirements,
+        INativeDeclarationValidator nativeDeclarations,
+        IJavaScriptConversionResolver conversions)
+    {
+        var arrays = new HostArrayReader(typeFinder);
+        var objects = new HostObjectReader(typeDefinitions);
+        var boundaryConversions = new BoundaryConversionCollector(conversions);
+        var strings = new AllocatedStringReader(typeFinder);
+        return new(
+            new NativeImportReader(nativeDeclarations, typeDefinitions),
+            new AsyncBoundaryReader(javaScriptAsyncBindings, typeDefinitions),
             intrinsics,
-            symbols,
-            _enumMetadataRequirements,
-            _nativeDeclarations,
-            conversions), constraints), new CompilerDiagnosticProvenanceBinder());
+            new IntrinsicRequirementReader(
+                new EnumIntrinsicReader(enumMetadataRequirements, typeDefinitions, strings),
+                strings,
+                new IntrinsicHelperResolver(typeFinder, methods)),
+            new JavaScriptImportReader(
+                new HostCallbackReader(delegateTypes, typeDefinitions, methods, typeFinder, objects, arrays),
+                arrays,
+                objects,
+                boundaryConversions),
+            new ExportConversionReader(boundaryConversions),
+            symbols);
+    }
 }

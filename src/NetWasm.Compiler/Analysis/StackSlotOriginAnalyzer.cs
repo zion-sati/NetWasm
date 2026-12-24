@@ -43,8 +43,10 @@ internal sealed class StackSlotOrigins(
 // StaticReferenceTypeAnalyzer runs, with every handler and filter starting from values of unknown origin. Where
 // paths meet with different producers the slot is unknown and both producers count as read elsewhere. Each slot
 // changes once at most, from one producer to unknown, so a block is analyzed a bounded number of times.
-internal sealed class StackSlotOriginAnalyzer(ICalledMethodResolver calls) : IStackSlotOriginAnalyzer
+internal sealed class StackSlotOriginAnalyzer(IPushedValueCounter pushes) : IStackSlotOriginAnalyzer
 {
+    private readonly IPushedValueCounter _pushes = pushes ?? throw new ArgumentNullException(nameof(pushes));
+
     public StackSlotOrigins Analyze(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
@@ -142,7 +144,7 @@ internal sealed class StackSlotOriginAnalyzer(ICalledMethodResolver calls) : ISt
     private void Transfer(
         CilInstruction instruction, int index, int outgoing, List<int?> stack, Dictionary<int, HashSet<int>> consumers)
     {
-        var pushed = instruction.Operation == CilOperation.Duplicate ? 2 : StackPushes.Of(instruction, calls);
+        var pushed = _pushes.Count(instruction);
         var remaining = Math.Max(0, outgoing - pushed);
         for (var slot = remaining; slot < stack.Count; slot++)
         {

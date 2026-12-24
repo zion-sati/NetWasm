@@ -37,7 +37,7 @@ internal sealed class MetadataUnsafeAccessorConstraintReader(
         GenericParameterHandleCollection handles)
     {
         var reader = assembly.Reader;
-        var provider = new SignatureTypeProvider(assembly.Identity, reader, assembly.AssemblyIdentityAliases);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, reader, assembly.AssemblyIdentityAliases);
         var parameters = ImmutableArray.CreateBuilder<UnsafeAccessorGenericParameterConstraints>();
         foreach (var handle in handles)
         {

@@ -214,13 +214,18 @@ public sealed class TypeSwitchPartitionerTests
     [Fact]
     public void RejectsMissingDependenciesAndGraph()
     {
-        Assert.Throws<ArgumentNullException>(() => new TypeSwitchPartitioner(null!, new DominatorTreeBuilder()));
-        Assert.Throws<ArgumentNullException>(() => new TypeSwitchPartitioner(TypeComparisonSiteFinderTests.Finder(), null!));
+        var sites = TypeComparisonSiteFinderTests.Finder();
+        var dominance = new ExceptionalDominanceAnalyzer(new DominatorTreeBuilder());
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchPartitioner(null!, dominance, new TypeComparisonGuardFinder(), new TypeSwitchRegionAssigner()));
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchPartitioner(sites, null!, new TypeComparisonGuardFinder(), new TypeSwitchRegionAssigner()));
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchPartitioner(sites, dominance, null!, new TypeSwitchRegionAssigner()));
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchPartitioner(sites, dominance, new TypeComparisonGuardFinder(), null!));
         Assert.Throws<ArgumentNullException>(() => Partitioner().Partition(null!));
     }
 
     internal static TypeSwitchPartitioner Partitioner() =>
-        new(TypeComparisonSiteFinderTests.Finder(), new DominatorTreeBuilder());
+        new(TypeComparisonSiteFinderTests.Finder(), new ExceptionalDominanceAnalyzer(new DominatorTreeBuilder()),
+            new TypeComparisonGuardFinder(), new TypeSwitchRegionAssigner());
 
     private static ControlFlowGraph Graph(CilMethodBody body) => new ControlFlowGraphBuilderFactory().Create().Build(body);
 }

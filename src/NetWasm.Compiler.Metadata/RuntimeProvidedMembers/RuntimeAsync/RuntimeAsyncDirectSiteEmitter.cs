@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
@@ -21,8 +22,8 @@ internal interface IRuntimeAsyncDirectSiteEmitter
 // that runs a separate body (RuntimeAsyncBodies, RuntimeAsyncBodyPlacement) is called at its body, in Direct mode, with no request and no entry, where
 // the program changes no ambient context (RuntimeAsync.ContextsMayChange, which the compiler folds): the entry's catch
 // would only have put the caller's contexts back. The call keeps its opcode, so a callvirt still tests the receiver.
-internal sealed class RuntimeAsyncDirectSiteEmitter(Func<IRuntimeAsyncMemberResolver> members, IMethodRepository methods,
-    IRuntimeAsyncBodyPlacement bodies)
+internal sealed class RuntimeAsyncDirectSiteEmitter(Func<IRuntimeAsyncMemberResolver> members, IRuntimeAsyncBodyResolver bodies,
+    IRuntimeAsyncBodyPlacement placement)
     : IRuntimeAsyncDirectSiteEmitter
 {
     private const int DirectMode = 1;
@@ -39,7 +40,7 @@ internal sealed class RuntimeAsyncDirectSiteEmitter(Func<IRuntimeAsyncMemberReso
             Call(runtime.Resolve(RuntimeAsyncMember.Helper("CallDirect"))),
             site.Call,
         ];
-        if (!bodies.Separates(site.Callee.Definition)) return request;
+        if (!placement.Separates(site.Callee.Definition)) return request;
         var viaEntry = new CilBodyLabel();
         var called = new CilBodyLabel();
         return
@@ -47,7 +48,7 @@ internal sealed class RuntimeAsyncDirectSiteEmitter(Func<IRuntimeAsyncMemberReso
             Call(runtime.Resolve(RuntimeAsyncMember.Helper("ContextsMayChange"))),
             Branch(CilOperation.BranchIfTrue, viaEntry),
             Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(DirectMode)),
-            site.Call with { Operand = new CilOperand.MethodInstance(RuntimeAsyncBodies.For(methods, site.Callee)) },
+            site.Call with { Operand = new CilOperand.MethodInstance(bodies.Resolve(site.Callee)) },
             Branch(CilOperation.Branch, called),
             Mark(viaEntry),
             .. request,

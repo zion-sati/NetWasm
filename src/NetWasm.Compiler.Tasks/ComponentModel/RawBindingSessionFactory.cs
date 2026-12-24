@@ -41,7 +41,7 @@ internal sealed class RawBindingSession(
         var imported = plan.ObservedImports.Select(import => import.Identity.Module)
             .ToHashSet(StringComparer.Ordinal);
         return new(
-            _adapters.WriteDeployment(new(projection.AdapterPlans)),
+            _adapters.Write(new(projection.AdapterPlans)),
             projection.RequiredImports)
         {
             ImportModules = request.Source.InteropManifest.ImportModules.IsDefault

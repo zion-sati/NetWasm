@@ -35,7 +35,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source) { FailingForks = [2] };
-        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunner.Shared);
 
         Assert.Throws<InvalidOperationException>(() => factory.Create());
 
@@ -51,7 +51,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source) { FailingForks = [3, 1] };
-        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunner.Shared);
 
         var failure = Assert.Throws<InvalidOperationException>(() => factory.Create());
 
@@ -65,7 +65,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source);
-        var factory = new ManagedBodyBatchEmitterFactory(source, 2, workers);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 2, workers, LargeStackWorkRunner.Shared);
 
         using (factory.Create())
         {
@@ -81,12 +81,9 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     public void BatchRethrowsTheFirstMethodFailureWithoutPublishingForks()
     {
         var publisher = new RecordingPublisher();
-        var provider = new TrackedDisposable();
-        var worker = new ManagedBodyWorker(provider, null!, null!,
-            new MethodBufferedLogger(
-                NullLogger<WasmModuleEmitterFactory>.Instance));
-        var batch = new ManagedBodyBatchEmitter(
-            new ManagedLayoutForks([], publisher), [worker]);
+        var source = new FakeForkSource(publisher);
+        var workers = new FakeWorkerFactory(source);
+        var batch = new ManagedBodyBatchEmitterFactory(source, 1, workers, LargeStackWorkRunner.Shared).Create();
         var key = new EntityKey(new AssemblyIdentity("Failure"), 1);
 
         Assert.Throws<KeyNotFoundException>(() => batch.Emit(
@@ -100,93 +97,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
 
         Assert.False(publisher.Published);
         batch.Dispose();
-        Assert.True(provider.Disposed);
-    }
-
-    // Bodies are consumed in order a window at a time, while the workers emit the next window, which starts only once
-    // the window before it is published. So what a body carries until it is consumed (with compiled units on, its
-    // queries) lives for two windows, not the whole set.
-    [Fact]
-    public void BatchConsumesEachWindowInOrderWhileEmittingTheNext()
-    {
-        var publisher = new CountingPublisher();
-        static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
-            new MethodBufferedLogger(NullLogger<WasmModuleEmitterFactory>.Instance));
-        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], publisher), [Worker(), Worker()]);
-        var window = ManagedBodyBatchEmitter.Window;
-        var count = 2 * window + 3;
-        var consumedCount = 0;
-        var consumedWhenEmitted = new int[count];
-        var publishedWhenEmitted = new int[count];
-        var consumed = new List<int>();
-
-        batch.Run(count, (index, _) =>
-        {
-            consumed.Add(index);
-            Interlocked.Increment(ref consumedCount);
-        }, prepare: null, (_, index) =>
-        {
-            consumedWhenEmitted[index] = Volatile.Read(ref consumedCount);
-            publishedWhenEmitted[index] = publisher.Count;
-            return null!;
-        });
-
-        Assert.Equal(Enumerable.Range(0, count), consumed);
-        Assert.All(Enumerable.Range(0, count), index =>
-        {
-            var emitted = index / window;
-            Assert.Equal(emitted, publishedWhenEmitted[index]);
-            Assert.InRange(consumedWhenEmitted[index], Math.Max(0, emitted - 1) * window, emitted * window);
-        });
-        Assert.Equal(3, publisher.Count);
-    }
-
-    // Each window is prepared once, with its first index and all its bodies, before any of them is consumed. One worker
-    // consumes a window before emitting the next on the calling thread; an empty batch emits and consumes nothing.
-    [Theory]
-    [InlineData(2, 2, 3)]
-    [InlineData(1, 2, 3)]
-    [InlineData(2, 0, 0)]
-    public void EachWindowIsPreparedBeforeItsBodiesAreConsumed(int workerCount, int windows, int extra)
-    {
-        static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
-            new MethodBufferedLogger(NullLogger<WasmModuleEmitterFactory>.Instance));
-        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], new CountingPublisher()),
-            [.. Enumerable.Range(0, workerCount).Select(_ => Worker())]);
-        var count = ManagedBodyBatchEmitter.Window * windows + extra;
-        var events = new List<string>();
-        var emitted = 0;
-
-        batch.Run(count, (index, _) => events.Add($"consume {index}"),
-            (start, results) => events.Add($"prepare {start} {results.Count}"), (_, _) =>
-            {
-                Interlocked.Increment(ref emitted);
-                return null!;
-            });
-
-        var expected = new List<string>();
-        for (var start = 0; start < count; start += ManagedBodyBatchEmitter.Window)
-        {
-            var length = Math.Min(ManagedBodyBatchEmitter.Window, count - start);
-            expected.Add($"prepare {start} {length}");
-            expected.AddRange(Enumerable.Range(start, length).Select(static index => $"consume {index}"));
-        }
-        Assert.Equal(expected, events);
-        Assert.Equal(count, emitted);
-    }
-
-    // A failure consuming a window is thrown, though the next window was being emitted beside it.
-    [Fact]
-    public void AConsumerFailureIsThrownWhileTheNextWindowIsEmitted()
-    {
-        static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
-            new MethodBufferedLogger(NullLogger<WasmModuleEmitterFactory>.Instance));
-        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], new CountingPublisher()), [Worker(), Worker()]);
-
-        var failure = Assert.Throws<InvalidOperationException>(() => batch.Run(ManagedBodyBatchEmitter.Window + 1,
-            (index, _) => throw new InvalidOperationException($"consuming {index}"), prepare: null, (_, _) => null!));
-
-        Assert.Equal("consuming 0", failure.Message);
+        Assert.True(Assert.Single(workers.Disposables).Disposed);
     }
 
     [Fact]
@@ -204,7 +115,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
         Assert.True(owner.Disposed);
     }
 
-    private sealed class FakeForkSource : IManagedLayoutForkSource
+    private sealed class FakeForkSource(IManagedLayoutForkPublisher? publisher = null) : IManagedLayoutForkSource
     {
         public int RequestedCount { get; private set; }
         public ImmutableArray<ManagedLayoutFork> Forks { get; private set; } = [];
@@ -215,19 +126,13 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
             Forks = [.. Enumerable.Range(0, workerCount)
                 .Select(_ => new ManagedLayoutFork(
                     new UnusedValueLayouts(), new UnusedFieldLayouts()))];
-            return new(Forks, new NoOpPublisher());
+            return new(Forks, publisher ?? new NoOpPublisher());
         }
     }
 
     private sealed class NoOpPublisher : IManagedLayoutForkPublisher
     {
         public void Publish() { }
-    }
-
-    private sealed class CountingPublisher : IManagedLayoutForkPublisher
-    {
-        public int Count { get; private set; }
-        public void Publish() => Count++;
     }
 
     private sealed class RecordingPublisher : IManagedLayoutForkPublisher

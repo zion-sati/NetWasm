@@ -76,6 +76,11 @@ public sealed record WasmOptimizationOverrides(
     ManagedConditionalSelects ConditionalSelects = ManagedConditionalSelects.Auto,
     ManagedByRefNullCheckElimination ByRefNullCheckElimination = ManagedByRefNullCheckElimination.Auto,
     ManagedKnownArgumentSpecialization KnownArgumentSpecialization = ManagedKnownArgumentSpecialization.Auto,
+    ManagedDeadLoopDeletion DeadLoopDeletion = ManagedDeadLoopDeletion.Auto,
     // Has wasm-opt merge functions that differ only in constants and call targets. Opt-in: the output then needs
     // typed function references, and the merged functions call through them.
-    bool MergeSimilarFunctions = false);
+    bool MergeSimilarFunctions = false,
+    ManagedTailRecursionElimination TailRecursionElimination = ManagedTailRecursionElimination.Auto,
+    ManagedDeadValueElimination DeadValueElimination = ManagedDeadValueElimination.Auto,
+    ManagedStaticPreinitialization StaticPreinitialization = ManagedStaticPreinitialization.Auto,
+    ManagedConstantMathFolding ConstantMathFolding = ManagedConstantMathFolding.Auto);

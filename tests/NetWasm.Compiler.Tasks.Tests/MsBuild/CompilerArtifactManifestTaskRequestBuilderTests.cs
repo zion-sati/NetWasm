@@ -4,6 +4,7 @@
 using System.Collections;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.Tests.MsBuild;
@@ -22,7 +23,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
             alsoInReferenceList ? [new TaskItem("library.dll"), view] : [new TaskItem("library.dll")],
             [], null, [], MetadataReferences: [view]);
 
-        var request = new CompilerArtifactManifestTaskRequestBuilder().Build(input);
+        var request = new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()).Build(input);
 
         Assert.Equal(["InputAssembly", "Reference", "MetadataReference"],
             request.Inputs.Select(item => item.Kind));
@@ -52,7 +53,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
             "runtime/runtime-abi.json",
             [artifact]);
 
-        var request = new CompilerArtifactManifestTaskRequestBuilder().Build(input);
+        var request = new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()).Build(input);
 
         Assert.Equal("obj/manifest.json", request.ManifestPath);
         Assert.Equal("/project", request.ProjectDirectory);
@@ -74,7 +75,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
             CompilationIdentityPath: "obj/compilation.identity",
             WitInputs: [new TaskItem("worker/world.wit"), new TaskItem("worker/deps/platform.wit")]);
         var builder = Assert.IsAssignableFrom<ICompilerArtifactManifestTaskRequestBuilder>(
-            new CompilerArtifactManifestTaskRequestBuilder());
+            new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()));
 
         var request = builder.Build(input);
 
@@ -103,7 +104,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
             null,
             [new TaskItem("app.wasm")]);
 
-        var request = new CompilerArtifactManifestTaskRequestBuilder().Build(input);
+        var request = new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()).Build(input);
 
         var output = Assert.Single(request.Outputs);
         Assert.Equal("Unknown", output.Kind);
@@ -122,7 +123,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
             [new ItemWithoutFullPath("Program.cs"), new ItemWithoutFullPath("obj/generated.cs")],
             null, [], generatedRoot, WitInputs: []);
         var builder = Assert.IsAssignableFrom<ICompilerArtifactManifestTaskRequestBuilder>(
-            new CompilerArtifactManifestTaskRequestBuilder());
+            new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()));
 
         var result = builder.Build(input);
 
@@ -154,7 +155,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
             [],
             "obj");
 
-        var request = new CompilerArtifactManifestTaskRequestBuilder().Build(input);
+        var request = new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()).Build(input);
 
         var source = Assert.Single(request.Inputs, static item => item.Kind == "Source");
         Assert.Equal("Program.cs", source.Path);
@@ -185,7 +186,7 @@ public sealed class CompilerArtifactManifestTaskRequestBuilderTests
                 [new TaskItem(Path.Combine(link, "Program.cs")), new TaskItem(Path.Combine(project, "obj", "Attributes.cs"))],
                 null, [], "obj", WitInputs: []);
 
-            var request = new CompilerArtifactManifestTaskRequestBuilder().Build(input);
+            var request = new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver()).Build(input);
 
             var source = Assert.Single(request.Inputs, static item => item.Kind == "Source");
             Assert.Equal(Path.Combine(link, "Program.cs"), source.Path);

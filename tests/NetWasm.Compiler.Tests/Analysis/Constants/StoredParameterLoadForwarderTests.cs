@@ -182,7 +182,8 @@ public sealed class StoredParameterLoadForwarderTests
     [Fact]
     public void ItRejectsAMissingResolverAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new StoredParameterLoadForwarder(null!));
+        Assert.Throws<ArgumentNullException>(() => new StoredParameterLoadForwarder(null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new StoredParameterLoadForwarder(new StackEffectResolver(OperandCalledMethodResolver.Instance), null!));
         Assert.Throws<ArgumentNullException>(() => Forwarder().Rewrite(null!));
     }
 
@@ -288,5 +289,6 @@ public sealed class StoredParameterLoadForwarderTests
         return rewritten;
     }
 
-    private static StoredParameterLoadForwarder Forwarder() => new(new StackEffectResolver(OperandCalledMethodResolver.Instance));
+    private static StoredParameterLoadForwarder Forwarder() =>
+        new(new StackEffectResolver(OperandCalledMethodResolver.Instance), new NonFallthroughEntryFinder());
 }

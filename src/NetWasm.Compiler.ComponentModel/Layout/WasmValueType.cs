@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.ComponentModel.Layout;
 // reference's byte (ref or ref null) and its heap type, a signed LEB128 that is a type index or, below zero, an
 // abstract heap type. A build that merges similar functions passes typed references to the functions a merged body
 // calls.
-internal readonly record struct WasmValueType(byte Code, int HeapType = 0)
+public readonly record struct WasmValueType(byte Code, int HeapType = 0)
 {
     private const byte NullableReference = 0x63;
     private const byte Reference = 0x64;
@@ -22,7 +22,7 @@ internal readonly record struct WasmValueType(byte Code, int HeapType = 0)
         return code is NullableReference or Reference ? new(code, HeapTypeAt(bytes, ref at)) : new(code);
     }
 
-    public void Write(WasmMergeSink sink)
+    internal void Write(WasmMergeSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
         sink.Byte(Code);

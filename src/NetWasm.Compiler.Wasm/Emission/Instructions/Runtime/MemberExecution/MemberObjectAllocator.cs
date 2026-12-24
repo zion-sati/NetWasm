@@ -7,7 +7,7 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Core.Types;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -20,7 +20,8 @@ internal sealed class MemberObjectAllocator(
     IAddressInstructionEmitter addresses,
     IRuntimeImportResolver runtimeImports,
     IImplicitExceptionEmitter exceptions,
-    IRootPublicationEmitter roots) : IMemberObjectAllocator
+    IRootPublicationEmitter roots,
+    IObjectAllocationCallEmitter allocationCalls) : IMemberObjectAllocator
 {
     private readonly ITypeLayoutProvider _types = types ??
         throw new ArgumentNullException(nameof(types));
@@ -32,6 +33,8 @@ internal sealed class MemberObjectAllocator(
         throw new ArgumentNullException(nameof(exceptions));
     private readonly IRootPublicationEmitter _roots = roots ??
         throw new ArgumentNullException(nameof(roots));
+    private readonly IObjectAllocationCallEmitter _allocationCalls = allocationCalls ??
+        throw new ArgumentNullException(nameof(allocationCalls));
 
     public void Allocate(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, CliTypeIdentity type,
         int destinationLocal, bool rooted)
@@ -76,7 +79,7 @@ internal sealed class MemberObjectAllocator(
         }
         else
         {
-            ObjectAllocationCall.Emit(code, _addresses, _runtimeImports, target, layout);
+            _allocationCalls.Emit(code, target.ObjectAllocation, layout);
         }
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,

@@ -262,7 +262,7 @@ public sealed class MetadataFieldReferenceResolverTests
     {
         using var assets = TestAssets.Create();
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CoreLib);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
         var candidate = FindFieldReference(assembly, provider);
         var source = new MetadataAssemblySnapshot(
             assembly.Identity,

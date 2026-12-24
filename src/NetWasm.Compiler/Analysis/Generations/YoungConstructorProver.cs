@@ -20,17 +20,20 @@ internal interface IYoungConstructorProver
 
 // A class constructor's this is young when it starts if every way the program reaches the constructor passes an
 // object allocated since the last collection. newobj allocates one and calls the constructor at once, and a
-// constructor that chains to another before anything in it can collect (YoungConstructorChains) passes its own
+// constructor that chains to another before anything in it can collect (IYoungConstructorChainReader) passes its own
 // this, young when its own was. Any other reference, a direct call on another object, a function pointer, a method
 // handle, a delegate or member execution, can pass an older object: it disproves the constructor it names, and
 // those that constructor chains to. A definition is judged as a whole, as the receiver proof judges it.
 internal sealed class YoungConstructorProver(
-    ICalledMethodResolver calledMethods,
+    IYoungConstructorChainReader chains,
+    IInstanceMethodReferenceReader references,
+    IInvokedMethodReader invoked,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks) : IYoungConstructorProver
 {
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ??
-        throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IYoungConstructorChainReader _chains = chains ?? throw new ArgumentNullException(nameof(chains));
+    private readonly IInstanceMethodReferenceReader _references = references ?? throw new ArgumentNullException(nameof(references));
+    private readonly IInvokedMethodReader _invoked = invoked ?? throw new ArgumentNullException(nameof(invoked));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
 
@@ -43,9 +46,9 @@ internal sealed class YoungConstructorProver(
         var bodies = program.Methods.Values.Concat(program.ConstructedMethods.Values).ToArray();
         foreach (var method in bodies)
         {
-            var young = YoungConstructorChains.Of(method.Method, method.Body).ToDictionary(
+            var young = _chains.Read(method.Method, method.Body).ToDictionary(
                 static chain => chain.Index, static chain => chain.Target);
-            foreach (var (index, target) in InstanceMethodReferences.Of(method.Body, _calledMethods))
+            foreach (var (index, target) in _references.Read(method.Body))
             {
                 if (!ConstructorReceivers.IsInstanceConstructor(target)) continue;
                 if (young.ContainsKey(index))
@@ -58,7 +61,7 @@ internal sealed class YoungConstructorProver(
                 disproven.Add(target.Definition.Key);
             }
         }
-        foreach (var target in InstanceMethodReferences.Invoked(program))
+        foreach (var target in _invoked.Read(program))
         {
             if (ConstructorReceivers.IsInstanceConstructor(target)) disproven.Add(target.Definition.Key);
         }
@@ -72,8 +75,8 @@ internal sealed class YoungConstructorProver(
                 if (disproven.Add(callee)) pending.Enqueue(callee);
             }
         }
-        var methods = program.Methods.ToBuilder();
-        var constructedMethods = program.ConstructedMethods.ToBuilder();
+        var methods = program.Methods.ToDictionary();
+        var constructedMethods = program.ConstructedMethods.ToDictionary();
         foreach (var method in bodies)
         {
             if (!ConstructorReceivers.IsInstanceConstructor(method.Method) ||
@@ -89,7 +92,11 @@ internal sealed class YoungConstructorProver(
                 constructedMethods[method.Method.CanonicalName] = proven;
             }
         }
-        return program with { Methods = methods.ToImmutable(), ConstructedMethods = constructedMethods.ToImmutable() };
+        return program with
+        {
+            Methods = ProgramCollections.Adopt(methods),
+            ConstructedMethods = ProgramCollections.Adopt(constructedMethods),
+        };
     }
 }
 
@@ -122,7 +129,9 @@ internal sealed class YoungConstructorProverFactory(
         IMethodInstanceResolver methodInstances,
         ISymbolFormatter symbols) =>
         new YoungConstructorProver(
-            _calledMethods.Create(methods, methodInstances, symbols),
+            new YoungConstructorChainReader(),
+            new InstanceMethodReferenceReader(_calledMethods.Create(methods, methodInstances, symbols)),
+            new InvokedMethodReader(),
             _graphBuilders.Create(),
             _stackValidators.Create(types, fields, methods));
 }

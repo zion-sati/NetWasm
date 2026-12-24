@@ -160,7 +160,7 @@ public sealed class SpeedInliningCompilationTests
     }
 
     // Guid.Equals(Guid) => EqualsCore(this, g): a wrapper within the JIT's 16 IL bytes of a callee asking to be inlined
-    // that is past the composed budget. Called in a loop, O3 takes it as O2 and Oz do (by the always-inline rule), so
+    // that is past the composed budget. Called in a loop, every inlining level takes it (by the always-inline rule), so
     // no call to it, nor the value frame its call entered for the argument's address, is left in the loop.
     private const string WrapperSource = """
         using System.Runtime.CompilerServices;
@@ -204,14 +204,8 @@ public sealed class SpeedInliningCompilationTests
             [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: preset));
         var methods = result.Program.Methods.Values.Select(Name).ToHashSet();
 
-        // O1 takes only what a callee asks for, so the wrapper stays a call there, with EqualsCore inlined into it.
         string[] inlined = ["Wide::Equals", "Wide::EqualsCore"];
-        string[] remaining = preset switch
-        {
-            FinalWasmOptimization.None => inlined,
-            FinalWasmOptimization.O1 => ["Wide::Equals"],
-            _ => [],
-        };
+        string[] remaining = preset == FinalWasmOptimization.None ? inlined : [];
         Assert.Equal(remaining, inlined.Where(methods.Contains));
         foreach (var input in new[] { 0, 5, 8 })
         {

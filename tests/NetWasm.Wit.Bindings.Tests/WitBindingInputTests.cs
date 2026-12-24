@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Wit.Bindings;
 
 namespace NetWasm.Wit.Bindings.Tests;
@@ -89,5 +90,6 @@ public sealed class WitBindingInputTests
         WitBindingCompositionRoot.Create(),
         new WitBindingSourceAccessibilityRewriter(),
         new SystemTextFileWriter(),
-        output);
+        output,
+        new WitWorldSelector(new WitWorldSpecifierFormatter()));
 }

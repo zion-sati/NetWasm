@@ -8,6 +8,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.ModuleEncoding;
 using NetWasm.Compiler.Wasm.Outlining;
 using NetWasm.Compiler.Wasm.Units;
+using static NetWasm.Compiler.Wasm.Tests.Outlining.OutliningFixtures;
 
 namespace NetWasm.Compiler.Wasm.Tests.Outlining;
 
@@ -30,12 +31,6 @@ public sealed class WasmFunctionOutlinerTests
     // The function v128 returns a vector, which no export can: tv128 calls it, past every export.
     private const byte VectorHelper = Imports + 18;
 
-    private static readonly WasmFunctionType Unary = WasmFunctionType.Create(CliValueKind.I4, CliValueKind.I4);
-    private static readonly byte[] Call = [0x10, Marker];
-    private static readonly byte[] End = [0x0B];
-    private static readonly byte[] Block = [0x02, 0x40];
-    private static readonly byte[] If = [0x04, 0x40];
-    private static readonly byte[] Return = [0x0F];
 
     // x < 5: x + 1; otherwise notes x + 100 and returns it.
     private static readonly byte[] Returns = Body(Locals(I32),
@@ -169,7 +164,7 @@ public sealed class WasmFunctionOutlinerTests
     {
         var before = Functions();
         var after = Functions();
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(after, Imports, new MarkerSelector());
+        Outliner().Outline(after, Imports, new MarkerSelector());
 
         var kept = Run(Build(before));
         var outlined = Run(Build(after));
@@ -219,7 +214,7 @@ public sealed class WasmFunctionOutlinerTests
         var functions = Functions();
         var count = functions.Count;
 
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(functions, Imports, new MarkerSelector());
+        Outliner().Outline(functions, Imports, new MarkerSelector());
 
         Assert.Equal(
             [
@@ -248,7 +243,7 @@ public sealed class WasmFunctionOutlinerTests
         var functions = Functions();
         var count = functions.Count;
 
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(functions, Imports, new MarkerSelector());
+        Outliner().Outline(functions, Imports, new MarkerSelector());
 
         // returns: takes x, declares the region's own local, returns the body's result.
         Assert.True(Unary.SameAs(functions[count].Type));
@@ -302,7 +297,7 @@ public sealed class WasmFunctionOutlinerTests
         };
         var after = new List<WasmFunctionDefinition>(before);
 
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(after, Imports, new MarkerSelector());
+        Outliner().Outline(after, Imports, new MarkerSelector());
 
         Assert.Equal(3, after.Count);
         var inputs = Enumerable.Range(0, Blocks + 2).ToArray();
@@ -326,7 +321,7 @@ public sealed class WasmFunctionOutlinerTests
         // wide calls note and then the marker: note's site stays before the call of its region's function.
         functions[16] = functions[16] with { CallSites = [41, 42] };
 
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(functions, Imports, new MarkerSelector());
+        Outliner().Outline(functions, Imports, new MarkerSelector());
 
         Assert.Equal([0], functions[1].CallSites);
         Assert.Equal([12], functions[count].CallSites);
@@ -344,7 +339,7 @@ public sealed class WasmFunctionOutlinerTests
         var after = Functions();
         var count = after.Count;
 
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(after, Imports, new MarkerSelector(keep: true));
+        Outliner().Outline(after, Imports, new MarkerSelector(keep: true));
 
         Assert.Equal(count, after.Count);
         Assert.Equal(Body(Locals(I32),
@@ -464,7 +459,7 @@ public sealed class WasmFunctionOutlinerTests
             new("region", Unary, Body(Locals(), [0x10, Marker + 1], [0x00])),
         };
         Assert.Contains("drops instruction 0", Assert.Throws<InvalidOperationException>(() =>
-            new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(functions, Imports,
+            Outliner().Outline(functions, Imports,
                 new FixedSelector(new WasmOutlineRegion(0, 1, WasmOutlineRegionKind.Tail, 1, false)))).Message,
             StringComparison.Ordinal);
     }
@@ -479,7 +474,7 @@ public sealed class WasmFunctionOutlinerTests
         };
 
         var failure = Assert.Throws<InvalidOperationException>(() =>
-            new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(functions, Imports, new MarkerSelector()));
+            Outliner().Outline(functions, Imports, new MarkerSelector()));
         Assert.Contains("Function region", failure.Message, StringComparison.Ordinal);
         Assert.Contains("past its last end", failure.Message, StringComparison.Ordinal);
     }
@@ -560,9 +555,17 @@ public sealed class WasmFunctionOutlinerTests
     }
 
     [Fact]
-    public void TheOutlinerNeedsItsLayouts()
+    public void TheOutlinerNeedsItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new WasmFunctionOutliner(null!));
+        var layouts = new RecordingLayoutProvider();
+        var regions = Analyzer();
+        var bodies = new WasmOutlinedBodyWriter();
+        var functions = new WasmOutlineFunctionWriter(new WasmOutlineFunctionTypePlanner());
+
+        Assert.Throws<ArgumentNullException>(() => new WasmFunctionOutliner(null!, regions, bodies, functions));
+        Assert.Throws<ArgumentNullException>(() => new WasmFunctionOutliner(layouts, null!, bodies, functions));
+        Assert.Throws<ArgumentNullException>(() => new WasmFunctionOutliner(layouts, regions, null!, functions));
+        Assert.Throws<ArgumentNullException>(() => new WasmFunctionOutliner(layouts, regions, bodies, null!));
     }
 
     private static List<WasmFunctionDefinition> Outline(byte[] body, IWasmOutlineRegionSelector selector)
@@ -572,7 +575,7 @@ public sealed class WasmFunctionOutlinerTests
             new("marker", WasmFunctionType.Create(CliValueKind.Void), Body(Locals())),
             new("region", Unary, body),
         };
-        new WasmFunctionOutliner(new RecordingLayoutProvider()).Outline(functions, Imports, selector);
+        Outliner().Outline(functions, Imports, selector);
         return functions;
     }
 
@@ -702,45 +705,4 @@ public sealed class WasmFunctionOutlinerTests
             File.Delete(path);
         }
     }
-
-    private static byte[] Get(int local) => [0x20, (byte)local];
-
-    private static byte[] Set(int local) => [0x21, (byte)local];
-
-    private static byte[] Tee(int local) => [0x22, (byte)local];
-
-    private static byte[] Br(int label) => [0x0C, (byte)label];
-
-    private static byte[] BrIf(int label) => [0x0D, (byte)label];
-
-    private static byte[] Const(int value)
-    {
-        var bytes = new List<byte> { 0x41 };
-        while (true)
-        {
-            var current = (byte)(value & 0x7F);
-            value >>= 7;
-            var done = value == 0 && (current & 0x40) == 0 || value == -1 && (current & 0x40) != 0;
-            bytes.Add(done ? current : (byte)(current | 0x80));
-            if (done) return [.. bytes];
-        }
-    }
-
-    // One local of each type, in order.
-    private static byte[] Leb(int value)
-    {
-        var bytes = new List<byte>();
-        do
-        {
-            var current = (byte)(value & 0x7F);
-            value >>= 7;
-            bytes.Add(value == 0 ? current : (byte)(current | 0x80));
-        }
-        while (value != 0);
-        return [.. bytes];
-    }
-
-    private static byte[] Locals(params byte[] types) => [(byte)types.Length, .. types.SelectMany(static type => new byte[] { 1, type })];
-
-    private static byte[] Body(byte[] locals, params byte[][] code) => [.. locals, .. code.SelectMany(static part => part), 0x0B];
 }

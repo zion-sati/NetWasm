@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -25,7 +26,7 @@ public sealed class WasiHttpBindingCompilationTests
         var witPath = HttpWit(assets);
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(World));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, World));
 
         var assembly = assets.CompileSource(
             "WasiHttpBindingFixture",

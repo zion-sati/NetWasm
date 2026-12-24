@@ -102,7 +102,7 @@ internal sealed class EntryGuardedBody : IRuntimeAsyncActivationGuard
     public RuntimeAsyncGuard Guard(RuntimeAsyncGuardRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var mode = (request.Activation.Definition.IsStatic ? 0 : 1) + request.Activation.Signature.ParameterSignatureTypes.Length - 1;
+        var mode = request.Activation.ArgumentCount - 1;
         return new(
             [Op(CilOperation.LoadArgument, new CilOperand.Index(mode)), Store(request.Mode)],
             [],

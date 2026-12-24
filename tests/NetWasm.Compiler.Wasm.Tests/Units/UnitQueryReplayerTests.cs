@@ -200,7 +200,7 @@ public sealed class UnitQueryReplayerTests
 
         Assert.Equal(UnitQueryStatus.Answered, answer.Status);
         Assert.Contains(new UnitDependency(UnitQueryKind.FunctionAddress, key,
-            UnitTargetViews.FunctionAddressAnswer(true, index)), log.Answers);
+            UnitTargetAnswers.FunctionAddress(true, index)), log.Answers);
     }
 
     private static (UnitQueryReplayer Replayer, UnitDependencyLog Log) Replayer()
@@ -223,7 +223,7 @@ public sealed class UnitQueryReplayerTests
             new RecordingInstanceFieldLayoutProvider(new Fields(), log), new RecordingStaticFieldLayoutProvider(new Statics(), log),
             new RecordingStaticDataLayout(new Data(), log), new RecordingMemberDescriptorLayout(new Members(), log),
             new RecordingManagedExceptionObjectProvider(new Exceptions(), log),
-            new RecordingTypeDescriptorSource(new Descriptors(), log), new Definitions(), new FieldDefinitions());
+            new RecordingTypeDescriptorSource(new Descriptors(), log), new Definitions(), new FieldDefinitions(), new UnitTypeResolver(new FieldDefinitions()));
         return (replayer, log);
     }
 

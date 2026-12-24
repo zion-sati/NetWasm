@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
+
 namespace NetWasm.Wit.Bindings.Tests.Conformance;
 
 // Valid WIT whose plain C# names would collide still generates bindings that
@@ -107,7 +109,7 @@ public sealed class WitBindingNamingTests
             File.WriteAllText(path, wit);
             var document = BindingCompiler.Reader().Read(path);
 
-            var source = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(world));
+            var source = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, world));
 
             Assert.Empty(BindingCompiler.Compile(source));
             return source;
