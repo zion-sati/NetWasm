@@ -7,55 +7,21 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Inlining;
 
+using static TerminalContinuationShapes;
+
 public sealed class TerminalContinuationInliningPlannerTests
 {
-    private static readonly AssemblyIdentity Assembly = new("TerminalPlannerTests");
-    private static readonly CliTypeIdentity Int32 =
-        CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-    private static readonly CliTypeIdentity Void =
-        CliTypeIdentity.FromStackKind(CliValueKind.Void);
-    private static readonly CliTypeIdentity Owner =
-        CliTypeIdentity.Named(Assembly, "", "Owner", false);
-
+    // The planner composed of its real actors.
     [Fact]
-    public void NonReturnCalleeInstructionsDoNotRequireReturnStackProof()
+    public void SelectsUntargetedStraightLineTerminalSuffix()
     {
         var (request, suffix) = Request();
-        request = request with
-        {
-            Inlining = request.Inlining with
-            {
-                Body = request.Inlining.Body with
-                {
-                    Instructions = [new(0, 1, CilOperation.Nop, new CilOperand.None()),
-                    new(1, 2, CilOperation.Return, new CilOperand.None())]
-                },
-                InstructionEntryStacks = ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty.Add(1, []),
-            },
-        };
 
-        var result = new TerminalContinuationInliningPlanner().Plan(request);
+        var result = Planner().Plan(request);
 
         Assert.NotNull(result);
         Assert.Equal(suffix.ToArray(), result.Suffix.ToArray());
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void NonVoidCallerRequiresExactlyOneValueOfItsReturnKind(int variant)
-    {
-        var (request, _) = Request();
-        var stacks = request.InstructionEntryStacks.ToDictionary();
-        stacks[3] = variant switch
-        {
-            0 => [],
-            1 => [CliValueKind.F4],
-            _ => [CliValueKind.I4, CliValueKind.I4],
-        };
-
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with { InstructionEntryStacks = stacks }));
+        Assert.Equal(request.CallerBody.Instructions.Length - 1, result.ConsumedThroughIndex);
     }
 
     [Theory]
@@ -79,7 +45,7 @@ public sealed class TerminalContinuationInliningPlannerTests
             { [3] = [CliValueKind.I4], [5] = [CliValueKind.I4] },
         };
 
-        var result = new TerminalContinuationInliningPlanner().Plan(request);
+        var result = Planner().Plan(request);
 
         if (targetsSuffix) Assert.Null(result);
         else
@@ -91,164 +57,55 @@ public sealed class TerminalContinuationInliningPlannerTests
     }
 
     [Fact]
-    public void RejectsMissingCalleeReturnProof()
-    {
-        var (request, _) = Request();
-        request = request with { Inlining = request.Inlining with { InstructionEntryStacks = [] } };
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request));
-    }
-
-    [Fact]
-    public void RejectsMissingCallerReturnProof()
-    {
-        var (request, _) = Request();
-        var stacks = request.InstructionEntryStacks.ToDictionary();
-        stacks.Remove(3);
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with { InstructionEntryStacks = stacks }));
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void VoidCallerRequiresAnEmptyReturnStack(bool instanceMetadata, bool residual)
-    {
-        var (request, _) = Request();
-        var method = Method("VoidCaller", MethodSignatureModel.Create(Void, Int32), 5);
-        var instructions = request.CallerBody.Instructions.SetItem(2,
-            new(2, 3, CilOperation.Nop, new CilOperand.None()));
-        var body = Body(method.Definition, instructions) with { MethodInstance = instanceMetadata ? method : null };
-        var stacks = request.InstructionEntryStacks.ToDictionary();
-        stacks[3] = residual ? [CliValueKind.I4] : [];
-
-        var result = new TerminalContinuationInliningPlanner().Plan(request with
-        { CallerBody = body, InstructionEntryStacks = stacks });
-
-        if (residual) Assert.Null(result);
-        else
-        {
-            Assert.NotNull(result);
-            Assert.Equal(instructions[2..].ToArray(), result.Suffix.ToArray());
-        }
-    }
-
-    [Fact]
-    public void SelectsUntargetedStraightLineTerminalSuffix()
+    public void AskedInOrderEachActorSeesTheRequestAndTheSuffixIsHandedOn()
     {
         var (request, suffix) = Request();
+        var log = new List<string>();
+        var planner = new TerminalContinuationInliningPlanner(
+            new CallSites(log, true), new Suffixes(log, suffix), new Branches(log, false));
 
-        var result = new TerminalContinuationInliningPlanner().Plan(request);
+        var result = planner.Plan(request);
 
-        Assert.NotNull(result);
-        Assert.Equal(suffix.ToArray(), result.Suffix.ToArray());
-        Assert.Equal(request.CallerBody.Instructions.Length - 1,
-            result.ConsumedThroughIndex);
-    }
-
-    [Fact]
-    public void RejectsResidualCallerStack()
-    {
-        var (request, _) = Request();
-        var stacks = request.InstructionEntryStacks.ToDictionary();
-        stacks[request.CallerBody.Instructions[1].Offset] =
-            [CliValueKind.I4, CliValueKind.I4];
-
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(
-            request with { InstructionEntryStacks = stacks }));
+        Assert.Equal(["call site", "suffix", "branch"], log);
+        Assert.Equal(suffix.ToArray(), result!.Suffix.ToArray());
+        Assert.Equal(request.CallerBody.Instructions.Length - 1, result.ConsumedThroughIndex);
     }
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void RejectsIncomingTargetToSuffix(int target)
+    [InlineData(0, "call site")]
+    [InlineData(1, "call site,suffix")]
+    [InlineData(2, "call site,suffix,branch")]
+    public void StopsAtTheFirstActorThatRejects(int rejecting, string expectedLog)
     {
-        var (request, _) = Request();
-        var instructions = request.CallerBody.Instructions.SetItem(
-            0,
-            new(0, 1, CilOperation.Branch, new CilOperand.BranchTarget(target)));
+        var (request, suffix) = Request();
+        var log = new List<string>();
+        var planner = new TerminalContinuationInliningPlanner(
+            new CallSites(log, rejecting != 0),
+            new Suffixes(log, rejecting == 1 ? null : suffix),
+            new Branches(log, rejecting == 2));
 
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
-        {
-            CallerBody = request.CallerBody with { Instructions = instructions },
-        }));
-    }
-
-    [Theory]
-    [InlineData(CilOperation.Branch)]
-    [InlineData(CilOperation.Throw)]
-    [InlineData(CilOperation.LocalAllocate)]
-    [InlineData(CilOperation.Constrained)]
-    public void RejectsControlTransfersAndUnsupportedPrefixGroups(
-        CilOperation operation)
-    {
-        var (request, _) = Request();
-        CilOperand operand = operation switch
-        {
-            CilOperation.Branch => new CilOperand.BranchTarget(3),
-            _ => new CilOperand.None(),
-        };
-        var instructions = request.CallerBody.Instructions.SetItem(
-            2,
-            new(2, 3, operation, operand));
-
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
-        {
-            CallerBody = request.CallerBody with { Instructions = instructions },
-        }));
+        Assert.Null(planner.Plan(request));
+        Assert.Equal(expectedLog, string.Join(',', log));
     }
 
     [Fact]
-    public void RejectsNonVoidInstanceAndMissingStackProof()
+    public void RejectsMissingDependencies()
     {
-        var (request, _) = Request();
-        var nonVoid = Method(
-            "NonVoid",
-            MethodSignatureModel.Create(Int32, Int32),
-            3);
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
-        {
-            Inlining = new(nonVoid, request.Inlining.Body) { ILBytes = request.Inlining.ILBytes },
-        }));
+        var log = new List<string>();
+        var (_, suffix) = Request();
 
-        var instance = Method(
-            "Instance",
-            MethodSignatureModel.Create(Void, Int32),
-            4,
-            isStatic: false);
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
-        {
-            Inlining = new(instance, request.Inlining.Body) { ILBytes = request.Inlining.ILBytes },
-        }));
-
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
-        {
-            InstructionEntryStacks =
-                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
-        }));
-    }
-
-    [Fact]
-    public void RejectsCalleeReturnWithResidualStack()
-    {
-        var (request, _) = Request();
-        var returnOffset = request.Inlining.Body.Instructions[^1].Offset;
-
-        Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
-        {
-            Inlining = request.Inlining with
-            {
-                InstructionEntryStacks =
-                    ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty
-                        .Add(returnOffset, [CliValueKind.I4]),
-            },
-        }));
+        Assert.Throws<ArgumentNullException>(() => new TerminalContinuationInliningPlanner(
+            null!, new Suffixes(log, suffix), new Branches(log, false)));
+        Assert.Throws<ArgumentNullException>(() => new TerminalContinuationInliningPlanner(
+            new CallSites(log, true), null!, new Branches(log, false)));
+        Assert.Throws<ArgumentNullException>(() => new TerminalContinuationInliningPlanner(
+            new CallSites(log, true), new Suffixes(log, suffix), null!));
     }
 
     [Fact]
     public void RejectsInvalidInputs()
     {
-        var planner = new TerminalContinuationInliningPlanner();
+        var planner = Planner();
         var (request, _) = Request();
 
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!));
@@ -260,77 +117,30 @@ public sealed class TerminalContinuationInliningPlannerTests
             request with { CallIndex = request.CallerBody.Instructions.Length }));
     }
 
-    private static (TerminalContinuationInliningRequest Request,
-        ImmutableArray<CilInstruction> Suffix) Request()
+    private sealed class CallSites(List<string> log, bool answer) : ITerminalCallSiteChecker
     {
-        var caller = Method(
-            "Caller",
-            MethodSignatureModel.Create(Int32, Int32),
-            1);
-        var callee = Method(
-            "Callee",
-            MethodSignatureModel.Create(Void, Int32),
-            2);
-        var call = new CilInstruction(
-            1,
-            2,
-            CilOperation.Call,
-            new CilOperand.MethodInstance(callee));
-        var body = Body(
-            caller.Definition,
-            [
-                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
-                call,
-                new(2, 3, CilOperation.LoadArgument, new CilOperand.Index(0)),
-                new(3, 4, CilOperation.Return, new CilOperand.None()),
-            ]);
-        var calleeBody = Body(
-            callee.Definition,
-            [new(0, 1, CilOperation.Return, new CilOperand.None())]);
-        var stacks = new Dictionary<int, ImmutableArray<CliValueKind>>
+        public bool IsTerminalCall(TerminalContinuationInliningRequest request)
         {
-            [call.Offset] = [CliValueKind.I4],
-            [3] = [CliValueKind.I4],
-        };
-        return (
-            new(
-                body,
-                1,
-                new ManagedInliningPlan(callee, calleeBody)
-                {
-                    ILBytes = calleeBody.Instructions[^1].NextOffset,
-                    InstructionEntryStacks =
-                        ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty
-                            .Add(0, ImmutableArray<CliValueKind>.Empty),
-                },
-                stacks),
-            body.Instructions[2..]);
+            log.Add("call site");
+            return answer;
+        }
     }
 
-    private static MethodInstanceModel Method(
-        string name,
-        MethodSignatureModel signature,
-        int token,
-        bool isStatic = true)
+    private sealed class Suffixes(List<string> log, ImmutableArray<CilInstruction>? answer) : ITerminalSuffixReader
     {
-        var definition = new MethodDefinitionModel(
-            new(Assembly, 0x06000000 + token),
-            new(Assembly, 0x02000001),
-            name,
-            isStatic,
-            signature,
-            1);
-        return new(definition, Owner, [], signature);
+        public ImmutableArray<CilInstruction>? Read(TerminalContinuationInliningRequest request)
+        {
+            log.Add("suffix");
+            return answer;
+        }
     }
 
-    private static CilMethodBody Body(
-        MethodDefinitionModel method,
-        ImmutableArray<CilInstruction> instructions) => new(
-            method,
-            2,
-            [],
-            instructions)
+    private sealed class Branches(List<string> log, bool answer) : ISuffixBranchChecker
+    {
+        public bool IsBranchedInto(CilMethodBody body, ImmutableArray<CilInstruction> suffix)
         {
-            LocalSignatureTypes = [],
-        };
+            log.Add("branch");
+            return answer;
+        }
+    }
 }

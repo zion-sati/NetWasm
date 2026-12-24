@@ -47,6 +47,45 @@ public sealed class RootSlotSetTests
         Assert.True(left.SetEquals(RootSlotSet.Of(130, [129, 100, 64, 63, 5, 0, 5])));
     }
 
+    // A result equal to one of the two sets is that set, without a copy; otherwise it is a new set.
+    [Fact]
+    public void AResultEqualToOneOfTheSetsIsThatSet()
+    {
+        var wide = RootSlotSet.Of(130, [0, 5, 64, 129]);
+        var narrow = RootSlotSet.Of(130, [5, 129]);
+        var apart = RootSlotSet.Of(130, [1, 65]);
+
+        Assert.Same(narrow, narrow.Intersect(wide));
+        Assert.Same(narrow, wide.Intersect(narrow));
+        Assert.Same(wide, wide.Except(apart));
+        var both = wide.Intersect(RootSlotSet.Of(130, [5, 65]));
+        Assert.Equal([5], both.ToArray());
+        Assert.NotSame(wide, both);
+        Assert.Equal([0, 64], wide.Except(narrow).ToArray());
+    }
+
+    // Every slot but the ones taken out, across words; the set is made once, and slots outside the frame are errors.
+    [Fact]
+    public void AllButHoldsEverySlotButTheOnesTakenOut()
+    {
+        var building = RootSlotSet.AllBut(130);
+        building.Remove(0);
+        building.Remove(64);
+        building.Remove(129);
+        building.Remove(64);
+        var made = building.ToSet();
+
+        Assert.Equal(Enumerable.Range(0, 130).Except([0, 64, 129]), made.ToArray());
+        Assert.Equal(127, made.Count);
+        Assert.Throws<InvalidOperationException>(() => building.Remove(1));
+        Assert.Throws<InvalidOperationException>(() => building.ToSet());
+        Assert.Equal(127, made.Count);
+        var small = RootSlotSet.AllBut(2);
+        Assert.Throws<ArgumentOutOfRangeException>(() => small.Remove(2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => small.Remove(-1));
+        Assert.Equal([0, 1], small.ToSet().ToArray());
+    }
+
     [Fact]
     public void TheReadOnlySetQueriesCompareWithAnySequence()
     {

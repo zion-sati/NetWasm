@@ -9,6 +9,7 @@ using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.ImplicitThrows;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.ModuleEncoding;
+using static NetWasm.Compiler.Wasm.Tests.ImplicitThrows.ThrowBodies;
 
 namespace NetWasm.Compiler.Wasm.Tests.ImplicitThrows;
 
@@ -18,12 +19,10 @@ namespace NetWasm.Compiler.Wasm.Tests.ImplicitThrows;
 // validates changes how an input ends.
 public sealed class ImplicitThrowFolderTests
 {
-    // Imports: record(tag) and note(value); then managed.throw, which records its tag and throws it.
+    // Imports: record(tag) and note(value); then managed.throw (Throw), which records its tag and throws it.
     private const int Record = 0;
     private const int Note = 1;
-    private const int Throw = 2;
     private const int Imports = 2;
-    private const byte I32 = 0x7F;
 
     private static readonly WasmFunctionType Check = WasmFunctionType.Create(CliValueKind.I4, CliValueKind.I4);
     private static readonly WasmFunctionType Effect = WasmFunctionType.Create(CliValueKind.Void, CliValueKind.I4);
@@ -192,52 +191,6 @@ public sealed class ImplicitThrowFolderTests
         Assert.Equal(bodies, functions.Select(static function => function.Body));
     }
 
-    // Each if sits in a block: one at the body's top level stays whatever it holds (AThrowAtTheBodysTopLevelStays).
-    [Fact]
-    public void AThrowWhoseIfIsNotOnlyTheThrowStays()
-    {
-        byte[][] bodies =
-        [
-            // An else arm.
-            InBlock(Get(0), [0x04, 0x40, 0x41, 0x02, 0x10, Throw, 0x00, 0x05, 0x0B]),
-            // A value-typed if.
-            Body([0x02, I32], Get(0), [0x04, I32, 0x41, 0x02, 0x10, Throw, 0x00, 0x0B], [0x0B]),
-            // A tag past the kinds, and none.
-            InBlock(Get(0), [0x04, 0x40, 0x41, 0x11, 0x10, Throw, 0x00, 0x0B]),
-            InBlock(Get(0), [0x04, 0x40, 0x41, 0x00, 0x10, Throw, 0x00, 0x0B]),
-            // Another callee, and a call that returns.
-            InBlock(Get(0), [0x04, 0x40, 0x41, 0x02, 0x10, Record, 0x00, 0x0B]),
-            InBlock(Get(0), [0x04, 0x40, 0x41, 0x02, 0x10, Throw, 0x0B]),
-            InBlock(Get(0), [0x04, 0x40, 0x41, 0x02, 0x10, Throw, 0x00, 0x00, 0x0B]),
-            // A tag that is not a constant.
-            InBlock(Get(0), [0x04, 0x40, 0x20, 0x00, 0x10, Throw, 0x00, 0x0B]),
-            // Legacy exception handling, which the compiler does not write.
-            InBlock([0x06, 0x40], Get(0), Tail(2), [0x19, 0x0B]),
-        ];
-        foreach (var body in bodies)
-        {
-            Assert.True(ImplicitThrowTailScanner.Scan(body, Throw).Tails.IsEmpty);
-        }
-    }
-
-    // A body whose code is one block around the parts, then a constant result.
-    private static byte[] InBlock(params byte[][] code) => Body([[0x02, 0x40], .. code, [0x0B], Const(1)]);
-
-    // A check at the body's top level runs once a call, and wasm-opt would turn its br_if into an if around the rest of
-    // the body: its throw stays where it is, and a throw in a block after it still folds.
-    [Fact]
-    public void AThrowAtTheBodysTopLevelStays()
-    {
-        var body = Body(Get(0), Tail(2), [0x02, 0x40], Get(0), Tail(3), [0x0B], Get(0), Tail(4));
-
-        var scan = ImplicitThrowTailScanner.Scan(body, Throw);
-
-        var tail = Assert.Single(scan.Tails);
-        Assert.Equal((15, 1, 3), (tail.Start, tail.Depth, RuntimeExceptionGetters.Tag(tail.Kind)));
-        // The calls before it are the top-level throw's, so it is the body's second.
-        Assert.Equal(1, tail.Call);
-    }
-
     [Fact]
     public void AnI64TagFoldsAndTheThrowFunctionsPassTheirTagsAsTheTargetsReference()
     {
@@ -247,7 +200,7 @@ public sealed class ImplicitThrowFolderTests
             new("check", Check, Body([0x02, 0x40], Get(0), [0x04, 0x40, 0x42, 0x03, 0x10, 0x00, 0x00, 0x0B], [0x0B], Get(0))),
         };
 
-        new ImplicitThrowFolder(new GeneratedFunctionWriterFactory(), new RecordingLayoutProvider(WasmTargetLayout.Wasm64))
+        Folder(WasmTargetLayout.Wasm64)
             .Fold(functions, 0, OptionalFunctionIndex.At(0));
 
         Assert.Equal(Body([0x02, 0x40, 0x02, 0x40], Get(0), [0x0D, 0x01], [0x0B], Get(0), [0x0F], [0x0B, 0x10, 0x02, 0x00]),
@@ -276,30 +229,6 @@ public sealed class ImplicitThrowFolderTests
         Assert.Equal([0x00, 0x41, 0x03, 0x10, 0xC8, 0x01, 0x00, 0x0B], functions[2].Body);
     }
 
-    // A try_table's catch and catch_ref name an exception tag before their label; catch_all and catch_all_ref do not.
-    // Each label is read past the tag, and one that names the function's block moves past the fold's blocks.
-    [Fact]
-    public void ATryTablesCatchLabelsAreReadPastTheirTags()
-    {
-        var body = Body(
-            [0x02, 0x40], Get(0), Tail(2), [0x0B],
-            [0x1F, 0x40, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02, 0x00, 0x03, 0x00],
-            [0x0B]);
-        var scan = ImplicitThrowTailScanner.Scan(body, Throw);
-
-        Assert.Equal([19, 22, 24, 26], scan.Labels.Select(static label => label.Start));
-        Assert.All(scan.Labels, static label => Assert.True(label.NamesFunction));
-        var folded = ImplicitThrowTailRewriter.Rewrite(
-            body, scan, new Dictionary<ManagedExceptionKind, int> { [RuntimeExceptionGetters.KindOf(2)] = 9 }, []);
-        Assert.Equal(Body(
-            [0x02, 0x40],
-            [0x02, 0x40], Get(0), [0x0D, 0x01], [0x0B],
-            [0x1F, 0x40, 0x04, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x02, 0x01, 0x03, 0x01],
-            [0x0B],
-            [0x0F],
-            [0x0B, 0x10, 0x09, 0x00]), folded.Body);
-    }
-
     [Fact]
     public void ABodyTheCompilerCannotHaveWrittenFailsTheFold()
     {
@@ -308,27 +237,24 @@ public sealed class ImplicitThrowFolderTests
         var failure = Assert.Throws<InvalidOperationException>(
             () => Folder().Fold(functions, Imports, OptionalFunctionIndex.At(Throw)));
         Assert.Contains("broken", failure.Message, StringComparison.Ordinal);
-        Assert.Throws<InvalidDataException>(() => ImplicitThrowTailScanner.Scan([0x00, 0x0B, 0x01], Throw));
-        // An if cut off before its block type, in a block so the scan reads it as a throw's if.
-        Assert.Throws<InvalidDataException>(
-            () => ImplicitThrowTailScanner.Scan([0x00, 0x02, 0x40, 0x20, 0x00, 0x04], Throw));
-        // A branch label longer than a u32's five LEB128 bytes, and a throw's tag longer than an i64's ten.
-        Assert.Throws<InvalidDataException>(
-            () => ImplicitThrowTailScanner.Scan([0x00, 0x0C, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00, 0x0B], Throw));
-        var overlong = Assert.Throws<InvalidDataException>(() => ImplicitThrowTailScanner.Scan(
-            [0x00, 0x02, 0x40, 0x04, 0x40, 0x41, .. Enumerable.Repeat((byte)0x80, 10), 0x00, 0x0B, 0x0B], Throw));
-        Assert.Equal("A LEB128 is longer than ten bytes.", overlong.Message);
     }
 
     [Fact]
-    public void TheFolderNeedsItsWritersAndLayout()
+    public void TheFolderNeedsItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new ImplicitThrowFolder(null!, new RecordingLayoutProvider()));
-        Assert.Throws<ArgumentNullException>(() => new ImplicitThrowFolder(new GeneratedFunctionWriterFactory(), null!));
+        var writers = new GeneratedFunctionWriterFactory();
+        var layouts = new RecordingLayoutProvider();
+        var scanner = new ImplicitThrowTailScanner();
+        var rewriter = new ImplicitThrowTailRewriter();
+
+        Assert.Throws<ArgumentNullException>(() => new ImplicitThrowFolder(null!, layouts, scanner, rewriter));
+        Assert.Throws<ArgumentNullException>(() => new ImplicitThrowFolder(writers, null!, scanner, rewriter));
+        Assert.Throws<ArgumentNullException>(() => new ImplicitThrowFolder(writers, layouts, null!, rewriter));
+        Assert.Throws<ArgumentNullException>(() => new ImplicitThrowFolder(writers, layouts, scanner, null!));
     }
 
-    private static ImplicitThrowFolder Folder() =>
-        new(new GeneratedFunctionWriterFactory(), new RecordingLayoutProvider());
+    private static ImplicitThrowFolder Folder(WasmTargetLayout? target = null) => new(new GeneratedFunctionWriterFactory(),
+        new RecordingLayoutProvider(target), new ImplicitThrowTailScanner(), new ImplicitThrowTailRewriter());
 
     private static List<WasmFunctionDefinition> Functions() =>
     [
@@ -406,15 +332,4 @@ public sealed class ImplicitThrowFolderTests
             File.Delete(path);
         }
     }
-
-    private static byte[] Tail(int tag) => [0x04, 0x40, 0x41, (byte)tag, 0x10, Throw, 0x00, 0x0B];
-
-    private static byte[] Get(int local) => [0x20, (byte)local];
-
-    private static byte[] Const(int value) => value is >= 0 and < 64
-        ? [0x41, (byte)value]
-        : [0x41, (byte)(value & 0x7F | 0x80), (byte)(value >> 7)];
-
-    // A body with no locals: its code, then its end.
-    private static byte[] Body(params byte[][] code) => [0x00, .. code.SelectMany(static part => part), 0x0B];
 }

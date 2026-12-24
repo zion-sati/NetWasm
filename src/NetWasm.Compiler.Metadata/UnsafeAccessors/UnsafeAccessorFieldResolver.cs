@@ -15,9 +15,7 @@ internal sealed class UnsafeAccessorFieldResolver(
     public UnsafeAccessorMemberMatch Resolve(UnsafeAccessorMemberRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var returnType = request.Signature.ReturnType;
-        while (returnType.Shape == CliTypeShape.Modified)
-            returnType = returnType.ElementType!;
+        var returnType = request.Signature.ReturnType.Unmodified();
 
         // The declaration boundary validates byref return shape. Unlike methods,
         // the CLR field lookup never checks the accessor's generic constraints.

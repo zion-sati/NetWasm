@@ -14,6 +14,8 @@ public sealed class ClosedTypeContainsReferencesCallRewriterTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
     private static readonly EntityKey HelpersKey = new(Assembly, 0x02000001);
+    private static readonly CliTypeIdentity Helpers = CliTypeIdentity.Named(new AssemblyIdentity(CoreLibrary.Name),
+        "System.Runtime.CompilerServices", "RuntimeHelpers", isValueType: false);
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Cycle = CliTypeIdentity.Named(Assembly, "Fixture", "Cycle", isValueType: true);
 
@@ -28,21 +30,29 @@ public sealed class ClosedTypeContainsReferencesCallRewriterTests
         Assert.Equal(new CilOperand.ConstantI4(0), rewritten.Instructions[0].Operand);
     }
 
+    // A program's own RuntimeHelpers, such as a polyfill, is its own: its IsReferenceOrContainsReferences stays a call.
+    [Fact]
+    public void AProgramsOwnRuntimeHelpersStays()
+    {
+        var body = Body(Int32, CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "RuntimeHelpers", isValueType: false));
+
+        Assert.Same(body, Rewriter().Rewrite(body));
+    }
+
     [Fact]
     public void AValueTypeContainingItselfStopsTheFold() =>
         Assert.Contains("contains itself", Assert.Throws<InvalidOperationException>(() => Rewriter().Rewrite(Body(Cycle))).Message);
 
     private static ClosedTypeContainsReferencesCallRewriter Rewriter() =>
-        new(new OperandCalledMethodResolver(), new Symbols(), new Types(), new Fields());
+        new(new OperandCalledMethodResolver(), new Types(), new Fields());
 
-    private static CilMethodBody Body(CliTypeIdentity argument)
+    private static CilMethodBody Body(CliTypeIdentity argument, CliTypeIdentity? helpers = null)
     {
         var signature = MethodSignatureModel.Create(CliTypeIdentity.Primitive("bool", CliValueKind.I4));
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), HelpersKey, "IsReferenceOrContainsReferences", true,
             signature, 1)
         { GenericArity = 1 };
-        var helpers = CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "RuntimeHelpers", isValueType: false);
-        var call = new MethodInstanceModel(definition, helpers, [argument], signature);
+        var call = new MethodInstanceModel(definition, helpers ?? Helpers, [argument], signature);
         var caller = new MethodDefinitionModel(new(Assembly, 0x06000002), new(Assembly, 0x02000002), "Run", true,
             MethodSignatureModel.Create(CliTypeIdentity.Primitive("bool", CliValueKind.I4)), 1);
         return new(caller, 1, [],
@@ -56,13 +66,6 @@ public sealed class ClosedTypeContainsReferencesCallRewriterTests
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) =>
             instruction.Operand is CilOperand.MethodInstance method ? method.Value : null;
-    }
-
-    private sealed class Symbols : ISymbolFormatter
-    {
-        public string Format(EntityKey key) => key == HelpersKey ? "System.Runtime.CompilerServices.RuntimeHelpers" : key.ToString();
-
-        public string Format(MethodDefinitionModel method) => method.Name;
     }
 
     private sealed class Types : ITypeDefinitionResolver

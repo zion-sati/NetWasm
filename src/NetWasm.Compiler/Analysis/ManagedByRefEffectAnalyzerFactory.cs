@@ -20,5 +20,5 @@ internal sealed class ManagedByRefEffectAnalyzerFactory(
     public IManagedByRefEffectAnalyzer Create(
         IMethodRepository methods,
         IRuntimeIntrinsicRegistry intrinsics) =>
-        new ManagedByRefEffectAnalyzer(methods, intrinsics, _work, _parallelism.WorkerCount);
+        ManagedByRefAnalysisFactory.CreateAnalyzer(methods, intrinsics, _work, _parallelism.WorkerCount);
 }

@@ -32,6 +32,7 @@ internal sealed class AllocationCapabilityAnalyzerFactory(
             intrinsics,
             typeClassifier,
             new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(methods)),
-            new StaticFieldInitializationClassifier(types, fields),
-            _returnPaths);
+            new StaticFieldInitializationClassifier(types, new StaticFieldAccessClassifier(),
+                new StaticFieldOwnerReader(fields), new EntryStaticAccessReader(new StaticFieldAccessClassifier())),
+            _returnPaths, new UnconditionalSafepointClassifier());
 }

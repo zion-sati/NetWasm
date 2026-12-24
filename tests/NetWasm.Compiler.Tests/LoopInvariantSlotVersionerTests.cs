@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -266,6 +267,33 @@ public sealed class LoopInvariantSlotVersionerTests
         Assert.Equal(new CilOperand.BranchTarget(copyEnd + 2 + Condition - Head), result.Instructions[copyEnd + 1].Operand);
         // The copy's way out goes where the loop's does.
         Assert.Equal(new CilOperand.BranchTarget(copyEnd + 2 + Back + 2 - Head), result.Instructions[copyEnd - 1].Operand);
+    }
+
+    // A loop with element ranges tests them after its slots, in one branch to the same failure, and its copy carries
+    // each covered index's mark after the instruction that ends the index; the stack leaves room for the range test and
+    // for the array a mark pushes over its index.
+    [Fact]
+    public void TestsALoopsElementRangesAndMarksItsIndexes()
+    {
+        var ranges = new LoopElementRanges([new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(9))], 3, [(true, 0)],
+            ImmutableDictionary<int, ImmutableArray<CilInstruction>>.Empty.Add(Head + 1,
+                [new(0, 1, CilOperation.Nop, None), new(0, 1, CilOperation.Duplicate, None)]));
+
+        var result = Versioner(new Planner(SumLoop with { Ranges = ranges })).Rewrite(Body(Sum));
+
+        var code = result.Instructions;
+        Assert.Equal([CilOperation.LoadArgument, CilOperation.BranchIfFalse, CilOperation.LoadInt32, CilOperation.BranchIfTrue, CilOperation.Branch],
+            code[Jump..(Jump + 5)].Select(static instruction => instruction.Operation));
+        Assert.Equal(code[Jump + 1].Operand, code[Jump + 3].Operand);
+        Assert.Equal(new CilOperand.ConstantI4(9), code[Jump + 2].Operand);
+        // The copy's head is at Jump + 5; its index load (Head + 1) is followed by the mark.
+        var index = Jump + 5 + 1;
+        Assert.Equal((CilOperation.LoadLocal, CilOperation.Nop, CilOperation.Duplicate, CilOperation.LoadArrayElement),
+            (code[index].Operation, code[index + 1].Operation, code[index + 2].Operation, code[index + 3].Operation));
+        // The copy, two longer for the mark, still branches back to its head.
+        Assert.Equal(new CilOperand.BranchTarget(code[Jump + 5].Offset), code[Jump + 5 + Back - Head + 2].Operand);
+        Assert.Equal(3, result.MaxStack);
+        Assert.Equal(4, Versioner(new Planner(SumLoop with { Ranges = ranges with { Stack = 1 } })).Rewrite(Body(Sum) with { MaxStack = 3 }).MaxStack);
     }
 
     // The stack the tests need: one slot at a time, or every argument for a twin's call.

@@ -17,9 +17,9 @@ public sealed record ProgramExport(string Name, EntityKey Method);
 
 public sealed record ReachableProgram(
     MethodDefinitionModel? EntryPoint,
-    ImmutableDictionary<EntityKey, ManagedMethodBody> Methods,
-    ImmutableHashSet<EntityKey> Types,
-    ImmutableHashSet<EntityKey> Fields,
+    ProgramDictionary<EntityKey, ManagedMethodBody> Methods,
+    ProgramSet<EntityKey> Types,
+    ProgramSet<EntityKey> Fields,
     ImmutableArray<EntityKey> StaticInitializers,
     ImmutableHashSet<string> StringLiterals,
     ImmutableArray<ProgramExport> Exports,
@@ -68,6 +68,11 @@ public sealed record ReachableProgram(
 
     public ImmutableArray<EntityKey> ModuleInitializers { get; init; } = [];
 
+    // The listed type initializers that need no run, by initializer, with the values their fields start with: the
+    // static data holds those values, and the initializers keep no check (PreinitializedTypeResolver).
+    internal ImmutableDictionary<EntityKey, Analysis.Constants.PreinitializedType> PreinitializedTypes { get; init; } =
+        ImmutableDictionary<EntityKey, Analysis.Constants.PreinitializedType>.Empty;
+
     // What each analyzed method adds to the whole program, by canonical name: an edit that
     // keeps every changed method's contribution leaves the rest of the program as it was.
     internal IReadOnlyDictionary<string, NetWasm.Compiler.Analysis.MethodContribution> MethodContributions { get; init; } =
@@ -81,16 +86,13 @@ public sealed record ReachableProgram(
     public ManagedByRefEffects ManagedByRefEffects { get; init; } =
         ManagedByRefEffects.Empty;
 
-    public ImmutableDictionary<string, ManagedMethodBody> ConstructedMethods { get; init; } =
-        [];
+    public ProgramDictionary<string, ManagedMethodBody> ConstructedMethods { get; init; } = ProgramCollections.EmptyDictionary<string, ManagedMethodBody>();
 
-    public ImmutableDictionary<string, MethodInstanceModel> MethodInstances { get; init; } =
-        [];
+    public ProgramDictionary<string, MethodInstanceModel> MethodInstances { get; init; } = ProgramCollections.EmptyDictionary<string, MethodInstanceModel>();
 
     public ImmutableHashSet<EntityKey> RuntimeTypeDefinitions { get; init; } = [];
 
-    public ImmutableHashSet<CliTypeIdentity> ConstructedTypes { get; init; } =
-        [];
+    public ProgramSet<CliTypeIdentity> ConstructedTypes { get; init; } = ProgramCollections.EmptySet<CliTypeIdentity>();
 
     public ImmutableHashSet<string> ConstructedAllocatingMethods { get; init; } =
         [];
@@ -106,8 +108,7 @@ public sealed record ReachableProgram(
     public ImmutableDictionary<string, MethodRootMap> ConstructedRootMaps { get; init; } =
         [];
 
-    public ImmutableDictionary<string, FieldInstanceModel> ConstructedFields { get; init; } =
-        [];
+    public ProgramDictionary<string, FieldInstanceModel> ConstructedFields { get; init; } = ProgramCollections.EmptyDictionary<string, FieldInstanceModel>();
 
     public ImmutableDictionary<string, MethodInstanceModel> MethodDescriptors { get; init; } =
         [];
@@ -152,8 +153,8 @@ public sealed record ReachableProgram(
 
     public ImmutableArray<string> ConstructedStaticInitializers { get; init; } = [];
 
-    public ImmutableDictionary<string, DispatchCallSiteModel> DispatchCallSites { get; init; } =
-        [];
+    public ProgramDictionary<string, DispatchCallSiteModel> DispatchCallSites { get; init; } =
+        ProgramCollections.EmptyDictionary<string, DispatchCallSiteModel>();
 
     // The receiver flow analysis's report, when the compile writes diagnostic artifacts.
     public Analysis.ReceiverFlow.ReceiverFlowReport? ReceiverFlow { get; init; }

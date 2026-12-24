@@ -30,6 +30,7 @@ public static class NetWasmEmissionServiceCollectionExtensions
         services.TryAddSingleton(provider => provider.GetRequiredService<NetWasm.Compiler.Wasm.Units.IUnitMemoryPrefetcherFactory>()
             .Create(NetWasm.Compiler.Wasm.Units.UnitMemoryPrefetcherFactory.Host()));
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileDeleter, NetWasm.Compiler.Wasm.Units.UnitFileDeleter>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileWriter, NetWasm.Compiler.Wasm.Units.UnitFileWriter>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStoreLoader,
             NetWasm.Compiler.Wasm.Units.MappedFileUnitStoreLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStoreCommitter,

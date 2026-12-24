@@ -4,6 +4,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.CompilerTestSupport;
@@ -12,14 +13,18 @@ namespace NetWasm.Compiler.Tests;
 
 // A type initializer that only stores default values into its own type's statics (Roslyn's for `= 0`, `= null` and
 // `= default`) changes nothing, so a static access checks no initialization; one that stores anything else, -0.0
-// included, still runs before the access, as on desktop .NET.
+// included, still runs before the access, as on desktop .NET, unless static preinitialization (O1 and above) puts its
+// constants in the static data, so that nothing is left to run.
 public sealed class EffectFreeTypeInitializerCompilationTests
 {
     [Theory]
-    [InlineData(FinalWasmOptimization.None)]
-    [InlineData(FinalWasmOptimization.O3)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void DefaultStoresNeedNoInitializationCheck(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.None, ManagedStaticPreinitialization.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedStaticPreinitialization.Auto)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedStaticPreinitialization.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedStaticPreinitialization.Disabled)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedStaticPreinitialization.Disabled)]
+    public void DefaultStoresNeedNoInitializationCheck(
+        FinalWasmOptimization optimization, ManagedStaticPreinitialization preinitialization)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileSource(
@@ -69,7 +74,8 @@ public sealed class EffectFreeTypeInitializerCompilationTests
             }
             """);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: optimization));
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: optimization,
+            OptimizationOverrides: new(StaticPreinitialization: preinitialization)));
         Assert.Equal(1000 + 100 + 10 + 1 + 1 + 3, ExecuteWithStandardWasiNode(result.ApplicationModule,
             assets.Directory, 3, WasmTarget.Wasm32, result.StaticDataEnd));
 
@@ -80,9 +86,13 @@ public sealed class EffectFreeTypeInitializerCompilationTests
             Assert.DoesNotContain("static.initialize", Function(functions, name), StringComparison.Ordinal);
         }
         Assert.DoesNotContain(functions.Keys, key => key.StartsWith("$Defaults::.cctor", StringComparison.Ordinal));
-        foreach (var name in new[] { "$One::Read", "$NegativeZero::Read" })
+        var preinitialized = optimization != FinalWasmOptimization.None &&
+            preinitialization != ManagedStaticPreinitialization.Disabled;
+        foreach (var type in new[] { "One", "NegativeZero" })
         {
-            Assert.Contains("static.initialize", Function(functions, name), StringComparison.Ordinal);
+            Assert.Equal(!preinitialized, Function(functions, $"${type}::Read").Contains("static.initialize", StringComparison.Ordinal));
+            // The application module still holds the constructor's function when nothing calls it; linking drops it.
+            Assert.Equal(!preinitialized, functions.Values.Any(body => body.Contains($"call ${type}::.cctor", StringComparison.Ordinal)));
         }
     }
 

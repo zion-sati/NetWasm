@@ -890,9 +890,7 @@ public sealed class WitWorldFunctionProjectorTests
     }
 
     private static WitWorkerTypeProjector WorkerTypes(IWitInterfaceSpecifierFormatter interfaces) =>
-        new WitWorkerTypeProjector(
-            new WitWorkerTypeReferenceReader(WitWorkerReferenceComposition.CreateReaders()),
-            new WitTypeIdentityFormatter(new WitInterfaceSpecifierFormatter()), interfaces);
+        WitWorkerFixtures.Projector(interfaces: interfaces);
 
     private static WitWorld World(ImmutableArray<WitWorldItem> imports) =>
         new(0, "command", "example:app@1.0.0", imports, []);

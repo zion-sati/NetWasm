@@ -70,9 +70,17 @@ internal static class RootFactFlow
         {
             if (flow.Opaque.Contains(id))
                 return id == method.EntryBlock && flow.Predecessors[id].IsEmpty ? methodEntry : empty;
-            var reached = flow.Predecessors[id].Where(exits.ContainsKey).ToArray();
-            // A block is queued only once a predecessor is reached.
-            return reached.Skip(1).Aggregate(exits[reached[0]], (fact, predecessor) => meet(fact, exits[predecessor]));
+            // A block is queued only once a predecessor is reached. The reached exits meet in predecessor order, without
+            // an iterator or closure: this runs for every block each time it is taken.
+            var predecessors = flow.Predecessors[id];
+            var first = 0;
+            while (!exits.ContainsKey(predecessors[first])) first++;
+            var fact = exits[predecessors[first]];
+            for (var index = first + 1; index < predecessors.Length; index++)
+            {
+                if (exits.TryGetValue(predecessors[index], out var exit)) fact = meet(fact, exit);
+            }
+            return fact;
         }
     }
 

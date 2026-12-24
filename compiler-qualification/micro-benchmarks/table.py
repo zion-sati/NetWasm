@@ -4,12 +4,14 @@
 
 """Writes the per-family micro-benchmark table, and every case's times, as Markdown.
 
-usage: table.py <results.tsv> <output.md> [mono-removed cases file]
+usage: table.py <results.tsv> <output.md> [mono-removed cases file [netwasm-removed cases file]]
 
 The results have run.py's columns: case, desktop_ns, mono_ns and netwasm_ns. Cases
-that any runtime did not time are left out. Cases listed in the removed file, one
+that any runtime did not time are left out. Cases listed in the mono-removed file, one
 per line, are ones whose work Mono AOT deleted: they carry a dagger and stay out of
-the NetWasm / Mono AOT means. Each mean is a geometric mean of per-case ratios."""
+the NetWasm / Mono AOT means. Cases in the netwasm-removed file are ones whose work
+NetWasm deletes where desktop .NET does it: they carry a double dagger and stay out of
+both means. Each mean is a geometric mean of per-case ratios."""
 
 from __future__ import annotations
 
@@ -65,14 +67,15 @@ def nanoseconds(value):
     return f'{value:,.1f}' if value < 1000 else f'{value:,.0f}'
 
 
-def render(rows, removed):
+def render(rows, removed, ours=frozenset()):
     groups = {name: [] for name, _ in FAMILIES}
     for row in rows:
         groups[family(row[0])].append(row)
 
     def means(members):
-        return (geomean([netwasm / mono for case, netwasm, mono, _ in members if case not in removed]),
-                geomean([netwasm / desktop for _, netwasm, _, desktop in members]))
+        kept = [row for row in members if row[0] not in ours]
+        return (geomean([netwasm / mono for case, netwasm, mono, _ in kept if case not in removed]),
+                geomean([netwasm / desktop for _, netwasm, _, desktop in kept]))
 
     lines = ['| Family | Cases | NetWasm / Mono AOT | NetWasm / desktop .NET 11 JIT |',
              '| --- | ---: | ---: | ---: |']
@@ -90,18 +93,18 @@ def render(rows, removed):
         body = ['| Case | NetWasm (ns) | Mono AOT (ns) | Desktop JIT (ns) | NetWasm / Mono AOT | NetWasm / desktop |',
                 '| --- | ---: | ---: | ---: | ---: | ---: |']
         for case, netwasm, mono, desktop in sorted(members):
-            mark = ' †' if case in removed else ''
+            mark = (' †' if case in removed else '') + (' ‡' if case in ours else '')
             body.append(f'| `{case.replace("|", chr(92) + "|")}`{mark} | {nanoseconds(netwasm)} | {nanoseconds(mono)} | '
                         f'{nanoseconds(desktop)} | {netwasm / mono:.2f} | {netwasm / desktop:.2f} |')
         sections.append(f'## {name}\n\n' + '\n'.join(body))
     return '\n'.join(lines) + '\n\n' + '\n\n'.join(sections) + '\n'
 
 
-def write(results, output, removed):
+def write(results, output, removed, ours=frozenset()):
     rows = read_rows(results)
     if not rows:
         raise SystemExit(f'{results} has no case that every runtime timed')
-    Path(output).write_text(render(rows, removed))
+    Path(output).write_text(render(rows, removed, ours))
     counts = {}
     for row in rows:
         counts[family(row[0])] = counts.get(family(row[0]), 0) + 1
@@ -109,6 +112,7 @@ def write(results, output, removed):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) not in (3, 4, 5):
         raise SystemExit(__doc__)
-    print(write(sys.argv[1], sys.argv[2], read_cases(sys.argv[3]) if len(sys.argv) == 4 else set()))
+    print(write(sys.argv[1], sys.argv[2], read_cases(sys.argv[3]) if len(sys.argv) >= 4 else set(),
+                read_cases(sys.argv[4]) if len(sys.argv) == 5 else frozenset()))

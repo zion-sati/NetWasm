@@ -1,31 +1,44 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection.Metadata;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.TypeNames;
 
 namespace NetWasm.Compiler.Metadata;
 
+// Maps an assembly's signatures to type identities.
 internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIdentity, object?>
 {
     private readonly AssemblyIdentity _sourceAssembly;
     private readonly MetadataReader? _owningReader;
     private readonly AssemblyIdentityAliases _assemblyIdentityAliases;
     private readonly bool _preserveCustomModifiers;
+    private readonly ITypeDefinitionNameReader _definitions;
+    private readonly ITypeReferenceIdentityReader _references;
+    private readonly IEnumBaseChecker _enums;
 
     internal SignatureTypeProvider(
         AssemblyIdentity sourceAssembly,
-        MetadataReader? owningReader = null,
-        AssemblyIdentityAliases? assemblyIdentityAliases = null,
-        bool preserveCustomModifiers = false)
+        MetadataReader? owningReader,
+        AssemblyIdentityAliases assemblyIdentityAliases,
+        bool preserveCustomModifiers,
+        ITypeDefinitionNameReader definitions,
+        ITypeReferenceIdentityReader references,
+        IEnumBaseChecker enums)
     {
         _preserveCustomModifiers = preserveCustomModifiers;
-        _assemblyIdentityAliases = assemblyIdentityAliases ?? AssemblyIdentityAliases.Empty;
+        _assemblyIdentityAliases = assemblyIdentityAliases;
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _references = references ?? throw new ArgumentNullException(nameof(references));
+        _enums = enums ?? throw new ArgumentNullException(nameof(enums));
         _sourceAssembly = sourceAssembly;
         _owningReader = owningReader;
     }
+
     public CliTypeIdentity GetArrayType(CliTypeIdentity elementType, ArrayShape shape) =>
         CliTypeIdentity.Array(elementType, shape.Rank);
 
@@ -57,7 +70,7 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
         CliTypeIdentity unmodifiedType,
         bool isRequired) =>
         _preserveCustomModifiers ||
-        modifier.FullName?.StartsWith("System.Runtime.CompilerServices.CallConv", System.StringComparison.Ordinal) == true
+        modifier.FullName?.StartsWith("System.Runtime.CompilerServices.CallConv", StringComparison.Ordinal) == true
             ? CliTypeIdentity.Modified(unmodifiedType, modifier, isRequired)
             : unmodifiedType;
 
@@ -99,21 +112,17 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
         byte rawTypeKind)
     {
         var definition = reader.GetTypeDefinition(handle);
-        var typeNamespace = reader.GetString(definition.Namespace);
-        var typeName = reader.GetString(definition.Name);
-        var declaringType = definition.GetDeclaringType();
-        if (!declaringType.IsNil)
-        {
-            typeNamespace = "";
-            typeName = GetDefinitionFullName(reader, declaringType) + "+" + typeName;
-        }
+        var (typeNamespace, typeName) = _definitions.Read(reader, handle);
+        // A nested type has no namespace of its own: its name is its outermost type's full name on.
+        if (!definition.GetDeclaringType().IsNil)
+            (typeNamespace, typeName) = ("", Qualify(typeNamespace, typeName));
         var identity = CliTypeIdentity.Named(
             _assemblyIdentityAliases.Canonicalize(_sourceAssembly, Qualify(typeNamespace, typeName)),
             typeNamespace,
             typeName,
             IsValueType(rawTypeKind));
         if (identity.Shape == CliTypeShape.Named &&
-            IsEnumDefinition(reader, handle))
+            _enums.Check(_owningReader ?? reader, (_owningReader ?? reader).GetTypeDefinition(handle).BaseType))
         {
             var storageType = definition.GetFields()
                 .Select(reader.GetFieldDefinition)
@@ -130,7 +139,7 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
         TypeReferenceHandle handle,
         byte rawTypeKind)
     {
-        (var assembly, var fullName) = GetReferenceIdentity(reader, handle);
+        var (assembly, fullName) = _references.Read(reader, handle, _sourceAssembly);
         return CliTypeIdentity.Named(
             _assemblyIdentityAliases.Canonicalize(assembly, fullName),
             "",
@@ -153,45 +162,6 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
     private static CliTypeIdentity PrimitiveReference(string name) =>
         CliTypeIdentity.Primitive(name, CliValueKind.ManagedReference, isValueType: false);
 
-    private (AssemblyIdentity Assembly, string FullName) GetReferenceIdentity(
-        MetadataReader reader,
-        TypeReferenceHandle handle)
-    {
-        var reference = reader.GetTypeReference(handle);
-        var scope = reference.ResolutionScope;
-        var typeNamespace = reader.GetString(reference.Namespace);
-        var typeName = reader.GetString(reference.Name);
-        if (scope.Kind == HandleKind.AssemblyReference)
-        {
-            var assemblyReference = reader.GetAssemblyReference(
-                (AssemblyReferenceHandle)scope);
-            return (
-                new AssemblyIdentity(reader.GetString(assemblyReference.Name)),
-                Qualify(typeNamespace, typeName));
-        }
-
-        if (scope.Kind == HandleKind.TypeReference)
-        {
-            (var assembly, var declaringName) = GetReferenceIdentity(
-                reader, (TypeReferenceHandle)scope);
-            return (assembly, declaringName + "+" + typeName);
-        }
-
-        return (_sourceAssembly, Qualify(typeNamespace, typeName));
-    }
-
-    private static string GetDefinitionFullName(
-        MetadataReader reader,
-        TypeDefinitionHandle handle)
-    {
-        var definition = reader.GetTypeDefinition(handle);
-        var name = reader.GetString(definition.Name);
-        var declaringType = definition.GetDeclaringType();
-        return declaringType.IsNil
-            ? Qualify(reader.GetString(definition.Namespace), name)
-            : GetDefinitionFullName(reader, declaringType) + "+" + name;
-    }
-
     private static string Qualify(string typeNamespace, string typeName) =>
         string.IsNullOrEmpty(typeNamespace) ? typeName : $"{typeNamespace}.{typeName}";
 
@@ -201,47 +171,6 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
         0x00 or 0x12 => false,
         _ => throw Unsupported($"named signature kind 0x{rawTypeKind:x2}"),
     };
-
-    private bool IsEnumDefinition(
-        MetadataReader reader,
-        TypeDefinitionHandle handle)
-    {
-        reader = _owningReader ?? reader;
-        var definition = reader.GetTypeDefinition(handle);
-        var baseType = definition.BaseType;
-        (var typeNamespace, var typeName) = baseType.Kind switch
-        {
-            HandleKind.TypeReference => ReferenceName(
-                reader, (TypeReferenceHandle)baseType),
-            HandleKind.TypeDefinition => IsSystemEnumDefinition(reader, baseType)
-                ? ("System", "Enum")
-                : (string.Empty, string.Empty),
-            _ => (string.Empty, string.Empty),
-        };
-        return typeNamespace == "System" && typeName == "Enum";
-
-        static (string Namespace, string Name) ReferenceName(
-            MetadataReader reader,
-            TypeReferenceHandle handle)
-        {
-            var reference = reader.GetTypeReference(handle);
-            return (reader.GetString(reference.Namespace), reader.GetString(reference.Name));
-        }
-
-        // A type without a base type, such as an interface, has a nil
-        // definition handle as its base. System.Enum is a top-level type: a
-        // nested type has no namespace.
-        static bool IsSystemEnumDefinition(
-            MetadataReader reader,
-            EntityHandle baseType)
-        {
-            if (baseType.IsNil)
-                return false;
-            var definition = reader.GetTypeDefinition((TypeDefinitionHandle)baseType);
-            return reader.StringComparer.Equals(definition.Namespace, "System") &&
-                reader.StringComparer.Equals(definition.Name, "Enum");
-        }
-    }
 
     private static CliTypeIdentity? TryGetArgument(
         object? genericContext,

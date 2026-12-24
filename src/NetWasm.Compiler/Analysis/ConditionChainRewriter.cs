@@ -17,7 +17,7 @@ namespace NetWasm.Compiler.Analysis;
 //   && : b1 -> T, then b2 -> T              becomes  t1 | t2, branch to T.
 //   || : b1 -> F (just past b2), b2 -> T    becomes  !t1 & t2, branch to T.
 // The second condition's instructions run whether or not the first branch was taken, which only pure ones may.
-internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks) :
+internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, IPureValueReader values, IBranchEntryCounter entries) :
     IMethodRewriteRule
 {
     // Instructions the second condition may compute its operands with.
@@ -27,6 +27,8 @@ internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, IT
 
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly IPureValueReader _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly IBranchEntryCounter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -35,7 +37,7 @@ internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, IT
         {
             return body;
         }
-        for (var round = 0; round < RoundLimit && BranchShapes.CountForwardConditionalBranches(body) >= 2; round++)
+        for (var round = 0; round < RoundLimit && BranchCondition.CountForward(body) >= 2; round++)
         {
             var rewritten = RewriteOnce(body);
             if (ReferenceEquals(rewritten, body))
@@ -50,9 +52,9 @@ internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, IT
     private CilMethodBody RewriteOnce(CilMethodBody body)
     {
         var entryStacks = _stacks.Validate(_graphs.Build(body)).InstructionEntryStacks;
-        var indices = BranchShapes.Indices(body);
-        var entries = BranchShapes.EntryCounts(body);
-        var spans = new List<BranchShapes.Span>();
+        var indices = InstructionSpans.Indices(body);
+        var entries = _entries.Count(body);
+        var spans = new List<InstructionSpan>();
         for (var index = 0; index < body.Instructions.Length; index++)
         {
             if (Match(body, indices, entries, entryStacks, index) is { } span)
@@ -61,36 +63,36 @@ internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, IT
                 index = span.Last;
             }
         }
-        return spans.Count == 0 ? body : BranchShapes.Splice(body, spans);
+        return spans.Count == 0 ? body : InstructionSpans.Splice(body, spans);
     }
 
-    private static BranchShapes.Span? Match(
+    private InstructionSpan? Match(
         CilMethodBody body,
         Dictionary<int, int> indices,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int firstIndex)
     {
         var instructions = body.Instructions;
         var first = instructions[firstIndex];
-        if (!BranchShapes.IsForwardConditionalBranch(first) ||
+        if (!BranchCondition.IsForward(first) ||
             !entryStacks.TryGetValue(first.Offset, out var firstEntry) ||
-            BranchShapes.Condition(first.Operation, firstEntry) is not { } firstCondition)
+            BranchCondition.Of(first.Operation, firstEntry) is not { } firstCondition)
         {
             return null;
         }
         // The second branch: the first conditional branch after the first, past only pure instructions.
         var secondIndex = firstIndex + 1;
         while (secondIndex < instructions.Length && secondIndex - firstIndex - 1 <= ConditionInstructionLimit &&
-               !BranchShapes.IsForwardConditionalBranch(instructions[secondIndex]))
+               !BranchCondition.IsForward(instructions[secondIndex]))
         {
             secondIndex++;
         }
         if (secondIndex >= instructions.Length || secondIndex - firstIndex - 1 > ConditionInstructionLimit ||
-            BranchShapes.Entered(instructions, entries, firstIndex + 1, secondIndex + 1) ||
+            InstructionSpans.Entered(instructions, entries, firstIndex + 1, secondIndex + 1) ||
             !entryStacks.TryGetValue(instructions[secondIndex].Offset, out var secondEntry) ||
-            BranchShapes.Condition(instructions[secondIndex].Operation, secondEntry) is not { } secondCondition ||
-            !BranchShapes.IsPureValue(body, entryStacks, firstIndex + 1, secondIndex, secondCondition.Operands))
+            BranchCondition.Of(instructions[secondIndex].Operation, secondEntry) is not { } secondCondition ||
+            _values.Read(body, entryStacks, firstIndex + 1, secondIndex, secondCondition.Operands) is null)
         {
             return null;
         }
@@ -114,10 +116,10 @@ internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, IT
 
         var replacement = ImmutableArray.CreateBuilder<CilInstruction>();
         void Add(CilOperation operation, CilOperand operand) =>
-            replacement.Add(BranchShapes.Synthetic(first, operation, operand));
+            replacement.Add(InstructionSpans.Synthetic(first, operation, operand));
         // Leave 1 when the branch is taken (or, negated, when it is not) and 0 otherwise: an int32 brtrue tests may hold
         // any value, which a bitwise and would not combine as a truth value.
-        void AddTaken(BranchShapes.BranchCondition condition, bool negate)
+        void AddTaken(BranchCondition condition, bool negate)
         {
             foreach (var (operation, operand) in condition.Instructions)
             {

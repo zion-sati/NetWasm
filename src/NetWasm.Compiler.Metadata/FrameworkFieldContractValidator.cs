@@ -30,9 +30,9 @@ internal sealed class FrameworkFieldContractValidator(IMetadataAssemblyResolver 
         var storage = FieldAttributes.Static | FieldAttributes.InitOnly | FieldAttributes.Literal;
         if ((original.Attributes & storage) != (replacement.Attributes & storage))
             throw Incompatible(binding, "the field changes static storage, mutability or literal semantics");
-        var sourceType = original.DecodeSignature(new SignatureTypeProvider(source.Identity,
+        var sourceType = original.DecodeSignature(SignatureTypeProviderFactory.Create(source.Identity,
             source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true), null);
-        var targetType = replacement.DecodeSignature(new SignatureTypeProvider(target.Identity,
+        var targetType = replacement.DecodeSignature(SignatureTypeProviderFactory.Create(target.Identity,
             target.Reader, target.AssemblyIdentityAliases, preserveCustomModifiers: true), null);
         if (!sourceType.Equals(targetType))
             throw Incompatible(binding, "the field type or custom modifiers differ");

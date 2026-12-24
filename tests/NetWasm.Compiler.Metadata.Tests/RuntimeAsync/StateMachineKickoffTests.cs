@@ -280,7 +280,7 @@ public sealed class StateMachineKickoffTests : IDisposable
     {
         using var lease = MetadataCompilationTestFactory.Load(assembly, [_assets.CoreLib]);
         var name = Path.GetFileNameWithoutExtension(assembly);
-        var bodies = new CompilationInputReader().Read(lease.Snapshot, CompilationInputs.Empty).Find(name)!.Detail!.Bodies;
+        var bodies = CompilationInputReaderFactory.Create().Read(lease.Snapshot, CompilationInputs.Empty).Find(name)!.Detail!.Bodies;
         using var image = new PEReader(File.OpenRead(assembly));
         var reader = image.GetMetadataReader();
         int Token(string method) => MetadataTokens.GetToken(reader.MethodDefinitions.Single(handle =>

@@ -9,6 +9,8 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
+using static ExceptionGroupShapes;
+
 public sealed class ExceptionGroupEnumeratorTests
 {
     [Fact]
@@ -18,7 +20,7 @@ public sealed class ExceptionGroupEnumeratorTests
         var parent = Group(0, [new StructuredNestedExceptionGroup(child.Id)]);
         var method = Method([parent, child], [parent.Id]);
 
-        Assert.Equal([parent.Id, child.Id], Create().Enumerate(method));
+        Assert.Equal([parent.Id, child.Id], Enumerator().Enumerate(method));
     }
 
     [Fact]
@@ -130,7 +132,7 @@ public sealed class ExceptionGroupEnumeratorTests
                 continuation.Id,
                 continuationDispatcherExit.Id,
             ],
-            Create().Enumerate(method));
+            Enumerator().Enumerate(method));
     }
 
     [Fact]
@@ -140,71 +142,60 @@ public sealed class ExceptionGroupEnumeratorTests
         var method = Method([], [missing]);
 
         Assert.Throws<InvalidOperationException>(() =>
-            Create().Enumerate(method).ToArray());
+            Enumerator().Enumerate(method).ToArray());
     }
 
-    private static ExceptionGroupEnumerator Create() =>
-        new ExceptionGroupEnumerator();
+    [Fact]
+    public void AGroupReachedTwiceIsEnumeratedOnce()
+    {
+        var shared = Group(1, []);
+        var first = Group(0, [new StructuredNestedExceptionGroup(shared.Id), new StructuredNestedExceptionGroup(shared.Id)]);
+        var method = Method([first, shared], [first.Id, shared.Id]);
 
-    private static StructuredSequence Sequence(StructuredExceptionGroup group) =>
-        new([new StructuredExceptionRegion(group.Id, null)]);
+        Assert.Equal([first.Id, shared.Id], Enumerator().Enumerate(method));
+    }
 
-    private static StructuredBlockOccurrence Occurrence() =>
-        new(new StructuredBlockId(0), StructuredBlockRole.Owner);
+    // The walk takes what the readers list, in the order they list it, and a group's code before the work behind it.
+    [Fact]
+    public void TheReadersWorkIsTakenInTheOrderTheyListIt()
+    {
+        var top = Group(0, []);
+        var first = Group(1, []);
+        var second = Group(2, []);
+        var inSequence = Group(3, []);
+        var topCode = new StructuredSequence([]);
+        var groupCode = new GroupCode();
+        groupCode.Reads[top.Id] = [ExceptionGroupWork.OfGroup(first.Id), ExceptionGroupWork.OfSequence(topCode), ExceptionGroupWork.OfGroup(second.Id)];
+        var regions = new Regions();
+        regions.Reads[topCode] = [ExceptionGroupWork.OfGroup(inSequence.Id)];
+        var walk = new ExceptionGroupEnumerator(groupCode, regions);
 
-    private static StructuredExceptionClause Clause(
-        CilExceptionRegionKind kind,
-        StructuredSequence handler,
-        StructuredSequence? filter) =>
-        new(kind, 0, 1, null, filter is null ? null : 1, handler, filter)
-        {
-            HandlerBlock = new StructuredBlockId(0),
-            FilterBlock = filter is null ? null : new StructuredBlockId(0),
-        };
+        Assert.Equal(
+            [top.Id, first.Id, inSequence.Id, second.Id],
+            walk.Enumerate(Method([top, first, second, inSequence], [top.Id])));
+    }
 
-    private static StructuredExceptionGroup Group(
-        int id,
-        ImmutableArray<StructuredExceptionPart> parts,
-        ImmutableArray<StructuredExceptionClause> clauses = default,
-        ImmutableArray<StructuredExceptionContinuation> continuations = default,
-        StructuredDispatcher? dispatcher = null) =>
-        new(
-            new StructuredExceptionGroupId(id),
-            null,
-            0,
-            0,
-            parts,
-            clauses.IsDefault ? [] : clauses,
-            continuations.IsDefault ? [] : continuations,
-            dispatcher,
-            null)
-        {
-            ProtectedBlocks = [],
-        };
+    [Fact]
+    public void RejectsMissingDependencies()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ExceptionGroupEnumerator(null!, new Regions()));
+        Assert.Throws<ArgumentNullException>(() => new ExceptionGroupEnumerator(new GroupCode(), null!));
+    }
 
-    private static StructuredMethod Method(
-        IEnumerable<StructuredExceptionGroup> groups,
-        ImmutableArray<StructuredExceptionGroupId> topLevel) =>
-        new(
-            new StructuredMethodHeader(
-                new MethodDefinitionModel(
-                    new EntityKey(new AssemblyIdentity("Tests"), 0x06000001),
-                    new EntityKey(new AssemblyIdentity("Tests"), 0x02000001),
-                    "Run",
-                    true,
-                    MethodSignatureModel.Create(CliValueKind.Void),
-                    1),
-                null,
-                1,
-                [],
-                [],
-                []),
-            new StructuredBlockId(0),
-            ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition>.Empty,
-            StructuredSequence.Empty,
-            topLevel,
-            groups.ToImmutableDictionary(group => group.Id),
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
+    private sealed class GroupCode : IExceptionGroupCodeReader
+    {
+        public Dictionary<StructuredExceptionGroupId, IReadOnlyList<ExceptionGroupWork>> Reads { get; } = [];
 
-    private sealed record UnrelatedPart : StructuredExceptionPart;
+        public IReadOnlyList<ExceptionGroupWork> Read(StructuredExceptionGroup group) =>
+            Reads.TryGetValue(group.Id, out var work) ? work : [];
+    }
+
+    private sealed class Regions : ISequenceRegionReader
+    {
+        public Dictionary<StructuredSequence, IReadOnlyList<ExceptionGroupWork>> Reads { get; } =
+            new(ReferenceEqualityComparer.Instance);
+
+        public IReadOnlyList<ExceptionGroupWork> Read(StructuredSequence sequence) =>
+            Reads.TryGetValue(sequence, out var work) ? work : [];
+    }
 }

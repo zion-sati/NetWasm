@@ -11,9 +11,11 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseNodes;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods) : IElementwiseBodyParser
+internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls)
+    : IElementwiseBodyParser
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
 
     // The element stores, folds, counter copies, element copies and span index
     // checks, from the body's instructions.
@@ -113,7 +115,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods)
                         {
                             return null;
                         }
-                        stack.Add(new Element(array, offset, loaded));
+                        stack.Add(new Element(array, offset, loaded, StoresBefore: stores.Count));
                         break;
                     }
                 // *p, where p walks the elements, or a span's element.
@@ -244,7 +246,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods)
                     }
                 case CilOperation.Call:
                     {
-                        if (_calledMethods.Resolve(instruction) is not { } target || !LoopInvariantCallHoister.IsPure(target)) return null;
+                        if (_calledMethods.Resolve(instruction) is not { } target || !_pureCalls.IsPure(target)) return null;
                         var count = target.Signature.ParameterTypes.Length;
                         if (stack.Count < count) return null;
                         var arguments = new List<Invariant>();
@@ -287,7 +289,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods)
     // Unsafe.Add<T>(ref T, int), (ref T, nint) or (ref T, nuint).
     private static bool IsUnsafeAdd(MethodInstanceModel method) => method is
     {
-        DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+        DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
         Definition.Name: "Add",
         MethodArguments: [_],
         Signature.ParameterTypes: [CliValueKind.ManagedAddress, CliValueKind.I4 or CliValueKind.NativeInt],

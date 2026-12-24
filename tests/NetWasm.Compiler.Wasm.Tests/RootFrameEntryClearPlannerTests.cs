@@ -16,7 +16,7 @@ using static EmitterTestSupport;
 public sealed class RootFrameEntryClearPlannerTests
 {
     private readonly RootFrameEntryClearPlanner _planner = new(
-        new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RecordingLayoutProvider());
+        new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new RecordingLayoutProvider(), new DeferredRootSelector());
 
     [Fact]
     public void RejectsMissingInputs()

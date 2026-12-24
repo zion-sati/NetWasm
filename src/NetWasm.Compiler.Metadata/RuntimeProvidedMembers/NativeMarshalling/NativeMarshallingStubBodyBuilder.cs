@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.NativeStubs;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
@@ -21,7 +22,8 @@ namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 internal sealed class NativeMarshallingStubBodyBuilder(
     IMethodRepository methods,
     Func<INativeMarshallingClassifier> classifiers,
-    ICilBodyLayout layout) : INativeMarshallingStubBodyBuilder
+    ICilBodyLayout layout,
+    INativeMarshallingStubPlanner stubs) : INativeMarshallingStubBodyBuilder
 {
     private readonly Lazy<INativeMarshallingClassifier> _classifier = new(classifiers);
 
@@ -53,7 +55,7 @@ internal sealed class NativeMarshallingStubBodyBuilder(
         elements.AddRange(result.Prepare);
         if (stub.Variadic is { FixedParameters: var fixedParameters })
         {
-            var nativeTypes = NativeMarshallingStubSignature.Lower(method.Signature) ?? method.Signature;
+            var nativeTypes = stubs.Plan(method.Signature, import: null, structs: null) ?? method.Signature;
             var (buffer, store) = NativeVariadicArguments.Plan([.. arguments.Skip(fixedParameters)
                 .Select((argument, index) => (argument.Load, nativeTypes.ParameterSignatureTypes[fixedParameters + index]))]);
             locals.Add(buffer);

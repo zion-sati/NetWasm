@@ -30,6 +30,8 @@ internal static class ComponentModelServiceCollectionExtensions
         services.AddSingleton<ComponentModel.Splitting.IWasmModuleSplitter, ComponentModel.Splitting.WasmModuleSplitter>();
         services.AddSingleton<Functions.IWitCanonicalFunctionBuilder, Functions.WitCanonicalFunctionBuilder>();
         services.AddSingleton<IWitDocumentJsonReader, WitDocumentJsonReader>();
+        services.AddSingleton<IWitCoreBindingInventoryReader, WitCoreBindingInventoryReader>();
+        services.AddSingleton<IWitCoreBindingApplier, WitCoreBindingApplier>();
         services.AddSingleton<IWitCoreBindingResolver, WitCoreBindingResolver>();
         services.AddSingleton<IWitDocumentReader, WitDocumentReader>();
         services.AddSingleton<IWitCanonicalTypeResolver, WitCanonicalTypeResolver>();
@@ -38,7 +40,13 @@ internal static class ComponentModelServiceCollectionExtensions
         services.AddSingleton<IWitJavaScriptNameFormatter, WitJavaScriptNameFormatter>();
         services.AddSingleton<IWitWorkerTypeReferenceReader>(static _ =>
             new WitWorkerTypeReferenceReader(WitWorkerReferenceComposition.CreateReaders()));
+        services.AddSingleton<IWitWorkerRootReader, WitWorkerRootReader>();
+        services.AddSingleton<IWitWorkerTypeClosureWalker, WitWorkerTypeClosureWalker>();
+        services.AddSingleton<IWitWorkerHandleValidator, WitWorkerHandleValidator>();
+        services.AddSingleton<IWitWorkerTypeDefiner, WitWorkerTypeDefiner>();
         services.AddSingleton<IWitWorkerTypeProjector, WitWorkerTypeProjector>();
+        services.AddSingleton<IWitCatalogWorldItemValidator, WitCatalogWorldItemValidator>();
+        services.AddSingleton<IWitInterfaceFunctionBuilder, WitInterfaceFunctionBuilder>();
         services.AddSingleton<IWitInterfaceCatalogBuilder, WitInterfaceCatalogBuilder>();
         services.AddSingleton<IWitWorldFunctionProjector, WitWorldFunctionProjector>();
         services.AddSingleton<ICanonicalAbiTypeFlattener, CanonicalAbiTypeFlattener>();

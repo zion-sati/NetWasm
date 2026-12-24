@@ -23,19 +23,9 @@ public sealed class WasmModulePlannerTests
         var program = new FakeProgram();
         var finalization = new FinalizationPlan(ImmutableHashSet.Create(9), false);
         var finalizationPlans = new FixedFinalizationPlanBuilder(finalization);
-        var planner = new WasmModulePlanner(
-            program,
-            program,
-            program,
-            new FakeIntrinsics(),
-            new InteropImportPlanner(),
-            WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-            new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(),
-            NativeAbiTestSupport.CallSitePlanner(),
-            finalizationPlans);
+        var planner = TestWasmModulePlanner.Create(
+            program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+            new DisabledStackTraceMethodPlanBuilder(), finalizationPlans);
 
         var plan = BuildThroughContract(planner, CreateEmissionRequest(program));
 
@@ -67,11 +57,9 @@ public sealed class WasmModulePlannerTests
                 I(4, CilOperation.Return)));
         var request = WasmEmissionRequest.Create(entry, methods, EmptyRootMaps(methods.Keys), [],
             ImmutableDictionary<string, EntityKey>.Empty);
-        var planner = new WasmModulePlanner(program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(), new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans());
+        var planner = TestWasmModulePlanner.Create(
+            program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+            new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans());
 
         var plan = BuildThroughContract(planner, request);
 
@@ -80,7 +68,6 @@ public sealed class WasmModulePlannerTests
         Assert.Equal(plan.RuntimeImports.Length + plan.InteropImports.Imports.Length, trampoline.Index.Value);
         Assert.True(plan.FunctionIndices.TryGetMethod(EntryKey, out var managedIndex));
         Assert.Equal(trampoline.Index.Value + 1, managedIndex.Value);
-        Assert.False(plan.NativeImports.IsEmpty);
     }
 
     [Fact]
@@ -103,11 +90,9 @@ public sealed class WasmModulePlannerTests
         {
             MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(method.CanonicalName, method),
         };
-        var planner = new WasmModulePlanner(program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(), new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans());
+        var planner = TestWasmModulePlanner.Create(
+            program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+            new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans());
 
         var plan = BuildThroughContract(planner, request);
 
@@ -119,29 +104,6 @@ public sealed class WasmModulePlannerTests
         Assert.Equal(plan.RuntimeImports.Length + plan.InteropImports.Imports.Length, nativeIndex.Value);
         Assert.True(plan.FunctionIndices.TryGetMethod(EntryKey, out var managedIndex));
         Assert.Equal(nativeIndex.Value + 1, managedIndex.Value);
-        Assert.Throws<ArgumentNullException>(() => new WasmModulePlanner(
-            program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(), new WasmModulePlanInvariantValidator(), null!,
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()));
-        Assert.Throws<ArgumentNullException>(() => new WasmModulePlanner(
-            program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(), new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()), null!,
-            NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()));
-        Assert.Throws<ArgumentNullException>(() => new WasmModulePlanner(
-            program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(), new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), null!, FinalizationPlans()));
-        Assert.Throws<ArgumentNullException>(() => new WasmModulePlanner(
-            program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(), new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), null!));
     }
 
     [Fact]
@@ -175,17 +137,9 @@ public sealed class WasmModulePlannerTests
                 callback.CanonicalName),
             EntryPointProfile = WasmEntryPointProfile.Internal,
         };
-        var planner = new WasmModulePlanner(
-            program,
-            program,
-            program,
-            new FakeIntrinsics(),
-            new InteropImportPlanner(),
-            WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-            new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans());
+        var planner = TestWasmModulePlanner.Create(
+            program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+            new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans());
 
         var plan = BuildThroughContract(planner, request);
 
@@ -234,12 +188,9 @@ public sealed class WasmModulePlannerTests
             };
         }
         var imports = WasmRuntimeImports.CreateCatalog();
-        var plan = BuildThroughContract(new WasmModulePlanner(
-            program, program, program, new FakeIntrinsics(),
-            new InteropImportPlanner(), imports, new DisabledStackTraceMethodPlanBuilder(),
-            new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()), request);
+        var plan = BuildThroughContract(TestWasmModulePlanner.Create(
+            program, new FakeIntrinsics(), imports,
+            new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()), request);
 
         Assert.True(plan.RuntimeImportSelection.IncludeTerminalExceptionReporter);
         Assert.Empty(request.HostCallbacks);
@@ -285,19 +236,9 @@ public sealed class WasmModulePlannerTests
             ImmutableDictionary<string, EntityKey>.Empty,
             callableMethods: CreateCallableMethods(program, methods.Keys));
         var plan = BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new PreservedRethrowIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-                new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(),
-            NativeAbiTestSupport.CallSitePlanner(),
-                FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new PreservedRethrowIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()),
             request);
 
         Assert.True(plan.FunctionIndices.TryGetMethod(EntryKey, out var entryIndex));
@@ -396,17 +337,7 @@ public sealed class WasmModulePlannerTests
         var tracePlans = new RecordingStackTraceMethodPlanBuilder();
 
         var plan = BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-                tracePlans,
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(), tracePlans, FinalizationPlans()),
             request);
         var expectedMethodEmissions = new StructuredMethodEmissionPlanner(
             new ManagedMethodIdentityFactory(),
@@ -497,17 +428,7 @@ public sealed class WasmModulePlannerTests
         var tracePlans = new RecordingStackTraceMethodPlanBuilder();
 
         BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-                tracePlans,
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(), tracePlans, FinalizationPlans()),
             request);
 
         Assert.Equal([EntryKey, PlannerProgram.NonInvokeKey], tracePlans.DirectMethods);
@@ -543,10 +464,9 @@ public sealed class WasmModulePlannerTests
             callableMethods: CreateCallableMethods(program, methods.Keys));
 
         var plan = BuildThroughContract(
-            new WasmModulePlanner(program, program, program, new FakeIntrinsics(), new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(), new RecordingStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(), new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new RecordingStackTraceMethodPlanBuilder(), FinalizationPlans()),
             request);
 
         var indices = plan.FunctionIndices;
@@ -582,17 +502,9 @@ public sealed class WasmModulePlannerTests
             callableMethods: CreateCallableMethods(program, [EntryKey]));
 
         var exception = Assert.Throws<InvalidOperationException>(() => BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()),
             request));
 
         Assert.Contains("names no method", exception.Message);
@@ -623,17 +535,9 @@ public sealed class WasmModulePlannerTests
 
         var runtimeImports = WasmRuntimeImports.CreateCatalog();
         var plan = BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                runtimeImports,
-            new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), runtimeImports,
+                new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()),
             request);
 
         Assert.True(plan.OrderedMethods
@@ -677,17 +581,9 @@ public sealed class WasmModulePlannerTests
             new StructuredMethodEmission(
                 new ManagedMethodIdentity($"{identity.CanonicalName}:duplicate"),
                 structured));
-        var planner = new WasmModulePlanner(
-            program,
-            program,
-            program,
-            new FakeIntrinsics(),
-            new InteropImportPlanner(),
-            WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-            new WasmModulePlanInvariantValidator(),
-            new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-            NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans());
+        var planner = TestWasmModulePlanner.Create(
+            program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+            new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans());
 
         var exception = Assert.Throws<CompilerException>(
             () => ((IWasmModulePlanner)planner).Build(request, methodEmissions));
@@ -737,17 +633,9 @@ public sealed class WasmModulePlannerTests
         var imports = WasmRuntimeImports.CreateCatalog();
 
         var plan = BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                imports,
-            new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), imports,
+                new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()),
             request);
 
         Assert.True(plan.RuntimeImportSelection.IncludeTerminalExceptionReporter);
@@ -810,17 +698,9 @@ public sealed class WasmModulePlannerTests
         var imports = WasmRuntimeImports.CreateCatalog();
 
         var plan = BuildThroughContract(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                imports,
-                new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), imports,
+                new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()),
             request);
 
         Assert.Equal(
@@ -860,21 +740,13 @@ public sealed class WasmModulePlannerTests
             callableMethods: CreateCallableMethods(program, methods.Keys));
         var layouts = new RecordingLayoutProvider();
         var targetFactory = new WasmModuleTargetFactory(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new DisabledStackTraceMethodPlanBuilder(), FinalizationPlans()),
             new ModuleDataPlanner(
                 layouts,
                 layouts,
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(

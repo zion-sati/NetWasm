@@ -116,7 +116,10 @@ public sealed class NetWasmCompilerTests
             first.Program.StringLiterals,
             value => value.Contains("unused-literal", StringComparison.Ordinal));
         Assert.Contains("aΩ😀\0\ud800", first.Program.StringLiterals);
-        Assert.Contains("", first.Program.StringLiterals);
+        // string.Empty reads the literal its static constructor stores (ConstantStaticFieldRewriter) and that
+        // literal's Length folds to 0 (LiteralStringLengthRewriter), as .NET's JIT folds it, so the fixture's
+        // string.Empty.Length reaches no empty literal.
+        Assert.DoesNotContain("", first.Program.StringLiterals);
 
         // A type takes a layout when it is not generic, or as the run-time type of a generic definition itself
         // (typeof(List<>)); a closed instantiation's definition is reached without one, its layout being the

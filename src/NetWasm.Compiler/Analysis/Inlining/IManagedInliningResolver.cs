@@ -36,7 +36,7 @@ internal sealed record ManagedInliningRequest(
     public ImmutableHashSet<int> LocalAddressArguments { get; init; } = [];
 
     // The calls whose receiver is the address of the same local as this call's, where the body takes that local's
-    // address for nothing else (ReceiverAddressedLocals); null where the receiver is not such a local's.
+    // address for nothing else (ReceiverAddressedLocalFinder); null where the receiver is not such a local's.
     public LocalReceiverCalls? ReceiverCalls { get; init; }
 }
 
@@ -54,6 +54,5 @@ internal sealed record ManagedInliningPlan(
     public required int ILBytes { get; init; }
 
     // The instructions of the body that are not nops.
-    public int Instructions { get; } =
-        Body.Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
+    public int Instructions { get; } = Body.NonNopInstructionCount;
 }

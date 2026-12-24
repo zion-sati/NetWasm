@@ -209,14 +209,13 @@ public sealed class UnitPlanCodecTests
         Assert.Equal(used.ModuleData.StaticDataEnd, plans.ModuleData.StaticDataEnd);
     }
 
-    // Native imports and callbacks bind at link time, which a replay cannot redo; such plans
-    // are kept without their content and never read back.
+    // A program's native imports and callbacks are kept with its plans, so an edit beside them is still served.
     [Theory]
     [InlineData("[DllImport(\"native_math\", EntryPoint = \"add\")] private static extern int Add(int a, int b);")]
     [InlineData("[DllImport(\"host_ui\", EntryPoint = \"add\"), WasmImportLinkage] private static extern int Add(int a, int b);")]
     [InlineData("[UnmanagedCallersOnly(EntryPoint = \"add\", CallConvs = [typeof(CallConvCdecl)])] " +
         "private static int Add(int a, int b) => a + b;")]
-    public void PlansWithNativeImportsOrCallbacksAreNotReplayable(string native)
+    public void PlansKeepNativeImportsAndCallbacks(string native)
     {
         using var assets = TestAssets.Create();
         var callback = native.Contains("UnmanagedCallersOnly", StringComparison.Ordinal);
@@ -236,14 +235,12 @@ public sealed class UnitPlanCodecTests
         var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", WasmTarget.Wasm32);
 
         Assert.False(callback ? used.NativeCallbacks.Methods.IsEmpty : used.NativeImports.Methods.IsEmpty);
-        Assert.Equal(9, kept.Length);
-        Assert.Null(decoded);
-        Assert.NotEqual(default, UnitTargetFingerprint.Of(used));
+        AssertNativePlans(kept, decoded, used);
     }
 
     // Issue 226: an unmanaged calli's trampoline is a native import too, and the target names it.
     [Fact]
-    public void PlansWithUnmanagedCallsAreNotReplayable()
+    public void PlansKeepTheTrampolinesOfUnmanagedCalls()
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedUnsafeSource("UnitPlans", """
@@ -257,9 +254,63 @@ public sealed class UnitPlanCodecTests
         var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", WasmTarget.Wasm32);
 
         Assert.Equal("netwasm_calli_ii", Assert.Single(used.NativeImports.CallSites.Trampolines).Symbol);
-        Assert.Equal(9, kept.Length);
-        Assert.Null(decoded);
-        Assert.NotEqual(default, UnitTargetFingerprint.Of(used));
+        AssertNativePlans(kept, decoded, used);
+        Assert.Same(decoded!.Target.NativeImports.CallSites.Trampolines[0],
+            Assert.Single(decoded.Target.NativeImports.CallSites.BySignature.Values).Trampoline);
+    }
+
+    // A struct the C ABI passes and returns through memory, one it passes as its only field, and a callback only its
+    // name reaches.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void PlansKeepEachWayTheNativeAbiPassesAValue(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedUnsafeSource("UnitPlans", """
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+
+            public struct Pair { public long First; public double Second; }
+            public struct Handle { public int Value; }
+
+            public static unsafe class EntryPoint
+            {
+                [DllImport("native_math")] private static extern Pair Swap(Pair value, Handle handle, void* context);
+                [DllImport("native_math")] private static extern void Close(Handle handle);
+
+                [UnmanagedCallersOnly(EntryPoint = "named", CallConvs = [typeof(CallConvCdecl)])]
+                private static Pair Named(Pair value) => value;
+
+                [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+                private static void Addressed(Handle handle) { }
+
+                public static int Run(int input)
+                {
+                    Close(new Handle { Value = input });
+                    delegate* unmanaged[Cdecl]<Handle, void> addressed = &Addressed;
+                    return (int)Swap(new Pair { First = input }, default, addressed).First;
+                }
+            }
+            """);
+
+        var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", target);
+
+        Assert.Equal(2, used.NativeImports.Methods.Length);
+        Assert.Contains(used.NativeImports.Methods, import => import.Abi.Lowering.HiddenResultParameterIndex is not null);
+        Assert.Contains(used.NativeCallbacks.Methods, callback => callback.IsAddressTaken);
+        Assert.Contains(used.NativeCallbacks.Methods, callback => !callback.IsAddressTaken);
+        AssertNativePlans(kept, decoded, used);
+    }
+
+    // The plans read back are the ones the compile emitted against, and are written the same again.
+    private static void AssertNativePlans(byte[] kept, UnitPlans? decoded, InstructionModuleTarget used)
+    {
+        Assert.NotNull(decoded);
+        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program));
+        Assert.Equal(UnitTargetFingerprint.Of(used), UnitTargetFingerprint.Of(decoded.Target));
+        Assert.Equal(used.NativeCallbacks.Methods.Select(callback => callback.GetterIndex),
+            decoded.Target.NativeCallbacks.Methods.Select(callback => callback.GetterIndex));
     }
 
     [Theory]
@@ -274,7 +325,7 @@ public sealed class UnitPlanCodecTests
             "EntryPoint", WasmTarget.Wasm32);
         var bytes = damage switch
         {
-            "short" => kept[..8],
+            "short" => kept[..7],
             "magic" => [(byte)(kept[0] ^ 1), .. kept[1..]],
             "version" => [.. kept[..4], (byte)(kept[4] + 1), .. kept[5..]],
             _ => [.. kept, 0],

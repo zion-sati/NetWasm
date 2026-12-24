@@ -28,7 +28,7 @@ public sealed class SimdValueFrameSlotAlignmentResolverTests
         int alignment,
         int expected)
     {
-        var type = CliTypeIdentity.Named(Assembly, @namespace, name, isValueType: true);
+        var type = CliTypeIdentity.Named(CoreLib, @namespace, name, isValueType: true);
 
         Assert.Equal(expected, Resolver.Resolve(type, alignment));
     }
@@ -36,7 +36,7 @@ public sealed class SimdValueFrameSlotAlignmentResolverTests
     [Fact]
     public void Vector128TakesSixteenAndAWiderAlignmentKeepsTheLarger()
     {
-        var definition = CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true);
+        var definition = CliTypeIdentity.Named(CoreLib, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true);
         var vector = CliTypeIdentity.GenericInstantiation(definition, [CliTypeIdentity.FromStackKind(CliValueKind.F4)]);
 
         Assert.Equal(CliValueKind.V128, vector.StackKind);

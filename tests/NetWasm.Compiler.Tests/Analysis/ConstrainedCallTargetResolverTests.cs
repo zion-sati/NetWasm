@@ -4,44 +4,95 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests.Analysis;
 
+using static ConstrainedFixtures;
+
+// The target of a constrained call: what the first place to look that offers one gives, over fakes of the places.
 public sealed class ConstrainedCallTargetResolverTests
 {
-    private static readonly AssemblyIdentity Assembly = new("Conversions");
+    private readonly Finder _first = new();
+    private readonly Finder _second = new();
 
-    // Without an exact implementation of an abstract declaration, a candidate is matched by stack kinds of its
-    // parameters and its result: of Value's conversions to int and to long and from long, only the first matches.
     [Fact]
-    public void AStackKindMatchNeedsTheResultToo()
+    public void ConstructorRejectsMissingFinders() => Assert.Throws<ArgumentNullException>(() => new ConstrainedCallTargetResolver(null!));
+
+    [Fact]
+    public void RejectsAMissingRequest() => Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(null!));
+
+    [Fact]
+    public void TheFirstPlaceThatOffersATargetGivesIt()
     {
-        var holder = new EntityKey(Assembly, 0x02000001);
-        var value = CliTypeIdentity.Named(Assembly, "Conversions", "Value", true);
-        var other = CliTypeIdentity.Named(Assembly, "Conversions", "Other", true);
-        var toInt = Operator(0x06000001, holder, value, CliTypeIdentity.FromStackKind(CliValueKind.I4));
-        var toLong = Operator(0x06000002, holder, value, CliTypeIdentity.FromStackKind(CliValueKind.I8));
-        var fromLong = Operator(0x06000004, holder, CliTypeIdentity.FromStackKind(CliValueKind.I8), value);
-        var declaration = Operator(0x06000003, new(Assembly, 0x02000002), other, CliTypeIdentity.FromStackKind(CliValueKind.I4));
-        var concrete = new TypeDefinitionModel(holder, "Conversions", "Value", true, [], [fromLong.Key, toLong.Key, toInt.Key]);
-        var resolver = new ConstrainedCallTargetResolver(null!, new Methods([toInt, toLong, fromLong]), new NoImplementations());
+        var target = Method(5, "Body", Signature(Int));
+        _first.Answer = [target];
+        _second.Answer = [Method(6, "Later", Signature(Int))];
 
-        var target = resolver.Resolve(new(value, concrete, declaration, declaration.Signature, [], []));
-
-        Assert.Same(toInt, target);
+        Assert.Same(target, Resolver().Resolve(Request(Type(1, "", "T", true), Method(1, "M", Signature(Int)))));
+        Assert.Equal(0, _second.Calls);
     }
 
-    private static MethodDefinitionModel Operator(int token, EntityKey owner, CliTypeIdentity parameter, CliTypeIdentity result) =>
-        new(new(Assembly, token), owner, "op_Explicit", true, new MethodSignatureModel(result, [parameter]), 0);
-
-    private sealed class Methods(MethodDefinitionModel[] methods) : IMethodRepository
+    [Fact]
+    public void APlaceThatOffersNothingLeavesItToTheNext()
     {
-        public MethodDefinitionModel GetMethod(EntityKey key) => methods.Single(method => method.Key == key);
+        var target = Method(6, "Later", Signature(Int));
+        _second.Answer = [target];
+        var request = Request(Type(1, "", "T", true), Method(1, "M", Signature(Int)));
+
+        Assert.Same(target, Resolver().Resolve(request));
+        Assert.Same(request, _first.AskedRequest);
+        Assert.Same(request, _second.AskedRequest);
     }
 
-    private sealed class NoImplementations : IMethodImplementationResolver
+    [Fact]
+    public void MoreThanOneTargetIsAnAmbiguity()
     {
-        public ImmutableArray<MethodImplementationInstanceModel> GetMethodImplementations(CliTypeIdentity type) => [];
+        _first.Answer = [Method(5, "A", Signature(Int)), Method(6, "B", Signature(Int))];
+
+        var failure = Assert.Throws<CompilerException>(() => Resolver().Resolve(Request(Type(1, "", "T", true), Method(1, "M", Signature(Int)))));
+
+        Assert.Equal(DiagnosticCode.UnsupportedMetadata, failure.Diagnostic.Code);
+        Assert.Contains("constrained call target 'M' on", failure.Diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("did not resolve uniquely", failure.Diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    // With no target found, a declaration that has a body, or is on a reference type, is its own target.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void NoTargetLeavesTheDeclarationItselfWhereItHasABodyOrIsOnAReferenceType(bool hasBody, bool valueType)
+    {
+        var declaration = Method(1, "M", Signature(Int), body: hasBody);
+
+        Assert.Same(declaration, Resolver().Resolve(Request(Type(1, "", "T", valueType), declaration)));
+    }
+
+    [Fact]
+    public void NoTargetForABodilessDeclarationOnAValueTypeIsAFailure()
+    {
+        var declaration = Method(1, "M", Signature(Int), body: false);
+
+        var failure = Assert.Throws<CompilerException>(() => Resolver().Resolve(Request(Type(1, "", "T", true), declaration)));
+
+        Assert.Equal(DiagnosticCode.UnsupportedMetadata, failure.Diagnostic.Code);
+    }
+
+    private ConstrainedCallTargetResolver Resolver() => new([_first, _second]);
+
+    private sealed class Finder : IConstrainedTargetFinder
+    {
+        public ImmutableArray<MethodDefinitionModel> Answer { get; set; } = [];
+
+        public int Calls { get; private set; }
+
+        public ConstrainedCallTargetRequest? AskedRequest { get; private set; }
+
+        public ImmutableArray<MethodDefinitionModel> Find(ConstrainedCallTargetRequest request)
+        {
+            Calls++;
+            AskedRequest = request;
+            return Answer;
+        }
     }
 }

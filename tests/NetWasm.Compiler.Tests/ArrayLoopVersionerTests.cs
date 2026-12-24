@@ -30,7 +30,6 @@ public sealed class ArrayLoopVersionerTests
         Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(graphs, stacks, planner, null!, 256));
         Assert.Throws<ArgumentNullException>(() => Versioner().Version(null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArrayLoopVersioner(graphs, stacks, planner, InFunctionLoopVersionFallback.Instance, -1).Version(Body(new())));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersionPlanner(null!));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!));
     }
 
@@ -338,14 +337,15 @@ public sealed class ArrayLoopVersionerTests
     public void TheCopysConstantChecksFoldAway()
     {
         var (graphs, stacks) = Collaborators();
-        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.Preserve,
+        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
+            WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve)
         {
             ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,
             LoopUnrolling = LoopUnrollingPolicy.Bounded,
         };
         var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), settings);
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings);
         var body = Body(new() { Fixed = [50, 25] });
 
         var result = eliminator.Rewrite(body);
@@ -505,7 +505,7 @@ public sealed class ArrayLoopVersionerTests
     {
         var (graphs, stacks) = Collaborators();
         var eliminator = new ArrayBoundsCheckEliminator(graphs, stacks,
-            new ArrayBoundsCheckEliminationPlanner(Induction(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), true, Versioner());
+            new ArrayBoundsCheckEliminationPlanner(Induction(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new ValueOriginTracker()), true, Versioner());
         var body = Body(new());
         var result = eliminator.Rewrite(body);
         Assert.Equal(1, result.Instructions.Count(instruction => instruction.Operation == CilOperation.BranchIfLessThanUnsigned));
@@ -523,14 +523,15 @@ public sealed class ArrayLoopVersionerTests
     public void TheFactoryVersionsLoopsWhereTheSettingsUnrollThem(LoopUnrollingPolicy unrolling, int tests)
     {
         var (graphs, stacks) = Collaborators();
-        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.Preserve,
+        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
+            WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve)
         {
             ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,
             LoopUnrolling = unrolling,
         };
         var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), settings);
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings);
 
         var result = eliminator.Rewrite(Body(new()));
 
@@ -564,7 +565,7 @@ public sealed class ArrayLoopVersionerTests
     {
         Assert.NotEmpty(operands);
         var origins = new List<ValueOrigin>();
-        foreach (var instruction in code) ValueOrigins.Track(instruction, origins, []);
+        foreach (var instruction in code) new ValueOriginTracker().Track(instruction, origins, []);
         Assert.Equal(ValueOrigin.Unknown, Assert.Single(origins));
     }
 
@@ -581,7 +582,7 @@ public sealed class ArrayLoopVersionerTests
     {
         var origins = new List<ValueOrigin>();
         var copies = new Dictionary<int, ValueOrigin>();
-        void Run(CilOperation operation, int? local = null) => ValueOrigins.Track(
+        void Run(CilOperation operation, int? local = null) => new ValueOriginTracker().Track(
             new(0, 1, operation, local is { } index ? new CilOperand.Index(index) : new CilOperand.None()), origins, copies);
         Run(CilOperation.LoadLocal, Start);
         Run(CilOperation.LoadLocal, Index);
@@ -598,10 +599,10 @@ public sealed class ArrayLoopVersionerTests
         Assert.All(origins, origin => Assert.Equal(ValueOrigin.Unknown, origin));
         // Offsets whose sum leaves int's range are no origin.
         Run(CilOperation.LoadLocal, Start);
-        ValueOrigins.Track(new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(int.MaxValue)), origins, copies);
+        new ValueOriginTracker().Track(new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(int.MaxValue)), origins, copies);
         Run(CilOperation.Add);
         Run(CilOperation.LoadLocal, Length);
-        ValueOrigins.Track(new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), origins, copies);
+        new ValueOriginTracker().Track(new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), origins, copies);
         Run(CilOperation.Add);
         Run(CilOperation.Add);
         Assert.Equal(ValueOrigin.Unknown, origins[^1]);
@@ -910,13 +911,10 @@ public sealed class ArrayLoopVersionerTests
         return new(graphs, stacks, Planner(), InFunctionLoopVersionFallback.Instance, ArrayLoopVersioner.LoopInstructionBudget);
     }
 
-    private static ArrayLoopVersionPlanner Planner() => new(Induction());
+    private static ArrayLoopVersionPlanner Planner() => ArrayLoopVersionPlannerFactory.Create(Induction());
 
-    private static ArrayLoopInductionAnalyzer Induction()
-    {
-        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        return new(new ControlFlowNaturalLoopAnalyzer(dominance), dominance);
-    }
+    private static IArrayLoopInductionAnalyzer Induction() =>
+        new ArrayLoopInductionAnalyzerFactory().Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
 
     private static (IControlFlowGraphBuilder Graphs, ITypedStackValidator Stacks) Collaborators()
     {

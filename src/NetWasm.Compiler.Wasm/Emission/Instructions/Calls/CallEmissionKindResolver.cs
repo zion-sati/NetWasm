@@ -9,7 +9,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 
 internal sealed class CallEmissionKindResolver(
     ITypeClassifier types,
-    IRuntimeIntrinsicRegistry intrinsics) : ICallEmissionKindResolver
+    IRuntimeIntrinsicRegistry intrinsics,
+    ISharedVirtualDispatchPolicy sharedDispatch) : ICallEmissionKindResolver
 {
     public CallEmissionKind Resolve(CallEmissionRequest request, IWasmInstructionWriter code)
     {
@@ -63,7 +64,7 @@ internal sealed class CallEmissionKindResolver(
     private bool CallsSharedDispatch(CallEmissionRequest request, DispatchCallSiteModel dispatch) =>
         request.Instruction.Instruction.Operation == CilOperation.CallVirtual &&
         request.ConstrainedType is not { IsValueType: true } &&
-        SharedVirtualDispatch.Shares(dispatch, intrinsics) &&
+        sharedDispatch.Shares(dispatch) &&
         request.Instruction.Target.FunctionIndices.SharedVirtualDispatches.ContainsKey(dispatch.Declaration.CanonicalName);
 
     private static bool CallsSharedBody(CallEmissionRequest request, DispatchCallSiteModel dispatch) =>

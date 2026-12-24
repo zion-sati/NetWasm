@@ -25,7 +25,8 @@ internal sealed class UnwrittenInstanceFieldProgramReducer(
     ITypeIdentityResolver typeIdentities,
     ITypeDefinitionResolver typeDefinitions,
     IInstanceFieldDefaults defaults,
-    IMethodSpecializer rewrites) : IReachableProgramReducer
+    IMethodSpecializer rewrites,
+    IControlTargetFinder targets) : IReachableProgramReducer
 {
     private readonly IInstantiationFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
@@ -33,6 +34,7 @@ internal sealed class UnwrittenInstanceFieldProgramReducer(
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IInstanceFieldDefaults _defaults = defaults ?? throw new ArgumentNullException(nameof(defaults));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
+    private readonly IControlTargetFinder _targets = targets ?? throw new ArgumentNullException(nameof(targets));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -46,7 +48,7 @@ internal sealed class UnwrittenInstanceFieldProgramReducer(
             var definition = method.Method.Definition;
             var instructions = method.Body.Instructions;
             var thisIsTheReceiver = !definition.IsStatic && !ReplacesThis(instructions) && !IsValueType(definition.DeclaringType);
-            HashSet<int>? targets = null;
+            IReadOnlySet<int>? entered = null;
             List<CilInstruction>[]? replacements = null;
             for (var index = 0; index < instructions.Length; index++)
             {
@@ -66,7 +68,7 @@ internal sealed class UnwrittenInstanceFieldProgramReducer(
 
                 var throughThis = thisIsTheReceiver && index > 0 &&
                     instructions[index - 1] is { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 0 } } &&
-                    !(targets ??= ControlTargets.Of(method.Body)).Contains(instructions[index].Offset);
+                    !(entered ??= _targets.Find(method.Body)).Contains(instructions[index].Offset);
                 var pop = StaticFieldConstantLoads.Instruction(CilOperation.Pop, new CilOperand.None());
                 replacements ??= [.. instructions.Select(original => new List<CilInstruction> { original })];
                 replacements[index] = throughThis ? [pop, constant] : [instructions[index], pop, constant];

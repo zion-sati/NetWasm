@@ -35,7 +35,7 @@ internal sealed class ManagedMethodFunctionTypeResolver(IStructResultClassifier?
         MethodSignatureModel signature)
     {
         if (structResults is not { } classifier ||
-            signature.ParameterSignatureTypes.Length + (isStatic ? 0 : 1) != parameters.Length)
+            signature.ArgumentCount(!isStatic) != parameters.Length)
         {
             return parameters;
         }

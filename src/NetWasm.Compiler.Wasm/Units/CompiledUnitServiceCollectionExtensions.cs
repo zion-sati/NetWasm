@@ -17,6 +17,7 @@ internal static class CompiledUnitServiceCollectionExtensions
         services.AddSingleton<IWasmFunctionSymbolBuilder, WasmFunctionSymbolBuilder>();
         services.AddSingleton<ICompiledUnitSymbolBinder, CompiledUnitSymbolBinder>();
         services.AddSingleton<ICompiledUnitPreparer, CompiledUnitPreparer>();
+        services.AddSingleton<IUnitExceptionGroupDescriber, UnitExceptionGroupDescriber>();
         services.AddSingleton<ICompiledUnitCapturer, CompiledUnitCapturer>();
         services.AddSingleton<ICompiledUnitPublisher, CompiledUnitPublisher>();
         return services;

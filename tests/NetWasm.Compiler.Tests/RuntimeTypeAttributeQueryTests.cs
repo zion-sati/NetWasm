@@ -125,7 +125,7 @@ public sealed class RuntimeTypeAttributeQueryTests
     public void TheDispatchComparesEachCaseAndSplicesItsFragmentOverTheReloadedArguments()
     {
         var fragments = new Fragments();
-        var builder = new RuntimeTypeAttributeDispatchBuilder(fragments);
+        var builder = new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder());
         var nullReference = Method(".ctor", 10, isStatic: false);
         var request = Request([new(Holder, Found(AttributeQueryOperation.GetMany)), new(Plain, Found(AttributeQueryOperation.GetMany))],
             nullReference, nullArgumentName: null);
@@ -175,7 +175,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         var request = Request([new(Holder, Found(AttributeQueryOperation.GetMany)), new(Plain, Found(AttributeQueryOperation.GetMany))],
             Method(".ctor", 10, isStatic: false), nullArgumentName: null);
 
-        var fragment = new RuntimeTypeAttributeDispatchBuilder(fragments).Build(request);
+        var fragment = new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder()).Build(request);
 
         // Arguments (3), then the first case's four locals; the later cases add the three that cannot be shared.
         Assert.Equal([TypeType, Marker, Bool, Plain, Plain, Plain, Plain, Plain, Plain, Plain, Plain, Plain, Plain],
@@ -208,18 +208,19 @@ public sealed class RuntimeTypeAttributeQueryTests
     {
         var fragments = new Fragments();
         var argumentNull = Method(".ctor", 11, isStatic: false);
-        var fragment = new RuntimeTypeAttributeDispatchBuilder(fragments).Build(Request([], argumentNull, "element"));
+        var fragment = new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder()).Build(Request([], argumentNull, "element"));
 
         Assert.Single(fragments.Requests);
         Assert.Contains(fragment.Instructions, instruction => instruction is
         { Operation: CilOperation.LoadString, Operand: CilOperand.UserString { Value: "element" } });
         Assert.DoesNotContain(fragment.Instructions, instruction => instruction.Operation == CilOperation.MaterializeType);
-        Assert.Throws<ArgumentException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments)
+        Assert.Throws<ArgumentException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder())
             .Build(Request([], argumentNull, null) with { ArgumentTypes = [TypeType] }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments)
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder())
             .Build(Request([], argumentNull, null) with { FirstLocal = -1 }));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments).Build(null!));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeAttributeDispatchBuilder(null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder()).Build(null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeAttributeDispatchBuilder(null!, new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeAttributeDispatchBuilder(fragments, null!));
     }
 
     [Fact]
@@ -587,11 +588,11 @@ public sealed class RuntimeTypeAttributeQueryTests
             var body = new ManagedMethodBody(_caller, new(graph,
                 ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
                 ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-            return new ReachableProgram(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(_caller.Definition.Key, body),
+            return new ReachableProgram(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(_caller.Definition.Key, body).ToProgramDictionary(),
                 [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
                 ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, [])
             {
-                ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(Name, body),
+                ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(Name, body).ToProgramDictionary(),
                 RuntimeTypes = [Holder],
                 AllocatedTypes = [Plain, Holder],
             };

@@ -22,14 +22,16 @@ namespace NetWasm.Compiler.Analysis;
 //   select(1, 0, t) > 0     branches on t;
 //   select(-1, b, t) <= 0   branches once on t | (b <= 0).
 // Only numbers computed from locals, arguments and constants move or go. A test starts with a value on the stack,
-// which no protected region does, and EntryCounts counts a region's boundaries as entries, so no rewrite crosses one;
+// which no protected region does, and IBranchEntryCounter counts a region's boundaries as entries, so no rewrite crosses one;
 // nor does a test whose branch falls into a try, since a predecessor sent past it would branch in.
 // No test runs through a loop's header, as LLVM's jump threading does not: a path sent past the header would enter
 // the loop a second way, and a loop with two entries is irreducible, which Wasm runs through a dispatcher.
 internal sealed class BranchValueThreader(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
-    IControlFlowDominanceAnalyzer dominance) : IMethodRewriteRule
+    IControlFlowDominanceAnalyzer dominance,
+    IPureInstructionEffectReader effects,
+    IBranchEntryCounter entries) : IMethodRewriteRule
 {
     // The instructions a select's condition may take to compute; a select's values come from short arms.
     internal const int OperandInstructionLimit = 8;
@@ -41,6 +43,8 @@ internal sealed class BranchValueThreader(
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ?? throw new ArgumentNullException(nameof(dominance));
+    private readonly IPureInstructionEffectReader _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IBranchEntryCounter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -73,8 +77,8 @@ internal sealed class BranchValueThreader(
         var validated = _stacks.Validate(_graphs.Build(body));
         var entryStacks = validated.InstructionEntryStacks;
         var headers = LoopHeaders(validated.Graph);
-        var entries = BranchShapes.EntryCounts(body);
-        var indices = BranchShapes.Indices(body);
+        var entries = _entries.Count(body);
+        var indices = InstructionSpans.Indices(body);
         var tests = new TestBlock?[instructions.Length];
         var jumps = new Dictionary<int, List<int>>();
         for (var index = 0; index < instructions.Length; index++)
@@ -180,9 +184,9 @@ internal sealed class BranchValueThreader(
 
     // The select at index, when at least one of the int32 values it chooses between is a constant, and its values and
     // condition are computed from locals, arguments and constants, control entering them only at the first.
-    private static SelectOperands? Select(
+    private SelectOperands? Select(
         CilMethodBody body,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int index)
     {
@@ -209,9 +213,9 @@ internal sealed class BranchValueThreader(
 
     // Where the instructions computing the one value below end start: pure numbers only, entered only at the first.
     // Every value on a reachable stack has a producer, so the walk ends before the method's first instruction.
-    private static int? OperandStart(
+    private int? OperandStart(
         CilMethodBody body,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int end)
     {
@@ -220,7 +224,7 @@ internal sealed class BranchValueThreader(
         for (var position = end - 1; end - position <= OperandInstructionLimit; position--)
         {
             var instruction = instructions[position];
-            if (BranchShapes.Effect(body, instruction, entryStacks[instruction.Offset], divisor: null) is not { } effect)
+            if (_effects.Read(body, instruction, entryStacks[instruction.Offset], divisor: null) is not { } effect)
             {
                 return null;
             }
@@ -246,7 +250,7 @@ internal sealed class BranchValueThreader(
     private static TestBlock? Test(
         ImmutableArray<CilInstruction> instructions,
         ImmutableArray<CilExceptionRegion> regions,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         Dictionary<int, int> indices,
         HashSet<int> headers,

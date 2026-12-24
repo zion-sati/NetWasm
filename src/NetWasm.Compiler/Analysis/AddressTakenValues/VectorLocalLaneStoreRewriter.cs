@@ -100,7 +100,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
         }
         if (site.Spans.Count == 0) return body;
         site.Spans.Sort(static (left, right) => left.First.CompareTo(right.First));
-        var spliced = BranchShapes.Splice(body, site.Spans);
+        var spliced = InstructionSpans.Splice(body, site.Spans);
         return site.HoldsStoredValue
             ? spliced with
             {
@@ -235,7 +235,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
 
     // The access's replacements with the store's: the value to a temporary, the variable's value with the lane replaced
     // by it, and the variable stored. One temporary serves every such store, which reads it right after writing it.
-    private void AddAtStore(Site site, BranchShapes.Span[] spans, int store, VariableAccess variable, int lane)
+    private void AddAtStore(Site site, InstructionSpan[] spans, int store, VariableAccess variable, int lane)
     {
         var source = site.Body.Instructions[store];
         var temporary = new CilOperand.Index(site.Body.Locals.Length);
@@ -244,9 +244,9 @@ internal sealed class VectorLocalLaneStoreRewriter(
             .. spans,
             new(store, store,
             [
-                BranchShapes.Synthetic(source, CilOperation.StoreLocal, temporary),
+                InstructionSpans.Synthetic(source, CilOperation.StoreLocal, temporary),
                 .. Viewed(source, variable, lane),
-                BranchShapes.Synthetic(source, CilOperation.LoadLocal, temporary),
+                InstructionSpans.Synthetic(source, CilOperation.LoadLocal, temporary),
                 .. Inserted(source, variable),
             ]),
         ]);
@@ -291,7 +291,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
                 Removed(site, duplicate),
                 new(index, index,
                 [
-                    BranchShapes.Synthetic(instructions[index], variable.Address, variable.Operand),
+                    InstructionSpans.Synthetic(instructions[index], variable.Address, variable.Operand),
                     instructions[index],
                 ]),
             ]);
@@ -314,36 +314,36 @@ internal sealed class VectorLocalLaneStoreRewriter(
     private int? Lane(CilInstruction access, VariableAccess variable) => _lanes.Lane(access.Operand, variable.Type);
 
     // The variable's address becomes its value viewed as Vector128<float> and the lane's index.
-    private BranchShapes.Span Insert(Site site, int address, VariableAccess variable, int lane) =>
+    private InstructionSpan Insert(Site site, int address, VariableAccess variable, int lane) =>
         new(address, address, Viewed(site.Body.Instructions[address], variable, lane));
 
     // The store becomes the lane's insertion, the view back and a store to the variable.
-    private BranchShapes.Span Stored(Site site, int store, VariableAccess variable) =>
+    private InstructionSpan Stored(Site site, int store, VariableAccess variable) =>
         new(store, store, Inserted(site.Body.Instructions[store], variable));
 
     // The variable's value viewed as Vector128<float>, and the lane's index.
     private ImmutableArray<CilInstruction> Viewed(CilInstruction source, VariableAccess variable, int lane) =>
     [
-        BranchShapes.Synthetic(source, variable.Load, variable.Operand),
-        BranchShapes.Synthetic(source, CilOperation.Call,
+        InstructionSpans.Synthetic(source, variable.Load, variable.Operand),
+        InstructionSpans.Synthetic(source, CilOperation.Call,
             new CilOperand.MethodInstance(_methods.Resolve(VectorLoopMethod.ToVector128(variable.Type.FullName!), Single))),
-        BranchShapes.Synthetic(source, CilOperation.LoadInt32, new CilOperand.ConstantI4(lane)),
+        InstructionSpans.Synthetic(source, CilOperation.LoadInt32, new CilOperand.ConstantI4(lane)),
     ];
 
     // The lane's insertion into the view, the view back and a store to the variable.
     private ImmutableArray<CilInstruction> Inserted(CilInstruction source, VariableAccess variable) =>
     [
-        BranchShapes.Synthetic(source, CilOperation.Call,
+        InstructionSpans.Synthetic(source, CilOperation.Call,
             new CilOperand.MethodInstance(_methods.Resolve(VectorLoopMethod.WithElement, Single))),
-        BranchShapes.Synthetic(source, CilOperation.Call,
+        InstructionSpans.Synthetic(source, CilOperation.Call,
             new CilOperand.MethodInstance(_methods.Resolve(VectorLoopMethod.FromVector128(variable.Type.FullName!), Single))),
-        BranchShapes.Synthetic(source, variable.Store, variable.Operand),
+        InstructionSpans.Synthetic(source, variable.Store, variable.Operand),
     ];
 
-    private static BranchShapes.Span Replace(Site site, int index, CilOperation operation, CilOperand operand) =>
-        new(index, index, [BranchShapes.Synthetic(site.Body.Instructions[index], operation, operand)]);
+    private static InstructionSpan Replace(Site site, int index, CilOperation operation, CilOperand operand) =>
+        new(index, index, [InstructionSpans.Synthetic(site.Body.Instructions[index], operation, operand)]);
 
-    private static BranchShapes.Span Removed(Site site, int index) =>
+    private static InstructionSpan Removed(Site site, int index) =>
         Replace(site, index, CilOperation.Nop, new CilOperand.None());
 
     // Whether an ldobj or stobj, which names its type, accesses a float.
@@ -400,7 +400,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
 
         public StackSlotProducers Producers { get; } = producers;
 
-        public List<BranchShapes.Span> Spans { get; } = [];
+        public List<InstructionSpan> Spans { get; } = [];
 
         public HashSet<int> Replaced { get; } = [];
 
@@ -426,7 +426,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
         site.Stacks.TryGetValue(site.Body.Instructions[consumer].Offset, out var stack) ? stack.Length - 1 - depth : null;
 
     // The replacements of one access, unless another access already replaced one of its instructions.
-    private static void Add(Site site, BranchShapes.Span[] spans)
+    private static void Add(Site site, InstructionSpan[] spans)
     {
         if (spans.Any(span => site.Replaced.Contains(span.First))) return;
         foreach (var span in spans)

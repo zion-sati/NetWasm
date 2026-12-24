@@ -488,7 +488,7 @@ public sealed class MetadataMethodReferenceResolverTests
         var reference = assembly.Reader.GetMemberReference(
             (MemberReferenceHandle)specification.Method);
         var referenceSignature = reference.DecodeMethodSignature(
-            new SignatureTypeProvider(assembly.Identity, assembly.Reader),
+            SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader),
             genericContext: null);
         var definition = assembly.Methods.Values.First(candidate =>
             candidate.Name == assembly.Reader.GetString(reference.Name));

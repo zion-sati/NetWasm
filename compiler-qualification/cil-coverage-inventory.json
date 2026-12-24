@@ -23,49 +23,49 @@
   "families": {
     "ConstantsStackLocalsArguments": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsFoundationalValueTypeAndConstrainedOperations",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsFieldsCallsConstructionAndScalarOperations",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsFieldsCallsConstructionAndScalarOperations",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/ConstantsStackEmitterTests.cs#ScalarConstantUsesExpectedStackKind",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/SameIlDifferentialTests.cs#ExecutesTheExactDesktopPeThroughCoreClrAndNetWasm"
     },
     "Numeric": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsCoreLibNumericOperationsAndConversionMetadata",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsEveryBinaryIntegerOperation",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsEveryBinaryIntegerOperation",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/NumericInstructionEmitterTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/PrimitiveArithmeticDifferentialTests.cs#DebugAndReleasePrimitiveArithmeticMatchesDesktopDotNet"
     },
     "ValueObjectBlockMemory": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsFoundationalValueTypeAndConstrainedOperations",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsUnsafeMemoryKernelOperations",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsUnsafeMemoryKernelOperations",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/ValueObjectBlockMemoryEmitterTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/UnsafeByReferenceDifferentialTests.cs#DebugAndReleaseByReferencePointerAndSpanCodeMatchesDesktopDotNet"
     },
     "ArraysFieldsStatics": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsEveryPrimitiveArrayLoadAndStore",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsAddressArrayDelegateAndTypeOperations",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsAddressArrayDelegateAndTypeOperations",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/ArrayInstructionEmitterTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/ValueAndCallDifferentialTests.cs#DebugAndReleaseValuesStorageAndDispatchMatchDesktopDotNet"
     },
     "AllocationBoxingTypes": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsCheckedIntegerArithmeticAndClassCasts",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsAddressArrayDelegateAndTypeOperations",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsAddressArrayDelegateAndTypeOperations",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/BoxingInstructionEmitterTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/ValueAndCallDifferentialTests.cs#DebugAndReleaseValuesStorageAndDispatchMatchDesktopDotNet"
     },
     "CallsAndCallableLoading": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsFoundationalValueTypeAndConstrainedOperations",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsConstrainedValueReceiverAndRejectsMalformedOperands",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsConstrainedValueReceiverAndRejectsMalformedOperands",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/CallInstructionEmitterTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/ValueAndCallDifferentialTests.cs#DebugAndReleaseValuesStorageAndDispatchMatchDesktopDotNet"
     },
     "StructuredControlFlow": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsTypedExceptionRegionsAndNormalizedTransfers",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsCliBranchConditionTypes",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsCliBranchConditionTypes",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/StructuredControlFlowInstructionHandlerTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/ControlFlowDifferentialTests.cs#DebugAndReleaseControlFlowMatchesDesktopDotNet"
     },
     "ExceptionsAndRoots": {
       "decoder": "tests/NetWasm.Compiler.Metadata.Tests/CilDecoderTests.cs#DecoderRetainsTypedExceptionRegionsAndNormalizedTransfers",
-      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ExceptionEntriesAreValidatedAndRetainedAsStructuredRegions",
+      "validator": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ExceptionEntriesAreValidatedAndRetainedAsStructuredRegions",
       "emitter": "tests/NetWasm.Compiler.Wasm.Tests/ExceptionAndReturnEmitterTests.cs",
       "semantic": "tests/NetWasm.Compiler.Tests/Correctness/ExceptionControlFlowDifferentialTests.cs#DebugAndReleaseExceptionTransfersMatchDesktopDotNet"
     }
@@ -95,31 +95,31 @@
   "stackRules": [
     {
       "id": "empty-and-value-joins",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorRejectsMergesWithDifferentStackShapes"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorRejectsMergesWithDifferentStackShapes"
     },
     {
       "id": "backedges-and-switch-fanin",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsCliBranchConditionTypes"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsCliBranchConditionTypes"
     },
     {
       "id": "managed-references-and-pointers",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsAddressArrayDelegateAndTypeOperations"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsAddressArrayDelegateAndTypeOperations"
     },
     {
       "id": "value-types",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorAcceptsConstrainedValueReceiverAndRejectsMalformedOperands"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorAcceptsConstrainedValueReceiverAndRejectsMalformedOperands"
     },
     {
       "id": "handler-filter-entry",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ExceptionEntriesAreValidatedAndRetainedAsStructuredRegions"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ExceptionEntriesAreValidatedAndRetainedAsStructuredRegions"
     },
     {
       "id": "leave-clears-stack",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorRejectsPeekAndControlTransferStackErrors"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorRejectsPeekAndControlTransferStackErrors"
     },
     {
       "id": "invalid-depth-and-type-merges",
-      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorTests.cs#ValidatorRejectsMergesWithDifferentStackShapes"
+      "evidence": "tests/NetWasm.Compiler.ControlFlow.Tests/TypedStackValidatorComposedTests.cs#ValidatorRejectsMergesWithDifferentStackShapes"
     }
   ],
   "semanticFamilies": [

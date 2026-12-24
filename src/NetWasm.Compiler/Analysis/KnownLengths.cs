@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
@@ -19,13 +18,13 @@ internal sealed class KnownLengths(
     StackSlotProducers producers,
     ControlFlowGraph graph,
     IReadOnlyDictionary<int, ImmutableArray<int>>? stores,
-    Func<CilInstruction, bool> isLiteralLength)
+    IStringLengthCallClassifier stringLengths)
 {
     private const int MaximumDepth = 32;
 
     private readonly StackSlotProducers _producers = producers;
     private readonly IReadOnlyDictionary<int, ImmutableArray<int>>? _stores = stores;
-    private readonly Func<CilInstruction, bool> _isLiteralLength = isLiteralLength;
+    private readonly IStringLengthCallClassifier _stringLengths = stringLengths;
     private readonly ImmutableArray<CilInstruction> _instructions = producers.Body.Instructions;
     private readonly Dictionary<int, int> _indices = Indices(producers.Body.Instructions);
     private readonly Dictionary<int, object?> _values = [];
@@ -33,47 +32,10 @@ internal sealed class KnownLengths(
     private readonly Dictionary<int, BasicBlock> _blocks = Blocks(graph);
     private readonly Dictionary<(int Block, int Slot), object?> _incoming = [];
 
-    // The values of a body's instructions, its locals followed through their stores and String.Length read off a
-    // literal.
-    internal static KnownLengths Of(CilMethodBody body, ControlFlowGraph graph, ITypedStackValidator stacks,
-        IReachingStores localStores, ICalledMethodResolver calledMethods) =>
-        new(new StackSlotProducers(body, stacks.Validate(graph).InstructionEntryStacks), graph,
-            localStores.Resolve(graph, Followed(body)), instruction => IsStringLength(calledMethods, instruction));
-
-    // String.Length, which a literal answers.
-    internal static bool IsStringLength(ICalledMethodResolver calledMethods, CilInstruction instruction) =>
-        instruction.Operation is CilOperation.Call or CilOperation.CallVirtual &&
-        calledMethods.Resolve(instruction) is
-        {
-            DeclaringType.CanonicalName: "primitive:string",
-            Definition: { Name: "get_Length", IsStatic: false },
-        };
-
     internal long? OnTopAt(int consumer) => Operand(consumer, 1, 0) as long?;
 
     // The literal string on top of the consumer's entry stack; null where the body does not fix it.
     internal string? LiteralOnTopAt(int consumer) => Operand(consumer, 1, 0) as string;
-
-    // The integer and reference locals whose address the body never takes, so only their stores write them.
-    private static HashSet<int> Followed(CilMethodBody body)
-    {
-        var followed = new HashSet<int>();
-        for (var local = 0; local < body.Locals.Length; local++)
-        {
-            if (body.Locals[local] is CliValueKind.I4 or CliValueKind.I8 or CliValueKind.NativeInt or CliValueKind.ManagedReference)
-            {
-                followed.Add(local);
-            }
-        }
-        foreach (var instruction in body.Instructions)
-        {
-            if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } })
-            {
-                followed.Remove(local);
-            }
-        }
-        return followed;
-    }
 
     private static Dictionary<int, int> Indices(ImmutableArray<CilInstruction> instructions)
     {
@@ -136,7 +98,7 @@ internal sealed class KnownLengths(
                 : null,
             { Operation: CilOperation.Duplicate } => Operand(index, 1, depth),
             { Operation: CilOperation.LoadLocal } => Stored(instruction.Offset, depth),
-            _ when _isLiteralLength(instruction) => Operand(index, 1, depth) is string literal ? (long)literal.Length : null,
+            _ when _stringLengths.Classify(instruction) => Operand(index, 1, depth) is string literal ? (long)literal.Length : null,
             _ => null,
         };
         return result is string or long and >= 0 and <= int.MaxValue ? result : null;

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Browser.Wit;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 
@@ -16,7 +17,7 @@ public sealed class VirtualWitDocumentReaderTests
         var expected = new WitDocument([], [], [], [], "JSON");
         var resolver = FixedBrowserCompilationRequestResolver.ForDocuments(
             ImmutableDictionary<string, string>.Empty.Add("contract", "JSON"));
-        var reader = new VirtualWitDocumentReader(resolver, new RecordingJsonReader(expected));
+        var reader = new VirtualWitDocumentReader(resolver, new RecordingJsonReader(expected), new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         Assert.Same(expected, reader.Read("contract"));
     }
@@ -42,7 +43,7 @@ public sealed class VirtualWitDocumentReaderTests
              "worlds":[{"name":"main","package":0,"imports":{},"exports":{}}]}
             """), new WitDocumentJsonReader());
 
-        var world = reader.Read("contract.wit.wasm").SelectWorld("example:test/main@1.0.0");
+        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(reader.Read("contract.wit.wasm"), "example:test/main@1.0.0");
 
         Assert.Equal("main", world.Name);
         Assert.Equal("example:test@1.0.0", world.Package);
@@ -67,12 +68,12 @@ public sealed class VirtualWitDocumentReaderTests
         var reader = new VirtualWitDocumentReader(
             documents,
             inventories,
-            new WitDocumentJsonReader());
+            new WitDocumentJsonReader(), new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         var resolved = reader.Read(path, "main");
 
         Assert.Equal("example:test/api@1",
-            Assert.Single(resolved.SelectWorld("main").Exports).CoreBindingName);
+            Assert.Single(new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(resolved, "main").Exports).CoreBindingName);
     }
 
     [Fact]
@@ -109,7 +110,7 @@ public sealed class VirtualWitDocumentReaderTests
 
         var resolved = reader.Read(path, "main");
 
-        Assert.Equal("run", Assert.Single(resolved.SelectWorld("main").Imports).Name);
+        Assert.Equal("run", Assert.Single(new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(resolved, "main").Imports).Name);
     }
 
     [Fact]
@@ -143,10 +144,20 @@ public sealed class VirtualWitDocumentReaderTests
         Assert.Throws<ArgumentNullException>(() => CreateReader(null!, new WitDocumentJsonReader()));
         Assert.Throws<ArgumentNullException>(() => CreateReader(ImmutableDictionary<string, string>.Empty, null!));
         Assert.Throws<ArgumentNullException>(() => new VirtualWitDocumentReader(
-            (IBrowserCompilationRequestResolver)null!, new WitDocumentJsonReader()));
+            (IBrowserCompilationRequestResolver)null!, new WitDocumentJsonReader(), new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new VirtualWitDocumentReader(
             FixedBrowserCompilationRequestResolver.ForDocuments(
-                ImmutableDictionary<string, string>.Empty), null!));
+                ImmutableDictionary<string, string>.Empty), null!, new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() => new VirtualWitDocumentReader(
+            ImmutableDictionary<string, string>.Empty, new WitDocumentJsonReader(), null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() => new VirtualWitDocumentReader(
+            FixedBrowserCompilationRequestResolver.ForDocuments(ImmutableDictionary<string, string>.Empty),
+            new WitDocumentJsonReader(), null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() => new VirtualWitDocumentReader(
+            FixedBrowserCompilationRequestResolver.ForDocuments(ImmutableDictionary<string, string>.Empty),
+            new WitDocumentJsonReader(), new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), null!));
+        Assert.Throws<ArgumentNullException>(() => new VirtualWitDocumentReader(
+            ImmutableDictionary<string, string>.Empty, new WitDocumentJsonReader(), new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), null!));
         var reader = CreateReader(ImmutableDictionary<string, string>.Empty, new WitDocumentJsonReader());
         Assert.Throws<ArgumentNullException>(() => reader.Read(null!));
         Assert.Throws<ArgumentException>(() => reader.Read(" "));
@@ -155,7 +166,7 @@ public sealed class VirtualWitDocumentReaderTests
     private static IWitDocumentReader CreateReader(
         ImmutableDictionary<string, string> documents,
         IWitDocumentJsonReader json) =>
-        Assert.IsAssignableFrom<IWitDocumentReader>(new VirtualWitDocumentReader(documents, json));
+        Assert.IsAssignableFrom<IWitDocumentReader>(new VirtualWitDocumentReader(documents, json, new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter())));
 
     private sealed class RecordingJsonReader(WitDocument result) : IWitDocumentJsonReader
     {

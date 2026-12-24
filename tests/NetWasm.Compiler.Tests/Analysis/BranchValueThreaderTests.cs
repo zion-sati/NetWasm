@@ -36,9 +36,12 @@ public sealed class BranchValueThreaderTests
         var validator = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(null!, validator, dominance));
-        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(graphs, null!, dominance));
-        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(graphs, validator, null!));
+        var effects = new PureInstructionEffectReader(new ArgumentKindReader());
+        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(null!, validator, dominance, effects, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(graphs, null!, dominance, effects, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(graphs, validator, null!, effects, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(graphs, validator, dominance, null!, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new BranchValueThreader(graphs, validator, dominance, effects, null!));
         Assert.Throws<ArgumentNullException>(() => Threader().Rewrite(null!));
     }
 
@@ -532,6 +535,7 @@ public sealed class BranchValueThreaderTests
         var program = new IntegerCode.EmptyProgram();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter());
     }
 }

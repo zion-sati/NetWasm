@@ -82,13 +82,12 @@ internal sealed record UnitRuntimeObjectLayout(
 /// finalization and the emission policy. The maps units record per key (call, dispatch and
 /// type-test sites, root maps, by-ref effects, callable methods, delegate types, finalizable
 /// types, static initializer guards and exception metadata) are left empty for a replay to
-/// fill from the units' answers. A target with stack-trace methods or native imports or
-/// callbacks is written as one a replay cannot rebuild.
+/// fill from the units' answers.
 /// </summary>
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    private const int Version = 23;
+    private const int Version = 24;
 
     public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program)
     {
@@ -99,9 +98,6 @@ internal static class UnitPlanCodec
         writer.Int(unchecked((int)Magic));
         writer.Int(Version);
         var stackTraces = target.StackTraceMethods;
-        var replayable = target.NativeImports.IsEmpty && target.NativeCallbacks.Methods.IsEmpty;
-        writer.Bool(replayable);
-        if (!replayable) return writer.ToArray();
 
         Functions(writer, target.FunctionIndices);
         Interop(writer, target.InteropImports);
@@ -162,6 +158,7 @@ internal static class UnitPlanCodec
             foreach (var type in shared.Types) writer.Type(type);
             writer.Method(shared.TypeOf);
         }
+        UnitNativePlanCodec.Write(writer, target.NativeImports, target.NativeCallbacks);
         writer.Int(runtimeObjects.StringLengthOffset);
         writer.Int(runtimeObjects.StringDataOffset);
         writer.Int(runtimeObjects.ArrayLengthOffset);
@@ -175,13 +172,12 @@ internal static class UnitPlanCodec
         return writer.ToArray();
     }
 
-    // The plans written, with the per-key maps empty; null for bytes of another format and
-    // for plans a replay cannot rebuild.
+    // The plans written, with the per-key maps empty; null for bytes of another format.
     public static UnitPlans? Decode(ReadOnlyMemory<byte> bytes, IMethodRepository methods, IFieldRepository fields)
     {
-        if (bytes.Length < 9) return null;
+        if (bytes.Length < 8) return null;
         var reader = new UnitModelReader(bytes, methods, fields);
-        if (reader.Int() != unchecked((int)Magic) || reader.Int() != Version || !reader.Bool()) return null;
+        if (reader.Int() != unchecked((int)Magic) || reader.Int() != Version) return null;
 
         var functions = Functions(reader);
         var interop = Interop(reader);
@@ -242,6 +238,8 @@ internal static class UnitPlanCodec
             SharedObjectDispatch = SharedObjectDispatch(reader),
             SharedArrays = SharedArrays(reader),
         };
+        var native = UnitNativePlanCodec.Read(reader);
+        target = target with { NativeImports = native.Imports, NativeCallbacks = native.Callbacks };
         var runtimeObjects = new UnitRuntimeObjectLayout(reader.Int(), reader.Int(), reader.Int(), reader.Int(), reader.Int(),
             reader.Int(), reader.Int(), reader.Int(), reader.Int());
         var program = Program(reader);
@@ -461,7 +459,7 @@ internal static class UnitPlanCodec
     private static void Interop(UnitModelWriter writer, InteropImportPlan plan)
     {
         writer.Int(plan.Imports.Length);
-        foreach (var import in plan.Imports) Import(writer, import);
+        foreach (var import in plan.Imports) writer.Import(import);
         Optional(writer, plan.StringLength);
         Optional(writer, plan.CopyStringUtf16);
         Optional(writer, plan.ReleaseHandle);
@@ -475,32 +473,13 @@ internal static class UnitPlanCodec
     {
         var count = reader.Int();
         var imports = ImmutableArray.CreateBuilder<WasmFunctionImport>(count);
-        for (var index = 0; index < count; index++) imports.Add(Import(reader));
+        for (var index = 0; index < count; index++) imports.Add(reader.Import());
         return new InteropImportPlan(imports.MoveToImmutable(), Optional(reader), Optional(reader), Optional(reader),
             Optional(reader), reader.Bool())
         {
             Conversions = Named(reader).ToImmutableDictionary(StringComparer.Ordinal),
             RequiresExportFailure = reader.Bool(),
         };
-    }
-
-    private static void Import(UnitModelWriter writer, WasmFunctionImport import)
-    {
-        writer.String(import.Module);
-        writer.String(import.Name);
-        writer.Int(import.Type.Parameters.Length);
-        foreach (var parameter in import.Type.Parameters) writer.Byte((byte)parameter);
-        writer.Byte((byte)import.Type.Result);
-    }
-
-    private static WasmFunctionImport Import(UnitModelReader reader)
-    {
-        var module = reader.String()!;
-        var name = reader.String()!;
-        var count = reader.Int();
-        var parameters = ImmutableArray.CreateBuilder<CliValueKind>(count);
-        for (var index = 0; index < count; index++) parameters.Add((CliValueKind)reader.Byte());
-        return new WasmFunctionImport(module, name, new WasmFunctionType(parameters.MoveToImmutable(), (CliValueKind)reader.Byte()));
     }
 
     // What a method's emission reads of the module data that units do not record per key.

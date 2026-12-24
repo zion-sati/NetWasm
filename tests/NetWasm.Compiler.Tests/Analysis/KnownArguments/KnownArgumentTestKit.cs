@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -78,7 +79,7 @@ internal static class KnownArgumentTestKit
 
     internal static IControlFlowGraphBuilder Graphs() => new ControlFlowGraphBuilderFactory().Create();
 
-    internal static StackSlotOriginAnalyzer Origins() => new(Resolver.Instance);
+    internal static StackSlotOriginAnalyzer Origins() => new(new PushedValueCounter(Resolver.Instance));
 
     internal static KnownValueBodyAnalyzer Analyzer() =>
         new(Graphs(), new Validator(), Origins(), new ReachingStores(StoredSlots.Arguments));
@@ -161,7 +162,7 @@ internal static class KnownArgumentTestKit
         Bodies bodies,
         IDispatchTargetResolver? dispatch = null,
         IKnownDelegateCallResolver? delegateCalls = null) =>
-        new(bodies, Analyzer(), new KnownArgumentUseFinder(Resolver.Instance), dispatch ?? new Dispatch(),
+        new(bodies, Analyzer(), new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader()), dispatch ?? new Dispatch(),
             new KnownArgumentCopyClassifier(new CompilerHandledCallClassifier(new Intrinsics())), delegateCalls ?? new DelegateCalls(),
             new Constants());
 

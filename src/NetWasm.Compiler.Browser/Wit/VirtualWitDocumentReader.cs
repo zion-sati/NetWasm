@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
 using System;
 using System.Collections.Immutable;
 using System.IO;
@@ -16,31 +17,43 @@ internal sealed class VirtualWitDocumentReader : IWitDocumentReader
     private readonly ImmutableDictionary<string, string>? _fixedCoreBindings;
     private readonly IBrowserCompilationRequestResolver? _requests;
     private readonly IWitDocumentJsonReader _json;
+    private readonly IWitCoreBindingApplier _bindings;
+    private readonly IWitWorldSelector _worldSelector;
 
     internal VirtualWitDocumentReader(
         ImmutableDictionary<string, string> documents,
-        IWitDocumentJsonReader json)
-        : this(documents, ImmutableDictionary<string, string>.Empty, json)
+        IWitDocumentJsonReader json,
+        IWitCoreBindingApplier bindings,
+        IWitWorldSelector worldSelector)
+        : this(documents, ImmutableDictionary<string, string>.Empty, json, bindings, worldSelector)
     {
     }
 
     internal VirtualWitDocumentReader(
         ImmutableDictionary<string, string> documents,
         ImmutableDictionary<string, string> coreBindings,
-        IWitDocumentJsonReader json)
+        IWitDocumentJsonReader json,
+        IWitCoreBindingApplier bindings,
+        IWitWorldSelector worldSelector)
     {
         _fixedDocuments = documents ?? throw new ArgumentNullException(nameof(documents));
         _fixedCoreBindings = coreBindings ??
             throw new ArgumentNullException(nameof(coreBindings));
         _json = json ?? throw new ArgumentNullException(nameof(json));
+        _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
+        _worldSelector = worldSelector ?? throw new ArgumentNullException(nameof(worldSelector));
     }
 
     public VirtualWitDocumentReader(
         IBrowserCompilationRequestResolver requests,
-        IWitDocumentJsonReader json)
+        IWitDocumentJsonReader json,
+        IWitCoreBindingApplier bindings,
+        IWitWorldSelector worldSelector)
     {
         _requests = requests ?? throw new ArgumentNullException(nameof(requests));
         _json = json ?? throw new ArgumentNullException(nameof(json));
+        _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
+        _worldSelector = worldSelector ?? throw new ArgumentNullException(nameof(worldSelector));
     }
 
     public WitDocument Read(string path)
@@ -55,12 +68,12 @@ internal sealed class VirtualWitDocumentReader : IWitDocumentReader
     public WitDocument Read(string path, string? world)
     {
         var document = Read(path);
-        var selectedWorld = document.SelectWorld(world);
+        var selectedWorld = _worldSelector.SelectWorld(document, world);
         var request = _requests?.Resolve();
         var inventories = request?.WitCoreBindingInventories ?? _fixedCoreBindings!;
         if (inventories.TryGetValue(path, out var inventory))
         {
-            return WitCoreBindingResolver.Resolve(
+            return _bindings.Apply(
                 document,
                 selectedWorld,
                 inventory);

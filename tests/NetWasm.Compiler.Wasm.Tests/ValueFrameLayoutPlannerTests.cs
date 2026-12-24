@@ -57,9 +57,9 @@ public sealed class ValueFrameLayoutPlannerTests
     {
         var fixture = new PlannerFixture(target);
         var single = CliTypeIdentity.FromStackKind(CliValueKind.F4);
-        var vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
-        var vector3 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector3", isValueType: true);
-        var vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
+        var vector2 = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector2", isValueType: true);
+        var vector3 = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector3", isValueType: true);
+        var vector4 = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector4", isValueType: true);
         var body = new CilMethodBody(fixture.BodyMethod, 1,
             [CliValueKind.F4, CliValueKind.V128, CliValueKind.F4, CliValueKind.V128, CliValueKind.F4, CliValueKind.V128],
             [.. Enumerable.Range(0, 6).Select(local =>
@@ -83,7 +83,7 @@ public sealed class ValueFrameLayoutPlannerTests
 
         var failure = Assert.Throws<ArgumentNullException>(() => new ValueFrameLayoutPlanner(fixture, fixture, fixture.Layouts,
             new MemberValueLayouts(new ValueLayout(fixture.ValueType, 12, 4, [])), fixture.TypeOperands, fixture.TypeIdentities,
-            arguments, arguments, new DirectValueLoadSelector(), EmptyTransientAggregatePromotionPlanner.Instance, null!));
+            arguments, arguments, EmitterTestSupport.CreateDirectValueLoads(fixture), EmptyTransientAggregatePromotionPlanner.Instance, null!));
 
         Assert.Equal("slotAlignments", failure.ParamName);
     }
@@ -115,7 +115,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var alignments = new RecordingSlotAlignments(value, 64);
         var planner = new ValueFrameLayoutPlanner(fixture, fixture, fixture.Layouts, layouts,
             fixture.TypeOperands, fixture.TypeIdentities, arguments, arguments,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             alignments);
 
@@ -177,7 +177,7 @@ public sealed class ValueFrameLayoutPlannerTests
         ]);
         var planner = new ValueFrameLayoutPlanner(fixture, fixture, fixture.Layouts, layouts,
             fixture.TypeOperands, fixture.TypeIdentities, arguments, arguments,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -216,7 +216,7 @@ public sealed class ValueFrameLayoutPlannerTests
         ]);
         var planner = new ValueFrameLayoutPlanner(fixture, fixture, fixture.Layouts, layouts,
             fixture.TypeOperands, fixture.TypeIdentities, arguments, arguments,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -258,7 +258,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             arguments,
             arguments,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
         var effect = effectKind switch
@@ -297,7 +297,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             arguments,
             arguments,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -368,7 +368,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
@@ -422,7 +422,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -446,7 +446,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -473,7 +473,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -503,7 +503,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
         var plan = DelegatePlan(invoker, nullable, GenericPair(), fixture.ValueType,
@@ -809,7 +809,7 @@ public sealed class ValueFrameLayoutPlannerTests
             program, program, layouts, values,
             CreateTypeOperands(program), CreateTypeIdentities(program),
             CreateArgumentTypes(program), CreateArgumentSignatureTypes(program),
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(program),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver()));
         var operation = rank == 0
@@ -859,7 +859,7 @@ public sealed class ValueFrameLayoutPlannerTests
             program, program, layouts, new ArrayElementValueLayouts(structType, layouts.Target.ObjectReferenceSize),
             CreateTypeOperands(program), CreateTypeIdentities(program),
             CreateArgumentTypes(program), CreateArgumentSignatureTypes(program),
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(program),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver()));
         var body = new CilMethodBody(program.GetMethod(EntryKey), 2, [],
@@ -1286,7 +1286,7 @@ public sealed class ValueFrameLayoutPlannerTests
     public void DirectValueLoadsImmediatelyConsumedAreSelectedThroughContract()
     {
         var fixture = new PlannerFixture();
-        var selector = ThroughSelector(new DirectValueLoadSelector());
+        var selector = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture));
 
         foreach (var operation in new[]
                  {
@@ -1362,7 +1362,7 @@ public sealed class ValueFrameLayoutPlannerTests
             I(5, store, new CilOperand.Index(2)),
         ]);
 
-        var selected = ThroughSelector(new DirectValueLoadSelector()).Select(
+        var selected = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture)).Select(
             PlanningMethod(body, (0, 0), (1, 1), (2, 2), (3, 3), (4, 2), (5, 1)));
 
         Assert.Equal([0, 3], selected.Order());
@@ -1383,39 +1383,44 @@ public sealed class ValueFrameLayoutPlannerTests
             I(3, store, new CilOperand.Index(2)),
         ]);
 
-        var selected = ThroughSelector(new DirectValueLoadSelector()).Select(
+        var selected = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture)).Select(
             PlanningMethod(body, (0, 0), (1, 1), (2, 2), (3, 1)));
 
         Assert.Equal([1], selected);
     }
 
-    // A call cannot change a local whose address is never taken, so the load
-    // still transfers in place after it; an exposed address keeps the snapshot.
+    // A call cannot change a local no address of which escapes, so the load
+    // still transfers in place after it; an address kept in a byref local
+    // escapes, and the call keeps the snapshot.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SuspendedValueLoadTransfersAcrossCallsUnlessItsAddressIsExposed(bool address)
     {
         var fixture = new PlannerFixture();
-        var body = new CilMethodBody(fixture.BodyMethod, 2, [],
+        (CilOperation Operation, CilOperand Operand, int Entry)[] steps =
         [
-            I(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
-            address
-                ? I(1, CilOperation.LoadLocalAddress, new CilOperand.Index(0))
-                : I(1, CilOperation.Call, new CilOperand.MethodInstance(fixture.ValueStaticInstance)),
-            I(2, CilOperation.StoreLocal, new CilOperand.Index(1)),
-            I(3, CilOperation.StoreLocal, new CilOperand.Index(2)),
-        ]);
+            (CilOperation.LoadLocal, new CilOperand.Index(0), 0),
+            .. address
+                ? [(CilOperation.LoadLocalAddress, new CilOperand.Index(0), 1), (CilOperation.StoreLocal, new CilOperand.Index(3), 2)]
+                : Array.Empty<(CilOperation, CilOperand, int)>(),
+            (CilOperation.Call, new CilOperand.MethodInstance(fixture.ValueStaticInstance), 1),
+            (CilOperation.StoreLocal, new CilOperand.Index(1), 2),
+            (CilOperation.StoreLocal, new CilOperand.Index(2), 1),
+        ];
+        var body = new CilMethodBody(fixture.BodyMethod, 2, [],
+            [.. steps.Select((step, offset) => I(offset, step.Operation, step.Operand))]);
 
-        var selected = ThroughSelector(new DirectValueLoadSelector()).Select(
-            PlanningMethod(body, (0, 0), (1, 1), (2, 2), (3, 1)));
+        var selected = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture)).Select(
+            PlanningMethod(body, [.. steps.Select((step, offset) => (offset, step.Entry))]));
 
         Assert.Equal(address ? [] : [0], selected.Order());
     }
 
     // A struct a call takes by value reads the caller's local or argument in
-    // place when nothing else can reach it: not its address, not a store
-    // between the load and the call, and not a call it cannot see.
+    // place when nothing else can reach it: not an address of it that escapes
+    // (here kept in a byref local), not a store between the load and the call,
+    // and not a call it cannot see.
     [Theory]
     [InlineData("local", true)]
     [InlineData("argument", true)]
@@ -1450,7 +1455,7 @@ public sealed class ValueFrameLayoutPlannerTests
             shapes.Add((scenario.EndsWith("argument", StringComparison.Ordinal)
                 ? CilOperation.LoadArgumentAddress
                 : CilOperation.LoadLocalAddress, new CilOperand.Index(0), 0));
-            shapes.Add((CilOperation.Pop, null, 1));
+            shapes.Add((CilOperation.StoreLocal, new CilOperand.Index(2), 1));
         }
         shapes.Add((CilOperation.Return, null, 0));
         var instructions = shapes.Select((shape, offset) => shape.Operand is null
@@ -1458,7 +1463,7 @@ public sealed class ValueFrameLayoutPlannerTests
             : I(offset, shape.Operation, shape.Operand)).ToArray();
         var body = new CilMethodBody(fixture.BodyMethod, 2, [], [.. instructions]);
 
-        var chosen = ThroughSelector(new DirectValueLoadSelector()).Select(
+        var chosen = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture)).Select(
             PlanningMethod(body, [.. shapes.Select((shape, offset) => (offset, shape.Entry))]));
 
         Assert.Equal(selected, chosen.Contains(0));
@@ -1483,7 +1488,7 @@ public sealed class ValueFrameLayoutPlannerTests
             I(2, CilOperation.Return),
         ]);
 
-        var chosen = ThroughSelector(new DirectValueLoadSelector()).Select(PlanningMethod(body, [(0, 0), (1, 1), (2, 0)]));
+        var chosen = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture)).Select(PlanningMethod(body, [(0, 0), (1, 1), (2, 0)]));
 
         Assert.Empty(chosen);
     }
@@ -1523,7 +1528,7 @@ public sealed class ValueFrameLayoutPlannerTests
             1,
             [],
             [.. instructions]);
-        var selector = ThroughSelector(new DirectValueLoadSelector());
+        var selector = ThroughSelector(EmitterTestSupport.CreateDirectValueLoads(fixture));
 
         var selected = selector.Select(PlanningMethod(body));
 
@@ -1677,7 +1682,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             fixture.ArgumentTypes,
             fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver()));
         Assert.Throws<ArgumentNullException>(() => new ValueFrameLayoutPlanner(
@@ -1689,7 +1694,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             fixture.ArgumentTypes,
             fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver()));
         Assert.Throws<ArgumentNullException>(() => new ValueFrameLayoutPlanner(
@@ -1701,7 +1706,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             fixture.ArgumentTypes,
             fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver()));
         Assert.Throws<ArgumentNullException>(() => new ValueFrameLayoutPlanner(
@@ -1713,7 +1718,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             fixture.ArgumentTypes,
             fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver()));
         Assert.Throws<ArgumentNullException>(() => new ValueFrameLayoutPlanner(
@@ -1737,7 +1742,7 @@ public sealed class ValueFrameLayoutPlannerTests
             fixture.TypeIdentities,
             fixture.ArgumentTypes,
             fixture.ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
             null!,
             new SimdValueFrameSlotAlignmentResolver()));
     }
@@ -1753,10 +1758,20 @@ public sealed class ValueFrameLayoutPlannerTests
             [],
             [I(0, operation)]);
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            ThroughContract(fixture.CreatePlanner()).Create(PlanningMethod(body)));
+        // As composed (the stack walks behind direct value load selection may reject the instruction first, with the
+        // same diagnostic) and with a selector that walks nothing, so the planner's own check answers.
+        foreach (var planner in new[] { fixture.CreatePlanner(), fixture.CreatePlanner(selector: new NoDirectValueLoads()) })
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                ThroughContract(planner).Create(PlanningMethod(body)));
 
-        Assert.Equal(message, exception.Message);
+            Assert.Equal(message, exception.Message);
+        }
+    }
+
+    private sealed class NoDirectValueLoads : IDirectValueLoadSelector
+    {
+        public ImmutableHashSet<int> Select(StructuredMethod method) => [];
     }
 
     private static StructuredMethod PlanningMethod(
@@ -1987,7 +2002,8 @@ public sealed class ValueFrameLayoutPlannerTests
         public IArgumentSignatureTypeResolver ArgumentSignatures { get; }
 
         public ValueFrameLayoutPlanner CreatePlanner(
-            ITransientAggregatePromotionPlanner? promotions = null) => new(
+            ITransientAggregatePromotionPlanner? promotions = null,
+            IDirectValueLoadSelector? selector = null) => new(
             this,
             this,
             Layouts,
@@ -1996,7 +2012,7 @@ public sealed class ValueFrameLayoutPlannerTests
             TypeIdentities,
             ArgumentTypes,
             ArgumentSignatures,
-            new DirectValueLoadSelector(),
+            selector ?? EmitterTestSupport.CreateDirectValueLoads(this),
             promotions ?? EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 

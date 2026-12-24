@@ -21,6 +21,7 @@ internal sealed class LoopRegionFactory(
     ILoopRegionEligibilityClassifier eligibility,
     ITerminatingExitJoinFinder terminatingJoins,
     ILoopEntryTargetFinder entryTargets,
+    ILoopExitTargetFinder exitTargets,
     BranchPrefixDuplicationPolicy duplicationPolicy = BranchPrefixDuplicationPolicy.SizeAware) : ILoopRegionFactory
 {
     private readonly IReachableSetOverlapClassifier _reachableSetOverlaps = reachableSetOverlaps ?? throw new ArgumentNullException(nameof(reachableSetOverlaps));
@@ -36,6 +37,8 @@ internal sealed class LoopRegionFactory(
         throw new ArgumentNullException(nameof(terminatingJoins));
     private readonly ILoopEntryTargetFinder _entryTargets = entryTargets ??
         throw new ArgumentNullException(nameof(entryTargets));
+    private readonly ILoopExitTargetFinder _exitTargets = exitTargets ??
+        throw new ArgumentNullException(nameof(exitTargets));
     private readonly bool _allowSharedExitSplitting = duplicationPolicy switch
     {
         BranchPrefixDuplicationPolicy.Disabled or BranchPrefixDuplicationPolicy.SizeAware => false,
@@ -86,10 +89,7 @@ internal sealed class LoopRegionFactory(
         }
         var conditionExit = graph.Successors[conditionIndex]
             .Single(successor => !component.Contains(successor));
-        var exits = component
-            .SelectMany(node => state.ContinuationGraph.Successors[node])
-            .Where(successor => !component.Contains(successor))
-            .ToImmutableHashSet();
+        var exits = _exitTargets.Find(graph, component);
         var additionalExits = exits.Remove(conditionExit);
         var exit = _joins.Find(state,
             [.. exits.Order()],
@@ -132,7 +132,7 @@ internal sealed class LoopRegionFactory(
                             exitPartition.ConditionExitExtension));
             }
             var continueTarget = conditionIndex == header
-                ? _continueTargets.Find(state, graph, component, header)
+                ? _continueTargets.Find(state, graph, component, exitPartition.BodyComponent, header)
                 : header;
             var region = new LoopRegion(
                 header,

@@ -16,12 +16,14 @@ internal interface IRootValueElisionPlanner
 
 // The facts are the values slots hold, by slot. A block's facts are never changed once its transfer returns them, so
 // they are plain dictionaries; a transfer copies its entry's before it changes them.
-internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader predecessors) : IRootValueElisionPlanner
+internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader predecessors,
+    IDeferredRootSelector deferredRoots) : IRootValueElisionPlanner
 {
     private static readonly IReadOnlyDictionary<int, RootSource> Nothing = ImmutableDictionary<int, RootSource>.Empty;
 
     private readonly IStructuredBlockPredecessorReader _predecessors =
         predecessors ?? throw new ArgumentNullException(nameof(predecessors));
+    private readonly IDeferredRootSelector _deferredRoots = deferredRoots ?? throw new ArgumentNullException(nameof(deferredRoots));
 
     // Whether two exits hold the same value in every slot.
     internal static bool HoldTheSameValues(
@@ -88,7 +90,7 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
                     {
                         // A root left unpublished leaves its slot null, holding no value.
                         context.RootClearElisions.TryGetValue((instruction.Offset, false), out var knownZero);
-                        var deferred = DeferredRoots.Of(context.RootMap, point, knownZero);
+                        var deferred = _deferredRoots.Select(context.RootMap, point, knownZero);
                         foreach (var source in point.Roots)
                         {
                             if (!IsStable(source, context) || deferred.Contains(source)) continue;

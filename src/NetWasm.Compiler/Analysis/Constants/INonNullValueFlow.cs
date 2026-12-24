@@ -18,12 +18,22 @@ internal interface INonNullValueFlow
 // it needs to be a reference that is not null (none: it is one), or null where it may be null.
 internal sealed record NonNullBlockEntry(ImmutableHashSet<string>?[] Stack, LocalValueTrie<ImmutableHashSet<string>?> Locals);
 
+// A reference the body stores into a field (stfld or stsfld at the offset), and what it needs to be not null (null where
+// it may be null).
+internal readonly record struct NonNullFieldStore(EntityKey Field, int Offset, ImmutableHashSet<string>? Needs);
+
 // What a body's blocks start with, by block index, and the methods a body that returns a reference needs to return no
 // null: null where a ret may return null, or where it returns no reference.
 internal sealed class NonNullFlow(NonNullBlockEntry?[] entries, BlockLocalValues<ImmutableHashSet<string>?> locals,
     ImmutableHashSet<string>? returns)
 {
+    // A field's name among the needs, which no method's canonical name can be: a value loaded from the field needs it.
+    internal static string FieldNeed(EntityKey field) => "field " + field;
+
     public ImmutableHashSet<string>? Returns { get; } = returns;
+
+    // The references the body's reachable blocks store into fields, instance and static.
+    public ImmutableArray<NonNullFieldStore> FieldStores { get; init; } = [];
 
     // What the block's stack values need, from the bottom.
     internal ImmutableHashSet<string>?[] Stack(int block) => entries[block]!.Stack;

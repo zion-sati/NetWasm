@@ -13,7 +13,8 @@ internal sealed class DelegateInvokeCallEmitter(
     ITargetLayout layouts,
     IImplicitExceptionEmitter exceptions,
     IValueTypeArgumentConventionFactory argumentConventions,
-    IValueTypeResultConventionFactory resultConventions) : ICallEmitter
+    IValueTypeResultConventionFactory resultConventions,
+    IReceiverNullProver receiverNulls) : ICallEmitter
 {
     public void Emit(
         CallEmissionRequest request, IWasmInstructionWriter code,
@@ -26,7 +27,7 @@ internal sealed class DelegateInvokeCallEmitter(
             request.ArgumentBase,
             CliValueKind.ManagedReference);
         // A delegate the analysis proved non-null needs no check.
-        if (!ReceiverNullProof.Proves(instruction)) EmitNullCheck(code, delegateLocal, request.Instruction.Context.ManagedThrowFunction);
+        if (!receiverNulls.Proves(instruction)) EmitNullCheck(code, delegateLocal, request.Instruction.Context.ManagedThrowFunction);
         var returnsValue = signature.ReturnSignatureType.StackKind == CliValueKind.ValueType;
         // The invoke helper returns as Invoke's signature does, so the result may stay in the call's lanes
         // (StructResultCallClassifier); otherwise it goes to the call's temporary.

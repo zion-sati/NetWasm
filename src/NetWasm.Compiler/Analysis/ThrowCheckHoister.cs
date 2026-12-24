@@ -19,24 +19,32 @@ namespace NetWasm.Compiler.Analysis;
 // instead and needs no t. ConditionalSelectRewriter, which runs next, turns the arm into a select, and the branch left
 // is taken only on the way to the throw. The arm computes its value from locals, arguments and constants, as an
 // if-converted arm does, and so do the check's operands, since they now run whichever way c went.
-internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks) : IMethodRewriteRule
+internal sealed class ThrowCheckHoister(
+    IControlFlowGraphBuilder graphs,
+    ITypedStackValidator stacks,
+    IPureValueReader values,
+    IArgumentKindReader arguments,
+    IBranchEntryCounter entries) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly IPureValueReader _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly IArgumentKindReader _arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
+    private readonly IBranchEntryCounter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         // The proofs are keyed by instruction offset, which a rewrite renumbers.
         if (body.ArrayBoundsProof is not null || body.IntegerCheckProof is not null ||
-            BranchShapes.CountForwardConditionalBranches(body) < 2)
+            BranchCondition.CountForward(body) < 2)
         {
             return body;
         }
         var entryStacks = _stacks.Validate(_graphs.Build(body)).InstructionEntryStacks;
-        var indices = BranchShapes.Indices(body);
-        var entries = BranchShapes.EntryCounts(body);
-        var spans = new List<BranchShapes.Span>();
+        var indices = InstructionSpans.Indices(body);
+        var entries = _entries.Count(body);
+        var spans = new List<InstructionSpan>();
         for (var index = 0; index < body.Instructions.Length; index++)
         {
             if (Match(body, indices, entries, entryStacks, index) is { } span)
@@ -45,23 +53,23 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
                 index = span.Last;
             }
         }
-        return spans.Count == 0 ? body : BranchShapes.Splice(body, spans);
+        return spans.Count == 0 ? body : InstructionSpans.Splice(body, spans);
     }
 
-    private static BranchShapes.Span? Match(
+    private InstructionSpan? Match(
         CilMethodBody body,
         Dictionary<int, int> indices,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int branchIndex)
     {
         var instructions = body.Instructions;
         var branch = instructions[branchIndex];
         // The outer branch skips the arm to the join; nothing but its operands is on the stack.
-        if (!BranchShapes.IsForwardConditionalBranch(branch) ||
+        if (!BranchCondition.IsForward(branch) ||
             !indices.TryGetValue(((CilOperand.BranchTarget)branch.Operand).Offset, out var join) ||
             Skip(entryStacks, branch) is not { } outer ||
-            BranchShapes.Entered(instructions, entries, branchIndex + 1, join))
+            InstructionSpans.Entered(instructions, entries, branchIndex + 1, join))
         {
             return null;
         }
@@ -74,7 +82,7 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
         }
         if (store >= join || instructions[store].Operation is not (CilOperation.StoreLocal or CilOperation.StoreArgument) ||
             store - branchIndex - 1 > ConditionalSelectRewriter.ArmInstructionLimit ||
-            BranchShapes.PureValue(body, entryStacks, branchIndex + 1, store, 1) is not { } kind ||
+            _values.Read(body, entryStacks, branchIndex + 1, store, 1) is not { } kind ||
             Kind(body, instructions[store]) != kind)
         {
             return null;
@@ -82,14 +90,14 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
         // Then the check, which skips to the same join, on operands that only compute numbers.
         var check = store + 1;
         while (check < join && check - store <= ConditionalSelectRewriter.ArmInstructionLimit + 1 &&
-               !BranchShapes.IsForwardConditionalBranch(instructions[check]))
+               !BranchCondition.IsForward(instructions[check]))
         {
             check++;
         }
-        if (check >= join || !BranchShapes.IsForwardConditionalBranch(instructions[check]) ||
+        if (check >= join || !BranchCondition.IsForward(instructions[check]) ||
             ((CilOperand.BranchTarget)instructions[check].Operand).Offset != instructions[join].Offset ||
             Skip(entryStacks, instructions[check]) is not { } inner ||
-            !BranchShapes.IsPureValue(body, entryStacks, store + 1, check, inner.Operands))
+            _values.Read(body, entryStacks, store + 1, check, inner.Operands) is null)
         {
             return null;
         }
@@ -116,8 +124,8 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
         var conditionLocal = new CilOperand.Index(body.Locals.Length);
         var replacement = ImmutableArray.CreateBuilder<CilInstruction>();
         void Add(CilOperation operation, CilOperand operand) =>
-            replacement.Add(BranchShapes.Synthetic(branch, operation, operand));
-        void AddSkip(BranchShapes.BranchCondition condition)
+            replacement.Add(InstructionSpans.Synthetic(branch, operation, operand));
+        void AddSkip(BranchCondition condition)
         {
             foreach (var (operation, operand) in condition.Instructions)
             {
@@ -149,7 +157,7 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
     // enters, so the path that skips the arm reaches the check with the values the outer branch compared.
     private static bool RepeatsOuterBranch(
         CilMethodBody body,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         int branchIndex,
         int checkStart,
         int check)
@@ -158,7 +166,7 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
         var operands = check - checkStart;
         var outerStart = branchIndex - operands;
         if (outerStart < 0 || instructions[check].Operation != instructions[branchIndex].Operation ||
-            BranchShapes.Entered(instructions, entries, outerStart + 1, branchIndex + 1))
+            InstructionSpans.Entered(instructions, entries, outerStart + 1, branchIndex + 1))
         {
             return false;
         }
@@ -174,18 +182,18 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
     }
 
     // The condition under which a branch skips, when only its operands are on the stack.
-    private static BranchShapes.BranchCondition? Skip(
+    private static BranchCondition? Skip(
         StackDictionary entryStacks,
         CilInstruction branch) =>
         entryStacks.TryGetValue(branch.Offset, out var entry) &&
-        BranchShapes.Condition(branch.Operation, entry) is { } condition && entry.Length == condition.Operands
+        BranchCondition.Of(branch.Operation, entry) is { } condition && entry.Length == condition.Operands
             ? condition
             : null;
 
     // The kind of the slot a stloc or starg names, which validated IL gives the method.
-    private static CliValueKind? Kind(CilMethodBody body, CilInstruction store)
+    private CliValueKind? Kind(CilMethodBody body, CilInstruction store)
     {
         var index = ((CilOperand.Index)store.Operand).Value;
-        return store.Operation == CilOperation.StoreArgument ? BranchShapes.ArgumentKind(body, index) : body.Locals[index];
+        return store.Operation == CilOperation.StoreArgument ? _arguments.Read(body, index) : body.Locals[index];
     }
 }

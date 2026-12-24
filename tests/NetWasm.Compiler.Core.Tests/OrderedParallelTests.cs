@@ -15,6 +15,20 @@ public sealed class OrderedParallelTests
     public void ResultsKeepTheirPositions(int count) =>
         Assert.Equal(Enumerable.Range(0, count).Select(index => index * 2), OrderedParallel.Map(count, index => index * 2));
 
+    // Items are taken in blocks: whatever the count, against the block size and the cores, each runs once.
+    [Theory]
+    [InlineData(64)]
+    [InlineData(1001)]
+    [InlineData(100_003)]
+    public void EveryItemRunsOnce(int count)
+    {
+        var runs = new int[count];
+
+        OrderedParallel.For(count, index => Interlocked.Increment(ref runs[index]));
+
+        Assert.All(runs, run => Assert.Equal(1, run));
+    }
+
     [Theory]
     [InlineData(10)]
     [InlineData(500)]

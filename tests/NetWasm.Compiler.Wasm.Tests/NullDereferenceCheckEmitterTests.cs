@@ -28,7 +28,7 @@ public sealed class NullDereferenceCheckEmitterTests
         var request = CreateInstructionRequest(CilOperation.LoadObject, [kind]);
         var exceptions = new RecordingExceptions();
 
-        new NullDereferenceCheckEmitter(exceptions, new AddressInstructionEmitter(new RecordingLayoutProvider()))
+        new NullDereferenceCheckEmitter(exceptions, new AddressInstructionEmitter(new RecordingLayoutProvider()), new ReceiverNullProver())
             .Emit(request, GetCodeWriter(request), 7, kind);
 
         var opcodes = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions().Select(item => item.Opcode).ToArray();
@@ -65,7 +65,7 @@ public sealed class NullDereferenceCheckEmitterTests
         var exceptions = new RecordingExceptions();
         var code = new RecordingInstructionWriter();
 
-        new NullDereferenceCheckEmitter(exceptions, new AddressInstructionEmitter(new RecordingLayoutProvider()))
+        new NullDereferenceCheckEmitter(exceptions, new AddressInstructionEmitter(new RecordingLayoutProvider()), new ReceiverNullProver())
             .Emit(request, code, 7, kind);
 
         Assert.Empty(code.ToInstructions());

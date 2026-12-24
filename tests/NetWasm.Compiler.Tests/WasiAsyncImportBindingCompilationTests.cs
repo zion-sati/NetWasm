@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -27,7 +28,7 @@ public sealed class WasiAsyncImportBindingCompilationTests
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
         var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create()
-            .Generate(document, document.SelectWorld("wasi:clocks/imports@0.3.2"));
+            .Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "wasi:clocks/imports@0.3.2"));
         Assert.Contains("[ComponentBuiltIn(\"wasi:clocks/monotonic-clock@0.3.2\", \"[async-lower]wait-for\")]",
             bindings, StringComparison.Ordinal);
         var source = bindings + """

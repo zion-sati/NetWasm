@@ -125,6 +125,12 @@ public sealed class ConditionalSelectCorpusTests(CorrectnessTestRunner runner)
                     Mix(lm != long.MinValue && lm / -1L > 0 ? 26 : 27);
                     Mix(q != 0 && m / q > 1 ? 28 : 29);
                     Mix(q == 0 || m % q == 0 ? 30 : 31);
+                    // A 64-bit divisor of 0xFFFFFFFF, which Roslyn loads as -1 widened by conv.u8: a positive
+                    // constant, so the division never traps and its arm is computed as a select.
+                    Mix(p != 0 && unchecked((ulong)lm) % 0xFFFFFFFFUL == 5UL ? 32 : 33);
+                    Mix(q == 0 || lm / 0xFFFFFFFFL > 1L ? 34 : 35);
+                    var quotient = p != 0 ? unchecked((ulong)lm) / 0xFFFFFFFFUL : 7UL;
+                    Mix(unchecked((long)quotient));
 
                     // Returns, nesting and the predictor PNG's Paeth filter is built on.
                     Mix(Max(a, b));

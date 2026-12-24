@@ -30,8 +30,8 @@ public sealed class RawAdapterWriterTests
     {
         var fixture = Fixture.Create(target);
 
-        var first = _subject.Write(fixture.Validated);
-        var second = _subject.Write(fixture.Validated);
+        var first = _subject.Write(new([fixture.Validated]));
+        var second = _subject.Write(new([fixture.Validated]));
         var source = Encoding.UTF8.GetString(first);
         var fingerprint = "sha256:" + Convert.ToHexString(SHA256.HashData(
             Encoding.UTF8.GetBytes(fixture.Document.NormalizedJson))).ToLowerInvariant();
@@ -74,7 +74,7 @@ public sealed class RawAdapterWriterTests
     [Fact]
     public void EmitsEverySupportedCanonicalTypeShape()
     {
-        var source = Encoding.UTF8.GetString(_subject.Write(Fixture.Create(WasmTarget.Wasm32).Validated));
+        var source = Encoding.UTF8.GetString(_subject.Write(new([Fixture.Create(WasmTarget.Wasm32).Validated])));
 
         foreach (var marker in new[]
         {
@@ -103,7 +103,7 @@ public sealed class RawAdapterWriterTests
     {
         var fixture = Fixture.Create(WasmTarget.Wasm32, functionName, new(kind, resourceType));
 
-        var source = Encoding.UTF8.GetString(_subject.Write(fixture.Validated));
+        var source = Encoding.UTF8.GetString(_subject.Write(new([fixture.Validated])));
 
         Assert.Contains(kind switch
         {
@@ -126,7 +126,7 @@ public sealed class RawAdapterWriterTests
     {
         var fixture = Fixture.Create(WasmTarget.Wasm64, resourceKind: kind);
 
-        var source = Encoding.UTF8.GetString(_subject.Write(fixture.Validated));
+        var source = Encoding.UTF8.GetString(_subject.Write(new([fixture.Validated])));
 
         Assert.Contains($"\"intrinsic\":\"{name}\"", source, StringComparison.Ordinal);
         Assert.Contains("\"kind\":\"resource\"", source, StringComparison.Ordinal);
@@ -152,7 +152,7 @@ public sealed class RawAdapterWriterTests
             CanonicalAbiFunctionKind.ExportedResourceDrop);
 
         var source = Encoding.UTF8.GetString(_subject.Write(
-            fixture.WithLayouts(fixture.Resource, representation, drop)));
+            new([fixture.WithLayouts(fixture.Resource, representation, drop)])));
 
         Assert.Contains("\"requiredCapabilities\":[\"bindResource\"]", source,
             StringComparison.Ordinal);
@@ -169,7 +169,7 @@ public sealed class RawAdapterWriterTests
     {
         var fixture = Fixture.Empty(WasmTarget.Wasm32);
 
-        var source = Encoding.UTF8.GetString(_subject.Write(fixture.Validated));
+        var source = Encoding.UTF8.GetString(_subject.Write(new([fixture.Validated])));
 
         Assert.Contains("assertExactObject(request, [\"metadata\"]", source, StringComparison.Ordinal);
         Assert.Contains("\"requiredCapabilities\":[]", source, StringComparison.Ordinal);
@@ -192,7 +192,7 @@ public sealed class RawAdapterWriterTests
             "runtime-call",
             sourceDocument: runtimeDocument);
 
-        var source = Encoding.UTF8.GetString(_subject.WriteDeployment(new(
+        var source = Encoding.UTF8.GetString(_subject.Write(new(
         [
             application.WithLayouts(application.Callable),
             runtime.WithLayouts(runtime.Callable),
@@ -214,7 +214,7 @@ public sealed class RawAdapterWriterTests
             sourceDocument: Fixture.CreateShiftedResourceDocument(),
             resourceType: 12);
 
-        var source = Encoding.UTF8.GetString(_subject.WriteDeployment(new(
+        var source = Encoding.UTF8.GetString(_subject.Write(new(
         [
             application.WithLayouts(application.Callable),
             runtime.WithLayouts(runtime.Callable),
@@ -229,8 +229,7 @@ public sealed class RawAdapterWriterTests
     public void RequiresAValidatedPlan()
     {
         Assert.Throws<ArgumentNullException>(() => _subject.Write(null!));
-        Assert.Throws<ArgumentNullException>(() => _subject.WriteDeployment(null!));
-        Assert.Throws<CompilerException>(() => _subject.WriteDeployment(new([])));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([])));
     }
 
     [Fact]
@@ -239,9 +238,9 @@ public sealed class RawAdapterWriterTests
         var fixture = Fixture.Create(WasmTarget.Wasm32);
 
         Assert.Throws<CompilerException>(() =>
-            _subject.WriteDeployment(new([null!])));
+            _subject.Write(new([null!])));
         Assert.Throws<CompilerException>(() =>
-            _subject.WriteDeployment(new([fixture.Validated, null!])));
+            _subject.Write(new([fixture.Validated, null!])));
     }
 
     [Fact]
@@ -251,9 +250,9 @@ public sealed class RawAdapterWriterTests
         var wasm64 = Fixture.Create(WasmTarget.Wasm64);
 
         Assert.Throws<CompilerException>(() =>
-            _subject.WriteDeployment(new([wasm32.Validated, wasm64.Validated])));
+            _subject.Write(new([wasm32.Validated, wasm64.Validated])));
         Assert.Throws<CompilerException>(() =>
-            _subject.WriteDeployment(new([wasm32.Validated, wasm32.Validated])));
+            _subject.Write(new([wasm32.Validated, wasm32.Validated])));
     }
 
     [Fact]
@@ -264,10 +263,10 @@ public sealed class RawAdapterWriterTests
             .Where(signature => signature.Identity != fixture.Callable.Identity)
             .ToImmutableArray();
 
-        Assert.Throws<CompilerException>(() => _subject.Write(new(
+        Assert.Throws<CompilerException>(() => _subject.Write(new([new RawValidatedBindingPlan(
             fixture.Plan,
             expected,
-            fixture.Validated.ObservedImports)));
+            fixture.Validated.ObservedImports)])));
     }
 
     [Theory]
@@ -296,7 +295,7 @@ public sealed class RawAdapterWriterTests
         };
         document = document with { Types = document.Types.SetItem(9, resource) };
 
-        Assert.Throws<CompilerException>(() => _subject.Write(WithDocument(fixture, document)));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([WithDocument(fixture, document)])));
     }
 
     [Fact]
@@ -305,7 +304,7 @@ public sealed class RawAdapterWriterTests
         var fixture = Fixture.Create(WasmTarget.Wasm32);
         var document = fixture.Document with { Interfaces = [null!] };
 
-        Assert.Throws<CompilerException>(() => _subject.Write(WithDocument(fixture, document)));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([WithDocument(fixture, document)])));
     }
 
     [Fact]
@@ -320,7 +319,7 @@ public sealed class RawAdapterWriterTests
                 fixture.Document.Types[9] with { Kind = json.RootElement.Clone() }),
         };
 
-        Assert.Throws<CompilerException>(() => _subject.Write(WithDocument(fixture, document)));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([WithDocument(fixture, document)])));
     }
 
     [Theory]
@@ -358,7 +357,7 @@ public sealed class RawAdapterWriterTests
         }
 
         Assert.Throws<CompilerException>(() => _subject.Write(
-            WithCatalog(fixture, fixture.Catalog with { Imports = imports.ToImmutable() })));
+            new([WithCatalog(fixture, fixture.Catalog with { Imports = imports.ToImmutable() })])));
     }
 
     [Fact]
@@ -369,7 +368,7 @@ public sealed class RawAdapterWriterTests
             "[method]other-resource.read-value",
             new("method", 9));
 
-        Assert.Throws<CompilerException>(() => _subject.Write(fixture.Validated));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([fixture.Validated])));
     }
 
     [Theory]
@@ -401,7 +400,7 @@ public sealed class RawAdapterWriterTests
             },
         });
 
-        Assert.Throws<CompilerException>(() => _subject.Write(fixture.WithLayouts(changed, fixture.Resource)));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([fixture.WithLayouts(changed, fixture.Resource)])));
     }
 
     [Fact]
@@ -415,7 +414,7 @@ public sealed class RawAdapterWriterTests
             new("freestanding"));
 
         Assert.Throws<CompilerException>(() => _subject.Write(
-            fixture.WithLayouts(fixture.Callable, collision, fixture.Resource)));
+            new([fixture.WithLayouts(fixture.Callable, collision, fixture.Resource)])));
     }
 
     [Fact]
@@ -432,8 +431,8 @@ public sealed class RawAdapterWriterTests
             "{\"flags\":{\"flags\":[{\"name\":\"first-flag\"}," +
             "{\"name\":\"first--flag\"}]}}");
 
-        Assert.Throws<CompilerException>(() => _subject.Write(record.Validated));
-        Assert.Throws<CompilerException>(() => _subject.Write(flags.Validated));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([record.Validated])));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([flags.Validated])));
     }
 
     [Fact]
@@ -447,7 +446,7 @@ public sealed class RawAdapterWriterTests
             12);
 
         Assert.Throws<CompilerException>(() => _subject.Write(
-            fixture.WithLayouts(fixture.Callable, fixture.Resource, collision)));
+            new([fixture.WithLayouts(fixture.Callable, fixture.Resource, collision)])));
     }
 
     [Fact]
@@ -466,7 +465,7 @@ public sealed class RawAdapterWriterTests
         });
 
         var source = Encoding.UTF8.GetString(_subject.Write(
-            fixture.WithLayouts(noResult, fixture.Resource)));
+            new([fixture.WithLayouts(noResult, fixture.Resource)])));
 
         Assert.Contains("    invoke(parameters[0], ", source, StringComparison.Ordinal);
         Assert.DoesNotContain("const value = invoke(", source, StringComparison.Ordinal);
@@ -487,7 +486,7 @@ public sealed class RawAdapterWriterTests
         });
         // The emitted code follows the canonical plan's indirect result.
         Assert.Contains("const out = rcIndex(memory, a1, ", Encoding.UTF8.GetString(
-            _subject.Write(fixture.WithLayouts(direct, fixture.Resource))), StringComparison.Ordinal);
+            _subject.Write(new([fixture.WithLayouts(direct, fixture.Resource)]))), StringComparison.Ordinal);
 
         var unknownCli = new RawWitImportLayout.Callable(callable.Function with
         {
@@ -497,7 +496,7 @@ public sealed class RawAdapterWriterTests
             },
         });
         Assert.Throws<CompilerException>(() => _subject.Write(
-            fixture.WithUncheckedLayouts(unknownCli, fixture.Resource)));
+            new([fixture.WithUncheckedLayouts(unknownCli, fixture.Resource)])));
 
         var unknownType = new RawWitImportLayout.Callable(callable.Function with
         {
@@ -516,21 +515,21 @@ public sealed class RawAdapterWriterTests
                 },
             },
         });
-        Assert.Throws<CompilerException>(() => _subject.Write(fixture.WithLayouts(unknownType, fixture.Resource)));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([fixture.WithLayouts(unknownType, fixture.Resource)])));
 
         var resource = Assert.IsType<RawWitImportLayout.Resource>(fixture.Resource);
         var unknownIntrinsic = new RawWitImportLayout.Resource(resource.Intrinsic with
         {
             Declaration = resource.Intrinsic.Declaration with { Kind = CanonicalAbiFunctionKind.Function },
         });
-        Assert.Throws<CompilerException>(() => _subject.Write(fixture.WithLayouts(fixture.Callable, unknownIntrinsic)));
+        Assert.Throws<CompilerException>(() => _subject.Write(new([fixture.WithLayouts(fixture.Callable, unknownIntrinsic)])));
 
         var invalidCore = fixture.Validated.ExpectedImports.SetItem(0,
             fixture.Validated.ExpectedImports[0] with { Results = [(RawCoreValueType)int.MaxValue] });
-        Assert.Throws<CompilerException>(() => _subject.Write(new(
+        Assert.Throws<CompilerException>(() => _subject.Write(new([new RawValidatedBindingPlan(
             fixture.Plan,
             invalidCore,
-            fixture.Validated.ObservedImports)));
+            fixture.Validated.ObservedImports)])));
     }
 
     private static RawValidatedBindingPlan WithDocument(

@@ -54,7 +54,7 @@ internal sealed class KnownArgumentCallSpecializer(
             {
                 continue;
             }
-            var count = callee.Signature.ParameterTypes.Length + (callee.Definition.IsStatic ? 0 : 1);
+            var count = callee.ArgumentCount;
             List<KnownArgument>? known = null;
             for (var argument = 0; argument < count; argument++)
             {

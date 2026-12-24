@@ -28,21 +28,24 @@ internal interface IInitializedStaticAccessProver
 internal sealed class InitializedStaticAccessProver(
     IControlFlowGraphBuilder graphs,
     IControlFlowDominanceAnalyzer dominance,
-    IFieldRepository fields,
+    IStaticFieldAccessClassifier accesses,
+    IStaticFieldOwnerReader owners,
     bool enabled) : IInitializedStaticAccessProver
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IStaticFieldAccessClassifier _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IStaticFieldOwnerReader _owners = owners ?? throw new ArgumentNullException(nameof(owners));
 
     // On where the settings move class-init checks to the entry and ahead of loops (BeforeFieldInitEntryInitializer).
     internal static InitializedStaticAccessProver Create(
         IControlFlowGraphBuilder graphs,
         IControlFlowDominanceAnalyzer dominance,
-        IFieldRepository fields,
+        IStaticFieldAccessClassifier accesses,
+        IStaticFieldOwnerReader owners,
         WasmOptimizationSettings settings) =>
-        new(graphs, dominance, fields,
+        new(graphs, dominance, accesses, owners,
             settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry);
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -51,9 +54,9 @@ internal sealed class InitializedStaticAccessProver(
         if (!enabled) return body;
         var owners = new Dictionary<int, (EntityKey, CliTypeIdentity?)>();
         var counts = new Dictionary<(EntityKey, CliTypeIdentity?), int>();
-        foreach (var instruction in body.Instructions.Where(StaticFieldInitializationClassifier.IsStaticFieldAccess))
+        foreach (var instruction in body.Instructions.Where(_accesses.Classify))
         {
-            var key = StaticFieldInitializationClassifier.Owner(instruction, _fields).InitializationKey;
+            var key = _owners.Read(instruction).InitializationKey;
             owners[instruction.Offset] = key;
             counts[key] = counts.GetValueOrDefault(key) + 1;
         }

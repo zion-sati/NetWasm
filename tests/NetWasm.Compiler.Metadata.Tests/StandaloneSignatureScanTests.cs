@@ -22,11 +22,11 @@ public sealed class StandaloneSignatureScanTests
         // row reads as a field of its first local's type, as the constants of a Windows PDB do.
         ReplaceUnique(image, [.. LocalsSignature(image)], 1, 0x06);
 
-        using var assembly = ManagedAssembly.Parse(
+        using var assembly = ManagedAssemblyTestFactory.Parse(
             "field-signature.dll",
             image,
             AssemblyIdentityAliases.Empty,
-            new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+            new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
 
         var rows = Enumerable.Range(1, assembly.Reader.GetTableRowCount(TableIndex.StandAloneSig))
             .Select(row => MetadataTokens.StandaloneSignatureHandle(row))

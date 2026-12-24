@@ -240,7 +240,7 @@ public sealed class JSHostModuleImportFinderTests
         ImmutableArray<ProgramExport> exports = default, MethodDefinitionModel? entryPoint = null,
         MethodInstanceModel[]? callable = null) =>
         new JSHostModuleImportFinder().Find(new ReachableProgram(entryPoint,
-            bodies.ToImmutableDictionary(body => body.Method.Definition.Key), [], [], [], [], [], [],
+            bodies.ToImmutableDictionary(body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, [])
         {
             ManagedCallSites = sites.ToImmutableDictionary(site => site.Key),

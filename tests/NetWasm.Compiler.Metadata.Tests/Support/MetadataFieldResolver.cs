@@ -36,7 +36,7 @@ internal sealed class MetadataFieldResolver(
         var reference = source.Reader.GetMemberReference(
             (MemberReferenceHandle)handle);
         var fieldType = reference.DecodeFieldSignature(
-            new SignatureTypeProvider(
+            SignatureTypeProviderFactory.Create(
                 source.Identity,
                 source.Reader,
                 source.AssemblyIdentityAliases),

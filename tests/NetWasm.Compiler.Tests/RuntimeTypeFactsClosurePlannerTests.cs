@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
@@ -19,10 +20,11 @@ public sealed class RuntimeTypeFactsClosurePlannerTests
     public void InvalidDependenciesAndUninitializedSeedsAreRejected()
     {
         var fixture = new Fixture();
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(null!, fixture, fixture, fixture));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, null!, fixture, fixture));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, fixture, null!, fixture));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, fixture, fixture, null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(null!, fixture, fixture, fixture, new NullableTypeResolver()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, null!, fixture, fixture, new NullableTypeResolver()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, fixture, null!, fixture, new NullableTypeResolver()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, fixture, fixture, null!, new NullableTypeResolver()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeFactsClosurePlanner(fixture, fixture, fixture, fixture, null!));
         Assert.Throws<ArgumentException>(() => Plan(fixture.Create(), default, false));
         Assert.Empty(Plan(fixture.Create(), [], true));
         Assert.Empty(fixture.BaseRequests);
@@ -239,7 +241,7 @@ public sealed class RuntimeTypeFactsClosurePlannerTests
         internal HashSet<CliTypeIdentity> Open { get; } = [];
         internal List<CliTypeIdentity> BaseRequests { get; } = [];
         private readonly List<CliTypeIdentity> _keys = [];
-        internal RuntimeTypeFactsClosurePlanner Create() => new RuntimeTypeFactsClosurePlanner(this, this, this, this);
+        internal RuntimeTypeFactsClosurePlanner Create() => new RuntimeTypeFactsClosurePlanner(this, this, this, this, new NullableTypeResolver());
         public CliTypeIdentity GetTypeIdentity(EntityKey type) => _keys[type.MetadataToken];
         public CliTypeIdentity? Resolve(CliTypeIdentity type)
         {

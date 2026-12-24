@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
 using System;
 using System.Collections.Immutable;
 using System.Linq;
@@ -77,7 +78,8 @@ public sealed class RawBuildImportSourceValidator(
     IRawModuleImportSignatureReader modules,
     IRawWitBindingPlanBuilder plans,
     IRawFinalImportSignatureValidator signatures,
-    IRawCoreRuntimeImportDeclarationBuilder runtimeDeclarations) : IRawBuildImportSourceValidator
+    IRawCoreRuntimeImportDeclarationBuilder runtimeDeclarations,
+    IWitWorldSelector worldSelector) : IRawBuildImportSourceValidator
 {
     private readonly IWitDocumentReader _documents = documents ??
         throw new ArgumentNullException(nameof(documents));
@@ -93,6 +95,8 @@ public sealed class RawBuildImportSourceValidator(
         throw new ArgumentNullException(nameof(signatures));
     private readonly IRawCoreRuntimeImportDeclarationBuilder _runtimeDeclarations = runtimeDeclarations ??
         throw new ArgumentNullException(nameof(runtimeDeclarations));
+    private readonly IWitWorldSelector _worldSelector = worldSelector ??
+        throw new ArgumentNullException(nameof(worldSelector));
 
     public RawValidatedBindingPlan Validate(RawBuildImportSourceValidationRequest request)
     {
@@ -111,14 +115,14 @@ public sealed class RawBuildImportSourceValidator(
         ArgumentNullException.ThrowIfNull(document);
         var catalog = _catalogs.Build(
             document,
-            document.SelectWorld(request.World),
+            _worldSelector.SelectWorld(document, request.World),
             request.Target);
         var declared = _declarations.Build(new(request.Source, catalog));
         var runtimeDocument = _documents.Read(request.RuntimeWitPath);
         ArgumentNullException.ThrowIfNull(runtimeDocument);
         var runtimeCatalog = _catalogs.Build(
             runtimeDocument,
-            runtimeDocument.SelectWorld(request.RuntimeWorld),
+            _worldSelector.SelectWorld(runtimeDocument, request.RuntimeWorld),
             request.Target);
         var runtimeImports = _modules.Read(request.RuntimeInspection);
         if (runtimeImports.IsDefault)

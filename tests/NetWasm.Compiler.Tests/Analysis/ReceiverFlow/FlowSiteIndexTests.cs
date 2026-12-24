@@ -67,6 +67,36 @@ public sealed class FlowSiteIndexTests
             [(Stone, Animal), (Cat, Animal), (Dog, Animal), (Stone, Pet), (Cat, Pet), (Dog, Pet)], asked);
     }
 
+    // The calls a receiver's new target serves are read from what each bound's group tested of the list's receivers,
+    // so a receiver is tested once for each list of bound types, by the query or by a bound, whichever comes first; a
+    // type the list has not gained is tested for the query alone. The answers are those of testing every bound.
+    [Fact]
+    public void AReceiversCallsReuseEachBoundsTestsOfTheListsReceivers()
+    {
+        var asked = new List<(CliTypeIdentity, CliTypeIdentity)>();
+        var index = new FlowSiteIndex((type, bound) =>
+        {
+            asked.Add((type, bound.Types[0]));
+            return Within(type, bound);
+        });
+        index.AddReceiver(Stone);
+        Assert.Empty(index.Bounded(0, new FlowBound([Animal], "parameter")));
+        Assert.Empty(index.Bounded(1, new FlowBound([Pet], "field")));
+        index.AddReceiver(Cat);
+        index.AddReceiver(Dog);
+
+        Assert.Equal([0, 1], index.Sites(Dog));
+        Assert.Equal([0], index.Sites(Cat));
+        Assert.Equal([0, 1], index.Sites(Dog));
+        Assert.Equal([Cat, Dog], index.Bounded(2, new FlowBound([Animal], "return")));
+        var ferret = Named("Ferret");
+        Assert.Empty(index.Sites(ferret));
+        Assert.Equal(
+            [(Stone, Animal), (Stone, Pet), (Cat, Animal), (Dog, Animal), (Cat, Pet), (Dog, Pet),
+                (ferret, Animal), (ferret, Pet)],
+            asked);
+    }
+
     // Dogs are pets and animals, cats animals, stones neither.
     private static bool Within(CliTypeIdentity type, FlowBound bound) =>
         bound.Types.All(target => target.Equals(type) ||

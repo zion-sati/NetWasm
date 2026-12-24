@@ -29,8 +29,10 @@ public interface IRuntimeTypeSymbolTableBuilder
 // parameter) descriptors; and every assembly Type.Assembly can report, by its type table index, in the entry
 // whose ID is the largest type ID + 1 + that index, with its display name. An exception type is one whose base
 // types reach System.Exception.
-public sealed class RuntimeTypeSymbolTableBuilder : IRuntimeTypeSymbolTableBuilder
+public sealed class RuntimeTypeSymbolTableBuilder(IRuntimeTypeNameFormatter names) : IRuntimeTypeSymbolTableBuilder
 {
+    private readonly IRuntimeTypeNameFormatter _names = names ?? throw new ArgumentNullException(nameof(names));
+
     public RuntimeTypeSymbolTable Build(
         ITypeDescriptorSource descriptors,
         ITypeIdentityResolver identities,
@@ -84,7 +86,7 @@ public sealed class RuntimeTypeSymbolTableBuilder : IRuntimeTypeSymbolTableBuild
 
         var capacity = types.Keys.DefaultIfEmpty().Max() + 1;
         var symbols = types
-            .Select(pair => RuntimeTypeNameFormatter.Format(pair.Key, pair.Value, definitions, genericParameterNames,
+            .Select(pair => _names.Format(pair.Key, pair.Value, definitions, genericParameterNames,
                 argument => assemblyNames.Format(assemblyOf.Resolve(argument))))
             .Concat(assemblies.Select((assembly, index) =>
             {

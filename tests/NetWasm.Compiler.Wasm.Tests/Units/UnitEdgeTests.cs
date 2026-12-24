@@ -234,7 +234,7 @@ public sealed class UnitAnswerTextTests
         writer.Byte(format);
         writer.Bool(true);
         writer.Entity(map.Method);
-        writer.Bytes(UnitRootMapFormat.Write(map).AsSpan());
+        writer.Bytes(UnitRootMapWriter.Write(map).AsSpan());
         writer.Int(0);
 
         Assert.Throws<InvalidDataException>(() => UnitAnswerCodec.Decode(UnitQueryKind.RootMap, "key", writer.ToArray(),

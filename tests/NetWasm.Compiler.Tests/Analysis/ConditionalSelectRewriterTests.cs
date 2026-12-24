@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -19,9 +20,14 @@ public sealed class ConditionalSelectRewriterTests
     {
         var program = new Program();
         var validator = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
-        Assert.Throws<ArgumentNullException>(() => new ConditionalSelectRewriter(null!, validator));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ConditionalSelectRewriter(new ControlFlowGraphBuilderFactory().Create(), null!));
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var values = new PureValueReader(new PureInstructionEffectReader(new ArgumentKindReader()), new IntegerConstantReader());
+        var arguments = new ArgumentKindReader();
+        Assert.Throws<ArgumentNullException>(() => new ConditionalSelectRewriter(null!, validator, values, arguments, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionalSelectRewriter(graphs, null!, values, arguments, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionalSelectRewriter(graphs, validator, null!, arguments, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionalSelectRewriter(graphs, validator, values, null!, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionalSelectRewriter(graphs, validator, values, arguments, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -397,7 +403,8 @@ public sealed class ConditionalSelectRewriterTests
     {
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program));
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
+            new PureValueReader(new PureInstructionEffectReader(new ArgumentKindReader()), new IntegerConstantReader()), new ArgumentKindReader(), new BranchEntryCounter());
     }
 
     private static ValidatedControlFlowGraph Validate(CilMethodBody body)

@@ -69,8 +69,13 @@ internal sealed class ReachabilityInvariantValidator(
             }
         }
         var dispatchImports = ImportKeys(program);
-        foreach (var pair in program.DispatchCallSites)
+        // Each site's targets are checked on their own, side by side: one site after another this was the validator's
+        // largest cost (a program has a dispatch site for every few methods). The first failing site in order is
+        // reported, as by the loop over them.
+        var dispatchSites = program.DispatchCallSites.ToArray();
+        OrderedParallel.For(dispatchSites.Length, index =>
         {
+            var pair = dispatchSites[index];
             foreach (var target in pair.Value.Targets)
             {
                 // A delegate's Invoke, which ldvirtftn may name, is its type's invoke helper.
@@ -82,7 +87,7 @@ internal sealed class ReachabilityInvariantValidator(
                         $"dispatch site '{pair.Key}' targets an unreachable method");
                 }
             }
-        }
+        });
         foreach (var pair in program.ConstructedMethods)
         {
             if (!program.MethodInstances.TryGetValue(pair.Key, out var instance) ||

@@ -623,17 +623,7 @@ public sealed class WasmModulePlanInvariantValidatorTests
             I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
             I(1, CilOperation.Return));
 
-    private static WasmModulePlanner CreatePlanner(FakeProgram program) => new(
-        program,
-        program,
-        program,
-        new FakeIntrinsics(),
-        new InteropImportPlanner(),
-        WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-        new WasmModulePlanInvariantValidator(),
-        new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-        NativeAbiTestSupport.CallbackPlanner(),
-            NativeAbiTestSupport.CallSitePlanner(),
+    private static WasmModulePlanner CreatePlanner(FakeProgram program) => TestWasmModulePlanner.Create(
+        program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(), new DisabledStackTraceMethodPlanBuilder(),
         new FinalizationPlanBuilder(new RecordingLayoutProvider(), new FakeIntrinsics()));
 }

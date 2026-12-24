@@ -37,6 +37,9 @@ internal sealed class RuntimeWrittenFields(ITypeRepository types) : IRuntimeWrit
         "System.Runtime.InteropServices.JavaScript.JSSubscription", .. Layout.MemberDescriptorTypes.All,
     ];
 
+    // The types the runtime or compiler fills every field of, so it builds their objects without IL.
+    internal static IReadOnlySet<string> WholeTypeNames => WholeTypes;
+
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly Dictionary<EntityKey, string> _names = [];
 

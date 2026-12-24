@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.IO;
 using System.Linq;
 using NetWasm.Compiler.ComponentModel.Raw;
 
@@ -17,12 +16,18 @@ public interface IPlainCoreModuleImportValidator
 // core names (cm32p2|interface or cm64p2|interface), and the host's random bits that seed
 // randomized hashing (netwasm:runtime/random@1#get-random-u64, under the same names): no WASI
 // interface, no Component Model built-in and nothing else of the reserved netwasm:runtime.
-public sealed class PlainCoreModuleImportValidator : IPlainCoreModuleImportValidator
+public sealed class PlainCoreModuleImportValidator(
+    IByteFileReader files,
+    IWasmFunctionImportReader functionImports) : IPlainCoreModuleImportValidator
 {
+    private readonly IByteFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly IWasmFunctionImportReader _functionImports =
+        functionImports ?? throw new ArgumentNullException(nameof(functionImports));
+
     public void Validate(string modulePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
-        if (!WasmBinaryImportSignatureReader.TryRead(File.ReadAllBytes(modulePath), out var imports))
+        if (_functionImports.Read(_files.Read(modulePath)) is not { } imports)
         {
             throw ComponentException.Invalid("a plain core module's imports must be functions of scalar core types");
         }

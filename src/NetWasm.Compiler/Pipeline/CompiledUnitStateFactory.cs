@@ -64,18 +64,19 @@ internal sealed class CompiledUnitStateFactory(
             // Every unit's input holds what emission reads from the compile itself rather than
             // through a recorded query: the target's width and how methods are structured.
             // and which native libraries bind, which decides whether a P/Invoke is an import or a throwing body.
-            Policy = $"{options.Target}/{branchPrefixDuplication}/{dispatcherElimination}/{NativeBindingPolicy(options)}" +
+            Inputs = new(
+                UnitMethodBodies.Index(program.Methods.Values, program.ConstructedMethods.Values),
+                $"{options.Target}/{branchPrefixDuplication}/{dispatcherElimination}/{NativeBindingPolicy(options)}" +
                 $"/{FeatureSwitchPolicy(options)}",
-            Bodies = CompiledUnitState.Index(program.Methods.Values, program.ConstructedMethods.Values),
+                UnitAssemblyShapes.Of(
+                    metadata.Assemblies.ToDictionary(assembly => assembly.Identity.Name, assembly => assembly.References,
+                        StringComparer.Ordinal),
+                    options.ReferenceAssemblyAliases,
+                    inputs.Current.Assemblies.ToDictionary(assembly => assembly.Name, assembly => assembly.Shape, StringComparer.Ordinal))),
             Store = store,
             // A full segment goes to the store's medium while emission runs, under the sequences the commit gives it.
             EmittedSegments = new(sealer: _sealer, location: inputs.Directory, firstSequence: store.NextSequence),
             Structuring = _structuring,
-            AssemblyShapes = UnitAssemblyShapes.Of(
-                metadata.Assemblies.ToDictionary(assembly => assembly.Identity.Name, assembly => assembly.References,
-                    StringComparer.Ordinal),
-                options.ReferenceAssemblyAliases,
-                inputs.Current.Assemblies.ToDictionary(assembly => assembly.Name, assembly => assembly.Shape, StringComparer.Ordinal)),
         };
         // Verification proves the early cutoff's replay too, where the cutoff served the compile:
         // it serves one only from a compile with the same options, whose answers then hold.

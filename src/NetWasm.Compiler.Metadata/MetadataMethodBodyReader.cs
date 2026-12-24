@@ -8,6 +8,7 @@ using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 using NetWasm.Compiler.Metadata.UnsafeAccessors;
 
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 
 namespace NetWasm.Compiler.Metadata;
 
@@ -31,6 +32,7 @@ internal sealed class MetadataMethodBodyReader(
     IRuntimeAsyncSourceReader runtimeAsyncSources,
     IMethodRepository methods,
     IRuntimeAsyncBodyPlacement runtimeAsyncBodies,
+    IRuntimeAsyncOwnerResolver runtimeAsyncOwners,
     INativeImportForwarderBodyBuilder nativeImportForwarders,
     INativeImportAddressRedirector nativeImportAddresses) : IMethodBodyReader
 {
@@ -52,7 +54,7 @@ internal sealed class MetadataMethodBodyReader(
         { IsRuntimeAsync: true } when runtimeAsyncBodies.Separates(method.Definition) => runtimeAsyncEntries.Build(method),
         { IsRuntimeAsync: true } => runtimeAsync.Build(method, runtimeAsyncSources.Read(method)),
         { HasBody: false, RuntimeAsyncBodyOf: not null } =>
-            runtimeAsync.Build(method, runtimeAsyncSources.Read(RuntimeAsyncBodies.Of(methods, method))),
+            runtimeAsync.Build(method, runtimeAsyncSources.Read(runtimeAsyncOwners.Resolve(method))),
         { HasBody: false, UnsafeAccessor: not null } => Accessor(method),
         { HasBody: false, IsDelegateAsynchronousCall: true } => delegateAsynchronousCalls.Build(method),
         { HasBody: false, UnboundNativeImport: not null } => unboundNativeImports.Build(method),

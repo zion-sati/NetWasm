@@ -17,7 +17,6 @@ namespace NetWasm.Compiler.Analysis;
 // when one of its instance fields does.
 internal sealed class ClosedTypeContainsReferencesCallRewriter(
     ICalledMethodResolver calledMethods,
-    ISymbolFormatter symbols,
     ITypeDefinitionResolver types,
     IFieldRepository fields) : IMethodRewriteRule
 {
@@ -36,7 +35,7 @@ internal sealed class ClosedTypeContainsReferencesCallRewriter(
                 calledMethods.Resolve(call) is not { MethodArguments: [var type] } target ||
                 type.ContainsGenericParameters ||
                 target.Definition.Name != "IsReferenceOrContainsReferences" ||
-                symbols.Format(target.Definition.DeclaringType) != "System.Runtime.CompilerServices.RuntimeHelpers")
+                target.DeclaringType.CoreLibFullName != "System.Runtime.CompilerServices.RuntimeHelpers")
             {
                 continue;
             }

@@ -21,7 +21,7 @@ public sealed class WasmDebugInformationWriterTests
             [new(".debug_str", [1])]);
         var files = new MemoryFiles { ["module.wasm"] = module, ["symbols"] = Symbols };
 
-        new WasmDebugInformationWriter(files, files).Write("module.wasm", new("symbols", "/src"));
+        new WasmDebugInformationWriter(files, files, new WasmDebugLineScanner()).Write("module.wasm", new("symbols", "/src"));
 
         // The marker names a function only where the module has no name for it.
         var expected = WasmCustomSections.Replace(
@@ -40,7 +40,7 @@ public sealed class WasmDebugInformationWriterTests
         var plain = Module(Marker(1, 2), Marker(3, 3), Op(Nop));
         var files = new MemoryFiles { ["module.wasm"] = plain, ["symbols"] = Symbols };
 
-        new WasmDebugInformationWriter(files, files).Write("module.wasm", new("symbols", "/src"));
+        new WasmDebugInformationWriter(files, files, new WasmDebugLineScanner()).Write("module.wasm", new("symbols", "/src"));
 
         Assert.Equal(
             [("producers", Hex(Section(plain, "producers"))), ("name", Hex(FunctionNames((2, "Program.Main"), (3, "Program.Other")))),
@@ -54,7 +54,7 @@ public sealed class WasmDebugInformationWriterTests
         var plain = Module(Op(Nop));
         var files = new MemoryFiles { ["module.wasm"] = plain, ["symbols"] = Symbols };
 
-        new WasmDebugInformationWriter(files, files).Write("module.wasm", new("symbols", null));
+        new WasmDebugInformationWriter(files, files, new WasmDebugLineScanner()).Write("module.wasm", new("symbols", null));
 
         Assert.Equal(plain, files["module.wasm"]);
     }
@@ -66,7 +66,7 @@ public sealed class WasmDebugInformationWriterTests
     {
         var files = new MemoryFiles();
 
-        new WasmDebugInformationWriter(files, files).Write("module.wasm", new(symbols, "/src"));
+        new WasmDebugInformationWriter(files, files, new WasmDebugLineScanner()).Write("module.wasm", new(symbols, "/src"));
 
         Assert.Empty(files.Reads);
         Assert.Empty(files.Writes);
@@ -76,9 +76,10 @@ public sealed class WasmDebugInformationWriterTests
     public void RejectsMissingArguments()
     {
         var files = new MemoryFiles();
-        Assert.Throws<ArgumentNullException>(() => new WasmDebugInformationWriter(null!, files));
-        Assert.Throws<ArgumentNullException>(() => new WasmDebugInformationWriter(files, null!));
-        var writer = new WasmDebugInformationWriter(files, files);
+        Assert.Throws<ArgumentNullException>(() => new WasmDebugInformationWriter(null!, files, new WasmDebugLineScanner()));
+        Assert.Throws<ArgumentNullException>(() => new WasmDebugInformationWriter(files, null!, new WasmDebugLineScanner()));
+        Assert.Throws<ArgumentNullException>(() => new WasmDebugInformationWriter(files, files, null!));
+        var writer = new WasmDebugInformationWriter(files, files, new WasmDebugLineScanner());
         Assert.Throws<ArgumentException>(() => writer.Write(" ", new()));
         Assert.Throws<ArgumentNullException>(() => writer.Write(null!, new()));
         Assert.Throws<ArgumentNullException>(() => writer.Write("module.wasm", null!));
@@ -86,7 +87,7 @@ public sealed class WasmDebugInformationWriterTests
 
     private static IReadOnlyList<WasmCustomSection> Dwarf(byte[] module) =>
         DwarfLineSections.Encode(
-            WasmDebugLineScanner.Scan(module, MethodSymbolsFormat.Parse(Symbols)),
+            new WasmDebugLineScanner().Scan(module, MethodSymbolsFormat.Parse(Symbols)),
             "/src");
 
     private static byte[] FunctionNames(params (uint Function, string Name)[] names)

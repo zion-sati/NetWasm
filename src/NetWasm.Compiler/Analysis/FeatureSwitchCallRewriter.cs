@@ -46,7 +46,7 @@ internal sealed class FeatureSwitchCallRewriter(
                     continue;
                 }
                 var start = index;
-                var count = target.Signature.ParameterSignatureTypes.Length + (target.Definition.IsStatic ? 0 : 1);
+                var count = target.ArgumentCount;
                 for (var argument = 0; argument < count && start >= 0; argument++)
                 {
                     start = _loads.FindStart(operations, start);

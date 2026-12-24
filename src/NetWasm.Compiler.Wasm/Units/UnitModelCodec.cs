@@ -24,19 +24,29 @@ internal sealed class UnitModelWriter
     // A rented writer keeps the capacity earlier encodings on its thread grew it to, up to these.
     private const int KeptBytes = 1 << 20;
     private const int KeptTypes = 1024;
+    // Spare writers kept for each thread, one for each level an encoding nests to: an answer, and a list inside it that
+    // a cache encodes alone.
+    private const int KeptSpares = 4;
 
     [ThreadStatic]
-    private static UnitModelWriter? t_spare;
+    private static UnitModelWriter?[]? t_spares;
+
+    [ThreadStatic]
+    private static int t_spareCount;
 
     private ArrayBufferWriter<byte> _bytes = new(256);
     private Dictionary<CliTypeIdentity, int> _types = new(UnitTypeComparer.Instance);
 
     // An empty writer for one encoding on this thread: a new writer for every answer grew a new buffer and type table
-    // each time, about 20 GB of the issue-253 three-app's O0 emission. An encoding inside another rents its own.
+    // each time, about 20 GB of the issue-253 three-app's O0 emission. An encoding inside another rents its own, and
+    // the thread keeps a spare for that level too: keeping one spare, every list a cache encoded alone grew a new
+    // writer.
     internal static UnitModelWriter Rent()
     {
-        var writer = t_spare ?? new();
-        t_spare = null;
+        if (t_spareCount == 0) return new();
+        var spares = t_spares!;
+        var writer = spares[--t_spareCount]!;
+        spares[t_spareCount] = null;
         return writer;
     }
 
@@ -53,7 +63,8 @@ internal sealed class UnitModelWriter
             writer._types = new(UnitTypeComparer.Instance);
         else
             writer._types.Clear();
-        t_spare = writer;
+        var spares = t_spares ??= new UnitModelWriter?[KeptSpares];
+        if (t_spareCount < spares.Length) spares[t_spareCount++] = writer;
     }
 
     internal byte[] ToArray() => _bytes.WrittenSpan.ToArray();
@@ -91,6 +102,12 @@ internal sealed class UnitModelWriter
         Int(value.Length);
         _bytes.Write(MemoryMarshal.AsBytes(value.AsSpan()));
     }
+
+    // Bytes another writer wrote, as they are: no length precedes them.
+    internal void Raw(ReadOnlySpan<byte> values) => _bytes.Write(values);
+
+    // What was written from the start offset on.
+    internal ReadOnlySpan<byte> WrittenFrom(int start) => _bytes.WrittenSpan[start..];
 
     internal void Bytes(ReadOnlySpan<byte> values)
     {
@@ -191,6 +208,20 @@ internal sealed class UnitModelWriter
         }
         Type(signature.ReturnSignatureType);
         Types(signature.ParameterSignatureTypes);
+    }
+
+    internal void Import(WasmFunctionImport import)
+    {
+        String(import.Module);
+        String(import.Name);
+        FunctionType(import.Type);
+    }
+
+    internal void FunctionType(WasmFunctionType type)
+    {
+        Int(type.Parameters.Length);
+        foreach (var parameter in type.Parameters) Byte((byte)parameter);
+        Byte((byte)type.Result);
     }
 
     internal void Method(MethodInstanceModel method)
@@ -426,6 +457,16 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
             ReturnType = returnKind,
             ParameterTypes = parameterKinds,
         };
+    }
+
+    internal WasmFunctionImport Import() => new(String()!, String()!, FunctionType());
+
+    internal WasmFunctionType FunctionType()
+    {
+        var count = Int();
+        var parameters = ImmutableArray.CreateBuilder<CliValueKind>(count);
+        for (var index = 0; index < count; index++) parameters.Add((CliValueKind)Byte());
+        return new(parameters.MoveToImmutable(), (CliValueKind)Byte());
     }
 
     internal MethodInstanceModel Method()

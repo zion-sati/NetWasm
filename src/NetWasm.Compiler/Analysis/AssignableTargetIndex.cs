@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
@@ -43,33 +42,57 @@ internal sealed class AssignableTargetIndex<T>(ITypeRelationshipKeyResolver keys
         File(filing, new(target, keys.ArgumentKey, keys.NestedArgumentKey));
     }
 
-    // The targets the candidate may be assignable to, each once: every target in the order filed when the candidate's
-    // keys are unbounded, otherwise those its keys admit and then the unbounded ones.
-    internal IEnumerable<T> Targets(CliTypeIdentity candidate)
+    // The targets the candidate may be assignable to, each once, in a new list: every target in the order filed when
+    // the candidate's keys are unbounded, otherwise those its keys admit and then the unbounded ones.
+    internal List<T> Targets(CliTypeIdentity candidate)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         var candidateKeys = _keys.Resolve(candidate);
         if (candidateKeys.Unbounded)
         {
-            return _all;
+            return [.. _all];
         }
-        return candidateKeys.Reachable
-            .SelectMany(key =>
+        var targets = new List<T>();
+        foreach (var key in candidateKeys.Reachable)
+        {
+            if (_byKey.GetValueOrDefault(key) is not { } filing)
             {
-                if (_byKey.GetValueOrDefault(key) is not { } filing)
-                {
-                    return [];
-                }
-                IReadOnlySet<string>? admitted = null;
-                var filtered = candidateKeys.Arguments?.TryGetValue(key, out admitted) == true && admitted is not null;
-                var nested = candidateKeys.ElementKeys?.Contains(key) == true ? candidateKeys.ElementArguments : null;
-                return Admitted(filing, filtered ? admitted : null)
-                    .Where(target => nested is null || target.Argument is null || target.NestedArgument is null ||
-                        nested.GetValueOrDefault(target.Argument) is not { } admittedNested ||
-                        admittedNested.Contains(target.NestedArgument))
-                    .Select(target => target.Target);
-            })
-            .Concat(_unbounded);
+                continue;
+            }
+            IReadOnlySet<string>? admitted = null;
+            var filtered = candidateKeys.Arguments?.TryGetValue(key, out admitted) == true && admitted is not null;
+            var nested = candidateKeys.ElementKeys?.Contains(key) == true ? candidateKeys.ElementArguments : null;
+            if (!filtered)
+            {
+                AddAdmitted(targets, filing.All, nested);
+                continue;
+            }
+            // Those whose argument the set admits, and those without one.
+            foreach (var argument in admitted!)
+            {
+                if (filing.ByArgument.GetValueOrDefault(argument) is { } filed) AddAdmitted(targets, filed, nested);
+            }
+            AddAdmitted(targets, filing.WithoutArgument, nested);
+        }
+        targets.AddRange(_unbounded);
+        return targets;
+    }
+
+    // The filed targets whose nested argument the element's arguments admit, where they name one.
+    private static void AddAdmitted(
+        List<T> targets,
+        List<FiledTarget> filed,
+        IReadOnlyDictionary<string, IReadOnlySet<string>?>? nested)
+    {
+        foreach (var target in filed)
+        {
+            if (nested is null || target.Argument is null || target.NestedArgument is null ||
+                nested.GetValueOrDefault(target.Argument) is not { } admittedNested ||
+                admittedNested.Contains(target.NestedArgument))
+            {
+                targets.Add(target.Target);
+            }
+        }
     }
 
     private static void File(KeyFiling filing, FiledTarget target)
@@ -88,14 +111,6 @@ internal sealed class AssignableTargetIndex<T>(ITypeRelationshipKeyResolver keys
             filing.ByArgument.Add(target.Argument, [target]);
         }
     }
-
-    // A key's every target when nothing narrows it, else those whose argument the set admits and those without one.
-    private static IEnumerable<FiledTarget> Admitted(KeyFiling filing, IReadOnlySet<string>? arguments) =>
-        arguments is null
-            ? filing.All
-            : arguments
-                .SelectMany(argument => filing.ByArgument.GetValueOrDefault(argument) ?? [])
-                .Concat(filing.WithoutArgument);
 
     // One key's targets: all of them, and by argument key with those that have none.
     private sealed class KeyFiling

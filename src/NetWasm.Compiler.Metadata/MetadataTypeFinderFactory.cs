@@ -20,6 +20,7 @@ public sealed class MetadataTypeFinderFactory(
         var materialized = _materializations.Create(snapshot);
         return new MetadataTypeFinder(
             materialized.TypesByFullName,
-            new MetadataAvailabilityValidator(new MetadataLifetime()));
+            new MetadataAvailabilityValidator(new MetadataLifetime()),
+            new TypeNamesakeResolver());
     }
 }

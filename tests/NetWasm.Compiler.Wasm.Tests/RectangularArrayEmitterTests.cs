@@ -33,7 +33,7 @@ public sealed class RectangularArrayEmitterTests
             memory64 ? WasmTargetLayout.Wasm64 : WasmTargetLayout.Wasm32);
         var exceptions = new RecordingExceptionEmitter();
         var emitter = ThroughAddressContract(
-            new RectangularArrayElementAddressEmitter(
+            RectangularArrayElementAddressEmitterFactory.Create(
                 layouts,
                 layouts,
                 layouts,
@@ -78,7 +78,7 @@ public sealed class RectangularArrayEmitterTests
     {
         var layouts = new RecordingLayoutProvider();
         var imports = new RecordingRuntimeImports();
-        var emitter = new RectangularArrayElementAddressEmitter(
+        var emitter = RectangularArrayElementAddressEmitterFactory.Create(
             layouts,
             layouts,
             layouts,
@@ -146,7 +146,7 @@ public sealed class RectangularArrayEmitterTests
     }
 
     private static RectangularArrayElementAddressEmitter CreateAddressEmitter(RecordingLayoutProvider layouts) =>
-        new RectangularArrayElementAddressEmitter(
+        RectangularArrayElementAddressEmitterFactory.Create(
             layouts,
             layouts,
             layouts,
@@ -169,7 +169,7 @@ public sealed class RectangularArrayEmitterTests
     {
         var layouts = new RecordingLayoutProvider();
         var emitter = ThroughAddressContract(
-            new RectangularArrayElementAddressEmitter(
+            RectangularArrayElementAddressEmitterFactory.Create(
                 layouts,
                 layouts,
                 layouts,
@@ -193,7 +193,7 @@ public sealed class RectangularArrayEmitterTests
     {
         var layouts = new RecordingLayoutProvider();
         var emitter = ThroughAddressContract(
-            new RectangularArrayElementAddressEmitter(
+            RectangularArrayElementAddressEmitterFactory.Create(
                 layouts,
                 layouts,
                 layouts,
@@ -229,7 +229,7 @@ public sealed class RectangularArrayEmitterTests
             memory64 ? WasmTargetLayout.Wasm64 : WasmTargetLayout.Wasm32);
         var exceptions = new RecordingExceptionEmitter();
         var emitter = ThroughAddressContract(
-            new RectangularArrayElementAddressEmitter(
+            RectangularArrayElementAddressEmitterFactory.Create(
                 layouts,
                 layouts,
                 layouts,

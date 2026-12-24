@@ -58,9 +58,14 @@ internal sealed class ConstructedTypeDescriptorBuilder(
 
     public void Build()
     {
-        foreach (var (type, layout) in _types.ConstructedObjects
-                     .OrderBy(pair => pair.Value.TypeId))
+        var ordered = _types.ConstructedObjects.OrderBy(pair => pair.Value.TypeId).ToArray();
+        // Classifying each type against every runtime type it may convert to is most of this step, and each type's list
+        // is its own (the classifier is concurrent), so the lists are built on every core before the descriptors are
+        // filed in order.
+        var assignable = OrderedParallel.Map(ordered.Length, index => _assignableTypes.Build(ordered[index].Key));
+        for (var index = 0; index < ordered.Length; index++)
         {
+            var (type, layout) = ordered[index];
             // A pointer, by-reference or function pointer type has no definition of its own and no base type.
             var isElementModifier = type.Shape is
                 CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer;
@@ -84,7 +89,7 @@ internal sealed class ConstructedTypeDescriptorBuilder(
                 layout.ReferenceOffsets,
                 _finalizers.TryGetValue(type, out var finalizer) ? finalizer : null)
             {
-                AssignableTypeIds = _assignableTypes.Build(type),
+                AssignableTypeIds = assignable[index],
                 IsInterface = !isElementModifier && definition.IsInterface,
             };
             _state.ConstructedTypeDescriptors.Add(descriptor);

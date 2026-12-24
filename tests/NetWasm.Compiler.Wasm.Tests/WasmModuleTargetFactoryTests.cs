@@ -31,23 +31,13 @@ public sealed class WasmModuleTargetFactoryTests
         request = request with { ManagedByRefEffects = byRefEffects };
         var layouts = new RecordingLayoutProvider();
         var factory = new WasmModuleTargetFactory(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(),
-            NativeAbiTestSupport.CallSitePlanner(),
-                new FinalizationPlanBuilder(layouts, new FakeIntrinsics())),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new DisabledStackTraceMethodPlanBuilder(), new FinalizationPlanBuilder(layouts, new FakeIntrinsics())),
             new ModuleDataPlanner(
                 layouts,
                 layouts,
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
@@ -94,23 +84,13 @@ public sealed class WasmModuleTargetFactoryTests
         };
         var layouts = new RecordingLayoutProvider();
         var factory = new WasmModuleTargetFactory(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-            new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(),
-            NativeAbiTestSupport.CallSitePlanner(),
-                new FinalizationPlanBuilder(layouts, new FakeIntrinsics())),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new DisabledStackTraceMethodPlanBuilder(), new FinalizationPlanBuilder(layouts, new FakeIntrinsics())),
             new ModuleDataPlanner(
                 layouts,
                 layouts,
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
@@ -157,23 +137,13 @@ public sealed class WasmModuleTargetFactoryTests
     {
         var layouts = new RecordingLayoutProvider();
         return new WasmModuleTargetFactory(
-            new WasmModulePlanner(
-                program,
-                program,
-                program,
-                new FakeIntrinsics(),
-                new InteropImportPlanner(),
-                WasmRuntimeImports.CreateCatalog(),
-                new DisabledStackTraceMethodPlanBuilder(),
-                new WasmModulePlanInvariantValidator(),
-                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
-                NativeAbiTestSupport.CallbackPlanner(),
-                NativeAbiTestSupport.CallSitePlanner(),
-                new FinalizationPlanBuilder(layouts, new FakeIntrinsics())),
+            TestWasmModulePlanner.Create(
+                program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
+                new DisabledStackTraceMethodPlanBuilder(), new FinalizationPlanBuilder(layouts, new FakeIntrinsics())),
             new ModuleDataPlanner(
                 layouts,
                 layouts,
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),

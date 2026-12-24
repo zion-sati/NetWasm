@@ -7,8 +7,12 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.AsyncExports;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
+using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -490,28 +494,35 @@ public sealed class AsyncJSExportFunctionEmitterTests
         };
     }
 
-    private static IAsyncJSExportWrapperEmitter CreateWrapperEmitter(
+    private static AsyncJSExportWrapperEmitter CreateWrapperEmitter(
         RecordingLayoutProvider layouts,
         RuntimeImportCatalog imports,
         IHostCallbackStringArgumentMarshaller? strings = null,
         IStagedValueArrayEmitter? arrays = null,
-        IHostCallbackHostObjectArgumentMarshaller? objects = null) => new[]
-        {
-            new AsyncJSExportWrapperEmitter(
-                layouts,
-                layouts,
-                imports,
-                CreateEntryRuntimeInitializer(),
-                new ImplicitExceptionEmitter(layouts),
-                CreateReferenceComparisons(layouts),
-                new GeneratedFunctionWriterFactory(),
+        IHostCallbackHostObjectArgumentMarshaller? objects = null)
+    {
+        var runtime = new RuntimeImportCallEmitter(imports);
+        var comparisons = CreateReferenceComparisons(layouts);
+        var valueFrames = ValueFrames(layouts, imports);
+        var results = new BufferResultConventionFactory();
+        return new AsyncJSExportWrapperEmitter(
+            layouts,
+            new GeneratedFunctionWriterFactory(),
+            CreateEntryRuntimeInitializer(),
+            new AsyncExportFramePlanner(ValueFramePlanner(layouts), results),
+            new AsyncExportUnwindEmitter(layouts, runtime),
+            new AsyncExportParameterEmitter(layouts, runtime,
                 new JavaScriptReferenceArgumentEmitter(
                     strings ?? new RecordingStringArguments(),
                     arrays ?? new RecordingArrayArguments(),
                     objects ?? new RecordingObjectArguments()),
-                EmitterTestSupport.ValueFramePlanner(layouts),
-                EmitterTestSupport.ValueFrames(layouts, imports), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
-        }.Cast<IAsyncJSExportWrapperEmitter>().Single();
+                valueFrames),
+            new AsyncExportCallEmitter(layouts, layouts, runtime,
+                new AsyncExportArgumentEmitter(layouts, valueFrames, new StackArgumentConventionFactory()), results),
+            valueFrames,
+            new AsyncExportHandleEmitter(layouts, runtime, comparisons, new ConditionalExceptionEmitter(new ImplicitExceptionEmitter(layouts))),
+            new AsyncExportFinalizerEmitter(runtime, comparisons));
+    }
 
     private static FunctionIndexResolver CreateFunctionIndices(FakeProgram methods)
     {

@@ -91,6 +91,7 @@ typedef struct {
     u32 stack_trace;
 } FrameMarks;
 
+netwasm_address_t exception_cell_enter(netwasm_reference_t exception);
 static FrameMarks frame_marks_capture(void);
 static void frame_marks_restore(const FrameMarks *marks);
 static void root_frame_rewind(uintptr_t mark);
@@ -1146,17 +1147,22 @@ static void dispatch_exception(netwasm_reference_t exception)
                     continue;
                 }
             } else {
-                netwasm_reference_t saved_root = dispatch_root;
                 u32 saved_floor = filter_search_floor;
                 FrameMarks marks = frame_marks_capture();
-                filter_search_floor = token;
+                /* What the filter throws and catches itself takes dispatch_root, so a root frame above the marks keeps
+                   this exception until the filter has answered. */
+                netwasm_address_t cell = exception_cell_enter(exception);
+                /* The filter runs above every frame that is there now, those between the throw and this one included, and
+                   what it throws makes it false: only a frame it enters itself can catch it. */
+                filter_search_floor = exception_frame_top;
                 u32 accepted = netwasm_evaluate_filter(
                     clauses[clause].value,
                     exception,
                     frame->environment);
+                exception = *(const netwasm_reference_t *)(uintptr_t)cell;
                 frame_marks_restore(&marks);
                 filter_search_floor = saved_floor;
-                dispatch_root = saved_root;
+                dispatch_root = exception;
                 frame = &exception_frames[token - 1];
                 if (!accepted) {
                     continue;

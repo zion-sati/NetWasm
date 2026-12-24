@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.KnownArguments;
 using NetWasm.Compiler.Core;
 
@@ -24,7 +25,7 @@ public sealed class CachedDelegateCreationViewTests
         var body = Cached();
         var fields = new Fields(true);
 
-        var created = new CachedDelegateCreationView(fields, Resolver.Instance).AsCreated(body);
+        var created = new CachedDelegateCreationView(fields, Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
 
         Assert.All([0, 1, 2, 3], index => Assert.Equal(CilOperation.Nop, created.Instructions[index].Operation));
         Assert.Equal(body.Instructions.Skip(4), created.Instructions.Skip(4));
@@ -46,7 +47,7 @@ public sealed class CachedDelegateCreationViewTests
             Row(CilOperation.Duplicate, 1), Store(Cache, 2),
             Calls(CilOperation.Call, Invokes, 1), Row(CilOperation.Return, 0));
 
-        var created = new CachedDelegateCreationView(new Fields(true), Resolver.Instance).AsCreated(body);
+        var created = new CachedDelegateCreationView(new Fields(true), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
 
         Assert.All([0, 2, 3, 4], index => Assert.Equal(CilOperation.Nop, created.Instructions[index].Operation));
         Assert.Equal(target, created.Instructions[5].Operation);
@@ -77,7 +78,7 @@ public sealed class CachedDelegateCreationViewTests
             _ => Cached(),
         };
 
-        Assert.Same(body, new CachedDelegateCreationView(new Fields(fact != "FieldHoldsOthers"), Resolver.Instance).AsCreated(body));
+        Assert.Same(body, new CachedDelegateCreationView(new Fields(fact != "FieldHoldsOthers"), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body));
     }
 
     // Through the view, the call specializer reads the cached delegate and calls a copy over it; without the field's
@@ -93,7 +94,7 @@ public sealed class CachedDelegateCreationViewTests
                     Argument(0, 0), Row(CilOperation.LoadNull, 1), Row(CilOperation.LoadNull, 2), Calls(CilOperation.CallVirtual, Invoke, 3),
                     Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0))),
                 delegateCalls: new DelegateCalls((Target, null))),
-            new Heighted(new CachedDelegateCreationView(new Fields(holds), Resolver.Instance)), new Constants());
+            new Heighted(new CachedDelegateCreationView(new Fields(holds), Resolver.Instance, new NonFallthroughEntryFinder())), new Constants());
 
         var rewritten = specializer.Rewrite(body);
 
@@ -106,9 +107,10 @@ public sealed class CachedDelegateCreationViewTests
     [Fact]
     public void RejectsMissingDependenciesAndInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(null!, Resolver.Instance));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), null!));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), Resolver.Instance).AsCreated(null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(null!, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), Resolver.Instance, null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(null!));
     }
 
     private static CilMethodBody Cached(

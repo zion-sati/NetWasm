@@ -154,7 +154,7 @@ public sealed class MergeSimilarFunctionsCompilationTests
             input, merged, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, mergeSimilarFunctions: true);
         Assert.Contains("call_ref", wasmTools.Run("print", merged).StandardOutput, StringComparison.Ordinal);
 
-        var laidOut = new WasmLoopBranchLayout().LayOut(File.ReadAllBytes(merged));
+        var laidOut = services.GetRequiredService<IWasmLoopBranchLayout>().LayOut(File.ReadAllBytes(merged));
         var ordered = new WasmCommutativeOperandOrder().Order(laidOut.Module);
 
         Assert.True(laidOut.Counts.Changed > 0, laidOut.Counts.ToString());

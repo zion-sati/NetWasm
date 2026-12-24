@@ -16,30 +16,33 @@ namespace NetWasm.Compiler.Analysis.TypeSwitches;
 // exception region boundary, so the instructions run only in order.
 internal sealed class TypeComparisonSiteFinder(
     ICalledMethodResolver calledMethods,
-    IPureReferenceComparisonClassifier comparisons) : ITypeComparisonSiteFinder
+    IPureReferenceComparisonClassifier comparisons,
+    INonFallthroughEntryFinder nonFallthroughEntries) : ITypeComparisonSiteFinder
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IPureReferenceComparisonClassifier _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
+    private readonly INonFallthroughEntryFinder _nonFallthroughEntries =
+        nonFallthroughEntries ?? throw new ArgumentNullException(nameof(nonFallthroughEntries));
 
     public ImmutableArray<TypeComparisonSite> Find(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions;
         List<int>? operations = null;
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         var sites = ImmutableArray.CreateBuilder<TypeComparisonSite>();
         for (var index = 0; index < instructions.Length; index++)
         {
             if (instructions[index].Operation != CilOperation.MaterializeType) continue;
             operations ??= Operations(instructions);
-            entries ??= Entries(body);
+            entries ??= _nonFallthroughEntries.Find(body);
             if (Site(instructions, operations, operations.BinarySearch(index), entries) is { } site) sites.Add(site);
         }
         return sites.ToImmutable();
     }
 
     private TypeComparisonSite? Site(ImmutableArray<CilInstruction> instructions, List<int> operations, int materialize,
-        HashSet<int> entries)
+        IReadOnlySet<int> entries)
     {
         if (materialize == 0 || materialize + 1 >= operations.Count ||
             instructions[operations[materialize - 1]] is not
@@ -118,7 +121,7 @@ internal sealed class TypeComparisonSiteFinder(
 
     private static TypeComparisonSite Site(CliTypeIdentity type, List<(int Index, CilInstruction Instruction)> rewritten,
         List<int> operations, int first, int materialize, Comparison comparison, ImmutableArray<CilInstruction> instructions,
-        HashSet<int> entries)
+        IReadOnlySet<int> entries)
     {
         var site = new TypeComparisonSite(type, [.. rewritten.ConvertAll(item => item.Index)],
             [.. rewritten.ConvertAll(item => item.Instruction)])
@@ -148,7 +151,7 @@ internal sealed class TypeComparisonSiteFinder(
 
     // Whether control can arrive part way through the rewritten instructions other than in order.
     private static bool Interrupted(ImmutableArray<CilInstruction> instructions,
-        List<(int Index, CilInstruction Instruction)> rewritten, HashSet<int> entries)
+        List<(int Index, CilInstruction Instruction)> rewritten, IReadOnlySet<int> entries)
     {
         for (var position = rewritten[0].Index + 1; position <= rewritten[^1].Index; position++)
         {
@@ -182,21 +185,5 @@ internal sealed class TypeComparisonSiteFinder(
             if (instructions[index].Operation != CilOperation.Nop) operations.Add(index);
         }
         return operations;
-    }
-
-    // Every offset control can arrive at other than by falling through: branch targets (a body holds no switch, which
-    // decoding lowers), and the starts and ends of exception regions.
-    private static HashSet<int> Entries(CilMethodBody body)
-    {
-        var entries = CilBranchTargets.Of(body.Instructions);
-        foreach (var region in body.ExceptionRegions)
-        {
-            entries.Add(region.TryOffset);
-            entries.Add(region.TryOffset + region.TryLength);
-            entries.Add(region.HandlerOffset);
-            entries.Add(region.HandlerOffset + region.HandlerLength);
-            if (region.FilterOffset is { } filter) entries.Add(filter);
-        }
-        return entries;
     }
 }

@@ -90,7 +90,8 @@ internal sealed record CompileCliOptions(
         "managedmulticastinlinedispatch",
         "managednewobjectnullcheckelimination", "managedloopstrengthreduction", "managedrangebranchfolding",
         "managedunwrittenstaticfieldfolding", "managedconditionalselects", "managedbyrefnullcheckelimination",
-        "managedknownargumentspecialization",
+        "managedknownargumentspecialization", "manageddeadloopdeletion", "managedtailrecursionelimination",
+        "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public FinalWasmOptimization Optimization { get; init; } = FinalWasmOptimization.Oz;
@@ -192,6 +193,12 @@ internal sealed record CompileCliOptions(
     public string? ManagedByRefNullCheckElimination { get; init; }
 
     public string? ManagedKnownArgumentSpecialization { get; init; }
+
+    public string? ManagedDeadLoopDeletion { get; init; }
+    public string? ManagedTailRecursionElimination { get; init; }
+    public string? ManagedDeadValueElimination { get; init; }
+    public string? ManagedStaticPreinitialization { get; init; }
+    public string? ManagedConstantMathFolding { get; init; }
 
     public static CompileCliOptions Parse(NwcArguments arguments)
     {
@@ -310,6 +317,11 @@ internal sealed record CompileCliOptions(
             ManagedConditionalSelects = options.Single("managedconditionalselects"),
             ManagedByRefNullCheckElimination = options.Single("managedbyrefnullcheckelimination"),
             ManagedKnownArgumentSpecialization = options.Single("managedknownargumentspecialization"),
+            ManagedDeadLoopDeletion = options.Single("manageddeadloopdeletion"),
+            ManagedTailRecursionElimination = options.Single("managedtailrecursionelimination"),
+            ManagedDeadValueElimination = options.Single("manageddeadvalueelimination"),
+            ManagedStaticPreinitialization = options.Single("managedstaticpreinitialization"),
+            ManagedConstantMathFolding = options.Single("managedconstantmathfolding"),
         };
     }
 
@@ -529,7 +541,7 @@ internal sealed class NwcOptionValues(NwcArguments arguments)
 
     // Each occurrence of an option as its own list, split as List splits one.
     public ImmutableArray<ImmutableArray<string>> ManyLists(string name) =>
-        [.. _options[name].Select(option => NwcArgumentReader.SplitList(RequireValue(option)).ToImmutableArray())];
+        [.. _options[name].Select(option => NwcQuotedText.SplitList(RequireValue(option)).ToImmutableArray())];
 
     // A reference list, as csc reads one: several per option, separated by ',' or
     // ';' outside quotes, in command-line order whichever of the names each
@@ -537,7 +549,7 @@ internal sealed class NwcOptionValues(NwcArguments arguments)
     public ImmutableArray<string> List(params string[] names) =>
     [
         .. arguments.Options.Where(option => names.Contains(option.Name))
-            .SelectMany(option => NwcArgumentReader.SplitList(RequireValue(option))),
+            .SelectMany(option => NwcQuotedText.SplitList(RequireValue(option))),
     ];
 
     public bool Flag(string name)
@@ -562,7 +574,7 @@ internal sealed class NwcOptionValues(NwcArguments arguments)
         var option => throw CliOptionException.Create($"option '{option.Spelling}' takes '+' or '-', not a value"),
     };
 
-    private static string Value(NwcOption option) => NwcArgumentReader.Unquote(RequireValue(option)) is { Length: > 0 } value
+    private static string Value(NwcOption option) => NwcQuotedText.Unquote(RequireValue(option)) is { Length: > 0 } value
         ? value
         : throw RequiresAValue(option);
 

@@ -45,22 +45,31 @@ public static class OrderedParallel
             return results;
         }
         var failures = new ExceptionDispatchInfo?[count];
-        var next = -1;
-        // Large-stack threads, one per core, each taking the next item: a check recurses as deep as the
-        // method it checks nests.
-        LargeStackThreads.Run(Math.Min(Environment.ProcessorCount, count), _ =>
+        var threads = Math.Min(Environment.ProcessorCount, count);
+        // Each thread takes the next block of items, about an eighth of its share: most items are a lookup of a few
+        // tens of nanoseconds (a type pair classified before), and taking them one at a time made every thread bump
+        // one shared counter, and write next to the others' results, for each.
+        var block = Math.Max(1, count / (threads * 8));
+        var next = 0;
+        // Large-stack threads, one per core: a check recurses as deep as the method it checks nests.
+        LargeStackWorkRunner.Shared.Run(threads, _ =>
         {
-            for (var index = Interlocked.Increment(ref next); index < count; index = Interlocked.Increment(ref next))
+            for (var start = Interlocked.Add(ref next, block) - block; start < count;
+                 start = Interlocked.Add(ref next, block) - block)
             {
-                try
+                var end = Math.Min(start + block, count);
+                for (var index = start; index < end; index++)
                 {
-                    results[index] = body(index);
-                }
+                    try
+                    {
+                        results[index] = body(index);
+                    }
 #pragma warning disable CA1031 // Rethrown below, in item order.
-                catch (Exception exception)
+                    catch (Exception exception)
 #pragma warning restore CA1031
-                {
-                    failures[index] = ExceptionDispatchInfo.Capture(exception);
+                    {
+                        failures[index] = ExceptionDispatchInfo.Capture(exception);
+                    }
                 }
             }
         });

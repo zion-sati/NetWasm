@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Generic;
-using System.Collections.Immutable;
-using System.Linq;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.Types;
-using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Allocations;
 
@@ -23,113 +18,16 @@ namespace NetWasm.Compiler.Analysis.Allocations;
 // reached each such type's formatting and the host imports behind it). .NET's
 // JIT removes such boxes when it devirtualizes the call.
 internal sealed class BoxedReceiverCallRewriter(
-    IMethodRepository methods,
-    INullableTypeResolver nullableTypes,
-    ITypeRelationshipClassifier relationships,
-    IStackEffectResolver effects) : IMethodRewriteRule
+    IBoxedReceiverSiteFinder sites,
+    IBoxedReceiverSplicer splicer) : IMethodRewriteRule
 {
-    private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
-    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
-    private readonly ITypeRelationshipClassifier _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
-    private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IBoxedReceiverSiteFinder _sites = sites ?? throw new ArgumentNullException(nameof(sites));
+    private readonly IBoxedReceiverSplicer _splicer = splicer ?? throw new ArgumentNullException(nameof(splicer));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var entries = InstructionEntries.Of(body);
-        var sites = new List<Site>();
-        for (var index = 0; index < body.Instructions.Length; index++)
-        {
-            if (body.Instructions[index] is { Operation: CilOperation.Box, Operand: CilOperand.TypeIdentity { Value: var type } } &&
-                type.IsValueType && !type.ContainsGenericParameters && _nullableTypes.Resolve(type) is null &&
-                FindReceiverCall(body.Instructions, entries, index, type) is { } site)
-            {
-                sites.Add(site);
-            }
-        }
-        return sites.Count == 0 ? body : Splice(body, sites);
+        var found = _sites.Find(body);
+        return found.Count == 0 ? body : _splicer.Splice(body, found);
     }
-
-    // The call that takes the box as its receiver, when nothing else in the
-    // box's block reads it.
-    private Site? FindReceiverCall(ImmutableArray<CilInstruction> instructions, HashSet<int> entries, int box, CliTypeIdentity type)
-    {
-        int? cast = null;
-        // Values pushed above the box. A body ends in a branch, return or throw,
-        // whose stack effects are not followed, so the walk stops within it.
-        var above = 0;
-        for (var index = box + 1; ; index++)
-        {
-            var instruction = instructions[index];
-            if (entries.Contains(instruction.Offset))
-            {
-                return null;
-            }
-            if (above == 0 && cast is null && instruction is { Operation: CilOperation.CastClass, Operand: CilOperand.TypeIdentity { Value: var target } } &&
-                !target.ContainsGenericParameters &&
-                _relationships.Classify(type, _nullableTypes.Resolve(target) ?? target).IsAssignmentCompatible)
-            {
-                // The cast cannot fail.
-                cast = index;
-                continue;
-            }
-            if (_effects.Resolve(instruction) is not var (pops, pushes) || pops > above + 1)
-            {
-                return null;
-            }
-            if (pops == above + 1)
-            {
-                return instruction.Operation == CilOperation.CallVirtual &&
-                    instructions[index - 1].Operation != CilOperation.Constrained && DispatchesOnTheBox(instruction)
-                    ? new Site(box, cast, index, type)
-                    : null;
-            }
-            above += pushes - pops;
-        }
-    }
-
-    // A call names its method by definition or by instantiation, and only a
-    // virtual method, which is an instance method, dispatches on the box.
-    private bool DispatchesOnTheBox(CilInstruction call) =>
-        (call.Operand is CilOperand.MethodInstance instance
-            ? instance.Value.Definition
-            : _methods.GetMethod(((CilOperand.Entity)call.Operand).Key)).IsVirtual;
-
-    // The box becomes a store to a new local and that local's address, the cast
-    // goes, and the call gains the constrained prefix the receiver now needs.
-    // Every other instruction stays as it is, with all it carries: a lowered
-    // runtime-async method's suspension return stays one.
-    private static CilMethodBody Splice(CilMethodBody body, List<Site> sites)
-    {
-        var localTypes = body.LocalSignatureTypes.ToBuilder();
-        List<CilInstruction>[] replacements =
-            [.. body.Instructions.Select(static instruction => new List<CilInstruction> { instruction })];
-        foreach (var site in sites)
-        {
-            var copy = new CilOperand.Index(localTypes.Count);
-            localTypes.Add(site.Type);
-            replacements[site.Box] =
-            [
-                new CilInstruction(0, 1, CilOperation.StoreLocal, copy),
-                new CilInstruction(0, 1, CilOperation.LoadLocalAddress, copy),
-            ];
-            if (site.Cast is { } cast)
-            {
-                replacements[cast] = [new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.None())];
-            }
-            replacements[site.Call] =
-            [
-                new CilInstruction(0, 1, CilOperation.Constrained, new CilOperand.TypeIdentity(site.Type)),
-                body.Instructions[site.Call],
-            ];
-        }
-
-        return RenumberedInstructions.Splice(body, replacements) with
-        {
-            LocalSignatureTypes = localTypes.ToImmutable(),
-            Locals = [.. localTypes.Select(type => type.StackKind)],
-        };
-    }
-
-    private sealed record Site(int Box, int? Cast, int Call, CliTypeIdentity Type);
 }

@@ -67,6 +67,7 @@ public sealed class TimeZoneSourcePathResolverTests
         Assert.Throws<ArgumentException>(() => new TimeZoneSourcePathResolver("relative", package.Assets()));
         Assert.Throws<ArgumentException>(() => new TimeZoneSourcePathResolver(" ", package.Assets()));
         Assert.Throws<ArgumentNullException>(() => new TimeZoneSourcePathResolver(package.Root, null!));
+        Assert.Throws<ArgumentNullException>(() => new TimeZoneSourcePathResolver(package.Root, package.Assets(), null!));
     }
 
     [Fact]

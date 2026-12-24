@@ -20,6 +20,7 @@ namespace NetWasm.Compiler.Tests;
 public sealed class LoopInvariantExpressionHoisterTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);
     private static readonly CliTypeIdentity Float64 = CliTypeIdentity.Primitive("f8", CliValueKind.F8);
@@ -68,6 +69,10 @@ public sealed class LoopInvariantExpressionHoisterTests
         { "conditional jump with a different stack", false },
         { "jump back into the choice", false },
         { "both arms jump to the end", true },
+        { "sum in the second arm", true },
+        { "comparison in the second arm", true },
+        { "comparison dropped before the choice", true },
+        { "temporary read earlier in the loop", true },
     };
 
     // A run that begins in the body and ends on the test's first instruction, where the loop's entry jump lands:
@@ -218,12 +223,31 @@ public sealed class LoopInvariantExpressionHoisterTests
         Assert.Contains(instructions.Take(store), static instruction => instruction.Operand is CilOperand.BranchTarget);
         Assert.Contains(instructions.Skip(store + 2), instruction =>
             instruction.Operation == CilOperation.LoadLocal && instruction.Operand == new CilOperand.Index(local));
-        if (shape == "temporary read after the loop")
+        if (shape is "temporary read after the loop" or "temporary read earlier in the loop")
         {
-            // The temporary the loop's end reads keeps its store in the loop.
+            // A temporary read outside the run keeps its store in the loop.
             Assert.Contains(instructions.Skip(store + 2), static instruction =>
                 instruction.Operation == CilOperation.StoreLocal && instruction.Operand == new CilOperand.Index(2));
         }
+    }
+
+    // Each start is read for at most MaximumExpressionLength instructions, so a choice of exactly that many moves and one
+    // an instruction longer stays in the loop: nothing shorter from its start ends past its branches.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void AnExpressionMovesOnlyUpToTheLengthBound(int extra, bool hoisted)
+    {
+        // a > b ? a + a + ... + a : b.
+        var terms = (LoopInvariantExpressionHoister.MaximumExpressionLength - 4) / 2;
+        var sum = new List<CilInstruction> { Arg(0) };
+        for (var term = 1; term < terms; term++) sum.AddRange([Arg(0), I(CilOperation.Add)]);
+        sum.AddRange(Enumerable.Repeat(I(CilOperation.Nop), extra));
+        var choice = Choice([.. sum], [Arg(1)]);
+        Assert.Equal(LoopInvariantExpressionHoister.MaximumExpressionLength + extra, choice.Length);
+        var body = Loop(choice);
+
+        Assert.Equal(hoisted, !ReferenceEquals(body, Hoister(enabled: true).Rewrite(body)));
     }
 
     [Fact]
@@ -263,13 +287,39 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static int Store(CilMethodBody body, int local) => body.Instructions.ToList().FindIndex(instruction =>
         instruction.Operation == CilOperation.StoreLocal && instruction.Operand == new CilOperand.Index(local));
 
-    private static LoopInvariantExpressionHoister Hoister(bool enabled) =>
-        new(new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void EveryCollaboratorIsRequired(int missing)
+    {
+        object?[] collaborators =
+        [
+            new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>()), new PureMathCallClassifier(),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+            new WrittenSlotFinder(),
+        ];
+        collaborators[missing] = null;
+
+        Assert.Throws<ArgumentNullException>(() => LoopInvariantExpressionHoisterFactory.Create(
+            (ICalledMethodResolver)collaborators[0]!, (IRuntimeIntrinsicRegistry)collaborators[1]!, (IPureMathCallClassifier)collaborators[2]!,
+            (IMethodBranchLayoutReader)collaborators[3]!, (IRoslynLoopFinder)collaborators[4]!, (IHandlerInstructionFinder)collaborators[5]!,
+            (ISkippableLoopInstructionFinder)collaborators[6]!, (IWrittenSlotFinder)collaborators[7]!, enabled: true));
+    }
+
+    private static ILoopInvariantExpressionHoister Hoister(bool enabled) =>
+        LoopInvariantExpressionHoisterFactory.Create(new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>
         {
             [GetElement.Definition.Key] = RuntimeIntrinsic.SimdGetElement,
             [StaticVectorElement(Int64).Definition.Key] = RuntimeIntrinsic.SimdGetElement,
             [AsInt64.Definition.Key] = RuntimeIntrinsic.SimdReinterpret,
-        }), enabled);
+        }), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(),
+        new SkippableLoopInstructionFinder(), new WrittenSlotFinder(), enabled);
 
     // Each body leaves one value that the loop adds to local 1; local 2 is a
     // temporary, local 3 a local the loop leaves alone, local 4 a vector,
@@ -278,6 +328,15 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static CilMethodBody Shape(string shape) => shape switch
     {
         "choice of arguments" => Loop(Choice(Arg(0), Arg(1))),
+        // The dropped comparison reads the loop's counter, and runs starting inside it underflow: the choice moves alone.
+        "comparison dropped before the choice" => Loop([Local(0), I(CilOperation.Duplicate), I(CilOperation.Add),
+            I(CilOperation.ConvertFloat64), Arg(1), I(CilOperation.ConvertFloat64), I(CilOperation.CompareGreaterThanSigned),
+            I(CilOperation.Pop), .. Shifted(Choice(Arg(0), Arg(1)), 8)]),
+        // The choice's temporary is read ahead of it in the body, so it is not the run's alone: the choice moves, its store stays.
+        "temporary read earlier in the loop" => Loop([Arg(0), Arg(1), Branch(CilOperation.BranchIfGreaterThanSigned, 5), Arg(1),
+            Branch(CilOperation.Branch, 6), Arg(0), Store(2), Local(2)], extra: [Local(2), I(CilOperation.Pop)]),
+        "sum in the second arm" => Loop(Choice([Arg(1)], [Arg(0), Arg(1), I(CilOperation.Add)])),
+        "comparison in the second arm" => Loop(Choice([Arg(1)], [Arg(0), Arg(1), I(CilOperation.CompareGreaterThanSigned)])),
         "choice through a temporary" => Loop([Arg(0), Arg(1), Branch(CilOperation.BranchIfGreaterThanSigned, 5), Arg(1),
             Branch(CilOperation.Branch, 6), Arg(0), Store(2), Local(2)]),
         "floating division in an arm" => Loop(Choice([Arg(0), I(CilOperation.ConvertFloat64), F8(2), I(CilOperation.Divide),
@@ -436,7 +495,7 @@ public sealed class LoopInvariantExpressionHoisterTests
         var signature = MethodSignatureModel.Create(Int32, Int32, Int32, CliTypeIdentity.SzArray(Int32));
         var method = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Run", true, signature, 1);
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
         return new(method, 4, [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.V128,
             CliValueKind.I8, CliValueKind.ManagedAddress], instructions)
         {
@@ -469,7 +528,7 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static MethodInstanceModel VectorElement()
     {
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
         var signature = MethodSignatureModel.Create(Int64, Int32);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000003), "get_Item", false,
             signature, 1);
@@ -480,7 +539,7 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static MethodInstanceModel StaticVectorElement(CliTypeIdentity element)
     {
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [element]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [element]);
         var signature = MethodSignatureModel.Create(element, vector, Int32);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000004), "GetElement", true,
             signature, 1);
@@ -494,14 +553,14 @@ public sealed class LoopInvariantExpressionHoisterTests
         var signature = MethodSignatureModel.Create(Float64, Float64);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000005), new(Assembly, 0x02000005), "Sqrt", true,
             signature, 1);
-        return new(definition, CliTypeIdentity.Named(Assembly, "System", "Math", isValueType: false), [], signature);
+        return new(definition, CliTypeIdentity.Named(CoreLib, "System", "Math", isValueType: false), [], signature);
     }
 
     // Vector.AsVectorInt64(Vector<long>), a reinterpretation the emitter folds away.
     private static MethodInstanceModel VectorReinterpretation()
     {
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
         var signature = MethodSignatureModel.Create(vector, vector);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000006), new(Assembly, 0x02000006), "AsVectorInt64", true,
             signature, 1);

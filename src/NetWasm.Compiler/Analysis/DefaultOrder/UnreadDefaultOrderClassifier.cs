@@ -6,8 +6,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.DefaultOrder;
 
-// The classifier of a compile that analyzes each method alone (None and O0, and Os, which makes no known-argument
-// copies): it reads no comparison, so every sort keeps the comparison it is given and its code depends on no other
+// The classifier of a compile that makes no known-argument copies, as one that analyzes each method alone (None and O0)
+// does not: it reads no comparison, so every sort keeps the comparison it is given and its code depends on no other
 // method's IL, as the early cutoff requires.
 internal sealed class UnreadDefaultOrderClassifier : IDefaultOrderClassifier
 {

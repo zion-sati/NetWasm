@@ -16,9 +16,10 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // test. An attribute query answered as null (System.Text.Json's polymorphism options, read from a type that carries no
 // [JsonPolymorphic]) then cuts the branch that would build the options. Only a parameter whose own value never changes
 // in the method (no starg, no ldarga) qualifies, so both ldargs push the same address.
-internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEffects) : IMethodRewriteRule
+internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEffects, INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
     private readonly IStackEffectResolver _stackEffects = stackEffects ?? throw new ArgumentNullException(nameof(stackEffects));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     // The int32 constants each location an int32 is stored into keeps whole, by the location's type.
     private static readonly FrozenDictionary<string, (int Minimum, int Maximum)> Int32Locations =
@@ -38,7 +39,7 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions;
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         CilInstruction[]? rewritten = null;
         for (var index = 0; index + 2 < instructions.Length; index++)
         {
@@ -49,7 +50,7 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
             {
                 continue;
             }
-            entries ??= InstructionEntries.Of(body);
+            entries ??= _entries.Find(body);
             if (entries.Contains(instructions[index + 1].Offset) || entries.Contains(instructions[index + 2].Offset) ||
                 Producer(body, entries, index, depth: 1) is not { } value ||
                 !ReadsBack(instructions[value], loaded) ||
@@ -96,7 +97,7 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
     // guard's throw, as an argument check leaves the address it checked under the stack). Null where another path could
     // reach the consumer with another value, or the walk meets an instruction whose stack effect it does not follow, or
     // one that pushes more than the one value.
-    private int? Producer(CilMethodBody body, HashSet<int> entries, int consumer, int depth)
+    private int? Producer(CilMethodBody body, IReadOnlySet<int> entries, int consumer, int depth)
     {
         var instructions = body.Instructions;
         var need = depth;
@@ -104,7 +105,7 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
         {
             if (entries.Contains(instructions[index + 1].Offset))
             {
-                if (ControlTargets.FallsThrough(instructions[index]) || SoleBranch(body, instructions[index + 1].Offset) is not { } branch ||
+                if (ControlTransfers.FallsThrough(instructions[index]) || SoleBranch(body, instructions[index + 1].Offset) is not { } branch ||
                     _stackEffects.Resolve(instructions[branch]) is not var (branchPops, branchPushes))
                 {
                     return null;

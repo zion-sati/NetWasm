@@ -225,6 +225,11 @@ public sealed record CilInstruction(
     // is read.
     public long CallSite { get; init; }
 
+    // The methods whose bodies the inliner copied the instruction out of (InlineChain), or null for an instruction of
+    // the body as the method was read. Every rewrite keeps it for what it makes from an instruction, as it keeps
+    // CallSite, so the inliner knows the methods a call was inlined through. Only a call's is read.
+    public InlineChain? InlinedFrom { get; init; }
+
     // A return that suspends a lowered runtime-async method (RuntimeAsyncBodyBuilder). It may leave the method's
     // protected blocks, and runs none of their handlers: desktop's suspension code runs outside every protected block
     // of the method (dotnet/runtime src/coreclr/jit/async.cpp, CreateSuspensionBlock). Only the lowering makes one; a
@@ -244,6 +249,10 @@ public sealed record CilMethodBody(
     // that first looks it up.
     public ImmutableArray<CilInstruction> Instructions { get; init => field = Validated(value); } =
         Validated(Instructions);
+
+    // The instructions that are not nops: a nop emits nothing, being what a rewrite left of code it removed, so this is
+    // the body's size wherever a bound weighs it.
+    public int NonNopInstructionCount => Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
 
     public ArrayBoundsProof? ArrayBoundsProof { get; init; }
 
@@ -265,6 +274,18 @@ public sealed record CilMethodBody(
     // their tests against null: the null-check proofs take them as non-null. It depends on the rest of the program, as
     // YoungThisAtEntry does.
     public ImmutableHashSet<int> NonNullArguments { get; init; } = [];
+
+    // The fields (by definition) this body loads that hold no null wherever it can load them: every store the program
+    // makes stores a reference that is not null, and every object or class is initialized before anything can read
+    // them (NeverNullFieldProgramReducer). The null-check proofs take a load of one as non-null. It depends on the rest
+    // of the program, as NonNullArguments does.
+    public ImmutableHashSet<EntityKey> NonNullFields { get; init; } = [];
+
+    // The methods (by canonical name) this body calls directly whose calls do nothing a later instruction could see but
+    // return, and finish (EffectFreeCallProgramReducer): the dead value and dead loop passes may drop such a call whose
+    // result nothing reads. It depends on the rest of the program, as NonNullFields does. Only the method optimizer
+    // reads it, and the body that optimizer makes is what the unit fingerprint covers, so the set is not fingerprinted.
+    public ImmutableHashSet<string> EffectFreeCallees { get; init; } = [];
 
     // The methods (by canonical name) whose bodies the inliner copied into this one, each where a call to it stood. A
     // reduction that specializes a method on what every call passes it (ConstantArgumentProgramReducer) takes these as
@@ -402,6 +423,9 @@ public sealed record CilExceptionRegion(
     // a rethrow, runs as the exception unwinds through the block: runtime async's catch in a direct call, where it
     // only puts its caller's state back, as desktop's direct call has no handler there.
     public int? PassThroughLocal { get; init; }
+
+    // Whether the instruction at an offset runs inside the try.
+    public bool Protects(int offset) => offset >= TryOffset && offset < TryOffset + TryLength;
 }
 
 public static class SupportedCil

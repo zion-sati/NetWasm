@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -34,7 +35,7 @@ public sealed class StringCharacterAtIntrinsicEmitterTests
             layouts,
             layouts,
             new ImplicitExceptionEmitter(layouts),
-            CreateAddressInstructions(layouts)));
+            CreateAddressInstructions(layouts), new ReceiverNullProver()));
 
         emitter.Emit(request, code);
 
@@ -70,7 +71,7 @@ public sealed class StringCharacterAtIntrinsicEmitterTests
             layouts,
             layouts,
             new ImplicitExceptionEmitter(layouts),
-            CreateAddressInstructions(layouts))).Emit(request, code);
+            CreateAddressInstructions(layouts), new ReceiverNullProver())).Emit(request, code);
 
         var opcodes = code.ToInstructions().Select(instruction => instruction.Opcode).ToArray();
         Assert.Equal(!proven, opcodes.Contains(WasmOpcodes.I32EqualZero));

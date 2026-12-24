@@ -175,7 +175,7 @@ public sealed class ReachableProgramReductionChainTests
                 ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         }
         return (new(null,
-            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(one.Method.Definition.Key, one).Add(two.Method.Definition.Key, two),
+            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(one.Method.Definition.Key, one).Add(two.Method.Definition.Key, two).ToProgramDictionary(),
             [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
             ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []), one, two);
     }

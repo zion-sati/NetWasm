@@ -7,16 +7,101 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests;
 
+using static ValueTypeFieldBodies;
+
+// The load of a value type's local or argument just before a read of its field is the load of its address instead, where
+// control can only fall into the field read and the value is a local or an argument of a value type.
 public sealed class ValueTypeFieldReadRewriterTests
 {
-    private static readonly AssemblyIdentity Assembly = new("ValueTypeFieldRead.Tests");
-    private static readonly CliTypeIdentity Value =
-        CliTypeIdentity.Named(Assembly, "Fixtures", "Value", isValueType: true);
-    private static readonly CliTypeIdentity GenericValue =
-        CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "Fixtures", "Value`1", isValueType: true),
-            [CliTypeIdentity.FromStackKind(CliValueKind.I4)]);
+    [Fact]
+    public void ALoadBeforeAnAdjacentFieldReadBecomesTheSelectedAddressLoad()
+    {
+        var body = Body(Method(isStatic: true), [Value], Load(0, CilOperation.LoadLocal, 0), FieldLoad(1));
+        var addressLoads = new AddressLoads(new() { [0] = CilOperation.LoadLocalAddress });
 
+        var rewritten = Rewrite(body, new Entries([]), addressLoads);
+
+        Assert.Equal(CilOperation.LoadLocalAddress, rewritten.Instructions[0].Operation);
+        Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[0].Operand);
+        Assert.Equal(CilOperation.LoadField, rewritten.Instructions[1].Operation);
+        Assert.Equal([0], addressLoads.Asked);
+    }
+
+    [Fact]
+    public void EveryAdjacentPairIsRewritten()
+    {
+        var body = Body(Method(isStatic: true), [Value],
+            Load(0, CilOperation.LoadLocal, 0), FieldLoad(1), Load(2, CilOperation.LoadArgument, 0), FieldLoad(3));
+        var addressLoads = new AddressLoads(new() { [0] = CilOperation.LoadLocalAddress, [2] = CilOperation.LoadArgumentAddress });
+
+        var rewritten = Rewrite(body, new Entries([]), addressLoads);
+
+        Assert.Equal([CilOperation.LoadLocalAddress, CilOperation.LoadField, CilOperation.LoadArgumentAddress, CilOperation.LoadField],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+    }
+
+    // The selector is asked only after the cheaper checks pass: the field read, its adjacency and its entries.
+    [Fact]
+    public void ALoadThatIsNotFollowedByAFieldReadAsksNoSelector()
+    {
+        var body = Body(Method(isStatic: true), [Value], Load(0, CilOperation.LoadLocal, 0),
+            new CilInstruction(1, 2, CilOperation.Pop, new CilOperand.None()));
+        var addressLoads = new AddressLoads([]);
+
+        Assert.Same(body, Rewrite(body, new Entries([]), addressLoads));
+        Assert.Empty(addressLoads.Asked);
+    }
+
+    [Fact]
+    public void ALoadThatDoesNotEndWhereTheFieldReadStartsAsksNoSelector()
+    {
+        var body = Body(Method(isStatic: true), [Value], Load(0, CilOperation.LoadLocal, 0) with { NextOffset = 5 }, FieldLoad(1));
+        var addressLoads = new AddressLoads([]);
+
+        Assert.Same(body, Rewrite(body, new Entries([]), addressLoads));
+        Assert.Empty(addressLoads.Asked);
+    }
+
+    [Fact]
+    public void AFieldReadControlCanEnterOtherwiseThanByFallingThroughIsLeftAlone()
+    {
+        var body = Body(Method(isStatic: true), [Value], Load(0, CilOperation.LoadLocal, 0), FieldLoad(1));
+        var addressLoads = new AddressLoads(new() { [0] = CilOperation.LoadLocalAddress });
+
+        Assert.Same(body, Rewrite(body, new Entries([1]), addressLoads));
+        Assert.Empty(addressLoads.Asked);
+    }
+
+    [Fact]
+    public void ALoadTheSelectorGivesNoAddressLoadForIsLeftAlone()
+    {
+        var body = Body(Method(isStatic: true), [Value], Load(0, CilOperation.LoadLocal, 0), FieldLoad(1));
+        var addressLoads = new AddressLoads([]);
+
+        Assert.Same(body, Rewrite(body, new Entries([]), addressLoads));
+        Assert.Equal([0], addressLoads.Asked);
+    }
+
+    [Fact]
+    public void AShortBodyIsReturnedUnchangedWithoutAskingForEntries()
+    {
+        var body = Body(Method(isStatic: true), [Value], Load(0, CilOperation.LoadLocal, 0));
+        var entries = new Entries([]);
+
+        Assert.Same(body, Rewrite(body, entries, new AddressLoads([])));
+        Assert.Equal(0, entries.Asked);
+    }
+
+    [Fact]
+    public void RejectsMissingInputs()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ValueTypeFieldReadRewriter(null!, new AddressLoads([])));
+        Assert.Throws<ArgumentNullException>(() => new ValueTypeFieldReadRewriter(new Entries([]), null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            ((IMethodRewriteRule)new ValueTypeFieldReadRewriter(new Entries([]), new AddressLoads([]))).Rewrite(null!));
+    }
+
+    // With the real entry finder and address load selector: the rewriter as the compiler composes it.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -34,113 +119,6 @@ public sealed class ValueTypeFieldReadRewriterTests
         Assert.Equal(CilOperation.LoadLocalAddress, rewritten.Instructions[0].Operation);
         Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[0].Operand);
         Assert.Equal(CilOperation.LoadField, rewritten.Instructions[1].Operation);
-    }
-
-    [Theory]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    public void RewriteUsesAddressForValueParameterWithCorrectInstanceIndex(
-        bool isStatic,
-        int argumentIndex)
-    {
-        var method = Method(isStatic, Value);
-        var body = Body(
-            method,
-            [],
-            Load(0, CilOperation.LoadArgument, argumentIndex),
-            FieldLoad(1));
-
-        var rewritten = Rewrite(body);
-
-        Assert.Equal(CilOperation.LoadArgumentAddress, rewritten.Instructions[0].Operation);
-    }
-
-    [Fact]
-    public void RewriteUsesConstructedMethodSignatureForGenericValueParameter()
-    {
-        var definition = Method(
-            isStatic: true,
-            CliTypeIdentity.GenericParameter(method: true, 0));
-        var body = Body(
-            definition,
-            [],
-            Load(0, CilOperation.LoadArgument, 0),
-            FieldLoad(1)) with
-        {
-            MethodInstance = new MethodInstanceModel(
-                definition,
-                CliTypeIdentity.Named(Assembly, "Fixtures", "Host", isValueType: false),
-                [Value],
-                MethodSignatureModel.Create(
-                    CliTypeIdentity.FromStackKind(CliValueKind.I4),
-                    Value)),
-        };
-
-        var rewritten = Rewrite(body);
-
-        Assert.Equal(CilOperation.LoadArgumentAddress, rewritten.Instructions[0].Operation);
-    }
-
-    [Fact]
-    public void RewriteLeavesValueTypeThisReceiverAlone()
-    {
-        var method = Method(isStatic: false);
-        var body = Body(
-            method,
-            [],
-            Load(0, CilOperation.LoadArgument, 0),
-            FieldLoad(1)) with
-        {
-            MethodInstance = new MethodInstanceModel(
-                method,
-                Value,
-                [],
-                method.Signature),
-        };
-
-        var rewritten = Rewrite(body);
-
-        Assert.Equal(CilOperation.LoadArgument, rewritten.Instructions[0].Operation);
-    }
-
-    [Theory]
-    [InlineData(CilOperation.LoadLocal, CilValueSource.ScalarLocal)]
-    [InlineData(CilOperation.LoadArgument, CilValueSource.ScalarArgument)]
-    [InlineData(CilOperation.LoadLocal, CilValueSource.NonFieldConsumer)]
-    [InlineData(CilOperation.LoadLocal, CilValueSource.NonAdjacentField)]
-    [InlineData(CilOperation.LoadLocal, CilValueSource.FieldAddressConsumer)]
-    public void RewriteLeavesUnsupportedShapesAlone(
-        CilOperation loadOperation,
-        CilValueSource source)
-    {
-        var localTypes = source == CilValueSource.ScalarLocal
-            ? ImmutableArray.Create(CliTypeIdentity.FromStackKind(CliValueKind.I4))
-            : ImmutableArray.Create(Value);
-        var parameterType = source == CilValueSource.ScalarArgument
-            ? CliTypeIdentity.FromStackKind(CliValueKind.I4)
-            : Value;
-        var consumerOperation = source switch
-        {
-            CilValueSource.NonFieldConsumer => CilOperation.Pop,
-            CilValueSource.FieldAddressConsumer => CilOperation.LoadFieldAddress,
-            _ => CilOperation.LoadField,
-        };
-        var consumerOffset = source == CilValueSource.NonAdjacentField ? 2 : 1;
-        var body = Body(
-            Method(isStatic: true, parameterType),
-            localTypes,
-            Load(0, loadOperation, 0),
-            new CilInstruction(
-                consumerOffset,
-                consumerOffset + 1,
-                consumerOperation,
-                consumerOperation == CilOperation.Pop
-                    ? new CilOperand.None()
-                    : FieldOperand()));
-
-        var rewritten = Rewrite(body);
-
-        Assert.Equal(loadOperation, rewritten.Instructions[0].Operation);
     }
 
     [Fact]
@@ -193,47 +171,6 @@ public sealed class ValueTypeFieldReadRewriterTests
         Assert.Equal(CilOperation.LoadLocal, rewritten.Instructions[0].Operation);
     }
 
-    [Fact]
-    public void RewriteRejectsNullBodyThroughItsInterface()
-    {
-        Assert.Throws<ArgumentNullException>(() =>
-            ((IMethodRewriteRule)new ValueTypeFieldReadRewriter()).Rewrite(null!));
-    }
-
-    [Fact]
-    public void RewriteReturnsShortBodyUnchanged()
-    {
-        var body = Body(
-            Method(isStatic: true),
-            [Value],
-            Load(0, CilOperation.LoadLocal, 0));
-
-        Assert.Same(body, Rewrite(body));
-    }
-
-    [Theory]
-    [InlineData(CilOperation.LoadLocal, 1)]
-    [InlineData(CilOperation.LoadArgument, 1)]
-    [InlineData(CilOperation.StoreLocal, 0)]
-    [InlineData(CilOperation.Nop, 0)]
-    public void RewriteLeavesInvalidOrUnrelatedValueLoadsAlone(
-        CilOperation operation,
-        int index)
-    {
-        var operand = operation == CilOperation.Nop
-            ? (CilOperand)new CilOperand.None()
-            : new CilOperand.Index(index);
-        var body = Body(
-            Method(isStatic: true, Value),
-            [Value],
-            new CilInstruction(0, 1, operation, operand),
-            FieldLoad(1));
-
-        var rewritten = Rewrite(body);
-
-        Assert.Equal(operation, rewritten.Instructions[0].Operation);
-    }
-
     [Theory]
     [InlineData(CilOperation.Nop)]
     [InlineData(CilOperation.Duplicate)]
@@ -279,72 +216,32 @@ public sealed class ValueTypeFieldReadRewriterTests
     }
 
     private static CilMethodBody Rewrite(CilMethodBody body) =>
-        ((IMethodRewriteRule)new ValueTypeFieldReadRewriter()).Rewrite(body);
+        ((IMethodRewriteRule)new ValueTypeFieldReadRewriter(new NonFallthroughEntryFinder(), new ValueTypeAddressLoadSelector())).Rewrite(body);
 
-    private static CilMethodBody Body(
-        MethodDefinitionModel method,
-        ImmutableArray<CliTypeIdentity> locals,
-        params CilInstruction[] instructions) => new(
-        method,
-        2,
-        [.. locals.Select(type => type.StackKind)],
-        [.. instructions])
-        {
-            LocalSignatureTypes = locals,
-        };
+    private static CilMethodBody Rewrite(CilMethodBody body, INonFallthroughEntryFinder entries, IValueTypeAddressLoadSelector addressLoads) =>
+        new ValueTypeFieldReadRewriter(entries, addressLoads).Rewrite(body);
 
-    private static MethodDefinitionModel Method(
-        bool isStatic,
-        params CliTypeIdentity[] parameters) => new(
-        new EntityKey(Assembly, 0x06000001),
-        new EntityKey(Assembly, 0x02000001),
-        "Run",
-        isStatic,
-        MethodSignatureModel.Create(
-            CliTypeIdentity.FromStackKind(CliValueKind.I4),
-            parameters),
-        1);
-
-    private static CilInstruction Load(
-        int offset,
-        CilOperation operation,
-        int index) => new(
-        offset,
-        offset + 1,
-        operation,
-        new CilOperand.Index(index));
-
-    private static CilInstruction FieldLoad(
-        int offset,
-        CliTypeIdentity? declaringType = null,
-        CliTypeIdentity? fieldType = null) => new(
-        offset,
-        offset + 1,
-        CilOperation.LoadField,
-        FieldOperand(declaringType, fieldType));
-
-    private static CilOperand.FieldInstance FieldOperand(
-        CliTypeIdentity? declaringType = null,
-        CliTypeIdentity? fieldType = null)
+    // Lists the given offsets as entries and counts how often it is asked.
+    private sealed class Entries(int[] offsets) : INonFallthroughEntryFinder
     {
-        declaringType ??= Value;
-        fieldType ??= CliTypeIdentity.FromStackKind(CliValueKind.I4);
-        var field = new FieldDefinitionModel(
-            new EntityKey(Assembly, 0x04000001),
-            new EntityKey(Assembly, 0x02000003),
-            "Field",
-            fieldType,
-            false);
-        return new CilOperand.FieldInstance(new FieldInstanceModel(field, declaringType,
-            field.SignatureType));
+        public int Asked { get; private set; }
+
+        public IReadOnlySet<int> Find(CilMethodBody body)
+        {
+            Asked++;
+            return offsets.ToHashSet();
+        }
     }
 
-    public enum CilValueSource
+    // Gives the load at an instruction's offset its address load, and notes the offset of each instruction it is asked about.
+    private sealed class AddressLoads(Dictionary<int, CilOperation> byOffset) : IValueTypeAddressLoadSelector
     {
-        ScalarLocal,
-        ScalarArgument,
-        NonFieldConsumer,
-        NonAdjacentField,
-        FieldAddressConsumer,
+        public List<int> Asked { get; } = [];
+
+        public CilOperation? Select(CilMethodBody body, CilInstruction instruction)
+        {
+            Asked.Add(instruction.Offset);
+            return byOffset.TryGetValue(instruction.Offset, out var operation) ? operation : null;
+        }
     }
 }

@@ -5,12 +5,17 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Awaits;
+using NetWasm.Compiler.Metadata.NativeStubs;
+using NetWasm.Compiler.Metadata.NativeStructs;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachines;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 using NetWasm.Compiler.Metadata.UnsafeAccessors;
 
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 
 namespace NetWasm.Compiler.Metadata;
 
@@ -102,19 +107,21 @@ public sealed class MetadataMethodBodyReaderFactory(
                 StringComparer.Ordinal),
             materialized.ReferenceAssemblyAliases,
             availability);
+        var comparisons = new IntegerComparisonOperationDecider();
         // Each actor that needs the runtime async members makes its resolver from this, when it first needs one.
         Func<IRuntimeAsyncMemberResolver> runtimeAsyncMembers = () => new RuntimeAsyncMemberResolver(
             new MetadataTypeFinderFactory(_materializations), snapshot, methods, fields, typeDefinitions, stackTypes);
+        var iteratorMembers = new Lazy<IRuntimeAsyncMemberResolver>(runtimeAsyncMembers);
         var runtimeAsyncSources = new RuntimeAsyncSourceReader(decoders, assemblies,
             new CachedStateMachineBodyBuilder(new StateMachineBodyBuilder(decoders, assemblies, methods,
-                new StateMachineRewriter(runtimeAsyncMembers, fields, new CilBodyLayout(), stackTypes))),
+                StateMachineRewriterFactory.Create(runtimeAsyncMembers, fields, new CilBodyLayout(), stackTypes, comparisons))),
             new CachedStateMachineBodyBuilder(new AsyncIteratorBodyBuilder(decoders, assemblies, methods,
-                new AsyncIteratorRewriter(runtimeAsyncMembers, fields, new CilBodyLayout()), runtimeAsyncMembers,
-                new CilBodyLayout())));
+                AsyncIteratorRewriterFactory.Create(() => iteratorMembers.Value, fields, new CilBodyLayout(), comparisons),
+                new KickoffAwaitBuilder(() => iteratorMembers.Value, new CilBodyLayout()))));
         // A compile whose analysis stays within each method (the early cutoff's) lowers every await as one that may
         // suspend; any other knows which lowered methods cannot (RuntimeAsyncSuspensionFacts).
         IRuntimeAsyncSuspensionFacts suspensions = lowering.WholeProgramSuspension
-            ? new RuntimeAsyncSuspensionFacts(runtimeAsyncSources, runtimeAsyncMembers)
+            ? new RuntimeAsyncSuspensionFacts(runtimeAsyncSources, runtimeAsyncMembers, RuntimeAsyncAwaitClassifierFactory.Create())
             : new AnyRuntimeAsyncMethodMaySuspend();
         var catches = new RuntimeAsyncCatchEmitter(runtimeAsyncMembers);
         // Bodies are separated where the whole-program facts fold the context question, as the suspension facts are, and
@@ -142,11 +149,13 @@ public sealed class MetadataMethodBodyReaderFactory(
                 methods,
                 fields,
                 new NativeMarshallingMembers(new MetadataTypeFinderFactory(_materializations), snapshot, methods, fields),
-                new NativeStructCopierFactory(new CompilationNativeStructSource(typeDefinitions, fields))),
-                new CilBodyLayout()),
+                new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(
+                    new CompilationNativeStructSource(typeDefinitions, fields)))),
+                new CilBodyLayout(),
+                new NativeMarshallingStubPlanner()),
             new MissingMemberBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new MissingTypeFinder(typeDefinitions),
-            new RuntimeAsyncBodyBuilder(
+            RuntimeAsyncBodyBuilderFactory.Create(
                 runtimeAsyncMembers,
                 () => new RuntimeAsyncFrameLayoutResolver(new MetadataTypeFinderFactory(_materializations), snapshot, fields,
                     typeDefinitions),
@@ -159,13 +168,14 @@ public sealed class MetadataMethodBodyReaderFactory(
                 suspensions,
                 new RuntimeAsyncActivationGuardSelector(new SelfGuardedActivation(runtimeAsyncMembers, catches),
                     new EntryGuardedBody()),
-                new RuntimeAsyncDirectSiteEmitter(runtimeAsyncMembers, methods, bodyPlacement),
+                new RuntimeAsyncDirectSiteEmitter(runtimeAsyncMembers, new RuntimeAsyncBodyResolver(methods), bodyPlacement),
                 lowering.MarksSuspendPaths),
             new RuntimeAsyncResumerBodyBuilder(methods),
-            new RuntimeAsyncEntryBuilder(runtimeAsyncMembers, methods, new CilBodyLayout(), catches, symbols),
+            new RuntimeAsyncEntryBuilder(runtimeAsyncMembers, new RuntimeAsyncBodyResolver(methods), new CilBodyLayout(), catches, symbols),
             runtimeAsyncSources,
             methods,
             bodyPlacement,
+            new RuntimeAsyncOwnerResolver(methods),
             new NativeImportForwarderBodyBuilder(methods),
             new NativeImportAddressRedirector(methods));
     }

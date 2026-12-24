@@ -12,9 +12,9 @@ namespace NetWasm.Compiler.Tests;
 public sealed class VectorLaneFieldsTests
 {
     private static readonly AssemblyIdentity Assembly = new("System.Numerics.Vectors");
-    private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", true);
-    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", true);
-    private static readonly CliTypeIdentity Quaternion = CliTypeIdentity.Named(Assembly, "System.Numerics", "Quaternion", true);
+    private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector2", true);
+    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector4", true);
+    private static readonly CliTypeIdentity Quaternion = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Quaternion", true);
     private static readonly CliTypeIdentity Single = CliTypeIdentity.Primitive("f4", CliValueKind.F4);
 
     public static TheoryData<string, int?> Fields => new()
@@ -54,7 +54,7 @@ public sealed class VectorLaneFieldsTests
             "static" => (Instance(Vector4, Field("X", isStatic: true)), Vector4),
             "double" => (Instance(Vector4, Field("X", CliValueKind.F8)), Vector4),
             "not a lane" => (Instance(Vector4, Field("V")), Vector4),
-            "not a vector" => (Instance(Vector4, Field("X")), CliTypeIdentity.Named(Assembly, "System.Numerics", "Plane", true)),
+            "not a vector" => (Instance(Vector4, Field("X")), CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Plane", true)),
             _ => (Instance(Vector4, Field("X")), CliTypeIdentity.Named(Assembly, "Fixture", "Point", true)),
         };
 

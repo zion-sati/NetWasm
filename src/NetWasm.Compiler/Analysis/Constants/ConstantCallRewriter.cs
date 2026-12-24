@@ -43,7 +43,7 @@ internal sealed class ConstantCallRewriter(
                 {
                     continue;
                 }
-                var count = target.Signature.ParameterTypes.Length + (target.Definition.IsStatic ? 0 : 1);
+                var count = target.ArgumentCount;
                 var arguments = new ScalarConstant?[count];
                 var start = index;
                 for (var argument = count - 1; argument >= 0 && start >= 0; argument--)

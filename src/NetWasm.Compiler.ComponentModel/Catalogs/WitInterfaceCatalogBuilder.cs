@@ -16,18 +16,21 @@ public interface IWitInterfaceCatalogBuilder
 
 public sealed class WitInterfaceCatalogBuilder(
     IWitWorldValidator worlds,
+    IWitCatalogWorldItemValidator items,
     IWitWorldSpecifierFormatter worldSpecifiers,
     IWitInterfaceSpecifierFormatter interfaceSpecifiers,
-    IWitTypeIdentityFormatter types) : IWitInterfaceCatalogBuilder
+    IWitInterfaceFunctionBuilder functions) : IWitInterfaceCatalogBuilder
 {
     private readonly IWitWorldValidator _worlds = worlds ??
         throw new ArgumentNullException(nameof(worlds));
+    private readonly IWitCatalogWorldItemValidator _items = items ??
+        throw new ArgumentNullException(nameof(items));
     private readonly IWitWorldSpecifierFormatter _worldSpecifiers = worldSpecifiers ??
         throw new ArgumentNullException(nameof(worldSpecifiers));
     private readonly IWitInterfaceSpecifierFormatter _interfaceSpecifiers = interfaceSpecifiers ??
         throw new ArgumentNullException(nameof(interfaceSpecifiers));
-    private readonly IWitTypeIdentityFormatter _types = types ??
-        throw new ArgumentNullException(nameof(types));
+    private readonly IWitInterfaceFunctionBuilder _functions = functions ??
+        throw new ArgumentNullException(nameof(functions));
 
     public WitInterfaceCatalog Build(WitDocument document, WitWorld world)
     {
@@ -44,7 +47,7 @@ public sealed class WitInterfaceCatalogBuilder(
             throw ComponentException.Invalid("WIT interface catalog requires normalized source JSON");
         }
 
-        ValidateWorldItems(document, world);
+        _items.Validate(document, world);
         _worlds.Validate(document, world);
         var modules = new HashSet<string>(StringComparer.Ordinal);
         var interfaces = ImmutableArray.CreateBuilder<WitInterfaceContract>();
@@ -63,67 +66,12 @@ public sealed class WitInterfaceCatalogBuilder(
                 throw ComponentException.Invalid(
                     $"WIT provider interface '{module}' is imported more than once");
             }
-            interfaces.Add(new(module, BuildFunctions(document, definition, module)));
+            interfaces.Add(new(module, _functions.Build(document, definition, module)));
         }
 
         return new(
             _worldSpecifiers.Format(world),
             document.NormalizedJson,
             [.. interfaces.OrderBy(value => value.Module, StringComparer.Ordinal)]);
-    }
-
-    private static void ValidateWorldItems(WitDocument document, WitWorld world)
-    {
-        foreach (var item in world.Imports.Concat(world.Exports))
-        {
-            if (item is null
-                || (item.InterfaceId is null) == (item.Function is null)
-                || item.InterfaceId is { } interfaceId
-                    && ((uint)interfaceId >= (uint)document.Interfaces.Length
-                        || document.Interfaces[interfaceId] is null))
-            {
-                throw ComponentException.Invalid(
-                    "WIT provider catalog world contains an invalid item");
-            }
-        }
-    }
-
-    private ImmutableArray<WitInterfaceFunction> BuildFunctions(
-        WitDocument document,
-        WitInterface definition,
-        string module)
-    {
-        if (definition.Functions.IsDefault)
-        {
-            throw ComponentException.Invalid(
-                $"WIT provider interface '{module}' must declare an explicit function inventory");
-        }
-
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        var functions = ImmutableArray.CreateBuilder<WitInterfaceFunction>();
-        foreach (var function in definition.Functions)
-        {
-            if (function is null || string.IsNullOrWhiteSpace(function.Name)
-                || function.Parameters.IsDefault || !names.Add(function.Name))
-            {
-                throw ComponentException.Invalid(
-                    $"WIT provider interface '{module}' has an invalid function inventory");
-            }
-            functions.Add(new(
-                module,
-                function.Name,
-                [.. function.Parameters.Select(parameter =>
-                {
-                    if (parameter is null)
-                    {
-                        throw ComponentException.Invalid(
-                            $"WIT provider function '{function.Name}' has an invalid parameter");
-                    }
-                    return _types.Format(document, parameter.Type ?? throw ComponentException.Invalid(
-                        $"WIT provider function '{function.Name}' has an invalid parameter type"));
-                })],
-                function.Result is null ? [] : [_types.Format(document, function.Result)]));
-        }
-        return [.. functions.OrderBy(value => value.Name, StringComparer.Ordinal)];
     }
 }

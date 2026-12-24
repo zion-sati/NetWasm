@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -167,30 +166,6 @@ internal static class ManagedMemoryEmitter
             case "primitive:f8": WriteMemory(code, WasmOpcodes.F64Store, 3, offset); return;
             default: EmitStoreBySize(code, target, offset, size); return;
         }
-    }
-
-    public static void EmitLoad(
-        IWasmInstructionWriter code,
-        List<CliValueKind> stack,
-        int stackBase,
-        int sourceLocal,
-        CliValueKind type)
-    {
-        WriteLocalGet(code, sourceLocal);
-        WriteLocalSet(code, stackBase + stack.Count);
-        stack.Add(type);
-    }
-
-    public static void EmitStore(
-        IWasmInstructionWriter code,
-        List<CliValueKind> stack,
-        int stackBase,
-        int targetLocal)
-    {
-        var slot = stack.Count - 1;
-        WriteLocalGet(code, stackBase + slot);
-        WriteLocalSet(code, targetLocal);
-        stack.RemoveAt(slot);
     }
 
     internal static void EmitAddressConstant(

@@ -30,10 +30,10 @@ public sealed class ReachabilityRoundReporterTests
 
         var first = reporter.Observe(1, program with
         {
-            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Kept", body).Add("Dropped", body),
+            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Kept", body).Add("Dropped", body).ToProgramDictionary(),
             AllocatedTypes = [circle, square],
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                .Add("Kept@1", new("Kept", 1, area, [new(circle, area), new(square, area)])),
+                .Add("Kept@1", new("Kept", 1, area, [new(circle, area), new(square, area)])).ToProgramDictionary(),
         }, 3, null);
         Assert.Equal(
             [
@@ -46,11 +46,11 @@ public sealed class ReachabilityRoundReporterTests
         // Square's last allocation goes: the methods stay, the site keeps only Circle, and a new site appears.
         var second = reporter.Observe(2, program with
         {
-            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Kept", body).Add("New", body),
+            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Kept", body).Add("New", body).ToProgramDictionary(),
             AllocatedTypes = [circle],
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
                 .Add("Kept@1", new("Kept", 1, area, [new(circle, area)]))
-                .Add("New@4", new("New", 4, area, [new(circle, area)])),
+                .Add("New@4", new("New", 4, area, [new(circle, area)])).ToProgramDictionary(),
         }, 0, first);
         Assert.Equal(
             [

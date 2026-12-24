@@ -42,7 +42,7 @@ public sealed class DirectCallEmitterTests
         var emitter = Assert.IsAssignableFrom<ICallEmitter>(new DirectCallEmitter(layouts, layouts,
             new ImplicitExceptionEmitter(layouts), initialization,
             Triggers(program, initializer),
-            new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()));
+            new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new ReceiverNullProver()));
 
         emitter.Emit(new(instruction, method, 0, isStatic ? 0 : 1),
             GetCodeWriter(instruction), CreateIndices(program));
@@ -458,7 +458,7 @@ public sealed class DirectCallEmitterTests
                 new RecordingInitialization(),
                 new MethodInitializationTriggerClassifier(
                     new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
-                new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
+                new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new ReceiverNullProver()),
         }.Cast<ICallEmitter>().Single();
 
     private sealed class RecordingInitialization : IStaticInitializationEmitter

@@ -277,7 +277,7 @@ def main():
         for case in common:
             out.write(case + ''.join(f"\t{best[side].get(case, '')}" for side in sides) + '\n')
     removed = table.read_cases(ROOT / 'mono-removed.txt')
-    print(table.write(results, output / 'table.md', removed))
+    print(table.write(results, output / 'table.md', removed, table.read_cases(ROOT / 'netwasm-removed.txt')))
     (output / 'summary.json').write_text(json.dumps({
         'netwasm': version, 'performance': PERFORMANCE_COMMIT,
         'mono': subprocess.run([arguments.mono_aot[0] / 'dotnet', '--version'], capture_output=True,

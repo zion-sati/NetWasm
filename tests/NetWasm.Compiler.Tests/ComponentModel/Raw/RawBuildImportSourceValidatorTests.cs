@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.ComponentModel.Raw;
@@ -131,13 +132,13 @@ public sealed class RawBuildImportSourceValidatorTests
             missing == 0 ? null! : stages, missing == 1 ? null! : stages,
             missing == 2 ? null! : stages, missing == 3 ? null! : stages,
             missing == 4 ? null! : stages, missing == 5 ? null! : stages,
-            missing == 6 ? null! : stages));
+            missing == 6 ? null! : stages, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Empty(stages.Calls);
     }
 
     private static IRawBuildImportSourceValidator Create(RecordingStages stages) =>
         Assert.IsAssignableFrom<IRawBuildImportSourceValidator>(new RawBuildImportSourceValidator(
-            stages, stages, stages, stages, stages, stages, stages));
+            stages, stages, stages, stages, stages, stages, stages, new WitWorldSelector(new WitWorldSpecifierFormatter())));
 
     private static WitDocument Document(string name) => new([], [],
         [new(0, name, "example:test@1", [], [])], [], "{}");

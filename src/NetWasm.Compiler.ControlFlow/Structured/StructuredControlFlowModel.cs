@@ -61,6 +61,19 @@ public sealed record StructuredMethod(
     // in the order planning reads them, without bodies) but no blocks, and is structured
     // from the outline if it must be emitted after all.
     public StructuredMethodOutline? Outline { get; init; }
+
+    // The block the method's structured code names.
+    internal StructuredBlockDefinition RequireBlock(StructuredBlockId id) =>
+        Blocks.TryGetValue(id, out var block)
+            ? block
+            : throw new InvalidOperationException("Structured control flow references an unknown block.");
+
+    // A block the structured code reads as a condition.
+    internal void RequireConditional(StructuredBlockId id)
+    {
+        if (RequireBlock(id).Exit is not StructuredConditionalExit)
+            throw new InvalidOperationException("A structured condition references a non-conditional block.");
+    }
 }
 
 /// <summary>What a deferred method is structured from, and how.</summary>
@@ -106,22 +119,50 @@ public sealed record StructuredBlockDefinition(
     public required int EndOffset { get; init; }
 }
 
-public abstract record StructuredBlockExit;
+public abstract record StructuredBlockExit
+{
+    // The blocks the exit continues to along ordinary edges, a leave's target among them.
+    public virtual ImmutableArray<StructuredBlockId> GetSuccessors() => [];
 
-public sealed record StructuredFallthroughExit(StructuredBlockId? Target) : StructuredBlockExit;
+    // The offset of the instruction the exit is (a throw, a branch, a leave, a condition), if it is one.
+    public virtual int? GetOffset() => null;
+}
 
-public sealed record StructuredBranchExit(int InstructionOffset, StructuredBlockId Target) : StructuredBlockExit;
+public sealed record StructuredFallthroughExit(StructuredBlockId? Target) : StructuredBlockExit
+{
+    public override ImmutableArray<StructuredBlockId> GetSuccessors() => Target is { } target ? [target] : [];
+}
+
+public sealed record StructuredBranchExit(int InstructionOffset, StructuredBlockId Target) : StructuredBlockExit
+{
+    public override ImmutableArray<StructuredBlockId> GetSuccessors() => [Target];
+
+    public override int? GetOffset() => InstructionOffset;
+}
 
 public sealed record StructuredConditionalExit(
     StructuredCondition Condition,
     StructuredBlockId WhenTaken,
-    StructuredBlockId WhenNotTaken) : StructuredBlockExit;
+    StructuredBlockId WhenNotTaken) : StructuredBlockExit
+{
+    public override ImmutableArray<StructuredBlockId> GetSuccessors() => [WhenTaken, WhenNotTaken];
+
+    public override int? GetOffset() => Condition.InstructionOffset;
+}
 
 public sealed record StructuredLeaveExit(
     int InstructionOffset,
-    StructuredBlockId Target) : StructuredBlockExit;
+    StructuredBlockId Target) : StructuredBlockExit
+{
+    public override ImmutableArray<StructuredBlockId> GetSuccessors() => [Target];
 
-public sealed record StructuredTerminalExit(CilInstruction Instruction) : StructuredBlockExit;
+    public override int? GetOffset() => InstructionOffset;
+}
+
+public sealed record StructuredTerminalExit(CilInstruction Instruction) : StructuredBlockExit
+{
+    public override int? GetOffset() => Instruction.Offset;
+}
 
 public sealed record StructuredCondition(
     int InstructionOffset,

@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Stacks;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachines;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachineShapes;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
@@ -29,12 +31,20 @@ internal interface IAsyncIteratorRewriter
 // running or unstarted enumerator throws, a finished one returns), sets dispose mode and awaits MoveNextAsync, whose
 // dispose paths run the finally blocks.
 // Cost: StateMachineRewriter's linear passes over MoveNext, the machine's states sorted once, and for each read of the
-// cached state a lookup in them (FoldStates), so the yields and the protected blocks that test the state do not
+// cached state a lookup in them (IStateReadFolder), so the yields and the protected blocks that test the state do not
 // multiply.
 internal sealed class AsyncIteratorRewriter(
     Func<IRuntimeAsyncMemberResolver> members,
+    INopFreeBodyBuilder nopFree,
+    IOperandProducerFinder producers,
+    ITemporaryLocalFinder temporaries,
+    IStateMachineAwaitRewriter awaits,
+    IStateReadFolder states,
+    IReplacementLabeler replacements,
+    IReachableElementFinder reachable,
     IFieldRepository fields,
-    ICilBodyLayout layout) : IAsyncIteratorRewriter
+    ICilBodyLayout layout,
+    ICilStackDepthReader depths) : IAsyncIteratorRewriter
 {
     private const string State = "<>1__state";
     private const string Builder = "<>t__builder";
@@ -42,21 +52,31 @@ internal sealed class AsyncIteratorRewriter(
     private const string DisposeMode = "<>w__disposeMode";
     private const int Done = -2;
 
-    private readonly Lazy<IRuntimeAsyncMemberResolver> _members = new(members);
+    private readonly ICilStackDepthReader _depths = depths ?? throw new ArgumentNullException(nameof(depths));
+    private readonly Func<IRuntimeAsyncMemberResolver> _members = members ?? throw new ArgumentNullException(nameof(members));
+    private readonly INopFreeBodyBuilder _nopFree = nopFree ?? throw new ArgumentNullException(nameof(nopFree));
+    private readonly IOperandProducerFinder _producers = producers ?? throw new ArgumentNullException(nameof(producers));
+    private readonly ITemporaryLocalFinder _temporaries = temporaries ?? throw new ArgumentNullException(nameof(temporaries));
+    private readonly IStateMachineAwaitRewriter _awaits = awaits ?? throw new ArgumentNullException(nameof(awaits));
+    private readonly IStateReadFolder _states = states ?? throw new ArgumentNullException(nameof(states));
+    private readonly IReplacementLabeler _replacements = replacements ?? throw new ArgumentNullException(nameof(replacements));
+    private readonly IReachableElementFinder _reachable = reachable ?? throw new ArgumentNullException(nameof(reachable));
+    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly ICilBodyLayout _layout = layout ?? throw new ArgumentNullException(nameof(layout));
 
     public CilMethodBody? Rewrite(MethodInstanceModel member, CilMethodBody memberBody, MethodInstanceModel moveNextAsync,
         MethodInstanceModel moveNext, CilMethodBody moveNextBody)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(memberBody);
-        if (MoveNextAsync(moveNextAsync, WithoutNops(layout, moveNext, moveNextBody)) is not { } rewritten) return null;
+        if (MoveNextAsync(moveNextAsync, _nopFree.Build(moveNext, moveNextBody)) is not { } rewritten) return null;
         return member.Definition.Key == moveNextAsync.Definition.Key ? rewritten : DisposeAsync(member, memberBody, moveNextAsync);
     }
 
     private CilMethodBody? MoveNextAsync(MethodInstanceModel moveNextAsync, CilMethodBody moveNext)
     {
         var instructions = moveNext.Instructions;
-        if (instructions.Length < 4 || CilStackDepths.Compute(moveNext) is not { } depths ||
+        if (instructions.Length < 4 || _depths.Read(moveNext) is not { } depths ||
             !IsThis(instructions[0]) || !IsField(instructions[1], CilOperation.LoadField, State) ||
             instructions[2] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var stateLocal } })
         {
@@ -66,11 +86,11 @@ internal sealed class AsyncIteratorRewriter(
         var positions = new Dictionary<int, int>(instructions.Length + 1);
         for (var index = 0; index < instructions.Length; index++) positions[instructions[index].Offset] = index;
         positions[instructions[^1].NextOffset] = instructions.Length;
-        if (Producers(moveNext, depths) is not { } producers) return null;
-        var rewrite = new Rewriting(instructions.Length);
+        if (_producers.Find(moveNext, depths) is not { } producers) return null;
+        var rewrite = new MoveNextRewrite(instructions.Length);
 
         // Each await, by its builder call.
-        var temporaries = Temporaries(moveNext);
+        var temporaries = _temporaries.Find(moveNext);
         for (var index = 0; index < instructions.Length; index++)
         {
             if (rewrite.Removed[index] ||
@@ -78,7 +98,7 @@ internal sealed class AsyncIteratorRewriter(
             {
                 continue;
             }
-            if (!Await(_members.Value, moveNext, index, stateLocal, positions, temporaries, rewrite, fieldsStay: true)) return null;
+            if (!_awaits.Rewrite(moveNext, index, stateLocal, positions, temporaries, rewrite, fieldsStay: true)) return null;
         }
 
         // builder.Complete() goes; promise.SetResult(b); ret returns b; promise.SetException(e) rethrows.
@@ -93,12 +113,12 @@ internal sealed class AsyncIteratorRewriter(
             }
             var address = producers[index];
             var name = method.Definition.Name;
-            if (name == "Complete" && AsyncStateMachineKickoffs.TakesIteratorBuilder(method.DeclaringType))
+            if (name == "Complete" && AsyncMethodBuilders.TakesIteratorBuilder(method.DeclaringType))
             {
                 if (!OnThisField(instructions, producers, address, Builder)) return null;
-                Remove(rewrite, producers[address], 1);
-                Remove(rewrite, address, 1);
-                Remove(rewrite, index, 1);
+                rewrite.Removed[producers[address]] = true;
+                rewrite.Removed[address] = true;
+                rewrite.Removed[index] = true;
                 continue;
             }
             if (name is not ("SetResult" or "SetException") || !OnThisField(instructions, producers, address, Promise)) continue;
@@ -110,13 +130,13 @@ internal sealed class AsyncIteratorRewriter(
             else
             {
                 if (index == 0 || instructions[index - 1].Operation != CilOperation.LoadLocal) return null;
-                Remove(rewrite, index - 1, 1);
+                rewrite.Removed[index - 1] = true;
                 rewrite.Replaced[index] = [Op(CilOperation.Rethrow)];
                 faults++;
             }
-            Remove(rewrite, producers[address], 1);
-            Remove(rewrite, address, 1);
-            if (name == "SetResult") Remove(rewrite, index, 1);
+            rewrite.Removed[producers[address]] = true;
+            rewrite.Removed[address] = true;
+            if (name == "SetResult") rewrite.Removed[index] = true;
         }
         if (exits.Count == 0 || faults != 1) return null;
 
@@ -142,7 +162,7 @@ internal sealed class AsyncIteratorRewriter(
             {
                 continue;
             }
-            if (FoldStates(instructions, index, positions, rewrite, possible) == StateFold.Unmatched) return null;
+            if (_states.Fold(instructions, index, positions, rewrite, possible) == StateFold.Unmatched) return null;
         }
 
         return Lay(moveNextAsync, moveNext, stateField, rewrite, exits, positions);
@@ -151,7 +171,7 @@ internal sealed class AsyncIteratorRewriter(
     // MoveNextAsync's prologue, then MoveNext's elements as rewritten, its regions kept. A return that is not one of the
     // exits (MoveNext's own, after a suspension it no longer has) must be unreached.
     private CilMethodBody? Lay(MethodInstanceModel moveNextAsync, CilMethodBody moveNext, CilOperand stateField,
-        Rewriting rewrite, HashSet<int> exits, Dictionary<int, int> positions)
+        MoveNextRewrite rewrite, HashSet<int> exits, Dictionary<int, int> positions)
     {
         var reading = CilBodyDrafts.Read(moveNext);
         var labels = reading.Labels;
@@ -181,7 +201,7 @@ internal sealed class AsyncIteratorRewriter(
             }
             if (rewrite.Replaced.TryGetValue(index, out var replacement))
             {
-                elements.AddRange(replacement.Select(item => Labeled(item, locals, labels) with { Source = element.Source }));
+                elements.AddRange(replacement.Select(item => _replacements.Label(item, locals, labels) with { Source = element.Source }));
                 continue;
             }
             if (rewrite.Removed[index]) continue;
@@ -189,7 +209,7 @@ internal sealed class AsyncIteratorRewriter(
             elements.Add(element);
         }
         var regions = reading.Draft.Regions;
-        var reached = Reachable(elements, regions).ToImmutableArray();
+        var reached = _reachable.Find(elements, regions);
         foreach (var element in reached)
         {
             if (returns.Contains(element)) return null;
@@ -204,7 +224,7 @@ internal sealed class AsyncIteratorRewriter(
             }
         }
         var draft = new CilBodyDraft(locals, reached, regions) { InitializesLocals = true };
-        return layout.Lay(draft, moveNextAsync, moveNext.MaxStack + 2);
+        return _layout.Lay(draft, moveNextAsync, moveNext.MaxStack + 2);
     }
 
     // DisposeAsync: a running or unstarted enumerator throws (Roslyn's NotSupportedException), a finished one returns,
@@ -221,7 +241,7 @@ internal sealed class AsyncIteratorRewriter(
             Operand: CilOperand.MethodInstance { Value.DeclaringType.FullName: "System.NotSupportedException" },
         })?.Operand;
         if (state is null || mode is null || unsupported is null) return null;
-        var await = _members.Value.Resolve(new RuntimeAsyncMember.AsyncHelpersForAwaited("Await",
+        var await = _members().Resolve(new RuntimeAsyncMember.AsyncHelpersForAwaited("Await",
             moveNextAsync.Signature.ReturnSignatureType));
         var started = new CilBodyLabel();
         var running = new CilBodyLabel();
@@ -249,7 +269,7 @@ internal sealed class AsyncIteratorRewriter(
             Op(CilOperation.Pop),
             Op(CilOperation.Return),
         ];
-        return layout.Lay(new CilBodyDraft([], elements, []) { InitializesLocals = true }, disposeAsync, 2);
+        return _layout.Lay(new CilBodyDraft([], elements, []) { InitializesLocals = true }, disposeAsync, 2);
     }
 
     // Whether an address is `ldarg.0; ldflda <field>` of the machine's field of that name.
@@ -263,7 +283,7 @@ internal sealed class AsyncIteratorRewriter(
         instruction.Operation == operation && instruction.Operand switch
         {
             CilOperand.FieldInstance { Value: var field } => field.Definition.Name == name,
-            CilOperand.Entity { Key: var key } => fields.GetField(key).Name == name,
+            CilOperand.Entity { Key: var key } => _fields.GetField(key).Name == name,
             _ => false,
         };
 }

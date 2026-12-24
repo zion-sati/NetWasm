@@ -239,9 +239,8 @@ public sealed class NonNullReturnFinderTests
     [Fact]
     public void RejectsMissingInputsAndAStackItsValidationDoesNotHold()
     {
-        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(null!, new Intrinsics([]), new Queries([])));
-        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(Flow(), null!, new Queries([])));
-        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(Flow(), new Intrinsics([]), null!));
+        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(null!, new RunningBodyClassifier(new Intrinsics([]), new Queries([]))));
+        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(Flow(), null!));
         Assert.Throws<ArgumentNullException>(() => Finder([]).Find(null!, ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
         Assert.Throws<ArgumentNullException>(() => Finder([]).Find([], null!));
         var method = Method(1);
@@ -311,7 +310,7 @@ public sealed class NonNullReturnFinderTests
             .Order(StringComparer.Ordinal)];
 
     private static NonNullReturnFinder Finder(EntityKey[] intrinsics, EntityKey[]? queries = null) =>
-        new(Flow(), new Intrinsics([.. intrinsics]), new Queries([.. queries ?? []]));
+        new(Flow(), new RunningBodyClassifier(new Intrinsics([.. intrinsics]), new Queries([.. queries ?? []])));
 
     private sealed class Queries(HashSet<EntityKey> queries) : IProgramFactQueries
     {

@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Analysis;
 internal sealed class PooledReachableMethodAnalysisSessionFactory(
     ImmutableArray<IReachableMethodAnalyzer> workers,
     IReachableMethodAnalyzer closureAnalyzer,
-    IReachableMethodBatchObserver observer) : IReachableMethodAnalysisSessionFactory
+    IReachableMethodBatchObserver observer,
+    IReachableMethodAnalysisLookup? known = null) : IReachableMethodAnalysisSessionFactory
 {
     private readonly ImmutableArray<IReachableMethodAnalyzer> _workers = workers.IsDefaultOrEmpty
         ? throw new ArgumentException("At least one reachable-method analyzer is required.", nameof(workers))
@@ -25,7 +26,7 @@ internal sealed class PooledReachableMethodAnalysisSessionFactory(
 
     public ReachableMethodAnalysisSession Begin()
     {
-        var pool = new ReachableMethodAnalysisPool(_workers, _closureAnalyzer);
+        var pool = new ReachableMethodAnalysisPool(_workers, _closureAnalyzer, known);
         return new(new ReachableMethodPrefetcher(pool), new PipelinedReachableMethodBatchAnalyzer(pool, _observer), pool);
     }
 }

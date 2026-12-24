@@ -16,7 +16,8 @@ public sealed class CalleeArgumentRootingClassifier(
     IEntryLookup<string, DispatchCallSiteModel>? dispatchCallSites,
     IRuntimeAllocationSafepointClassifier runtimeSafepoints,
     ITypeClassifier typeClassifier,
-    IMethodInitializationTriggerClassifier initializationTriggers) :
+    IMethodInitializationTriggerClassifier initializationTriggers,
+    ITypeInitializerAllocationClassifier initializerAllocations) :
     ICalleeArgumentRootingClassifier
 {
     private readonly ITypeRepository _types =
@@ -31,6 +32,8 @@ public sealed class CalleeArgumentRootingClassifier(
         throw new ArgumentNullException(nameof(typeClassifier));
     private readonly IMethodInitializationTriggerClassifier _initializationTriggers = initializationTriggers ??
         throw new ArgumentNullException(nameof(initializationTriggers));
+    private readonly ITypeInitializerAllocationClassifier _initializerAllocations = initializerAllocations ??
+        throw new ArgumentNullException(nameof(initializerAllocations));
 
     // A compiled callee roots each parameter it keeps live across its own
     // safepoints, as the single-cast delegate helper relies on, so a call need
@@ -64,7 +67,7 @@ public sealed class CalleeArgumentRootingClassifier(
             ? dispatch.Targets.All(target => RootsItsArguments(target.Method.Definition, target.Method, request))
             : RootsItsArguments(declared, instance, request);
         return calleeRoots
-            ? (instance?.Signature ?? declared.Signature).ParameterTypes.Length + (declared.IsStatic ? 0 : 1)
+            ? (instance?.Signature ?? declared.Signature).ArgumentCount(!declared.IsStatic)
             : 0;
     }
 
@@ -81,7 +84,7 @@ public sealed class CalleeArgumentRootingClassifier(
         } &&
         !(instance is null ? _runtimeSafepoints.Classify(method, _types) : _runtimeSafepoints.Classify(instance)) &&
         !(_initializationTriggers.Classify(method) &&
-            TypeInitializerAllocation.IsAllocating(_types, _methods, method.DeclaringType, instance?.DeclaringType,
+            _initializerAllocations.IsAllocating(method.DeclaringType, instance?.DeclaringType,
                 request.AllocatingMethods, request.AllocatingConstructedMethods));
 
     // The block by its index (a graph numbers its blocks by position): a search of every block for each call made a

@@ -15,8 +15,9 @@ namespace NetWasm.Compiler.Tests.Analysis;
 public sealed class KnownLengthMemmoveRewriterTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
-    private static readonly CliTypeIdentity SpanHelpers = CliTypeIdentity.Named(Assembly, "System", "SpanHelpers", isValueType: false);
-    private static readonly CliTypeIdentity Buffer = CliTypeIdentity.Named(Assembly, "System", "Buffer", isValueType: false);
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
+    private static readonly CliTypeIdentity SpanHelpers = CliTypeIdentity.Named(CoreLib, "System", "SpanHelpers", isValueType: false);
+    private static readonly CliTypeIdentity Buffer = CliTypeIdentity.Named(CoreLib, "System", "Buffer", isValueType: false);
     private static readonly CliTypeIdentity String = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);
@@ -251,15 +252,12 @@ public sealed class KnownLengthMemmoveRewriterTests
     [Fact]
     public void RejectsNulls()
     {
-        var program = new Program();
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var called = new OperandCalledMethodResolver();
-        var stores = new ReachingStores(StoredSlots.Locals);
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(null!, stacks, called, stores, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, null!, called, stores, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, stacks, null!, stores, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, stacks, called, null!, true));
+        var lengths = KnownLengthAnalyzerFactory.Create(Stacks(), called);
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(null!, called, lengths, true));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, null!, lengths, true));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, called, null!, true));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -412,12 +410,15 @@ public sealed class KnownLengthMemmoveRewriterTests
         return new(new MethodInstanceModel(definition, String, [], signature));
     }
 
-    private static KnownLengthMemmoveRewriter Rewriter(bool enabled = true, IReachingStores? stores = null)
+    private static KnownLengthMemmoveRewriter Rewriter(bool enabled = true, IReachingStores? stores = null) =>
+        new(new ControlFlowGraphBuilderFactory().Create(), new OperandCalledMethodResolver(),
+            new KnownLengthAnalyzer(Stacks(), stores ?? new ReachingStores(StoredSlots.Locals), new AddressTakenLocalFinder(),
+                new StringLengthCallClassifier(new OperandCalledMethodResolver())), enabled);
+
+    private static ITypedStackValidator Stacks()
     {
         var program = new Program();
-        return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new OperandCalledMethodResolver(), stores ?? new ReachingStores(StoredSlots.Locals), enabled);
+        return new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
     }
 
     private static CilMethodBody Body(CliTypeIdentity[] locals, Func<CilBuilder, CilBuilder> write)

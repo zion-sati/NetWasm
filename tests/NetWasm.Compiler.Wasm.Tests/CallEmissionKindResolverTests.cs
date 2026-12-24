@@ -26,7 +26,7 @@ public sealed class CallEmissionKindResolverTests
         };
         var request = CreateRequest(definition, CliTypeIdentity.Named(Assembly, "Test", "Native", false));
         var resolver = Assert.IsAssignableFrom<ICallEmissionKindResolver>(
-            new CallEmissionKindResolver(program, new FakeIntrinsics()));
+            new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics())));
         Assert.Equal(CallEmissionKind.Native, resolver.Resolve(request, new RecordingInstructionWriter()));
     }
     [Fact]
@@ -49,7 +49,8 @@ public sealed class CallEmissionKindResolverTests
             CallEmissionKind.DelegateInvoke,
             new CallEmissionKindResolver(
                 new DelegateClassifier(),
-                new FakeIntrinsics()).Resolve(request, GetCodeWriter(request.Instruction)));
+                new FakeIntrinsics(),
+                new SharedVirtualDispatchPolicy(new FakeIntrinsics())).Resolve(request, GetCodeWriter(request.Instruction)));
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public sealed class CallEmissionKindResolverTests
 
         Assert.Equal(
             CallEmissionKind.VirtualDispatch,
-            new CallEmissionKindResolver(program, new FakeIntrinsics()).Resolve(
+            new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics())).Resolve(
                 request,
                 code));
     }
@@ -143,7 +144,7 @@ public sealed class CallEmissionKindResolverTests
 
         Assert.Equal(
             CallEmissionKind.RuntimeIntrinsic,
-            new CallEmissionKindResolver(program, new FakeIntrinsics()).Resolve(
+            new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics())).Resolve(
                 request,
                 new RecordingInstructionWriter()));
     }
@@ -177,8 +178,10 @@ public sealed class CallEmissionKindResolverTests
             };
         }
 
-        Assert.Equal(site ? CallEmissionKind.VirtualDispatch : CallEmissionKind.RuntimeIntrinsic, new CallEmissionKindResolver(program, new ValueTypeEqualsIntrinsics(EntryKey))
-            .Resolve(new CallEmissionRequest(instruction, instance, 0, 2), new RecordingInstructionWriter()));
+        var intrinsics = new ValueTypeEqualsIntrinsics(EntryKey);
+        Assert.Equal(site ? CallEmissionKind.VirtualDispatch : CallEmissionKind.RuntimeIntrinsic,
+            new CallEmissionKindResolver(program, intrinsics, new SharedVirtualDispatchPolicy(intrinsics))
+                .Resolve(new CallEmissionRequest(instruction, instance, 0, 2), new RecordingInstructionWriter()));
     }
 
     private sealed class ValueTypeEqualsIntrinsics(EntityKey method) : IRuntimeIntrinsicRegistry
@@ -194,7 +197,7 @@ public sealed class CallEmissionKindResolverTests
     public void ResolvesRuntimeIntrinsicAndImportKinds()
     {
         var program = new FakeProgram();
-        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics());
+        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()));
         var intrinsic = CreateRequest(
             program.GetMethod(StringLengthKey),
             CliTypeIdentity.Named(Assembly, "System", "String", isValueType: false));
@@ -222,7 +225,7 @@ public sealed class CallEmissionKindResolverTests
     public void ResolvesAsyncBindingAndFallsBackToDirectCall()
     {
         var program = new FakeProgram();
-        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics());
+        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()));
         CallEmissionRequest Bound(MethodDefinitionModel method)
         {
             var request = CreateRequest(method, CliTypeIdentity.Named(Assembly, "Test", "Type", isValueType: false));
@@ -259,7 +262,7 @@ public sealed class CallEmissionKindResolverTests
     [Fact]
     public void RejectsNullRequests()
     {
-        var resolver = new CallEmissionKindResolver(new FakeProgram(), new FakeIntrinsics());
+        var resolver = new CallEmissionKindResolver(new FakeProgram(), new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()));
 
         Assert.Throws<ArgumentNullException>(() =>
             resolver.Resolve(null!, new RecordingInstructionWriter()));

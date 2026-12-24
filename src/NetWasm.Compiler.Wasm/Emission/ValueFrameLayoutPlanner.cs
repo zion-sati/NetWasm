@@ -41,7 +41,7 @@ internal sealed record ValueFrameLayout(
 
     public ImmutableHashSet<int> DirectValueLoadOffsets { get; init; } = [];
 
-    // A value-type local kept in the caller's return buffer instead of the frame (ReturnBufferLocals).
+    // A value-type local kept in the caller's return buffer instead of the frame (ReturnBufferLocalFinder).
     public ReturnBufferLocal? ReturnBufferLocal { get; init; }
 
     public ImmutableDictionary<(int InstructionOffset, int ParameterIndex), int>
@@ -383,7 +383,7 @@ internal sealed class ValueFrameLayoutPlanner(
                 if (callSite.Unmanaged)
                 {
                     ReserveNativeCall(instruction, (nativeImports ?? NativeImportPlan.Empty)
-                        .CallSites.For(indirectSignature).Lowering, indirectSignature.ParameterTypes.Length + 1);
+                        .CallSites.For(indirectSignature).Lowering, indirectSignature.IndirectCallStackEffect().Pops);
                     continue;
                 }
                 if (indirectSignature.ReturnSignatureType.StackKind == CliValueKind.ValueType)
@@ -594,7 +594,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     throw new CompilerException(new(DiagnosticCode.CompilerInvariant,
                         "A native call has no published ABI plan.", calledMethod.Name, instruction.Offset));
                 ReserveNativeCall(instruction, native.Abi.Lowering,
-                    checked(callSignature.ParameterTypes.Length + (calledMethod.IsStatic ? 0 : 1)));
+                    callSignature.ArgumentCount(!calledMethod.IsStatic));
                 return;
             }
             var receiverType = instruction.Operand is CilOperand.MethodInstance receiver

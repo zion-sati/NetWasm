@@ -11,37 +11,7 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // such a load with its value share this rule.
 internal static class StaticFieldConstantLoads
 {
-    // The type a field of this signature holds a constant as: the reference type itself, a
-    // primitive, or an enum's underlying primitive; null for any other, as a struct or a pointer.
-    public static (bool Reference, CliTypeIdentity Type)? Storage(
-        CliTypeIdentity signature,
-        ITypeDefinitionResolver typeDefinitions)
-    {
-        if (signature is
-            {
-                IsValueType: false, Shape: not (CliTypeShape.GenericTypeParameter or
-                CliTypeShape.GenericMethodParameter or CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer or
-                CliTypeShape.FunctionPointer or CliTypeShape.Modified)
-            })
-        {
-            return (true, signature);
-        }
-        if (signature.Shape == CliTypeShape.Primitive) return (false, signature);
-        if (signature.Shape != CliTypeShape.Named || !signature.IsValueType) return null;
-        var definition = typeDefinitions.ResolveTypeIdentity(signature);
-        return definition.IsEnum && definition.EnumUnderlyingType.Shape == CliTypeShape.Primitive
-            ? (false, definition.EnumUnderlyingType)
-            : null;
-    }
-
     // The evaluation stack kind a constant of this storage is held as.
-    // Whether the unwritten-field fold folds a load of the field when nothing writes it: a static field with no
-    // initial data, not a literal, of a type whose default has a constant load. The reducer folds these, and the early
-    // cutoff declines an edited method reading one the last compile left unwritten.
-    public static bool HoldsFoldableDefault(FieldDefinitionModel field, ITypeDefinitionResolver typeDefinitions) =>
-        field.IsStatic && !field.IsLiteral && field.InitialData.IsDefaultOrEmpty &&
-        Storage(field.SignatureType, typeDefinitions) is not null;
-
     public static CliValueKind StackKind(bool reference, CliTypeIdentity type) =>
         reference ? CliValueKind.ManagedReference : type.StackKind is CliValueKind.F4 ? CliValueKind.F8 : type.StackKind;
 

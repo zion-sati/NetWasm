@@ -32,4 +32,8 @@ internal sealed class ReachableMethodAnalysisSlot(ReachableMethodRequest request
     internal bool TryCancel() => Interlocked.CompareExchange(ref _state, Cancelled, Queued) == Queued;
 
     internal void Complete() => Interlocked.Exchange(ref _state, Done);
+
+    // A request answered before anyone runs it: done from the start.
+    internal static ReachableMethodAnalysisSlot Answered(ReachableMethodRequest request, ReachableMethodAnalysis analysis) =>
+        new(request) { Analysis = analysis, _state = Done };
 }

@@ -16,7 +16,7 @@ internal sealed class UnsafeAccessorSignatureReader(
     {
         ArgumentNullException.ThrowIfNull(method);
         var assembly = assemblies[method.Key.Assembly.Name];
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader,
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader,
             assembly.AssemblyIdentityAliases, preserveCustomModifiers: true);
         return assembly.Reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(method.Key.MetadataToken))
             .DecodeSignature(provider, genericContext: null);
@@ -26,7 +26,7 @@ internal sealed class UnsafeAccessorSignatureReader(
     {
         ArgumentNullException.ThrowIfNull(field);
         var assembly = assemblies[field.Key.Assembly.Name];
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader,
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader,
             assembly.AssemblyIdentityAliases, preserveCustomModifiers: true);
         return assembly.Reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(field.Key.MetadataToken))
             .DecodeSignature(provider, genericContext: null);

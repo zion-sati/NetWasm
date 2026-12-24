@@ -4,7 +4,7 @@
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Support;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
@@ -18,7 +18,8 @@ internal sealed class HostObjectJavaScriptImportResultMarshaller(
     IStackLocalResolver stackLocals,
     IInteropHandleReleaser interopHandles,
     IAllocationResultValidator allocations,
-    IAddressInstructionEmitter addresses) : IJavaScriptImportResultEmitter
+    IAddressInstructionEmitter addresses,
+    IObjectAllocationCallEmitter allocationCalls) : IJavaScriptImportResultEmitter
 {
     public void Emit(JavaScriptImportResultRequest request, IWasmInstructionWriter code)
     {
@@ -49,7 +50,7 @@ internal sealed class HostObjectJavaScriptImportResultMarshaller(
         var objectLayout = typeLayouts.GetObjectLayout(signature.ReturnSignatureType);
         if (target.ObjectAllocation is { } policy)
         {
-            ObjectAllocationCall.Emit(code, addresses, runtimeImports, policy, objectLayout);
+            allocationCalls.Emit(code, policy, objectLayout);
         }
         else
         {

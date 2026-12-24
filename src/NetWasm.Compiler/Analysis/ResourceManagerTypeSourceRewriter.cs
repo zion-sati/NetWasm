@@ -19,9 +19,23 @@ internal sealed class ResourceManagerTypeSourceRewriter(
     ITypeDefinitionResolver typeDefinitions,
     IMethodRepository methods,
     IMethodInstanceResolver methodInstances,
-    ISymbolFormatter symbols) : IMethodRewriteRule
+    ISymbolFormatter symbols,
+    IRuntimeTypeNameReader names) : IMethodRewriteRule
 {
     private const string ResourceManager = "System.Resources.ResourceManager";
+
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ??
+        throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
+        throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly IMethodRepository _methods = methods ??
+        throw new ArgumentNullException(nameof(methods));
+    private readonly IMethodInstanceResolver _methodInstances = methodInstances ??
+        throw new ArgumentNullException(nameof(methodInstances));
+    private readonly ISymbolFormatter _symbols = symbols ??
+        throw new ArgumentNullException(nameof(symbols));
+    private readonly IRuntimeTypeNameReader _names = names ??
+        throw new ArgumentNullException(nameof(names));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -50,31 +64,31 @@ internal sealed class ResourceManagerTypeSourceRewriter(
 
     private bool IsTypeFromHandle(CilInstruction instruction) =>
         instruction.Operation == CilOperation.Call &&
-        calledMethods.Resolve(instruction) is { Definition: { Name: "GetTypeFromHandle", IsStatic: true } } method &&
-        symbols.Format(method.Definition.DeclaringType) == "System.Type";
+        _calledMethods.Resolve(instruction) is { Definition: { Name: "GetTypeFromHandle", IsStatic: true } } method &&
+        _symbols.Format(method.Definition.DeclaringType) == "System.Type";
 
     private MethodInstanceModel? TypeSourceConstructor(CilInstruction instruction) =>
         instruction.Operation == CilOperation.NewObject &&
-        calledMethods.Resolve(instruction) is { Definition: { Name: ".ctor", IsStatic: false } } constructor &&
+        _calledMethods.Resolve(instruction) is { Definition: { Name: ".ctor", IsStatic: false } } constructor &&
         constructor.Signature.ParameterSignatureTypes is [{ FullName: "System.Type" }] &&
-        symbols.Format(constructor.Definition.DeclaringType) == ResourceManager
+        _symbols.Format(constructor.Definition.DeclaringType) == ResourceManager
             ? constructor
             : null;
 
     private MethodInstanceModel? Constructor(MethodInstanceModel typeSource)
     {
-        var constructor = typeDefinitions.ResolveTypeIdentity(typeSource.DeclaringType).Methods
-            .Select(methods.GetMethod)
+        var constructor = _typeDefinitions.ResolveTypeIdentity(typeSource.DeclaringType).Methods
+            .Select(_methods.GetMethod)
             .SingleOrDefault(method => method.Name == ".ctor" && !method.IsStatic &&
                 method.Signature.ParameterSignatureTypes is [{ FullName: "System.RuntimeTypeHandle" }, { CanonicalName: "primitive:string" }]);
-        return constructor is null ? null : methodInstances.ResolveMethodInstance(
-            constructor.Key.Assembly, constructor.Key.MetadataToken, symbols.Format(constructor), 0);
+        return constructor is null ? null : _methodInstances.ResolveMethodInstance(
+            constructor.Key.Assembly, constructor.Key.MetadataToken, _symbols.Format(constructor), 0);
     }
 
     // Upstream's ResourceManager(Type): Type.Namespace, a dot, then Type.Name, as the program's type names give them.
     private string BaseName(CliTypeIdentity source)
     {
-        var (name, @namespace) = RuntimeTypeNameFormatter.NameAndNamespace(source, typeDefinitions);
+        var (name, @namespace) = _names.Read(_typeDefinitions.ResolveTypeIdentity(source));
         return @namespace is null ? name : $"{@namespace}.{name}";
     }
 }

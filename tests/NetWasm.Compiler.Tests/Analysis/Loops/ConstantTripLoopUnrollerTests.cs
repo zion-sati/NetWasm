@@ -65,6 +65,43 @@ public sealed class ConstantTripLoopUnrollerTests
         Assert.Equal([true, true, true, false], returns.Select(static instruction => instruction.Suspends));
     }
 
+    // A store through the counter's address could change how often the loop runs.
+    [Fact]
+    public void ACounterWhoseAddressIsTakenIsNotUnrolled()
+    {
+        var body = Body();
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(0, body.Instructions[0] with { Operation = CilOperation.LoadLocalAddress }),
+        };
+
+        Assert.Same(body, new ConstantTripLoopUnroller(enabled: true).Rewrite(body));
+    }
+
+    // A protected region holds the whole loop or none of it: where its try, its handler or its filter starts inside, the
+    // copies could not each have it.
+    [Theory]
+    [InlineData("around", true)]
+    [InlineData("try", false)]
+    [InlineData("handler", false)]
+    [InlineData("filter", false)]
+    public void OnlyARegionAroundTheLoopIsKept(string inside, bool unrolls)
+    {
+        var body = Body();
+        var within = body.Instructions.First(static instruction => instruction.Operation == CilOperation.Call).Offset;
+        var (first, last) = (body.Instructions[0].Offset, body.Instructions[^1].Offset);
+        body = body with
+        {
+            ExceptionRegions =
+            [
+                new(CilExceptionRegionKind.Filter, inside == "try" ? within : first, 1, inside == "handler" ? within : last, 1, null,
+                    inside == "filter" ? within : last),
+            ],
+        };
+
+        Assert.Equal(unrolls, !ReferenceEquals(body, new ConstantTripLoopUnroller(enabled: true).Rewrite(body)));
+    }
+
     // i in local 0, sum in local 1; the argument is the starting sum. With returnsFromTheBody, the body returns the sum
     // when the call answers zero.
     private static CilMethodBody Body(bool returnsFromTheBody = false)

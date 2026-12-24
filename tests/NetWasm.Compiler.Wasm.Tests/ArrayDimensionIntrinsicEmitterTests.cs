@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -39,7 +40,7 @@ public sealed class ArrayDimensionIntrinsicEmitterTests
         var addresses = new RecordingAddressEmitter();
         var exceptions = new RecordingExceptionEmitter();
         var validator = ThroughReceiverContract(
-            new ArrayReceiverValidator(exceptions, addresses));
+            new ArrayReceiverValidator(exceptions, addresses, new ReceiverNullProver()));
         var request = CreateRuntimeIntrinsicRequest(
             RuntimeIntrinsic.ArrayRank,
             [CliValueKind.ManagedReference]);
@@ -59,7 +60,7 @@ public sealed class ArrayDimensionIntrinsicEmitterTests
         var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayRank, [CliValueKind.ManagedReference]);
         request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
 
-        new ArrayRankIntrinsicEmitter(new ArrayReceiverValidator(exceptions, addresses), WasmRuntimeImports.CreateCatalog())
+        new ArrayRankIntrinsicEmitter(new ArrayReceiverValidator(exceptions, addresses, new ReceiverNullProver()), WasmRuntimeImports.CreateCatalog())
             .Emit(request, GetCodeWriter(request.Instruction));
 
         Assert.Empty(addresses.Operations);
