@@ -62,15 +62,20 @@ internal sealed class RuntimeAsyncAwaitEmitter : IRuntimeAsyncAwaitEmitter
         sequence.Add(Mark(site.Resume));
         // Resumed here: what this suspension kept comes back from the frame.
         sequence.AddRange(_restores.Emit(site, request.Frames, request.Frame));
+        // The activation is no longer being resumed: the state clears before anything here can throw. An exception the
+        // await rethrows goes on in a handler of the method's own, and the protected blocks and loops it enters from
+        // there dispatch on a nonzero state to an await inside them, which would resume one that never suspended.
+        sequence.AddRange([Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), Store(locals.State)]);
         if (site.VirtualCallOffset is not null)
         {
-            // An override that did not take the call left its result in its task: it goes to the slot now.
+            // An override that did not take the call left its result in its task: it goes to the slot now, or its
+            // exception is thrown.
             sequence.AddRange([
                 Address(site.Temporary),
                 Call(runtime.Resolve(new RuntimeAsyncMember.ForAwaited("VirtualResumed", site.Temporary.Type))),
             ]);
         }
-        sequence.AddRange([Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), Store(locals.State), Mark(done)]);
+        sequence.Add(Mark(done));
         sequence.AddRange(site.Spills.Select(spill => Load(spill)));
         sequence.AddRange(_takes.Emit(site));
         return [.. sequence];
