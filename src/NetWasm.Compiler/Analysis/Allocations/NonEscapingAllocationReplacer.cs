@@ -31,16 +31,20 @@ internal interface INonEscapingAllocationReplacer
 // and inlining copies the receiver into a local per call, so every load must
 // see the newest object: an allocation makes its local fresh and every other
 // stale, a copy carries freshness, and a load of a stale local keeps the
-// allocations. Field locals then always hold the newest object's fields.
+// allocations. Field locals then always hold the newest object's fields. A class
+// that places its own fields can lay one over another, so a store to one changes
+// the other: an object of it stays.
 internal sealed class NonEscapingAllocationReplacer(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     ICalleeMethodBodyReader methodBodies,
     ICalledMethodResolver calledMethods,
+    ITypeRepository types,
     IFieldRepository fields,
     IFinalizerResolver finalizers,
     IMethodInitializationTriggerClassifier initializationTriggers,
     IStackValueConsumerFinder consumers,
+    INonFallthroughEntryFinder entries,
     bool enabled) : INonEscapingAllocationReplacer
 {
     // Constructor chains are short; deeper ones stay allocations.
@@ -50,11 +54,13 @@ internal sealed class NonEscapingAllocationReplacer(
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly ICalleeMethodBodyReader _methodBodies = methodBodies ?? throw new ArgumentNullException(nameof(methodBodies));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IFinalizerResolver _finalizers = finalizers ?? throw new ArgumentNullException(nameof(finalizers));
     private readonly IMethodInitializationTriggerClassifier _initializationTriggers = initializationTriggers ??
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly object _finalizerLock = new();
 
     // What a constructor leaves in a field: an argument, or a constant.
@@ -78,7 +84,7 @@ internal sealed class NonEscapingAllocationReplacer(
         {
             return body;
         }
-        var entries = InstructionEntries.Of(body);
+        var entries = _entries.Find(body);
         var sites = Sites(body, entries);
         if (sites.Count == 0)
         {
@@ -94,7 +100,7 @@ internal sealed class NonEscapingAllocationReplacer(
         return groups.Length == 0 ? body : Apply(body, groups);
     }
 
-    private List<Site> Sites(CilMethodBody body, HashSet<int> entries)
+    private List<Site> Sites(CilMethodBody body, IReadOnlySet<int> entries)
     {
         var sites = new List<Site>();
         for (var index = 0; index + 1 < body.Instructions.Length; index++)
@@ -163,12 +169,12 @@ internal sealed class NonEscapingAllocationReplacer(
                     break;
                 case { Operation: CilOperation.StoreField } when stack.Count == 2 &&
                     stack.Pop() is { Object: false } value && stack.Pop().Object &&
-                    Field(instruction) is var (field, type) && Supported(type):
+                    Field(instruction) is var (field, owner, type) && Supported(owner, type):
                     stores.Add(new(field, type, value.Argument, value.Constant));
                     break;
                 case { Operation: CilOperation.Call } when
                     _calledMethods.Resolve(instruction) is { Definition: { IsStatic: false, Name: ".ctor" } } chained &&
-                    stack.Count == chained.Signature.ParameterTypes.Length + 1 &&
+                    stack.Count == chained.ArgumentCount &&
                     stack.Reverse().First().Object && stack.Take(chained.Signature.ParameterTypes.Length).All(static value => !value.Object) &&
                     Stores(chained, depth + 1) is { } chainedStores:
                     var arguments = stack.Reverse().Skip(1).ToArray();
@@ -187,25 +193,31 @@ internal sealed class NonEscapingAllocationReplacer(
         return body.Instructions[^1].Operation == CilOperation.Return ? stores.ToImmutable() : null;
     }
 
-    // A field's definition and the type of its value.
-    private (EntityKey Field, CliTypeIdentity Type) Field(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.FieldInstance { Value: var field }
-            ? (field.Definition.Key, field.FieldType)
-            : (CilOperands.FieldKey(instruction.Operand), _fields.GetField(CilOperands.FieldKey(instruction.Operand)).SignatureType);
+    // A field's definition, the type that declares it and the type of its value.
+    private (EntityKey Field, EntityKey Owner, CliTypeIdentity Type) Field(CilInstruction instruction)
+    {
+        if (instruction.Operand is CilOperand.FieldInstance { Value: var field })
+        {
+            return (field.Definition.Key, field.Definition.DeclaringType, field.FieldType);
+        }
+        var definition = _fields.GetField(CilOperands.FieldKey(instruction.Operand));
+        return (definition.Key, definition.DeclaringType, definition.SignatureType);
+    }
 
     // Values a local holds as they are, without the truncation a narrow
-    // field's store performs or a struct's copy.
-    private static bool Supported(CliTypeIdentity type) =>
+    // field's store performs or a struct's copy, in fields that share no storage.
+    private bool Supported(EntityKey owner, CliTypeIdentity type) =>
         !type.ContainsGenericParameters &&
         type.StackKind is CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or CliValueKind.ManagedReference &&
         type.CanonicalName is not ("primitive:u1" or "primitive:i1" or "primitive:u2" or "primitive:i2" or "primitive:bool" or
-            "primitive:char");
+            "primitive:char") &&
+        _types.GetTypeDefinition(owner).LayoutKind != CliTypeLayoutKind.Explicit;
 
     private Group? Plan(
         CilMethodBody body,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
         StackSlotProducers producers,
-        HashSet<int> entries,
+        IReadOnlySet<int> entries,
         ImmutableArray<Site> sites)
     {
         var instructions = body.Instructions;
@@ -252,7 +264,7 @@ internal sealed class NonEscapingAllocationReplacer(
                     return null;
                 case CilOperation.LoadLocal:
                     if (Consumption(body, entryStacks, producers, entries, members, index) is not { } use ||
-                        use.Field is { } field && !Record(fieldTypes, field, Field(instructions[use.Consumer]).Type))
+                        use.Field is not null && !Record(fieldTypes, Field(instructions[use.Consumer])))
                     {
                         return null;
                     }
@@ -268,18 +280,18 @@ internal sealed class NonEscapingAllocationReplacer(
     }
 
     // A field's type is recorded once and must be one a local holds as is.
-    private static bool Record(Dictionary<EntityKey, CliTypeIdentity> fieldTypes, EntityKey field, CliTypeIdentity type)
+    private bool Record(Dictionary<EntityKey, CliTypeIdentity> fieldTypes, (EntityKey Key, EntityKey Owner, CliTypeIdentity Type) field)
     {
-        if (!Supported(type))
+        if (!Supported(field.Owner, field.Type))
         {
             return false;
         }
-        fieldTypes.TryAdd(field, type);
+        fieldTypes.TryAdd(field.Key, field.Type);
         return true;
     }
 
     // ldloc of a member followed by stloc, which nothing else reaches.
-    private static bool IsCopy(ImmutableArray<CilInstruction> instructions, HashSet<int> entries, HashSet<int> members, int store) =>
+    private static bool IsCopy(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, HashSet<int> members, int store) =>
         store > 0 && instructions[store].Operation == CilOperation.StoreLocal && !entries.Contains(instructions[store].Offset) &&
         instructions[store - 1] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var source } } &&
         members.Contains(source);
@@ -289,7 +301,7 @@ internal sealed class NonEscapingAllocationReplacer(
         CilMethodBody body,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
         StackSlotProducers producers,
-        HashSet<int> entries,
+        IReadOnlySet<int> entries,
         HashSet<int> members,
         int load)
     {
@@ -502,6 +514,7 @@ internal sealed class NonEscapingAllocationReplacer(
                 {
                     OriginalOffset = instruction.SourceOffset,
                     CallSite = kept ? instruction.CallSite : 0,
+                    InlinedFrom = instruction.InlinedFrom,
                     Suspends = kept && instruction.Suspends,
                 });
             }

@@ -135,7 +135,7 @@ public sealed class FieldFlowSoundnessCorpusTests(CorrectnessTestRunner runner)
     }
 
     // From O1 the call names the one method where only its type can run it (final, or its type sealed), so the
-    // inliner sees it, and Oz and O3 inline Scale.Apply, which reads its field first; elsewhere it names the declaration
+    // inliner sees it and inlines Scale.Apply, which reads its field first; elsewhere it names the declaration
     // and the emitter calls the method directly. An audit build keeps the declaration, checked at the call. A final
     // method is named only where no call that depends on its receivers stays in the method (not in Call124 or Call125):
     // inlining renumbers the whole method, which then keeps no receivers of its own; and only a final method with no
@@ -149,11 +149,9 @@ public sealed class FieldFlowSoundnessCorpusTests(CorrectnessTestRunner runner)
     {
         using var assets = TestAssets.Create();
         var result = Compile(assets, optimization, audit, "Run", WasmTarget.Wasm32);
-        var named = audit ? "IOp" : "Scale";
 
-        var inlines = !audit && optimization is FinalWasmOptimization.Oz or FinalWasmOptimization.O3;
-        if (inlines) Assert.Empty(Calls(result, "Call0"));
-        else Assert.Equal(named, Owner(Assert.Single(Calls(result, "Call0"))));
+        if (audit) Assert.Equal("IOp", Owner(Assert.Single(Calls(result, "Call0"))));
+        else Assert.Empty(Calls(result, "Call0"));
         Assert.Equal(audit ? "Op" : "Square", Owner(Assert.Single(Calls(result, "Call1"))));
         Assert.Equal(audit ? "Gv55" : "GvA55", Owner(Assert.Single(Calls(result, "Call55"))));
         Assert.Equal("IOp", Owner(Assert.Single(Calls(result, "Call52"))));

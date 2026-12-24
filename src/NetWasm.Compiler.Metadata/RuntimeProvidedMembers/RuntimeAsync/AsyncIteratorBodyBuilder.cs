@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachines;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 
@@ -16,11 +17,8 @@ internal sealed class AsyncIteratorBodyBuilder(
     IManagedAssemblyResolver assemblies,
     IMethodRepository methods,
     IAsyncIteratorRewriter rewriter,
-    Func<IRuntimeAsyncMemberResolver> members,
-    ICilBodyLayout layout) : IStateMachineBodyBuilder
+    IKickoffAwaitBuilder awaits) : IStateMachineBodyBuilder
 {
-    private readonly Lazy<IRuntimeAsyncMemberResolver> _members = new(members);
-
     public CilMethodBody Build(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -40,7 +38,7 @@ internal sealed class AsyncIteratorBodyBuilder(
                 // MoveNext references a member its assembly lacks: the machine compiles as any other method and reports it.
             }
         }
-        return StateMachineShapes.Awaiting(_members.Value, layout, method, body);
+        return awaits.Build(method, body);
     }
 
     // A method of the same machine, instantiated as the member is.

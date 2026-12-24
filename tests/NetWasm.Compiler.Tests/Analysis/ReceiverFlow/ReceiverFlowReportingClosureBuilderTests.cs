@@ -17,7 +17,7 @@ public sealed class ReceiverFlowReportingClosureBuilderTests
     [Fact]
     public void AClosureBuiltWithoutRootsIsAnalyzedFromNone()
     {
-        var program = new ReachableProgram(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty, [], [], [], [], [], [],
+        var program = new ReachableProgram(null, ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(), [], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
         var analyzer = new RecordingAnalyzer();
         var builder = new ReceiverFlowReportingClosureBuilder(new FixedClosure(program), analyzer, UnrecordedAnalysisStepRecorder.Instance);

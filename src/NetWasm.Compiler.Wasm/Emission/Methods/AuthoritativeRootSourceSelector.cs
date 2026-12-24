@@ -21,13 +21,15 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 // a store runs on every path and a publication only on one that may collect. A byref argument stays authoritative: it
 // keeps one value for the call unless stored, and a pointer is not tracked to skip its republication, which a value
 // type's instance methods and async MoveNext would otherwise pay at every safepoint for their receiver.
-internal sealed class AuthoritativeRootSourceSelector(IRootClearElisionPlanner clears, IRootValueElisionPlanner values) :
+internal sealed class AuthoritativeRootSourceSelector(IRootClearElisionPlanner clears, IRootValueElisionPlanner values,
+    IDeferredRootSelector deferredRoots) :
     IAuthoritativeRootSourceSelector
 {
     internal const int LoopWeight = 8;
 
     private readonly IRootClearElisionPlanner _clears = clears ?? throw new ArgumentNullException(nameof(clears));
     private readonly IRootValueElisionPlanner _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly IDeferredRootSelector _deferredRoots = deferredRoots ?? throw new ArgumentNullException(nameof(deferredRoots));
 
     public ImmutableHashSet<RootSource> Select(StructuredMethod method, MethodEmissionContext context, ArrayMetadataCachingPlan arrays)
     {
@@ -60,7 +62,7 @@ internal sealed class AuthoritativeRootSourceSelector(IRootClearElisionPlanner c
         foreach (var (offset, point) in roots.Safepoints)
         {
             zero.TryGetValue((offset, false), out var known);
-            var deferred = DeferredRoots.Of(roots, point, known);
+            var deferred = _deferredRoots.Select(roots, point, known);
             unchanged.TryGetValue(offset, out var skipped);
             foreach (var source in point.Roots)
             {

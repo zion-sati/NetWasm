@@ -24,10 +24,12 @@ public sealed class ArrayLoopUnrollingCompilationTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
             Optimization: FinalWasmOptimization.O3,
-            // Bulk idioms off: Sum would otherwise fold into one ArrayLoops call.
+            // Bulk idioms off: Sum would otherwise fold into one ArrayLoops call. Strength reduction off: a loop left
+            // as it is would read its elements through a reference the loop moves.
             OptimizationOverrides: new(
                 LoopUnrolling: enabled ? ManagedLoopUnrolling.Enabled : ManagedLoopUnrolling.Disabled,
-                ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled)));
+                ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
+                LoopStrengthReduction: ManagedLoopStrengthReduction.Disabled)));
         var floating = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "FloatSum");
         Assert.Equal(enabled ? 5 : 1,
             floating.Body.Instructions.Count(instruction => instruction.Operation == CilOperation.LoadArrayElement));
@@ -43,6 +45,40 @@ public sealed class ArrayLoopUnrollingCompilationTests
             pairs.Body.Instructions.SkipWhile(candidate => candidate != instruction).Skip(1).First().Operation == CilOperation.Duplicate));
         Assert.Equal(42, ExecuteWithStandardWasiNode(compilation.ApplicationModule,
             assets.Directory, 0, target, compilation.StaticDataEnd));
+    }
+
+    // The bound is tested once ahead of the unrolled copy, whose guard stops a group short of it.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void ABoundIsTestedOnceBeforeTheLoop(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("BoundTest", """
+            using System.Runtime.CompilerServices;
+            public static class EntryPoint
+            {
+                public static int Run(int unused) => Sevens(int.MinValue) == 0 && Sevens(10) == 63 ? 42 : 1;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Sevens(int count)
+                {
+                    byte sum = 0;
+                    for (var i = 1; i < count; i++) sum += 7;
+                    return sum;
+                }
+            }
+            """);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+
+        // Four copies and the original: the written guard is proven with the test ahead of it.
+        var sevens = compilation.Program.Methods.Values.Single(static method => method.Method.Definition.Name == "Sevens").Body;
+        Assert.Equal(5, sevens.Instructions.Count(static instruction =>
+            instruction is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 7 } }));
+        Assert.Equal(42, ExecuteWithStandardWasiNode(compilation.ApplicationModule,
+            assets.Directory, 0, WasmTarget.Wasm32, compilation.StaticDataEnd));
     }
 
     private const string Source = """

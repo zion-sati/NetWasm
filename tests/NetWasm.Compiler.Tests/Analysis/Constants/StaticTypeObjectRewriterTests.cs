@@ -163,6 +163,34 @@ public sealed class StaticTypeObjectRewriterTests
         Assert.Same(body, Rule(body).Rewrite(body));
     }
 
+    // A sealed type of a variant parameter can hold another instantiation of it where the argument is a reference type, as a
+    // Func<object> holds a Func<string>; variance never relates value types.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetTypeOnASealedVariantTypeNamesItOnlyOverAValueType(bool value)
+    {
+        var facts = new MethodFacts
+        {
+            Definition = new(TypeKey, "Fixture", "Leaf", false, [], [])
+            {
+                IsSealed = true,
+                GenericArity = 1,
+                GenericParameterVariances = [CliGenericVariance.Covariant],
+            },
+        };
+        var type = CliTypeIdentity.GenericInstantiation(Leaf, [value ? Shade : Text]);
+        var body = Body(
+            Instruction(0, CilOperation.LoadStaticField, new CilOperand.FieldInstance(Field(type))),
+            Instruction(1, CilOperation.GetObjectType),
+            Instruction(2, CilOperation.Return));
+
+        var rewritten = Rule(body, facts).Rewrite(body);
+
+        if (value) Assert.Equal(new CilOperand.ExactType(type), rewritten.Instructions[1].Operand);
+        else Assert.Same(body, rewritten);
+    }
+
     // Only the dynamic forms allocate a Type object; a receiver of one type can still be null.
     [Fact]
     public void StaticTypeObjectsAreNotSafepoints()
@@ -172,13 +200,13 @@ public sealed class StaticTypeObjectRewriterTests
         var objectType = Instruction(0, CilOperation.GetObjectType);
         var exact = Instruction(0, CilOperation.GetObjectType, new CilOperand.ExactType(Leaf));
 
-        Assert.True(CilSafepointClassifier.RequiresUnconditionalRootDecision(dynamicType));
-        Assert.True(CilSafepointClassifier.RequiresUnconditionalRootDecision(objectType));
-        Assert.False(CilSafepointClassifier.RequiresUnconditionalRootDecision(constant));
-        Assert.False(CilSafepointClassifier.RequiresUnconditionalRootDecision(exact));
-        Assert.True(CilSafepointClassifier.MayTransferControlExceptionally(dynamicType));
-        Assert.False(CilSafepointClassifier.MayTransferControlExceptionally(constant));
-        Assert.True(CilSafepointClassifier.MayTransferControlExceptionally(exact));
+        Assert.True(new UnconditionalSafepointClassifier().RequiresRootDecision(dynamicType));
+        Assert.True(new UnconditionalSafepointClassifier().RequiresRootDecision(objectType));
+        Assert.False(new UnconditionalSafepointClassifier().RequiresRootDecision(constant));
+        Assert.False(new UnconditionalSafepointClassifier().RequiresRootDecision(exact));
+        Assert.True(new ExceptionalTransferClassifier().MayTransfer(dynamicType));
+        Assert.False(new ExceptionalTransferClassifier().MayTransfer(constant));
+        Assert.True(new ExceptionalTransferClassifier().MayTransfer(exact));
     }
 
     private static ExactObjectTypeRewriter Rule(CilMethodBody body, MethodFacts? facts = null)

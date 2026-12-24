@@ -97,8 +97,6 @@ public sealed class WasmThrowPathCallScannerTests
     public void AnUndecodableInstructionThrows()
     {
         Assert.Throws<InvalidDataException>(() => new WasmThrowPathCallScanner().Callees(new byte[] { 0x00, 0x10 }));
-        Assert.Throws<ArgumentException>("position", () => WasmIndexOperandScanner.BranchLabels(new byte[] { 0x00, Drop, End }, 1, []));
-        Assert.Throws<ArgumentNullException>("labels", () => WasmIndexOperandScanner.BranchLabels(new byte[] { 0x00, Br, 0, End }, 1, null!));
     }
 
     private static byte[] Call(uint function) => [0x10, (byte)function];

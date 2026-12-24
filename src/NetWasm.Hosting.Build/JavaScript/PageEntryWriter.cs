@@ -65,6 +65,26 @@ public interface IPageEntryWriter
 
 public sealed partial class PageEntryWriter : IPageEntryWriter
 {
+    private readonly IJavaScriptExportDeclarer _exports;
+    private readonly IJavaScriptExportValidator _validator;
+
+    public PageEntryWriter()
+        : this(
+            new PageJavaScriptExportDeclarer(new PageJavaScriptExportParameterNamer()),
+            new JavaScriptExportValidator(
+                JavaScriptExportReservedNames.Page,
+                new PageUnsupportedJavaScriptExportDescriber()))
+    {
+    }
+
+    internal PageEntryWriter(
+        IJavaScriptExportDeclarer exports,
+        IJavaScriptExportValidator validator)
+    {
+        _exports = exports ?? throw new ArgumentNullException(nameof(exports));
+        _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+    }
+
     public void WriteHost(PageHostEntryRequest request)
     {
         ValidateHost(request);
@@ -197,7 +217,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         source.AppendLine("}");
     }
 
-    private static string Declaration(IEnumerable<WorkerJavaScriptExport> exports, bool fileMounts)
+    private string Declaration(IEnumerable<WorkerJavaScriptExport> exports, bool fileMounts)
     {
         var source = new StringBuilder();
         source.AppendLine("export interface NetWasmPagePlatformHooks {");
@@ -216,7 +236,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         source.AppendLine("  signal?: AbortSignal;");
         source.AppendLine("}");
         source.AppendLine("export interface NetWasmPageModule {");
-        JavaScriptExportSurface.AppendMembers(source, PageJavaScriptExportRealm.Instance, exports);
+        foreach (var export in exports) source.Append("  ").AppendLine(_exports.Declare(export));
         source.AppendLine("  close(): Promise<void>;");
         source.AppendLine("  readonly failure: Promise<unknown>;");
         source.AppendLine("}");
@@ -266,7 +286,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         }
     }
 
-    private static void ValidateModule(PageModuleRequest request)
+    private void ValidateModule(PageModuleRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateAbsolutePaths(request.OutputPath, request.DeclarationPath);
@@ -281,7 +301,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         {
             throw new ArgumentException("Page module publication contract is invalid.", nameof(request));
         }
-        JavaScriptExportSurface.Validate(PageJavaScriptExportRealm.Instance, request.Exports);
+        _validator.Validate(request.Exports);
     }
 
     // Distinct URLs relative to the module: a file name, or ./ or ../ segments and a path.

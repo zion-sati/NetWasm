@@ -68,11 +68,11 @@ public sealed class CheckedBinaryEmitterTests
     [InlineData(CilOperation.AddChecked, WasmTarget.Wasm64, CliValueKind.NativeInt,
         WasmOpcodes.I64Add, WasmOpcodes.I64LessThanSigned)]
     [InlineData(CilOperation.MultiplyChecked, WasmTarget.Wasm32, CliValueKind.I4,
-        WasmOpcodes.I32Multiply, WasmOpcodes.I32DivideSigned)]
+        WasmOpcodes.I32Multiply, WasmOpcodes.I64ExtendI32Signed)]
     [InlineData(CilOperation.MultiplyChecked, WasmTarget.Wasm64, CliValueKind.NativeInt,
         WasmOpcodes.I64Multiply, WasmOpcodes.I64DivideSigned)]
     [InlineData(CilOperation.MultiplyCheckedUnsigned, WasmTarget.Wasm32, CliValueKind.I4,
-        WasmOpcodes.I32Multiply, WasmOpcodes.I32DivideUnsigned)]
+        WasmOpcodes.I32Multiply, WasmOpcodes.I64ExtendI32Unsigned)]
     [InlineData(CilOperation.MultiplyCheckedUnsigned, WasmTarget.Wasm64, CliValueKind.I8,
         WasmOpcodes.I64Multiply, WasmOpcodes.I64DivideUnsigned)]
     public void EmitsEverySignedAndMultiplicationWidth(
@@ -93,6 +93,27 @@ public sealed class CheckedBinaryEmitterTests
         Assert.Contains(arithmeticOpcode, writer.ToArray());
         Assert.Contains(overflowOpcode, writer.ToArray());
         Assert.True(EmitterTestSupport.ContainsManagedThrow(writer.ToArray()));
+    }
+
+    [Theory]
+    [InlineData(CilOperation.MultiplyChecked, WasmOpcodes.I64ExtendI32Signed)]
+    [InlineData(CilOperation.MultiplyCheckedUnsigned, WasmOpcodes.I64ExtendI32Unsigned)]
+    public void ChecksA32BitProductWithAWideMultiplyNotADivide(CilOperation operation, byte extend)
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+        var emitter = ThroughContract(new CheckedBinaryEmitter(
+            WasmTargetLayout.Wasm32,
+            new ImplicitExceptionEmitter(layouts)));
+
+        emitter.Emit(writer, operation, CliValueKind.I4, 0, 1, 2, OptionalFunctionIndex.At(7));
+
+        var bytes = writer.ToArray();
+        Assert.Contains(WasmOpcodes.I64Multiply, bytes);
+        Assert.Equal(3, bytes.Count(b => b == extend));
+        Assert.DoesNotContain(WasmOpcodes.I32DivideSigned, bytes);
+        Assert.DoesNotContain(WasmOpcodes.I32DivideUnsigned, bytes);
+        Assert.True(EmitterTestSupport.ContainsManagedThrow(bytes));
     }
 
     [Theory]

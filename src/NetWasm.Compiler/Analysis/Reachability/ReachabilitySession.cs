@@ -45,6 +45,14 @@ internal sealed class ReachabilitySession : IDisposable
     // Bodies that replace methods cut at a generic cycle.
     private readonly Dictionary<string, CilMethodBody> _cycleBodies = new(StringComparer.Ordinal);
 
+    // The method instances EnqueueInstance has taken (by reference) and the types AddConstructedType has taken, with
+    // whether it kept an element modifier's identity: taking one again changes nothing (the ledger's sets only add, and
+    // a dependency path is the first one filed), and finding it here hashes no name, which each repeat used to do
+    // several times (about 2.5 s of the #253 SampleApp's closures on the M3). An instance joins only once it passed
+    // EnqueueInstance's check, which throws for an open generic each time.
+    private readonly HashSet<MethodInstanceModel> _enqueuedInstances = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<(CliTypeIdentity Type, bool RetainsElementModifier)> _constructedTypesTaken = [];
+
     internal ReachabilitySession(
         ReachabilityLedger state,
         ReachableMethodAnalysisSession methodAnalysis,
@@ -250,6 +258,7 @@ internal sealed class ReachabilitySession : IDisposable
 
     internal void EnqueueInstance(MethodInstanceModel method)
     {
+        if (_enqueuedInstances.Contains(method)) return;
         EnsureModuleInitialized(method.Definition.Key.Assembly);
         if (method.Definition.GenericArity != method.MethodArguments.Length ||
             method.DeclaringType.ContainsGenericParameters ||
@@ -263,6 +272,7 @@ internal sealed class ReachabilitySession : IDisposable
                 $"reachable method '{method.CanonicalName}' contains an unresolved " +
                 "generic parameter and requires a closed AOT specialization"));
         }
+        _enqueuedInstances.Add(method);
         if (method.IsConstructed)
         {
             AddConstructedIdentity(method.CanonicalName);
@@ -393,6 +403,7 @@ internal sealed class ReachabilitySession : IDisposable
         CliTypeIdentity type,
         bool retainElementModifierIdentity = false)
     {
+        if (!_constructedTypesTaken.Add((type, retainElementModifierIdentity))) return;
         _state.TypeDependencyPaths.TryAdd(type.CanonicalName, CurrentDependencyPath);
         var isElementModifier = type.Shape is
             CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer;

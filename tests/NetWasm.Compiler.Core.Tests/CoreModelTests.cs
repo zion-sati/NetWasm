@@ -448,6 +448,25 @@ public sealed class CoreModelTests
         Assert.True(new CilMethodBody(method, 0, [], default).Instructions.IsDefault);
     }
 
+    // A body's size, wherever a bound weighs it, leaves out its nops, which emit nothing.
+    [Fact]
+    public void AMethodBodysSizeLeavesOutItsNops()
+    {
+        var method = new MethodDefinitionModel(new EntityKey(Assembly, 0x0600000a), TypeKey, "Run", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var body = new CilMethodBody(method, 1, [],
+        [
+            new(0, 1, CilOperation.Nop, new CilOperand.None()),
+            new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(2, 3, CilOperation.Nop, new CilOperand.None()),
+            new(3, 4, CilOperation.Pop, new CilOperand.None()),
+            new(4, 5, CilOperation.Return, new CilOperand.None()),
+        ]);
+
+        Assert.Equal(3, body.NonNopInstructionCount);
+        Assert.Equal(0, (body with { Instructions = [body.Instructions[0]] }).NonNopInstructionCount);
+    }
+
     // Rewrites look instructions up by offset, so a body made or rewritten with two at one offset fails where it is
     // made; offsets that are distinct but out of order are kept.
     [Fact]
@@ -1144,4 +1163,28 @@ public sealed class CoreModelTests
         public ImmutableArray<int> StaticRootAddresses => [];
         public ImmutableArray<DataSegment> DataSegments => [];
     }
+
+    // The IL numbers an instance method's receiver before its parameters: the object, or a value type's address.
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public void AMethodsArgumentTypesStartWithItsReceiver(bool isStatic, bool isValueType, bool byReference)
+    {
+        var parameter = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
+        var type = CliTypeIdentity.Named(new("Arguments"), "Fixture", "Owner", isValueType);
+        var signature = MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void), parameter);
+        var method = new MethodInstanceModel(
+            new(new(new("Arguments"), 0x06000001), new(new("Arguments"), 0x02000001), "Use", isStatic, signature, 1), type, [], signature);
+
+        Assert.Equal(isStatic ? [parameter] : [byReference ? CliTypeIdentity.ManagedByReference(type) : type, parameter], method.GetArgumentTypes());
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public void ARegionProtectsTheOffsetsOfItsTry(int offset, bool expected) =>
+        Assert.Equal(expected, new CilExceptionRegion(CilExceptionRegionKind.Fault, 2, 4, 6, 1, null, null).Protects(offset));
 }

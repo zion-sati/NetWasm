@@ -154,20 +154,20 @@ public sealed class CompilerDiagnosticSnapshotBuilderTests
         var program = ValidationTestData.Program() with
         {
             Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty
-                .Add(method.Method.Definition.Key, method),
+                .Add(method.Method.Definition.Key, method).ToProgramDictionary(),
             Fields = ImmutableHashSet<EntityKey>.Empty.Add(
-                new EntityKey(ValidationTestData.Assembly, 0x04000001)),
+                new EntityKey(ValidationTestData.Assembly, 0x04000001)).ToProgramSet(),
             Exports = [new ProgramExport(
                 "export",
                 method.Method.Definition.Key)],
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty
-                .Add("constructed", method),
+                .Add("constructed", method).ToProgramDictionary(),
             ConstructedAllocatingMethods = ["constructed"],
             ConstructedTypes = [receiver],
             TypeTestSites = ImmutableDictionary<string, TypeTestSiteModel>.Empty
                 .Add(typeTestSite.Key, typeTestSite),
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                .Add(dispatch.Key, dispatch),
+                .Add(dispatch.Key, dispatch).ToProgramDictionary(),
             DelegateBindings = [delegateBinding],
         };
 
@@ -218,7 +218,7 @@ public sealed class CompilerDiagnosticSnapshotBuilderTests
         var program = ValidationTestData.Program() with
         {
             Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty
-                .Add(method.Method.Definition.Key, method),
+                .Add(method.Method.Definition.Key, method).ToProgramDictionary(),
         };
         var builder = Assert.IsAssignableFrom<ICompilerProgramSnapshotBuilder>(
             new CompilerProgramSnapshotBuilder(new CompilerCilOperandFormatter()));
@@ -260,7 +260,7 @@ public sealed class CompilerDiagnosticSnapshotBuilderTests
         var key = filtered.Method.Definition.Key;
         var program = ValidationTestData.Program() with
         {
-            Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(key, filtered),
+            Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(key, filtered).ToProgramDictionary(),
         };
 
         var snapshot = new CompilerProgramSnapshotBuilder(
@@ -309,7 +309,7 @@ public sealed class CompilerDiagnosticSnapshotBuilderTests
         {
             Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(
                 caught.Method.Definition.Key,
-                caught),
+                caught).ToProgramDictionary(),
         };
 
         using var snapshot = JsonDocument.Parse(Serialize(

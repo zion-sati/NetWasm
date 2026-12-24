@@ -43,14 +43,10 @@ internal sealed class ConditionalStoreMerger(IFieldRepository fields, bool enabl
         List<CilInstruction>[]? replacements = null;
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
-        var claimed = new HashSet<int>();
         for (var branch = 0; branch < instructions.Length; branch++)
         {
-            if (Diamond(instructions, indices, targets, branch) is not var (elseStart, end, store, owner, type) ||
-                Enumerable.Range(branch, end - branch + 1).Any(claimed.Contains))
-            {
-                continue;
-            }
+            // A diamond holds no other conditional branch, so no two overlap.
+            if (Diamond(instructions, indices, targets, branch) is not var (elseStart, end, store, owner, type)) continue;
             replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
             locals.Add(type.StackKind);
             localTypes.Add(type);
@@ -77,7 +73,6 @@ internal sealed class ConditionalStoreMerger(IFieldRepository fields, bool enabl
                 new(0, 1, CilOperation.LoadLocal, new CilOperand.Index(value)),
                 store,
             ];
-            claimed.UnionWith(Enumerable.Range(branch, end - branch + 1));
         }
         return replacements is null
             ? body

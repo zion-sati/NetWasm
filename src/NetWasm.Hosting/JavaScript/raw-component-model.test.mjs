@@ -105,6 +105,49 @@ test("a file's contents: the guest reads a stream the host supplies", async () =
   assert.throws(() => model.lowerStream(1, bytes), /not iterable/);
 });
 
+test("a wait without an event ends the operation it was for", async () => {
+  const { model, write, read, event } = instance();
+  const set = model.root["[waitable-set-new]"]();
+  // As the guest's synchronous APIs wait: join, wait, leave.
+  const waitInVain = (waitable, address) => {
+    model.root["[waitable-join]"](waitable, set);
+    assert.equal(model.root["[waitable-set-wait]"](set, 0), 0);
+    model.root["[waitable-join]"](waitable, 0);
+    write(address, [9, 9, 9, 9]);
+  };
+  const later = () => Promise.withResolvers();
+
+  const chunk = later();
+  const stream = model.lowerStream((async function* () { yield await chunk.promise; })(), bytes);
+  assert.equal(model.stream.read(bytes, stream, 100, 4), 0xffffffff);
+  waitInVain(stream, 100);
+  chunk.resolve(Uint8Array.of(1, 2, 3));
+  await settle();
+  assert.deepEqual(read(100, 4), [9, 9, 9, 9]);
+  // The data waits for the next read.
+  assert.equal(model.stream.read(bytes, stream, 200, 4), (3 << 4) | 0);
+  assert.deepEqual(read(200, 3), [1, 2, 3]);
+
+  const value = later();
+  const future = model.lowerFuture(value.promise, u32);
+  assert.equal(model.future.read(u32, future, 100), 0xffffffff);
+  waitInVain(future, 100);
+  value.resolve(5);
+  await settle();
+  assert.deepEqual(read(100, 4), [9, 9, 9, 9]);
+  assert.equal(model.future.read(u32, future, 200), 0);
+  assert.deepEqual(event(200)[0], 5);
+
+  const result = later();
+  const status = model.callAsync(() => result.promise, answer => write(100, answer));
+  assert.equal(status & 0xf, 1);
+  waitInVain(status >>> 4, 100);
+  result.resolve([1, 2, 3, 4]);
+  await settle();
+  assert.deepEqual(read(100, 4), [9, 9, 9, 9]);
+  model.root["[subtask-drop]"](status >>> 4);
+});
+
 test("pending host reads end when the guest drops its end or the host disposes its reader", async () => {
   const { model, read, split } = instance();
   const [readable, writable] = split(model.stream.new(bytes));

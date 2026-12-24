@@ -4,6 +4,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 
@@ -13,6 +15,8 @@ internal static class ObjectInstructionServiceCollectionExtensions
         this IServiceCollection services)
     {
         services.AddSingleton<INullableTypeResolver, NullableTypeResolver>();
+        services.AddSingleton<IObjectAllocationCallEmitter, ObjectAllocationCallEmitter>();
+        services.AddSingleton<IRunAllocationEmitter, RunAllocationEmitter>();
         services.AddSingleton<INullableBoxEmitter, NullableBoxEmitter>();
         services.AddSingleton<INullableUnboxAnyEmitter, NullableUnboxAnyEmitter>();
         services.AddSingleton<IBoxedValueTypeValidator, BoxedValueTypeValidator>();
@@ -24,6 +28,24 @@ internal static class ObjectInstructionServiceCollectionExtensions
         services.AddSingleton<IArrayLengthAdapter, ArrayLengthAdapter>();
         services.AddSingleton<IArrayIndexAdapter, ArrayIndexAdapter>();
         services.AddInstructionCommandProvider<ArrayInstructionEmitter>();
+        services.AddSingleton<IEvaluationStackLocalReader, EvaluationStackLocalReader>();
+        services.AddSingleton<IBoundsProofReader, BoundsProofReader>();
+        services.AddSingleton<IRectangularAddressSiteReader, RectangularAddressSiteReader>();
+        services.AddSingleton<IConditionalExceptionEmitter, ConditionalExceptionEmitter>();
+        services.AddSingleton<IArrayNullCheckEmitter, ArrayNullCheckEmitter>();
+        services.AddSingleton<IReadonlyPrefixReader, ReadonlyPrefixReader>();
+        services.AddSingleton<IElementTypeCheckEmitter, ElementTypeCheckEmitter>();
+        services.AddSingleton<IElementSizeReader, ElementSizeReader>();
+        services.AddSingleton<IArrayDataPointerEmitter, ArrayDataPointerEmitter>();
+        services.AddSingleton<IScaledOffsetEmitter, ScaledOffsetEmitter>();
+        services.AddSingleton<IRankOneIndexNormalizer, RankOneIndexNormalizer>();
+        services.AddSingleton<IRankOneAddressEmitter, RankOneAddressEmitter>();
+        services.AddSingleton<IRectangularShapeReader, RectangularShapeReader>();
+        services.AddSingleton<IDimensionLengthEmitter, DimensionLengthEmitter>();
+        services.AddSingleton<IDimensionIndexNormalizer, DimensionIndexNormalizer>();
+        services.AddSingleton<IDimensionBoundsCheckEmitter, DimensionBoundsCheckEmitter>();
+        services.AddSingleton<IRowMajorOffsetEmitter, RowMajorOffsetEmitter>();
+        services.AddSingleton<IMultiDimensionAddressEmitter, MultiDimensionAddressEmitter>();
         services.AddSingleton<IRectangularArrayElementAddressEmitter,
             RectangularArrayElementAddressEmitter>();
         services.AddInstructionCommandProvider<RectangularArrayAllocationEmitter>();

@@ -205,7 +205,7 @@ internal static class SimdVectorIntrinsicClassifier
     }
 
     private static bool IsNumericsVector(CliTypeIdentity type) =>
-        type.Shape == CliTypeShape.Named && type.FullName is
+        type.Shape == CliTypeShape.Named && type.CoreLibFullName is
             "System.Numerics.Vector2" or "System.Numerics.Vector3" or "System.Numerics.Vector4" or
             "System.Numerics.Quaternion" or "System.Numerics.Plane";
 
@@ -307,9 +307,9 @@ internal static class SimdVectorIntrinsicClassifier
 
     internal static bool IsVector(CliTypeIdentity type) =>
         type.Shape == CliTypeShape.GenericInstantiation &&
-        type.ElementType!.FullName is Vector128OfT or VectorOfT;
+        type.ElementType!.CoreLibFullName is Vector128OfT or VectorOfT;
 
     // A Vector64<T>, half of a Vector128<T>.
     private static bool IsHalf(CliTypeIdentity type) =>
-        type.Shape == CliTypeShape.GenericInstantiation && type.ElementType!.FullName is Vector64OfT;
+        type.Shape == CliTypeShape.GenericInstantiation && type.ElementType!.CoreLibFullName is Vector64OfT;
 }

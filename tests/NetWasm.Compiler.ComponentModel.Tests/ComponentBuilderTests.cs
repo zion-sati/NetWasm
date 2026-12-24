@@ -25,7 +25,7 @@ public sealed class ComponentBuilderTests
             new RecordingImportValidator(),
             manifests,
             new WitWorldSpecifierFormatter(),
-            components));
+            components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         var request = new ComponentBuildRequest(
             "application.wasm",
             "runtime.wasm",
@@ -73,7 +73,7 @@ public sealed class ComponentBuilderTests
             new RecordingImportValidator(),
             new RecordingManifestBuilder(),
             new WitWorldSpecifierFormatter(),
-            components));
+            components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         var entryPoint = new ManagedExecutableEntryPointAbi(
             ManagedExecutableParameterShape.StringArray,
             ManagedExecutableReturnShape.ExitCode,
@@ -103,7 +103,7 @@ public sealed class ComponentBuilderTests
             new RecordingImportValidator(),
             new RecordingManifestBuilder(),
             new WitWorldSpecifierFormatter(),
-            components)).Build(new ComponentBuildRequest(
+            components, new WitWorldSelector(new WitWorldSpecifierFormatter()))).Build(new ComponentBuildRequest(
             "application.wasm",
             "runtime.wasm",
             "command.wit",
@@ -128,7 +128,7 @@ public sealed class ComponentBuilderTests
             new RecordingImportValidator(),
             new RecordingManifestBuilder(),
             new WitWorldSpecifierFormatter(),
-            new RecordingPackager()));
+            new RecordingPackager(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
 
         Assert.Throws<ArgumentNullException>(() => builder.Build(null!));
     }
@@ -145,17 +145,19 @@ public sealed class ComponentBuilderTests
         var components = new RecordingPackager();
 
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(null!, worlds, imports, manifests, specifiers, components));
+            new ComponentBuilder(null!, worlds, imports, manifests, specifiers, components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, null!, imports, manifests, specifiers, components));
+            new ComponentBuilder(documents, null!, imports, manifests, specifiers, components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, null!, manifests, specifiers, components));
+            new ComponentBuilder(documents, worlds, null!, manifests, specifiers, components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, imports, null!, specifiers, components));
+            new ComponentBuilder(documents, worlds, imports, null!, specifiers, components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, imports, manifests, null!, components));
+            new ComponentBuilder(documents, worlds, imports, manifests, null!, components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, imports, manifests, specifiers, null!));
+            new ComponentBuilder(documents, worlds, imports, manifests, specifiers, null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ComponentBuilder(documents, worlds, imports, manifests, specifiers, components, null!));
     }
 
     // The application and runtime modules' imports are checked against the import modules before any manifest is
@@ -173,7 +175,7 @@ public sealed class ComponentBuilderTests
             imports,
             manifests,
             new WitWorldSpecifierFormatter(),
-            components));
+            components, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         var request = new ComponentBuildRequest(
             "application.wasm",
             "runtime.wasm",
@@ -195,7 +197,7 @@ public sealed class ComponentBuilderTests
             imports,
             rejected,
             new WitWorldSpecifierFormatter(),
-            unpackaged));
+            unpackaged, new WitWorldSelector(new WitWorldSpecifierFormatter())));
 
         Assert.Same(imports.Failure, Assert.Throws<InvalidOperationException>(() => failing.Build(request)));
         Assert.Null(rejected.Inputs);

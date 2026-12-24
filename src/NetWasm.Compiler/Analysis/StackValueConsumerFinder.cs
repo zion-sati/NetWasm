@@ -14,14 +14,14 @@ internal interface IStackValueConsumerFinder
     // or null when something reads it first or an instruction is not followed.
     // Instructions at the offsets in entries start blocks. A value the producer
     // pushed beneath others it pushed, as dup's first copy, has those above it.
-    int? Find(ImmutableArray<CilInstruction> instructions, HashSet<int> entries, int producer, int above = 0);
+    int? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0);
 }
 
 internal sealed class StackValueConsumerFinder(IStackEffectResolver effects) : IStackValueConsumerFinder
 {
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
 
-    public int? Find(ImmutableArray<CilInstruction> instructions, HashSet<int> entries, int producer, int above = 0)
+    public int? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0)
     {
         // Values pushed above the producer's. A body ends in a branch, return or
         // throw, whose stack effects are not followed, so the walk stops within it.

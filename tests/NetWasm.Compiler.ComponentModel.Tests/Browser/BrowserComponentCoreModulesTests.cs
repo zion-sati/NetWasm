@@ -51,7 +51,8 @@ public sealed class BrowserComponentCoreModulesTests
             expectedOptimization.Add("--enable-memory64");
         }
         // A browser link inlines as nwc does: Oz caps the size of a function inlined into its one caller.
-        expectedOptimization.AddRange(["--one-caller-inline-max-function-size", "1000", "--output", "v/output.wasm"]);
+        expectedOptimization.AddRange(["--one-caller-inline-max-function-size", "1000",
+            "--simplify-locals-notee-nostructure", "--vacuum", "--reorder-locals", "--output", "v/output.wasm"]);
         Assert.Equal(BinaryenToolIds.WasmMerge, plan.Operations.OfType<BrowserLinkToolOperation>().First().ToolId);
         Assert.Equal(expectedMerge, plan.Operations.OfType<BrowserLinkToolOperation>().First().Arguments);
         Assert.Equal(new BrowserLinkInlineOperation("v/Application.wasm", "v/sanitized.wasm",

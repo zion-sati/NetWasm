@@ -58,6 +58,8 @@ public sealed class ComponentCoreModuleOptimizerTests
         // O3 and Oz bound the size of a function Binaryen inlines into its one caller.
         if (optimization is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz)
             expected.AddRange(["--one-caller-inline-max-function-size", ComponentCoreModuleOptimizer.OneCallerInlineMaxFunctionSize]);
+        // After the preset, the locals it leaves unread are removed.
+        expected.AddRange(["--simplify-locals-notee-nostructure", "--vacuum", "--reorder-locals"]);
         expected.AddRange(["--output", "output"]);
         Assert.Equal(expected, stages.Arguments);
     }
@@ -143,8 +145,8 @@ public sealed class ComponentCoreModuleOptimizerTests
 
         Create(stages).Optimize("input", "output", target, FinalWasmOptimization.Oz, lowMemoryUnused: true);
 
-        Assert.Equal(["--low-memory-unused", "--output", "output"], stages.Arguments.TakeLast(3));
         Assert.Single(stages.Arguments, "--low-memory-unused");
+        Assert.Equal(["--output", "output"], stages.Arguments.TakeLast(2));
     }
 
     [Fact]

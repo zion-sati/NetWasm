@@ -45,6 +45,9 @@ public sealed class FewCallSiteInliningProgramReducerTests
         // Chosen: a callee whose only call the compiler handles, and one at the growth bound.
         Expect(Callee("CallsHandled", [Call(CilOperation.Call, handled)]), [Calls(), Calls()]);
         Expect(Callee("AtGrowthBound", Filler(FewCallSiteInliningProgramReducer.MaximumGrowth - 2)), [Calls(), Calls()]);
+        // Chosen: a callee past the growth bound only by its nops, which emit nothing.
+        Expect(Callee("PastByNops", [.. Filler(FewCallSiteInliningProgramReducer.MaximumGrowth - 2), .. Nops(16)]),
+            [Calls(), Calls()]);
         // Chosen: one caller making both calls, and a call from a constructed body (a known-argument copy's caller).
         var both = Callee("BothFromOne");
         var twice = Add(Method("Twice"), [Call(CilOperation.Call, both), Pop(), Call(CilOperation.Call, both), Pop()]);
@@ -117,10 +120,10 @@ public sealed class FewCallSiteInliningProgramReducerTests
         var program = ConstantArgumentProgramReducerTests.Program(_methods.Values.First()) with
         {
             EntryPoint = entry.Definition,
-            Methods = _methods.ToImmutableDictionary(),
+            Methods = _methods.ToImmutableDictionary().ToProgramDictionary(),
             Exports = [new("exported", exported.Definition.Key)],
         };
-        program = program with { ConstructedMethods = _constructed.ToImmutableDictionary(StringComparer.Ordinal) };
+        program = program with { ConstructedMethods = _constructed.ToImmutableDictionary(StringComparer.Ordinal).ToProgramDictionary() };
         var roots = new ReachabilityRoots([], [], [root.Definition.Key]) { InvokedMethods = [invoked.Definition.Key] };
         var choices = new ProgramInliningChoices();
         IMembership<(string Caller, string Callee)> chosen = choices;
@@ -170,8 +173,12 @@ public sealed class FewCallSiteInliningProgramReducerTests
         [Instruction(CilOperation.LoadArgument, new CilOperand.Index(0)),
             Instruction(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(0))];
 
-    // Instructions that make the body's whole length, with the two that end it, the given count plus two.
+    // Instructions that count toward the body's size, with the two that end it the given count plus two: constant loads,
+    // as the reducer reads no stack.
     private static CilInstruction[] Filler(int count) =>
+        [.. Enumerable.Range(0, count).Select(static _ => Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)))];
+
+    private static CilInstruction[] Nops(int count) =>
         [.. Enumerable.Range(0, count).Select(static _ => Instruction(CilOperation.Nop, new CilOperand.None()))];
 
     private MethodInstanceModel Callee(string name, CilInstruction[]? body = null, bool isVirtual = false,

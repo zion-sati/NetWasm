@@ -6,6 +6,7 @@ using System.Reflection.Metadata;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.UnsafeAccessors;
 using NetWasm.Compiler.Metadata.UnsafeAccessors;
+using NetWasm.Compiler.Metadata.UnsafeAccessors.Targets;
 
 namespace NetWasm.Compiler.Metadata.Tests.UnsafeAccessors;
 
@@ -705,21 +706,26 @@ public sealed class UnsafeAccessorTargetResolverTests
     [InlineData("signatures")]
     [InlineData("definitions")]
     [InlineData("members")]
-    [InlineData("types")]
-    [InlineData("methods")]
-    [InlineData("stackTypes")]
-    [InlineData("typeNames")]
+    [InlineData("owners")]
+    [InlineData("translator")]
+    [InlineData("arrays")]
+    [InlineData("checker")]
+    [InlineData("binder")]
+    [InlineData("failures")]
     public void MissingCollaboratorsReportTheExactParameter(string parameter)
     {
         var fixture = new Fixture();
+        var failures = new UnsafeAccessorFailureBuilder(fixture, fixture);
         var exception = Assert.Throws<ArgumentNullException>(() => new UnsafeAccessorTargetResolver(
             parameter == "signatures" ? null! : fixture,
             parameter == "definitions" ? null! : fixture,
             parameter == "members" ? null! : fixture.Registry,
-            parameter == "types" ? null! : fixture,
-            parameter == "methods" ? null! : fixture,
-            parameter == "stackTypes" ? null! : fixture,
-            parameter == "typeNames" ? null! : fixture));
+            parameter == "owners" ? null! : new UnsafeAccessorOwnerReader(),
+            parameter == "translator" ? null! : new UnsafeAccessorSignatureTranslator(fixture),
+            parameter == "arrays" ? null! : new UnsafeAccessorArrayBinder(fixture, failures),
+            parameter == "checker" ? null! : new UnsafeAccessorTranslationChecker(fixture),
+            parameter == "binder" ? null! : new UnsafeAccessorMemberBinder(fixture),
+            parameter == "failures" ? null! : failures));
         Assert.Equal(parameter, exception.ParamName);
         Assert.Empty(fixture.Requests);
     }
@@ -772,8 +778,7 @@ public sealed class UnsafeAccessorTargetResolverTests
         internal ImmutableDictionary<UnsafeAccessorMemberKind, IUnsafeAccessorMemberResolver> Registry =>
             Enum.GetValues<UnsafeAccessorMemberKind>().ToImmutableDictionary(kind => kind, _ => (IUnsafeAccessorMemberResolver)this);
         internal IUnsafeAccessorTargetResolver Create(ImmutableDictionary<UnsafeAccessorMemberKind, IUnsafeAccessorMemberResolver>? registry = null) =>
-            ThroughContract(new UnsafeAccessorTargetResolver(this, this, registry ?? Registry, this, this, this, this));
-        private static IUnsafeAccessorTargetResolver ThroughContract(IUnsafeAccessorTargetResolver resolver) => resolver;
+            UnsafeAccessorTargetResolverFactory.Compose(this, this, registry ?? Registry, this, this, this, this);
         internal MethodInstanceModel Accessor(UnsafeAccessorMemberKind kind = UnsafeAccessorMemberKind.Method)
         {
             var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), OwnerDefinition.Key, "Access", true,

@@ -40,7 +40,7 @@ internal sealed class ReceiverFlowReportingClosureBuilder(
     private static ReachableProgram Audited(ReachableProgram program,
         ImmutableDictionary<string, ImmutableArray<CliTypeIdentity>> precise, MethodInstanceModel failure)
     {
-        var sites = program.DispatchCallSites.ToBuilder();
+        var sites = program.DispatchCallSites.ToDictionary();
         var messages = new List<string>();
         foreach (var (key, receivers) in precise)
         {
@@ -72,7 +72,7 @@ internal sealed class ReceiverFlowReportingClosureBuilder(
         }
         return program with
         {
-            DispatchCallSites = sites.ToImmutable(),
+            DispatchCallSites = ProgramCollections.Adopt(sites),
             StringLiterals = program.StringLiterals.Union(messages),
         };
     }

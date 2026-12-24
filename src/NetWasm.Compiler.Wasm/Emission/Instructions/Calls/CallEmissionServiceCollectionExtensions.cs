@@ -7,6 +7,7 @@ using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
+using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ManagedCallSites;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
@@ -27,6 +28,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<IVirtualDispatchCaseSharing, VirtualDispatchCaseSharing>();
         services.AddSingleton<IKeyedDispatchEmitter, KeyedDispatchEmitter>();
         services.AddSingleton<IReceiverFlowAuditEmitter, ReceiverFlowAuditEmitter>();
+        services.AddDispatchTargetEmission();
         services.AddSingleton<DelegateInvokeCallEmitter>();
         services.AddSingleton<VirtualDispatchCallEmitter>();
         services.AddSingleton<SharedObjectDispatchCallEmitter>();
@@ -37,6 +39,8 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<DirectCallEmitter>();
         services.AddSingleton<INativeAbiCallEmitter, NativeAbiCallEmitter>();
         services.AddSingleton<NativeCallEmitter>();
+        services.AddSingleton<ISharedVirtualDispatchPolicy, SharedVirtualDispatchPolicy>();
+        services.AddSingleton<ISharedVirtualDispatchPlanner, SharedVirtualDispatchPlanner>();
         services.AddSingleton<ICallEmissionKindResolver, CallEmissionKindResolver>();
         services.AddSingleton<CallEmissionRegistration>(provider => new(
             CallEmissionKind.SharedVirtualDispatch,
@@ -81,6 +85,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<IVirtualFunctionLoader>(provider =>
             provider.GetRequiredService<VirtualFunctionLoadEmitter>());
         services.AddInstructionCommandProvider<CallableLoadingEmitter>();
+        services.AddSingleton<ICallIndirectTargetMatcher, CallIndirectTargetMatcher>();
         services.AddInstructionCommandProvider<CallIndirectEmitter>();
         services.AddInstructionCommandProvider<CallInstructionEmitter>();
         return services;

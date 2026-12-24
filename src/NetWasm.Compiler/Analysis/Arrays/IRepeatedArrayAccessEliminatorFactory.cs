@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Arrays;
 
@@ -11,5 +12,6 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 internal interface IRepeatedArrayAccessEliminatorFactory
 {
     IRepeatedArrayAccessEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks,
-        IControlFlowDominanceAnalyzer dominance, ICalledMethodResolver calledMethods, WasmOptimizationSettings settings);
+        IControlFlowDominanceAnalyzer dominance, ICalledMethodResolver calledMethods, IFieldLoadEffectsFactory effects,
+        IVersionMarkReader marks, WasmOptimizationSettings settings);
 }

@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Draft;
 using NetWasm.Compiler.ControlFlow.Structured;
+using NetWasm.Compiler.ControlFlow.Structuring.ClosedRegions;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
@@ -21,13 +22,19 @@ internal sealed class SwitchSequenceStepExecutor(
     IControlFlowPostDominatorFinder postDominators,
     ISwitchChainReader chains,
     ISwitchJoinSelector joins,
-    ISwitchTablePolicy tables) : IStructuredSequenceStepExecutor
+    ISwitchTablePolicy tables,
+    IRegionTerminalFinder terminals,
+    IReservedBlockClassifier reserved,
+    IClosedRegionFinder regions) : IStructuredSequenceStepExecutor
 {
     private readonly IControlFlowPostDominatorFinder _postDominators =
         postDominators ?? throw new ArgumentNullException(nameof(postDominators));
     private readonly ISwitchChainReader _chains = chains ?? throw new ArgumentNullException(nameof(chains));
     private readonly ISwitchJoinSelector _joins = joins ?? throw new ArgumentNullException(nameof(joins));
     private readonly ISwitchTablePolicy _tables = tables ?? throw new ArgumentNullException(nameof(tables));
+    private readonly IRegionTerminalFinder _terminals = terminals ?? throw new ArgumentNullException(nameof(terminals));
+    private readonly IReservedBlockClassifier _reserved = reserved ?? throw new ArgumentNullException(nameof(reserved));
+    private readonly IClosedRegionFinder _regions = regions ?? throw new ArgumentNullException(nameof(regions));
 
     public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
@@ -39,10 +46,9 @@ internal sealed class SwitchSequenceStepExecutor(
         ImmutableArray<StructuredRegionDraft>.Builder regions)
     {
         var notHandled = new StructuredSequenceStepResult(StructuredSequenceStepDisposition.NotHandled, currentBlockOffset);
-        var terminals = ClosedRegions.Terminals(state);
-        var reserved = ClosedRegions.Reserved(state, terminals);
+        var terminals = _terminals.Find(state);
         if (_chains.Read(state.Validated, state.Graph.GetBlock(currentBlockOffset)) is not { } chain ||
-            !Owns(state, chain, stop, allowed, reserved))
+            !Owns(state, chain, stop, allowed, terminals))
         {
             { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
@@ -79,19 +85,22 @@ internal sealed class SwitchSequenceStepExecutor(
         var regionBlocks = new HashSet<int>();
         foreach (var target in targets.Where(target => target != join && target != outer))
         {
-            if (ClosedRegions.Reaches(state, target, entries[target], destinations[target], allowed, terminals, reserved,
-                    destinations[target] == join ? regionBlocks : []) is not bool reachesDestination)
+            if (_regions.Find(state, target, entries[target], new(destinations[target], allowed, terminals)) is not { } region)
             {
                 { yield return HeapCall.Return<object?>(notHandled); yield break; }
             }
-            reaches[target] = reachesDestination;
+            if (destinations[target] == join)
+            {
+                regionBlocks.UnionWith(region.Blocks);
+            }
+            reaches[target] = region.ReachesJoin;
         }
         // The code from the join to the outer join is the switch's too: only the cases' code, and the cases that branch
         // to the join itself, enter it.
         if (meeting is { } twoLevels && twoLevels.Join != twoLevels.Outer &&
-            ClosedRegions.Reaches(state, twoLevels.Join,
-                new HashSet<int>([.. regionBlocks, .. entries.GetValueOrDefault(twoLevels.Join) ?? []]), twoLevels.Outer,
-                allowed, terminals, reserved) is null)
+            _regions.Find(state, twoLevels.Join,
+                new HashSet<int>([.. regionBlocks, .. entries.GetValueOrDefault(twoLevels.Join) ?? []]),
+                new(twoLevels.Outer, allowed, terminals)) is null)
         {
             { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
@@ -133,11 +142,12 @@ internal sealed class SwitchSequenceStepExecutor(
     // The step owns a chain whose blocks are in the allowed blocks, not reserved and not the stop. A region already
     // holding some of them (a loop whose condition is one of its compares) leaves the switch none; one holding all of
     // them is a copy.
-    private static bool Owns(ControlFlowStructuringState state, SwitchChain chain, int? stop, ImmutableHashSet<int> allowed,
-        ReservedBlocks reserved)
+    private bool Owns(ControlFlowStructuringState state, SwitchChain chain, int? stop, ImmutableHashSet<int> allowed,
+        ImmutableHashSet<int> terminals)
     {
         var claimed = chain.Blocks.Prepend(chain.Head).Count(block => state.ClaimedBlockBodies.Contains(block.Index));
-        return !chain.Blocks.Any(block => !allowed.Contains(block.Index) || reserved.Contains(block.Index) || block.Index == stop) &&
+        return !chain.Blocks.Any(block => !allowed.Contains(block.Index) ||
+                _reserved.IsReserved(state, block.Index, terminals) || block.Index == stop) &&
             (claimed == 0 || claimed == chain.Blocks.Length + 1);
     }
 

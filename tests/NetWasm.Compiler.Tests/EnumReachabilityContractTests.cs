@@ -190,7 +190,7 @@ public sealed class EnumReachabilityContractTests
     [Fact]
     public void ClassifierRejectsMissingRequirementPolicy()
     {
-        var error = Assert.Throws<ArgumentNullException>(() => new ReachabilityImportClassifier(
+        var error = Assert.Throws<ArgumentNullException>(() => ReachabilityImportClassifierFactory.Compose(
             new EnumTypeFinder(), new EnumTypeResolver(EnumType, EnumType),
             new EnumMethodRepository(), new UnusedDelegateRecognizer(),
             new NoAsyncBindingResolver(), new SingleIntrinsicRegistry(default, ""),
@@ -204,7 +204,7 @@ public sealed class EnumReachabilityContractTests
         MethodDefinitionModel method,
         CliTypeIdentity enumType,
         CliTypeIdentity underlying) =>
-        new(
+        ReachabilityImportClassifierFactory.Compose(
             new EnumTypeFinder(),
             new EnumTypeResolver(enumType, underlying),
             new EnumMethodRepository(),

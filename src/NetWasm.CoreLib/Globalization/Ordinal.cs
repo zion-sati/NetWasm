@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Globalization/Ordinal.cs
+// NetWasm adaptation: in the invariant mode, IndexOfOrdinalIgnoreCase searches a value that starts with ASCII as ICU
+// mode does, with the vectorized search.
 
 using System.Buffers;
 using System.Diagnostics;
@@ -344,11 +346,6 @@ namespace System.Globalization
                 return -1;
             }
 
-            if (GlobalizationMode.Invariant)
-            {
-                return InvariantModeCasing.IndexOfIgnoreCase(source, value);
-            }
-
             if (GlobalizationMode.UseNls)
             {
                 return CompareInfo.NlsIndexOfOrdinalCore(source, value, ignoreCase: true, fromBeginning: true);
@@ -359,7 +356,13 @@ namespace System.Globalization
             char valueChar = valueRef;
             if (!char.IsAscii(valueChar))
             {
-                return OrdinalCasing.IndexOf(source, value);
+                // NetWasm: invariant mode is the only mode, so only a value that starts outside ASCII takes the
+                // invariant casing's scalar search. One that starts with ASCII takes the vectorized search below, as in
+                // ICU mode: no other character upper-cases onto an ASCII one in invariant mode, and its candidates are
+                // verified by EqualsIgnoreCase, which compares what is not ASCII with the invariant casing.
+                return GlobalizationMode.Invariant
+                    ? InvariantModeCasing.IndexOfIgnoreCase(source, value)
+                    : OrdinalCasing.IndexOf(source, value);
             }
 
             // Hoist some expressions from the loop

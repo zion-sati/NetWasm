@@ -14,5 +14,6 @@ internal interface IReachableProgramBuilderFactory
         IDelegateBindingPlanner delegateBindings,
         IObjectDispatchSharing objectDispatchSharing,
         IDispatchSiteTargetSelector siteTargets,
+        Constants.IPreinitializedTypeResolver preinitializedTypes,
         bool verifiesRoundReuse = false);
 }

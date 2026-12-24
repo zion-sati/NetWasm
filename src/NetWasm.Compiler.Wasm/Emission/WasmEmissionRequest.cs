@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Emission;
 
@@ -51,6 +52,18 @@ public sealed record WasmEmissionRequest(
     WasmEntryPointProfile EntryPointProfile = WasmEntryPointProfile.Process)
 {
     public ImmutableArray<EntityKey> ModuleInitializers { get; init; } = [];
+
+    // Whether the module runs the startup preflights (symbols sidecars, local time). They may wait on wasi:filesystem,
+    // which only an async-typed call may do. A process entry (wasi:cli/run) runs them; any other module runs none, and
+    // reads local time and symbols at first use, as a raw module does: a component's instantiation may never wait.
+    internal bool RunsStartupPreflights => EntryPoint is not null && EntryPointProfile == WasmEntryPointProfile.Process;
+
+    // Whether the program may wait to load its symbols files: a module with synchronous WIT exports, whose tasks may
+    // never wait, reads type and method IDs instead. A JavaScript host's raw module still loads them, as its host
+    // completes the read or answers that it cannot.
+    internal bool LoadsSymbols => RunsStartupPreflights || UseJavaScriptExportBoundary ||
+        !ComponentContract.Exports.Any(static export =>
+            export.Kind is CanonicalAbiFunctionKind.Function or CanonicalAbiFunctionKind.ExportedResourceDestructor);
 
     // The program's sidecars; null for a compile that names none (tests of emission alone).
     public Planning.WasmSidecarRequest? Sidecars { get; init; }

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Draft;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ControlFlow.Structuring;
+using NetWasm.Compiler.ControlFlow.Structuring.ClosedRegions;
 using NetWasm.Compiler.Core;
 using Xunit;
 using static NetWasm.Compiler.ControlFlow.Tests.ControlFlowTestSupport;
@@ -400,14 +401,17 @@ public sealed class SwitchTableStructuringTests
     public void ConstructorRejectsNullCollaborators()
     {
         var postDominators = new ControlFlowPostDominatorFinder(new ControlFlowPostDominanceAnalyzer(new DominatorTreeBuilder()));
-        Assert.Equal("postDominators", Assert.Throws<ArgumentNullException>(() =>
-            new SwitchSequenceStepExecutor(null!, new SwitchChainReader(), new SwitchJoinSelector(), new SwitchTablePolicy(16, 16384))).ParamName);
-        Assert.Equal("chains", Assert.Throws<ArgumentNullException>(() =>
-            new SwitchSequenceStepExecutor(postDominators, null!, new SwitchJoinSelector(), new SwitchTablePolicy(16, 16384))).ParamName);
-        Assert.Equal("joins", Assert.Throws<ArgumentNullException>(() =>
-            new SwitchSequenceStepExecutor(postDominators, new SwitchChainReader(), null!, new SwitchTablePolicy(16, 16384))).ParamName);
-        Assert.Equal("tables", Assert.Throws<ArgumentNullException>(() =>
-            new SwitchSequenceStepExecutor(postDominators, new SwitchChainReader(), new SwitchJoinSelector(), null!)).ParamName);
+        object[] collaborators = [postDominators, new SwitchChainReader(), new SwitchJoinSelector(), new SwitchTablePolicy(16, 16384),
+            new RegionTerminalFinder(), new ReservedBlockClassifier(), new ClosedRegionFinder(new ReservedBlockClassifier())];
+        var constructor = Assert.Single(typeof(SwitchSequenceStepExecutor).GetConstructors());
+
+        foreach (var parameter in constructor.GetParameters())
+        {
+            object?[] arguments = [.. collaborators];
+            arguments[parameter.Position] = null;
+            var thrown = Assert.Throws<System.Reflection.TargetInvocationException>(() => constructor.Invoke(arguments));
+            Assert.Equal(parameter.Name, Assert.IsType<ArgumentNullException>(thrown.InnerException).ParamName);
+        }
     }
 
     // The step claims the chain's blocks for the switch, and the head for the boundary that owns it; a second claim
@@ -435,7 +439,8 @@ public sealed class SwitchTableStructuringTests
         var first = step.Execute(builder, state, state.Graph.Entry.Index, null, state.Graph.ReachableBlocks, [], regions);
         var second = step.Execute(builder, state, state.Graph.Entry.Index, null, state.Graph.ReachableBlocks, [], regions);
         var atHead = new SwitchSequenceStepExecutor(new HeadPostDominates(head), new SwitchChainReader(), new SwitchJoinSelector(),
-            new SwitchTablePolicy(16, 16384))
+            new SwitchTablePolicy(16, 16384), new RegionTerminalFinder(), new ReservedBlockClassifier(),
+            new ClosedRegionFinder(new ReservedBlockClassifier()))
             .Execute(builder, new ControlFlowStructuringState(Validate(il.Body())), state.Graph.Entry.Index, null,
                 state.Graph.ReachableBlocks, [], regions);
 
@@ -476,7 +481,8 @@ public sealed class SwitchTableStructuringTests
 
     private static SwitchSequenceStepExecutor Step() => new(new ControlFlowPostDominatorFinder(
         new ControlFlowPostDominanceAnalyzer(new DominatorTreeBuilder())), new SwitchChainReader(), new SwitchJoinSelector(),
-        new SwitchTablePolicy(16, 16384));
+        new SwitchTablePolicy(16, 16384), new RegionTerminalFinder(), new ReservedBlockClassifier(),
+        new ClosedRegionFinder(new ReservedBlockClassifier()));
 
     private static StructuredSwitchDraft DraftTable(StructuredSequenceDraft sequence) =>
         sequence.Regions[0] switch

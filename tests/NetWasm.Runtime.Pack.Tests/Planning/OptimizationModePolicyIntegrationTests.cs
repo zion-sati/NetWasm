@@ -45,7 +45,9 @@ public sealed class OptimizationModePolicyIntegrationTests
             new WasmCoreModuleInlineAnnotationEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmInlineAnnotationFilter()),
             new WasmCoreModuleLoopBranchLayoutEditor(
-                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmLoopBranchLayout()),
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmLoopBranchLayout(
+                    new WasmOffsetSectionGuard(), new WasmFunctionSignatureReader(), new WasmLoopBodyLayout(new WasmLoopBodyPlanner(), new WasmLoopBodyWriter()),
+                    new WasmCodeSectionRebuilder())),
             new WasmCoreModuleCommutativeOperandOrderEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder())).Optimize(
                 input,

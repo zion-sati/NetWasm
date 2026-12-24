@@ -201,7 +201,7 @@ public sealed class AggregateFieldHoistingPlannerTests
     [Fact]
     public void DisabledPolicyReturnsNoPlanWithoutReadingControlFlow()
     {
-        var planner = new AggregateFieldHoistingPlanner(
+        var planner = AggregateFieldHoistingPlannerFactory.Create(
             new ThrowingGraphBuilderFactory(),
             new ControlFlowGraphAnalyzerFactory(),
             new FixedProjectionResolver(),
@@ -232,21 +232,14 @@ public sealed class AggregateFieldHoistingPlannerTests
         var analyzers = new ControlFlowGraphAnalyzerFactory();
         var projections = new FixedProjectionResolver();
 
-        Assert.Throws<ArgumentNullException>(() => new AggregateFieldHoistingPlanner(
-            null!, analyzers, projections, LoopInvariantFieldHoistingPolicy.Conservative));
-        Assert.Throws<ArgumentNullException>(() => new AggregateFieldHoistingPlanner(
-            builders, null!, projections, LoopInvariantFieldHoistingPolicy.Conservative));
-        Assert.Throws<ArgumentNullException>(() => new AggregateFieldHoistingPlanner(
-            builders, analyzers, null!, LoopInvariantFieldHoistingPolicy.Conservative));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AggregateFieldHoistingPlanner(
+        Assert.Throws<ArgumentOutOfRangeException>("policy", () => AggregateFieldHoistingPlannerFactory.Create(
             builders, analyzers, projections, (LoopInvariantFieldHoistingPolicy)255));
-        Assert.Throws<ArgumentNullException>(() =>
-            Create(projections).Plan(null!));
+        Assert.Throws<ArgumentNullException>("body", () => Create(projections).Plan(null!));
     }
 
-    private static AggregateFieldHoistingPlanner Create(
+    private static IAggregateFieldHoistingPlanner Create(
         IFieldProjectionResolver projections,
-        LoopInvariantFieldHoistingPolicy policy = LoopInvariantFieldHoistingPolicy.Conservative) => new(
+        LoopInvariantFieldHoistingPolicy policy = LoopInvariantFieldHoistingPolicy.Conservative) => AggregateFieldHoistingPlannerFactory.Create(
             new ControlFlowGraphBuilderFactory(),
             new ControlFlowGraphAnalyzerFactory(),
             projections,

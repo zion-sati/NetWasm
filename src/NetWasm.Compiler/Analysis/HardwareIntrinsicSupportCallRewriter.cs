@@ -57,7 +57,9 @@ internal sealed class HardwareIntrinsicSupportCallRewriter(
     {
         var type = symbols.Format(target.Definition.DeclaringType);
         if (target.Definition.Name == "get_IsSupported" && IsForeignInstructionSet(type)) return 0;
+        // A program's own Vector128 answers what it was written to answer, not what CoreLib's getter does.
         if (target.Definition.Name != "get_IsHardwareAccelerated" || !AcceleratedVectorTypes.Contains(type) ||
+            !CoreLibrary.Declares(target.Definition.DeclaringType) ||
             !target.Signature.ParameterTypes.IsEmpty || !calleeBodies.TryReadMethodBody(target, out var body))
         {
             return null;

@@ -11,8 +11,12 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseNodes;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed class ElementwiseLaneSelector : IElementwiseLaneSelector
+internal sealed class ElementwiseLaneSelector(IElementwiseLaneSupportDecider support, IElementwiseHazardFinder hazards) :
+    IElementwiseLaneSelector
 {
+    private readonly IElementwiseLaneSupportDecider _support = support ?? throw new ArgumentNullException(nameof(support));
+    private readonly IElementwiseHazardFinder _hazards = hazards ?? throw new ArgumentNullException(nameof(hazards));
+
     public CliValueKind? Select(ElementwiseBody body, ImmutableArray<CliValueKind> locals)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -29,10 +33,10 @@ internal sealed class ElementwiseLaneSelector : IElementwiseLaneSelector
         // (StrengthReduction's SumLongsArray: 3.25 us unrolled, 4.54 as vectors).
         if (kinds is not [{ } kind] || kind == CliValueKind.Unknown ||
             stores.Count == 0 && kind is CliValueKind.I8 ||
-            stores.Any(store => Kind(store.Value) != kind || !Supported(store.Value, kind)) ||
+            stores.Any(store => Kind(store.Value) != kind || !_support.Decide(store.Value, kind)) ||
             folds.Any(fold => kind is not (CliValueKind.I4 or CliValueKind.I8) || locals[fold.Local] != kind ||
                 Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown ||
-                !Supported(fold.Value, kind) ||
+                !_support.Decide(fold.Value, kind) ||
                 Elements(fold.Value).Any(element => stores.Any(store => SameArray(store.Array, element.Array)))))
         {
             return null;
@@ -41,7 +45,7 @@ internal sealed class ElementwiseLaneSelector : IElementwiseLaneSelector
             .Concat(folds.SelectMany(static fold => Elements(fold.Value)))
             .Concat(copies.Values)
             .Any(static element => element.Span is not null);
-        return Hazards(stores) is null || spans && stores.Count != 0 ||
+        return _hazards.Find(stores, folds, copies.Values) is null || spans && stores.Count != 0 ||
             copies.Values.Any(copy => Lane(copy.Type) != kind || stores.Any(store => SameArray(store.Array, copy.Array)))
             ? null
             : kind;

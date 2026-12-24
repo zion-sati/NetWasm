@@ -236,15 +236,15 @@ public sealed class ComponentModelCoverageTests
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinker(
             coreValidator, coreFactory, null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            null!, environment, host, managedExecutables, optimizer, new WasmOptimizationSettingsResolver()));
+            null!, environment, host, managedExecutables, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, null!, host, managedExecutables, optimizer, new WasmOptimizationSettingsResolver()));
+            merge, null!, host, managedExecutables, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, environment, null!, managedExecutables, optimizer, new WasmOptimizationSettingsResolver()));
+            merge, environment, null!, managedExecutables, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, environment, host, null!, optimizer, new WasmOptimizationSettingsResolver()));
+            merge, environment, host, null!, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, environment, host, managedExecutables, null!, new WasmOptimizationSettingsResolver()));
+            merge, environment, host, managedExecutables, null!, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             null!, new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
@@ -254,15 +254,15 @@ public sealed class ComponentModelCoverageTests
             new WasmCoreModuleValidator(new NoopPackageOperations()),
             new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            null!, coreLinker, new SystemFileMover(), new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
+            null!, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            packageOperations, null!, new SystemFileMover(), new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
+            packageOperations, null!, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            packageOperations, coreLinker, null!, new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
+            packageOperations, coreLinker, null!, PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
             packageOperations, coreLinker, new SystemFileMover(), null!, new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            packageOperations, coreLinker, new SystemFileMover(), new PlainCoreModuleImportValidator(), null!));
+            packageOperations, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageOperationRunner(null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackager(
             null!, packageFactory, packageExecution, capability));
@@ -443,7 +443,7 @@ public sealed class ComponentModelCoverageTests
                 new NoopEnvironment(),
                 new NoopHost(),
                 new NoopManagedExecutables(),
-                new NoopOptimizer(), new WasmOptimizationSettingsResolver())
+                new NoopOptimizer(), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()))
             .Run(request, workspace);
 
         Assert.False(File.Exists(environment));

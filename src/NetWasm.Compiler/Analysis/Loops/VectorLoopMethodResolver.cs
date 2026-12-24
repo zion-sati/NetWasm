@@ -24,7 +24,14 @@ internal abstract record VectorLoopMethod(string Type, string Name)
     public static VectorLoopMethod NonZeroAddress { get; } =
         new GenericMethod("System.Runtime.CompilerServices.NonZeroAddress", "Of", 1);
 
+    // InBoundsIndex.Of<T>(int, T[]): the mark loop versioning puts on an element access's index its test covered.
+    public static VectorLoopMethod InBoundsIndex { get; } =
+        new GenericMethod("System.Runtime.CompilerServices.InBoundsIndex", "Of", 2);
+
     public static VectorLoopMethod Store { get; } = new GenericMethod("System.Runtime.Intrinsics.Vector128", "StoreUnsafe", 3);
+
+    // Unsafe.Add<T>(ref T, int): the reference elements on.
+    public static VectorLoopMethod UnsafeAddInt32 { get; } = new UnsafeAddInt32Method();
 
     // Vector128.Sum<T>(Vector128<T>), the lanes' wrapping sum, and
     // GetElement<T>(Vector128<T>, int), one lane.
@@ -83,6 +90,15 @@ internal abstract record VectorLoopMethod(string Type, string Name)
             (ToVector ? source : method.Signature.ReturnSignatureType).FullName == Numerics;
 
         public override CliGenericContext Context(CliTypeIdentity lane) => new([], []);
+    }
+
+    private sealed record UnsafeAddInt32Method() : VectorLoopMethod("System.Runtime.CompilerServices.Unsafe", "Add")
+    {
+        public override bool Matches(MethodDefinitionModel method) =>
+            method.GenericArity == 1 &&
+            method.Signature.ParameterSignatureTypes is [{ Shape: CliTypeShape.ManagedByReference }, { CanonicalName: "primitive:i4" }];
+
+        public override CliGenericContext Context(CliTypeIdentity lane) => new([], [lane]);
     }
 
     private sealed record CreateInt32Method() : VectorLoopMethod("System.Runtime.Intrinsics.Vector128", "Create")

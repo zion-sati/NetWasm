@@ -237,7 +237,8 @@ public sealed class ValueFrameReferenceMapPlannerTests
             roots.Select((source, slot) => (source, slot)).ToImmutableDictionary(item => item.source, item => item.slot),
             ImmutableDictionary<int, SafepointRootMap>.Empty.Add(3, new(3, roots, roots)));
 
-        var excluded = map.Exclude(rootMap, new RootSlotAllocator());
+        var excluder = new FrameRootExcluder(new RootSourceRemover(new RootSlotAllocator()));
+        var excluded = excluder.Exclude(rootMap, map);
 
         ImmutableArray<RootSource> kept =
             [new(RootSourceKind.Local, 2), new(RootSourceKind.ManagedAddressLocal, 0), new(RootSourceKind.EvaluationStack, 0)];
@@ -245,7 +246,7 @@ public sealed class ValueFrameReferenceMapPlannerTests
         Assert.Equal<RootSource>(kept, excluded.Safepoints[3].ConstructorCallRoots);
         Assert.True(excluded.Slots.Keys.ToHashSet().SetEquals(kept));
         Assert.Equal(3, excluded.SlotCount);
-        Assert.Same(rootMap, ValueFrameReferenceMap.Empty.Exclude(rootMap, new RootSlotAllocator()));
+        Assert.Same(rootMap, excluder.Exclude(rootMap, ValueFrameReferenceMap.Empty));
     }
 
     private static ValueFrameReferenceMapPlanner Planner(WasmTarget target, CliTypeIdentity? argument = null) =>

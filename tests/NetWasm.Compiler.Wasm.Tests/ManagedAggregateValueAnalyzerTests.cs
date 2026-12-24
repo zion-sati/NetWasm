@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
+using NetWasm.Compiler.Wasm.Tests.AggregateSsa;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -436,7 +437,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         Assert.Equal(16, storage.Lanes.Sum(lane => lane.Size));
         Assert.Equal([0], analysis.LaneAccesses[2].LaneOffsets.ToArray());
         Assert.Equal([0], analysis.LaneAccesses[4].LaneOffsets.ToArray());
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
         Assert.Equal(storage.Lanes.Count(), plan.Lanes.Length);
         Assert.Equal(Assert.Single(plan.Accesses[2].Writes).Value, Assert.Single(plan.Accesses[4].Reads).Value);
     }
@@ -455,7 +456,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         Assert.True(clear.Writes);
         Assert.Equal(CliValueKind.ValueType, clear.StackKind);
         Assert.Equal([0, 4], clear.LaneOffsets.ToArray());
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
         Assert.Equal(2, plan.Accesses[1].Writes.Length);
         Assert.Contains(Assert.Single(plan.Accesses[3].Reads).Value,
             plan.Accesses[1].Writes.Select(write => write.Value));
@@ -482,6 +483,25 @@ public sealed class ManagedAggregateValueAnalyzerTests
         var clear = analysis.LaneAccesses[2];
         Assert.True(clear.Writes);
         Assert.Equal(high ? 4 : 0, Assert.Single(clear.LaneOffsets));
+    }
+
+    // A reference is as wide as the target's addresses.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, 4)]
+    [InlineData(WasmTarget.Wasm64, 8)]
+    public void InitializeObjectOfAReferenceFieldClearsItsLane(WasmTarget target, int width)
+    {
+        var reference = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference);
+        var fixture = new Fixture(target) { LowFieldType = reference };
+        fixture.AggregateLayout = new(fixture.Aggregate, 16, 8, [0]);
+
+        var field = fixture.Low with { FieldType = reference };
+
+        var analysis = fixture.Analyze(fixture.FieldClearMethod(field, read: field));
+
+        var storage = Assert.Single(analysis.Storages).Value;
+        Assert.Equal(new ManagedAggregateLaneShape(0, width, CliValueKind.ManagedReference), storage.Lanes.First());
+        Assert.Equal(0, Assert.Single(analysis.LaneAccesses[2].LaneOffsets));
     }
 
     // A field narrower than its lane would need a partial lane write, whether
@@ -521,7 +541,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         {
             Materializations = [.. analysis.Materializations.Select(item => item with { ReloadAfter = true })],
         };
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
 
         var synchronization = Assert.Single(plan.Materializations);
         Assert.True(synchronization.Materialization.ReloadAfter);
@@ -555,7 +575,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         var analysis = fixture.Analyzer.Analyze(request);
         var synchronization = Assert.Single(analysis.Materializations);
         Assert.True(synchronization.ReloadAfter);
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
         Assert.Single(plan.Storages);
         Assert.Equal(2, Assert.Single(plan.Materializations).Reloads.Length);
     }
@@ -576,7 +596,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
                 new(10, [managedAddress], [managedAddress])));
         var analysis = fixture.Analyze(method, rootMap);
 
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
 
         Assert.Single(plan.Storages);
         Assert.Equal(2, plan.Lanes.Length);
@@ -619,7 +639,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
             { Exit = new StructuredBranchExit(14, method.EntryBlock) })
         };
 
-        Assert.Same(ManagedAggregateSsaPlan.Empty, new ManagedAggregateSsaPlanner().Plan(new(method, analysis)));
+        Assert.Same(ManagedAggregateSsaPlan.Empty, ComposedSsaPlanner.Create().Plan(new(method, analysis)));
     }
 
     [Theory]
@@ -639,7 +659,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
             }),
         };
 
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
 
         Assert.Single(plan.Storages);
         var phi = Assert.Single(plan.Phis);
@@ -657,7 +677,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         var original = Assert.Single(analysis.Materializations);
         analysis = analysis with { Materializations = [original with { InstructionOffset = 999 }] };
 
-        Assert.Same(ManagedAggregateSsaPlan.Empty, new ManagedAggregateSsaPlanner().Plan(new(method, analysis)));
+        Assert.Same(ManagedAggregateSsaPlan.Empty, ComposedSsaPlanner.Create().Plan(new(method, analysis)));
     }
 
     [Fact]
@@ -677,7 +697,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         };
         var analysis = fixture.Analyze(method);
 
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
 
         var phi = Assert.Single(plan.Phis);
         Assert.Equal(plan.InitialValues[phi.Lane], phi.Incoming[first.Id]);
@@ -699,7 +719,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         var method = fixture.TwoOwnedStoragesMethod(readsInLoop: true);
         var analysis = fixture.Analyze(method, targetEffects: new(writingCall ? [0] : [], [], []));
 
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(method, analysis));
+        var plan = ComposedSsaPlanner.Create().Plan(new(method, analysis));
 
         Assert.Equal(writingCall ? 2 : 1, plan.Storages.Count);
         Assert.Equal(writingCall ? 2 : 1, plan.Materializations.Length);
@@ -724,9 +744,9 @@ public sealed class ManagedAggregateValueAnalyzerTests
         analysis = analysis with { LaneAccesses = analysis.LaneAccesses.Remove(3) };
 
         Assert.Same(ManagedAggregateSsaPlan.Empty,
-            new ManagedAggregateSsaPlanner().Plan(new(method, analysis) { References = true }));
+            ComposedSsaPlanner.Create().Plan(new(method, analysis) { References = true }));
         // Below the References level, a written storage is still selected.
-        Assert.Single(new ManagedAggregateSsaPlanner().Plan(new(method, analysis)).Storages);
+        Assert.Single(ComposedSsaPlanner.Create().Plan(new(method, analysis)).Storages);
     }
 
     [Theory]
@@ -750,14 +770,14 @@ public sealed class ManagedAggregateValueAnalyzerTests
         };
         analysis = analysis with { LaneAccesses = analysis.LaneAccesses.SetItem(4, access) };
 
-        Assert.Same(ManagedAggregateSsaPlan.Empty, new ManagedAggregateSsaPlanner().Plan(new(method, analysis)));
+        Assert.Same(ManagedAggregateSsaPlan.Empty, ComposedSsaPlanner.Create().Plan(new(method, analysis)));
     }
 
     [Fact]
     public void SsaPlannerDeclinesReadOnlyOrRejectedCandidatesAndNullRequests()
     {
         var fixture = new Fixture();
-        var planner = new ManagedAggregateSsaPlanner();
+        var planner = ComposedSsaPlanner.Create();
         var readOnly = fixture.UnsafeAsMethod();
         var rejected = fixture.AmbiguousMergeMethod();
 
@@ -781,7 +801,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         var fixture = new Fixture();
         var method = fixture.SameTargetConditionalMethod();
 
-        var plan = new ManagedAggregateSsaPlanner().Plan(new(
+        var plan = ComposedSsaPlanner.Create().Plan(new(
             method,
             fixture.Analyze(method)));
 
@@ -1000,7 +1020,7 @@ public sealed class ManagedAggregateValueAnalyzerTests
         var request = fixture.Request(method, fixture.EmptyRootMap());
 
         // Every collaborator the fixture composes rejects each missing dependency by name.
-        Assert.Equal(13, fixture.Constructions.Count);
+        Assert.Equal(16, fixture.Constructions.Count);
         foreach (var (type, arguments) in fixture.Constructions)
         {
             var constructor = Assert.Single(type.GetConstructors());
@@ -1215,7 +1235,10 @@ public sealed class ManagedAggregateValueAnalyzerTests
                 Make<ManagedAggregateCallEffectApplier>(this, this, this));
             Analyzer = Make<ManagedAggregateValueAnalyzer>(
                 Make<ManagedAggregateStorageFinder>(this, this, this),
-                Make<ManagedAggregateBlockTransfer>(this, rootObligations, instructions),
+                Make<ManagedAggregateBlockTransfer>(
+                    rootObligations, Make<ManagedAggregateProducedValueCounter>(this),
+                    Make<ManagedAggregateOutgoingKindReader>(), instructions,
+                    Make<ManagedAggregateBlockExitTransfer>(rootObligations)),
                 Make<UnamortizedAggregateStoreRejector>(Make<StructuredLoopDepthMeasurer>()));
         }
 
@@ -1618,8 +1641,9 @@ public sealed class ManagedAggregateValueAnalyzerTests
                 steps, [CliValueKind.ValueType], [Aggregate]);
         }
 
-        public StructuredMethod FieldClearMethod(FieldInstanceModel field)
+        public StructuredMethod FieldClearMethod(FieldInstanceModel field, FieldInstanceModel? read = null)
         {
+            read ??= Low;
             var id = new StructuredBlockId(0);
             var steps = new[]
             {
@@ -1627,8 +1651,8 @@ public sealed class ManagedAggregateValueAnalyzerTests
                 Step(I(1, CilOperation.LoadFieldAddress, new CilOperand.FieldInstance(field)), CliValueKind.ManagedAddress),
                 Step(I(2, CilOperation.InitializeObject, new CilOperand.TypeIdentity(field.FieldType)), CliValueKind.ManagedAddress),
                 Step(I(3, CilOperation.LoadLocalAddress, new CilOperand.Index(0))),
-                Step(I(4, CilOperation.LoadField, new CilOperand.FieldInstance(Low)), CliValueKind.ManagedAddress),
-                Step(I(5, CilOperation.Pop), CliValueKind.I4),
+                Step(I(4, CilOperation.LoadField, new CilOperand.FieldInstance(read)), CliValueKind.ManagedAddress),
+                Step(I(5, CilOperation.Pop), read.FieldType.StackKind),
             };
             return Graph(id,
                 ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition>.Empty.Add(

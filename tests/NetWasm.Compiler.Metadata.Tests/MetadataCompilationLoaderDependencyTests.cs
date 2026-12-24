@@ -22,7 +22,7 @@ public sealed class MetadataCompilationLoaderDependencyTests
         });
         var loader = new MetadataCompilationLoader(
             new ManagedAssemblyLoader(images, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()),
+                NativeImportReaders.Create(), new NativeCallbackDeclarationReader()),
             new MetadataCompilationFactory(), new TypeForwarderReader(images),
             new LoadedAssemblyNativeStructSourceFactory());
 
@@ -43,7 +43,7 @@ public sealed class MetadataCompilationLoaderDependencyTests
         });
         var loader = new MetadataCompilationLoader(
             new ManagedAssemblyLoader(images, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()),
+                NativeImportReaders.Create(), new NativeCallbackDeclarationReader()),
             new MetadataCompilationFactory(), new TypeForwarderReader(images),
             new LoadedAssemblyNativeStructSourceFactory());
 
@@ -59,7 +59,7 @@ public sealed class MetadataCompilationLoaderDependencyTests
         var images = new Images(new() { ["entry"] = Image("Entry", "Missing") });
         var loader = Assert.IsAssignableFrom<IMetadataCompilationLoader>(new MetadataCompilationLoader(
             new ManagedAssemblyLoader(images, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()),
+                NativeImportReaders.Create(), new NativeCallbackDeclarationReader()),
             new MetadataCompilationFactory(), new TypeForwarderReader(images),
             new LoadedAssemblyNativeStructSourceFactory()));
 
@@ -75,7 +75,7 @@ public sealed class MetadataCompilationLoaderDependencyTests
         var images = new Images(new() { ["first"] = Image("Duplicate"), ["second"] = Image("Duplicate") });
         var loader = Assert.IsAssignableFrom<IMetadataCompilationLoader>(new MetadataCompilationLoader(
             new ManagedAssemblyLoader(images, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()),
+                NativeImportReaders.Create(), new NativeCallbackDeclarationReader()),
             new MetadataCompilationFactory(), new TypeForwarderReader(images),
             new LoadedAssemblyNativeStructSourceFactory()));
 
@@ -93,7 +93,7 @@ public sealed class MetadataCompilationLoaderDependencyTests
         var forwarderImages = new Images(new() { ["entry"] = Image("Entry"), ["broken"] = Image("Broken") });
         var loader = new MetadataCompilationLoader(
             new ManagedAssemblyLoader(images, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()),
+                NativeImportReaders.Create(), new NativeCallbackDeclarationReader()),
             new MetadataCompilationFactory(), new TypeForwarderReader(forwarderImages),
             new LoadedAssemblyNativeStructSourceFactory());
 

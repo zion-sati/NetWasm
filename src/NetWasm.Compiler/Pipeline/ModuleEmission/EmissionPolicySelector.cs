@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using NetWasm.Compiler.ComponentModel.Inlining;
+using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Planning;
+
+namespace NetWasm.Compiler.Pipeline.ModuleEmission;
+
+internal sealed class EmissionPolicySelector : IEmissionPolicySelector
+{
+    public WasmEmissionRequest Select(WasmEmissionRequest request, WasmOptimizationSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(settings);
+        return request with
+        {
+            EnableAddressTakenAggregatePromotion =
+                settings.AddressTakenValuePromotion !=
+                AddressTakenValuePromotionPolicy.Disabled,
+            EnableAggregateReferenceLanes =
+                settings.AddressTakenValuePromotion ==
+                AddressTakenValuePromotionPolicy.References,
+            BranchPrefixDuplication = settings.BranchPrefixDuplication,
+            EnableArrayMetadataCaching =
+                settings.LoopInvariantFieldHoisting !=
+                LoopInvariantFieldHoistingPolicy.Disabled,
+            HoistArrayNullChecks =
+                settings.LoopInvariantFieldHoisting ==
+                LoopInvariantFieldHoistingPolicy.NullChecks,
+            LoopRotation = settings.LoopRotation,
+            EliminateArrayStoreChecks =
+                settings.ArrayStoreCheckElimination ==
+                ArrayStoreCheckEliminationPolicy.ExactElementTypes,
+            EnableScalarCallPreservation =
+                settings.ScalarCallPreservation ==
+                ScalarCallPreservationPolicy.Conservative,
+            InlineSmallBlockOperations =
+                settings.SmallBlockOperations ==
+                SmallBlockOperationPolicy.Inline,
+            InlineArrayData =
+                settings.InlineArrayData ==
+                InlineArrayDataPolicy.Inline,
+            // allocate_object's extra argument pays only where the runtime's
+            // inline hints are kept, so the inlined allocation bumps a constant run.
+            InlineObjectAllocation =
+                settings.RuntimeInlineAnnotations ==
+                WasmInlineAnnotationSelection.Preserve,
+            InlineMulticastDispatch =
+                settings.MulticastDispatch ==
+                MulticastDispatchPolicy.Inline,
+            FoldImplicitThrows =
+                settings.ImplicitThrowFolding ==
+                ImplicitThrowFoldingPolicy.SharedBlocks,
+            OutlineSuspendPaths =
+                settings.SuspendPathOutlining ==
+                SuspendPathOutliningPolicy.Outlined,
+        };
+    }
+}

@@ -1,600 +1,75 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Compiler.Wasm.Encoding;
 using System;
-using System.Collections.Generic;
-using System.Collections.Immutable;
-using System.Linq;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.Types;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
-
-using NetWasm.Compiler.Wasm.Emission.StructResults;
+using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 
+// A call that dispatches on its receiver: the receiver checked, then its one target run, or the target its type picks,
+// then the result put on the evaluation stack.
 internal sealed class VirtualDispatchCallEmitter(
     ITargetLayout layouts,
-    IValueLayoutProvider values,
+    IDispatchCallSiteReader sites,
     IVirtualDispatchEmissionPlanBuilder plans,
     IVirtualDispatchCasePlanner cases,
     IVirtualDispatchCaseSharing caseSharing,
-    IKeyedDispatchEmitter keyedDispatch,
-    IRuntimeIntrinsicRegistry intrinsics,
-    IImplicitExceptionEmitter exceptions,
-    IEnumEqualsEmitter enumEquals,
-    IEnumHashCodeEmitter enumHashCode,
-    IEnumCompareToEmitter enumCompareTo,
-    IEnumTypeCodeEmitter enumTypeCode,
-    IEnumValueReturnEmitter enumValueReturn,
-    IEnumHasFlagEmitter enumHasFlag,
-    IEnumToStringEmitter enumToString,
-    IEnumConvertEmitter enumConvert,
-    IValueTypeEqualsEmitter valueTypeEquals,
-    IValueTypeHashCodeEmitter valueTypeHashCode,
-    IConstrainedReferenceReceiverEmitter constrainedReceivers,
-    IStaticInitializationEmitter initialization,
-    IMethodInitializationTriggerClassifier initializationTriggers,
-    IValueTypeArgumentConventionFactory argumentConventions,
-    IValueTypeResultConventionFactory resultConventions,
-    IReceiverFlowAuditEmitter audits) :
+    IDispatchReceiverEmitter receivers,
+    IReceiverFlowAuditEmitter audits,
+    IDispatchTargetEmitter targets,
+    IReceiverTypeDispatchEmitter typeDispatch,
+    IValueFrameAddressEmitter frameAddresses) :
     ICallEmitter
 {
-    public void Emit(
-        CallEmissionRequest request, IWasmInstructionWriter code,
-        IFunctionIndexResolver functionIndices)
+    private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IDispatchCallSiteReader _sites = sites ?? throw new ArgumentNullException(nameof(sites));
+    private readonly IVirtualDispatchEmissionPlanBuilder _plans = plans ?? throw new ArgumentNullException(nameof(plans));
+    private readonly IVirtualDispatchCasePlanner _cases = cases ?? throw new ArgumentNullException(nameof(cases));
+    private readonly IVirtualDispatchCaseSharing _caseSharing = caseSharing ?? throw new ArgumentNullException(nameof(caseSharing));
+    private readonly IDispatchReceiverEmitter _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
+    private readonly IReceiverFlowAuditEmitter _audits = audits ?? throw new ArgumentNullException(nameof(audits));
+    private readonly IDispatchTargetEmitter _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IReceiverTypeDispatchEmitter _typeDispatch = typeDispatch ?? throw new ArgumentNullException(nameof(typeDispatch));
+    private readonly IValueFrameAddressEmitter _frameAddresses = frameAddresses ?? throw new ArgumentNullException(nameof(frameAddresses));
+
+    public void Emit(CallEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
-        var dispatch = ResolveDispatchSite(request);
-        var plan = plans.Build(request.Method, dispatch.Targets, exhaustive: !dispatch.PreciseTargets);
-        var dispatchCases = cases.Plan(plan.CheckedTargets, dispatch.Targets, exhaustive: !dispatch.PreciseTargets);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(functionIndices);
         var instruction = request.Instruction;
+        var context = instruction.Context;
         var signature = request.Method.Signature;
-        var receiverLocal = constrainedReceivers.Emit(
-                instruction,
-                code,
-                request.ArgumentBase,
-                request.ConstrainedType) ??
-            GetStackLocal(
-                instruction.Context,
-                request.ArgumentBase,
-                CliValueKind.ManagedReference);
-        if (!ReceiverNullProof.Proves(instruction))
-        {
-            EmitNullCheck(code, receiverLocal, request.Instruction.Context.ManagedThrowFunction);
-        }
-        audits.Emit(code, dispatch, receiverLocal, request.Instruction.Context.NumericTemporaryI4, functionIndices);
+        var dispatch = _sites.Read(instruction);
+        var plan = _plans.Build(request.Method, dispatch.Targets, exhaustive: !dispatch.PreciseTargets);
+        var dispatchCases = _cases.Plan(plan.CheckedTargets, dispatch.Targets, exhaustive: !dispatch.PreciseTargets);
+        var receiver = _receivers.Emit(request, code);
+        _audits.Emit(code, dispatch, receiver, context.NumericTemporaryI4, functionIndices);
         var returnsValue = signature.ReturnSignatureType.StackKind == CliValueKind.ValueType;
-        var lanes = instruction.Context.CallResultLanes.Calls.ContainsKey(instruction.Instruction.Offset);
-        var returnOffset = returnsValue && !lanes
-            ? instruction.Context.ValueLayout.TemporaryOffsets[
-                instruction.Instruction.Offset]
-            : 0;
+        var lanes = context.CallResultLanes.Calls.ContainsKey(instruction.Instruction.Offset);
+        var call = new DispatchCall(request, receiver, returnsValue,
+            returnsValue && !lanes ? context.ValueLayout.TemporaryOffsets[instruction.Instruction.Offset] : 0);
         // Receivers the flow found all run one method (RunsOneMethod), or the method is final and every receiver runs
         // it: with one code, the call runs it, the receiver checked for null only (and, in an audit build, against
         // the flow's receivers above).
-        if ((dispatch.RunsOneMethod || request.Method.Definition.IsFinal) && caseSharing.SharesOneCase(dispatch.Targets))
-        {
-            EmitTarget(request, code, dispatch.Targets[0], receiverLocal, returnsValue, returnOffset, functionIndices);
-        }
+        if ((dispatch.RunsOneMethod || request.Method.Definition.IsFinal) && _caseSharing.SharesOneCase(dispatch.Targets))
+            _targets.Emit(call, dispatch.Targets[0], code, functionIndices);
         else
-        {
-            EmitDispatch(
-                request,
-                code,
-                dispatchCases,
-                plan.FallbackTarget,
-                receiverLocal,
-                returnsValue,
-                returnOffset,
-                functionIndices);
-        }
+            _typeDispatch.Emit(call, dispatchCases, plan.FallbackTarget, code, functionIndices);
         instruction.Stack.RemoveRange(request.ArgumentBase, request.Consumed);
-        if (returnsValue && lanes)
+        if (returnsValue && !lanes)
         {
-            // Every target left the results in the shape's lanes.
-            instruction.Stack.Add(CliValueKind.ValueType);
+            _frameAddresses.Emit(code, context, call.ReturnOffset);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)
+                WasmLocalLayoutPlanner.GetEvaluationStackLocal(
+                    context.StackLocals, request.ArgumentBase, CliValueKind.ValueType, _layouts.Target))));
         }
-        else if (returnsValue)
-        {
-            EmitValueFrameAddress(
-                code,
-                instruction.Context,
-                returnOffset);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(
-                instruction.Context,
-                request.ArgumentBase,
-                CliValueKind.ValueType)))));
-            instruction.Stack.Add(CliValueKind.ValueType);
-        }
-        else if (signature.ReturnType != CliValueKind.Void)
-        {
+        // Every target left its result in the stack local, or a value type's in the shape's lanes.
+        if (signature.ReturnType != CliValueKind.Void)
             instruction.Stack.Add(signature.ReturnType);
-        }
     }
-
-    // The receiver's type id picks the case whose run holds it; an id in no run takes the fallback.
-    private void EmitDispatch(
-        CallEmissionRequest request,
-        IWasmInstructionWriter code,
-        ImmutableArray<VirtualDispatchCase> dispatchCases,
-        DispatchTargetModel? fallback,
-        int receiverLocal,
-        bool returnsValue,
-        int returnOffset,
-        IFunctionIndexResolver functionIndices)
-    {
-        void EmitFallbackCase() => EmitFallback(
-            request,
-            code,
-            fallback,
-            receiverLocal,
-            returnsValue,
-            returnOffset,
-            functionIndices);
-        if (dispatchCases.IsEmpty)
-        {
-            EmitFallbackCase();
-            return;
-        }
-
-        var typeIdLocal = request.Instruction.Context.NumericTemporaryI4;
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalGet,
-            WasmInstructionOperand.Unsigned((uint)receiverLocal)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Load,
-            WasmInstructionOperand.Memory(2, 0)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
-        keyedDispatch.Emit(code, new(
-            typeIdLocal,
-            wide: false,
-            [.. dispatchCases.Select(dispatchCase => new KeyRange(dispatchCase.LowTypeId, dispatchCase.HighTypeId))],
-            index => EmitTarget(
-                request,
-                code,
-                dispatchCases[index].Target,
-                receiverLocal,
-                returnsValue,
-                returnOffset,
-                functionIndices),
-            EmitFallbackCase));
-    }
-
-    private void EmitFallback(
-        CallEmissionRequest request,
-        IWasmInstructionWriter code,
-        DispatchTargetModel? fallback,
-        int receiverLocal,
-        bool returnsValue,
-        int returnOffset,
-        IFunctionIndexResolver functionIndices)
-    {
-        if (fallback is null)
-        {
-            exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, request.Instruction.Context.ManagedThrowFunction);
-            return;
-        }
-
-        EmitTarget(
-            request,
-            code,
-            fallback,
-            receiverLocal,
-            returnsValue,
-            returnOffset,
-            functionIndices);
-    }
-
-    private void EmitTarget(
-        CallEmissionRequest request,
-        IWasmInstructionWriter code,
-        DispatchTargetModel target,
-        int receiverLocal,
-        bool returnsValue,
-        int returnOffset,
-        IFunctionIndexResolver functionIndices)
-    {
-        var instruction = request.Instruction;
-        if (initializationTriggers.Classify(target.Method.Definition))
-        {
-            initialization.Emit(new(target.Method.Definition.DeclaringType,
-                target.Method.DeclaringType, instruction.Target.StaticInitializerGuards,
-                IsMethodInvocation: true), code, functionIndices);
-        }
-        var intrinsic = intrinsics.TryGetIntrinsic(
-            target.Method.Definition.Key,
-            out var value)
-            ? value
-            : (RuntimeIntrinsic?)null;
-        if (intrinsic == RuntimeIntrinsic.EnumEquals)
-        {
-            EmitEnumEquals(instruction, code, request.ArgumentBase, enumEquals);
-        }
-        else if (intrinsic == RuntimeIntrinsic.ValueTypeEquals)
-        {
-            valueTypeEquals.Emit(
-                new RuntimeIntrinsicEmissionRequest(
-                    request,
-                    intrinsic.Value,
-                    target.ReceiverType,
-                    layouts.Target,
-                    functionIndices),
-                code,
-                target.ReceiverType,
-                CliValueKind.ManagedReference);
-        }
-        else if (intrinsic == RuntimeIntrinsic.ValueTypeGetHashCode)
-        {
-            valueTypeHashCode.Emit(
-                new RuntimeIntrinsicEmissionRequest(
-                    request,
-                    intrinsic.Value,
-                    target.ReceiverType,
-                    layouts.Target,
-                    functionIndices),
-                code,
-                target.ReceiverType,
-                CliValueKind.ManagedReference);
-        }
-        else if (intrinsic == RuntimeIntrinsic.EnumGetHashCode)
-        {
-            EmitEnumHashCode(instruction, code, request.ArgumentBase, enumHashCode);
-        }
-        else if (intrinsic == RuntimeIntrinsic.EnumCompareTo)
-        {
-            EmitEnumCompareTo(instruction, code, request.ArgumentBase, enumCompareTo);
-        }
-        else if (intrinsic == RuntimeIntrinsic.EnumGetTypeCode)
-        {
-            EmitEnumTypeCode(
-                instruction,
-                code,
-                target,
-                request.ArgumentBase,
-                request.Consumed,
-                enumTypeCode,
-                enumValueReturn,
-                functionIndices);
-        }
-        else if (intrinsic == RuntimeIntrinsic.EnumHasFlag)
-        {
-            EmitEnumHasFlag(instruction, code, request.ArgumentBase, enumHasFlag);
-        }
-        else if (intrinsic == RuntimeIntrinsic.EnumToString)
-        {
-            EmitEnumToString(
-                instruction,
-                code,
-                target,
-                request.ArgumentBase,
-                request.Consumed,
-                enumToString,
-                functionIndices);
-        }
-        else if (intrinsic == RuntimeIntrinsic.EnumConvert)
-        {
-            EmitEnumConvert(
-                instruction,
-                code,
-                target,
-                request.ArgumentBase,
-                request.Consumed,
-                enumConvert,
-                functionIndices);
-        }
-        else
-        {
-            EmitTargetCall(
-                instruction,
-                code,
-                target,
-                receiverLocal,
-                request.ArgumentBase,
-                request.Consumed,
-                returnsValue,
-                returnOffset,
-                request.Method.Signature.ReturnType,
-                functionIndices);
-        }
-    }
-
-    private static DispatchCallSiteModel ResolveDispatchSite(CallEmissionRequest request)
-    {
-        // A call dispatches too when it names a method that depends on its receiver's exact type.
-        if (request.Instruction.Instruction.Operation is not (CilOperation.CallVirtual or CilOperation.Call))
-        {
-            throw new InvalidOperationException(
-                "Dispatch emission requires a call or callvirt instruction.");
-        }
-
-        var caller = request.Instruction.Header.MethodInstance?.CanonicalName;
-        if (caller is null)
-        {
-            throw new InvalidOperationException(
-                "Virtual dispatch emission requires the caller method identity.");
-        }
-
-        var key = $"{caller}@{request.Instruction.Instruction.Offset:x8}";
-        if (!request.Instruction.Target.DispatchCallSites.TryGetValue(key, out var dispatch))
-        {
-            throw new InvalidOperationException(
-                $"Virtual dispatch emission requires the planned call site '{key}'.");
-        }
-
-        return dispatch;
-    }
-
-    private void EmitTargetCall(
-        InstructionEmissionRequest instruction, IWasmInstructionWriter code,
-        DispatchTargetModel target,
-        int receiverLocal,
-        int argumentBase,
-        int consumed,
-        bool returnsValue,
-        int returnOffset,
-        CliValueKind returnType,
-        IFunctionIndexResolver functionIndices)
-    {
-        void EmitCall(IWasmInstructionWriter code)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(receiverLocal))));
-            if (target.ReceiverType.IsValueType && target.Method.DeclaringType.IsValueType)
-            {
-                var receiver = values.GetValueLayout(target.ReceiverType);
-                var payloadOffset = WasmTargetLayout.Align(
-                    layouts.Target.ObjectHeaderSize,
-                    receiver.Alignment);
-                EmitAddressConstant(code, payloadOffset);
-                EmitAddressAdd(code);
-            }
-            // A static target (an array's interface methods in SZArrayHelper) takes the receiver as its first parameter.
-            for (var index = 1; index < consumed; index++)
-            {
-                var local = GetStackLocal(instruction.Context, argumentBase + index, instruction.Stack[argumentBase + index]);
-                argumentConventions.Create(StructParameters.Parameter(target.Method.Signature, target.Method.Definition.IsStatic, index))
-                    .Emit(code, writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local))),
-                        new(instruction.Context, instruction.Instruction.Offset, index, instruction.Context.VectorScratch));
-            }
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(target.Method)))) with
-            {
-                CallSite = instruction.Instruction.CallSite,
-            });
-        }
-        // The target's own signature decides how it returns a value type, as its function type does.
-        if (returnsValue)
-        {
-            resultConventions.Create(target.Method.Signature.ReturnSignatureType).Emit(code,
-                writer => EmitValueFrameAddress(writer, instruction.Context, returnOffset), new(instruction.Context.StructResultLocals,
-                    instruction.Context.VectorScratch, instruction.Context.CallResultLanes.Calls.ContainsKey(instruction.Instruction.Offset)),
-                EmitCall);
-        }
-        else
-        {
-            EmitCall(code);
-        }
-        if (!returnsValue && returnType != CliValueKind.Void)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(
-                instruction.Context,
-                argumentBase,
-                returnType)))));
-        }
-    }
-
-    private void EmitEnumEquals(
-        InstructionEmissionRequest instruction, IWasmInstructionWriter code,
-        int argumentBase,
-        IEnumEqualsEmitter emitter)
-    {
-        var left = GetStackLocal(
-            instruction.Context,
-            argumentBase,
-            CliValueKind.ManagedReference);
-        var right = GetStackLocal(
-            instruction.Context,
-            argumentBase + 1,
-            CliValueKind.ManagedReference);
-        var result = GetStackLocal(instruction.Context, argumentBase, CliValueKind.I4);
-        emitter.EmitEquals(
-            code,
-            CliValueKind.ManagedReference,
-            null,
-            left,
-            right,
-            result,
-            instruction.Context.ObjectTemporary,
-            instruction.Context.NumericTemporaryI4, instruction.Context.ManagedThrowFunction);
-    }
-
-    private void EmitEnumHashCode(
-        InstructionEmissionRequest instruction, IWasmInstructionWriter code,
-        int argumentBase,
-        IEnumHashCodeEmitter emitter)
-    {
-        var value = GetStackLocal(
-            instruction.Context,
-            argumentBase,
-            CliValueKind.ManagedReference);
-        var result = GetStackLocal(instruction.Context, argumentBase, CliValueKind.I4);
-        emitter.EmitHashCode(
-            code,
-            CliValueKind.ManagedReference,
-            null,
-            value,
-            result,
-            instruction.Context.NumericTemporaryI4,
-            instruction.Context.NumericTemporaryI8, instruction.Context.ManagedThrowFunction);
-    }
-
-    private void EmitEnumCompareTo(
-        InstructionEmissionRequest instruction, IWasmInstructionWriter code,
-        int argumentBase,
-        IEnumCompareToEmitter emitter)
-    {
-        var left = GetStackLocal(
-            instruction.Context,
-            argumentBase,
-            CliValueKind.ManagedReference);
-        var right = GetStackLocal(
-            instruction.Context,
-            argumentBase + 1,
-            CliValueKind.ManagedReference);
-        var result = GetStackLocal(instruction.Context, argumentBase, CliValueKind.I4);
-        emitter.EmitCompareTo(
-            code,
-            CliValueKind.ManagedReference,
-            null,
-            left,
-            right,
-            result,
-            instruction.Context.ObjectTemporary,
-            instruction.Context.NumericTemporaryI4, instruction.Context.ManagedThrowFunction);
-    }
-
-    private void EmitEnumTypeCode(
-        InstructionEmissionRequest instruction,
-        IWasmInstructionWriter code,
-        DispatchTargetModel target,
-        int argumentBase,
-        int consumed,
-        IEnumTypeCodeEmitter emitter,
-        IEnumValueReturnEmitter valueReturns,
-        IFunctionIndexResolver functionIndices)
-    {
-        var receiver = GetStackLocal(
-            instruction.Context, argumentBase, CliValueKind.ManagedReference);
-        var request = new RuntimeIntrinsicEmissionRequest(
-            new CallEmissionRequest(
-                instruction,
-                target.Method,
-                argumentBase,
-                consumed),
-            RuntimeIntrinsic.EnumGetTypeCode,
-            null,
-            layouts.Target,
-            functionIndices);
-        var valueTypeResult = target.Method.Signature.ReturnType == CliValueKind.ValueType;
-        var result = valueTypeResult
-            ? instruction.Context.NumericTemporaryI4
-            : GetStackLocal(instruction.Context, argumentBase, CliValueKind.I4);
-        emitter.EmitTypeCode(
-            code, receiver, result, instruction.Context.NumericTemporaryI4, instruction.Context.ManagedThrowFunction);
-        if (valueTypeResult)
-            valueReturns.Emit(code, request, result);
-    }
-
-    private void EmitEnumHasFlag(
-        InstructionEmissionRequest instruction, IWasmInstructionWriter code,
-        int argumentBase, IEnumHasFlagEmitter emitter)
-    {
-        var receiver = GetStackLocal(
-            instruction.Context, argumentBase, CliValueKind.ManagedReference);
-        var flag = GetStackLocal(
-            instruction.Context, argumentBase + 1, CliValueKind.ManagedReference);
-        var result = GetStackLocal(
-            instruction.Context, argumentBase, CliValueKind.I4);
-        emitter.EmitHasFlag(
-            code, receiver, flag, result, instruction.Context.NumericTemporaryI4, instruction.Context.ManagedThrowFunction);
-    }
-
-    private void EmitEnumToString(
-        InstructionEmissionRequest instruction,
-        IWasmInstructionWriter code,
-        DispatchTargetModel target,
-        int argumentBase,
-        int consumed,
-        IEnumToStringEmitter emitter,
-        IFunctionIndexResolver functionIndices)
-    {
-        emitter.EmitToString(
-            new RuntimeIntrinsicEmissionRequest(
-                new CallEmissionRequest(
-                    instruction,
-                    target.Method,
-                    argumentBase,
-                    consumed),
-                RuntimeIntrinsic.EnumToString,
-                null,
-                layouts.Target,
-                functionIndices),
-            code);
-    }
-
-    private void EmitEnumConvert(
-        InstructionEmissionRequest instruction,
-        IWasmInstructionWriter code,
-        DispatchTargetModel target,
-        int argumentBase,
-        int consumed,
-        IEnumConvertEmitter emitter,
-        IFunctionIndexResolver functionIndices)
-    {
-        emitter.EmitConvert(
-            new RuntimeIntrinsicEmissionRequest(
-                new CallEmissionRequest(
-                    instruction,
-                    target.Method,
-                    argumentBase,
-                    consumed),
-                RuntimeIntrinsic.EnumConvert,
-                null,
-                layouts.Target,
-                functionIndices),
-            code);
-    }
-
-    private void EmitNullCheck(
-        IWasmInstructionWriter code,
-        int objectLocal,
-        OptionalFunctionIndex throwFunction)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(objectLocal))));
-        if (layouts.Target.UsesMemory64) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64EqualZero));
-        else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.NullReference, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
-    private void EmitValueFrameAddress(
-        IWasmInstructionWriter code,
-        MethodEmissionContext context,
-        int offset)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(context.ValueFrame))));
-        if (offset == 0)
-        {
-            return;
-        }
-        EmitAddressConstant(code, offset);
-        EmitAddressAdd(code);
-    }
-
-    private void EmitAddressConstant(IWasmInstructionWriter code, int value)
-    {
-        if (layouts.Target.UsesMemory64) code.Write(WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(value)));
-        else code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(value)));
-    }
-
-    private void EmitAddressAdd(IWasmInstructionWriter code)
-    {
-        if (layouts.Target.UsesMemory64) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64Add));
-        else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Add));
-    }
-
-    private int GetStackLocal(
-        MethodEmissionContext context,
-        int slot,
-        CliValueKind type) => WasmLocalLayoutPlanner.GetEvaluationStackLocal(
-        context.StackLocals,
-        slot,
-        type,
-        layouts.Target);
-
 }

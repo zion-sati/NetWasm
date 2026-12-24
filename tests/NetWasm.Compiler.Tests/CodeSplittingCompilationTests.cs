@@ -977,14 +977,14 @@ public sealed class CodeSplittingCompilationTests
     // direct-call request (RuntimeAsync.CallDirectVirtual and DeclineDirect), a lock's ownership record, and the entry
     // that catches for an ambient context.
     [Theory]
-    [InlineData("SplitDirectRequest", FinalWasmOptimization.O0, 5, 6, 500, 501 + 50000)]
-    [InlineData("SplitDirectRequest", FinalWasmOptimization.O2, 5, 6, 500, 501 + 50000)]
-    [InlineData("SplitContextChange", FinalWasmOptimization.O0, 5, 6, 500, 501 + 9000)]
-    [InlineData("SplitContextChange", FinalWasmOptimization.O2, 5, 6, 500, 501 + 9000)]
-    [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O0, 5, 5, 500, 507)]
-    [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O2, 5, 5, 500, 507)]
+    [InlineData("SplitDirectRequest", FinalWasmOptimization.O0, "Reports::Make", 5, 6, 500, 501 + 50000)]
+    [InlineData("SplitDirectRequest", FinalWasmOptimization.O2, "<Open>b__", 5, 6, 500, 501 + 50000)]
+    [InlineData("SplitContextChange", FinalWasmOptimization.O0, "Reports::Make", 5, 6, 500, 501 + 9000)]
+    [InlineData("SplitContextChange", FinalWasmOptimization.O2, "<Open>b__", 5, 6, 500, 501 + 9000)]
+    [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O0, "Reports::Make", 5, 5, 500, 507)]
+    [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O2, "Reports::Make", 5, 5, 500, 507)]
     public void CodeAWholeProgramFactKeepsBecauseOfAPieceStaysInTheMainModule(
-        string name, FinalWasmOptimization optimization, int early, int earlyResult, int late, int lateResult)
+        string name, FinalWasmOptimization optimization, string pieceMethod, int early, int earlyResult, int late, int lateResult)
     {
         using var assets = TestAssets.Create();
         var source = name switch
@@ -995,7 +995,8 @@ public sealed class CodeSplittingCompilationTests
         };
         var split = Compile(assets, name, source, split: true, optimization: optimization);
         var reports = Assert.Single(split.Pieces);
-        Assert.Contains(reports.Methods, method => method.Contains("Reports::Make", StringComparison.Ordinal));
+        // The piece's method that makes the report: the lambda it loads, once Make is inlined into it.
+        Assert.Contains(reports.Methods, method => method.Contains(pieceMethod, StringComparison.Ordinal));
         var modules = split.Pieces.Select(piece => piece.Module).ToArray();
         Assert.Equal(lateResult, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, modules, assets.Directory, late, WasmTarget.Wasm32, split.StaticDataEnd));

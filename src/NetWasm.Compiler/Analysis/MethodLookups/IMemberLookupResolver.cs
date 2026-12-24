@@ -1,0 +1,12 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Analysis.MethodLookups;
+
+// What the lookup answers on a Type of exactly this type.
+internal interface IMemberLookupResolver
+{
+    LookupAnswer Resolve(CliTypeIdentity runtimeType, MemberLookup lookup);
+}

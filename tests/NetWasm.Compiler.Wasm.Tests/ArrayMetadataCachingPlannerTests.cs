@@ -47,7 +47,7 @@ public sealed class ArrayMetadataCachingPlannerTests
                 StructuredSequence.Empty, StructuredSequence.Empty)]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Same(ArrayMetadataCachingPlan.Empty, plan);
     }
@@ -100,7 +100,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             [], [],
             steps.Select((step, index) => KeyValuePair.Create(index, step.Stack)).ToImmutableDictionary());
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         var (gridSlot, cubeSlot) = (new ArrayReferenceSlot(false, 0), new ArrayReferenceSlot(false, 1));
         Assert.Equal([gridSlot, cubeSlot], plan.Slots.ToArray());
@@ -120,7 +120,7 @@ public sealed class ArrayMetadataCachingPlannerTests
                 CliValueKind.ManagedReference, CliValueKind.ManagedReference),
             Step(CilOperation.LoadArrayLength, new CilOperand.None(), CliValueKind.ManagedReference));
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.DoesNotContain(23, plan.Accesses.Keys);
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
@@ -137,7 +137,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             Step(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4)),
                 CliValueKind.ManagedReference, CliValueKind.I4));
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(new ArrayReferenceSlot(false, 0), plan.Accesses[24]);
     }
@@ -155,7 +155,7 @@ public sealed class ArrayMetadataCachingPlannerTests
                 CliTypeIdentity.Named(assembly, "Tests", "Owner", false), [], signature)), CliValueKind.ManagedReference),
             Step(CilOperation.LoadArrayLength, new CilOperand.None(), CliValueKind.ManagedReference));
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.DoesNotContain(22, plan.Accesses.Keys);
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
@@ -189,7 +189,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             },
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(new ArrayReferenceSlot(false, 0), plan.Accesses[24]);
     }
@@ -216,7 +216,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             },
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(new ArrayReferenceSlot(false, 0), plan.Accesses[22]);
     }
@@ -245,7 +245,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             },
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(new ArrayReferenceSlot(false, 0), plan.Accesses[23]);
     }
@@ -262,7 +262,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             Step(operation, new CilOperand.None(), CliValueKind.ManagedReference),
             Step(CilOperation.LoadArrayLength, new CilOperand.None(), CliValueKind.ManagedReference));
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(new ArrayReferenceSlot(false, 0), plan.Accesses[22]);
     }
@@ -280,7 +280,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             Step(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4)),
                 CliValueKind.ManagedReference, CliValueKind.I4));
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(new ArrayReferenceSlot(false, 0), plan.Accesses[23]);
     }
@@ -297,7 +297,7 @@ public sealed class ArrayMetadataCachingPlannerTests
                 CliValueKind.ManagedReference, CliValueKind.ManagedReference),
             Step(CilOperation.LoadArrayLength, new CilOperand.None(), CliValueKind.ManagedReference));
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal(retained, plan.Accesses.ContainsKey(23));
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
@@ -333,7 +333,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             }),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         if (exposed)
             Assert.Same(ArrayMetadataCachingPlan.Empty, plan);
@@ -342,7 +342,7 @@ public sealed class ArrayMetadataCachingPlannerTests
     }
 
     [Fact]
-    public void LoopsInsideConditionalsRetainTheirSnapshotRequirements()
+    public void LoopsInsideConditionalsCacheTheirArrays()
     {
         var method = Create(false);
         method = method with
@@ -351,12 +351,13 @@ public sealed class ArrayMetadataCachingPlannerTests
                 method.Body, StructuredSequence.Empty)]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
-        Assert.Equal(plan.Slots.ToArray(), plan.LoopEntries[new(0)].ToArray());
     }
 
+    // A dispatcher, an unconditional loop and a labeled loop repeat their code but have no entry condition, so no
+    // check moves to an entry and no access counts as checked.
     [Fact]
     public void DispatcherBlocksAreRepeatingButTheirExitIsNot()
     {
@@ -368,10 +369,11 @@ public sealed class ArrayMetadataCachingPlannerTests
                 [new(new(1), new([new StructuredCode(new(new(1), StructuredBlockRole.Owner))]))])]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
-        Assert.Empty(plan.LoopEntries);
+        Assert.Empty(plan.EntryNullChecks);
+        Assert.Empty(plan.CheckedAccesses);
     }
 
     [Fact]
@@ -385,15 +387,16 @@ public sealed class ArrayMetadataCachingPlannerTests
                 StructuredSequence.Empty, StructuredSequence.Empty)]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
-        // Like a dispatcher, the loop has no entry condition to snapshot before.
+        // Like a dispatcher, the loop has no entry condition to check arrays before.
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
-        Assert.Empty(plan.LoopEntries);
+        Assert.Empty(plan.EntryNullChecks);
+        Assert.Empty(plan.CheckedAccesses);
     }
 
     // Labels place the blocks of a split irreducible cycle: a labeled loop's body repeats, as an unconditional loop's
-    // does, with no entry condition to snapshot before, and a labeled block's code repeats when the code around it
+    // does, with no entry condition to check arrays before, and a labeled block's code repeats when the code around it
     // does. A switch's head is code of its sequence too.
     [Fact]
     public void LabeledRegionsAndSwitchHeadsRepeatAsTheirSequencesDo()
@@ -407,10 +410,11 @@ public sealed class ArrayMetadataCachingPlannerTests
             ]))]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
         Assert.Equal([new ArrayReferenceSlot(false, 1)], plan.Slots.ToArray());
-        Assert.Empty(plan.LoopEntries);
+        Assert.Empty(plan.EntryNullChecks);
+        Assert.Empty(plan.CheckedAccesses);
     }
 
     // A pre-test loop's first null check moves to its entry while another loop, a labeled or a post-test one, holds
@@ -432,18 +436,39 @@ public sealed class ArrayMetadataCachingPlannerTests
                 StructuredSequence.Empty, StructuredSequence.Empty, new([other]))]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
         Assert.True(plan.EntryNullChecks.TryGetValue(new(0), out var checks));
         Assert.Equal([new ArrayReferenceSlot(false, 0)], checks.ToArray());
         Assert.Contains(new ArrayReferenceSlot(false, 1), plan.Slots);
     }
 
+    // Breaks, continues and label branches are leaves with no code: the loop's body still repeats around them.
+    [Fact]
+    public void JumpsInALoopBodyAddNoCode()
+    {
+        var method = Create(false);
+        method = method with
+        {
+            Body = new([new StructuredLoop(new(new(0), StructuredBlockRole.Owner), true,
+                new([new StructuredCode(new(new(1), StructuredBlockRole.Owner)), new StructuredLoopContinue(),
+                    new StructuredLabelBranch(new(0)), new StructuredDispatcherContinue(new(0)), new StructuredLoopBreak()]),
+                StructuredSequence.Empty, StructuredSequence.Empty)]),
+        };
+
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
+
+        Assert.Equal([new ArrayReferenceSlot(false, 0), new ArrayReferenceSlot(false, 1)], plan.Slots.ToArray());
+        Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.EntryNullChecks[new(0)].ToArray());
+        Assert.Equal([1], plan.CheckedAccesses.ToArray());
+    }
+
     [Fact]
     public void RejectsMissingResolverAndMethod()
     {
-        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(null!));
-        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments()).Plan(null!, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(null!, UnmarkedOrigins.Instance));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(null!, true));
     }
 
     [Theory]
@@ -455,11 +480,13 @@ public sealed class ArrayMetadataCachingPlannerTests
         method = method with { InstructionEntryStacks = method.InstructionEntryStacks.Remove(offset) };
 
         Assert.Same(ArrayMetadataCachingPlan.Empty,
-            new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true));
+            new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true));
     }
 
+    // Two loops share a condition block: the second's body repeats too, and since each loop's blocks also occur outside
+    // it, neither entry checks anything.
     [Fact]
-    public void RepeatedLoopConditionUnionsTheAccessesOfBothBodies()
+    public void SiblingLoopsSharingAConditionCheckNothing()
     {
         var method = Create(false);
         var second = new StructuredLoop(new(new(0), StructuredBlockRole.ExecutingReplica), true,
@@ -467,10 +494,11 @@ public sealed class ArrayMetadataCachingPlannerTests
             StructuredSequence.Empty, StructuredSequence.Empty);
         method = method with { Body = new([method.Body.Regions[0], second]) };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
         Assert.Equal([new ArrayReferenceSlot(false, 0), new ArrayReferenceSlot(false, 1)], plan.Slots.ToArray());
-        Assert.Equal(plan.Slots.ToArray(), plan.LoopEntries[new(0)].ToArray());
+        Assert.Empty(plan.EntryNullChecks);
+        Assert.Empty(plan.CheckedAccesses);
     }
 
     [Fact]
@@ -484,22 +512,21 @@ public sealed class ArrayMetadataCachingPlannerTests
         };
 
         Assert.Same(ArrayMetadataCachingPlan.Empty,
-            new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true));
+            new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SelectsOnlyLoopUsedSlotsAtEntry(bool postTest)
+    public void SelectsOnlyLoopUsedSlots(bool postTest)
     {
         var method = Create(postTest);
-        var planner = new[] { new ArrayMetadataCachingPlanner(new Arguments()) }
+        var planner = new[] { new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance) }
             .Cast<IArrayMetadataCachingPlanner>().Single();
 
         var plan = planner.Plan(method, true);
 
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
-        Assert.Equal(plan.Slots.ToArray(), plan.LoopEntries[new(0)].ToArray());
         Assert.DoesNotContain(new ArrayReferenceSlot(false, 1), plan.Slots);
     }
 
@@ -517,11 +544,13 @@ public sealed class ArrayMetadataCachingPlannerTests
         };
 
         Assert.Same(ArrayMetadataCachingPlan.Empty,
-            new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true));
+            new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true));
     }
 
+    // Each loop's entry checks its own condition's array, and the accesses an entry covers include those of the loops
+    // inside it.
     [Fact]
-    public void LoopsInsideAnotherLoopUseItsEntrySnapshot()
+    public void ALoopInsideAnotherChecksItsOwnCondition()
     {
         var method = Create(false);
         var inner = new StructuredLoop(new(new(0), StructuredBlockRole.Owner), true,
@@ -532,20 +561,42 @@ public sealed class ArrayMetadataCachingPlannerTests
                 new([inner]), StructuredSequence.Empty, StructuredSequence.Empty)]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
-        // Neither slot is stored inside the outer loop, so its entry snapshot
-        // holds for the inner one, which still checks its condition's array.
         Assert.Equal([new ArrayReferenceSlot(false, 0), new ArrayReferenceSlot(false, 1)], plan.Slots.ToArray());
-        Assert.Equal(plan.Slots.ToArray(), plan.LoopEntries[new(1)].ToArray());
-        Assert.False(plan.LoopEntries.ContainsKey(new(0)));
         Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.EntryNullChecks[new(0)].ToArray());
+        Assert.Equal([new ArrayReferenceSlot(false, 1)], plan.EntryNullChecks[new(1)].ToArray());
+        Assert.Equal([1, 3], plan.CheckedAccesses.Order().ToArray());
     }
 
+    // A loop inside another can repeat the outer loop's condition block. Only the outer loop is exclusive, and its entry
+    // check covers every access in its body: the accesses after the inner loop join the inner loop's under the shared
+    // condition rather than replacing them.
+    [Fact]
+    public void AnInnerLoopRepeatingTheConditionKeepsTheOuterLoopsAccesses()
+    {
+        var method = Create(false, secondLocal: 0);
+        var inner = new StructuredLoop(new(new(0), StructuredBlockRole.ExecutingReplica), true,
+            StructuredSequence.Empty, StructuredSequence.Empty, StructuredSequence.Empty);
+        method = method with
+        {
+            Body = new([new StructuredLoop(new(new(0), StructuredBlockRole.Owner), true,
+                new([inner, new StructuredCode(new(new(1), StructuredBlockRole.Owner))]),
+                StructuredSequence.Empty, StructuredSequence.Empty)]),
+        };
+
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
+
+        Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.Slots.ToArray());
+        Assert.Equal([new ArrayReferenceSlot(false, 0)], plan.EntryNullChecks[new(0)].ToArray());
+        Assert.Equal([1, 3], plan.CheckedAccesses.Order().ToArray());
+    }
+
+    // Method entry snapshots an argument and a store outside every loop snapshots it again, so either way it stays cached.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnArgumentNeverStoredKeepsItsMethodEntrySnapshot(bool stored)
+    public void AnArgumentStoredOutsideItsLoopsIsStillCached(bool stored)
     {
         var method = WithOutsideInstructions(stored
             ? [Step(CilOperation.LoadNull, new CilOperand.None()),
@@ -572,10 +623,9 @@ public sealed class ArrayMetadataCachingPlannerTests
             }),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true);
 
         Assert.Equal([new ArrayReferenceSlot(true, 0)], plan.Slots.ToArray());
-        Assert.Equal(stored ? plan.Slots.ToArray() : [], plan.LoopEntries[new(0)].ToArray());
     }
 
     [Theory]
@@ -595,15 +645,15 @@ public sealed class ArrayMetadataCachingPlannerTests
             },
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
         Assert.Equal(stale, plan.EntryNullChecks.ContainsKey(new(0)));
         Assert.Equal([1], plan.CheckedAccesses.ToArray());
     }
 
     [Fact]
-    public void DisabledPolicyHasNoEntryRefreshes() => Assert.Empty(
-        new ArrayMetadataCachingPlanner(new Arguments()).Plan(Create(false), false).LoopEntries);
+    public void DisabledPolicyCachesNothing() => Assert.Same(ArrayMetadataCachingPlan.Empty,
+        new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(Create(false), false, true));
 
     [Theory]
     [InlineData(false, true)]
@@ -611,7 +661,7 @@ public sealed class ArrayMetadataCachingPlannerTests
     [InlineData(false, false)]
     public void APreTestConditionsFirstNullCheckMovesToTheLoopEntry(bool postTest, bool hoist)
     {
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(Create(postTest), true, hoist);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(Create(postTest), true, hoist);
 
         var hoisted = hoist && !postTest;
         Assert.Equal(hoisted, plan.EntryNullChecks.TryGetValue(new(0), out var checks));
@@ -630,7 +680,7 @@ public sealed class ArrayMetadataCachingPlannerTests
             Body = new([new StructuredCode(new(new(0), StructuredBlockRole.ExecutingReplica)), .. method.Body.Regions]),
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true, true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, true, true);
 
         Assert.Empty(plan.EntryNullChecks);
         Assert.Empty(plan.CheckedAccesses);
@@ -681,10 +731,37 @@ public sealed class ArrayMetadataCachingPlannerTests
             ],
         };
 
-        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(Condition(steps), true, hoistNullChecks: true);
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(Condition(steps), true, hoistNullChecks: true);
 
         Assert.Equal(slots.Select(slot => new ArrayReferenceSlot(false, slot)),
             plan.EntryNullChecks.TryGetValue(new(0), out var checks) ? checks.ToArray() : []);
+    }
+
+    // A loop version's copy reads a[InBoundsIndex.Of(0, a)]: the mark returns its index, and the access still reads the
+    // array a's slot caches. Without the mark reader the call ends what the walk knows, and the access goes uncached.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMarkedAccessKeepsItsCachedArray(bool marksRead)
+    {
+        var method = Condition(
+            Step(CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Step(CilOperation.LoadInt32, new CilOperand.ConstantI4(0), CliValueKind.ManagedReference),
+            Step(CilOperation.LoadLocal, new CilOperand.Index(0), CliValueKind.ManagedReference, CliValueKind.I4),
+            Step(CilOperation.Call, new CilOperand.Entity(new(new AssemblyIdentity("array-metadata-tests"), 0x06000002)),
+                CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ManagedReference),
+            Step(CilOperation.LoadArrayElement, new CilOperand.None(), CliValueKind.ManagedReference, CliValueKind.I4));
+
+        var plan = new ArrayMetadataCachingPlanner(new Arguments(),
+            marksRead ? new ArrayAccessOriginCollector(new IndexMarks()) : UnmarkedOrigins.Instance).Plan(method, true);
+
+        Assert.Equal(marksRead, plan.Accesses.TryGetValue(4, out var slot) && slot == new ArrayReferenceSlot(false, 0));
+    }
+
+    // Every call is InBoundsIndex.Of(index, array).
+    private sealed class IndexMarks : IVersionMarkReader
+    {
+        public int Read(CilInstruction instruction) => instruction.Operation == CilOperation.Call ? 2 : 0;
     }
 
     private static InstructionStep Step(CilOperation operation, CilOperand operand,
@@ -739,7 +816,7 @@ public sealed class ArrayMetadataCachingPlannerTests
         };
     }
 
-    private static StructuredMethod Create(bool postTest)
+    private static StructuredMethod Create(bool postTest, int secondLocal = 1)
     {
         var assembly = new AssemblyIdentity("array-metadata-tests");
         var definition = new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001),
@@ -749,7 +826,7 @@ public sealed class ArrayMetadataCachingPlannerTests
         [
             new(0, 1, CilOperation.LoadLocal, new CilOperand.Index(0)),
             new(1, 2, CilOperation.LoadArrayLength, new CilOperand.None()),
-            new(2, 3, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            new(2, 3, CilOperation.LoadLocal, new CilOperand.Index(secondLocal)),
             new(3, 4, CilOperation.LoadArrayLength, new CilOperand.None()),
         ];
         var condition = new StructuredBlockOccurrence(new(0), StructuredBlockRole.Owner);

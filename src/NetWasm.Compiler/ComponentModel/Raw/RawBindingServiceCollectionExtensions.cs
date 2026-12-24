@@ -17,6 +17,8 @@ internal static class RawBindingServiceCollectionExtensions
         services.AddSingleton<IRawWitImportCatalogBuilder, RawWitImportCatalogBuilder>();
         services.AddSingleton<IRawImportBindingSelector, RawImportBindingSelector>();
         services.AddSingleton<IRawResourceIntrinsicLayoutPlanner, RawResourceIntrinsicLayoutPlanner>();
+        services.AddSingleton<IRawPayloadImportNamer, RawPayloadImportNamer>();
+        services.AddSingleton<IRawPayloadCoreSignaturePlanner, RawPayloadCoreSignaturePlanner>();
         services.AddSingleton<IRawWitImportLayoutBuilder>(provider => new RawWitImportLayoutBuilder(
         [
             new(typeof(RawWitImportDeclaration.Callable), new RawCallableImportLayoutBuilder(
@@ -24,7 +26,9 @@ internal static class RawBindingServiceCollectionExtensions
             new(typeof(RawWitImportDeclaration.Resource), new RawResourceImportLayoutBuilder(
                 provider.GetRequiredService<IRawResourceIntrinsicLayoutPlanner>())),
             new(typeof(RawWitImportDeclaration.Payload), new RawPayloadImportLayoutBuilder(
-                provider.GetRequiredService<IWitCanonicalTypeResolver>())),
+                provider.GetRequiredService<IWitCanonicalTypeResolver>(),
+                provider.GetRequiredService<IRawPayloadImportNamer>(),
+                provider.GetRequiredService<IRawPayloadCoreSignaturePlanner>())),
         ]));
         services.AddSingleton<IRawWitBindingPlanBuilder, RawWitBindingPlanBuilder>();
         services.AddSingleton<IRawCliCoreSignatureProjector, RawCliCoreSignatureProjector>();
@@ -33,14 +37,20 @@ internal static class RawBindingServiceCollectionExtensions
         services.AddSingleton<IRawModuleInspectionProcess, RawModuleInspectionProcess>();
         services.AddSingleton<IRawModuleInspectionProtocolReader, RawModuleInspectionProtocolReader>();
         services.AddSingleton<RawModuleImportSignatureReader>();
+        services.AddSingleton<IWasmFunctionImportReader, WasmFunctionImportReader>();
         // Import sections are read in process; the Node inspection reads the type forms this reader does not model.
         services.AddSingleton<IRawModuleImportSignatureReader>(provider =>
-            new WasmBinaryImportSignatureReader(provider.GetRequiredService<RawModuleImportSignatureReader>()));
+            new WasmBinaryImportSignatureReader(
+                provider.GetRequiredService<IWasmFunctionImportReader>(),
+                provider.GetRequiredService<RawModuleImportSignatureReader>()));
         services.AddSingleton<IRawCompilerImportDeclarationBuilder, RawCompilerImportDeclarationBuilder>();
         services.AddSingleton<IRawCoreRuntimeImportDeclarationBuilder, RawCoreRuntimeImportDeclarationBuilder>();
         services.AddSingleton<IRawBuildImportSourceValidator,
             RawBuildImportSourceValidator>();
         services.AddSingleton<IRawBuildImportValidator, RawBuildImportValidator>();
+        services.AddSingleton<IRawRuntimeBindingPlanner, RawRuntimeBindingPlanner>();
+        services.AddSingleton<IRawBindingFunctionProjector, RawBindingFunctionProjector>();
+        services.AddSingleton<IWitInterfaceFunctionMerger, WitInterfaceFunctionMerger>();
         services.AddSingleton<IRawDeploymentFunctionProjector,
             RawDeploymentFunctionProjector>();
         return services;

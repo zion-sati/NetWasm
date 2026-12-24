@@ -59,7 +59,7 @@ internal static class NwcTestArguments
     // Reads a command line that must hold no argument errors.
     public static NwcArguments Read(IReadOnlySet<string> options, params string[] arguments)
     {
-        var read = NwcArgumentReader.Read(arguments, options, new InMemoryTextFiles());
+        var read = new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles())).Read(arguments, options);
         Assert.Empty(read.Errors);
         return read;
     }

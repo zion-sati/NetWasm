@@ -37,7 +37,7 @@ public sealed class ManagedAssemblyContractTests
         _ = owner.CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        using var parsed = ManagedAssembly.Parse("memory/inline.dll", image.ToArray(),
+        using var parsed = ManagedAssemblyTestFactory.Parse("memory/inline.dll", image.ToArray(),
             AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts());
 
         foreach (var name in new[] { "Ordinary", "Generic" })
@@ -95,7 +95,7 @@ public sealed class ManagedAssemblyContractTests
         _ = owner.CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        return ManagedAssembly.Parse("memory/attributed.dll", image.ToArray(),
+        return ManagedAssemblyTestFactory.Parse("memory/attributed.dll", image.ToArray(),
             AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts(), new NativeCallbackDeclarationReader(),
             javaScriptBinding: javaScriptBinding);
     }
@@ -152,7 +152,7 @@ public sealed class ManagedAssemblyContractTests
         var native = new NativeFacts();
         var stackKinds = new StackKinds();
 
-        var parsed = ManagedAssembly.Parse("memory/contracts.dll", bytes, AssemblyIdentityAliases.Empty, stackKinds, native);
+        var parsed = ManagedAssemblyTestFactory.Parse("memory/contracts.dll", bytes, AssemblyIdentityAliases.Empty, stackKinds, native);
         using (parsed)
         {
             Assert.Equal("Contracts", parsed.Identity.Name);
@@ -401,9 +401,9 @@ public sealed class ManagedAssemblyContractTests
     {
         var native = new NativeFacts();
         var stackKinds = new StackKinds();
-        Assert.Throws<ArgumentNullException>(() => ManagedAssembly.Parse("memory/app", [], AssemblyIdentityAliases.Empty, null!, native));
-        Assert.Throws<ArgumentNullException>(() => ManagedAssembly.Parse("memory/app", null!, AssemblyIdentityAliases.Empty, stackKinds, native));
-        Assert.Throws<ArgumentException>(() => ManagedAssembly.Parse(" ", [], AssemblyIdentityAliases.Empty, stackKinds, native));
+        Assert.Throws<ArgumentNullException>(() => ManagedAssemblyTestFactory.Parse("memory/app", [], AssemblyIdentityAliases.Empty, null!, native));
+        Assert.Throws<ArgumentNullException>(() => ManagedAssemblyTestFactory.Parse("memory/app", null!, AssemblyIdentityAliases.Empty, stackKinds, native));
+        Assert.Throws<ArgumentException>(() => ManagedAssemblyTestFactory.Parse(" ", [], AssemblyIdentityAliases.Empty, stackKinds, native));
         AssertMetadataFailure([]);
         Assert.Equal(0, native.Calls);
         Assert.Equal(0, stackKinds.Calls);
@@ -453,7 +453,7 @@ public sealed class ManagedAssemblyContractTests
     }
 
     // With a JavaScript host, which NetWasm's own JSImport declarations need to stay imports.
-    private static ManagedAssembly Parse(byte[] image) => ManagedAssembly.Parse("memory/contract.dll", image,
+    private static ManagedAssembly Parse(byte[] image) => ManagedAssemblyTestFactory.Parse("memory/contract.dll", image,
         AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts(), new NativeCallbackDeclarationReader(),
         javaScriptBinding: JavaScriptImportBinding.HostInterop);
 

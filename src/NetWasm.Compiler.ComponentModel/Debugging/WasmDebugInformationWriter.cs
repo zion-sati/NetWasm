@@ -16,7 +16,10 @@ namespace NetWasm.Compiler.ComponentModel.Debugging;
 /// managed names a stack-trace build keeps out of the module. Names the module already has are kept, and earlier
 /// DWARF is replaced.
 /// </summary>
-public sealed class WasmDebugInformationWriter(IByteFileReader reader, IByteFileWriter writer) : IWasmDebugInformationWriter
+public sealed class WasmDebugInformationWriter(
+    IByteFileReader reader,
+    IByteFileWriter writer,
+    IWasmDebugLineScanner scanner) : IWasmDebugInformationWriter
 {
     private const string NameSection = "name";
     private const string DwarfSectionPrefix = ".debug_";
@@ -24,6 +27,7 @@ public sealed class WasmDebugInformationWriter(IByteFileReader reader, IByteFile
 
     private readonly IByteFileReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
     private readonly IByteFileWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    private readonly IWasmDebugLineScanner _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
 
     public void Write(string modulePath, WasmDebugInformation debugInformation)
     {
@@ -32,7 +36,7 @@ public sealed class WasmDebugInformationWriter(IByteFileReader reader, IByteFile
         if (string.IsNullOrEmpty(debugInformation.MethodSymbolsPath)) return;
         var module = _reader.Read(modulePath);
         var symbols = MethodSymbolsFormat.Parse(_reader.Read(debugInformation.MethodSymbolsPath));
-        var lines = WasmDebugLineScanner.Scan(module, symbols);
+        var lines = _scanner.Scan(module, symbols);
         var names = new SortedDictionary<uint, string>(
             lines.ExistingNames.GroupBy(name => name.Function).ToDictionary(group => group.Key, group => group.First().Name));
         foreach (var (function, name) in lines.Names) names.TryAdd(function, name);

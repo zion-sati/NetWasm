@@ -32,7 +32,7 @@ public sealed class ConstantVectorRewriterTests
         var lane = Lane(element);
         var body = Body([.. Literals(values, lane.StackKind, widened), Call(Create(lane, values.Length))]);
 
-        var rewritten = new ConstantVectorRewriter(new Calls(), new Intrinsics()).Rewrite(body);
+        var rewritten = new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder()).Rewrite(body);
 
         Assert.Equal([CilOperation.LoadArgument, CilOperation.LoadVector128, CilOperation.Return],
             rewritten.Instructions.Select(static instruction => instruction.Operation));
@@ -50,7 +50,7 @@ public sealed class ConstantVectorRewriterTests
             Call(Create(lane, 2)),
         ]);
 
-        var rewritten = new ConstantVectorRewriter(new Calls(), new Intrinsics()).Rewrite(body);
+        var rewritten = new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder()).Rewrite(body);
 
         Assert.Equal("ff ff ff ff 00 00 00 00 01 00 00 00 00 00 00 00",
             Bytes(Assert.IsType<CilOperand.VectorBytes>(rewritten.Instructions[1].Operand)));
@@ -70,7 +70,7 @@ public sealed class ConstantVectorRewriterTests
             Op(CilOperation.LoadFloat64, new CilOperand.ConstantF8(2.5)),
             Call(Create(Lane("f8"), 1)),
         ]);
-        var rewriter = new ConstantVectorRewriter(new Calls(), new Intrinsics());
+        var rewriter = new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder());
 
         Assert.Equal("00 00 c0 3f 00 00 00 80 00 00 c0 ff 00 00 80 ff",
             Bytes(Assert.IsType<CilOperand.VectorBytes>(rewriter.Rewrite(singles).Instructions[1].Operand)));
@@ -137,7 +137,7 @@ public sealed class ConstantVectorRewriterTests
             body = body with { ArrayBoundsProof = new(body.Instructions, [], [], []) };
         }
 
-        Assert.Same(body, new ConstantVectorRewriter(new Calls(), new Intrinsics()).Rewrite(body));
+        Assert.Same(body, new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder()).Rewrite(body));
     }
 
     // The walk back over the constants stops at the body's start (a body no validator would pass, as the Create has
@@ -154,14 +154,14 @@ public sealed class ConstantVectorRewriterTests
         var body = new CilMethodBody(Body([]).Method, 8, [],
             [.. instructions.Select((instruction, index) => instruction with { Offset = index, NextOffset = index + 1 })]);
 
-        Assert.Same(body, new ConstantVectorRewriter(new Calls(), new Intrinsics()).Rewrite(body));
+        Assert.Same(body, new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder()).Rewrite(body));
     }
 
     [Fact]
     public void RejectsMissingCapabilities()
     {
-        Assert.Throws<ArgumentNullException>(() => new ConstantVectorRewriter(null!, new Intrinsics()));
-        Assert.Throws<ArgumentNullException>(() => new ConstantVectorRewriter(new Calls(), null!));
-        Assert.Throws<ArgumentNullException>(() => new ConstantVectorRewriter(new Calls(), new Intrinsics()).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantVectorRewriter(null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder()).Rewrite(null!));
     }
 }

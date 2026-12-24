@@ -9,6 +9,23 @@ namespace NetWasm.Hosting.Build.Environment;
 
 public sealed class ToolchainPackagePathResolver : IToolchainPackagePathResolver
 {
+    private readonly IFilePresenceChecker _files;
+    private readonly IToolchainManifestReader _manifests;
+    private readonly IToolchainPathResolversFactory _resolvers;
+    private readonly IToolchainPackageIdentityVerifier _identities;
+
+    internal ToolchainPackagePathResolver(
+        IFilePresenceChecker files,
+        IToolchainManifestReader manifests,
+        IToolchainPathResolversFactory resolvers,
+        IToolchainPackageIdentityVerifier identities)
+    {
+        _files = files ?? throw new ArgumentNullException(nameof(files));
+        _manifests = manifests ?? throw new ArgumentNullException(nameof(manifests));
+        _resolvers = resolvers ?? throw new ArgumentNullException(nameof(resolvers));
+        _identities = identities ?? throw new ArgumentNullException(nameof(identities));
+    }
+
     public ToolchainPackagePaths Resolve(
         string packageRoot,
         ResolvedHostExecutable node,
@@ -26,42 +43,20 @@ public sealed class ToolchainPackagePathResolver : IToolchainPackagePathResolver
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageRoot));
         var manifestPath = Path.Combine(root, "tools", "toolchain-manifest.json");
-        if (!File.Exists(manifestPath))
+        if (!_files.Exists(manifestPath))
         {
             throw new ToolchainAssetMissingException(manifestPath);
         }
 
-        var manifest = new JsonToolchainManifestReader().Read(manifestPath);
-        var assets = new PinnedPlatformAssetPathResolver(
-            root,
-            manifest,
-            new FilePresenceChecker(),
-            new Sha256ArtifactDigestVerifier());
-        var wasmTools = new WasmToolsToolchainPathResolver(assets)
-            .Resolve(node, nodeCompatibility);
-        var raw = new RawInspectionToolchainPathResolver(assets)
-            .Resolve(node, nodeCompatibility);
-        var jco = new JcoToolchainPathResolver(
-            root,
-            assets,
-            new JcoClosureIntegrityVerifier())
-            .Resolve(node, nodeCompatibility);
-        var bundle = new HostingBundleToolchainPathResolver(
-            root,
-            assets,
-            new HostingBundleClosureIntegrityVerifier())
-            .Resolve(node, nodeCompatibility);
-        var witPackages = new WitPackagePathResolver(assets).Resolve();
-        var timeZones = new TimeZoneSourcePathResolver(root, assets).Resolve();
-        RequireOnePackageIdentity(manifest, wasmTools, raw, jco, bundle, witPackages);
-        if (!string.Equals(manifest.PackageId, timeZones.PackageId, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageVersion, timeZones.PackageVersion, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                "The Toolchain time zone source must belong to one Toolchain package identity.");
-        }
-
-        return new(
+        var manifest = _manifests.Read(manifestPath);
+        var resolvers = _resolvers.Create(root, manifest);
+        var wasmTools = resolvers.WasmTools.Resolve(node, nodeCompatibility);
+        var raw = resolvers.RawInspection.Resolve(node, nodeCompatibility);
+        var jco = resolvers.Jco.Resolve(node, nodeCompatibility);
+        var bundle = resolvers.HostingBundle.Resolve(node, nodeCompatibility);
+        var witPackages = resolvers.WitPackages.Resolve();
+        var timeZones = resolvers.TimeZones.Resolve();
+        var paths = new ToolchainPackagePaths(
             manifest.PackageId,
             manifest.PackageVersion,
             manifestPath,
@@ -71,30 +66,7 @@ public sealed class ToolchainPackagePathResolver : IToolchainPackagePathResolver
             jco,
             bundle,
             timeZones);
-    }
-
-    private static void RequireOnePackageIdentity(
-        PinnedToolchainManifest manifest,
-        WasmToolsToolchainPaths wasmTools,
-        RawInspectionToolchainPaths raw,
-        JcoToolchainPaths jco,
-        HostingBundleToolchainPaths bundle,
-        WitPackagePaths witPackages)
-    {
-        if (!string.Equals(manifest.PackageId, wasmTools.PackageId, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageId, raw.PackageId, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageId, jco.PackageId, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageId, bundle.PackageId, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageId, witPackages.PackageId, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageVersion, wasmTools.PackageVersion, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageVersion, raw.PackageVersion, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageVersion, jco.PackageVersion, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageVersion, bundle.PackageVersion, StringComparison.Ordinal)
-            || !string.Equals(manifest.PackageVersion, witPackages.PackageVersion,
-                StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                "Resolved Toolchain assets do not share the manifest package identity.");
-        }
+        _identities.Verify(manifest, paths);
+        return paths;
     }
 }

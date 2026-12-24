@@ -10,20 +10,26 @@ namespace NetWasm.Compiler.Symbols;
 
 // Forms a type's Name, Namespace, FullName and ToString() text as .NET does, with the display name of the
 // assembly .NET writes for each generic argument in FullName.
-internal static class RuntimeTypeNameFormatter
+internal sealed class RuntimeTypeNameFormatter(IRuntimeTypeNameReader names) : IRuntimeTypeNameFormatter
 {
-    internal static RuntimeTypeSymbol Format(
+    private readonly IRuntimeTypeNameReader _names = names ?? throw new ArgumentNullException(nameof(names));
+
+    public RuntimeTypeSymbol Format(
         int typeId,
         CliTypeIdentity identity,
         ITypeDefinitionResolver definitions,
         IReadOnlyDictionary<CliTypeIdentity, string> genericParameterNames,
         Func<CliTypeIdentity, string> assemblyName)
     {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(definitions);
+        ArgumentNullException.ThrowIfNull(genericParameterNames);
+        ArgumentNullException.ThrowIfNull(assemblyName);
         var names = FormatAll(identity, definitions, genericParameterNames, assemblyName);
         return new(typeId, names.Name, names.Namespace, names.FullName, names.DisplayName);
     }
 
-    private static Names FormatAll(
+    private Names FormatAll(
         CliTypeIdentity identity,
         ITypeDefinitionResolver definitions,
         IReadOnlyDictionary<CliTypeIdentity, string> genericParameterNames,
@@ -50,7 +56,7 @@ internal static class RuntimeTypeNameFormatter
 
     // A function pointer type has no name, namespace or full name; ToString() writes its return type and its
     // parameter types, as System.Int64(System.Int32, System.String), with no calling convention.
-    private static Names FormatFunctionPointer(
+    private Names FormatFunctionPointer(
         MethodSignatureModel signature,
         ITypeDefinitionResolver definitions,
         IReadOnlyDictionary<CliTypeIdentity, string> genericParameterNames,
@@ -74,7 +80,7 @@ internal static class RuntimeTypeNameFormatter
         return new(name, null, null, name);
     }
 
-    private static Names FormatConstructed(
+    private Names FormatConstructed(
         CliTypeIdentity identity,
         ITypeDefinitionResolver definitions,
         IReadOnlyDictionary<CliTypeIdentity, string> genericParameterNames,
@@ -92,10 +98,11 @@ internal static class RuntimeTypeNameFormatter
                 ",",
                 identity.TypeArguments.Select((argument, index) =>
                     "[" + arguments[index].FullName + ", " + assemblyName(argument) + "]")) + "]";
-        return new(SimpleName(definition.Name), EmptyToNull(definition.Namespace), fullName, displayName);
+        var (name, @namespace) = _names.Read(definition);
+        return new(name, @namespace, fullName, displayName);
     }
 
-    private static Names Append(
+    private Names Append(
         CliTypeIdentity element,
         string suffix,
         ITypeDefinitionResolver definitions,
@@ -110,7 +117,7 @@ internal static class RuntimeTypeNameFormatter
             names.DisplayName + suffix);
     }
 
-    private static Names FormatDefinition(TypeDefinitionModel definition)
+    private Names FormatDefinition(TypeDefinitionModel definition)
     {
         if (definition.GenericParameterNames.Length != definition.GenericArity)
         {
@@ -122,24 +129,9 @@ internal static class RuntimeTypeNameFormatter
         var displayName = definition.GenericArity == 0
             ? definition.FullName
             : definition.FullName + "[" + string.Join(",", definition.GenericParameterNames) + "]";
-        return new(SimpleName(definition.Name), EmptyToNull(definition.Namespace), definition.FullName, displayName);
+        var (name, @namespace) = _names.Read(definition);
+        return new(name, @namespace, definition.FullName, displayName);
     }
-
-    // Type.Name and Type.Namespace of a named type or an instantiation of one, as .NET reports them: a nested type's
-    // simple name, and its outermost declaring type's namespace.
-    internal static (string Name, string? Namespace) NameAndNamespace(CliTypeIdentity identity, ITypeDefinitionResolver definitions)
-    {
-        var definition = definitions.ResolveTypeIdentity(identity);
-        return (SimpleName(definition.Name), EmptyToNull(definition.Namespace));
-    }
-
-    private static string SimpleName(string metadataName)
-    {
-        var separator = metadataName.LastIndexOf('+');
-        return separator < 0 ? metadataName : metadataName[(separator + 1)..];
-    }
-
-    private static string? EmptyToNull(string value) => value.Length == 0 ? null : value;
 
     private readonly record struct Names(string Name, string? Namespace, string? FullName, string DisplayName);
 }

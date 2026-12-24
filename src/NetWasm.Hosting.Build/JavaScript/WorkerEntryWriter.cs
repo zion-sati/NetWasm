@@ -73,6 +73,30 @@ public interface IWorkerEntryWriter
 
 public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
 {
+    private readonly IJavaScriptExportParameterNamer _names;
+    private readonly IJavaScriptExportDeclarer _exports;
+    private readonly IJavaScriptExportValidator _validator;
+
+    public WorkerEntryWriter()
+        : this(
+            new WorkerJavaScriptExportParameterNamer(),
+            new WorkerJavaScriptExportDeclarer(new WorkerJavaScriptExportParameterNamer()),
+            new JavaScriptExportValidator(
+                JavaScriptExportReservedNames.Worker,
+                new WorkerUnsupportedJavaScriptExportDescriber()))
+    {
+    }
+
+    internal WorkerEntryWriter(
+        IJavaScriptExportParameterNamer names,
+        IJavaScriptExportDeclarer exports,
+        IJavaScriptExportValidator validator)
+    {
+        _names = names ?? throw new ArgumentNullException(nameof(names));
+        _exports = exports ?? throw new ArgumentNullException(nameof(exports));
+        _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+    }
+
     public void WriteHost(WorkerHostEntryRequest request)
     {
         ValidateHost(request);
@@ -180,7 +204,7 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
         source.AppendLine("  return Object.freeze({");
         foreach (var export in exports)
         {
-            var arguments = string.Join(", ", WorkerJavaScriptExportRealm.Instance.ParameterNames(export));
+            var arguments = string.Join(", ", _names.Name(export));
             var parameters = string.IsNullOrEmpty(arguments)
                 ? "options"
                 : $"{arguments}, options";
@@ -195,14 +219,14 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
         Write(request.DeclarationPath, Declaration(exports, request.FileMounts));
     }
 
-    private static string Declaration(IEnumerable<WorkerJavaScriptExport> exports, bool fileMounts)
+    private string Declaration(IEnumerable<WorkerJavaScriptExport> exports, bool fileMounts)
     {
         var source = new StringBuilder();
         source.AppendLine("export interface NetWasmWorkerCallOptions {");
         source.AppendLine("  signal?: AbortSignal;");
         source.AppendLine("}");
         source.AppendLine("export interface NetWasmWorkerClient {");
-        JavaScriptExportSurface.AppendMembers(source, WorkerJavaScriptExportRealm.Instance, exports);
+        foreach (var export in exports) source.Append("  ").AppendLine(_exports.Declare(export));
         source.AppendLine("  dispose(): Promise<void>;");
         source.AppendLine("  terminate(): void;");
         source.AppendLine("}");
@@ -245,7 +269,7 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
         }
     }
 
-    private static void ValidateClient(WorkerClientEntryRequest request)
+    private void ValidateClient(WorkerClientEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateAbsolutePaths(request.OutputPath, request.DeclarationPath);
@@ -257,7 +281,7 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
         {
             throw new ArgumentException("Worker client publication contract is invalid.", nameof(request));
         }
-        JavaScriptExportSurface.Validate(WorkerJavaScriptExportRealm.Instance, request.Exports);
+        _validator.Validate(request.Exports);
     }
 
     private static void ValidateApplicationModule(string module)

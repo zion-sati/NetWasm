@@ -157,6 +157,12 @@ public sealed class NetWasmCompileTask : ToolTask
 
     public string ManagedKnownArgumentSpecialization { get; set; } = "Auto";
 
+    public string ManagedDeadLoopDeletion { get; set; } = "Auto";
+    public string ManagedTailRecursionElimination { get; set; } = "Auto";
+    public string ManagedDeadValueElimination { get; set; } = "Auto";
+    public string ManagedStaticPreinitialization { get; set; } = "Auto";
+    public string ManagedConstantMathFolding { get; set; } = "Auto";
+
     protected override string ToolName => "nwc";
 
     protected override MessageImportance StandardOutputLoggingImportance => MessageImportance.High;
@@ -397,6 +403,11 @@ public sealed class NetWasmCompileTask : ToolTask
                      ("conditionalselects", ManagedConditionalSelects),
                      ("byrefnullcheckelimination", ManagedByRefNullCheckElimination),
                      ("knownargumentspecialization", ManagedKnownArgumentSpecialization),
+                     ("deadloopdeletion", ManagedDeadLoopDeletion),
+                     ("tailrecursionelimination", ManagedTailRecursionElimination),
+                     ("deadvalueelimination", ManagedDeadValueElimination),
+                     ("staticpreinitialization", ManagedStaticPreinitialization),
+                     ("constantmathfolding", ManagedConstantMathFolding),
                  })
         {
             if (value is not ("" or "Auto"))

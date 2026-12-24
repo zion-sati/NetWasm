@@ -19,11 +19,10 @@ public sealed class TypeSwitchLedgerTests
     public void AGroupWaitsForItsTypeAndOpensOnceItIsSeen()
     {
         var ledger = new TypeSwitchLedger();
-        var planner = new Planner();
         ledger.File(MethodAnalysis(Group(X)));
 
         Assert.True(ledger.HasWork(default));
-        ledger.Plan(planner, default);
+        Assert.Null(ledger.TakeUnplanned(default));
         Assert.False(ledger.HasWork(default));
         Assert.Empty(ledger.Opening);
 
@@ -94,30 +93,34 @@ public sealed class TypeSwitchLedgerTests
     }
 
     [Fact]
-    public void TheTypeFactsOfTheSeenTypesArePlannedOnceUnderEachReads()
+    public void TheSeenTypesArePlannedOnlyWhileAGroupWaits()
     {
         var ledger = new TypeSwitchLedger();
-        var planner = new Planner { Planned = { [X] = [Y] } };
         ledger.See(X);
-        // Nothing waits yet: nothing is planned.
-        ledger.Plan(planner, default);
-        Assert.Empty(planner.Seeds);
+
+        Assert.Null(ledger.TakeUnplanned(default));
 
         ledger.File(MethodAnalysis(Group(Y)));
-        ledger.Plan(planner, default);
-        ledger.Plan(planner, default);
 
-        Assert.Equal([[X]], planner.Seeds);
+        Assert.True(ledger.HasWork(default));
+        Assert.Equal([X], ledger.TakeUnplanned(default)!.Seeds);
+        Assert.False(ledger.HasWork(default));
+        Assert.True(ledger.HasWork(new RuntimeTypeFactReads(ElementTypes: true)));
+    }
+
+    [Fact]
+    public void AGroupOpensOnceItsTypeIsPlanned()
+    {
+        var ledger = new TypeSwitchLedger();
+        ledger.File(MethodAnalysis(Group(Y)));
+
+        ledger.SeePlanned(X);
+        ledger.SeePlanned(Y);
+        ledger.SeePlanned(Y);
+        ledger.See(Y);
+
         Assert.True(ledger.CanMake(Y));
         Assert.Equal([Y], ledger.Opening);
-
-        // Reads that grew plan every seed again under them.
-        var reads = new RuntimeTypeFactReads(ElementTypes: true);
-        Assert.True(ledger.HasWork(reads));
-        ledger.See(Z);
-        ledger.Plan(planner, reads);
-        Assert.Equal([[X], [X, Z]], planner.Seeds);
-        Assert.Throws<ArgumentNullException>(() => ledger.Plan(null!, reads));
     }
 
     [Fact]
@@ -180,7 +183,7 @@ public sealed class TypeSwitchLedgerTests
         internal List<CliTypeIdentity[]> Seeds { get; } = [];
 
         public ImmutableArray<CliTypeIdentity> Plan(ImmutableArray<CliTypeIdentity> seeds, RuntimeTypeFactReads reads) =>
-            throw new InvalidOperationException("the ledger plans incrementally");
+            throw new InvalidOperationException("the openings plan incrementally");
 
         public ImmutableArray<CliTypeIdentity> Plan(ImmutableArray<CliTypeIdentity> seeds, RuntimeTypeFactsClosure known)
         {

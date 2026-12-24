@@ -159,7 +159,7 @@ internal sealed class ConstantCallEvaluator(
         _intrinsics.TryGetIntrinsic(method.Definition.Key, out var intrinsic) && intrinsic == RuntimeIntrinsic.IsKnownConstant;
 
     private static int ArgumentCount(MethodInstanceModel method) =>
-        method.Signature.ParameterTypes.Length + (method.Definition.IsStatic ? 0 : 1);
+        method.ArgumentCount;
 
     // Reads a producer sequence that starts at the instruction along its fall-through path.
     private (ScalarConstant Value, int NextOffset)? ReadOperand(EvaluationFrame frame, CilInstruction first)
@@ -217,7 +217,7 @@ internal sealed class ConstantCallEvaluator(
     {
         ScalarConstant.Int32 => type.StackKind == CliValueKind.I4,
         ScalarConstant.Null or ScalarConstant.String => type.StackKind == CliValueKind.ManagedReference,
-        ScalarConstant.Bytes => ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(type, out var element) &&
+        ScalarConstant.Bytes => ReadOnlySpanElements.TryGetReadOnlySpanElement(type, out var element) &&
             element.CanonicalName == "primitive:u1",
         _ => false,
     };

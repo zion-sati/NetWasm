@@ -40,7 +40,9 @@ internal interface IReducibleControlFlowStructurer
 internal sealed class ReducibleControlFlowStructurer(
     ICilConditionalBranchClassifier conditionalBranches,
     IElseIfChainPolicy elseIfChains,
-    IIrreducibleCycleSplitter cycleSplitter) :
+    IIrreducibleCycleSplitter cycleSplitter,
+    IOrderedComparisonArmFinder orderedArms,
+    IOrderedChainNestingPolicy orderedNesting) :
     IReducibleControlFlowStructurer
 {
     private readonly ICilConditionalBranchClassifier _conditionalBranches =
@@ -49,6 +51,10 @@ internal sealed class ReducibleControlFlowStructurer(
         elseIfChains ?? throw new ArgumentNullException(nameof(elseIfChains));
     private readonly IIrreducibleCycleSplitter _cycleSplitter =
         cycleSplitter ?? throw new ArgumentNullException(nameof(cycleSplitter));
+    private readonly IOrderedComparisonArmFinder _orderedArms = orderedArms ??
+        throw new ArgumentNullException(nameof(orderedArms));
+    private readonly IOrderedChainNestingPolicy _orderedNesting = orderedNesting ??
+        throw new ArgumentNullException(nameof(orderedNesting));
 
     public StructuredSequenceDraft? Structure(ValidatedControlFlowGraph validated, StructuringRange? range = null)
     {
@@ -62,13 +68,14 @@ internal sealed class ReducibleControlFlowStructurer(
         {
             return null;
         }
-        var analysis = Analysis.Create(validated, view, _conditionalBranches, _elseIfChains, out var irreducible);
+        var analysis = Analysis.Create(validated, view, _conditionalBranches, _elseIfChains, _orderedArms, _orderedNesting, out var irreducible);
         if (analysis is null && irreducible)
         {
             var (request, blocks) = view.SplitRequest(validated);
             if (_cycleSplitter.Split(request) is { } split)
             {
-                analysis = Analysis.Create(validated, view.Split(split, blocks), _conditionalBranches, _elseIfChains, out _);
+                analysis = Analysis.Create(validated, view.Split(split, blocks), _conditionalBranches, _elseIfChains,
+                    _orderedArms, _orderedNesting, out _);
             }
         }
         return analysis is null ? null : new StructuredSequenceDraft(analysis.Tree(view.Entry));
@@ -205,6 +212,8 @@ internal sealed class ReducibleControlFlowStructurer(
         private readonly View _view;
         private readonly ICilConditionalBranchClassifier _conditionalBranches;
         private readonly IElseIfChainPolicy _elseIfChains;
+        private readonly IOrderedComparisonArmFinder _orderedArms;
+        private readonly IOrderedChainNestingPolicy _orderedNesting;
         private readonly Dictionary<int, int> _chainLengths = [];
         private readonly Dictionary<int, int> _order;
         private readonly Dictionary<int, int> _dominators;
@@ -219,6 +228,8 @@ internal sealed class ReducibleControlFlowStructurer(
             View view,
             ICilConditionalBranchClassifier conditionalBranches,
             IElseIfChainPolicy elseIfChains,
+            IOrderedComparisonArmFinder orderedArms,
+            IOrderedChainNestingPolicy orderedNesting,
             Dictionary<int, int> order,
             Dictionary<int, int> dominators,
             Dictionary<int, HashSet<int>> loops)
@@ -227,6 +238,8 @@ internal sealed class ReducibleControlFlowStructurer(
             _view = view;
             _conditionalBranches = conditionalBranches;
             _elseIfChains = elseIfChains;
+            _orderedArms = orderedArms;
+            _orderedNesting = orderedNesting;
             _order = order;
             _dominators = dominators;
             _loops = loops;
@@ -239,6 +252,8 @@ internal sealed class ReducibleControlFlowStructurer(
             View view,
             ICilConditionalBranchClassifier conditionalBranches,
             IElseIfChainPolicy elseIfChains,
+            IOrderedComparisonArmFinder orderedArms,
+            IOrderedChainNestingPolicy orderedNesting,
             out bool irreducible)
         {
             irreducible = false;
@@ -276,7 +291,8 @@ internal sealed class ReducibleControlFlowStructurer(
                     AddNaturalLoop(view, order, body, block);
                 }
             }
-            var analysis = new Analysis(validated, view, conditionalBranches, elseIfChains, order, dominators, loops);
+            var analysis = new Analysis(validated, view, conditionalBranches, elseIfChains, orderedArms, orderedNesting,
+                order, dominators, loops);
             analysis.Place();
             analysis.SelectPreTests(validated);
             return analysis;
@@ -413,14 +429,7 @@ internal sealed class ReducibleControlFlowStructurer(
             }
             if (successors.Length == 1)
             {
-                // A conditional branch to the next instruction still evaluates
-                // its condition, which an if with empty arms consumes.
-                regions.Add(_conditionalBranches.Classify(basicBlock.Terminator.Operation)
-                    ? new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, StructuredSequenceDraft.Empty)
-                    {
-                        IsOriginal = isOriginal,
-                    }
-                    : new StructuredBlockDraft(basicBlock, isOriginal));
+                regions.Add(OneWayCode(block));
                 yield return HeapCall.Return<object?>(Branch(block, successors[0], regions));
                 yield break;
             }
@@ -443,9 +452,9 @@ internal sealed class ReducibleControlFlowStructurer(
             // it does not: the branch stays a br_if, where nesting the arms
             // lets Binaryen merge a chain's comparisons into one test that
             // evaluates them all.
-            int? holds = OrderedComparisonArms.HoldsOnTrueArm(_validated, basicBlock) is { } holdsOnTrue &&
+            int? holds = _orderedArms.HoldsOnTrueArm(_validated, basicBlock) is { } holdsOnTrue &&
                 !IsLabelBranch(block, holdsOnTrue ? whenFalse : whenTrue) &&
-                OrderedComparisonArms.Nests(ChainLength(block))
+                _orderedNesting.Nests(ChainLength(block))
                 ? holdsOnTrue ? whenTrue : whenFalse
                 : null;
             // Both arms end in a transfer, so one goes in the if and the other
@@ -476,6 +485,20 @@ internal sealed class ReducibleControlFlowStructurer(
                 ? new StructuredIfDraft(basicBlock, armSequence, StructuredSequenceDraft.Empty) { IsOriginal = isOriginal }
                 : new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, armSequence) { IsOriginal = isOriginal });
             yield return HeapCall.Return<object?>(Branch(block, inside == whenTrue ? whenFalse : whenTrue, regions));
+        }
+
+        // The code of a block with one successor. A conditional branch whose two edges both reach that successor still
+        // evaluates its condition, which an if with empty arms consumes.
+        private StructuredRegionDraft OneWayCode(int block)
+        {
+            var basicBlock = _view.Block(block);
+            var isOriginal = !_view.IsCopy(block);
+            return _conditionalBranches.Classify(basicBlock.Terminator.Operation)
+                ? new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, StructuredSequenceDraft.Empty)
+                {
+                    IsOriginal = isOriginal,
+                }
+                : new StructuredBlockDraft(basicBlock, isOriginal);
         }
 
         // The arm of a two-way branch that starts the next condition of an else-if chain: a two-way branch that
@@ -543,7 +566,7 @@ internal sealed class ReducibleControlFlowStructurer(
             }
             else
             {
-                regions.Add(new StructuredBlockDraft(_view.Block(arm), !_view.IsCopy(arm)));
+                regions.Add(OneWayCode(arm));
                 Branch(arm, join, regions);
             }
             return new StructuredSequenceDraft(regions.ToImmutable());

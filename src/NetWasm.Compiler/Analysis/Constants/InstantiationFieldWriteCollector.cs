@@ -13,9 +13,10 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // What FieldWriteCollector collects, kept per closed generic instantiation (InstantiationFieldWrites), so a field
 // one instantiation writes still reads as its default in the others: List<T>._size is written for the lists a program
 // adds to, not for System.Text.Json's list of derived types when no type declares one.
-internal sealed class InstantiationFieldWriteCollector(IFieldRepository fields) : IInstantiationFieldWriteCollector
+internal sealed class InstantiationFieldWriteCollector(IFieldRepository fields, IFieldWriteFinder writes) : IInstantiationFieldWriteCollector
 {
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IFieldWriteFinder _writes = writes ?? throw new ArgumentNullException(nameof(writes));
 
     public InstantiationFieldWrites Collect(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -28,10 +29,8 @@ internal sealed class InstantiationFieldWriteCollector(IFieldRepository fields) 
         foreach (var body in program.Methods.Values.Concat(program.ConstructedMethods.Values))
         {
             var instructions = body.Body.Instructions;
-            HashSet<int>? entered = null;
-            for (var index = 0; index < instructions.Length; index++)
+            foreach (var index in _writes.Find(body.Body))
             {
-                if (!FieldWrites.Writes(body.Body, index, ref entered)) continue;
                 var operand = instructions[index].Operand;
                 var definition = _fields.GetField(CilOperands.FieldKey(operand)).Key;
                 if (InstantiationFieldWrites.Instantiation(operand) is { } instance)

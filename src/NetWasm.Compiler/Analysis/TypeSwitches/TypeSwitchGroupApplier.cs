@@ -15,8 +15,13 @@ internal interface ITypeSwitchGroupApplier
 
 // A group adds what its code would have added with the rest of its method (ReachableMethodApplier): its exceptions, the
 // catch types of its handlers, its instructions' facts and the types its optimized-away constructions still require.
-internal sealed class TypeSwitchGroupApplier(IReachabilityInstructionApplier instructions) : ITypeSwitchGroupApplier
+internal sealed class TypeSwitchGroupApplier(
+    IReachabilityInstructionApplier instructions,
+    IReachableCatchTypeApplier catchTypes) : ITypeSwitchGroupApplier
 {
+    private readonly IReachableCatchTypeApplier _catchTypes = catchTypes ??
+        throw new ArgumentNullException(nameof(catchTypes));
+
     private readonly IReachabilityInstructionApplier _instructions = instructions ??
         throw new ArgumentNullException(nameof(instructions));
 
@@ -35,7 +40,7 @@ internal sealed class TypeSwitchGroupApplier(IReachabilityInstructionApplier ins
         {
             if (region.CatchType is { } catchType) session.State.Types.Add(catchType);
         }
-        ReachableMethodApplier.ApplyCatchTypes(session, held.Regions);
+        _catchTypes.Apply(session, held.Regions);
         _instructions.Apply(session, held.Instructions);
         session.State.RequiredTypes.UnionWith(held.RequiredTypes);
         foreach (var child in method.Children[group]) switches.File(method, child);

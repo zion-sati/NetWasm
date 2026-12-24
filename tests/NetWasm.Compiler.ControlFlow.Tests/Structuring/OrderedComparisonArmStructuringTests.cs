@@ -18,36 +18,6 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 // chain held where it holds, instead of flattening the link behind the negation.
 public sealed class OrderedComparisonArmStructuringTests
 {
-    // bgt, bge, blt and ble hold where their branch goes, their .un forms where it does not; equality and integer
-    // comparisons have exact negations.
-    [Theory]
-    [InlineData(CilOperation.BranchIfGreaterThanSigned, CliValueKind.F8, true)]
-    [InlineData(CilOperation.BranchIfGreaterThanOrEqualSigned, CliValueKind.F4, true)]
-    [InlineData(CilOperation.BranchIfLessThanSigned, CliValueKind.F8, true)]
-    [InlineData(CilOperation.BranchIfLessThanOrEqualSigned, CliValueKind.F4, true)]
-    [InlineData(CilOperation.BranchIfGreaterThanUnsigned, CliValueKind.F8, false)]
-    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned, CliValueKind.F4, false)]
-    [InlineData(CilOperation.BranchIfLessThanUnsigned, CliValueKind.F8, false)]
-    [InlineData(CilOperation.BranchIfLessThanOrEqualUnsigned, CliValueKind.F4, false)]
-    [InlineData(CilOperation.BranchIfEqual, CliValueKind.F8, null)]
-    [InlineData(CilOperation.BranchIfNotEqual, CliValueKind.F4, null)]
-    [InlineData(CilOperation.BranchIfGreaterThanSigned, CliValueKind.I4, null)]
-    [InlineData(CilOperation.BranchIfLessThanOrEqualUnsigned, CliValueKind.I4, null)]
-    public void AnOrderingComparisonOnFloatsHoldsOnOneArm(CilOperation operation, CliValueKind kind, bool? holdsOnTrue)
-    {
-        var il = new Il();
-        Compare(il, kind, 0.5);
-        il.Emit(operation, "taken");
-        il.Emit(CilOperation.LoadInt32, 1);
-        il.Emit(CilOperation.Return);
-        il.Label("taken");
-        il.Emit(CilOperation.LoadInt32, 2);
-        il.Emit(CilOperation.Return);
-        var validated = Validate(il.Body());
-
-        Assert.Equal(holdsOnTrue, OrderedComparisonArms.HoldsOnTrueArm(validated, validated.Graph.Blocks[0]));
-    }
-
     // Regula's shape, one link longer so the speed presets flatten it (from three links): the links after the first
     // continue the chain where their comparisons hold and run their arms where they fail. On doubles the chain
     // continues inside such a link's if, its arm in the else; on ints the link stays flat, its arm in the else of an if
@@ -110,8 +80,8 @@ public sealed class OrderedComparisonArmStructuringTests
     // Each float link nests a level, so only chains short enough nest them; longer chains stay flat however many
     // of their links compare floats.
     [Theory]
-    [InlineData(OrderedComparisonArms.MaximumChainLinks + 1, true)]
-    [InlineData(OrderedComparisonArms.MaximumChainLinks + 2, false)]
+    [InlineData(OrderedChainNestingPolicy.MaximumChainLinks + 1, true)]
+    [InlineData(OrderedChainNestingPolicy.MaximumChainLinks + 2, false)]
     public void OnlyABoundedChainNestsItsFloatLinks(int conditions, bool nests)
     {
         var method = Speed(Chain(conditions, floating: true, CilOperation.BranchIfGreaterThanSigned).Body());
@@ -159,7 +129,7 @@ public sealed class OrderedComparisonArmStructuringTests
         il.Emit(CilOperation.StoreLocal, new CilOperand.Index(0));
         il.Emit(CilOperation.Branch, "join");
         Join(il);
-        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(Validate(il.Body()))!;
 
         var conditional = DraftIf(reducible, il.Offset("c0"));
@@ -187,7 +157,7 @@ public sealed class OrderedComparisonArmStructuringTests
         il.Label("taken");
         il.Emit(CilOperation.LoadInt32, 5);
         il.Emit(CilOperation.Return);
-        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(Validate(il.Body()))!;
 
         var conditional = DraftIf(reducible, il.Offset("c0"));
@@ -276,7 +246,7 @@ public sealed class OrderedComparisonArmStructuringTests
         new ValidatedStructuredMethodBuilderFactory().Create(BranchPrefixDuplicationPolicy.Speed).Build(Validate(body));
 
     private static StructuredSequenceDraft Reducible(Il il) =>
-        new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(Validate(il.Body()))!;
 
     private static StructuredIf If(StructuredMethod method, int offset) => Descendants(method.Body).OfType<StructuredIf>()

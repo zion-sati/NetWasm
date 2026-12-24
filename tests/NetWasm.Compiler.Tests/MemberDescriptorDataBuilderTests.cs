@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Layout.MemberDescriptors;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
@@ -51,7 +52,7 @@ public sealed class MemberDescriptorDataBuilderTests
     public void EmptyPlanEmitsNoData()
     {
         var state = new ManagedStaticDataBuildState();
-        var builder = new MemberDescriptorDataBuilder(
+        var builder = MemberDescriptorDataBuilderFactory.Create(
             new RejectingTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new RejectingFieldRepository(),
@@ -129,7 +130,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var state = new ManagedStaticDataBuildState();
         var layouts = Layouts(target, declaringType, constructedType);
 
-        new MemberDescriptorDataBuilder(
+        MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -232,7 +233,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var state = new ManagedStaticDataBuildState();
         var layouts = Layouts(target, constructedType: openDeclaringType);
 
-        new MemberDescriptorDataBuilder(
+        MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -289,7 +290,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var state = new ManagedStaticDataBuildState();
         var layouts = Layouts(target, declaringType);
 
-        new MemberDescriptorDataBuilder(
+        MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -365,7 +366,7 @@ public sealed class MemberDescriptorDataBuilderTests
         state.Strings.Add("Value", new StringLayout(96, 5, 8));
         var layouts = Layouts(target, declaringType);
 
-        new MemberDescriptorDataBuilder(
+        MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -450,7 +451,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var state = new ManagedStaticDataBuildState();
         var layouts = Layouts(target, declaringType);
 
-        new MemberDescriptorDataBuilder(
+        MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -490,7 +491,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var first = Property(0x17000001, "First", getter);
         var second = Property(0x17000002, "Second", getter);
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -529,7 +530,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var declaringType = DeclaringType();
         var method = Instance(Method(0x06000001, "Run"), declaringType);
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -566,7 +567,7 @@ public sealed class MemberDescriptorDataBuilderTests
             getter,
             null);
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -583,81 +584,6 @@ public sealed class MemberDescriptorDataBuilderTests
     }
 
     [Fact]
-    public void BuilderRejectsMissingDependencies()
-    {
-        var finder = new RejectingTypeFinder();
-        var fields = new RejectingFieldRepository();
-        var program = Program();
-        var target = WasmTargetLayout.Wasm32;
-        var layouts = Layouts(target);
-        var state = new ManagedStaticDataBuildState();
-
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                null!,
-                new DescriptorTypeDefinitionResolver(),
-                fields,
-                program,
-                layouts,
-                target,
-                state));
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                finder,
-                null!,
-                fields,
-                program,
-                layouts,
-                target,
-                state));
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                finder,
-                new DescriptorTypeDefinitionResolver(),
-                null!,
-                program,
-                layouts,
-                target,
-                state));
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                finder,
-                new DescriptorTypeDefinitionResolver(),
-                fields,
-                null!,
-                layouts,
-                target,
-                state));
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                finder,
-                new DescriptorTypeDefinitionResolver(),
-                fields,
-                program,
-                null!,
-                target,
-                state));
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                finder,
-                new DescriptorTypeDefinitionResolver(),
-                fields,
-                program,
-                layouts,
-                null!,
-                state));
-        Assert.Throws<ArgumentNullException>(() =>
-            new MemberDescriptorDataBuilder(
-                finder,
-                new DescriptorTypeDefinitionResolver(),
-                fields,
-                program,
-                layouts,
-                target,
-                null!));
-    }
-
-    [Fact]
     public void MissingDescriptorObjectLayoutFailsWithRuntimeContract()
     {
         var declaringType = DeclaringType();
@@ -668,7 +594,7 @@ public sealed class MemberDescriptorDataBuilderTests
                 .Objects.Remove(RuntimeMethodTypeKey),
         };
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -692,7 +618,7 @@ public sealed class MemberDescriptorDataBuilderTests
             ValueLayoutState = new ManagedValueLayoutState(),
         };
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -724,7 +650,7 @@ public sealed class MemberDescriptorDataBuilderTests
             fields.Remove(RuntimeMethodFlagsFieldKey);
         }
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder([.. fields]),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -749,7 +675,7 @@ public sealed class MemberDescriptorDataBuilderTests
             [RuntimeMethodDeclaringTypeFieldKey] = new FieldLayout(WasmTargetLayout.Wasm32.ObjectHeaderSize + sizeof(int)),
         });
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -770,7 +696,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var declaringType = DeclaringType();
         var method = Instance(Method(0x06000001, "Run"), declaringType);
 
-        AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
+        AssertRuntimeContract(() => MemberDescriptorDataBuilderFactory.Create(
             new DescriptorTypeFinder(),
             new DescriptorTypeDefinitionResolver(),
             new DescriptorFieldRepository(),
@@ -789,7 +715,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var entry = Method(0x06000010, "Entry");
         return new(
             entry,
-            [],
+            ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(),
             [],
             [],
             [],

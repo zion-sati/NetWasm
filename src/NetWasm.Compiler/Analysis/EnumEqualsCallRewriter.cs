@@ -20,6 +20,7 @@ internal sealed class EnumEqualsCallRewriter(
     ITypeDefinitionResolver typeDefinitions,
     ICalledMethodResolver calledMethods,
     ISymbolFormatter symbols,
+    INonFallthroughEntryFinder entries,
     bool enabled) : IMethodRewriteRule
 {
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
@@ -27,12 +28,13 @@ internal sealed class EnumEqualsCallRewriter(
     private readonly ICalledMethodResolver _calledMethods = calledMethods ??
         throw new ArgumentNullException(nameof(calledMethods));
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         if (!enabled) return body;
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         var sites = new List<(int Box, CliTypeIdentity Type)>();
         for (var index = 0; index + 2 < body.Instructions.Length; index++)
         {
@@ -49,7 +51,7 @@ internal sealed class EnumEqualsCallRewriter(
             {
                 continue;
             }
-            entries ??= InstructionEntries.Of(body);
+            entries ??= _entries.Find(body);
             if (entries.Contains(body.Instructions[index + 1].Offset) || entries.Contains(body.Instructions[index + 2].Offset))
             {
                 continue;

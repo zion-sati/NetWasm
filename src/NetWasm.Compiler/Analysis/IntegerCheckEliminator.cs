@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -63,7 +64,7 @@ internal sealed class IntegerCheckEliminator(
             if (check.Operand is CilOperand.NumericConversion conversion)
             {
                 // An unsigned source is its signed range while that is not negative.
-                if ((!conversion.SourceUnsigned || top.Low >= 0) && top.Within(IntegerRangeAnalysis.Target(conversion)))
+                if ((!conversion.SourceUnsigned || top.Low >= 0) && top.Within(IntegerRangeArithmetic.Target(conversion)))
                 {
                     nonOverflowing.Add(check.Offset);
                 }
@@ -72,7 +73,7 @@ internal sealed class IntegerCheckEliminator(
             // Operands of two sizes, as a native int with an int, are not followed.
             if (kinds[^1] != kinds[^2] || stack[^2] is not { } left) continue;
             var full = IntegerRange.Of(kinds[^1])!.Value;
-            if (IntegerRangeAnalysis.Exact(check.Operation, left, top) is { } exact)
+            if (IntegerRangeArithmetic.Exact(check.Operation, left, top) is { } exact)
             {
                 var unsigned = check.Operation is CilOperation.AddCheckedUnsigned or CilOperation.SubtractCheckedUnsigned or
                     CilOperation.MultiplyCheckedUnsigned;

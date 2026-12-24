@@ -145,7 +145,7 @@ internal sealed class SuspendPathRegionSelector : IWasmOutlineRegionSelector
             if (instruction.Opcode is not (Branch or BranchIf or BranchTable or BranchOnNull or BranchOnNonNull))
                 continue;
             labels.Clear();
-            WasmIndexOperandScanner.BranchLabels(body.Bytes, instruction.Offset, labels);
+            WasmBranchLabels.Read(body.Bytes, instruction.Offset, labels);
             foreach (var label in labels)
             {
                 var target = instruction.Depth - 1 - (int)label;

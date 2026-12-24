@@ -162,7 +162,22 @@ public sealed class SimdVectorIntrinsicClassifierTests
         { "System.Runtime.Intrinsics.Vector64", "ToVector256", true, 1, Vector, [Half], null },
         // Vector<T> moves as a v128 as Vector128<T> does.
         { "System.Numerics.Vector", "Add", true, 0, VectorOf(Int32), [VectorOf(Int32), VectorOf(Int32)], RuntimeIntrinsic.SimdAdd },
+        // A program's own Vector128<T>, Vector64<T> or Vector2 is a struct of its own, never one of CoreLib's vectors.
+        { Vector128, "Add", true, 0, Namesake(Vector128OfT), [Namesake(Vector128OfT), Namesake(Vector128OfT)], null },
+        { Vector128, "Create", true, 1, Vector, [NamesakeHalf, NamesakeHalf], null },
+        { "System.Runtime.Intrinsics.Vector64", "ToVector128", true, 1, Vector, [NamesakeHalf], null },
+        { Vector128, "AsVector2", true, 0, Vector2, [Namesake(Vector128OfT, Single)], null },
+        { Vector128, "AsVector128", true, 0, Floats, [NamesakeNumerics("Vector2")], null },
     };
+
+    private static CliTypeIdentity NamesakeHalf => Namesake("System.Runtime.Intrinsics.Vector64`1");
+
+    private static CliTypeIdentity Namesake(string fullName, CliTypeIdentity? element = null) => CliTypeIdentity.GenericInstantiation(
+        CliTypeIdentity.Named(new("Program"), fullName[..fullName.LastIndexOf('.')], fullName[(fullName.LastIndexOf('.') + 1)..],
+            isValueType: true), [element ?? Int32]);
+
+    private static CliTypeIdentity NamesakeNumerics(string name) =>
+        CliTypeIdentity.Named(new("Program"), "System.Numerics", name, isValueType: true);
 
     [Theory]
     [MemberData(nameof(Shapes))]

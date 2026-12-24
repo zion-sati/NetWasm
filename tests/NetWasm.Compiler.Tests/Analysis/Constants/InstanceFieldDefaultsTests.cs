@@ -34,17 +34,18 @@ public sealed class InstanceFieldDefaultsTests
     public void ItRejectsMissingCollaboratorsAndFields()
     {
         var facts = new Facts();
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(null!, facts, facts, facts));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, null!, facts, facts));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, null!, facts));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, facts, null!));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(null!, facts, facts, facts, new ConstantFieldStorageReader(facts)));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, null!, facts, facts, new ConstantFieldStorageReader(facts)));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, null!, facts, new ConstantFieldStorageReader(facts)));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, facts, null!, new ConstantFieldStorageReader(facts)));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, facts, facts, null!));
         Assert.Throws<ArgumentNullException>(() => Defaults().Default(null!));
     }
 
     private static InstanceFieldDefaults Defaults()
     {
         var facts = new Facts();
-        return new(facts, facts, facts, facts);
+        return new(facts, facts, facts, facts, new ConstantFieldStorageReader(facts));
     }
 
     private sealed class Facts : ITypeIdentityResolver, ITypeDefinitionResolver, IBaseTypeResolver, IRuntimeWrittenFields

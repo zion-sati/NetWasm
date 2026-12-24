@@ -3,6 +3,7 @@
 
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -30,7 +31,7 @@ public sealed class WasiPreview2BindingCompilationTests
         var document = documentReader.Read(witPath);
         var bindings = bindingGenerator.Generate(
             document,
-            document.SelectWorld("wasi:clocks/imports@0.2.11"));
+            new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "wasi:clocks/imports@0.2.11"));
         var assembly = assets.CompileSource(
             "WasiClockBindingFixture",
             bindings +

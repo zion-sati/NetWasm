@@ -19,10 +19,8 @@ internal sealed class UnsafeAccessorSignatureComparer(ITypeDefinitionResolver de
         ArgumentNullException.ThrowIfNull(right);
         if (!includeModifiers)
         {
-            while (left.Shape == CliTypeShape.Modified)
-                left = left.ElementType!;
-            while (right.Shape == CliTypeShape.Modified)
-                right = right.ElementType!;
+            left = left.Unmodified();
+            right = right.Unmodified();
         }
 
         if (left.Shape != right.Shape || left.IsValueType != right.IsValueType)

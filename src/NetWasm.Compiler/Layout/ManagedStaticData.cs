@@ -20,6 +20,10 @@ internal sealed partial record ManagedStaticData(
 
 internal sealed partial record ManagedStaticData
 {
+    // The type initializers whose types start with their values in the static data: they run nowhere and nothing
+    // checks that they ran.
+    public ImmutableHashSet<EntityKey> PreinitializedInitializers { get; init; } = [];
+
     public ImmutableArray<MetadataTypeDescriptorLayout> MetadataTypeDescriptors { get; init; } = [];
 
     public ImmutableArray<EnumMetadataLayout> EnumMetadata { get; init; } = [];

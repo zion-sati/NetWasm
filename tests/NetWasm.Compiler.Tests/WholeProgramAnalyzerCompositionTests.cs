@@ -177,7 +177,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new NetWasm.Compiler.Analysis.NullChecks.ObjectNullCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.NullChecks.ByRefNullCheckEliminatorFactory(),
                 new IntegerCheckEliminatorFactory()),
-            new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory()),
+            new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver()),
             dispatchTargets,
             relationships,
             new TypeRelationshipKeyResolverFactory(),
@@ -201,7 +201,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             new ReachabilityLedgerFactory(),
             new AllocationCapabilityAnalyzerFactory(
                 new RuntimeAllocationSafepointClassifier(), new CollectionReturnPathAnalyzer()),
-            new ManagedByRefEffectAnalyzerFactory(new IndexedWorkExecutor(), new CompilerParallelism(1)),
+            new ManagedByRefEffectAnalyzerFactory(new IndexedWorkExecutor(LargeStackWorkRunner.Shared), new CompilerParallelism(1)),
             new BaseTypeResolverFactory(),
             new DelegateMethodClassifierFactory(),
             new DispatchSiteKeyBuilder(),
@@ -223,7 +223,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0, growth: 0,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
             new ProgramFactRecorderFactory());
-        var settings = new WasmOptimizationSettingsResolver().Resolve(FinalWasmOptimization.Oz,
+        var settings = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(FinalWasmOptimization.Oz,
             new(ConstantArgumentPropagation: constants ? ManagedConstantArgumentPropagation.Enabled : ManagedConstantArgumentPropagation.Disabled,
                 StaticArrayPopulationElimination: populations ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled,
                 ConstantCallFolding: calls ? ManagedConstantCallFolding.Enabled : ManagedConstantCallFolding.Disabled,
@@ -501,7 +501,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             ITypeIdentityResolver identities,
             IImplementedInterfaceResolver interfaces,
             IBaseTypeResolver baseTypes,
-            TypeNumbering numbering)
+            TypePairMemo relationships)
         {
             Called = true;
             return new TestTypeRelationshipClassifier();
@@ -582,6 +582,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             IDelegateBindingPlanner delegateBindings,
             IObjectDispatchSharing objectDispatchSharing,
             IDispatchSiteTargetSelector siteTargets,
+            NetWasm.Compiler.Analysis.Constants.IPreinitializedTypeResolver preinitializedTypes,
             bool verifiesRoundReuse = false)
         {
             Called = true;
@@ -591,7 +592,9 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 delegateBindings,
                 objectDispatchSharing,
                 siteTargets,
+                new AdmittedDispatchTargetSelector(),
                 UnrecordedAnalysisSteps.Instance,
+                preinitializedTypes,
                 verifiesRoundReuse);
         }
     }

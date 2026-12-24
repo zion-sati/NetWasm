@@ -141,7 +141,7 @@ internal sealed class CilDecoder(
             ? []
             : assembly.Reader.GetStandaloneSignature(body.LocalSignature)
                 .DecodeLocalSignature(
-                    new SignatureTypeProvider(
+                    SignatureTypeProviderFactory.Create(
                         assembly.Identity,
                         assembly.Reader,
                         assembly.Metadata.AssemblyIdentityAliases),

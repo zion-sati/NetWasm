@@ -5,6 +5,7 @@ using NetWasm.Compiler.Core;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -289,7 +290,7 @@ public sealed class RuntimeSupportIntrinsicEmitterTests
             RuntimeIntrinsic.IsReferenceOrContainsReferences =>
                 new IsReferenceOrContainsReferencesIntrinsicEmitter(layouts),
             RuntimeIntrinsic.GetArrayDataReference => new GetArrayDataReferenceIntrinsicEmitter(
-                layouts, layouts, exceptions, addresses),
+                layouts, layouts, exceptions, addresses, new ReceiverNullProver()),
             RuntimeIntrinsic.StringGetRawDataReference =>
                 new StringGetRawDataReferenceIntrinsicEmitter(
                     layouts,

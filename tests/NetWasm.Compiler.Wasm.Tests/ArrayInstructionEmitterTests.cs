@@ -604,7 +604,7 @@ public sealed class ArrayInstructionEmitterTests
             new ArrayElementAddressEmitter(layouts, addresses),
             layouts,
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(layouts)),
-            new ReferenceWriteAddressRememberer(new ReferenceWriteRecordPolicy(layouts)));
+            new ReferenceWriteAddressRememberer(new ReferenceWriteRecordPolicy(layouts)), new ReceiverNullProver());
     }
 
     private sealed class RecordingArrayExceptions : IImplicitExceptionEmitter

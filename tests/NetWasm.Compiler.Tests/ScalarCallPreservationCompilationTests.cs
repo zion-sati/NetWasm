@@ -38,6 +38,52 @@ public sealed class ScalarCallPreservationCompilationTests
         public static class EntryPoint
         {
             private static int s_calls;
+            private static object s_sink = new();
+
+            private sealed class Holder(int tag)
+            {
+                public int Tag { get; } = tag;
+            }
+
+            // After the loop, the value is live across allocations and a type test before its use: each one calls.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static float AllocatingSingle(float initial, float replacement, int count, int tag)
+            {
+                var value = initial;
+                for (var i = 0; i < count; i++) value = replacement;
+                object boxed = tag;
+                var array = new int[count + 1];
+                var holder = new Holder(tag);
+                if (boxed is string) return float.NaN;
+                s_sink = (holder.Tag + array.Length, boxed);
+                return value;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static double AllocatingDouble(double initial, double replacement, int count, int tag)
+            {
+                var value = initial;
+                for (var i = 0; i < count; i++) value = replacement;
+                object boxed = tag;
+                var array = new int[count + 1];
+                var holder = new Holder(tag);
+                if (boxed is string) return double.NaN;
+                s_sink = (holder.Tag + array.Length, boxed);
+                return value;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long AllocatingInteger(long initial, long replacement, int count, int tag)
+            {
+                var value = initial;
+                for (var i = 0; i < count; i++) value = replacement;
+                object boxed = tag;
+                var array = new int[count + 1];
+                var holder = new Holder(tag);
+                if (boxed is string) return 0;
+                s_sink = (holder.Tag + array.Length, boxed);
+                return value;
+            }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static void Touch(bool fail)
@@ -85,12 +131,19 @@ public sealed class ScalarCallPreservationCompilationTests
                     if (BitConverter.SingleToInt32Bits(Single(3, single, 3, false)) != singles[i]) return 2;
                     if (BitConverter.DoubleToInt64Bits(Double(number, 3, 0, false)) != doubles[i]) return 3;
                     if (BitConverter.DoubleToInt64Bits(Double(3, number, 3, false)) != doubles[i]) return 4;
+                    if (BitConverter.SingleToInt32Bits(AllocatingSingle(single, 3, 0, i)) != singles[i]) return 10;
+                    if (BitConverter.SingleToInt32Bits(AllocatingSingle(3, single, 3, i)) != singles[i]) return 11;
+                    if (BitConverter.DoubleToInt64Bits(AllocatingDouble(number, 3, 0, i)) != doubles[i]) return 12;
+                    if (BitConverter.DoubleToInt64Bits(AllocatingDouble(3, number, 3, i)) != doubles[i]) return 13;
+                    if (((ValueTuple<int, object>)s_sink).Item1 != i + 4 || (int)((ValueTuple<int, object>)s_sink).Item2 != i) return 14;
                 }
                 long[] integers = [long.MinValue, long.MaxValue, 0, -1, 1];
                 for (var i = 0; i < integers.Length; i++)
                 {
                     if (Integer(integers[i], 3, 0, false) != integers[i]) return 7;
                     if (Integer(3, integers[i], 3, false) != integers[i]) return 8;
+                    if (AllocatingInteger(integers[i], 3, 0, i) != integers[i]) return 15;
+                    if (AllocatingInteger(3, integers[i], 3, i) != integers[i]) return 16;
                 }
                 var caught = 0;
                 try { Single(1, 2, 3, true); }

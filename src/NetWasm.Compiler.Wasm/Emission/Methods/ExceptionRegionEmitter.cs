@@ -132,6 +132,8 @@ internal sealed class ExceptionRegionEmitter(
         var inside = context with
         {
             ActiveExceptionGroup = group,
+            InFinallyHandler = false,
+            BranchesToHandlerEnd = false,
             ProtectedBlocks = context.ProtectedBlocks.Push(new ExceptionFrameRequest(method, group, context, exceptionMetadata)),
         };
         foreach (var part in group.ProtectedParts)
@@ -238,6 +240,8 @@ internal sealed class ExceptionRegionEmitter(
                 context with
                 {
                     ActiveExceptionGroup = group,
+                    InFinallyHandler = false,
+                    BranchesToHandlerEnd = false,
                     ActiveCatchCellFrame = context.ExceptionCellFrames[group.Id],
                     ActiveCatchPassThroughToken = passThroughLocals.Find(method, group, context) is null
                         ? null
@@ -334,7 +338,7 @@ internal sealed class ExceptionRegionEmitter(
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         yield return ExceptionRegionWork.Sequence(
             clause.HandlerBody,
-            context with { ActiveExceptionGroup = group },
+            context with { ActiveExceptionGroup = group, InFinallyHandler = false, BranchesToHandlerEnd = false },
             null,
             null,
             0);
@@ -411,10 +415,10 @@ internal sealed class ExceptionRegionEmitter(
         // testing its selector between handler regions would truncate cleanup.
         yield return ExceptionRegionWork.Sequence(
             clause.HandlerBody,
-            context with { ActiveExceptionGroup = group },
+            context with { ActiveExceptionGroup = group, InFinallyHandler = true, BranchesToHandlerEnd = false },
             null,
             null,
-            null);
+            0);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
 
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
@@ -538,7 +542,7 @@ internal sealed class ExceptionRegionEmitter(
                 // would end the enclosing protected code.
                 yield return ExceptionRegionWork.Sequence(
                     continuation.Body,
-                    context,
+                    context with { BranchesToHandlerEnd = true },
                     loopBreakDepth is int breakDepth ? breakDepth + 1 : null,
                     loopContinueDepth is int continueDepth ? continueDepth + 1 : null,
                     enclosingLeaveDepth is int leaveDepth ? leaveDepth + 1 : null);

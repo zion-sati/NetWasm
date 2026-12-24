@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
-using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -12,14 +10,10 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 internal sealed class ValueTypeHashCodeEmitter(
     ITargetLayout layouts,
     IValueLayoutProvider values,
-    ITypeDescriptorSource descriptors,
-    ITypeRepository types,
-    IMethodRepository methods,
+    ICoreLibraryMethods coreLibrary,
     IValueTypeEqualityFieldPlanner fields,
     IRootPublicationEmitter roots) : IValueTypeHashCodeEmitter
 {
-    private readonly Lazy<EntityKey> _referenceHashCode = new(
-        () => ResolveReferenceHashCode(descriptors, types, methods));
 
     public void Emit(
         RuntimeIntrinsicEmissionRequest request,
@@ -53,7 +47,7 @@ internal sealed class ValueTypeHashCodeEmitter(
                 field.Type,
                 fieldHash,
                 temporaryI8,
-                functionIndices.Resolve(_referenceHashCode.Value));
+                functionIndices.Resolve(coreLibrary.ObjectGetValueHashCode));
             GetLocal(code, accumulator);
             WriteI32(code, 31);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Multiply));
@@ -205,23 +199,6 @@ internal sealed class ValueTypeHashCodeEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ShiftRightUnsigned));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32WrapI64));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Xor));
-    }
-
-    private static EntityKey ResolveReferenceHashCode(
-        ITypeDescriptorSource descriptors,
-        ITypeRepository types,
-        IMethodRepository methods)
-    {
-        var objectType = descriptors.TypeDescriptors
-            .Select(descriptor => types.GetTypeDefinition(descriptor.Type))
-            .Single(type => type.FullName == "System.Object");
-        return objectType.Methods
-            .Select(methods.GetMethod)
-            .Single(method =>
-                method.Name == "GetValueHashCode" &&
-                method.IsStatic &&
-                method.Signature.ParameterTypes.Length == 1)
-            .Key;
     }
 
     private static void GetLocal(IWasmInstructionWriter code, int local) =>

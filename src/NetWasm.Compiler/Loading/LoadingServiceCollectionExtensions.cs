@@ -15,6 +15,8 @@ internal static class LoadingServiceCollectionExtensions
         services.AddSingleton<IManagedAssemblyImageReader, ManagedAssemblyImageReader>();
         services.AddSingleton<IManagedAssemblyLoader, ManagedAssemblyLoader>();
         services.AddSingleton<ITypeForwarderReader, TypeForwarderReader>();
+        services.AddSingleton<INativeParameterFactsReader, NativeParameterFactsReader>();
+        services.AddSingleton<INativeImportAttributeReader, NativeImportAttributeReader>();
         services.AddSingleton<INativeImportDeclarationReader, NativeImportDeclarationReader>();
         services.AddSingleton<INativeCallbackDeclarationReader,
             NativeCallbackDeclarationReader>();

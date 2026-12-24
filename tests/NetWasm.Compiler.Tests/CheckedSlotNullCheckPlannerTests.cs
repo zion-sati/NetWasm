@@ -48,6 +48,15 @@ public sealed class CheckedSlotNullCheckPlannerTests
         Assert.Equal(proven, plan.Contains(access));
     }
 
+    // `do { ... } while (slot != null);` from the method's start: the caller enters the target too.
+    [Fact]
+    public void ATestThatLeadsBackToTheMethodsEntryProvesNothingThere()
+    {
+        // ldarg.1; ldfld; pop; ldarg.2; brfalse 6; nop; ldarg.1; brtrue 0; ret
+        Assert.Empty(Plan([Arg(1), (CilOperation.LoadField, Field), Pop(), Arg(2), (CilOperation.BranchIfFalse, Target(6)), (CilOperation.Nop, None),
+            Arg(1), (CilOperation.BranchIfTrue, Target(0)), Ret()]));
+    }
+
     [Fact]
     public void BrtrueProvesItsTarget()
     {
@@ -534,10 +543,11 @@ public sealed class CheckedSlotNullCheckPlannerTests
         var calls = new Calls();
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var intrinsics = new Intrinsics();
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(null!, new StackEffectResolver(calls), calls, intrinsics));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, null!, calls, intrinsics));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), null!, intrinsics));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, null!));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(null!, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, null!, calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), null!, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, null!, new AddressTakenVariableFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), null!));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
     }
 
@@ -711,7 +721,8 @@ public sealed class CheckedSlotNullCheckPlannerTests
     private static CheckedSlotNullCheckPlanner Planner()
     {
         var calls = new Calls();
-        return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls, new Intrinsics());
+        return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls,
+            new ObjectReferenceAccesses(calls, new Intrinsics()), new AddressTakenVariableFinder());
     }
 
     // Knows GetArrayDataReference, InternalGetValue, InternalPrimitiveElementType and InternalClone only.

@@ -14,46 +14,50 @@ using static EmitterTestSupport;
 
 public sealed class ArrayMetadataSnapshotEmitterTests
 {
+    // A store (and method entry, for an argument) snapshots an SZ array's length and data, only for a non-null array:
+    // a null one leaves them zero. The elements sit inline after the array's fields, so the data adds their offset
+    // rather than loading a pointer. A slot the plan does not cache takes no snapshot.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void LoopEntryUsesExistingNullSafeSnapshotContract(WasmTarget target)
+    public void AStoreSnapshotsAnSzArrayBehindANullGuard(WasmTarget target)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
-        var emitter = new[] { new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
-                new ImplicitExceptionEmitter(layouts)) }
+        var emitter = new[] { new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
+                CreateAddressInstructions(layouts)) }
             .Cast<IArrayMetadataSnapshotEmitter>().Single();
         var slot = new ArrayReferenceSlot(false, 0);
-        var plan = new ArrayMetadataCachingPlan([slot], [])
-        {
-            LoopEntries = ImmutableDictionary<StructuredBlockId, ImmutableArray<ArrayReferenceSlot>>.Empty
-                .Add(new(7), [slot]),
-        };
         var context = CreateMethodEmissionContext() with
         {
-            ArrayMetadata = new(plan,
+            ArrayMetadata = new(new ArrayMetadataCachingPlan([slot], []),
                 ImmutableDictionary<ArrayReferenceSlot, ArrayMetadataSnapshotLocals>.Empty.Add(slot, new(30, 31))),
             InlineArrayData = true,
         };
-        var expected = new RecordingInstructionWriter();
-        var actual = new RecordingInstructionWriter();
+        var code = new RecordingInstructionWriter();
 
-        emitter.Emit(expected, context, slot);
-        emitter.Emit(actual, context, new StructuredBlockId(7));
+        emitter.Emit(code, context, slot);
 
-        Assert.Equal(expected.ToArray(), actual.ToArray());
-        Assert.Single(actual.ToInstructions(), instruction => instruction.Opcode == WasmOpcodes.If);
-        // The snapshot loads the length; the elements sit inline after the
-        // array's fields, so it adds their offset rather than loading a pointer.
+        var instructions = code.ToInstructions();
+        var guard = instructions.ToList().FindIndex(instruction => instruction.Opcode == WasmOpcodes.If);
+        Assert.Single(instructions, instruction => instruction.Opcode == WasmOpcodes.If);
+        Assert.Equal(WasmOpcodes.End, instructions[^1].Opcode);
+        Assert.Equal(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
+            WasmInstructionOperand.Unsigned((uint)context.LocalBase)), instructions[guard - 3]);
+        foreach (var local in new[] { 30, 31 })
+        {
+            var set = WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)local));
+            Assert.Contains(set, instructions[..guard]);
+            Assert.Contains(set, instructions[guard..]);
+        }
         var layout = WasmTargetLayout.For(target);
-        Assert.Contains(actual.ToInstructions(), static instruction => instruction.Opcode == WasmOpcodes.I32Load);
-        Assert.DoesNotContain(actual.ToInstructions(), static instruction => instruction.Opcode == WasmOpcodes.I64Load);
-        Assert.Contains(actual.ToInstructions(), instruction =>
+        Assert.Contains(instructions, static instruction => instruction.Opcode == WasmOpcodes.I32Load);
+        Assert.DoesNotContain(instructions, static instruction => instruction.Opcode == WasmOpcodes.I64Load);
+        Assert.Contains(instructions, instruction =>
             instruction.Opcode is WasmOpcodes.I32Constant or WasmOpcodes.I64Constant &&
             (instruction.Operand?.SignedValue == layout.ArrayInlineDataOffset ||
                 instruction.Operand?.Signed64Value == layout.ArrayInlineDataOffset));
         var absent = new RecordingInstructionWriter();
-        emitter.Emit(absent, context, new StructuredBlockId(8));
+        emitter.Emit(absent, context, new ArrayReferenceSlot(false, 1));
         Assert.Empty(absent.ToInstructions());
     }
 
@@ -66,7 +70,7 @@ public sealed class ArrayMetadataSnapshotEmitterTests
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var emitter = new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
-            CreateAddressInstructions(layouts), new ImplicitExceptionEmitter(layouts));
+            CreateAddressInstructions(layouts));
         var slot = new ArrayReferenceSlot(true, 0);
         var context = CreateMethodEmissionContext() with
         {
@@ -97,46 +101,5 @@ public sealed class ArrayMetadataSnapshotEmitterTests
             Assert.Contains(set, instructions[..guard]);
             Assert.Contains(set, instructions[guard..]);
         }
-    }
-
-    [Theory]
-    [InlineData(WasmTarget.Wasm32, false, true)]
-    [InlineData(WasmTarget.Wasm64, false, true)]
-    [InlineData(WasmTarget.Wasm32, true, true)]
-    // A loop inside another uses the outer loop's snapshot but still makes its checks.
-    [InlineData(WasmTarget.Wasm32, false, false)]
-    public void LoopEntryChecksItsHoistedArraysAfterTheSnapshots(WasmTarget target, bool argument, bool snapshotted)
-    {
-        var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
-        var emitter = new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
-            new ImplicitExceptionEmitter(layouts));
-        var slot = new ArrayReferenceSlot(argument, 0);
-        var plan = new ArrayMetadataCachingPlan([slot], [])
-        {
-            LoopEntries = snapshotted
-                ? ImmutableDictionary<StructuredBlockId, ImmutableArray<ArrayReferenceSlot>>.Empty.Add(new(7), [slot])
-                : [],
-            EntryNullChecks = ImmutableDictionary<StructuredBlockId, ImmutableArray<ArrayReferenceSlot>>.Empty.Add(new(7), [slot]),
-        };
-        var context = CreateMethodEmissionContext() with
-        {
-            ArrayMetadata = new(plan,
-                ImmutableDictionary<ArrayReferenceSlot, ArrayMetadataSnapshotLocals>.Empty.Add(slot, new(30, 31))),
-        };
-        var snapshot = new RecordingInstructionWriter();
-        var entry = new RecordingInstructionWriter();
-
-        if (snapshotted) emitter.Emit(snapshot, context, slot);
-        emitter.Emit(entry, context, new StructuredBlockId(7));
-
-        var instructions = entry.ToInstructions();
-        var check = instructions.Skip(snapshot.ToInstructions().Length).ToArray();
-        Assert.Equal(snapshot.ToInstructions().Select(instruction => instruction.Opcode),
-            instructions.Take(snapshot.ToInstructions().Length).Select(instruction => instruction.Opcode));
-        Assert.Equal(WasmOpcodes.LocalGet, check[0].Opcode);
-        Assert.Equal((uint)(argument ? context.ParameterOffset : context.LocalBase), check[0].Operand.UnsignedValue);
-        Assert.Equal(WasmOpcodes.If, check[2].Opcode);
-        Assert.Equal(WasmOpcodes.End, check[^1].Opcode);
-        Assert.True(ContainsManagedThrow(check));
     }
 }

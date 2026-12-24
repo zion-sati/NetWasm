@@ -38,7 +38,7 @@ internal sealed class MetadataCallSiteSignatureResolver(IMetadataStackTypeResolv
 
         var signature = source.Reader.GetStandaloneSignature(
             (StandaloneSignatureHandle)handle).DecodeMethodSignature(
-                new SignatureTypeProvider(
+                SignatureTypeProviderFactory.Create(
                     source.Identity,
                     source.Reader,
                     source.AssemblyIdentityAliases),

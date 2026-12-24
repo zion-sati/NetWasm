@@ -44,13 +44,16 @@ internal sealed class ReplayMethodEmitterFactory(ILogger<WasmModuleEmitterFactor
 
 internal sealed class ReplayMethodEmitter(UnitReplay replay, ManagedBodyWorker worker) : IReplayMethodEmitter
 {
+    // The worker's log keeps each method's events under a number of its own.
+    private int _emitted;
+
     public WasmFunctionDefinition Emit(ManagedMethodIdentity identity, EntityKey method, StructuredMethod structured,
         MethodRootMap rootMap)
     {
         var functions = new List<WasmFunctionDefinition>(1);
         var environments = new Dictionary<string, FilterEnvironmentLayout>(1, StringComparer.Ordinal);
         var emissions = new List<ManagedMethodEmissionRecord>(1);
-        worker.Logger.BeginMethod(0);
+        worker.Logger.BeginMethod(_emitted++);
         try
         {
             worker.Ordinary.Append(functions, environments, emissions, identity, method, structured, rootMap,

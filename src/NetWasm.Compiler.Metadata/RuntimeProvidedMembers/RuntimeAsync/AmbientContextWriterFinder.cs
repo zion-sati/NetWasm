@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Metadata;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 
@@ -26,7 +27,6 @@ internal interface IAmbientContextWriterFinder
 // core library's own uses are not counted, and where one is reached the fact folds to true and costs the entries' path.
 internal sealed class AmbientContextWriterFinder : IAmbientContextWriterFinder
 {
-    private const string CoreLibraryName = "NetWasm.CoreLib";
 
     // Each writer's member name, and the types that declare it.
     private static readonly FrozenDictionary<string, (string Namespace, string Name)[]> Writers =
@@ -48,7 +48,7 @@ internal sealed class AmbientContextWriterFinder : IAmbientContextWriterFinder
     public bool Finds(MetadataCompilationSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return snapshot.Assemblies.Any(assembly => assembly.Identity.Name != CoreLibraryName && RefersToAWriter(assembly.Reader));
+        return snapshot.Assemblies.Any(assembly => assembly.Identity.Name != CoreLibrary.Name && RefersToAWriter(assembly.Reader));
     }
 
     private static bool RefersToAWriter(MetadataReader reader)

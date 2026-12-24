@@ -20,7 +20,8 @@ public sealed class AllocationCapabilityAnalyzer(
     ITypeClassifier typeClassifier,
     IMethodInitializationTriggerClassifier initializationTriggers,
     IStaticFieldInitializationClassifier initializedFields,
-    ICollectionReturnPathAnalyzer returnPaths) : IAllocationCapabilityAnalyzer
+    ICollectionReturnPathAnalyzer returnPaths,
+    IUnconditionalSafepointClassifier unconditional) : IAllocationCapabilityAnalyzer
 {
     private readonly ITypeRepository _types =
         types ?? throw new ArgumentNullException(nameof(types));
@@ -41,6 +42,8 @@ public sealed class AllocationCapabilityAnalyzer(
         throw new ArgumentNullException(nameof(initializedFields));
     private readonly ICollectionReturnPathAnalyzer _returnPaths = returnPaths ??
         throw new ArgumentNullException(nameof(returnPaths));
+    private readonly IUnconditionalSafepointClassifier _unconditional = unconditional ??
+        throw new ArgumentNullException(nameof(unconditional));
 
     public AllocationCapabilities Analyze(AllocationCapabilityAnalysisRequest request)
     {
@@ -135,7 +138,7 @@ public sealed class AllocationCapabilityAnalyzer(
         var allocates = false;
         foreach (var instruction in Instructions(method))
         {
-            if (!CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction)) continue;
+            if (!_unconditional.RequiresRootDecision(instruction)) continue;
             allocates = true;
             if (paths.ReturningOffsets.Contains(instruction.Offset))
             {

@@ -5,6 +5,7 @@ using NetWasm.Compiler.Wasm.Encoding;
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
@@ -23,6 +24,8 @@ internal sealed class ObjectConstructionEmitter(
     IRuntimeObjectLayout objects,
     ICilTypeIdentityResolver types,
     IRuntimeImportResolver runtimeImports,
+    IObjectAllocationCallEmitter allocationCalls,
+    IRunAllocationEmitter runAllocations,
     IImplicitExceptionEmitter exceptions,
     IRootPublicationEmitter roots,
     INativeIntegerConstructionEmitter nativeIntegerConstructions,
@@ -135,7 +138,7 @@ internal sealed class ObjectConstructionEmitter(
         var objectTemporary = request.Context.ObjectTemporary;
         if (deferRoots)
         {
-            EmitInlineAllocation(request, code, layout);
+            runAllocations.Emit(request, code, layout);
             return;
         }
         if (request.Target.FinalizableTypeIds.Contains(layout.TypeId))
@@ -148,55 +151,10 @@ internal sealed class ObjectConstructionEmitter(
         }
         else
         {
-            ObjectAllocationCall.Emit(code, addresses, runtimeImports, request.Target, layout);
+            allocationCalls.Emit(code, request.Target.ObjectAllocation, layout);
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)objectTemporary)));
         EmitAllocationFailureCheck(code, objectTemporary, request.Context.ManagedThrowFunction);
-    }
-
-    // The run bump, inline: when the collector keeps runs and end >= cursor +
-    // slot, the object is the run's zeroed slot at cursor, so the cursor advances
-    // and the object takes its type id; otherwise the roots are published and the
-    // fallback refills the run. The runtime calls fold to constants and one load
-    // once inlined: for a collector without runs the bump folds away, and for one
-    // with runs the fast path's only branch is the run's bound check.
-    private void EmitInlineAllocation(
-        InstructionEmissionRequest request, IWasmInstructionWriter code,
-        ObjectLayout layout)
-    {
-        var target = layouts.Target;
-        var objectTemporary = request.Context.ObjectTemporary;
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        ObjectAllocationCall.EmitRunsEnabled(code, runtimeImports, request.Target);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned(0)));
-        ObjectAllocationCall.EmitRun(code, addresses, runtimeImports, request.Target, layout);
-        ManagedMemoryEmitter.EmitLoadBySize(code, target, target.ObjectReferenceSize, target.ObjectReferenceSize);
-        ObjectAllocationCall.EmitRun(code, addresses, runtimeImports, request.Target, layout);
-        ManagedMemoryEmitter.EmitLoadBySize(code, target, 0, target.ObjectReferenceSize);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalTee, WasmInstructionOperand.Unsigned((uint)objectTemporary)));
-        ObjectAllocationCall.EmitSlot(code, addresses, runtimeImports, request.Target, layout);
-        addresses.Emit(code, AddressOperation.Add);
-        code.Write(WasmInstruction.NoOperand(target.UsesMemory64
-            ? WasmOpcodes.I64LessThanUnsigned
-            : WasmOpcodes.I32LessThanUnsigned));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned(0)));
-        ObjectAllocationCall.EmitRun(code, addresses, runtimeImports, request.Target, layout);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)objectTemporary)));
-        ObjectAllocationCall.EmitSlot(code, addresses, runtimeImports, request.Target, layout);
-        addresses.Emit(code, AddressOperation.Add);
-        ManagedMemoryEmitter.EmitStoreBySize(code, target, 0, target.ObjectReferenceSize);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)objectTemporary)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(layout.TypeId)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Store, WasmInstructionOperand.Memory(2, 0)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(1)));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        roots.Emit(request, code);
-        ObjectAllocationCall.EmitFallback(code, addresses, runtimeImports, request.Target, layout);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)objectTemporary)));
-        EmitAllocationFailureCheck(code, objectTemporary, request.Context.ManagedThrowFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private void EmitDelegate(

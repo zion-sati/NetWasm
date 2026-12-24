@@ -5,11 +5,20 @@ namespace NetWasm.Compiler.ControlFlow.Structured;
 
 public sealed class StructuredMethodValidatorFactory : IStructuredMethodValidatorFactory
 {
-    public IStructuredMethodValidator Create() => new StructuredMethodValidator(
-        new StructuredInstructionContractValidator(),
-        new StructuredBlockOwnershipValidator(),
-        new StructuredTargetValidator(),
-        new StructuredExceptionValidator(),
-        new StructuredStackContractValidator(),
-        new StructuredEdgeValidator());
+    public IStructuredMethodValidator Create()
+    {
+        var finder = new StructuredSourceInstructionFinder();
+        var instructions = new StructuredSourceInstructionMatcher(finder);
+        return new StructuredMethodValidator(
+            new StructuredInstructionContractValidator(
+                new StructuredSourceIndexer(),
+                instructions,
+                new StructuredExitMatcher(finder, instructions, new StructuredBranchTargetMatcher()),
+                new StructuredBlockRangeMatcher()),
+            new StructuredBlockOwnershipValidator(),
+            StructuredTargetValidatorFactory.Create(),
+            new StructuredExceptionValidatorFactory().Create(),
+            new StructuredStackContractValidator(),
+            new StructuredEdgeValidator());
+    }
 }

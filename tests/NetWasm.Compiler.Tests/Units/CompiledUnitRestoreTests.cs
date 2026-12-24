@@ -380,6 +380,57 @@ public sealed class CompiledUnitRestoreTests
         }
     }
 
+    // A preinitialized type's starting values come from its static constructor's body, another method than the ones
+    // that read them: an edit of a constant there, or one that makes the constructor allocate (its check comes back),
+    // gives the module a plain compile gives, with the value .NET reads.
+    [Fact]
+    public void PreinitializedStaticsFollowEditsOfTheirConstructorAtOz()
+    {
+        using var assets = TestAssets.Create();
+        const string Name = "preinitialized";
+        var memory = new UnitStoreMemory();
+        foreach (var (step, initializer, expected) in new[]
+                 {
+                     ("cold", "7", 71), ("constant", "9", 91), ("allocating", "new object[3].Length * 4", 121), ("back", "7", 71),
+                 })
+        {
+            var source = $$"""
+                public static class Settings
+                {
+                    public static int Value = {{initializer}};
+                }
+
+                public static class EntryPoint
+                {
+                    public static int Run(int input) => Settings.Value * 10 + input;
+                }
+                """;
+            var options = new CompilerOptions(assets.CompileOptimizedSource("UnitPreinitialization", source), [assets.CoreLib],
+                "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.Oz);
+            var plain = NetWasmCompiler.Compile(options);
+            ModuleCompilationResult module;
+            using (var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider())
+            {
+                module = services.GetRequiredService<INetWasmModuleCompiler>().Compile(options with
+                {
+                    IntermediateOutputPath = Name,
+                    CompiledUnits = true,
+                    VerifyCompiledUnits = step == "constant",
+                });
+            }
+
+            Assert.Equal(step != "allocating", plain.Program.PreinitializedTypes.Count == 1);
+            Assert.True(plain.ApplicationModule.AsSpan().SequenceEqual(module.ApplicationModule), $"{step}: the module differs");
+            // A constant edit changes the data the constructor's body gives, not the layout, so units restore. Making
+            // the constructor allocate, or not, adds or drops its check and moves the static data, so those compiles,
+            // against the last one's units, may restore nothing.
+            if (step == "constant")
+                Assert.False((memory.Summary(Name) ?? "").StartsWith("restored 0 ", StringComparison.Ordinal), $"{step}: nothing was restored");
+            Assert.Equal(expected, CompilerTestSupport.ExecuteWithStandardWasiNode(
+                plain.ApplicationModule, assets.Directory, 1, WasmTarget.Wasm32, plain.StaticDataEnd));
+        }
+    }
+
     // A store another process replaced or damaged costs reuse, never the compile.
     [Fact]
     public void DamagedUnitsAreNotReused()

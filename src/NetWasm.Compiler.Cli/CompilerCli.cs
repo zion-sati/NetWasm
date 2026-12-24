@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.NativeInterop;
@@ -32,13 +33,14 @@ internal interface ICompilerCliCommand
 // unless -nologo, then every argument error, or -help's summary, or the command.
 internal sealed class CompilerCli(
     IEnumerable<ICompilerCliCommand> commands,
-    ITextFileReader files,
+    INwcArgumentReader argumentReader,
     IConsole console,
     ILogger<CompilerCli> logger) : ICompilerCli
 {
     private readonly Dictionary<string, ICompilerCliCommand> _commands =
         commands.ToDictionary(command => command.Name, StringComparer.Ordinal);
-    private readonly ITextFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly INwcArgumentReader _argumentReader =
+        argumentReader ?? throw new ArgumentNullException(nameof(argumentReader));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
     private readonly ILogger<CompilerCli> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
@@ -47,7 +49,7 @@ internal sealed class CompilerCli(
         ArgumentNullException.ThrowIfNull(arguments);
         var named = arguments.Length != 0 && arguments[0].Length != 0 && _commands.ContainsKey(arguments[0]);
         var command = _commands[named ? arguments[0] : string.Empty];
-        var read = NwcArgumentReader.Read(named ? arguments[1..] : arguments, command.Options, _files);
+        var read = _argumentReader.Read(named ? arguments[1..] : arguments, command.Options);
         var common = new NwcOptionValues(read);
         if (!common.Flag("nologo"))
         {
@@ -86,6 +88,13 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddSingleton<INwcCompilerSessionFactory, NwcCompilerSessionFactory>();
         services.AddSingleton<IManagedEntryPointReader, ManagedEntryPointReader>();
         services.AddSingleton<ICompilerArtifactWriter, CompilerArtifactWriter>();
+        services.AddSingleton<ICompilerArtifactValidator, CompilerArtifactValidator>();
+        services.AddSingleton<ICompilerSymbolSidecarSelector, CompilerSymbolSidecarSelector>();
+        services.AddSingleton<ICompilerRuntimeFeatureLister, CompilerRuntimeFeatureLister>();
+        services.AddSingleton<ICompilerRuntimeLayoutBuilder, CompilerRuntimeLayoutBuilder>();
+        services.AddSingleton<ICompilerMetadataSidecarBuilder, CompilerMetadataSidecarBuilder>();
+        services.AddSingleton<ICompilerCallbackObjectWriter, CompilerCallbackObjectWriter>();
+        services.AddSingleton<ILazyPieceWriter, LazyPieceWriter>();
         services.AddSingleton<IManagedCompilerOptimizationOverridesParser, ManagedCompilerOptimizationOverridesParser>();
         services.AddSingleton<ITextFileReader, SystemTextFileReader>();
         services.AddSingleton<ITextFileWriter, SystemTextFileWriter>();
@@ -95,6 +104,8 @@ internal static class CompilerCliServiceCollectionExtensions
             NativeCallbackSupportArtifactValidator>();
         services.AddSingleton<IComponentManifestInputReader,
             ComponentManifestInputReader>();
+        services.AddSingleton<INwcResponseFileReader, NwcResponseFileReader>();
+        services.AddSingleton<INwcArgumentReader, NwcArgumentReader>();
         services.AddSingleton<ICompilerCli, CompilerCli>();
         services.AddSingleton<INativeFrameReader, StackTraceNativeFrameReader>();
         services.AddSingleton<IUnhandledFailureDiagnosticFactory, UnhandledFailureDiagnosticFactory>();

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -134,7 +135,8 @@ public sealed class JavaScriptImportResultMarshallerTests
                 new FixedStackLocalResolver(19),
                 handles,
                 allocations,
-                addresses),
+                addresses,
+                new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(new FixedRuntimeImportResolver(23)))),
         }.Cast<IJavaScriptImportResultEmitter>().Single();
 
         var writer = new EmitterTestSupport.RecordingInstructionWriter();

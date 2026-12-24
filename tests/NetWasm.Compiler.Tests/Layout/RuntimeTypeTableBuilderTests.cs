@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
@@ -30,16 +31,18 @@ public sealed class RuntimeTypeTableBuilderTests
         var encoder = new CapturingEncoder();
         var names = new NoManifests();
         var resources = new NoManifests();
+        var nullables = new NullableTypeResolver();
 
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(null!, target, state, identities, assemblies, interfaces, encoder, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, null!, state, identities, assemblies, interfaces, encoder, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, null!, identities, assemblies, interfaces, encoder, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, null!, assemblies, interfaces, encoder, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, null!, interfaces, encoder, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, null!, encoder, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, null!, names, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, null!, resources));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, names, null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(null!, target, state, identities, assemblies, interfaces, encoder, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, null!, state, identities, assemblies, interfaces, encoder, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, null!, identities, assemblies, interfaces, encoder, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, null!, assemblies, interfaces, encoder, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, null!, interfaces, encoder, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, null!, encoder, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, null!, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, null!, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, names, null!, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, names, resources, null!));
     }
 
     // Each registered type takes its descriptor's layout and its facts; a nested type its enclosing
@@ -331,7 +334,7 @@ public sealed class RuntimeTypeTableBuilderTests
     private static RuntimeTypeTableBuilder Builder(
         ReachableProgram program, ManagedStaticDataBuildState state, CapturingEncoder encoder) =>
         new(program, WasmTargetLayout.For(WasmTarget.Wasm32), state, new Identities(), new Assemblies(), new Interfaces(), encoder,
-            new NoManifests(), new NoManifests());
+            new NoManifests(), new NoManifests(), new NullableTypeResolver());
 
     private static ReachableProgram Program(bool declaring)
     {
@@ -342,7 +345,7 @@ public sealed class RuntimeTypeTableBuilderTests
             true,
             MethodSignatureModel.Create(CliValueKind.Void),
             0);
-        return new ReachableProgram(method, [], [], [], [], [], [], [], [], [], [])
+        return new ReachableProgram(method, ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(), [], [], [], [], [], [], [], [], [])
         {
             RequiresDeclaringTypes = declaring,
         };

@@ -6,7 +6,7 @@ import {
   closeSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
   renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, utimesSync, writeSync,
 } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -444,12 +444,13 @@ test("maps failing host changes to error codes and stops reading a stream it can
   const writes = [];
   const dropped = [];
   const times = [];
+  let opening = () => 3;
   const filesystem = createWasiFilesystem(Object.freeze({
     hostFiles: fakeHost({
       lstatSync: path => status(path === "/root" ? "directory" : "file"),
       realpathSync: path => (path.startsWith("/root/out") ? "/elsewhere" : path),
       statSync: path => status(path === "/root" ? "directory" : "file"),
-      openSync: () => 3,
+      openSync: () => opening(),
       writeSync(file, chunk, offset, length) {
         writes.push(length);
         throw Object.assign(new Error("full"), { code: "ENOSPC" });
@@ -483,6 +484,8 @@ test("maps failing host changes to error codes and stops reading a stream it can
   assert.deepEqual(directory.openAt(noFlags, "f", Object.freeze({ truncate: true }), read), error("file-too-large"));
   assert.deepEqual(directory.openAt(noFlags, "out/x", Object.freeze({ create: true }), read), error("not-permitted"));
   assert.deepEqual(directory.createDirectoryAt("x"), error("read-only"));
+  opening = () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); };
+  assert.deepEqual(directory.openAt(noFlags, "f", noFlags, Object.freeze({ write: true })), error("access"));
 
   const [entries, listed] = directory.readDirectory();
   const types = [];
@@ -498,6 +501,7 @@ test("maps failing host changes to error codes and stops reading a stream it can
 
   const failing = createWasiFilesystem(Object.freeze({
     hostFiles: fakeHost({
+      realpathSync: path => path,
       statSync: () => status("directory"),
       readdirSync: () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); },
       openSync: () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); },
@@ -508,6 +512,234 @@ test("maps failing host changes to error codes and stops reading a stream it can
   for await (const entry of listing) assert.fail(`unexpected ${entry.name}`);
   assert.deepEqual(await result, error("access"));
   await filesystem.dispose();
+});
+
+const write = Object.freeze({ read: true, write: true });
+const create = Object.freeze({ create: true });
+const follow = Object.freeze({ symlinkFollow: true });
+
+function grant(root, guestPath = "/data", access = "readWrite") {
+  return Object.freeze({ access, guestPath, hostPath: root });
+}
+
+function openGrants(...preopens) {
+  return createWasiFilesystem(Object.freeze({ hostFiles, preopens: Object.freeze(preopens) }))
+    .preopens.getDirectories().map(([directory]) => directory);
+}
+
+test("an open file or directory is what its path names now, inside the grant", async () => {
+  await withDirectory(async root => {
+    const [directory] = openGrants(grant(root));
+    const outside = join(root, "..", "outside.txt");
+    const before = statSync(outside);
+    const file = directory.openAt(noFlags, "a.txt", noFlags, write).val;
+    assert.deepEqual(directory.unlinkFileAt("a.txt"), { tag: "ok", val: undefined });
+    assert.deepEqual(directory.symlinkAt("../outside.txt", "a.txt"), { tag: "ok", val: undefined });
+
+    assert.deepEqual(await readAll(file.readViaStream(0n)), { bytes: new Uint8Array(), result: error("not-permitted") });
+    assert.deepEqual(file.stat(), error("not-permitted"));
+    assert.deepEqual(file.setSize(1n), error("not-permitted"));
+    const time = Object.freeze({ tag: "timestamp", val: Object.freeze({ seconds: 3n, nanoseconds: 0 }) });
+    assert.deepEqual(file.setTimes(time, time), error("not-permitted"));
+    assert.deepEqual(readSyncFuture(file.writeViaStream(drained([[1]]), 0n))(), error("not-permitted"));
+    assert.deepEqual(readSyncFuture(file.appendViaStream(drained([[1]])))(), error("not-permitted"));
+    assert.equal(await readFile(outside, "utf8"), "outside");
+    assert.equal(statSync(outside).mtimeMs, before.mtimeMs);
+
+    const held = directory.openAt(noFlags, "sub", Object.freeze({ directory: true }), read).val;
+    assert.deepEqual(directory.renameAt("sub", directory, "moved"), { tag: "ok", val: undefined });
+    assert.deepEqual(directory.symlinkAt("..", "sub"), { tag: "ok", val: undefined });
+    const [entries, listed] = held.readDirectory();
+    assert.deepEqual([...entries], []);
+    assert.deepEqual(await listed, error("not-permitted"));
+    assert.deepEqual(held.stat(), error("not-permitted"));
+    assert.deepEqual(held.statAt(noFlags, "."), error("not-permitted"));
+    assert.deepEqual(held.statAt(noFlags, "outside.txt"), error("not-permitted"));
+    assert.deepEqual(held.unlinkFileAt("outside.txt"), error("not-permitted"));
+    assert.deepEqual(held.openAt(noFlags, "outside.txt", noFlags, read), error("not-permitted"));
+    assert.equal(await readFile(outside, "utf8"), "outside");
+  });
+});
+
+test("an open file replaced inside the grant is the new file, and an append makes a removed one again", async () => {
+  await withDirectory(async root => {
+    const [directory] = openGrants(grant(root));
+    const file = directory.openAt(noFlags, "a.txt", noFlags, write).val;
+    directory.unlinkFileAt("a.txt");
+    assert.deepEqual(readSyncFuture(file.writeViaStream(drained([[104]]), 0n))(), error("no-entry"));
+    assert.deepEqual(readSyncFuture(file.appendViaStream(drained([[104, 105]])))(), { tag: "ok", val: undefined });
+    assert.equal(await readFile(join(root, "a.txt"), "utf8"), "hi");
+    directory.unlinkFileAt("a.txt");
+    directory.symlinkAt("sub/b.txt", "a.txt");
+    assert.equal(file.stat().val.size, 80_000n);
+  });
+});
+
+test("a grant inside another one is for one directory while it lasts", async () => {
+  await withDirectory(async root => {
+    const [outer, inner] = openGrants(grant(root), grant(join(root, "sub"), "/inner"));
+    assert.equal(inner.stat().tag, "ok");
+    assert.deepEqual(outer.renameAt("sub", outer, "moved"), { tag: "ok", val: undefined });
+    assert.deepEqual(outer.symlinkAt("..", "sub"), { tag: "ok", val: undefined });
+    assert.deepEqual(inner.stat(), error("not-permitted"));
+    assert.deepEqual(inner.openAt(noFlags, "outside.txt", noFlags, read), error("not-permitted"));
+    assert.deepEqual(inner.openAt(noFlags, "made", create, write), error("not-permitted"));
+
+    // A granted directory made later is a directory, not a link.
+    const [missing] = openGrants(grant(join(root, "later")));
+    assert.deepEqual(missing.stat(), error("no-entry"));
+    await symlink("..", join(root, "later"));
+    assert.deepEqual(missing.stat(), error("not-permitted"));
+    assert.deepEqual(missing.openAt(noFlags, "outside.txt", noFlags, read), error("not-permitted"));
+  });
+});
+
+test("a granted directory made after the grant is the one the grant names", async () => {
+  await withDirectory(async root => {
+    const [later] = openGrants(grant(`${root}/new/./later/`));
+    assert.deepEqual(later.openAt(noFlags, "made", create, write), error("no-entry"));
+    await mkdir(join(root, "new", "later"), { recursive: true });
+    assert.equal(later.openAt(noFlags, "made", create, write).tag, "ok");
+    assert.deepEqual(await readdir(join(root, "new", "later")), ["made"]);
+    // The directory above it is the same one, too.
+    await rename(join(root, "new"), join(root, "moved"));
+    await symlink("moved", join(root, "new"));
+    assert.deepEqual(later.stat(), error("not-permitted"));
+  });
+});
+
+test("a grant whose directory cannot be resolved grants nothing", () => {
+  const directory = {
+    isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false,
+    size: 0, nlink: 1, atimeMs: 0, mtimeMs: 0, ctimeMs: 0,
+  };
+  const statOf = (hostPath, code, there = []) => {
+    let granted = false;
+    const files = fakeHost({
+      statSync: () => directory,
+      realpathSync(path) {
+        if (granted || there.includes(path)) return path;
+        throw Object.assign(new Error(code), { code });
+      },
+    });
+    const scope = createWasiFilesystem(Object.freeze({ hostFiles: files, preopens: Object.freeze([grant(hostPath)]) }));
+    granted = true;
+    return scope.preopens.getDirectories()[0][0].stat().tag;
+  };
+  assert.equal(statOf("/srv/app", "ENOENT", ["/"]), "ok");
+  assert.equal(statOf("C:\\work\\app", "ENOENT", ["C:\\"]), "ok");
+  assert.equal(statOf("/srv/app", "EACCES", ["/"]), "err");
+  assert.equal(statOf("/srv/../app", "ENOENT", ["/"]), "err");
+  assert.equal(statOf("/", "ENOENT"), "err");
+  assert.equal(statOf("C:\\work", "ENOENT"), "err");
+});
+
+test("creating a file through a link to a missing one makes it inside the grant", async () => {
+  await withDirectory(async root => {
+    const [directory] = openGrants(grant(root));
+    const createAt = path => directory.openAt(follow, path, create, write);
+    for (const [target, name] of [["../made", "out"], [join(root, "..", "made"), "absolute"], ["out", "chain"]]) {
+      directory.symlinkAt(target, name);
+      assert.deepEqual(createAt(name), error("not-permitted"), name);
+    }
+    assert.throws(() => statSync(join(root, "..", "made")), { code: "ENOENT" });
+
+    for (const [target, name, made] of [
+      ["new.txt", "in", "new.txt"], [join(root, "sub", "new.txt"), "in-absolute", "sub/new.txt"],
+      ["../link", "sub/first", "last"],
+    ]) {
+      if (name === "sub/first") directory.symlinkAt("last", "link");
+      directory.symlinkAt(target, name);
+      assert.equal(createAt(name).tag, "ok", name);
+      assert.equal(statSync(join(root, made)).size, 0);
+    }
+    directory.symlinkAt("gone/", "directory");
+    assert.deepEqual(createAt("directory"), error("is-directory"));
+    directory.symlinkAt("round", "round");
+    assert.deepEqual(createAt("round"), error("loop"));
+  });
+});
+
+test("creating through a chain of links stops at the limit, and other link failures are reported", () => {
+  const link = { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true };
+  const open = readlinkSync => {
+    const [[directory]] = createWasiFilesystem(Object.freeze({
+      hostFiles: fakeHost({
+        lstatSync: () => link,
+        readlinkSync,
+        realpathSync(path) {
+          if (path === "/w" || path === "/w/") return "/w";
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        },
+      }),
+      preopens: Object.freeze([grant("/w")]),
+    })).preopens.getDirectories();
+    return directory.openAt(follow, "link", create, write);
+  };
+  let followed = 0;
+  assert.deepEqual(open(() => `link${++followed}`), error("loop"));
+  assert.equal(followed, 40);
+  assert.deepEqual(open(() => { throw Object.assign(new Error("denied"), { code: "EACCES" }); }), error("access"));
+});
+
+test("on Windows a guest's name is one name: no separator, drive, stream or device", () => {
+  const removed = [];
+  const file = { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false };
+  const actions = {
+    lstatSync: () => file, statSync: () => file, unlinkSync(path) { removed.push(path); },
+    openSync: () => 3, closeSync() {},
+  };
+  const open = (hostPath, realpathSync) => createWasiFilesystem(Object.freeze({
+    hostFiles: fakeHost({ ...actions, realpathSync }), preopens: Object.freeze([grant(hostPath)]),
+  })).preopens.getDirectories()[0][0];
+  const windows = open("C:\\work\\app", path => path.replaceAll("/", "\\"));
+  const names = ["..\\secret", "sub/..\\..\\secret", "C:secret", "a.txt:stream", "nul", "COM1.txt", "aux .x", "conin$", "end.", "end "];
+  for (const name of names) {
+    assert.deepEqual(windows.unlinkFileAt(name), error("not-permitted"), name);
+    assert.deepEqual(windows.openAt(noFlags, name, noFlags, read), error("not-permitted"), name);
+    assert.deepEqual(windows.openAt(noFlags, name, create, write), error("not-permitted"), name);
+  }
+  assert.deepEqual(removed, []);
+  for (const name of ["a.txt", ".hidden", "com", "console", "nullable", "a b"]) {
+    assert.deepEqual(windows.unlinkFileAt(name), { tag: "ok", val: undefined }, name);
+  }
+  assert.equal(removed.length, 6);
+
+  // On POSIX these are ordinary names.
+  const posix = open("/srv/app", path => path);
+  for (const name of names) assert.deepEqual(posix.unlinkFileAt(name), { tag: "ok", val: undefined }, name);
+});
+
+test("on Windows creating through a link follows its host path inside the grant", () => {
+  const link = { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true };
+  const made = [];
+  const createThrough = target => {
+    const [[directory]] = createWasiFilesystem(Object.freeze({
+      hostFiles: fakeHost({
+        lstatSync: () => link,
+        readlinkSync(path) {
+          if (path.endsWith("link")) return target;
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        },
+        realpathSync(path) {
+          const real = path.replaceAll("/", "\\").replace(/(?<=.)\\$/u, "");
+          if (/link$|new$/u.test(real)) throw Object.assign(new Error("missing"), { code: "ENOENT" });
+          return real;
+        },
+        openSync(path, flags) { made.push([path.replaceAll("/", "\\"), flags]); return 3; },
+        closeSync() {},
+      }),
+      preopens: Object.freeze([grant("C:\\work")]),
+    })).preopens.getDirectories();
+    return directory.openAt(follow, "link", create, write);
+  };
+  createThrough("C:\\work\\sub\\new");
+  createThrough("sub\\new");
+  assert.deepEqual(made, [["C:\\work\\sub\\new", "wx"], ["C:\\work\\sub\\new", "wx"]]);
+  for (const target of ["C:\\other\\new", "D:\\new", "\\\\server\\share\\new"]) {
+    assert.deepEqual(createThrough(target), error("not-permitted"), target);
+  }
+  assert.equal(made.length, 2);
 });
 
 // A raw host's guest stream: what the guest has written so far, then null once it dropped the

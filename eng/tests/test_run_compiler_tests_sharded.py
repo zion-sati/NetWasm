@@ -103,7 +103,7 @@ class CompilerTestRunnerShardPlanTests(unittest.TestCase):
     WHOLE = "NetWasm.Compiler.Tests.FirstTests.Run"
     CASE = "NetWasm.Compiler.Tests.SecondTests.Run(value: 1)"
 
-    def run_shard(self, root, ran):
+    def run_shard(self, root, ran, report=None):
         shard_module = RUNNER.load_shard_module(REPOSITORY)
         items = [
             shard_module.ShardItem(self.WHOLE, None, 2, 1.0),
@@ -116,14 +116,37 @@ class CompilerTestRunnerShardPlanTests(unittest.TestCase):
                 names = "".join(f'<UnitTestResult testName="{name}" outcome="Passed" />' for name in ran)
                 (results / "compiler-01.trx").write_text(
                     f'<TestRun xmlns="{self.TRX_NAMESPACE}"><Results>{names}</Results></TestRun>', encoding="utf-8")
+                if report is not None:
+                    (results / "coverage").mkdir()
+                    (results / "coverage" / "coverage.json").write_text(json.dumps(report), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0)
 
         with patch.object(RUNNER.subprocess, "run", side_effect=test_run):
             outcome = RUNNER.run_shard(
                 index=0, total=1, items=items, source=REPOSITORY, results=root, dotnet="dotnet",
-                configuration="Release", shard_module=shard_module, coverage=False, shared_test_output=None,
+                configuration="Release", shard_module=shard_module, coverage=report is not None,
+                shared_test_output=None if report is None else self.built_output(root),
                 dependency_root=root)
         return outcome, Path(outcome["log"]).read_text(encoding="utf-8")
+
+    @staticmethod
+    def built_output(root):
+        output = root / "built"
+        output.mkdir()
+        return output
+
+    def test_a_report_with_a_module_is_kept(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outcome, _ = self.run_shard(Path(temporary), [self.WHOLE, self.CASE], report={"Compiler.dll": {}})
+        self.assertEqual(0, outcome["exitCode"])
+        self.assertIn("coverage", outcome)
+
+    def test_a_report_without_a_module_fails_the_shard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outcome, log = self.run_shard(Path(temporary), [self.WHOLE, self.CASE], report={})
+        self.assertEqual(1, outcome["exitCode"])
+        self.assertNotIn("coverage", outcome)
+        self.assertIn("with a module, found 0 and 1 without one", log)
 
     def test_a_shard_that_ran_its_whole_plan_passes(self):
         with tempfile.TemporaryDirectory() as temporary:

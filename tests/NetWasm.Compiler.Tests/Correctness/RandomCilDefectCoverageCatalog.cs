@@ -367,7 +367,7 @@ internal static class RandomCilDefectCoverageCatalog
         new(
             "runtime-jit-readonly-array-address-prefix",
             "CilDecoder and TypedStackValidator",
-            "TypedStackValidatorTests.ValidatorAcceptsReadonlyArrayAddressAndRejectsInvalidPlacement; RuntimeJitCorpusTests.EveryWhitelistedCohortPassesSameIlDifferentialExecution",
+            "TypedStackValidatorComposedTests.ValidatorAcceptsReadonlyArrayAddressAndRejectsInvalidPlacement; RuntimeJitCorpusTests.EveryWhitelistedCohortPassesSameIlDifferentialExecution",
             "readonly. is accepted only immediately before ldelema and preserves the managed-address semantics",
             [
                 Levels(("data", "array"), ("cfg", "diamond"), ("call", "direct")),
@@ -387,7 +387,7 @@ internal static class RandomCilDefectCoverageCatalog
         new(
             "modern-csharp-static-abstract-interface-call",
             "RuntimeFeature contract, TypedStackValidator, and MethodSpecializer",
-            "GenericMethodDispatchCompilationTests.CompilerSpecializesStaticAbstractInterfaceCalls; TypedStackValidatorTests.ValidatorAcceptsConstrainedValueReceiverAndRejectsMalformedOperands",
+            "GenericMethodDispatchCompilationTests.CompilerSpecializesStaticAbstractInterfaceCalls; TypedStackValidatorComposedTests.ValidatorAcceptsConstrainedValueReceiverAndRejectsMalformedOperands",
             "closed static-abstract interface calls use constrained. followed by call and must resolve to the selected concrete static implementation",
             [
                 Levels(("call", "static-interface"), ("data", "argument-local"), ("cfg", "diamond")),

@@ -89,6 +89,18 @@ public sealed class UnitFingerprintTests
         Assert.NotEqual(Of(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.None()) { CallSite = 7 }),
             Of(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.None()) { CallSite = 8 }));
 
+    // The methods a call was inlined through count, in their order, and none apart from an empty chain.
+    [Fact]
+    public void AnInlineChainFingerprintsApart()
+    {
+        static CilInstruction Call(InlineChain? chain) => new(0, 1, CilOperation.Call, new CilOperand.None()) { InlinedFrom = chain };
+
+        Assert.NotEqual(Of(Call(null)), Of(Call(new InlineChain("A", null))));
+        Assert.NotEqual(Of(Call(new InlineChain("A", new InlineChain("B", null)))), Of(Call(new InlineChain("B", new InlineChain("A", null)))));
+        Assert.NotEqual(Of(Call(new InlineChain("AB", null))), Of(Call(new InlineChain("A", new InlineChain("B", null)))));
+        Assert.Equal(Of(Call(new InlineChain("A", new InlineChain("B", null)))), Of(Call(new InlineChain("A", new InlineChain("B", null)))));
+    }
+
     [Fact]
     public void ARootMapFingerprintsByItsSlotsAndAnchors()
     {
@@ -179,6 +191,36 @@ public sealed class UnitFingerprintTests
 
         Assert.Equal(first, again);
         Assert.Equal(whole.Finish(), finished.Finish());
+    }
+
+    // A body's never-null fields come from the rest of the program, so they count: a body with them fingerprints apart
+    // from one without or with others, and one set fingerprints alike in any order.
+    [Fact]
+    public void ABodysNeverNullFieldsCount()
+    {
+        var assembly = new AssemblyIdentity("Fields");
+        EntityKey first = new(assembly, 0x04000001), second = new(assembly, 0x04000002);
+        var managed = WasmMethodLowererTests.CreateManagedMethodBody();
+
+        Assert.NotEqual(Of(managed), Of(WithNeverNull(managed, first)));
+        Assert.NotEqual(Of(WithNeverNull(managed, first)), Of(WithNeverNull(managed, first, second)));
+        Assert.NotEqual(Of(WithNeverNull(managed, first)), Of(WithNeverNull(managed, second)));
+        Assert.Equal(Of(WithNeverNull(managed, first, second)), Of(WithNeverNull(managed, second, first)));
+    }
+
+    private static NetWasm.Compiler.ControlFlow.ManagedMethodBody WithNeverNull(
+        NetWasm.Compiler.ControlFlow.ManagedMethodBody managed, params EntityKey[] fields)
+    {
+        var graph = new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory().Create()
+            .Build(managed.Body with { NonNullFields = [.. fields] });
+        return new(managed.Method, managed.ControlFlow with { Graph = graph });
+    }
+
+    private static UnitFingerprint Of(NetWasm.Compiler.ControlFlow.ManagedMethodBody managed)
+    {
+        var builder = new UnitFingerprintBuilder();
+        builder.Add(managed);
+        return builder.Finish();
     }
 
     private static UnitFingerprint Of(CilInstruction instruction)

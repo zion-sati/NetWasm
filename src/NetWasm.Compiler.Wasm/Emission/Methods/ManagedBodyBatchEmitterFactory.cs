@@ -5,13 +5,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal sealed class ManagedBodyBatchEmitterFactory(
     IManagedLayoutForkSource forks,
     int workerCount,
-    IManagedBodyWorkerFactory workers) : IManagedBodyBatchEmitterFactory
+    IManagedBodyWorkerFactory workers,
+    ILargeStackWorkRunner threads) : IManagedBodyBatchEmitterFactory
 {
     public IManagedBodyBatchEmitter Create()
     {
@@ -37,12 +39,17 @@ internal sealed class ManagedBodyBatchEmitterFactory(
         if (built.Length == 1)
             Build(0);
         else
-            LargeStackThreads.Run(built.Length, Build);
+            threads.Run(built.Length, Build);
         if (Array.Find(failures, failure => failure is not null) is { } first)
         {
             foreach (var worker in built) worker?.Dispose();
             first.Throw();
         }
-        return new ManagedBodyBatchEmitter(forkSet, [.. built.Select(worker => worker!)]);
+        ManagedBodyWorker[] complete = [.. built.Select(worker => worker!)];
+        var bodies = new SingleBodyEmitter();
+        return new ManagedBodyBatchEmitter(complete,
+            new BodyWindowRunner(new BodyWindowEmitter(complete, threads), new BodyWindowCompleter(forkSet.Publisher)),
+            new ManagedBodyProvider(new RecordedBodyEmitter(bodies), new ReplayedBodyVerifier(bodies),
+                new RestoredBodyVerifier()));
     }
 }

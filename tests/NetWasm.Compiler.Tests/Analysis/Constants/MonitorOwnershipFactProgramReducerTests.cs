@@ -141,7 +141,7 @@ public sealed class MonitorOwnershipFactProgramReducerTests
         Body(Interlocked.Increment(ref s_next), [I(0, operation, Call(method)), I(1, CilOperation.Return)]);
 
     private static ReachableProgram Program(params ManagedMethodBody[] bodies) => new(null,
-        bodies.ToImmutableDictionary(body => body.Method.Definition.Key), [], [], [], [], [], [],
+        bodies.ToImmutableDictionary(body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 
     private static CilOperand.MethodInstance Call(MethodDefinitionModel method) => new(new MethodInstanceModel(method,

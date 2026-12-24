@@ -87,31 +87,6 @@ internal static class ElementwiseNodes
         _ => null,
     };
 
-    // The pairs of arrays the vector loop needs to be different objects, or null
-    // when the same array is written at one offset and accessed at another.
-    internal static List<(CilInstruction, CilInstruction)>? Hazards(List<Store> stores)
-    {
-        var accesses = stores.Select(static store => (store.Array, store.Offset))
-            .Concat(stores.SelectMany(static store => Elements(store.Value)).Select(static element => (element.Array, element.Offset)))
-            .Distinct()
-            .ToArray();
-        var pairs = new List<(CilInstruction, CilInstruction)>();
-        foreach (var store in stores)
-        {
-            foreach (var (array, offset) in accesses)
-            {
-                if (offset == store.Offset) continue;
-                if (SameArray(array, store.Array)) return null;
-                if (!pairs.Any(pair => SameArray(pair.Item1, store.Array) && SameArray(pair.Item2, array) ||
-                        SameArray(pair.Item2, store.Array) && SameArray(pair.Item1, array)))
-                {
-                    pairs.Add((store.Array, array));
-                }
-            }
-        }
-        return pairs;
-    }
-
     internal static IEnumerable<CilInstruction> SpanReferences(ElementwiseLoop loop) =>
         loop.Folds.SelectMany(static fold => Elements(fold.Value)).Concat(loop.Copies.Values)
             .Where(static element => element.Span is not null)
@@ -141,7 +116,7 @@ internal static class ElementwiseNodes
 
     // The stack kind of a value. An argument or local of unknown kind takes its
     // operation's other operand's; IL's binary operations take operands of one
-    // kind, and Supported checks every operand against the loop's.
+    // kind, and IElementwiseLaneSupportDecider checks every operand against the loop's.
     internal static CliValueKind Kind(ElementwiseNode node) => node switch
     {
         Linear => CliValueKind.I4,
@@ -151,21 +126,5 @@ internal static class ElementwiseNodes
         Binary binary => Kind(binary.Left) is var left and not CliValueKind.Unknown ? left : Kind(binary.Right),
         // The remaining node shifts a value.
         _ => Kind(((Shift)node).Value),
-    };
-
-    // Whether every operation has an exact lane-wise vector form for the kind.
-    internal static bool Supported(ElementwiseNode node, CliValueKind kind) => node switch
-    {
-        Linear => kind == CliValueKind.I4,
-        Invariant invariant => invariant.Kind is var value && (value == kind || value == CliValueKind.Unknown),
-        Element element => Lane(element.Type) == kind,
-        Unary unary => (kind is CliValueKind.I4 or CliValueKind.I8 || unary.Operation == CilOperation.Negate) &&
-            Supported(unary.Operand, kind),
-        Binary binary => (kind is CliValueKind.I4 or CliValueKind.I8
-                ? binary.Operation != CilOperation.Divide
-                : binary.Operation is CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide) &&
-            Supported(binary.Left, kind) && Supported(binary.Right, kind),
-        // The remaining node shifts a value.
-        _ => kind is CliValueKind.I4 or CliValueKind.I8 && Supported(((Shift)node).Value, kind),
     };
 }

@@ -30,7 +30,7 @@ internal sealed class LoopTwinVersionFallback(IEffectFreeEntryPaths paths) : ILo
         var line = body.Instructions[jump].LineOffset;
         CilInstruction Instruction(CilOperation operation, CilOperand operand) =>
             new(0, 1, operation, operand) { SequencePointOffset = line };
-        var arguments = method.Signature.ParameterTypes.Length + (method.Definition.IsStatic ? 0 : 1);
+        var arguments = method.ArgumentCount;
         return
         [
             .. Enumerable.Range(0, arguments).Select(index => Instruction(CilOperation.LoadArgument, new CilOperand.Index(index))),

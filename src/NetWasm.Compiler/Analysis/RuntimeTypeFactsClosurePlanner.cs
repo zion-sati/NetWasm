@@ -21,9 +21,10 @@ internal sealed class RuntimeTypeFactsClosurePlanner(
     IBaseTypeResolver bases,
     ITypeDefinitionResolver definitions,
     ITypeIdentityResolver identities,
-    IImplementedInterfaceResolver interfaces) : IRuntimeTypeFactsClosurePlanner
+    IImplementedInterfaceResolver interfaces,
+    INullableTypeResolver nullableTypes) : IRuntimeTypeFactsClosurePlanner
 {
-    private static readonly NullableTypeResolver s_nullableTypes = new();
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
     private readonly IImplementedInterfaceResolver _interfaces = interfaces ??
         throw new ArgumentNullException(nameof(interfaces));
     private readonly IBaseTypeResolver _bases = bases ?? throw new ArgumentNullException(nameof(bases));
@@ -111,8 +112,8 @@ internal sealed class RuntimeTypeFactsClosurePlanner(
             (type.Shape != CliTypeShape.Named || _definitions.ResolveTypeIdentity(type).GenericArity == 0);
     }
 
-    private static CliTypeIdentity? NullableUnderlying(CliTypeIdentity type) =>
-        type.ContainsGenericParameters ? null : s_nullableTypes.Resolve(type);
+    private CliTypeIdentity? NullableUnderlying(CliTypeIdentity type) =>
+        type.ContainsGenericParameters ? null : _nullableTypes.Resolve(type);
 
     private static bool HasElement(CliTypeIdentity type) => type.Shape is CliTypeShape.SzArray or CliTypeShape.Array or
         CliTypeShape.UnmanagedPointer or CliTypeShape.ManagedByReference;

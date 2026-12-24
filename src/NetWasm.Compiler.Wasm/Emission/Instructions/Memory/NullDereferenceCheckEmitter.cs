@@ -20,11 +20,12 @@ internal interface INullDereferenceCheckEmitter
 // pointer is not checked.
 internal sealed class NullDereferenceCheckEmitter(
     IImplicitExceptionEmitter exceptions,
-    IAddressInstructionEmitter addresses) : INullDereferenceCheckEmitter
+    IAddressInstructionEmitter addresses,
+    IReceiverNullProver receiverNulls) : INullDereferenceCheckEmitter
 {
     public void Emit(InstructionEmissionRequest request, IWasmInstructionWriter code, int local, CliValueKind kind)
     {
-        if (kind is not (CliValueKind.ManagedReference or CliValueKind.ManagedAddress) || ReceiverNullProof.Proves(request) ||
+        if (kind is not (CliValueKind.ManagedReference or CliValueKind.ManagedAddress) || receiverNulls.Proves(request) ||
             kind == CliValueKind.ManagedAddress && FollowsUnalignedPrefix(request))
         {
             return;

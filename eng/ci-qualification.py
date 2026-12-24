@@ -329,8 +329,9 @@ def find_run_qualification(
         run_id = run.get("id")
         if not isinstance(run_id, int):
             continue
+        # By name: a run has far more artifacts than one page lists.
         artifacts = api_json(
-            f"https://api.github.com/repos/{repository}/actions/runs/{run_id}/artifacts"
+            f"https://api.github.com/repos/{repository}/actions/runs/{run_id}/artifacts?{urlencode({'name': artifact})}"
         ).get("artifacts", [])
         if not isinstance(artifacts, list):
             continue

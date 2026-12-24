@@ -71,10 +71,16 @@ internal sealed class ArrayLoopUnrollingPlanner(
         return
         [
             .. plans
-                .Where(plan => !(stacks.TryGetValue(plan.Compare.Offset, out var stack) && stack is [.., { } bound] &&
-                    RunsFewerThan(MinimumTrips, bound, plan.Compare.Operation, plan.Initial)))
-                .Select(plan => plan.Plan),
+                .Select(plan => (plan.Plan, plan.Compare, plan.Initial, Bound: BoundAt(plan.Compare.Offset)))
+                .Where(plan => !RunsFewerThan(MinimumTrips, plan.Bound, plan.Compare.Operation, plan.Initial))
+                .Select(plan => plan.Plan with
+                {
+                    TestsBound = plan.Plan.ArrayLocal < 0 && plan.Bound.Low - (plan.Plan.Factor - 1) < int.MinValue,
+                }),
         ];
+
+        IntegerRange BoundAt(int compare) =>
+            stacks.TryGetValue(compare, out var stack) && stack is [.., { } bound] ? bound : IntegerRange.Int32;
     }
 
     // Whether a loop from initial to a bound in this range runs fewer iterations than the count. An unsigned guard
@@ -104,6 +110,7 @@ internal sealed class ArrayLoopUnrollingPlanner(
 
     // A span element is read or written through the address Unsafe.Add
     // computes, which, as As and AsRef, reads and writes nothing itself.
+    // InBoundsIndex marks an index a versioned loop's test covered and returns it.
     private bool IsNumericBodyInstruction(CilInstruction instruction) => instruction.Operation switch
     {
         >= CilOperation.ConvertInt32 and <= CilOperation.ConvertNumeric => true,
@@ -111,7 +118,8 @@ internal sealed class ArrayLoopUnrollingPlanner(
             CilOperands.Type(instruction.Operand).Shape == CliTypeShape.Primitive,
         CilOperation.Call => _intrinsics.TryGetIntrinsic(CilOperands.MethodKey(instruction.Operand), out var intrinsic) &&
             intrinsic is RuntimeIntrinsic.UnsafeAdd or RuntimeIntrinsic.UnsafeAddByteOffset or RuntimeIntrinsic.UnsafeAs or
-                RuntimeIntrinsic.UnsafeAsRef or RuntimeIntrinsic.UnsafeAsRefManaged or RuntimeIntrinsic.NonZeroAddress,
+                RuntimeIntrinsic.UnsafeAsRef or RuntimeIntrinsic.UnsafeAsRefManaged or RuntimeIntrinsic.NonZeroAddress or
+                RuntimeIntrinsic.InBoundsIndex,
         _ => NumericBodyOperations.Contains(instruction.Operation),
     };
 }

@@ -38,7 +38,7 @@ internal static class NonNullTestSupport
     }
 
     internal static ManagedMethodBody Body(MethodInstanceModel method, Code[] code, CliTypeIdentity[]? locals = null,
-        CilExceptionRegion[]? regions = null)
+        CilExceptionRegion[]? regions = null, int[]? nonNullArguments = null)
     {
         var body = new CilMethodBody(method.Definition, 8, [.. (locals ?? []).Select(static local => local.StackKind)],
             [.. code.Select(static (instruction, index) =>
@@ -47,8 +47,9 @@ internal static class NonNullTestSupport
             LocalSignatureTypes = [.. locals ?? []],
             ExceptionRegions = [.. regions ?? []],
             MethodInstance = method,
+            NonNullArguments = [.. nonNullArguments ?? []],
         };
-        var validated = new TypedStackValidator(new Repository(), new Repository(), new Repository(), new StackTypeCompatibilityValidator())
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new Repository(), new Repository(), new Repository())
             .Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
         return new ManagedMethodBody(method, validated);
     }
@@ -94,14 +95,15 @@ internal static class NonNullTestSupport
 
     internal sealed class Repository : ITypeRepository, IFieldRepository, IMethodRepository
     {
-        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new NotSupportedException();
+        // Every fixture type is a class, which an instance method's this and a constructor's type ask for.
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => new(key, "Fixture", key.ToString(), false, [], []);
 
         public FieldDefinitionModel GetField(EntityKey key) => throw new NotSupportedException();
 
         public MethodDefinitionModel GetMethod(EntityKey key) => throw new NotSupportedException();
     }
 
-    internal static NonNullValueFlow Flow() => new(new Calls(), new StackEffectResolver(new Calls()));
+    internal static INonNullValueFlow Flow() => NonNullValueFlowFactory.Create(new Calls(), new StackEffectResolver(new Calls()));
 
     internal static Code StoreLocal(int index) => (CilOperation.StoreLocal, new CilOperand.Index(index));
 

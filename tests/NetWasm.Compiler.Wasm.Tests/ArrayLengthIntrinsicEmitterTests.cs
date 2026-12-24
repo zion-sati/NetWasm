@@ -6,6 +6,7 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -25,7 +26,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
                 layouts,
                 new ArrayReceiverValidator(
                     new ImplicitExceptionEmitter(layouts),
-                    CreateAddressInstructions(layouts))));
+                    CreateAddressInstructions(layouts), new ReceiverNullProver())));
         var request = CreateRuntimeIntrinsicRequest(
             RuntimeIntrinsic.ArrayNativeLength,
             [CliValueKind.ManagedReference]);
@@ -48,7 +49,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
         var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayNativeLength, [CliValueKind.ManagedReference]);
         request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
 
-        new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses))
+        new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses, new ReceiverNullProver()))
             .EmitLength(request, GetCodeWriter(request.Instruction));
 
         Assert.Empty(addresses.Operations);
@@ -66,7 +67,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
         {
             new ArrayLengthEmitter(
                 layouts,
-                new ArrayReceiverValidator(exceptions, addresses)),
+                new ArrayReceiverValidator(exceptions, addresses, new ReceiverNullProver())),
         }.Single();
         var request = CreateRuntimeIntrinsicRequest(
             RuntimeIntrinsic.ArrayNativeLength,
@@ -97,7 +98,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
         request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
         var writer = new RecordingInstructionWriter();
 
-        new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses)).EmitLength(request, writer);
+        new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses, new ReceiverNullProver())).EmitLength(request, writer);
 
         var code = writer.ToInstructions();
         Assert.Equal(target == WasmTarget.Wasm64

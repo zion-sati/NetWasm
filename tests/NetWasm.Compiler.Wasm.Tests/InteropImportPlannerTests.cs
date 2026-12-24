@@ -1,166 +1,80 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Immutable;
-using NetWasm.Compiler.ControlFlow.Structured;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using static NetWasm.Compiler.Wasm.Tests.InteropImportFixtures;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
-using static EmitterTestSupport;
-
+// The planner over fakes of the needs reader and the placer: what it asks them and what the plan it returns says of the
+// JavaScript export boundary.
 public sealed class InteropImportPlannerTests
 {
     [Fact]
-    public void StringImportResultPlansCopyAndHandleImportsInStableOrder()
+    public void ConstructorRejectsMissingDependency()
     {
-        var request = RequestWithImport(CliTypeIdentity.Primitive(
-            "string",
-            CliValueKind.ManagedReference,
-            isValueType: false));
-
-        var plan = new InteropImportPlanner().Build(request, firstIndex: 27);
-
-        Assert.Equal(
-            [
-                RuntimeAbi.HostInteropStringLength,
-                RuntimeAbi.HostInteropCopyStringUtf16,
-                RuntimeAbi.HostInteropReleaseHandle,
-            ],
-            plan.Imports.Select(import => import.Name));
-        Assert.Equal(27, plan.StringLength.Value);
-        Assert.Equal(28, plan.CopyStringUtf16.Value);
-        Assert.Equal(29, plan.ReleaseHandle.Value);
-        Assert.False(plan.ReleaseSubscription.IsPresent);
+        var fakes = new Fakes();
+        Assert.Throws<ArgumentNullException>(() => new InteropImportPlanner(null!, fakes));
+        Assert.Throws<ArgumentNullException>(() => new InteropImportPlanner(fakes, null!));
+        Assert.Throws<ArgumentNullException>(() => new InteropImportPlanner(fakes, fakes).Build(null!, firstIndex: 0));
     }
 
     [Fact]
-    public void ByteResultsNeedNoHostImportsAndSubscriptionsPlanTheirLifetimeImports()
+    public void TheReaderIsAskedAboutTheRequestAndThePlacerToPlaceWhatItReadsFromTheFirstIndex()
     {
-        var bytes = CliTypeIdentity.SzArray(
-            CliTypeIdentity.Primitive("u1", CliValueKind.I4));
-        var subscription = CliTypeIdentity.Named(
-            Assembly,
-            "System.Runtime.InteropServices.JavaScript",
-            "JSSubscription",
-            isValueType: false);
-        var byteRequest = RequestWithImport(bytes);
-        var subscriptionRequest = RequestWithImport(subscription);
+        var fakes = new Fakes();
+        var request = Request();
 
-        var bytePlan = new InteropImportPlanner().Build(byteRequest, firstIndex: 40);
-        var subscriptionPlan = new InteropImportPlanner().Build(
-            subscriptionRequest,
-            firstIndex: 50);
+        var plan = new InteropImportPlanner(fakes, fakes).Build(request, firstIndex: 33);
 
-        // A number array arrives staged in linear memory: no host import reads it and no handle is released.
-        Assert.Empty(bytePlan.Imports);
-        Assert.False(bytePlan.ReleaseHandle.IsPresent);
-        Assert.Equal(50, subscriptionPlan.ReleaseHandle.Value);
-        Assert.Equal(51, subscriptionPlan.ReleaseSubscription.Value);
+        Assert.Same(request, fakes.Requested);
+        Assert.Same(fakes.Needs, fakes.Placed);
+        Assert.Equal(33, fakes.PlacedAt);
+        Assert.Equal(99, plan.StringLength.Value);
     }
 
-    [Fact]
-    public void JavaScriptStringResultExportPlansHostHandleImports()
+    [Theory]
+    [InlineData(false, WasmModuleProfile.CoreApplication, true)]
+    [InlineData(true, WasmModuleProfile.CoreApplication, true)]
+    [InlineData(true, WasmModuleProfile.ComponentCoreModule, true)]
+    [InlineData(false, WasmModuleProfile.ComponentCoreModule, false)]
+    public void ACoreApplicationOrARequestForTheBoundaryUsesTheJavaScriptExportBoundary(
+        bool requested, WasmModuleProfile profile, bool expected)
     {
-        var program = new FakeProgram();
-        var definition = program.GetMethod(EntryKey) with
-        {
-            Signature = MethodSignatureModel.Create(CliTypeIdentity.Primitive(
-                "string",
-                CliValueKind.ManagedReference,
-                isValueType: false)),
-        };
-        var instance = new MethodInstanceModel(
-            definition,
-            CliTypeIdentity.Named(
-                Assembly,
-                "Tests",
-                "EntryPoint",
-                isValueType: false),
-            [],
-            definition.Signature);
-        var request = WasmEmissionRequest.Create(
-            definition,
-            ImmutableDictionary<EntityKey, StructuredMethod>.Empty,
-            ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
-            [],
-            ImmutableDictionary<string, EntityKey>.Empty.Add("value", definition.Key),
-            methodInstances: ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(
-                instance.CanonicalName,
-                instance)) with
-        {
-            UseJavaScriptExportBoundary = true,
-        };
+        var fakes = new Fakes();
+        var request = Request() with { UseJavaScriptExportBoundary = requested, ModuleProfile = profile };
 
-        var plan = new InteropImportPlanner().Build(request, firstIndex: 17);
+        var plan = new InteropImportPlanner(fakes, fakes).Build(request, firstIndex: 0);
 
-        Assert.True(plan.UseJavaScriptExportBoundary);
-        Assert.Equal(17, plan.StringLength.Value);
-        Assert.Equal(18, plan.CopyStringUtf16.Value);
-        Assert.Equal(19, plan.ReleaseHandle.Value);
+        Assert.Equal(expected, plan.UseJavaScriptExportBoundary);
+        Assert.Equal(expected, fakes.ReadWithBoundary);
     }
 
-    [Fact]
-    public void DefaultCoreApplicationStringExportUsesJavaScriptBoundaryImports()
+    private sealed class Fakes : IInteropImportNeedsReader, IInteropImportPlacer
     {
-        var program = new FakeProgram();
-        var stringType = CliTypeIdentity.Primitive(
-            "string",
-            CliValueKind.ManagedReference,
-            isValueType: false);
-        var definition = program.GetMethod(EntryKey) with
+        public InteropImportNeeds Needs { get; } = new(true, false, true);
+
+        public WasmEmissionRequest? Requested { get; private set; }
+
+        public bool ReadWithBoundary { get; private set; }
+
+        public InteropImportNeeds? Placed { get; private set; }
+
+        public int PlacedAt { get; private set; }
+
+        public InteropImportNeeds Read(WasmEmissionRequest request, bool useJavaScriptExportBoundary)
         {
-            Signature = MethodSignatureModel.Create(
-                CliTypeIdentity.FromStackKind(CliValueKind.Void),
-                stringType),
-        };
-        var instance = new MethodInstanceModel(
-            definition,
-            CliTypeIdentity.Named(
-                Assembly,
-                "Tests",
-                "EntryPoint",
-                isValueType: false),
-            [],
-            definition.Signature);
-        var request = WasmEmissionRequest.Create(
-            definition,
-            ImmutableDictionary<EntityKey, StructuredMethod>.Empty,
-            ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
-            [],
-            ImmutableDictionary<string, EntityKey>.Empty.Add("accept", definition.Key),
-            methodInstances: ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(
-                instance.CanonicalName,
-                instance));
+            Requested = request;
+            ReadWithBoundary = useJavaScriptExportBoundary;
+            return Needs;
+        }
 
-        var plan = new InteropImportPlanner().Build(request, firstIndex: 23);
-
-        Assert.True(plan.UseJavaScriptExportBoundary);
-        Assert.Equal(23, plan.StringLength.Value);
-        Assert.Equal(24, plan.CopyStringUtf16.Value);
-        Assert.Equal(25, plan.ReleaseHandle.Value);
-    }
-
-    private static WasmEmissionRequest RequestWithImport(CliTypeIdentity returnType)
-    {
-        var program = new FakeProgram();
-        var entry = program.GetMethod(EntryKey);
-        var import = entry with
+        public InteropImportPlan Place(InteropImportNeeds needs, int firstIndex)
         {
-            Key = Key(0x06000030),
-            Name = "Imported",
-            Signature = MethodSignatureModel.Create(returnType),
-            RelativeVirtualAddress = 0,
-            JSImport = new("imported", null),
-        };
-        return WasmEmissionRequest.Create(
-            entry,
-            ImmutableDictionary<EntityKey, StructuredMethod>.Empty,
-            ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
-            [],
-            ImmutableDictionary<string, EntityKey>.Empty,
-            jsImportMethods: [import]);
+            Placed = needs;
+            PlacedAt = firstIndex;
+            return new([], OptionalFunctionIndex.At(99), OptionalFunctionIndex.Missing, OptionalFunctionIndex.Missing, OptionalFunctionIndex.Missing);
+        }
     }
 }

@@ -11,10 +11,26 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class RuntimeIntrinsicRegistryTests
 {
+    // A program or library may declare its own System.Math or BitOperations; only CoreLib's methods are the runtime's.
+    [Theory]
+    [InlineData("NetWasm.CoreLib", true)]
+    [InlineData("Program", false)]
+    [InlineData("System.Runtime", false)]
+    public void OnlyCoreLibsMethodsAreIntrinsics(string assemblyName, bool intrinsic)
+    {
+        var assembly = new AssemblyIdentity(assemblyName);
+        var type = new EntityKey(assembly, 1);
+        var method = new MethodDefinitionModel(new(assembly, 2), type, "Sqrt", true,
+            MethodSignatureModel.Create(CliValueKind.F8, CliValueKind.F8), 0);
+        var symbols = new DictionarySymbolFormatter((type, "System.Math"));
+
+        Assert.Equal(intrinsic, ((IRuntimeIntrinsicRegistry)new RuntimeIntrinsicRegistry(symbols, [method])).TryGetIntrinsic(method.Key, out _));
+    }
+
     [Fact]
     public void ArrayCreationRequiresTheExactInternalAllocationContract()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, "InternalCreateInstance", true,
             MethodSignatureModel.Create(CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.I4), 0);
@@ -37,7 +53,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [InlineData("InternalCreateBoundedInstance", RuntimeIntrinsic.ArrayCreateBoundedInstance)]
     public void RectangularArrayCreationRequiresTheExactInternalAllocationContract(string name, RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, name, true,
             MethodSignatureModel.Create(CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.I4,
@@ -61,7 +77,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void MemberwiseCloneRequiresTheInstanceParameterlessObjectContract()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, "MemberwiseClone", false,
             MethodSignatureModel.Create(CliValueKind.ManagedReference), 0);
@@ -85,7 +101,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [InlineData("System.MathF", CliValueKind.F4)]
     public void RegistryRecognizesExactCopySignSignature(string name, CliValueKind kind)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, "CopySign", true,
             MethodSignatureModel.Create(kind, kind, kind), 0);
@@ -99,7 +115,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [InlineData("System.MathF", CliValueKind.F4)]
     public void RegistryLeavesNonmatchingCopySignSignaturesManaged(string name, CliValueKind kind)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, "CopySign", true,
             MethodSignatureModel.Create(kind, kind, kind), 0);
@@ -137,7 +153,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     public void RegistryRecognizesFloatingMaxAndMinOnly(string name, string methodName, CliValueKind kind,
         RuntimeIntrinsic intrinsic)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, methodName, true,
             MethodSignatureModel.Create(kind, kind, kind), 0);
@@ -176,7 +192,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         string primitiveName,
         CliValueKind stackKind)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var operand = CliTypeIdentity.Primitive(primitiveName, stackKind);
         var tuple = CliTypeIdentity.GenericInstantiation(
@@ -205,7 +221,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryDoesNotIntrinsicizeLegacyOutParameterDivRem()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var operand = CliTypeIdentity.FromStackKind(CliValueKind.I4);
         var method = new MethodDefinitionModel(
@@ -233,7 +249,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         bool quotientMatches,
         bool remainderMatches)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var operand = CliTypeIdentity.FromStackKind(CliValueKind.I4);
         var other = CliTypeIdentity.FromStackKind(CliValueKind.I8);
@@ -265,7 +281,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [InlineData(2)]
     public void EnumMetadataLookupAcceptsOnlyItsSupportedGenericArities(int arity)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var type = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(new(assembly, 2), type, "InternalGetMetadata", true,
             MethodSignatureModel.Create(CliValueKind.NativeInt), 0)
@@ -297,7 +313,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         string methodName,
         RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),
@@ -354,7 +370,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         string methodName,
         RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),
@@ -376,7 +392,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryCanBeProvedThroughItsLookupContractInMemory()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),
@@ -396,7 +412,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryRecognizesRawStringDataReferenceContract()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),
@@ -417,7 +433,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryRecognizesOrdinalStringEqualityHelperContract()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),
@@ -447,7 +463,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         bool parametersMatch,
         bool returnMatches)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var parameterTypes = parametersMatch
             ? new[] { CliValueKind.ManagedReference, CliValueKind.ManagedReference }
@@ -475,7 +491,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [InlineData(true, false, false)]
     public void RegistryRecognizesOnlyTheStringIndexerContract(bool parametersMatch, bool returnMatches, bool recognized)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),
@@ -496,7 +512,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryRejectsUnsupportedEnumParseGenericArities()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 0x02000001);
         var methods = new[]
         {
@@ -531,7 +547,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryRecognizesArrayNativeLengthContract()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 3);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 4),
@@ -552,7 +568,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryDoesNotTreatConsoleOutputAsACompilerIntrinsic()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 7);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 8),
@@ -583,7 +599,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         string methodName,
         RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 5);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 6),
@@ -609,7 +625,7 @@ public sealed class RuntimeIntrinsicRegistryTests
         string methodName,
         RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 9);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 10),
@@ -633,7 +649,7 @@ public sealed class RuntimeIntrinsicRegistryTests
     [InlineData("Copy", RuntimeIntrinsic.ArrayLoopCopy)]
     public void RegistryRecognizesArrayLoopContracts(string methodName, RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 9);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 10),
@@ -652,11 +668,34 @@ public sealed class RuntimeIntrinsicRegistryTests
             expected);
     }
 
+    // Loop versioning's mark on an element index its test covered.
+    [Fact]
+    public void RegistryRecognizesTheInBoundsIndexMark()
+    {
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
+        var declaringType = new EntityKey(assembly, 9);
+        var method = new MethodDefinitionModel(
+            new EntityKey(assembly, 10),
+            declaringType,
+            "Of",
+            true,
+            MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4, CliValueKind.ManagedReference),
+            1);
+
+        AssertIntrinsic(
+            new RuntimeIntrinsicRegistry(
+                new DictionarySymbolFormatter((declaringType,
+                    "System.Runtime.CompilerServices.InBoundsIndex")),
+                [method]),
+            method.Key,
+            RuntimeIntrinsic.InBoundsIndex);
+    }
+
     // Loop versioning's mark on an address its test covered.
     [Fact]
     public void RegistryRecognizesTheNonZeroAddressMark()
     {
-        var assembly = new AssemblyIdentity("in-memory");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 9);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 10),

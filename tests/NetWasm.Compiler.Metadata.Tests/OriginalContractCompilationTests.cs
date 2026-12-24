@@ -85,7 +85,7 @@ public sealed class OriginalContractCompilationTests
         {
             if (path == FailingPath) throw new InvalidOperationException();
             var image = new ManagedAssemblyLoader(new ManagedAssemblyImageReader(),
-                new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader(),
+                new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create(),
                 new NativeCallbackDeclarationReader()).Load(path, aliases, forwarders, nativeBinding, nativeVariadics,
                     javaScriptBinding);
             Loaded.Add(image);

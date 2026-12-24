@@ -229,11 +229,16 @@ def run_shard(
     finally:
         if isolated_test_output.exists():
             shutil.rmtree(isolated_test_output)
-    coverage_reports = list(test_results.glob("*/coverage.json")) if coverage else []
+    written_reports = list(test_results.glob("*/coverage.json")) if coverage else []
+    # Coverlet leaves out an assembly whose sources it cannot find, so a build whose source paths it cannot map back
+    # to this tree gives a report without a module.
+    coverage_reports = [report for report in written_reports if json.loads(report.read_text(encoding="utf-8"))]
     if completed.returncode == 0 and coverage and len(coverage_reports) != 1:
         with log_path.open("a", encoding="utf-8") as log:
             log.write(
-                f"\nExpected one Coverlet JSON report, found {len(coverage_reports)}.\n"
+                f"\nExpected one Coverlet JSON report with a module, found {len(coverage_reports)}"
+                f" and {len(written_reports) - len(coverage_reports)} without one."
+                " Coverlet maps the build's source paths back through the Git checkout it was built in.\n"
             )
         exit_code = 1
     else:

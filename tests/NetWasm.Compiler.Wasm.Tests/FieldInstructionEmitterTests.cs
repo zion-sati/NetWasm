@@ -598,7 +598,7 @@ public sealed class FieldInstructionEmitterTests
     [Fact]
     public void AVectorFieldAtTheStartIsTheVectorItself()
     {
-        var fieldType = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector3", isValueType: true);
+        var fieldType = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector3", isValueType: true);
         var emitter = CreateEmitter(
             new FieldProgram(CreateField(fieldType), true),
             new FieldLayoutScenario(WasmTargetLayout.Wasm32, new FieldLayout(0) { Size = 12, Type = fieldType }));
@@ -615,7 +615,7 @@ public sealed class FieldInstructionEmitterTests
     [Fact]
     public void AVectorFieldAfterTheStartIsRejected()
     {
-        var fieldType = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
+        var fieldType = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector2", isValueType: true);
         var emitter = CreateEmitter(
             new FieldProgram(CreateField(fieldType), true),
             new FieldLayoutScenario(WasmTargetLayout.Wasm32, new FieldLayout(4) { Size = 8, Type = fieldType }));
@@ -666,7 +666,7 @@ public sealed class FieldInstructionEmitterTests
     public void AVectorsVectorFieldIsItsLowOrUpperHalf(int offset, string expected)
     {
         var half = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector64`1", true),
+            CliTypeIdentity.Named(CoreLib, "System.Runtime.Intrinsics", "Vector64`1", true),
             [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
         var emitter = CreateEmitter(
             new FieldProgram(CreateField(half), true),
@@ -757,7 +757,7 @@ public sealed class FieldInstructionEmitterTests
             actualLayouts,
             fields ?? (IInstanceFieldLayoutProvider)actualLayouts,
             (IValueLayoutProvider)actualLayouts,
-            new NullDereferenceCheckEmitter(new RecordingImplicitExceptionEmitter(), addresses),
+            new NullDereferenceCheckEmitter(new RecordingImplicitExceptionEmitter(), addresses, new ReceiverNullProver()),
             addresses,
             projections ?? new AddressTakenAggregateProjectionEmitter(actualLayouts),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy((IValueLayoutProvider)actualLayouts))));

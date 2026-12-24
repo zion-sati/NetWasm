@@ -37,7 +37,7 @@ internal sealed class ConstantComparisonEvaluator : IConstantComparisonEvaluator
             // A null receiver throws, so only a literal receiver folds.
             ("primitive:string", "Equals", false) when AreStrings(parameters, 1) && arguments is [ScalarConstant.String, _] =>
                 StringsEqual(arguments),
-            (_, "SequenceEqual", true) when method.DeclaringType.FullName == "System.MemoryExtensions" &&
+            (_, "SequenceEqual", true) when method.DeclaringType.CoreLibFullName == "System.MemoryExtensions" &&
                 parameters.Length == 2 && parameters.All(parameter => IsByteSpan(parameter, method.MethodArguments)) =>
                 arguments is [ScalarConstant.Bytes left, ScalarConstant.Bytes right] ? left.Value.SequenceEqual(right.Value) : null,
             _ => null,
@@ -58,7 +58,7 @@ internal sealed class ConstantComparisonEvaluator : IConstantComparisonEvaluator
 
     private static bool IsByteSpan(CliTypeIdentity parameter, ImmutableArray<CliTypeIdentity> methodArguments)
     {
-        if (!ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(parameter, out var element)) return false;
+        if (!ReadOnlySpanElements.TryGetReadOnlySpanElement(parameter, out var element)) return false;
         if (element.Shape == CliTypeShape.GenericMethodParameter)
         {
             if ((uint)element.GenericParameterIndex >= (uint)methodArguments.Length) return false;

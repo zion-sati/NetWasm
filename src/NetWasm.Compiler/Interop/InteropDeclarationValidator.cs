@@ -7,6 +7,7 @@ using System.Linq;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Interop;
@@ -22,10 +23,16 @@ internal interface IInteropDeclarationValidator
 }
 
 internal sealed class InteropDeclarationValidator(
-    IDelegateTypeRecognizerFactory delegateTypes) : IInteropDeclarationValidator
+    IDelegateTypeRecognizerFactory delegateTypes,
+    IJavaScriptImportSignatureValidator imports,
+    IJavaScriptExportSignatureValidator exports) : IInteropDeclarationValidator
 {
     private readonly IDelegateTypeRecognizerFactory _delegateTypes = delegateTypes ??
         throw new ArgumentNullException(nameof(delegateTypes));
+    private readonly IJavaScriptImportSignatureValidator _imports = imports ??
+        throw new ArgumentNullException(nameof(imports));
+    private readonly IJavaScriptExportSignatureValidator _exports = exports ??
+        throw new ArgumentNullException(nameof(exports));
 
     public void Validate(
         MetadataCompilationSnapshot metadata,
@@ -135,7 +142,7 @@ internal sealed class InteropDeclarationValidator(
 
     private const string GlobalPrefix = "globalThis.";
 
-    private static void ValidateImport(
+    private void ValidateImport(
         IDelegateTypeRecognizer delegateTypes,
         ITypeDefinitionResolver typeDefinitions,
         IMethodRepository methods,
@@ -166,7 +173,7 @@ internal sealed class InteropDeclarationValidator(
             import);
     }
 
-    private static void ValidateExport(
+    private void ValidateExport(
         ISymbolFormatter symbols,
         MethodDefinitionModel method)
     {
@@ -175,13 +182,13 @@ internal sealed class InteropDeclarationValidator(
             throw Invalid(symbols, method,
                 "JSExport must be a static method with a CIL body");
         }
-        if (JavaScriptBoundaryShapes.UnsupportedExport(method.Signature, method.JSExport!.MarshalAs) is { } reason)
+        if (_exports.Validate(method.Signature, method.JSExport!.MarshalAs) is { } reason)
         {
             throw Invalid(symbols, method, reason);
         }
     }
 
-    private static void ValidateImportSignature(
+    private void ValidateImportSignature(
         IDelegateTypeRecognizer delegateTypes,
         ITypeDefinitionResolver typeDefinitions,
         IMethodRepository methods,
@@ -189,7 +196,7 @@ internal sealed class InteropDeclarationValidator(
         MethodDefinitionModel method,
         InteropImportDeclaration import)
     {
-        if (JavaScriptBoundaryShapes.UnsupportedImport(method.Signature, import.MarshalAs,
+        if (_imports.Validate(method.Signature, import.MarshalAs,
                 import.IsPromise, type => delegateTypes.Recognize(type) ? GetInvokeSignature(type) : null) is
             { } reason)
         {

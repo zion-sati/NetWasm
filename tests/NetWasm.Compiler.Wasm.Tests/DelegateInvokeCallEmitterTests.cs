@@ -56,7 +56,7 @@ public sealed class DelegateInvokeCallEmitterTests
         var code = new RecordingInstructionWriter();
         var emitter = new DelegateInvokeCallEmitter(
             layouts,
-            new ImplicitExceptionEmitter(layouts), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+            new ImplicitExceptionEmitter(layouts), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new ReceiverNullProver());
 
         EmitCall(
             emitter,
@@ -84,7 +84,7 @@ public sealed class DelegateInvokeCallEmitterTests
         var code = new RecordingInstructionWriter();
         var emitter = new DelegateInvokeCallEmitter(
             layouts,
-            new ImplicitExceptionEmitter(layouts), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+            new ImplicitExceptionEmitter(layouts), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new ReceiverNullProver());
 
         EmitCall(
             emitter,
@@ -129,7 +129,7 @@ public sealed class DelegateInvokeCallEmitterTests
         var code = new InstructionRecordingWriter();
         var emitter = new DelegateInvokeCallEmitter(
             layouts,
-            new ImplicitExceptionEmitter(layouts), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+            new ImplicitExceptionEmitter(layouts), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new ReceiverNullProver());
 
         EmitCall(
             emitter,
@@ -171,7 +171,7 @@ public sealed class DelegateInvokeCallEmitterTests
         EmitCall(
             new DelegateInvokeCallEmitter(layouts, new ImplicitExceptionEmitter(layouts),
                 new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(),
-                new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
+                new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new ReceiverNullProver()),
             new CallEmissionRequest(instruction, CreateDelegateMethod(delegateType, signature), 0, 2),
             code,
             CreateFunctionIndexResolver(program));
@@ -250,7 +250,7 @@ public sealed class DelegateInvokeCallEmitterTests
     public void RejectsAnOrdinaryInstanceCall()
     {
         var program = new FakeProgram();
-        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics());
+        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()));
         var method = program.GetMethod(ConstructorKey);
         var instance = new MethodInstanceModel(
             method,

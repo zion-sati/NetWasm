@@ -41,6 +41,10 @@ public sealed class BitCastCallRewriterTests
         { "ReadOnlySpan<char>", "Vector256<i4>", "call" },
         { "Vector64<i4>", "Vector256<i4>", "call" },
         { "string", "string", "call" },
+        // A program's own Vector128<T> is a struct like any other: it reads as itself and never as CoreLib's As.
+        { "own:Vector128<i4>", "own:Vector128<i4>", "nop" },
+        { "own:Vector128<i4>", "own:Vector128<f4>", "call" },
+        { "own:Vector128<i4>", "Vector128<i4>", "call" },
     };
 
     [Theory]
@@ -67,12 +71,14 @@ public sealed class BitCastCallRewriterTests
 
     private static CliTypeIdentity Type(string name)
     {
+        var owner = name.StartsWith("own:", StringComparison.Ordinal) ? new AssemblyIdentity("Program") : Core;
+        name = name.StartsWith("own:", StringComparison.Ordinal) ? name[4..] : name;
         if (name.IndexOf('<', StringComparison.Ordinal) is var open and > 0)
         {
             var definition = name[..open];
             var ns = definition.Contains("Span", StringComparison.Ordinal) ? "System" : "System.Runtime.Intrinsics";
             return CliTypeIdentity.GenericInstantiation(
-                CliTypeIdentity.Named(Core, ns, definition + "`1", isValueType: true), [Type(name[(open + 1)..^1])]);
+                CliTypeIdentity.Named(owner, ns, definition + "`1", isValueType: true), [Type(name[(open + 1)..^1])]);
         }
         return name switch
         {

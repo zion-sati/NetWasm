@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -49,7 +50,7 @@ public sealed class ConstantSwitchRewriterTests
     {
         var body = Switch(Constant(0, 1));
 
-        var rewritten = new ConstantSwitchRewriter().Rewrite(body);
+        var rewritten = new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(body);
 
         Assert.Equal([CilOperation.Duplicate, CilOperation.Pop, CilOperation.Branch, CilOperation.Pop, CilOperation.Branch],
             Operations(rewritten, 1, 5));
@@ -57,14 +58,14 @@ public sealed class ConstantSwitchRewriterTests
         Assert.Equal([CilOperation.Duplicate, CilOperation.Pop, CilOperation.Nop, CilOperation.Pop, CilOperation.Branch],
             Operations(rewritten, 6, 5));
         Assert.Equal(body.Instructions.Skip(11), rewritten.Instructions.Skip(11));
-        Assert.Same(rewritten, new ConstantSwitchRewriter().Rewrite(rewritten));
+        Assert.Same(rewritten, new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(rewritten));
     }
 
     // A value no test has reaches the default.
     [Fact]
     public void AConstantNoCaseHasGoesToTheDefault()
     {
-        var rewritten = new ConstantSwitchRewriter().Rewrite(Switch(Constant(0, 7)));
+        var rewritten = new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(Switch(Constant(0, 7)));
 
         foreach (var test in new[] { 1, 6, 11 })
         {
@@ -119,13 +120,13 @@ public sealed class ConstantSwitchRewriterTests
         var noChain = Body(Constant(0, 1), Instruction(1, CilOperation.Duplicate), Instruction(2, CilOperation.Pop),
             Instruction(3, CilOperation.Return));
 
-        var rewritten = new ConstantSwitchRewriter().Rewrite(entered);
+        var rewritten = new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(entered);
 
         Assert.Equal([CilOperation.Pop, CilOperation.Branch], Operations(rewritten, 2, 2));
         Assert.Equal(entered.Instructions.Skip(6), rewritten.Instructions.Skip(6));
-        Assert.Same(skipping, new ConstantSwitchRewriter().Rewrite(skipping));
-        Assert.Same(notConstant, new ConstantSwitchRewriter().Rewrite(notConstant));
-        Assert.Same(noChain, new ConstantSwitchRewriter().Rewrite(noChain));
-        Assert.Throws<ArgumentNullException>(() => new ConstantSwitchRewriter().Rewrite(null!));
+        Assert.Same(skipping, new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(skipping));
+        Assert.Same(notConstant, new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(notConstant));
+        Assert.Same(noChain, new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(noChain));
+        Assert.Throws<ArgumentNullException>(() => new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()).Rewrite(null!));
     }
 }

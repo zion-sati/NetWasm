@@ -12,12 +12,14 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 
 internal sealed class ArrayBoundsCheckEliminationPlanner(
     IArrayLoopInductionAnalyzer induction,
-    IControlFlowDominanceAnalyzer dominance) : IArrayBoundsCheckEliminationPlanner
+    IControlFlowDominanceAnalyzer dominance,
+    IValueOriginTracker tracker) : IArrayBoundsCheckEliminationPlanner
 {
     private readonly IArrayLoopInductionAnalyzer _induction = induction ??
         throw new ArgumentNullException(nameof(induction));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
+    private readonly IValueOriginTracker _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
 
     public ImmutableHashSet<int> Plan(ValidatedControlFlowGraph controlFlow)
     {
@@ -76,7 +78,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
                         index == loop.IndexLocal && offset >= 0 && offset <= loop.Lookahead &&
                         stack[stack.Length - consumed + 1] == CliValueKind.I4)
                         accesses.Add(instruction.Offset);
-                    ValueOrigins.Track(instruction, origins, copies);
+                    _tracker.Track(instruction, origins, copies);
                 }
             }
         }
@@ -86,7 +88,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
     // `if (a.Length > 0) ... a[^1]`: the block entered only when the length is
     // nonzero proves a[a.Length - 1], and its guard's ldlen already checked a
     // for null. The proof lasts until a is stored.
-    private static void PlanLastElements(ValidatedControlFlowGraph controlFlow, ImmutableHashSet<int>.Builder accesses)
+    private void PlanLastElements(ValidatedControlFlowGraph controlFlow, ImmutableHashSet<int>.Builder accesses)
     {
         var graph = controlFlow.Graph;
         var body = graph.MethodBody;
@@ -105,7 +107,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
             var nonEmpty = graph.GetBlockAtOffset(branch.Operation == CilOperation.BranchIfTrue
                 ? target.Offset
                 : branch.NextOffset);
-            if (graph.Predecessors[nonEmpty.Index] is not [var only] || only != guard.Index)
+            if (graph.SolePredecessor(nonEmpty.Index) != guard.Index)
             {
                 continue;
             }
@@ -130,7 +132,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
                 {
                     accesses.Add(instruction.Offset);
                 }
-                ValueOrigins.Track(instruction, origins, []);
+                _tracker.Track(instruction, origins, []);
             }
         }
     }

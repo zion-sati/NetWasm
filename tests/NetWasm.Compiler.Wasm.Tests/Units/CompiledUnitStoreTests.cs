@@ -50,7 +50,7 @@ public sealed class CompiledUnitStoreTests
         var location = Path.Combine(Path.GetTempPath(), "netwasm-sealed-" + Guid.NewGuid().ToString("N"));
         try
         {
-            new FileUnitSegmentSealer().Seal(location, 7, writer);
+            new FileUnitSegmentSealer(new UnitFileWriter()).Seal(location, 7, writer);
             Assert.Equal(expected, File.ReadAllBytes(UnitStoreFiles.Segment(UnitStoreFiles.Directory(location), 7)));
         }
         finally
@@ -72,7 +72,7 @@ public sealed class CompiledUnitStoreTests
 
         var location = Assert.IsType<UnitLocation>(store.Find("Program::Run"));
         var segment = store.Segments[location.Segment]!;
-        var restored = segment.Record(location.Offset).ToUnit();
+        var restored = UnitRecordReader.Read(segment.Record(location.Offset));
         Assert.Equal(unit.Identity, restored.Identity);
         Assert.Equal(unit.Input, restored.Input);
         Assert.Equal(unit.Dependencies, restored.Dependencies);
@@ -110,9 +110,9 @@ public sealed class CompiledUnitStoreTests
         var record = store.Segments[location.Segment]!.Record(location.Offset);
         Assert.Equal(3, record.CallSiteCount);
         Assert.Equal(unit.CallSites, record.CallSites());
-        Assert.Equal(unit.CallSites, record.ToUnit().CallSites);
-        Assert.Equal(unit.RootMapDependencies, record.ToUnit().RootMapDependencies);
-        Assert.Equal(unit.Body, record.ToUnit().Body);
+        Assert.Equal(unit.CallSites, UnitRecordReader.Read(record).CallSites);
+        Assert.Equal(unit.RootMapDependencies, UnitRecordReader.Read(record).RootMapDependencies);
+        Assert.Equal(unit.Body, UnitRecordReader.Read(record).Body);
     }
 
     // A function returning several values keeps the results after its first with its parameters.
@@ -132,10 +132,10 @@ public sealed class CompiledUnitStoreTests
 
         var location = Assert.IsType<UnitLocation>(store.Find("Program::Pair"));
         var record = store.Segments[location.Segment]!.Record(location.Offset);
-        Assert.Equal(unit.MoreResults, record.ToUnit().MoreResults);
-        Assert.Equal(unit.Parameters, record.ToUnit().Parameters);
-        Assert.Equal(unit.Relocations, record.ToUnit().Relocations);
-        Assert.Equal(unit.BlockEmissionCounts, record.ToUnit().BlockEmissionCounts);
+        Assert.Equal(unit.MoreResults, UnitRecordReader.Read(record).MoreResults);
+        Assert.Equal(unit.Parameters, UnitRecordReader.Read(record).Parameters);
+        Assert.Equal(unit.Relocations, UnitRecordReader.Read(record).Relocations);
+        Assert.Equal(unit.BlockEmissionCounts, UnitRecordReader.Read(record).BlockEmissionCounts);
     }
 
     // A unit a segment cannot hold is declined as full, so another segment can take it; one it
@@ -197,10 +197,10 @@ public sealed class CompiledUnitStoreTests
         {
             var first = new UnitSegmentWriter();
             first.Add(Unit("Program::Run", new(3, 4)));
-            new FileUnitStoreCommitter(new UnitFileDeleter()).Commit(location, Change(first, 1));
+            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change(first, 1));
             var second = new UnitSegmentWriter();
             second.Add(Unit("Program::Next", new(3, 4)));
-            new FileUnitStoreCommitter(new UnitFileDeleter()).Commit(location, Change(second, 2));
+            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change(second, 2));
 
             using (var store = new MappedFileUnitStoreLoader(new NoUnitMemoryPrefetcher()).Load(location))
             {
@@ -231,7 +231,7 @@ public sealed class CompiledUnitStoreTests
         var truncated = GC.AllocateUninitializedArray<byte>(segment.Length - 8, pinned: true);
         segment.AsSpan(0, truncated.Length).CopyTo(truncated);
 
-        using var store = UnitStore.Over(change.Manifest!, _ => new PinnedUnitSegmentMemory(truncated));
+        using var store = UnitStoreReader.Read(change.Manifest!, _ => new PinnedUnitSegmentMemory(truncated));
 
         Assert.Null(store.Find("Program::Run"));
     }

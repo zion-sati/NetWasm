@@ -14,6 +14,8 @@ public sealed class UnitAnswerCodecEdgeTests
 {
     private static readonly EntityKey Initializer = new(new AssemblyIdentity("Program"), 0x06000001);
 
+    private static readonly string[] CallableNames = ["Alpha", "Beta", "Gamma"];
+
     public static TheoryData<string> Answers => new()
     {
         "object layout absent", "guard absent", "guard direct without function", "guard constructed with function",
@@ -43,6 +45,31 @@ public sealed class UnitAnswerCodecEdgeTests
 
         Assert.Equal(bytes, UnitAnswerCodec.Encode(kind, "Program::Run@00000004",
             UnitAnswerCodec.Decode(kind, "Program::Run@00000004", bytes, new NoMethods(), new NoFields())));
+    }
+
+    // The callable table encodes in name order, as its fingerprint reads it, whatever order the table enumerates in
+    // (string hashes, which differ between processes).
+    [Fact]
+    public void CallableMethodsEncodeAlikeWhateverTheirTableOrder()
+    {
+        var program = new FakeProgram();
+        var definition = program.GetMethod(EmitterTestSupport.EntryKey);
+        var methods = CallableNames
+            .Select(name => new MethodInstanceModel(
+                definition,
+                CliTypeIdentity.Named(EmitterTestSupport.Assembly, "Test", name, isValueType: false),
+                [],
+                definition.Signature))
+            .ToDictionary(method => method.CanonicalName, StringComparer.Ordinal);
+        IReadOnlyDictionary<string, MethodInstanceModel> Table(IComparer<string> order) =>
+            new SortedDictionary<string, MethodInstanceModel>(methods, order);
+
+        var ascending = UnitAnswerCodec.Encode(UnitQueryKind.CallableMethods, string.Empty, Table(StringComparer.Ordinal));
+        var descending = UnitAnswerCodec.Encode(UnitQueryKind.CallableMethods, string.Empty,
+            Table(Comparer<string>.Create(static (left, right) => string.CompareOrdinal(right, left))));
+
+        Assert.NotNull(ascending);
+        Assert.Equal(ascending, descending);
     }
 
     [Fact]

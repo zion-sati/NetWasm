@@ -41,7 +41,8 @@ internal sealed class FewCallSiteInliningProgramReducer(
     // The most calls a chosen callee may have.
     internal const int MaximumCallSites = 2;
 
-    // The most instructions the program may grow by for one callee: its optimized size for each call past the first.
+    // The most instructions the program may grow by for one callee: its optimized size for each call past the first,
+    // without its nops, which emit nothing (as every inlining size bound counts).
     internal const int MaximumGrowth = 1024;
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
@@ -70,7 +71,7 @@ internal sealed class FewCallSiteInliningProgramReducer(
                 !byName.TryGetValue(callee, out var body) || body.Method.KnownArguments is not null ||
                 body.Method.Definition.IsNoInlining ||
                 boundary.Contains(body.Method.Definition.Key) ||
-                (long)(callers.Count - 1) * body.Body.Instructions.Length > MaximumGrowth ||
+                (long)(callers.Count - 1) * body.Body.NonNopInstructionCount > MaximumGrowth ||
                 MakesCalls(body.Body) || !LoopSpans.Of(body.Body).IsEmpty)
             {
                 continue;

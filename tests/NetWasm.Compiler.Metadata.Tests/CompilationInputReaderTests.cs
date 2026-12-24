@@ -106,12 +106,28 @@ public sealed class CompilationInputReaderTests
     public void EveryTableAndTheResourcesShapeTheAssembly(string change) =>
         Assert.NotEqual(Shape(Image()), Shape(Image(change)));
 
-    private static InputFingerprint Shape(byte[] image)
+    // An unchanged assembly keeps the last compile's detail; one whose bytes differ, or that had none, is read.
+    [Fact]
+    public void AnUnchangedAssemblysDetailIsCarriedOver()
     {
-        var assembly = ManagedAssembly.Parse("memory/Shapes.dll", image, AssemblyIdentityAliases.Empty,
+        var image = Image();
+        var first = Read(image, CompilationInputs.Empty);
+
+        Assert.Same(first.Detail, Read(image, new([first])).Detail);
+        Assert.Equal(first.Detail!.Shape, Read(image, new([first with { Detail = null }])).Detail!.Shape);
+        var changed = Read(Image("file"), new([first]));
+        Assert.NotEqual(first.Content, changed.Content);
+        Assert.NotEqual(first.Detail.Shape, changed.Detail!.Shape);
+    }
+
+    private static InputFingerprint Shape(byte[] image) => Read(image, CompilationInputs.Empty).Detail!.Shape;
+
+    private static AssemblyInputs Read(byte[] image, CompilationInputs previous)
+    {
+        var assembly = ManagedAssemblyTestFactory.Parse("memory/Shapes.dll", image, AssemblyIdentityAliases.Empty,
             new StackKinds(), new NoNativeImports());
         var snapshot = new MetadataCompilationSnapshot([assembly], assembly.Identity, [], [], []);
-        return new CompilationInputReader().Read(snapshot, CompilationInputs.Empty).Assemblies.Single().Detail!.Shape;
+        return CompilationInputReaderFactory.Create().Read(snapshot, previous).Assemblies.Single();
     }
 
     private static MetadataReader Reader(byte[] image) => new PEReader(ImmutableArray.Create(image)).GetMetadataReader();
@@ -208,35 +224,6 @@ public sealed class CompilationInputsTests
     private static AssemblyInputs Assembly(string name, ulong content, params (int Token, ulong Body)[] bodies) =>
         new(name, new(content, content), new(Shape,
             bodies.ToDictionary(body => body.Token, body => new InputFingerprint(body.Body, body.Body)).ToFrozenDictionary()));
-
-    [Fact]
-    public void ARemovedAssemblyIsMoreThanABodyEdit()
-    {
-        var changes = CompilationInputChanges.Between(new([Assembly("App", 1), Assembly("Lib", 2)]), new([Assembly("App", 1)]));
-
-        Assert.Equal(1, changes.Removed);
-        Assert.False(changes.IsBodiesOnly);
-        Assert.Contains("1 removed; shape changed", changes.Describe(), StringComparison.Ordinal);
-    }
-
-    // As many bodies as before, but one the last compile did not have.
-    [Fact]
-    public void ABodyTheLastCompileDidNotHaveChangesTheShape()
-    {
-        var changes = CompilationInputChanges.Between(new([Assembly("App", 1, (0x06000001, 1))]),
-            new([Assembly("App", 2, (0x06000002, 1))]));
-
-        Assert.Equal(AssemblyInputChange.ShapeChanged, Assert.Single(changes.Assemblies).Change);
-    }
-
-    [Fact]
-    public void EachEditedBodyIsNamedByItsToken()
-    {
-        var changes = CompilationInputChanges.Between(new([Assembly("App", 1, (0x06000001, 1), (0x06000002, 1))]),
-            new([Assembly("App", 2, (0x06000001, 3), (0x06000002, 4))]));
-
-        Assert.Equal("App: BodiesChanged 2 (0x06000001, 0x06000002)\n0 unchanged, 0 removed; bodies only\n", changes.Describe());
-    }
 
     [Fact]
     public void KeptInputsReadBackAsTheyWereWritten()

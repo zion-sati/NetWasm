@@ -32,8 +32,8 @@ internal sealed class CilDecoderFactory(
             callSiteSignatures,
             stackTypes,
             new CilSwitchLowerer(),
-            new PlatformGuardPlanner(new RawCilInstructionReader()),
-            new CilTryReentryLowerer(),
-            new CilLeaveChainer(),
+            PlatformGuardPlannerFactory.Create(new RawCilInstructionReader(new RawCilBranchTargetReader())),
+            CilTryReentryLowererFactory.Create(),
+            CilLeaveChainerFactory.Create(),
             typedReferences);
 }

@@ -81,6 +81,26 @@ public sealed class CilLoopHeadsTests
         Assert.Equal(3, CilLoopHeads.Head(body, 3, 6));
     }
 
+    // So is a filter, though its handler comes after the range.
+    [Fact]
+    public void ARangeHoldingAFilterOfAnOutsideBlockKeepsItsStart()
+    {
+        var body = Body(
+            (CilOperation.Branch, new CilOperand.BranchTarget(3)),
+            (CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            (CilOperation.Pop, new CilOperand.None()),
+            (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(2)),
+            (CilOperation.EndFilter, new CilOperand.None()),
+            (CilOperation.Pop, new CilOperand.None()),
+            (CilOperation.Return, new CilOperand.None()));
+
+        Assert.Equal(3, CilLoopHeads.Head(body, 2, 3));
+        Assert.Equal(2, CilLoopHeads.Head(body with
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 2, 5, 1, null, 2)],
+        }, 2, 3));
+    }
+
     private static CilMethodBody Body(params (CilOperation Operation, CilOperand Operand)[] instructions)
     {
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,

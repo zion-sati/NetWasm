@@ -30,7 +30,8 @@ internal sealed class RuntimeTypeTableBuilder(
     IImplementedInterfaceResolver interfaces,
     IRuntimeTypeTableEncoder encoder,
     IProgramAssemblyNames names,
-    IProgramManifestResources resources) : IRuntimeTypeTableBuilder
+    IProgramManifestResources resources,
+    INullableTypeResolver nullableTypes) : IRuntimeTypeTableBuilder
 {
     private const string GenericParameterPrefix = "generic-parameter:";
     private const int Public = 0x1;
@@ -51,7 +52,7 @@ internal sealed class RuntimeTypeTableBuilder(
     private readonly IRuntimeTypeTableEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
     private readonly IProgramAssemblyNames _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IProgramManifestResources _resources = resources ?? throw new ArgumentNullException(nameof(resources));
-    private readonly NullableTypeResolver _nullableTypes = new();
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
 
     public void Build()
     {

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.NullChecks;
+using NetWasm.Compiler.Analysis.NullChecks.Receivers;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -258,14 +259,23 @@ public sealed class ConstructedReceiverPlannerTests
     }
 
     [Fact]
-    public void RejectsMissingDependenciesAndInput()
+    public void RejectsMissingInput() => Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, thisIsNonNull: false));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RequiresEveryActor(int missing)
     {
         var calls = new Calls();
-        Assert.Throws<ArgumentNullException>(() => new ConstructedReceiverPlanner(null!, new StackEffectResolver(calls), calls));
-        Assert.Throws<ArgumentNullException>(() => new ConstructedReceiverPlanner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), null!, calls));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ConstructedReceiverPlanner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), null!));
-        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, thisIsNonNull: false));
+
+        Assert.Throws<ArgumentNullException>(() => new ConstructedReceiverPlanner(
+            missing == 0 ? null! : new ReceiverSlotScanner(new AddressTakenVariableFinder()),
+            missing == 1 ? null! : new ReceiverBlockOrderer(),
+            missing == 2 ? null! : new ReceiverBlockScanner(new EntryOriginMerger(), new ReceiverDepthReader(calls),
+                new OriginTransfer(new StackEffectResolver(calls), calls)),
+            missing == 3 ? null! : new DominatingStoreProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()))));
     }
 
     internal static MethodInstanceModel Method(
@@ -279,10 +289,11 @@ public sealed class ConstructedReceiverPlannerTests
     private static ImmutableHashSet<int> Plan(ValidatedControlFlowGraph flow, bool thisIsNonNull) =>
         Planner().Plan(flow, thisIsNonNull);
 
-    private static ConstructedReceiverPlanner Planner()
+    private static IConstructedReceiverPlanner Planner()
     {
         var calls = new Calls();
-        return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls);
+        return ConstructedReceiverPlannerFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new StackEffectResolver(calls), calls);
     }
 
     private static ValidatedControlFlowGraph Flow(

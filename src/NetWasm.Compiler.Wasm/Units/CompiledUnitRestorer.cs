@@ -66,7 +66,7 @@ internal sealed class CompiledUnitRestorer(
             return Miss(ref state.MissingUnits);
         var segment = state.Store.Segments[location.Segment]!;
         var unit = segment.Record(location.Offset);
-        if (state.InputOf(identity, rootMap) is not { } input || input != unit.Input)
+        if (state.Inputs.Of(identity, rootMap) is not { } input || input != unit.Input)
             return Miss(ref state.InputChanged);
         var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>(unit.RelocationCount);
         for (var index = 0; index < unit.RelocationCount; index++)
@@ -82,18 +82,18 @@ internal sealed class CompiledUnitRestorer(
         {
             var id = unit.QueryId(index);
             var query = segment.Query(id);
-            ref var slot = ref segment.QueryState(id);
+            ref var slot = ref segment.Marks.Of(id);
             var status = Volatile.Read(ref slot);
-            if (status == UnitSegment.Unknown)
+            if (status == UnitQueryMarks.Unknown)
             {
                 status = Check(query, identity, method, target, ref arguments);
                 Volatile.Write(ref slot, status);
             }
             switch (status)
             {
-                case UnitSegment.Valid: continue;
-                case UnitSegment.Unbuildable: return Miss(ref state.UnbuildableQueries);
-                case UnitSegment.Failed: return Miss(ref state.ProviderFailures);
+                case UnitQueryMarks.Valid: continue;
+                case UnitQueryMarks.Unbuildable: return Miss(ref state.UnbuildableQueries);
+                case UnitQueryMarks.Failed: return Miss(ref state.ProviderFailures);
                 default: return Miss(ref state.ChangedAnswers);
             }
         }
@@ -135,7 +135,7 @@ internal sealed class CompiledUnitRestorer(
         ref UnitQueryArguments? arguments)
     {
         var key = query.Key.ToString();
-        arguments ??= UnitQueryArguments.Of(state.Bodies[identity]);
+        arguments ??= UnitQueryArguments.Of(state.Inputs.Bodies[identity]);
         var answer = replayer.Replay(query.Kind, key, arguments, target);
         if (answer.Status == UnitQueryStatus.Unbuildable && state.Program is { } program)
             answer = replayer.Replay(query.Kind, key, arguments.Before(program.Value), target);
@@ -143,9 +143,9 @@ internal sealed class CompiledUnitRestorer(
         {
             case UnitQueryStatus.Answered:
                 if (answer.Fingerprint == query.Answer)
-                    return UnitSegment.Valid;
+                    return UnitQueryMarks.Valid;
                 state.ChangedKinds.AddOrUpdate(query.Kind, 1, static (_, count) => count + 1);
-                return UnitSegment.Changed;
+                return UnitQueryMarks.Changed;
             case UnitQueryStatus.Unbuildable:
                 state.UnbuildableKinds.AddOrUpdate(query.Kind, 1, static (_, count) => count + 1);
                 if (state.UnbuildableKeys.Count < 8)
@@ -153,9 +153,9 @@ internal sealed class CompiledUnitRestorer(
                     state.UnbuildableKeys.TryAdd(
                         $"{query.Kind} {key} (asked by {method.Header.MethodInstance?.CanonicalName ?? method.Header.Method.Key.ToString()})", 0);
                 }
-                return UnitSegment.Unbuildable;
+                return UnitQueryMarks.Unbuildable;
             default:
-                return UnitSegment.Failed;
+                return UnitQueryMarks.Failed;
         }
     }
 

@@ -220,6 +220,9 @@ public sealed class StackTraceCompilationTests
             [])
         {
             EmitStackTrace = true,
+            // The program counts the frames a throw leaves behind, which a level that inlines the leaf changes, as
+            // desktop's optimized build does.
+            Optimization = FinalWasmOptimization.Oz,
         });
 
         Assert.Equal(0, result);

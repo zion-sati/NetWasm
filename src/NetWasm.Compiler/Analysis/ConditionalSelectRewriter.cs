@@ -20,7 +20,12 @@ namespace NetWasm.Compiler.Analysis;
 // When the condition's own operands are computed the same way just before the branch, they move after the arms and
 // the whole conditional becomes one expression, which an enclosing conditional can select in turn; otherwise the
 // condition waits in a new int32 local while the arms run.
-internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks) :
+internal sealed class ConditionalSelectRewriter(
+    IControlFlowGraphBuilder graphs,
+    ITypedStackValidator stacks,
+    IPureValueReader values,
+    IArgumentKindReader arguments,
+    IBranchEntryCounter entries) :
     IMethodRewriteRule
 {
     // Instructions an arm, or a condition's operands, may compute a value with: about what a mispredicted branch costs.
@@ -30,6 +35,9 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
 
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly IPureValueReader _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly IArgumentKindReader _arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
+    private readonly IBranchEntryCounter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -39,7 +47,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
         {
             return body;
         }
-        for (var round = 0; round < RoundLimit && BranchShapes.CountForwardConditionalBranches(body) > 0; round++)
+        for (var round = 0; round < RoundLimit && BranchCondition.CountForward(body) > 0; round++)
         {
             var rewritten = RewriteOnce(body);
             if (ReferenceEquals(rewritten, body))
@@ -54,9 +62,9 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
     private CilMethodBody RewriteOnce(CilMethodBody body)
     {
         var entryStacks = _stacks.Validate(_graphs.Build(body)).InstructionEntryStacks;
-        var indices = BranchShapes.Indices(body);
-        var entries = BranchShapes.EntryCounts(body);
-        var spans = new List<BranchShapes.Span>();
+        var indices = InstructionSpans.Indices(body);
+        var entries = _entries.Count(body);
+        var spans = new List<InstructionSpan>();
         var claimed = -1;
         for (var index = 0; index < body.Instructions.Length; index++)
         {
@@ -67,24 +75,24 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
                 index = span.Last;
             }
         }
-        return spans.Count == 0 ? body : BranchShapes.Splice(body, spans);
+        return spans.Count == 0 ? body : InstructionSpans.Splice(body, spans);
     }
 
-    private static BranchShapes.Span? Match(
+    private InstructionSpan? Match(
         CilMethodBody body,
         Dictionary<int, int> indices,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int branchIndex,
         int earliestStart)
     {
         var instructions = body.Instructions;
         var branch = instructions[branchIndex];
-        if (!BranchShapes.IsForwardConditionalBranch(branch) ||
+        if (!BranchCondition.IsForward(branch) ||
             !indices.TryGetValue(((CilOperand.BranchTarget)branch.Operand).Offset, out var target) ||
             !entryStacks.TryGetValue(branch.Offset, out var entryStack) ||
-            BranchShapes.Condition(branch.Operation, entryStack) is not { } condition ||
-            BranchShapes.Entered(instructions, entries, branchIndex + 1, target))
+            BranchCondition.Of(branch.Operation, entryStack) is not { } condition ||
+            InstructionSpans.Entered(instructions, entries, branchIndex + 1, target))
         {
             return null;
         }
@@ -104,7 +112,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
             }
             if (returnIndex >= instructions.Length || instructions[returnIndex].Operation != CilOperation.Return ||
                 entries.GetValueOrDefault(instructions[target].Offset) != 1 ||
-                BranchShapes.Entered(instructions, entries, target + 1, returnIndex + 1))
+                InstructionSpans.Entered(instructions, entries, target + 1, returnIndex + 1))
             {
                 return null;
             }
@@ -123,7 +131,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
             // A diamond: the fallthrough arm, a branch to the join, then the taken arm, which only the branch enters.
             // Other paths may reach the join, as returns sharing an epilogue do: the select falls into it.
             if (entries.GetValueOrDefault(instructions[target].Offset) != 1 ||
-                BranchShapes.Entered(instructions, entries, target + 1, joinIndex))
+                InstructionSpans.Entered(instructions, entries, target + 1, joinIndex))
             {
                 return null;
             }
@@ -145,7 +153,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
             {
                 return null;
             }
-            taken = new([BranchShapes.Synthetic(branch, slot.Load, new CilOperand.Index(slot.Index))], fallthrough.Kind, slot);
+            taken = new([InstructionSpans.Synthetic(branch, slot.Load, new CilOperand.Index(slot.Index))], fallthrough.Kind, slot);
             last = target - 1;
         }
 
@@ -159,7 +167,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
         var whenFalse = condition.TakenWhenTrue ? fallthrough : taken;
         var replacement = ImmutableArray.CreateBuilder<CilInstruction>();
         void Add(CilOperation operation, CilOperand operand) =>
-            replacement.Add(BranchShapes.Synthetic(branch, operation, operand));
+            replacement.Add(InstructionSpans.Synthetic(branch, operation, operand));
         void AddCondition()
         {
             foreach (var (operation, operand) in condition.Instructions)
@@ -202,9 +210,9 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
 
     // Where the instructions that compute the branch's operands start, when those only compute numbers and nothing
     // enters them: they can then run after the arms.
-    private static int? OperandStart(
+    private int? OperandStart(
         CilMethodBody body,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int branchIndex,
         int operands,
@@ -212,11 +220,11 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
     {
         for (var start = branchIndex - 1; start >= Math.Max(earliestStart, branchIndex - ArmInstructionLimit); start--)
         {
-            if (BranchShapes.Entered(body.Instructions, entries, start + 1, branchIndex + 1))
+            if (InstructionSpans.Entered(body.Instructions, entries, start + 1, branchIndex + 1))
             {
                 return null;
             }
-            if (BranchShapes.IsPureValue(body, entryStacks, start, branchIndex, operands))
+            if (_values.Read(body, entryStacks, start, branchIndex, operands) is not null)
             {
                 return start;
             }
@@ -269,7 +277,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
 
     // [start, end) computes one number from locals, arguments and constants, and leaves it or stores it to a local or
     // argument.
-    private static Arm? ReadArm(
+    private Arm? ReadArm(
         CilMethodBody body,
         StackDictionary entryStacks,
         int start,
@@ -289,7 +297,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
             : null;
         var valueEnd = store is null ? end : end - 1;
         if (valueEnd - start is < 1 or > ArmInstructionLimit ||
-            BranchShapes.PureValue(body, entryStacks, start, valueEnd, 1) is not { } kind)
+            _values.Read(body, entryStacks, start, valueEnd, 1) is not { } kind)
         {
             return null;
         }
@@ -302,6 +310,6 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
     }
 
     // The kind of the slot a stloc or starg names, which validated IL gives the method.
-    private static CliValueKind? SlotKind(CilMethodBody body, Slot slot) =>
-        slot.Operation == CilOperation.StoreArgument ? BranchShapes.ArgumentKind(body, slot.Index) : body.Locals[slot.Index];
+    private CliValueKind? SlotKind(CilMethodBody body, Slot slot) =>
+        slot.Operation == CilOperation.StoreArgument ? _arguments.Read(body, slot.Index) : body.Locals[slot.Index];
 }

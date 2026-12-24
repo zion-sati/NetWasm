@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using static NetWasm.Compiler.Tests.SlotSharingFixtures;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -12,11 +13,6 @@ namespace NetWasm.Compiler.Tests;
 // one local; every other local keeps its own.
 public sealed class BlockLocalSlotSharerTests
 {
-    private static readonly AssemblyIdentity Assembly = new("fixture");
-    private static readonly EntityKey Owner = new(Assembly, 0x02000001);
-    private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-    private static readonly CliTypeIdentity Boolean = CliTypeIdentity.Primitive("bool", CliValueKind.I4);
-    private static readonly CliTypeIdentity Object = CliTypeIdentity.Named(Assembly, "System", "Object", isValueType: false);
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
 
     // int result; if (value == 0) result = 0; else if (value == 1) result = 7; ...; return result; as Debug IL
@@ -25,11 +21,11 @@ public sealed class BlockLocalSlotSharerTests
     public void ADebugChainsConditionTemporariesShareOneLocal()
     {
         const int conditions = 50;
-        var body = Body([Int32, .. Enumerable.Repeat(Boolean, conditions)], DebugChain(conditions));
+        var body = Body([IntType, .. Enumerable.Repeat(BoolType, conditions)], DebugChain(conditions));
 
-        var rewritten = new BlockLocalSlotSharer(Graphs, enabled: true).Rewrite(body);
+        var rewritten = Sharer(Graphs, true).Rewrite(body);
 
-        Assert.Equal([Int32, Boolean], rewritten.LocalSignatureTypes);
+        Assert.Equal([IntType, BoolType], rewritten.LocalSignatureTypes);
         Assert.Equal([CliValueKind.I4, CliValueKind.I4], rewritten.Locals);
         Assert.Equal(body.Instructions.Length, rewritten.Instructions.Length);
         Assert.All(rewritten.Instructions.Where(IsLocal), instruction => Assert.InRange(Local(instruction), 0, 1));
@@ -59,9 +55,9 @@ public sealed class BlockLocalSlotSharerTests
             .Op(CilOperation.LoadInt32, 3).Local(CilOperation.StoreLocal, 5).Local(CilOperation.LoadLocal, 5)
             .Return()
             .Build();
-        var body = Body([Int32, Int32, Int32, Int32, Int32, Int32], code) with { PinnedLocals = [3] };
+        var body = Body([IntType, IntType, IntType, IntType, IntType, IntType], code) with { PinnedLocals = [3] };
 
-        var rewritten = new BlockLocalSlotSharer(Graphs, enabled: true).Rewrite(body);
+        var rewritten = Sharer(Graphs, true).Rewrite(body);
 
         Assert.Equal(5, rewritten.Locals.Length);
         Assert.Equal([3], rewritten.PinnedLocals);
@@ -90,12 +86,12 @@ public sealed class BlockLocalSlotSharerTests
             .Op(CilOperation.LoadNull).Local(CilOperation.StoreLocal, 5)
             .Op(CilOperation.LoadInt32, 5).Local(CilOperation.StoreLocal, 3).Local(CilOperation.LoadLocal, 3).Return()
             .Build();
-        var body = Body([Int32, Int32, Boolean, Int32, Int32, Object], code);
+        var body = Body([IntType, IntType, BoolType, IntType, IntType, ObjectType], code);
 
-        var rewritten = new BlockLocalSlotSharer(Graphs, enabled: true).Rewrite(body);
+        var rewritten = Sharer(Graphs, true).Rewrite(body);
 
         // Local 3 takes local 0's slot in both blocks after it; local 4, named nowhere, does too.
-        Assert.Equal([Int32, Int32, Boolean, Object], rewritten.LocalSignatureTypes);
+        Assert.Equal([IntType, IntType, BoolType, ObjectType], rewritten.LocalSignatureTypes);
         Assert.Equal([0, 1, 0, 1, 2, 2, 0, 0, 0, 3, 0, 0],
             rewritten.Instructions.Where(IsLocal).Select(Local));
     }
@@ -105,25 +101,81 @@ public sealed class BlockLocalSlotSharerTests
     [Fact]
     public void ABodyWithNothingToShareIsReturnedAsItIs()
     {
-        var chain = Body([Int32, .. Enumerable.Repeat(Boolean, 4)], DebugChain(4));
-        var distinct = Body([Int32, Boolean], DebugChain(1));
-        var inOneBlock = Body([Int32, Int32], new CilBuilder()
+        var chain = Body([IntType, .. Enumerable.Repeat(BoolType, 4)], DebugChain(4));
+        var distinct = Body([IntType, BoolType], DebugChain(1));
+        var inOneBlock = Body([IntType, IntType], new CilBuilder()
             .Op(CilOperation.LoadInt32, 1).Local(CilOperation.StoreLocal, 0)
             .Op(CilOperation.LoadInt32, 2).Local(CilOperation.StoreLocal, 1)
             .Local(CilOperation.LoadLocal, 0).Local(CilOperation.LoadLocal, 1).Op(CilOperation.Add).Return()
             .Build());
-        var sharer = new BlockLocalSlotSharer(Graphs, enabled: true);
+        var sharer = Sharer(Graphs, true);
 
-        Assert.Same(distinct, new BlockLocalSlotSharer(new UnusedGraphs(), enabled: true).Rewrite(distinct));
+        Assert.Same(distinct, Sharer(new UnusedGraphs(), true).Rewrite(distinct));
         Assert.Same(inOneBlock, sharer.Rewrite(inOneBlock));
-        Assert.Same(chain, new BlockLocalSlotSharer(new UnusedGraphs(), enabled: false).Rewrite(chain));
+        Assert.Same(chain, Sharer(new UnusedGraphs(), false).Rewrite(chain));
         var bounds = chain with { ArrayBoundsProof = new(chain.Instructions, chain.Locals, chain.LocalSignatureTypes, []) };
         Assert.Same(bounds, sharer.Rewrite(bounds));
         var checks = chain with { IntegerCheckProof = new(chain.Instructions, [], []) };
         Assert.Same(checks, sharer.Rewrite(checks));
         Assert.Throws<ArgumentNullException>(() => sharer.Rewrite(null!));
-        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(null!, enabled: true));
+        var (finder, reader, assigner) = (new ShareableLocalFinder(), new BlockLocalAppearanceReader(Graphs), new BlockLocalSlotAssigner());
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(null!, reader, assigner, enabled: true));
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, null!, assigner, enabled: true));
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, reader, null!, enabled: true));
     }
+
+    // The sharer's own work over collaborators that answer as told: nothing to share reads no blocks, slots that keep
+    // every local change nothing, and the slots rename the locals the instructions, regions and pins name.
+    [Fact]
+    public void ABodyNothingCanShareIsNotRead()
+    {
+        var body = Body([IntType, IntType], new CilBuilder().Return().Build());
+        var sharer = new BlockLocalSlotSharer(new FixedFinder(null), new UnusedReader(), new FixedAssigner(null!), enabled: true);
+
+        Assert.Same(body, sharer.Rewrite(body));
+    }
+
+    [Fact]
+    public void SlotsThatKeepEveryLocalLeaveTheBodyAlone()
+    {
+        var body = Body([IntType, IntType], new CilBuilder().Return().Build());
+        var sharer = new BlockLocalSlotSharer(new FixedFinder(Locals(2)), new FixedReader(Appearances(2)),
+            new FixedAssigner(new([0, 1], [0, 1])), enabled: true);
+
+        Assert.Same(body, sharer.Rewrite(body));
+    }
+
+    [Fact]
+    public void TheSlotsRenameTheLocalsInstructionsRegionsAndPinsName()
+    {
+        var code = new CilBuilder()
+            .Op(CilOperation.LoadInt32, 1).Local(CilOperation.StoreLocal, 2)
+            .Local(CilOperation.LoadLocalAddress, 1).Op(CilOperation.Pop)
+            .Local(CilOperation.LoadLocal, 2).Return()
+            .Build();
+        var body = Body([IntType, BoolType, IntType], code) with
+        {
+            PinnedLocals = [1],
+            ExceptionRegions =
+            [
+                new(CilExceptionRegionKind.Catch, 0, 1, 1, 1, new EntityKey(Assembly, 0x02000009), null) { PassThroughLocal = 2 },
+                new(CilExceptionRegionKind.Finally, 2, 1, 3, 1, null, null),
+            ],
+        };
+        var sharer = new BlockLocalSlotSharer(new FixedFinder(Locals(3)), new FixedReader(Appearances(3)),
+            new FixedAssigner(new([0, 1, 0], [0, 1])), enabled: true);
+
+        var rewritten = sharer.Rewrite(body);
+
+        Assert.Equal([IntType, BoolType], rewritten.LocalSignatureTypes);
+        Assert.Equal([CliValueKind.I4, CliValueKind.I4], rewritten.Locals);
+        Assert.Equal([0, 1, 0], rewritten.Instructions.Where(IsLocal).Select(Local));
+        Assert.Equal([1], rewritten.PinnedLocals);
+        Assert.Equal([0, null], rewritten.ExceptionRegions.Select(region => region.PassThroughLocal));
+    }
+
+    private static BlockLocalSlotSharer Sharer(IControlFlowGraphBuilder graphs, bool enabled) =>
+        new(new ShareableLocalFinder(), new BlockLocalAppearanceReader(graphs), new BlockLocalSlotAssigner(), enabled);
 
     private static ImmutableArray<CilInstruction> DebugChain(int conditions)
     {
@@ -142,16 +194,30 @@ public sealed class BlockLocalSlotSharerTests
             .Build();
     }
 
-    private static bool IsLocal(CilInstruction instruction) =>
-        instruction.Operation is CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress;
+    private static ShareableLocals Locals(int count) =>
+        new([.. Enumerable.Repeat(true, count)], [.. Enumerable.Repeat((CliValueKind.I4, IntType), count)]);
 
-    private static int Local(CilInstruction instruction) => ((CilOperand.Index)instruction.Operand).Value;
+    private static BlockLocalAppearances Appearances(int count) => new([.. Enumerable.Repeat(true, count)], new List<int>?[count]);
 
-    private static CilMethodBody Body(ImmutableArray<CliTypeIdentity> locals, ImmutableArray<CilInstruction> code)
+    private sealed class FixedFinder(ShareableLocals? locals) : IShareableLocalFinder
     {
-        var method = new MethodDefinitionModel(new(Assembly, 0x06000001), Owner, "Run", true,
-            new MethodSignatureModel(Int32, [Int32]), 1);
-        return new(method, 4, [.. locals.Select(local => local.StackKind)], code) { LocalSignatureTypes = locals };
+        public ShareableLocals? Find(CilMethodBody body) => locals;
+    }
+
+    private sealed class FixedReader(BlockLocalAppearances appearances) : IBlockLocalAppearanceReader
+    {
+        public BlockLocalAppearances Read(CilMethodBody body, ShareableLocals locals) => appearances;
+    }
+
+    private sealed class UnusedReader : IBlockLocalAppearanceReader
+    {
+        public BlockLocalAppearances Read(CilMethodBody body, ShareableLocals locals) =>
+            throw new InvalidOperationException("No block is needed.");
+    }
+
+    private sealed class FixedAssigner(LocalSlots slots) : IBlockLocalSlotAssigner
+    {
+        public LocalSlots Assign(ShareableLocals locals, BlockLocalAppearances appearances) => slots;
     }
 
     private sealed class UnusedGraphs : IControlFlowGraphBuilder

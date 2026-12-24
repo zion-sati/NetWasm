@@ -19,19 +19,23 @@ internal sealed class AttributeProvenanceAnalyzer(
     IReadonlyTypeFieldValueResolver fields,
     ImmutableHashSet<EntityKey> nullableUnwrapMethods,
     CliTypeIdentity nullableDefinition,
+    IExceptionalTransferClassifier transfers,
+    IAddressTakenLocalFinder addressTaken,
     IAttributeAssemblySources? assemblies = null,
     IAttributeTypeValueClassifier? typeValues = null,
     IFieldRepository? fieldTypes = null) : IAttributeProvenanceAnalyzer
 {
+    private readonly IExceptionalTransferClassifier _transfers = transfers ??
+        throw new ArgumentNullException(nameof(transfers));
+
+    private readonly IAddressTakenLocalFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
+
     public ImmutableDictionary<int, ImmutableArray<AttributeValueProof>> Analyze(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         var graph = controlFlow.Graph;
         var body = graph.MethodBody;
-        var addressedLocals = body.Instructions
-            .Where(instruction => instruction.Operation == CilOperation.LoadLocalAddress)
-            .Select(instruction => ((CilOperand.Index)instruction.Operand).Value)
-            .ToImmutableHashSet();
+        var addressedLocals = _addressTaken.Find(body);
         var unwindWrites = body.ExceptionRegions
             .Where(region => region.Kind is CilExceptionRegionKind.Finally or CilExceptionRegionKind.Fault or CilExceptionRegionKind.Filter)
             .SelectMany(region => WrittenLocals(
@@ -64,7 +68,7 @@ internal sealed class AttributeProvenanceAnalyzer(
                 // An exception can leave before the current instruction's writes.
                 // Use the handler's validated stack and preserve local proofs only
                 // when every incoming exceptional edge agrees.
-                if (CilSafepointClassifier.MayTransferControlExceptionally(instruction))
+                if (_transfers.MayTransfer(instruction))
                 {
                     foreach (var successor in graph.ExceptionalSuccessors[blockIndex])
                     {
@@ -272,8 +276,7 @@ internal sealed class AttributeProvenanceAnalyzer(
                 case CilOperation.CallVirtual:
                 case CilOperation.NewObject:
                     var method = calls.Resolve(instruction)!;
-                    var consumed = method.Signature.ParameterTypes.Length +
-                        (operation != CilOperation.NewObject && !method.Definition.IsStatic ? 1 : 0);
+                    var consumed = method.CallStackEffect(operation).Pops;
                     var result = operation == CilOperation.Call &&
                         nullableUnwrapMethods.Contains(method.Definition.Key) &&
                         stack[^1] is { Kind: AttributeValueKind.Type, Type: { } argument }
@@ -291,7 +294,7 @@ internal sealed class AttributeProvenanceAnalyzer(
                     return;
                 case CilOperation.CallIndirect:
                     var signature = ((CilOperand.CallSite)instruction.Operand).Signature;
-                    var indirectConsumed = signature.ParameterTypes.Length + 1;
+                    var indirectConsumed = signature.IndirectCallStackEffect().Pops;
                     stack.RemoveRange(stack.Count - indirectConsumed, indirectConsumed);
                     if (signature.ReturnType != CliValueKind.Void)
                     {

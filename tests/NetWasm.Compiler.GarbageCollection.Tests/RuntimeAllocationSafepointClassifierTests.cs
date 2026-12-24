@@ -73,7 +73,7 @@ public sealed class RuntimeAllocationSafepointClassifierTests
 
     [Theory]
     [InlineData("System.Runtime.InteropServices.NativeMemory", "Free")]
-    [InlineData("System.Runtime.InteropServices.WebAssembly.CanonicalAbi", "Free")]
+    [InlineData("System.Runtime.InteropServices.WebAssembly.CanonicalAbi", "FreeBlock")]
     [InlineData("Example.NativeMemory", "Alloc")]
     [InlineData("System.Enum", "InternalGetMetadata")]
     [InlineData("System.Enum", "InternalToInt32")]

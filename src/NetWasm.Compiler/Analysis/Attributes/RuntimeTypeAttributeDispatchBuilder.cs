@@ -15,10 +15,11 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 // Assembly object (RuntimeAssemblyAttributeCase), neither of which allocates or throws. The first match
 // runs that case's ordinary query fragment over the reloaded arguments; no match runs Otherwise's. The cases share
 // their locals by type (SharedLocals).
-internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuilder fragments) :
+internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuilder fragments, IBranchTargetFinder branchTargets) :
     IRuntimeTypeAttributeDispatchBuilder
 {
     private readonly IAttributeQueryCilBuilder _fragments = fragments ?? throw new ArgumentNullException(nameof(fragments));
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
 
     public AttributeCilFragment Build(RuntimeTypeAttributeDispatchRequest request)
     {
@@ -80,7 +81,7 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
                 request.Call.InheritArgument, request.InheritConstant, request.ResultArrayType,
                 request.AmbiguityConstructor, fragmentFirst));
             var start = instructions.Count;
-            foreach (var instruction in shared.Assign(fragment, fragmentFirst))
+            foreach (var instruction in shared.Assign(fragment, fragmentFirst, _branchTargets.Find(fragment.Instructions)))
             {
                 var offset = instructions.Count;
                 instructions.Add(instruction with
@@ -121,9 +122,10 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
         private readonly Dictionary<CliTypeIdentity, List<int>> _byType = [];
 
         // The fragment's instructions with its locals (numbered from fragmentFirst) renumbered to the shared ones.
-        internal IEnumerable<CilInstruction> Assign(AttributeCilFragment fragment, int fragmentFirst)
+        internal IEnumerable<CilInstruction> Assign(
+            AttributeCilFragment fragment, int fragmentFirst, IReadOnlySet<int> targets)
         {
-            var reusable = WrittenBeforeRead(fragment, fragmentFirst);
+            var reusable = WrittenBeforeRead(fragment, fragmentFirst, targets);
             var used = new Dictionary<CliTypeIdentity, int>();
             var map = new int[fragment.LocalTypes.Length];
             for (var index = 0; index < map.Length; index++)
@@ -153,11 +155,10 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
             return index;
         }
 
-        private static bool[] WrittenBeforeRead(AttributeCilFragment fragment, int fragmentFirst)
+        private static bool[] WrittenBeforeRead(AttributeCilFragment fragment, int fragmentFirst, IReadOnlySet<int> targets)
         {
             var count = fragment.LocalTypes.Length;
             var reusable = new bool[count];
-            var targets = CilBranchTargets.Of(fragment.Instructions);
             var first = new int[count];
             var last = new int[count];
             Array.Fill(first, -1);

@@ -18,7 +18,8 @@ internal sealed class DirectCallEmitter(
     IStaticInitializationEmitter initialization,
     IMethodInitializationTriggerClassifier initializationTriggers,
     IValueTypeArgumentConventionFactory argumentConventions,
-    IValueTypeResultConventionFactory resultConventions) : ICallEmitter
+    IValueTypeResultConventionFactory resultConventions,
+    IReceiverNullProver receiverNulls) : ICallEmitter
 {
     public void Emit(
         CallEmissionRequest request, IWasmInstructionWriter code,
@@ -43,7 +44,7 @@ internal sealed class DirectCallEmitter(
             ManagedMemoryEmitter.EmitReferenceLoad(code, layouts.Target, 0);
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(instruction.Context.ObjectTemporary))));
         }
-        if (instruction.Instruction.Operation == CilOperation.CallVirtual && !ReceiverNullProof.Proves(instruction))
+        if (instruction.Instruction.Operation == CilOperation.CallVirtual && !receiverNulls.Proves(instruction))
         {
             EmitNullCheck(
                 code,

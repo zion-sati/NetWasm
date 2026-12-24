@@ -15,21 +15,25 @@ internal sealed class MetadataTypeFinder : ITypeFinder
     private readonly FrozenDictionary<string, ImmutableArray<TypeDefinitionModel>>
         _typesByFullName;
     private readonly IMetadataAvailabilityValidator _availability;
+    private readonly ITypeNamesakeResolver _namesakes;
 
     public MetadataTypeFinder(
         ImmutableArray<TypeDefinitionModel> types,
         IMetadataAvailabilityValidator availability,
+        ITypeNamesakeResolver namesakes,
         IReadOnlyDictionary<string, MetadataAssemblySnapshot>? assemblies = null)
-        : this(Index(types, assemblies), availability)
+        : this(Index(types, assemblies), availability, namesakes)
     {
     }
 
     public MetadataTypeFinder(
         FrozenDictionary<string, ImmutableArray<TypeDefinitionModel>> typesByFullName,
-        IMetadataAvailabilityValidator availability)
+        IMetadataAvailabilityValidator availability,
+        ITypeNamesakeResolver namesakes)
     {
         _typesByFullName = typesByFullName;
         _availability = availability;
+        _namesakes = namesakes ?? throw new ArgumentNullException(nameof(namesakes));
     }
 
     // Types by full name, in their given order. With the assemblies, a type that an alias
@@ -51,17 +55,13 @@ internal sealed class MetadataTypeFinder : ITypeFinder
         _availability.Validate();
         ArgumentException.ThrowIfNullOrWhiteSpace(fullName);
         if (_typesByFullName.TryGetValue(fullName, out var matches) &&
-            matches.Length == 1)
+            _namesakes.Resolve(matches.AsSpan(), CoreLibrary.Name) is { } match)
         {
-            return matches[0];
+            return match;
         }
 
-        // Name the assemblies that define it, so a duplicate shows where each copy comes from.
+        // A name with namesakes fails in the resolver, which names their assemblies, unless CoreLib's may be taken.
         throw new CompilerException(new CompilerDiagnostic(
-            DiagnosticCode.AssemblyResolution,
-            matches.IsDefaultOrEmpty
-                ? $"type '{fullName}' was not found uniquely"
-                : $"type '{fullName}' was not found uniquely: defined in " +
-                  string.Join(", ", matches.Select(type => type.Key.Assembly.Name))));
+            DiagnosticCode.AssemblyResolution, $"type '{fullName}' was not found uniquely"));
     }
 }

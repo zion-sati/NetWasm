@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -32,7 +33,7 @@ public sealed class NestedCanonicalShapeBindingCompilationTests
         var document = documentReader.Read(witPath);
         var bindings = bindingGenerator.Generate(
             document,
-            document.SelectWorld(World));
+            new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, World));
         var assembly = assets.CompileSource(
             "NestedCanonicalShapeBindingFixture",
             bindings +

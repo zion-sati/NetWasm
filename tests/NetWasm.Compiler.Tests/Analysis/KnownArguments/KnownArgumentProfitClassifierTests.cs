@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.UnsafeAccessors;
@@ -204,7 +205,7 @@ public sealed class KnownArgumentProfitClassifierTests
     {
         var bodies = new Bodies();
         var analyzer = Analyzer();
-        var uses = new KnownArgumentUseFinder(Resolver.Instance);
+        var uses = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader());
         var dispatch = new Dispatch();
         var copies = new KnownArgumentCopyClassifier(new CompilerHandledCallClassifier(new Intrinsics()));
         var delegates = new DelegateCalls();

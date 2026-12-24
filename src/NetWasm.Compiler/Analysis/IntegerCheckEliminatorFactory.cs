@@ -15,9 +15,9 @@ internal sealed class IntegerCheckEliminatorFactory : IIntegerCheckEliminatorFac
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new IntegerCheckEliminator(graphs, stacks,
-            new IntegerRangeAnalysis(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
+            IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
             new IntegerDivRemCalls(calledMethods, intrinsics),
-            new GuardedDivisorProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            GuardedDivisorProverFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
             settings.IntegerCheckElimination == IntegerCheckEliminationPolicy.ProvenRanges);
     }
 }

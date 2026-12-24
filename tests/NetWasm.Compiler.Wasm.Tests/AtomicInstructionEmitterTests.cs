@@ -46,7 +46,7 @@ public sealed class AtomicInstructionEmitterTests
         var emitter = ThroughContract(new AtomicInstructionEmitter(
             new RecordingLayoutProvider(layout),
             CreateTypeOperands(new FakeProgram()),
-            new NullDereferenceCheckEmitter(new RecordingExceptions(), new RecordingAddresses(layout)),
+            new NullDereferenceCheckEmitter(new RecordingExceptions(), new RecordingAddresses(layout), new ReceiverNullProver()),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(new RecordingLayoutProvider(layout)))));
         var identity = kind == CliValueKind.ManagedReference
             ? CliTypeIdentity.Named(new("Tests"), "Tests", "Reference", isValueType: false)
@@ -84,7 +84,7 @@ public sealed class AtomicInstructionEmitterTests
         var emitter = ThroughContract(new AtomicInstructionEmitter(
             new RecordingLayoutProvider(layout),
             CreateTypeOperands(new FakeProgram()),
-            new NullDereferenceCheckEmitter(exceptions, addresses),
+            new NullDereferenceCheckEmitter(exceptions, addresses, new ReceiverNullProver()),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(new RecordingLayoutProvider(layout)))));
         var identity = kind == CliValueKind.ManagedReference
             ? CliTypeIdentity.Named(new("Tests"), "Tests", "Reference", isValueType: false)
@@ -160,7 +160,7 @@ public sealed class AtomicInstructionEmitterTests
         var emitter = ThroughContract(new AtomicInstructionEmitter(
             new RecordingLayoutProvider(layout),
             CreateTypeOperands(new FakeProgram()),
-            new NullDereferenceCheckEmitter(new RecordingExceptions(), new RecordingAddresses(layout)),
+            new NullDereferenceCheckEmitter(new RecordingExceptions(), new RecordingAddresses(layout), new ReceiverNullProver()),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(new RecordingLayoutProvider(layout)))));
         var kind = name switch { "f4" => CliValueKind.F4, "f8" => CliValueKind.F8, _ => CliValueKind.I4 };
         var request = CreateInstructionRequest(
@@ -207,7 +207,7 @@ public sealed class AtomicInstructionEmitterTests
         var emitter = ThroughContract(new AtomicInstructionEmitter(
             new RecordingLayoutProvider(),
             CreateTypeOperands(new FakeProgram()),
-            new NullDereferenceCheckEmitter(exceptions, addresses),
+            new NullDereferenceCheckEmitter(exceptions, addresses, new ReceiverNullProver()),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(new RecordingLayoutProvider()))));
         var request = CreateInstructionRequest(
             CilOperation.CompareExchange,

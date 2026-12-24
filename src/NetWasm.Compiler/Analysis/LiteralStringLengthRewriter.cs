@@ -21,14 +21,12 @@ namespace NetWasm.Compiler.Analysis;
 // the read never throws.
 internal sealed class LiteralStringLengthRewriter(
     IControlFlowGraphBuilder graphs,
-    ITypedStackValidator stacks,
-    ICalledMethodResolver calledMethods,
-    IReachingStores localStores) : IMethodRewriteRule
+    IStringLengthCallClassifier stringLengths,
+    IKnownLengthAnalyzer lengths) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
-    private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IReachingStores _localStores = localStores ?? throw new ArgumentNullException(nameof(localStores));
+    private readonly IStringLengthCallClassifier _stringLengths = stringLengths ?? throw new ArgumentNullException(nameof(stringLengths));
+    private readonly IKnownLengthAnalyzer _lengths = lengths ?? throw new ArgumentNullException(nameof(lengths));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -38,7 +36,7 @@ internal sealed class LiteralStringLengthRewriter(
         for (var index = 1; index < instructions.Length; index++)
         {
             if (instructions[index - 1].Operation is CilOperation.LoadString or CilOperation.LoadLocal &&
-                KnownLengths.IsStringLength(_calledMethods, instructions[index]))
+                _stringLengths.Classify(instructions[index]))
             {
                 (reads ??= []).Add(index);
             }
@@ -49,7 +47,7 @@ internal sealed class LiteralStringLengthRewriter(
         }
         var graph = _graphs.Build(body);
         var starts = graph.Blocks.Select(static block => block.StartOffset).ToHashSet();
-        var values = KnownLengths.Of(body, graph, _stacks, _localStores, _calledMethods);
+        var values = _lengths.Analyze(body, graph);
         ImmutableArray<CilInstruction>.Builder? rewritten = null;
         foreach (var read in reads)
         {

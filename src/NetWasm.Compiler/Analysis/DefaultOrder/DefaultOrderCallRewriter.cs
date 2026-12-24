@@ -23,14 +23,12 @@ namespace NetWasm.Compiler.Analysis.DefaultOrder;
 // on every compile, and the early cutoff, which re-emits only edited methods, serves none of those compiles.
 internal sealed class DefaultOrderCallRewriter(
     ICalledMethodResolver calledMethods,
-    ISymbolFormatter symbols,
     IKnownValueBodyAnalyzer analyzer,
     IKnownArgumentValueReader values,
     IComparerCompareResolver comparers,
     IDefaultOrderClassifier classifier) : IMethodRewriteRule
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
     private readonly IKnownValueBodyAnalyzer _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
     private readonly IKnownArgumentValueReader _values = values ?? throw new ArgumentNullException(nameof(values));
     private readonly IComparerCompareResolver _comparers = comparers ?? throw new ArgumentNullException(nameof(comparers));
@@ -46,7 +44,7 @@ internal sealed class DefaultOrderCallRewriter(
             var call = body.Instructions[index];
             if (call.Operation != CilOperation.Call ||
                 _calledMethods.Resolve(call) is not { Definition.Name: "IsDefaultOrder", MethodArguments: [var element, ..] } test ||
-                _symbols.Format(test.Definition.DeclaringType) != "System.Runtime.CompilerServices.RuntimeHelpers")
+                test.DeclaringType.CoreLibFullName != "System.Runtime.CompilerServices.RuntimeHelpers")
             {
                 continue;
             }

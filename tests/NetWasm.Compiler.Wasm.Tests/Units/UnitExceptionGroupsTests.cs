@@ -56,14 +56,23 @@ public sealed class UnitExceptionGroupsTests
         Group(1, 0, tryOffset, tryLength, inner));
 
     [Fact]
+    public void OutlinesNeedTheirBuilder()
+    {
+        using var state = new CompiledUnitState(null);
+
+        Assert.Equal("builder", Assert.Throws<ArgumentNullException>(() => new CompiledUnitOutlines(state,
+            FrozenDictionary<string, MethodRootMap>.Empty, default, default, null!)).ParamName);
+    }
+
+    [Fact]
     public void EachGroupNamesItsClausesRegionsInTheOrderPlanningReadsThem()
     {
-        var groups = UnitExceptionGroups.Of(Nested(Catch), Regions, new Order(1, 0));
+        var groups = new UnitExceptionGroupDescriber(new Order(1, 0)).Describe(Nested(Catch), Regions);
 
         Assert.NotNull(groups);
         Assert.Equal([(1, 0, 0, 2, 1), (0, -1, 0, 6, 0)],
             groups.Value.Select(group => (group.Id, group.Parent, group.TryOffset, group.TryLength, Assert.Single(group.Regions))));
-        Assert.Empty(UnitExceptionGroups.Of(Structured(), Regions, new Order())!);
+        Assert.Empty(new UnitExceptionGroupDescriber(new Order()).Describe(Structured(), Regions)!);
     }
 
     // Each part of a clause names its region: one that differs in any names none.
@@ -93,16 +102,16 @@ public sealed class UnitExceptionGroupsTests
         // Each region the clause is compared with, the catch region with a filter offset of its own.
         var regions = difference == "filter offset value" ? Regions.SetItem(1, Regions[1] with { FilterOffset = 3 }) : Regions;
 
-        Assert.Null(UnitExceptionGroups.Of(method, regions, new Order(1, 0)));
+        Assert.Null(new UnitExceptionGroupDescriber(new Order(1, 0)).Describe(method, regions));
     }
 
     // A filter's groups are not kept, nor are those of a method planning reads only in part.
     [Fact]
     public void FiltersAndGroupsPlanningDoesNotReadHaveNoGroups()
     {
-        Assert.Null(UnitExceptionGroups.Of(Nested(Catch with { Kind = CilExceptionRegionKind.Filter }), Regions, new Order(1, 0)));
-        Assert.Null(UnitExceptionGroups.Of(Nested(Catch with { FilterBody = StructuredSequence.Empty }), Regions, new Order(1, 0)));
-        Assert.Null(UnitExceptionGroups.Of(Nested(Catch), Regions, new Order(1)));
+        Assert.Null(new UnitExceptionGroupDescriber(new Order(1, 0)).Describe(Nested(Catch with { Kind = CilExceptionRegionKind.Filter }), Regions));
+        Assert.Null(new UnitExceptionGroupDescriber(new Order(1, 0)).Describe(Nested(Catch with { FilterBody = StructuredSequence.Empty }), Regions));
+        Assert.Null(new UnitExceptionGroupDescriber(new Order(1)).Describe(Nested(Catch), Regions));
     }
 
     [Fact]
@@ -110,7 +119,7 @@ public sealed class UnitExceptionGroupsTests
     {
         var body = CatchBody();
 
-        var outline = UnitExceptionGroups.Outline(body, [new(0, -1, 0, 2, [0]), new(1, 0, 0, 2, [0])],
+        var outline = new MethodOutlineBuilder().Build(body, [new(0, -1, 0, 2, [0]), new(1, 0, 0, 2, [0])],
             new(body, BranchPrefixDuplicationPolicy.Disabled, DispatcherEliminationPolicy.Disabled));
 
         Assert.NotNull(outline);
@@ -140,7 +149,7 @@ public sealed class UnitExceptionGroupsTests
             _ => [new(0, -1, 1, 2, [0])],
         };
 
-        Assert.Null(UnitExceptionGroups.Outline(body, groups,
+        Assert.Null(new MethodOutlineBuilder().Build(body, groups,
             new(body, BranchPrefixDuplicationPolicy.Disabled, DispatcherEliminationPolicy.Disabled)));
     }
 
@@ -172,7 +181,7 @@ public sealed class UnitExceptionGroupsTests
     {
         using var state = new CompiledUnitState(null);
         var outlines = new CompiledUnitOutlines(state, FrozenDictionary<string, MethodRootMap>.Empty,
-            BranchPrefixDuplicationPolicy.Disabled, DispatcherEliminationPolicy.Disabled);
+            BranchPrefixDuplicationPolicy.Disabled, DispatcherEliminationPolicy.Disabled, new MethodOutlineBuilder());
 
         Assert.Null(outlines.Outline(CatchBody()));
         Assert.Equal(0, state.Outlined);

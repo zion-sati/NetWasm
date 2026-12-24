@@ -21,7 +21,8 @@ internal interface IRootFrameEntryClearPlanner
 // stores remain only where a slot's value dies. The method zeroes its frame when that removes more
 // stores than the zeroing writes (counting the entry's own null stores it replaces: authoritative
 // locals'). A frame entered inside a terminal arm is not zeroed here.
-internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears, ITargetLayout layouts) :
+internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears, ITargetLayout layouts,
+    IDeferredRootSelector deferredRoots) :
     IRootFrameEntryClearPlanner
 {
     public bool Plan(StructuredMethod method, MethodEmissionContext context)
@@ -46,18 +47,17 @@ internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears
 
     // The null stores the method's safepoints emit under these clear elisions, and the stores of deferrable roots they
     // leave unpublished only where a slot is known null.
-    private static int NullStores(
+    private int NullStores(
         MethodEmissionContext context,
         IReadOnlyDictionary<(int Offset, bool ConstructorCall), RootSlotSet> elisions)
     {
         var roots = context.RootMap;
-        var all = RootSlotSet.All(roots.SlotCount);
         var stores = 0;
         foreach (var (offset, point) in roots.Safepoints)
         {
             stores += Inactive(point.Roots, (offset, false));
             elisions.TryGetValue((offset, false), out var knownZero);
-            var deferred = DeferredRoots.Of(roots, point, knownZero);
+            var deferred = deferredRoots.Select(roots, point, knownZero);
             stores += point.Deferrable.Count(source => point.Roots.Contains(source) && !deferred.Contains(source));
             if (!point.ConstructorCallRoots.IsEmpty) stores += Inactive(point.ConstructorCallRoots, (offset, true));
         }
@@ -65,7 +65,9 @@ internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears
 
         int Inactive(ImmutableArray<RootSource> live, (int, bool) site)
         {
-            var inactive = all.Except(RootSlotSet.Of(roots.SlotCount, live.Select(source => roots.Slots[source])));
+            var building = RootSlotSet.AllBut(roots.SlotCount);
+            foreach (var source in live) building.Remove(roots.Slots[source]);
+            var inactive = building.ToSet();
             return (elisions.TryGetValue(site, out var knownNull) ? inactive.Except(knownNull) : inactive).Count;
         }
     }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ControlFlow.ExceptionRegions;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.ControlFlow.Tests.ControlFlowTestSupport;
 
@@ -60,15 +61,20 @@ public sealed class CilExceptionRegionZoneTreeTests
     [InlineData(CilExceptionRegionKind.Finally)]
     public void DoublingTheNestingDepthAboutDoublesTheValidatorsWork(CilExceptionRegionKind kind)
     {
-        var validator = new CilExceptionRegionValidator();
+        var validator = CilExceptionRegionValidatorFactory.Create();
         Allocated(validator, kind, 16);
-        var shallow = Allocated(validator, kind, 400);
-        var deep = Allocated(validator, kind, 800);
+        var shallow = Least(validator, kind, 400);
+        var deep = Least(validator, kind, 800);
 
         Assert.InRange((double)deep / shallow, 1.5, 2.5);
     }
 
-    private static long Allocated(CilExceptionRegionValidator validator, CilExceptionRegionKind kind, int depth)
+    // The least of three validations at the depth: whatever else allocates on the thread while one runs only adds to
+    // its count, so the least is the validator's own.
+    private static long Least(ICilExceptionRegionValidator validator, CilExceptionRegionKind kind, int depth) =>
+        Enumerable.Range(0, 3).Min(_ => Allocated(validator, kind, depth));
+
+    private static long Allocated(ICilExceptionRegionValidator validator, CilExceptionRegionKind kind, int depth)
     {
         var (body, methodEnd) = Nested(kind, depth);
         var before = GC.GetAllocatedBytesForCurrentThread();
@@ -103,6 +109,16 @@ public sealed class CilExceptionRegionZoneTreeTests
         return (Body(CliValueKind.Void, 1, [], [.. instructions]) with { ExceptionRegions = [.. regions] }, at + 1);
     }
 
+    private static readonly ICilExceptionRegionValidator Tree = CilExceptionRegionValidatorFactory.Create();
+
+    // The validator with every body's zones indexed as sets, nesting or not.
+    private static readonly ICilExceptionRegionValidator Sets = new CilExceptionRegionValidator(
+        new UnprotectedBodyValidator(),
+        new ExceptionClauseValidator(),
+        new ExceptionZoneIndexer(new ExceptionZoneLister(), new ZoneSetBuilder(), new ZoneSetBuilder()),
+        new ExceptionRegionPlacementValidator(),
+        new ExceptionTransferValidator());
+
     private static (string? Message, int? Offset) Outcome(
         CilMethodBody body,
         int methodEnd,
@@ -110,7 +126,7 @@ public sealed class CilExceptionRegionZoneTreeTests
     {
         try
         {
-            CilExceptionRegionValidator.Validate(body, methodEnd, nestedZones);
+            (nestedZones ? Tree : Sets).Validate(body, methodEnd);
             return (null, null);
         }
         catch (CompilerException exception)

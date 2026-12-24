@@ -63,17 +63,19 @@ internal static class UnitActorFixture
                     ImmutableDictionary<int, ImmutableArray<StackStorageAnchorAssignment>>.Empty),
         };
 
+    internal static CompiledUnitInputs Inputs(params ManagedMethodBody[] methods) =>
+        new(UnitMethodBodies.Index(methods, []), "Wasm32/Speed/Disabled", FrozenDictionary<string, UnitFingerprint>.Empty);
+
     internal static CompiledUnitState State(params ManagedMethodBody[] methods) => new("units")
     {
-        Policy = "Wasm32/Speed/Disabled",
-        Bodies = CompiledUnitState.Index(methods, []),
+        Inputs = Inputs(methods),
     };
 
     // A unit of the method, its input as the state fingerprints it.
     internal static CompiledUnit Unit(CompiledUnitState state, ManagedMethodBody method, MethodRootMap rootMap,
         ImmutableArray<UnitDependency> queries = default, ImmutableArray<UnitRelocation> relocations = default,
         byte[]? body = null) =>
-        new(Name(method), state.InputOf(Name(method), rootMap)!.Value, queries.IsDefault ? [] : queries,
+        new(Name(method), state.Inputs.Of(Name(method), rootMap)!.Value, queries.IsDefault ? [] : queries,
             [.. body ?? [0x00, 0x41, 0x01, 0x0B]], relocations.IsDefault ? [] : relocations, 2)
         {
             FunctionName = "f",
@@ -96,7 +98,7 @@ internal static class UnitActorFixture
             entries.AddRange(writer.Entries.Select(entry => new UnitManifestEntry(entry.Hash, ordinal, entry.Offset)));
         }
         var manifest = UnitManifestFormat.Write(manifestSegments, entries, segments.Length + 1);
-        return (UnitStore.Over(manifest, sequence => new PinnedUnitSegmentMemory(bytes[sequence])), bytes);
+        return (UnitStoreReader.Read(manifest, sequence => new PinnedUnitSegmentMemory(bytes[sequence])), bytes);
     }
 
     internal static UnitStore Store(params CompiledUnit[] units) => Segments([units]).Store;
@@ -110,7 +112,7 @@ internal static class UnitActorFixture
         var segment = segments[1];
         var records = BinaryPrimitives.ReadInt64LittleEndian(segment.AsSpan(56));
         BinaryPrimitives.WriteInt32LittleEndian(segment.AsSpan((int)records + location.Offset + 56), -1);
-        return UnitStore.Over(UnitManifestFormat.Write([new(1, 1, segment.Length)],
+        return UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, segment.Length)],
             [new(UnitStoreFormat.HashOf(unit.Identity), 0, location.Offset)], 2), _ => new PinnedUnitSegmentMemory(segment));
     }
 
@@ -120,8 +122,8 @@ internal static class UnitActorFixture
         var units = new List<CompiledUnit>();
         foreach (var writer in state.EmittedSegments.Writers.Where(writer => writer.Count != 0))
         {
-            using var segment = UnitSegment.Over(0, new PinnedUnitSegmentMemory(Pinned(writer)))!;
-            units.AddRange(writer.Entries.Select(entry => segment.Record(entry.Offset).ToUnit()));
+            using var segment = UnitSegmentReader.Read(0, new PinnedUnitSegmentMemory(Pinned(writer)))!;
+            units.AddRange(writer.Entries.Select(entry => UnitRecordReader.Read(segment.Record(entry.Offset))));
         }
         return units;
     }
@@ -156,7 +158,7 @@ public sealed class CompiledUnitStateTests
     {
         var method = UnitActorFixture.Method();
 
-        Assert.Null(UnitActorFixture.State().InputOf(UnitActorFixture.Name(method), UnitActorFixture.RootMap(method)));
+        Assert.Null(UnitActorFixture.State().Inputs.Of(UnitActorFixture.Name(method), UnitActorFixture.RootMap(method)));
     }
 
     // Fingerprinted once per root map: another map is another input.
@@ -167,12 +169,15 @@ public sealed class CompiledUnitStateTests
         var state = UnitActorFixture.State(method);
         var map = UnitActorFixture.RootMap(method);
 
-        var input = state.InputOf(UnitActorFixture.Name(method), map);
+        var input = state.Inputs.Of(UnitActorFixture.Name(method), map);
 
-        Assert.Equal(input, state.InputOf(UnitActorFixture.Name(method), map));
-        Assert.NotEqual(input, state.InputOf(UnitActorFixture.Name(method), UnitActorFixture.RootMap(method, safepoint: 2)));
-        using var otherPolicy = new CompiledUnitState("units") { Policy = "Wasm64/Speed/Disabled", Bodies = state.Bodies };
-        Assert.NotEqual(input, otherPolicy.InputOf(UnitActorFixture.Name(method), map));
+        Assert.Equal(input, state.Inputs.Of(UnitActorFixture.Name(method), map));
+        Assert.NotEqual(input, state.Inputs.Of(UnitActorFixture.Name(method), UnitActorFixture.RootMap(method, safepoint: 2)));
+        using var otherPolicy = new CompiledUnitState("units")
+        {
+            Inputs = new(state.Inputs.Bodies, "Wasm64/Speed/Disabled", FrozenDictionary<string, UnitFingerprint>.Empty),
+        };
+        Assert.NotEqual(input, otherPolicy.Inputs.Of(UnitActorFixture.Name(method), map));
     }
 
     [Fact]
@@ -244,7 +249,7 @@ public sealed class CompiledUnitCapturerTests
         var (state, _, rootMap, _) = Captured((state, identity) => state.RootMapDependencies[identity] = facts);
 
         var unit = Assert.Single(UnitActorFixture.Emitted(state));
-        Assert.Equal(UnitRootMapFormat.Write(rootMap), unit.RootMap);
+        Assert.Equal(UnitRootMapWriter.Write(rootMap), unit.RootMap);
         Assert.Equal(facts, unit.RootMapDependencies);
     }
 
@@ -281,7 +286,7 @@ public sealed class CompiledUnitCapturerTests
         {
             var source = UnitActorFixture.Unit(state, method, UnitActorFixture.RootMap(method)) with
             {
-                RootMap = UnitRootMapFormat.Write(UnitActorFixture.RootMap(method)),
+                RootMap = UnitRootMapWriter.Write(UnitActorFixture.RootMap(method)),
                 RootMapDependencies = facts,
             };
             using (var healthy = UnitActorFixture.Store(source)) state.RootMapSources[identity] = healthy.Find(identity)!.Value;
@@ -289,7 +294,7 @@ public sealed class CompiledUnitCapturerTests
         });
 
         var unit = Assert.Single(UnitActorFixture.Emitted(state));
-        Assert.Equal(corrupt ? null : UnitRootMapFormat.Write(rootMap), unit.RootMap);
+        Assert.Equal(corrupt ? null : UnitRootMapWriter.Write(rootMap), unit.RootMap);
         Assert.Equal(corrupt ? [] : facts, unit.RootMapDependencies);
     }
 
@@ -298,7 +303,7 @@ public sealed class CompiledUnitCapturerTests
     {
         var (state, _, _, _) = Captured((state, identity) =>
         {
-            state.Store = UnitStore.Over(UnitManifestFormat.Write([new(1, 1, 64)], [new(UnitStoreFormat.HashOf(identity), 0, 64)], 2),
+            state.Store = UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, 64)], [new(UnitStoreFormat.HashOf(identity), 0, 64)], 2),
                 _ => null);
             state.RootMapSources[identity] = new UnitLocation(0, 64);
         });
@@ -346,7 +351,7 @@ public sealed class CompiledUnitCapturerTests
     public void WithoutADirectoryNothingIsKept()
     {
         var method = UnitActorFixture.Method();
-        using var state = new CompiledUnitState(null) { Bodies = CompiledUnitState.Index([method], []) };
+        using var state = new CompiledUnitState(null) { Inputs = UnitActorFixture.Inputs(method) };
         var capturer = new CompiledUnitCapturer(state, new Scanner(Calls), new NoGroups());
 
         capturer.Capture(UnitActorFixture.Name(method), UnitActorFixture.Emission(Body), UnitActorFixture.Structured(method),
@@ -365,9 +370,9 @@ public sealed class CompiledUnitCapturerTests
             operands ?? throw new InvalidDataException("An instruction cannot be decoded.");
     }
 
-    private sealed class NoGroups : IExceptionGroupEnumerator
+    private sealed class NoGroups : IUnitExceptionGroupDescriber
     {
-        public IEnumerable<StructuredExceptionGroupId> Enumerate(StructuredMethod method) => [];
+        public ImmutableArray<UnitExceptionGroup>? Describe(StructuredMethod method, ImmutableArray<CilExceptionRegion> regions) => [];
     }
 }
 
@@ -415,7 +420,7 @@ public sealed class CompiledUnitPublisherTests
         var change = state.Change!.Value;
         foreach (var segment in change.Segments) bytes[segment.Sequence] = UnitActorFixture.Pinned(segment.Writer!);
         return (change, change.Manifest is { } manifest
-            ? UnitStore.Over(manifest, sequence => new PinnedUnitSegmentMemory(bytes[sequence]))
+            ? UnitStoreReader.Read(manifest, sequence => new PinnedUnitSegmentMemory(bytes[sequence]))
             : UnitStore.Empty);
     }
 
@@ -616,7 +621,7 @@ public sealed class CompiledUnitRestorerTests
         var (state, methods) = State();
         state.Store = UnitActorFixture.Store(UnitActorFixture.Unit(state, methods[0], UnitActorFixture.RootMap(methods[0]),
             queries: [new(UnitQueryKind.StringLayout, "hello", Hello)]));
-        if (answer == "built from the program") state.Program = new(() => UnitQueryArguments.Of(state.Bodies.Values));
+        if (answer == "built from the program") state.Program = new(() => UnitQueryArguments.Of(state.Inputs.Bodies.Values));
         var replayer = new Replayer(answer switch
         {
             "same" => [new(UnitQueryStatus.Answered, Hello)],
@@ -692,7 +697,7 @@ public sealed class UnitRootMapRecorderTests
 
     private static UnitRootMapRecorder Recorder(CompiledUnitState state, World world) => new(state,
         new Layouts(world.LayoutFailure), new Sites(world.SiteFailure),
-        Lookups.Of(world.Allocates ? new HashSet<EntityKey> { Callee } : []), Lookups.Of(new HashSet<string> { "G<int>" }), new NoFields());
+        Lookups.Of(world.Allocates ? new HashSet<EntityKey> { Callee } : []), Lookups.Of(new HashSet<string> { "G<int>" }), new UnitTypeResolver(new NoFields()));
 
     // What a root-map analysis reads: a layout, a dispatch site and which callees allocate.
     private static Func<MethodRootMap> Analysis(UnitRootMapRecorder recorder, MethodRootMap map, List<string>? ran = null) => () =>
@@ -715,7 +720,7 @@ public sealed class UnitRootMapRecorderTests
         var recorded = last.RootMapDependencies[UnitActorFixture.Name(method)];
         return UnitActorFixture.Store(UnitActorFixture.Unit(last, method, map) with
         {
-            RootMap = keepMap ? UnitRootMapFormat.Write(map) : null,
+            RootMap = keepMap ? UnitRootMapWriter.Write(map) : null,
             RootMapDependencies = facts?.Invoke(recorded) ?? recorded,
         });
     }
@@ -782,7 +787,7 @@ public sealed class UnitRootMapRecorderTests
             "other kind" => Kept(method, map, Fact(UnitQueryKind.StringLayout, "hello")),
             // A key that names the definition, but not as recording names it.
             "unrecorded key" => Kept(method, map, Fact(UnitQueryKind.AllocatingMethod, "UnitActors:0x6000002")),
-            "corrupt" => UnitActorFixture.Corrupt(UnitActorFixture.Unit(state, method, map) with { RootMap = UnitRootMapFormat.Write(map) }),
+            "corrupt" => UnitActorFixture.Corrupt(UnitActorFixture.Unit(state, method, map) with { RootMap = UnitRootMapWriter.Write(map) }),
             _ => Kept(method, map),
         };
         var world = reason switch
@@ -814,8 +819,7 @@ public sealed class UnitRootMapRecorderTests
         using var state = new CompiledUnitState("units")
         {
             Verifies = true,
-            Policy = "Wasm32/Speed/Disabled",
-            Bodies = CompiledUnitState.Index([method], []),
+            Inputs = UnitActorFixture.Inputs(method),
         };
         state.Store = Kept(method, map);
         var recorder = Recorder(state, new());
@@ -837,7 +841,7 @@ public sealed class UnitRootMapRecorderTests
     public void ItNeedsItsStateAndFieldDefinitions()
     {
         Assert.Throws<ArgumentNullException>(() => new UnitRootMapRecorder(null!, new Layouts(null), new Sites(null), Lookups.Of(new HashSet<EntityKey>()),
-            Lookups.Of(new HashSet<string>()), new NoFields()));
+            Lookups.Of(new HashSet<string>()), new UnitTypeResolver(new NoFields())));
         Assert.Throws<ArgumentNullException>(() => new UnitRootMapRecorder(UnitActorFixture.State(), new Layouts(null), new Sites(null),
             Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()), null!));
     }

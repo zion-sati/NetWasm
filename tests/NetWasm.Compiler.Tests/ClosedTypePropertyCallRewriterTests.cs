@@ -4,32 +4,24 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
 
+using static ClosedTypeShapes;
+
 public sealed class ClosedTypePropertyCallRewriterTests
 {
-    private static readonly AssemblyIdentity Assembly = new("CoreLib");
-    private static readonly EntityKey CallerType = Key(0x02000001);
-    private static readonly EntityKey TypeType = Key(0x02000002);
-    private static readonly EntityKey OtherType = Key(0x02000003);
-    private static readonly MethodDefinitionModel Caller = new(
-        Key(0x06000001),
-        CallerType,
-        "Run",
-        IsStatic: true,
-        MethodSignatureModel.Create(CliValueKind.Void),
-        1);
-
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
-    public void FoldsClosedTypeFacts(bool isValueType, int expected)
+    public void FoldsTheTokenMaterializationAndCallIntoTheAnswer(bool answer, int expected)
     {
-        var body = Body(Type(isValueType));
+        var type = Type(isValueType: true);
+        var body = Body(type);
+        var properties = new Properties("get_IsEnum");
+        var answers = new Answers(answer);
 
-        var rewritten = Rewriter().Rewrite(body);
+        var rewritten = Rewriter(properties, answers).Rewrite(body);
 
         Assert.NotSame(body, rewritten);
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
@@ -37,86 +29,9 @@ public sealed class ClosedTypePropertyCallRewriterTests
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
         Assert.IsType<CilOperand.None>(rewritten.Instructions[1].Operand);
         Assert.Equal(CilOperation.LoadInt32, rewritten.Instructions[2].Operation);
-        Assert.Equal(
-            expected,
-            Assert.IsType<CilOperand.ConstantI4>(rewritten.Instructions[2].Operand).Value);
-    }
-
-    // A pointer, function pointer or by-reference type holds a value but is no value type, as .NET reports it.
-    [Theory]
-    [InlineData("pointer")]
-    [InlineData("function pointer")]
-    [InlineData("by reference")]
-    public void APointerOrByReferenceTypeIsNoValueType(string shape)
-    {
-        var element = Type(isValueType: true);
-        var type = shape switch
-        {
-            "pointer" => CliTypeIdentity.UnmanagedPointer(element),
-            "function pointer" => CliTypeIdentity.FunctionPointer(new CliFunctionPointerSignature(0, 0, 0,
-                new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []))),
-            _ => CliTypeIdentity.ManagedByReference(element),
-        };
-
-        var rewritten = Rewriter().Rewrite(Body(type));
-
-        Assert.Equal(0, Assert.IsType<CilOperand.ConstantI4>(rewritten.Instructions[2].Operand).Value);
-    }
-
-    // Each property's answer for the shapes a closed type can take, as .NET reports them.
-    [Theory]
-    [InlineData("get_IsEnum", "enum", 1)]
-    [InlineData("get_IsEnum", "modified enum", 1)]
-    [InlineData("get_IsEnum", "struct", 0)]
-    [InlineData("get_IsEnum", "i4", 0)]
-    [InlineData("get_IsEnum", "enum array", 0)]
-    [InlineData("get_IsGenericType", "generic", 1)]
-    [InlineData("get_IsGenericType", "struct", 0)]
-    [InlineData("get_IsGenericType", "generic array", 0)]
-    [InlineData("get_IsGenericType", "generic definition", 1)]
-    [InlineData("get_IsValueType", "generic definition", 1)]
-    [InlineData("get_IsEnum", "generic definition", 0)]
-    [InlineData("get_IsPrimitive", "i4", 1)]
-    [InlineData("get_IsPrimitive", "System.Int32", 1)]
-    [InlineData("get_IsPrimitive", "System.Decimal", 0)]
-    [InlineData("get_IsPrimitive", "string", 0)]
-    [InlineData("get_IsPrimitive", "typedref", 0)]
-    [InlineData("get_IsPrimitive", "i4 pointer", 0)]
-    [InlineData("get_IsByRefLike", "ref struct", 1)]
-    [InlineData("get_IsByRefLike", "generic ref struct", 1)]
-    [InlineData("get_IsByRefLike", "typedref", 1)]
-    [InlineData("get_IsByRefLike", "struct", 0)]
-    [InlineData("get_IsByRefLike", "i4", 0)]
-    [InlineData("get_IsByRefLike", "ref struct by reference", 0)]
-    public void FoldsEachPropertyAsDotNetReportsIt(string property, string type, int expected)
-    {
-        var enumType = CliTypeIdentity.Named(Assembly, "Fixtures", "Color", isValueType: true);
-        var refStruct = CliTypeIdentity.Named(Assembly, "Fixtures", "Ref", isValueType: true);
-        var i4 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-        var identity = type switch
-        {
-            "enum" => enumType,
-            "modified enum" => CliTypeIdentity.Modified(enumType, Type(isValueType: false), isRequired: true),
-            "struct" => Type(isValueType: true),
-            "i4" => i4,
-            "enum array" => CliTypeIdentity.SzArray(enumType),
-            "generic" => CliTypeIdentity.GenericInstantiation(Type(isValueType: true), [i4]),
-            "generic array" => CliTypeIdentity.SzArray(CliTypeIdentity.GenericInstantiation(Type(isValueType: true), [i4])),
-            "System.Int32" => CliTypeIdentity.Named(Assembly, "System", "Int32", isValueType: true),
-            "System.Decimal" => CliTypeIdentity.Named(Assembly, "System", "Decimal", isValueType: true),
-            "string" => CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false),
-            "typedref" => CliTypeIdentity.Primitive("typedref", CliValueKind.ValueType),
-            "i4 pointer" => CliTypeIdentity.UnmanagedPointer(i4),
-            "ref struct" => refStruct,
-            "generic ref struct" => CliTypeIdentity.GenericInstantiation(refStruct, [i4]),
-            "generic definition" => CliTypeIdentity.Named(Assembly, "Fixtures", "Pair`1", isValueType: true),
-            _ => CliTypeIdentity.ManagedByReference(refStruct),
-        };
-
-        var rewritten = Rewriter(property).Rewrite(Body(identity));
-
-        Assert.Equal(CilOperation.LoadInt32, rewritten.Instructions[2].Operation);
         Assert.Equal(expected, Assert.IsType<CilOperand.ConstantI4>(rewritten.Instructions[2].Operand).Value);
+        Assert.Equal(body.Instructions[2], Assert.Single(properties.Calls));
+        Assert.Equal(("get_IsEnum", type), Assert.Single(answers.Calls));
     }
 
     [Fact]
@@ -124,15 +39,25 @@ public sealed class ClosedTypePropertyCallRewriterTests
     {
         var body = Body(Type(isValueType: true), callOperation: CilOperation.CallVirtual);
 
-        var rewritten = Rewriter().Rewrite(body);
+        var rewritten = Rewriter(new Properties("get_IsValueType"), new Answers(true)).Rewrite(body);
 
         Assert.Equal(CilOperation.LoadInt32, rewritten.Instructions[2].Operation);
     }
 
     [Fact]
+    public void LeavesACallTheReaderDoesNotRecognizeUnchanged()
+    {
+        var body = Body(Type(isValueType: true));
+        var answers = new Answers(true);
+
+        Assert.Same(body, Rewriter(new Properties(null), answers).Rewrite(body));
+        Assert.Empty(answers.Calls);
+    }
+
+    [Fact]
     public void RejectsNullBody()
     {
-        Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => Rewriter(new Properties("get_IsEnum"), new Answers(true)).Rewrite(null!));
     }
 
     [Fact]
@@ -140,15 +65,17 @@ public sealed class ClosedTypePropertyCallRewriterTests
     {
         var body = new CilMethodBody(Caller, 0, [], []);
 
-        Assert.Same(body, Rewriter().Rewrite(body));
+        Assert.Same(body, Rewriter(new Properties("get_IsEnum"), new Answers(true)).Rewrite(body));
     }
 
     [Fact]
-    public void LeavesOpenTypeUnchanged()
+    public void LeavesOpenTypeUnchangedAndAsksNothing()
     {
         var body = Body(CliTypeIdentity.GenericParameter(method: false, 0));
+        var properties = new Properties("get_IsEnum");
 
-        Assert.Same(body, Rewriter().Rewrite(body));
+        Assert.Same(body, Rewriter(properties, new Answers(true)).Rewrite(body));
+        Assert.Empty(properties.Calls);
     }
 
     [Theory]
@@ -179,160 +106,95 @@ public sealed class ClosedTypePropertyCallRewriterTests
             : instructions[2];
         var body = Body([.. instructions]);
 
-        Assert.Same(body, Rewriter().Rewrite(body));
+        Assert.Same(body, Rewriter(new Properties("get_IsEnum"), new Answers(true)).Rewrite(body));
+    }
+
+    // Control that enters at the materialization or at the call cannot be folded away.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void LeavesAnEntryIntoTheSequenceUnchanged(int entry)
+    {
+        var body = Body(Type(isValueType: true));
+        var properties = new Properties("get_IsEnum");
+
+        Assert.Same(body, new ClosedTypePropertyCallRewriter(properties, new Answers(true), new Entries(entry)).Rewrite(body));
+        Assert.Empty(properties.Calls);
     }
 
     [Fact]
-    public void LeavesBranchEntryIntoSequenceUnchanged()
+    public void RejectsMissingDependencies()
     {
-        var instructions = Body(Type(isValueType: true)).Instructions.Add(
-            new(3, 4, CilOperation.Branch, new CilOperand.BranchTarget(2)));
-        var body = Body(instructions);
+        var properties = new Properties(null);
+        var answers = new Answers(true);
 
-        Assert.Same(body, Rewriter().Rewrite(body));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypePropertyCallRewriter(null!, answers, new Entries()));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypePropertyCallRewriter(properties, null!, new Entries()));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypePropertyCallRewriter(properties, answers, null!));
+    }
+
+    // The rewriter composed of its real actors.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void ComposedOfItsActorsFoldsAClosedTypeFact(bool isValueType, int expected)
+    {
+        var rewritten = Composed().Rewrite(Body(Type(isValueType)));
+
+        Assert.Equal(CilOperation.LoadInt32, rewritten.Instructions[2].Operation);
+        Assert.Equal(expected, Assert.IsType<CilOperand.ConstantI4>(rewritten.Instructions[2].Operand).Value);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void LeavesExceptionRegionEntryIntoSequenceUnchanged(bool filterEntry)
+    public void ComposedOfItsActorsLeavesAnExceptionRegionEntryIntoTheSequenceUnchanged(bool filterEntry)
     {
-        var body = Body(Type(isValueType: true)) with
-        {
-            ExceptionRegions =
-            [
-                new(
-                    CilExceptionRegionKind.Catch,
-                    TryOffset: 10,
-                    TryLength: 1,
-                    HandlerOffset: 20,
-                    HandlerLength: 1,
-                    CatchType: null,
-                    FilterOffset: filterEntry ? 1 : null),
-            ],
-        };
-        if (!filterEntry)
-        {
-            body = body with
-            {
-                ExceptionRegions =
-                [
-                    body.ExceptionRegions[0] with
-                    {
-                        TryOffset = 1,
-                    },
-                ],
-            };
-        }
+        var region = new CilExceptionRegion(
+            CilExceptionRegionKind.Catch,
+            TryOffset: filterEntry ? 10 : 1,
+            TryLength: 1,
+            HandlerOffset: 20,
+            HandlerLength: 1,
+            CatchType: null,
+            FilterOffset: filterEntry ? 1 : null);
+        var body = Body(Type(isValueType: true)) with { ExceptionRegions = [region] };
 
-        Assert.Same(body, Rewriter().Rewrite(body));
+        Assert.Same(body, Composed().Rewrite(body));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    public void LeavesNonGetterTargetUnchanged(int malformedPart)
+    private static ClosedTypePropertyCallRewriter Composed() => new(
+        new TypePropertyCallReader(new ClosedTypeFixedMethods(Getter()), new ClosedTypeSymbols()),
+        new ClosedTypePropertyAnswerer(new ClosedTypeDefinitions()),
+        new NonFallthroughEntryFinder());
+
+    private static ClosedTypePropertyCallRewriter Rewriter(Properties properties, Answers answers) =>
+        new(properties, answers, new Entries());
+
+    private sealed class Properties(string? answer) : ITypePropertyCallReader
     {
-        var target = Getter() with
+        public List<CilInstruction> Calls { get; } = [];
+
+        public string? Read(CilInstruction call)
         {
-            Definition = malformedPart switch
-            {
-                1 => Getter().Definition with { IsStatic = true },
-                2 => Getter().Definition with { Name = "get_IsInterface" },
-                3 => Getter().Definition with { DeclaringType = OtherType },
-                _ => Getter().Definition,
-            },
-            Signature = malformedPart switch
-            {
-                4 => MethodSignatureModel.Create(CliValueKind.I8),
-                5 => MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4),
-                _ => Getter().Signature,
-            },
-        };
-        var body = Body(Type(isValueType: true));
-        var rewriter = new ClosedTypePropertyCallRewriter(
-            new FixedMethodResolver(malformedPart == 0 ? null : target),
-            new Symbols(),
-            new Definitions());
-
-        Assert.Same(body, rewriter.Rewrite(body));
-    }
-
-    private static ClosedTypePropertyCallRewriter Rewriter(string property = "get_IsValueType") => new(
-        new FixedMethodResolver(Getter(property)),
-        new Symbols(),
-        new Definitions());
-
-    private static CilMethodBody Body(CliTypeIdentity type, CilOperation callOperation = CilOperation.Call) =>
-        Body(
-        [
-            new(0, 1, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(type)),
-            new(1, 2, CilOperation.MaterializeType, new CilOperand.None()),
-            new(2, 3, callOperation, new CilOperand.None()),
-        ]);
-
-    private static CilMethodBody Body(ImmutableArray<CilInstruction> instructions) =>
-        new(Caller, 1, [], instructions);
-
-    private static CliTypeIdentity Type(bool isValueType) => CliTypeIdentity.Named(
-        Assembly,
-        "Fixtures",
-        isValueType ? "Value" : "Reference",
-        isValueType);
-
-    private static MethodInstanceModel Getter(string property = "get_IsValueType")
-    {
-        var signature = MethodSignatureModel.Create(CliValueKind.I4);
-        var definition = new MethodDefinitionModel(
-            Key(0x06000002),
-            TypeType,
-            property,
-            IsStatic: false,
-            signature,
-            1);
-        return new(
-            definition,
-            CliTypeIdentity.Named(Assembly, "System", "Type", isValueType: false),
-            [],
-            signature);
-    }
-
-    private static EntityKey Key(int token) => new(Assembly, token);
-
-    private sealed class FixedMethodResolver(MethodInstanceModel? method) :
-        ICalledMethodResolver
-    {
-        public MethodInstanceModel? Resolve(CilInstruction instruction) => method;
-    }
-
-    // Fixtures.Color is an enum and Fixtures.Ref a ref struct, alone or as a generic instantiation's definition.
-    private sealed class Definitions : ITypeDefinitionResolver
-    {
-        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity)
-        {
-            var definition = identity.Shape == CliTypeShape.GenericInstantiation ? identity.ElementType! : identity;
-            return new(Key(0x02000010), "Fixtures", definition.FullName ?? "", identity.IsValueType, [], [])
-            {
-                IsEnum = definition.FullName == "Fixtures.Color",
-                IsByRefLike = definition.FullName == "Fixtures.Ref",
-                GenericArity = definition.FullName == "Fixtures.Pair`1" ? 1 : 0,
-            };
+            Calls.Add(call);
+            return answer;
         }
     }
 
-    private sealed class Symbols : ISymbolFormatter
+    private sealed class Answers(bool answer) : IClosedTypePropertyAnswerer
     {
-        public string Format(EntityKey key) => key == TypeType
-            ? "System.Type"
-            : key == OtherType
-                ? "Fixtures.Other"
-                : "Fixtures.Caller";
+        public List<(string Property, CliTypeIdentity Type)> Calls { get; } = [];
 
-        public string Format(MethodDefinitionModel method) =>
-            $"{Format(method.DeclaringType)}::{method.Name}";
+        public bool Answer(string property, CliTypeIdentity type)
+        {
+            Calls.Add((property, type));
+            return answer;
+        }
+    }
+
+    private sealed class Entries(params int[] offsets) : INonFallthroughEntryFinder
+    {
+        public IReadOnlySet<int> Find(CilMethodBody body) => offsets.ToHashSet();
     }
 }

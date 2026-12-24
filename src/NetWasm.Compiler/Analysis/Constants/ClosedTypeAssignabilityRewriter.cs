@@ -21,7 +21,8 @@ internal sealed class ClosedTypeAssignabilityRewriter(
     ISymbolFormatter symbols,
     ITypeDefinitionResolver definitions,
     ITypeRelationshipClassifier relationships,
-    IClosedTypeIdentityComparer types) : IMethodRewriteRule
+    IClosedTypeIdentityComparer types,
+    INullableTypeResolver nullableTypes) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
@@ -29,7 +30,7 @@ internal sealed class ClosedTypeAssignabilityRewriter(
     private readonly ITypeDefinitionResolver _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
     private readonly ITypeRelationshipClassifier _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
     private readonly IClosedTypeIdentityComparer _types = types ?? throw new ArgumentNullException(nameof(types));
-    private readonly NullableTypeResolver _nullableTypes = new();
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {

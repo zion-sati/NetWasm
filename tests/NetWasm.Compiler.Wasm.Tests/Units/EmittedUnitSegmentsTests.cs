@@ -103,7 +103,7 @@ public sealed class SealedUnitSegmentsTests
         Assert.Equal([5, 6, 7], change.Segments.Select(segment => segment.Sequence));
         Assert.Equal([false, false, true], change.Segments.Select(segment => segment.Writer is not null));
         var bytes = new Dictionary<int, byte[]>(sealer.Sealed) { [7] = UnitActorFixture.Pinned(change.Segments[2].Writer!) };
-        using var next = UnitStore.Over(change.Manifest!, sequence => new PinnedUnitSegmentMemory(bytes[sequence]));
+        using var next = UnitStoreReader.Read(change.Manifest!, sequence => new PinnedUnitSegmentMemory(bytes[sequence]));
         Assert.All(Identities, identity => Assert.NotNull(next.Find(identity)));
         Assert.Equal(3, next.Count);
     }
@@ -122,6 +122,6 @@ public sealed class SealedUnitSegmentsTests
     // A store whose next sequence is the given one (an empty store starts at 1).
     private sealed class UnitStoreForSequence(int next)
     {
-        public UnitStore Store => UnitStore.Over(UnitManifestFormat.Write([], [], next), _ => null);
+        public UnitStore Store => UnitStoreReader.Read(UnitManifestFormat.Write([], [], next), _ => null);
     }
 }

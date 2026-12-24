@@ -76,6 +76,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
             Request = (preset, options);
             return new(
                 FinalWasmOptimization.O1,
+                ManagedOptimizationMode.Speed,
                 WasmInlineAnnotationSelection.Preserve,
                 WasmInlineAnnotationSelection.SizeAware,
                 Converge: true,
@@ -177,7 +178,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
     private static IComponentCoreModuleLinkExecution CreateExecution(RecordingStages stages) =>
         Assert.IsAssignableFrom<IComponentCoreModuleLinkExecution>(
             new ComponentCoreModuleLinkExecution(stages, stages, stages, stages, stages,
-                new WasmOptimizationSettingsResolver()));
+                new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
 
     private static ComponentCoreModuleWorkspace CreateWorkspace(RecordingStages stages) =>
         new(stages, "environment", "host", "adapter", "merged", "sanitized", "runtime-sanitized");

@@ -69,8 +69,9 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(null!, dominance));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(null!, dominance, new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, null!, new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, dominance, null!));
         Assert.Throws<ArgumentNullException>(() => Create([], fixture.Flow).Plan(null!));
     }
 
@@ -162,15 +163,17 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
             // The loop stays an ordinary element loop: unrolled, folded as a
-            // reduction or vectorized, it has no single load to prove.
+            // reduction, vectorized or read through a reference the loop
+            // moves, it has no single load to prove.
             OptimizationOverrides: new(
                 LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: NetWasm.Compiler.ComponentModel.Optimization.ManagedArrayLoopIdioms.Disabled,
-                LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled)));
+                LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled,
+                LoopStrengthReduction: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopStrengthReduction.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
         var accesses = planner.Plan(method.ControlFlow);
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         Assert.Equal([load.Offset], accesses.ToArray());
@@ -183,6 +186,8 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
     // A guard on index + 1 proves the element at index and the one after it.
     [InlineData("for (var i = 0; i + 1 < values.Length; i++) result += values[i] * 3 + values[i + 1];", 2)]
     [InlineData("for (var i = 0; i + 2 < values.Length; i++) result += values[i + 1] + values[i + 2];", 2)]
+    // The guard does not prove these two, and element range versioning does not read a guard on the counter plus an
+    // offset as the counter's range: what follows the counter's load is not its bound alone.
     [InlineData("for (var i = 0; i + 1 < values.Length; i++) result += values[i + 2];", 0)]
     [InlineData("for (var i = 1; i + 1 < values.Length; i++) result += values[i - 1];", 0)]
     // Offsets that leave the int32 range lose their origin.
@@ -219,10 +224,43 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
-            OptimizationOverrides: new(LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled)));
+            // Strength reduction off: the loops would read their proven elements through a reference the loop moves.
+            OptimizationOverrides: new(
+                LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
+                LoopStrengthReduction: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopStrengthReduction.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
 
         Assert.Equal(proven, method.Body.ArrayBoundsProof?.AccessOffsets.Count ?? 0);
+    }
+
+    // The guard on i + 1 alone proves neither read: planned over the loop as written, with no copy behind a range test.
+    [Theory]
+    [InlineData("for (var i = 0; i + 1 < values.Length; i++) result += values[i + 2];")]
+    [InlineData("for (var i = 1; i + 1 < values.Length; i++) result += values[i - 1];")]
+    public void TheGuardAloneProvesNoReadPastItOrBeforeTheStart(string statement)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("ArrayGuardAlone", $$"""
+            public static class EntryPoint
+            {
+                public static int Run(int count)
+                {
+                    var values = new int[count];
+                    var result = 0;
+                    {{statement}}
+                    return result;
+                }
+            }
+            """);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0));
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
+        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var planner = new ArrayBoundsCheckEliminationPlanner(
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
+
+        Assert.Single(method.Body.Instructions, instruction => instruction.Operation == CilOperation.LoadArrayElement);
+        Assert.Empty(planner.Plan(method.ControlFlow));
     }
 
     [Fact]
@@ -245,7 +283,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
 
         Assert.Equal([load.Offset], planner.Plan(method.ControlFlow).ToArray());
         Assert.Empty(planner.Plan(method.ControlFlow with
@@ -313,7 +351,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         ImmutableArray<ArrayLoopInduction> proofs, ValidatedControlFlowGraph flow) =>
         Assert.IsAssignableFrom<IArrayBoundsCheckEliminationPlanner>(new ArrayBoundsCheckEliminationPlanner(new FrozenInduction(proofs),
             new FrozenDominance(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()).Analyze(
-                flow.Graph, flow.Graph.Entry.Index, flow.Graph.ReachableBlocks))));
+                flow.Graph, flow.Graph.Entry.Index, flow.Graph.ReachableBlocks)), new ValueOriginTracker()));
 
     private static ValidatedControlFlowGraph Replace(ValidatedControlFlowGraph flow,
         int offset, CilInstruction instruction) => flow with

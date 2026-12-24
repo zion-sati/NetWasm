@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -24,7 +25,8 @@ internal sealed class ComponentContractResolver(
     IWitDocumentReader documents,
     ICanonicalAbiSignaturePlanner signatures,
     IWitCanonicalTypeResolver canonicalTypes,
-    IWitManagedBindingSelector bindings) : IComponentContractResolver
+    IWitManagedBindingSelector bindings,
+    IWitWorldSelector worldSelector) : IComponentContractResolver
 {
     private static readonly EntityKey UnboundImport = new(
         new AssemblyIdentity("<unbound-wit-import>"),
@@ -38,6 +40,8 @@ internal sealed class ComponentContractResolver(
         throw new ArgumentNullException(nameof(canonicalTypes));
     private readonly IWitManagedBindingSelector _bindings = bindings ??
         throw new ArgumentNullException(nameof(bindings));
+    private readonly IWitWorldSelector _worldSelector = worldSelector ??
+        throw new ArgumentNullException(nameof(worldSelector));
 
     public ComponentBoundaryContract Resolve(
         MetadataCompilationSnapshot metadata,
@@ -57,7 +61,7 @@ internal sealed class ComponentContractResolver(
         }
 
         var document = _documents.Read(options.WitPath, options.WitWorld);
-        var world = document.SelectWorld(options.WitWorld);
+        var world = _worldSelector.SelectWorld(document, options.WitWorld);
         var imports = ResolveFunctions(
                 metadata,
                 symbols,

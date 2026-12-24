@@ -11,7 +11,15 @@ internal static class ManagedAssemblyTestFactory
         new ManagedAssemblyLoader(
             new ManagedAssemblyImageReader(),
             new ValueTypeDefinitionStackKindResolver(),
-            new NativeImportDeclarationReader(),
+            NativeImportReaders.Create(),
             new NativeCallbackDeclarationReader()).Load(path, System.Collections.Immutable.ImmutableDictionary<string, string>.Empty, nativeBinding: binder, nativeVariadics: variadics,
                 javaScriptBinding: javaScriptBinding);
+
+    internal static ManagedAssembly Parse(string path, byte[] image, AssemblyIdentityAliases aliases, IValueTypeDefinitionStackKindResolver stackKinds,
+        INativeImportDeclarationReader nativeImports, INativeCallbackDeclarationReader? nativeCallbacks = null,
+        NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding = null,
+        NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics = null,
+        NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null) =>
+        NetWasm.Compiler.Metadata.Assemblies.ManagedAssemblyParserFactory.Create(stackKinds, nativeImports,
+            nativeCallbacks ?? new NativeCallbackDeclarationReader(), nativeBinding, nativeVariadics, javaScriptBinding).Parse(path, image, aliases);
 }

@@ -374,7 +374,7 @@ public sealed class CompilerDiagnosticTraceTests
             RootMaps = ImmutableDictionary<EntityKey, MethodRootMap>.Empty
                 .Add(methodKey, roots),
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty
-                .Add("constructed", managed),
+                .Add("constructed", managed).ToProgramDictionary(),
             ConstructedRootMaps = ImmutableDictionary<string, MethodRootMap>.Empty
                 .Add("constructed", roots),
             ConstructedAllocatingMethods = ["constructed"],

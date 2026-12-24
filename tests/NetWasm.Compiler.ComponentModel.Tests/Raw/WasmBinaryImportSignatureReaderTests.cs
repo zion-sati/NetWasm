@@ -18,7 +18,7 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
     {
         var types = Types(Func([0x7F, 0x7E], [0x7D]), Func([0x7C], []), Func([0x7B], []));
         var imports = Imports(Import("env", "a", 0), Import("host", "b", 1));
-        var reader = new WasmBinaryImportSignatureReader(new FailingFallback());
+        var reader = new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), new FailingFallback());
 
         var result = reader.Read(Request(Module(Custom(), types, imports, Section(3, [0]))));
 
@@ -37,7 +37,7 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
     [Fact]
     public void KeepsTheFirstOfRepeatedImportsThatAgree()
     {
-        var reader = new WasmBinaryImportSignatureReader(new FailingFallback());
+        var reader = new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), new FailingFallback());
 
         var result = reader.Read(Request(Module(
             Types(Func([0x7F], []), Func([0x7F], [])),
@@ -49,7 +49,7 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
     [Fact]
     public void ReadsNoImportsFromAModuleWithoutAnImportSection()
     {
-        var reader = new WasmBinaryImportSignatureReader(new FailingFallback());
+        var reader = new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), new FailingFallback());
 
         Assert.Empty(reader.Read(Request(Module(Types(Func([], [])), Section(3, [0])))));
         Assert.Empty(reader.Read(Request(Module())));
@@ -82,7 +82,7 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
             "section past the end" => [.. Module(), 2, 8, 0],
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
-        var reader = new WasmBinaryImportSignatureReader(new FailingFallback());
+        var reader = new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), new FailingFallback());
 
         var exception = Assert.Throws<CompilerException>(() => reader.Read(Request(bytes)));
 
@@ -97,7 +97,7 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
     public void LeavesTypeFormsItDoesNotModelToTheFallback(byte[] type)
     {
         var fallback = new RecordingFallback();
-        var reader = new WasmBinaryImportSignatureReader(fallback);
+        var reader = new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), fallback);
         var request = Request(Module(Section(1, [1, .. type]), Imports(Import("env", "a", 0))));
 
         Assert.Equal(RecordingFallback.Result, reader.Read(request));
@@ -107,7 +107,7 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
     [Fact]
     public void ReportsAnUnreadableModule()
     {
-        var reader = new WasmBinaryImportSignatureReader(new FailingFallback());
+        var reader = new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), new FailingFallback());
 
         var exception = Assert.Throws<CompilerException>(() =>
             reader.Read(new("node", "script", Path.Combine(_directory, "missing.wasm"), "binaryen")));
@@ -116,8 +116,13 @@ public sealed class WasmBinaryImportSignatureReaderTests : IDisposable
     }
 
     [Fact]
-    public void RequiresAFallback() =>
-        Assert.Throws<ArgumentNullException>(() => new WasmBinaryImportSignatureReader(null!));
+    public void RejectsMissingCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            new WasmBinaryImportSignatureReader(null!, new FailingFallback()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new WasmBinaryImportSignatureReader(new WasmFunctionImportReader(), null!));
+    }
 
     private RawModuleInspectionRequest Request(byte[] module)
     {

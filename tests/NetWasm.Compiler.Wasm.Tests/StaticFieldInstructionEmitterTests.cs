@@ -197,7 +197,7 @@ public sealed class StaticFieldInstructionEmitterTests
         RegisterInstructionWriter(request, new RecordingInstructionWriter());
 
         Emit(
-            (IInstructionCommandProvider)CreateEmitter(program, new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)),
+            (IInstructionCommandProvider)CreateEmitter(program, StaticInitialization(program, program)),
             request,
             new FunctionIndexResolver(program, program, indices));
 
@@ -353,5 +353,14 @@ public sealed class StaticFieldInstructionEmitterTests
         public string Format(EntityKey key) => _type.FullName;
         public string Format(MethodDefinitionModel method) =>
             $"{_type.FullName}::{method.Name}";
+    }
+
+    // The static field initialization rules as the compiler composes them.
+    private static NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier StaticInitialization(
+        ITypeRepository types, IFieldRepository fields)
+    {
+        var accesses = new NetWasm.Compiler.Core.Types.StaticFieldAccessClassifier();
+        return new(types, accesses, new NetWasm.Compiler.Core.Types.StaticFieldOwnerReader(fields),
+            new NetWasm.Compiler.Core.Types.EntryStaticAccessReader(accesses));
     }
 }

@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Cli.Tests;
@@ -63,7 +64,9 @@ public sealed class CompileCliOptionsTests
             "-managedarrayboundscheckelimination:Disabled", "-managedloopunrolling:Enabled",
             "-managedconstantargumentpropagation:Enabled", "-managedstaticarraypopulationelimination:Disabled",
             "-managedconstantcallfolding:Enabled", "-managedswitchbittests:Disabled",
-            "-managedknownargumentspecialization:Enabled",
+            "-managedknownargumentspecialization:Enabled", "-manageddeadloopdeletion:Enabled",
+            "-managedtailrecursionelimination:Enabled", "-manageddeadvalueelimination:Enabled",
+            "-managedstaticpreinitialization:Enabled", "-managedconstantmathfolding:Enabled",
             "-manageddevirtualization:Enabled", "-managedallocationelimination:Disabled",
             "-managedlooprotation:Disabled", "-managedarraystorecheckelimination:Enabled",
             "-manageddispatcherelimination:Disabled",
@@ -144,6 +147,11 @@ public sealed class CompileCliOptionsTests
         Assert.Equal("Enabled", options.ManagedConstantCallFolding);
         Assert.Equal("Disabled", options.ManagedSwitchBitTests);
         Assert.Equal("Enabled", options.ManagedKnownArgumentSpecialization);
+        Assert.Equal("Enabled", options.ManagedDeadLoopDeletion);
+        Assert.Equal("Enabled", options.ManagedTailRecursionElimination);
+        Assert.Equal("Enabled", options.ManagedDeadValueElimination);
+        Assert.Equal("Enabled", options.ManagedStaticPreinitialization);
+        Assert.Equal("Enabled", options.ManagedConstantMathFolding);
         Assert.Equal("Enabled", options.ManagedDevirtualization);
         Assert.Equal("Disabled", options.ManagedAllocationElimination);
         Assert.Equal("Disabled", options.ManagedLoopRotation);
@@ -347,7 +355,8 @@ public sealed class CompileCliOptionsTests
             ? Parse("App.dll", "-out:app.wasm", option)
             : Parse("App.dll", "-out:app.wasm", "-optimize:O3", option);
 
-        Assert.Equal(units, CompileCliCommand.CompiledUnits(environment, options));
+        Assert.Equal(units, CompileCliCommand.CompiledUnits(environment, options,
+            new ManagedOptimizationModeResolver().Resolve(options.Optimization)));
     }
 
     [Theory]

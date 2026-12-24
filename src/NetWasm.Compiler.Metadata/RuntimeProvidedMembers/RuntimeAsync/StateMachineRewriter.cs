@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Stacks;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachines;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.StateMachineShapes;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
@@ -36,24 +38,46 @@ internal interface IStateMachineRewriter
 // Cost: a few linear passes over MoveNext's instructions (one forward pass finds each access's object), and a search of
 // at most a few instructions back from each builder call.
 internal sealed class StateMachineRewriter(
-    Func<IRuntimeAsyncMemberResolver> members,
+    IKickoffAwaitBuilder kickoffAwaits,
+    INopFreeBodyBuilder nopFree,
+    IOperandProducerFinder producers,
+    ITemporaryLocalFinder temporaries,
+    IStateMachineAwaitRewriter awaits,
+    IStateReadFolder states,
+    IReplacementLabeler replacements,
+    IOrphanedLeaveRewriter leaves,
+    IReachableElementFinder reachable,
     IFieldRepository fields,
     ICilBodyLayout layout,
-    IMetadataStackTypeResolver stackTypes) : IStateMachineRewriter
+    IMetadataStackTypeResolver stackTypes,
+    IInstructionDropper dropper,
+    ICilStackDepthReader depths) : IStateMachineRewriter
 {
-
     private const string State = "<>1__state";
     private const string Builder = "<>t__builder";
 
-    private readonly Lazy<IRuntimeAsyncMemberResolver> _members = new(members);
+    private readonly ICilStackDepthReader _depths = depths ?? throw new ArgumentNullException(nameof(depths));
+    private readonly IInstructionDropper _dropper = dropper ?? throw new ArgumentNullException(nameof(dropper));
+    private readonly IKickoffAwaitBuilder _kickoffAwaits = kickoffAwaits ?? throw new ArgumentNullException(nameof(kickoffAwaits));
+    private readonly INopFreeBodyBuilder _nopFree = nopFree ?? throw new ArgumentNullException(nameof(nopFree));
+    private readonly IOperandProducerFinder _producers = producers ?? throw new ArgumentNullException(nameof(producers));
+    private readonly ITemporaryLocalFinder _temporaries = temporaries ?? throw new ArgumentNullException(nameof(temporaries));
+    private readonly IStateMachineAwaitRewriter _awaits = awaits ?? throw new ArgumentNullException(nameof(awaits));
+    private readonly IStateReadFolder _states = states ?? throw new ArgumentNullException(nameof(states));
+    private readonly IReplacementLabeler _replacements = replacements ?? throw new ArgumentNullException(nameof(replacements));
+    private readonly IOrphanedLeaveRewriter _leaves = leaves ?? throw new ArgumentNullException(nameof(leaves));
+    private readonly IReachableElementFinder _reachable = reachable ?? throw new ArgumentNullException(nameof(reachable));
+    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly ICilBodyLayout _layout = layout ?? throw new ArgumentNullException(nameof(layout));
+    private readonly IMetadataStackTypeResolver _stackTypes = stackTypes ?? throw new ArgumentNullException(nameof(stackTypes));
 
     public CilMethodBody Rewrite(MethodInstanceModel kickoff, CilMethodBody kickoffBody,
         (MethodInstanceModel Method, CilMethodBody Body)? moveNext)
     {
         ArgumentNullException.ThrowIfNull(kickoff);
         ArgumentNullException.ThrowIfNull(kickoffBody);
-        return (moveNext is var (method, body) ? Rewritten(kickoff, kickoffBody, WithoutNops(layout, method, body)) : null) ??
-            Awaiting(_members.Value, layout, kickoff, kickoffBody);
+        return (moveNext is var (method, body) ? Rewritten(kickoff, kickoffBody, _nopFree.Build(method, body)) : null) ??
+            _kickoffAwaits.Build(kickoff, kickoffBody);
     }
 
     private CilMethodBody? Rewritten(MethodInstanceModel kickoff, CilMethodBody kickoffBody, CilMethodBody moveNext)
@@ -62,7 +86,7 @@ internal sealed class StateMachineRewriter(
         var machine = moveNext.Method.DeclaringType;
         if (KickoffArguments(kickoffBody, machine) is not { } arguments) return null;
         var instructions = moveNext.Instructions;
-        if (instructions.Length < 2 || CilStackDepths.Compute(moveNext) is not { } depths) return null;
+        if (instructions.Length < 2 || _depths.Read(moveNext) is not { } depths) return null;
         // MoveNext caches the state in a local first, unless it has no await to resume at (an async method without one).
         var stateLocal = instructions.Length > 3 && IsThis(instructions[0]) &&
             IsMachineField(instructions[1], machine, CilOperation.LoadField, State) &&
@@ -72,9 +96,9 @@ internal sealed class StateMachineRewriter(
         var positions = new Dictionary<int, int>(instructions.Length + 1);
         for (var index = 0; index < instructions.Length; index++) positions[instructions[index].Offset] = index;
         positions[instructions[^1].NextOffset] = instructions.Length;
-        if (Producers(moveNext, depths) is not { } producers) return null;
-        var rewrite = new Rewriting(instructions.Length);
-        if (stateLocal >= 0) Remove(rewrite, 0, 3);
+        if (_producers.Find(moveNext, depths) is not { } producers) return null;
+        var rewrite = new MoveNextRewrite(instructions.Length);
+        if (stateLocal >= 0) Array.Fill(rewrite.Removed, true, 0, 3);
 
         // The catch that faults the builder: the region with the longest try, a catch around every other region.
         var outer = moveNext.ExceptionRegions
@@ -92,10 +116,10 @@ internal sealed class StateMachineRewriter(
         var faults = false;
         for (var index = handlerStart; index < handlerEnd; index++) faults |= IsBuilderCall(instructions[index], "SetException");
         if (!faults) return null;
-        Drop(rewrite, handlerStart, handlerEnd - handlerStart);
+        _dropper.Drop(rewrite, handlerStart, handlerEnd - handlerStart);
 
         // Each await, by its builder call; the temporaries a struct awaitable goes through.
-        var temporaries = Temporaries(moveNext);
+        var temporaries = _temporaries.Find(moveNext);
         for (var index = 0; index < instructions.Length; index++)
         {
             if (rewrite.Removed[index] ||
@@ -103,7 +127,7 @@ internal sealed class StateMachineRewriter(
             {
                 continue;
             }
-            if (!Await(_members.Value, moveNext, index, stateLocal, positions, temporaries, rewrite, fieldsStay: false)) return null;
+            if (!_awaits.Rewrite(moveNext, index, stateLocal, positions, temporaries, rewrite, fieldsStay: false)) return null;
         }
 
         // The result: `ldarg.0; ldflda <>t__builder; [value]; call SetResult; ret` returns the value.
@@ -118,12 +142,13 @@ internal sealed class StateMachineRewriter(
             {
                 return null;
             }
-            Remove(rewrite, producers[address], 1);
-            Remove(rewrite, address, 1);
-            Remove(rewrite, index, 1);
+            rewrite.Removed[producers[address]] = true;
+            rewrite.Removed[address] = true;
+            rewrite.Removed[index] = true;
         }
 
         // The state: read as -1, and each test of it folded.
+        var running = new StateSet([-1]);
         for (var index = 0; index < instructions.Length; index++)
         {
             if (rewrite.Removed[index] ||
@@ -136,7 +161,8 @@ internal sealed class StateMachineRewriter(
             {
                 continue;
             }
-            if (instructions[index].Operation != CilOperation.LoadLocal || !FoldState(instructions, index, positions, rewrite))
+            if (instructions[index].Operation != CilOperation.LoadLocal ||
+                _states.Fold(instructions, index, positions, rewrite, running) != StateFold.Folded)
                 return null;
         }
 
@@ -158,7 +184,7 @@ internal sealed class StateMachineRewriter(
             {
                 return null;
             }
-            Remove(rewrite, producer, 1);
+            rewrite.Removed[producer] = true;
             rewrite.Replaced[index] = access;
         }
         for (var index = 0; index < instructions.Length; index++)
@@ -272,7 +298,7 @@ internal sealed class StateMachineRewriter(
 
     // The draft's elements, laid out as the kickoff's body.
     private CilMethodBody? Lay(MethodInstanceModel kickoff, CilMethodBody moveNext, CilExceptionRegion outer,
-        Rewriting rewrite, Dictionary<EntityKey, CilBodyLocal> hoisted, Dictionary<int, int> positions)
+        MoveNextRewrite rewrite, Dictionary<EntityKey, CilBodyLocal> hoisted, Dictionary<int, int> positions)
     {
         var reading = CilBodyDrafts.Read(moveNext);
         var labels = reading.Labels;
@@ -294,7 +320,7 @@ internal sealed class StateMachineRewriter(
             // the instruction it replaces.
             if (rewrite.Replaced.TryGetValue(index, out var replacement))
             {
-                elements.AddRange(replacement.Select(item => Labeled(item, locals, labels) with { Source = element.Source }));
+                elements.AddRange(replacement.Select(item => _replacements.Label(item, locals, labels) with { Source = element.Source }));
                 continue;
             }
             if (!rewrite.Removed[index]) elements.Add(element);
@@ -303,8 +329,8 @@ internal sealed class StateMachineRewriter(
             .Where(region => !ReferenceEquals(region.TryStart, labels[outer.TryOffset]) ||
                 !ReferenceEquals(region.HandlerStart, labels[outer.HandlerOffset]))
             .ToImmutableArray();
-        Unwrap(elements, regions);
-        var reached = Reachable(elements, regions).ToImmutableArray();
+        _leaves.Rewrite(elements, regions);
+        var reached = _reachable.Find(elements, regions);
         // A branch control still reaches into what went would run something else (the dispatch's own branches, which
         // the folded state leaves unreached, may).
         foreach (var element in reached)
@@ -321,7 +347,7 @@ internal sealed class StateMachineRewriter(
         {
             InitializesLocals = true,
         };
-        return layout.Lay(draft, kickoff, moveNext.MaxStack + 2);
+        return _layout.Lay(draft, kickoff, moveNext.MaxStack + 2);
     }
 
     private bool IsMachineField(CilInstruction instruction, EntityKey machine, CilOperation operation, string name) =>
@@ -332,10 +358,10 @@ internal sealed class StateMachineRewriter(
     // integer): a generic type's field is an instance (its type substituted), any other the field's own definition.
     private (FieldDefinitionModel Definition, CliTypeIdentity Type)? Field(CilInstruction instruction) => instruction.Operand switch
     {
-        CilOperand.FieldInstance { Value: var field } => (field.Definition, stackTypes.Resolve(field.FieldType)),
+        CilOperand.FieldInstance { Value: var field } => (field.Definition, _stackTypes.Resolve(field.FieldType)),
         CilOperand.Entity { Key: var key } when instruction.Operation is CilOperation.LoadField or CilOperation.LoadFieldAddress or
-            CilOperation.StoreField => fields.GetField(key) is var definition
-                ? (definition, stackTypes.Resolve(definition.SignatureType))
+            CilOperation.StoreField => _fields.GetField(key) is var definition
+                ? (definition, _stackTypes.Resolve(definition.SignatureType))
                 : null,
         _ => null,
     };

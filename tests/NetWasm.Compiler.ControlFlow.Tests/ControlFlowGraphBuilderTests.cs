@@ -103,8 +103,6 @@ public sealed class ControlFlowGraphBuilderTests
     public void BuilderRejectsMissingExceptionRegionValidator()
     {
         Assert.Throws<ArgumentNullException>(
-            () => new CilControlFlowGraphBuilder(null!));
-        Assert.Throws<ArgumentNullException>(
             () => new ControlFlowGraphBuilderFactory(null!));
     }
 

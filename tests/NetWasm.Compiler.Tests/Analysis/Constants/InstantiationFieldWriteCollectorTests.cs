@@ -36,7 +36,7 @@ public sealed class InstantiationFieldWriteCollectorTests
             I(2, CilOperation.LoadFieldAddress, Of(Rooted, CliTypeIdentity.GenericParameter(false, 0))),
             I(3, CilOperation.Return));
 
-        var writes = new InstantiationFieldWriteCollector(new Facts()).Collect(program, ReachabilityRoots.Empty);
+        var writes = new InstantiationFieldWriteCollector(new Facts(), new FieldWriteFinder(new ControlTargetFinder())).Collect(program, ReachabilityRoots.Empty);
 
         Assert.True(writes.Writes(Count.Key, Of(Count, Long)));
         Assert.False(writes.Writes(Count.Key, Of(Count, Byte)));
@@ -54,7 +54,7 @@ public sealed class InstantiationFieldWriteCollectorTests
                 new FieldInstanceModel(Plain, Slot, Int)),
         };
 
-        var writes = new InstantiationFieldWriteCollector(new Facts()).Collect(program, new([], [Rooted.Key], []));
+        var writes = new InstantiationFieldWriteCollector(new Facts(), new FieldWriteFinder(new ControlTargetFinder())).Collect(program, new([], [Rooted.Key], []));
 
         Assert.True(writes.Writes(Plain.Key, Of(Plain, Long)));
         Assert.True(writes.Writes(Rooted.Key, Of(Rooted, Long)));
@@ -65,8 +65,9 @@ public sealed class InstantiationFieldWriteCollectorTests
     [Fact]
     public void RejectsMissingCollaborators()
     {
-        var collector = new InstantiationFieldWriteCollector(new Facts());
-        Assert.Throws<ArgumentNullException>(() => new InstantiationFieldWriteCollector(null!));
+        var collector = new InstantiationFieldWriteCollector(new Facts(), new FieldWriteFinder(new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new InstantiationFieldWriteCollector(null!, new FieldWriteFinder(new ControlTargetFinder())));
+        Assert.Throws<ArgumentNullException>(() => new InstantiationFieldWriteCollector(new Facts(), null!));
         Assert.Throws<ArgumentNullException>(() => collector.Collect(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => collector.Collect(Program(I(0, CilOperation.Return)), null!));
     }
@@ -80,7 +81,7 @@ public sealed class InstantiationFieldWriteCollectorTests
         var method = new MethodInstanceModel(new(new(Fixture, 0x06000001), SlotKey, "Run", true, signature, 1), Slot, [], signature);
         var numbered = instructions.Select((instruction, index) => instruction with { Offset = index, NextOffset = index + 1 });
         var body = Managed(new CilMethodBody(method.Definition, 8, [], [.. numbered]) { MethodInstance = method });
-        return new(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Definition.Key, body), [], [], [], [], [],
+        return new(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Definition.Key, body).ToProgramDictionary(), [], [], [], [], [],
             [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
     }
 

@@ -195,6 +195,45 @@ public sealed class XmlTests
         await Assert.That(Validate(invalid, schemas)).IsFalse();
     }
 
+    // XSD validation as desktop .NET does it: a type, a facet, an enumeration, a required attribute and content order,
+    // each error at its line and position, and the typed value a validated document's DOM carries.
+    [Test]
+    public async Task SchemaValidationChecksTypesFacetsAndContent()
+    {
+        var schemas = new XmlSchemaSet();
+        schemas.Add("urn:orders", XmlReader.Create(new StringReader(OrdersSchema)));
+        schemas.Compile();
+
+        const string valid = """<orders xmlns="urn:orders"><order status="open"><code>A1</code><quantity>3</quantity><placed>2026-12-21</placed></order></orders>""";
+        await Assert.That(schemas.GlobalTypes.Count).IsEqualTo(3);
+        await Assert.That(SchemaErrors(schemas, valid)).IsEqualTo(string.Empty);
+        await Assert.That(SchemaErrors(schemas,
+            """<orders xmlns="urn:orders"><order status="open"><code>TOOLONG</code><quantity>3</quantity></order></orders>"""))
+            .IsEqualTo("Error 1:64;");
+        await Assert.That(SchemaErrors(schemas,
+            """<orders xmlns="urn:orders"><order status="open"><code>A1</code><quantity>three</quantity></order></orders>"""))
+            .IsEqualTo("Error 1:81;");
+        await Assert.That(SchemaErrors(schemas,
+            """<orders xmlns="urn:orders"><order status="lost"><code>A1</code><quantity>3</quantity></order></orders>"""))
+            .IsEqualTo("Error 1:35;");
+        await Assert.That(SchemaErrors(schemas,
+            """<orders xmlns="urn:orders"><order><code>A1</code><quantity>3</quantity></order></orders>"""))
+            .IsEqualTo("Error 1:29;");
+        await Assert.That(SchemaErrors(schemas,
+            """<orders xmlns="urn:orders"><order status="open"><quantity>3</quantity></order></orders>"""))
+            .IsEqualTo("Error 1:50;");
+        await Assert.That(SchemaErrors(schemas,
+            """<orders xmlns="urn:orders"><order status="open"><code>A1</code><quantity>3</quantity><placed>21/12/2026</placed></order></orders>"""))
+            .IsEqualTo("Error 1:106;");
+
+        var document = new XmlDocument { Schemas = schemas };
+        document.LoadXml(valid);
+        document.Validate(null);
+        var quantity = document.GetElementsByTagName("quantity", "urn:orders")[0]!;
+        await Assert.That(quantity.SchemaInfo.SchemaType!.TypeCode).IsEqualTo(XmlTypeCode.Int);
+        await Assert.That(quantity.SchemaInfo.Validity).IsEqualTo(XmlSchemaValidity.Valid);
+    }
+
     [Test]
     public async Task InterpretedXsltTransformsReaderInputAndReportsMessages()
     {
@@ -431,6 +470,43 @@ public sealed class XmlTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    private const string OrdersSchema = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:orders" xmlns="urn:orders" elementFormDefault="qualified">
+          <xs:simpleType name="Code"><xs:restriction base="xs:string"><xs:maxLength value="5"/></xs:restriction></xs:simpleType>
+          <xs:simpleType name="Status"><xs:restriction base="xs:string"><xs:enumeration value="open"/><xs:enumeration value="shipped"/></xs:restriction></xs:simpleType>
+          <xs:element name="orders">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="order" maxOccurs="unbounded">
+                  <xs:complexType>
+                    <xs:sequence>
+                      <xs:element name="code" type="Code"/>
+                      <xs:element name="quantity" type="xs:int"/>
+                      <xs:element name="placed" type="xs:date" minOccurs="0"/>
+                    </xs:sequence>
+                    <xs:attribute name="status" type="Status" use="required"/>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+        </xs:schema>
+        """;
+
+    // Each validation message's severity, line and position, in order.
+    private static string SchemaErrors(XmlSchemaSet schemas, string document)
+    {
+        var errors = new StringBuilder();
+        var settings = new XmlReaderSettings { ValidationType = ValidationType.Schema, Schemas = schemas };
+        settings.ValidationEventHandler += (_, e) => errors.Append(e.Severity).Append(' ')
+            .Append(e.Exception.LineNumber).Append(':').Append(e.Exception.LinePosition).Append(';');
+        using var reader = XmlReader.Create(new StringReader(document), settings);
+        while (reader.Read())
+        {
+        }
+        return errors.ToString();
     }
 
     private static bool Validate(XmlDocument document, XmlSchemaSet schemas)

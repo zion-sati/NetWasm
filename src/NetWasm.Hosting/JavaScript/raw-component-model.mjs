@@ -92,6 +92,12 @@ export function createRawComponentModel(options) {
     waitable.event = null;
     return event;
   };
+  // Ends what a waitable has in progress without an event: a subtask's result is not delivered, and
+  // a read's data stays with its stream or future for the next read.
+  const abandon = waitable => {
+    if (waitable.kind === "subtask") waitable.state = cancelledBeforeReturned;
+    else if (waitable.kind.endsWith("-readable")) waitable.pending = null;
+  };
   const writeEvent = (address, event) => {
     const view = new DataView(memory().buffer);
     const index = guestUnsigned(address);
@@ -108,9 +114,14 @@ export function createRawComponentModel(options) {
     "[waitable-set-new]": () => add({ kind: "waitable-set", members: new Set(), ready: new Set(), set: null }),
     // A raw host cannot suspend the guest, so a wait for an operation that has not completed
     // reports no event (which a blocking host never does), and the guest's synchronous API
-    // throws PlatformNotSupportedException instead of the host trapping.
+    // throws PlatformNotSupportedException instead of the host trapping. The operation it waited for
+    // ends with the wait.
     "[waitable-set-wait]"(setHandle, address) {
-      return writeEvent(address, takeEvent(setHandle) ?? { code: eventNone, index: 0, payload: 0 });
+      const event = takeEvent(setHandle);
+      if (event === null) {
+        for (const waitable of get(setHandle, ["waitable-set"]).members) abandon(waitable);
+      }
+      return writeEvent(address, event ?? { code: eventNone, index: 0, payload: 0 });
     },
     "[waitable-set-poll]"(setHandle, address) {
       const event = takeEvent(setHandle);

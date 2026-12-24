@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
 using NetWasm.Compiler.Core;
@@ -244,7 +245,7 @@ public sealed class KnownArgumentBodyRewriterTests
     {
         var analyzer = Analyzer();
         var values = Values();
-        var uses = new KnownArgumentUseFinder(Resolver.Instance);
+        var uses = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader());
         var dispatch = new Dispatch();
         var delegates = new DelegateCalls();
 
@@ -257,7 +258,7 @@ public sealed class KnownArgumentBodyRewriterTests
     }
 
     private static KnownArgumentBodyRewriter Rewriter(IKnownDelegateCallResolver? delegateCalls = null) => new(Analyzer(),
-        Values(), new KnownArgumentUseFinder(Resolver.Instance),
+        Values(), new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader()),
         new Dispatch((Area, SquareArea), (Perimeter, SquarePerimeter)), delegateCalls ?? new DelegateCalls());
 
     // Invokes the delegate in argument 0 with argument 1 and null, dropping what it returns.

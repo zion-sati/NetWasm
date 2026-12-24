@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -26,6 +27,9 @@ public sealed class TestAssets : IDisposable
         Library = library;
         Application = application;
     }
+
+    // The CoreLib variants these assets compiled.
+    private readonly ConcurrentDictionary<string, byte> _variants = new(StringComparer.Ordinal);
 
     public string Directory { get; }
     public string Root { get; }
@@ -316,10 +320,14 @@ public sealed class TestAssets : IDisposable
         return output;
     }
 
-    public string CompileCoreLibVariant(string assemblyName, string additionalSource)
+    // A variant stands in for CoreLib, so it keeps CoreLib's assembly name, by which the compiler knows CoreLib's own
+    // types from a program's namesakes; each variant gets a directory of its own.
+    public string CompileCoreLibVariant(string variant, string additionalSource)
     {
-        var sourcePath = Path.Combine(Directory, assemblyName + ".Additional.cs");
-        var output = Path.Combine(Directory, assemblyName + ".dll");
+        var sourcePath = Path.Combine(Directory, variant + ".Additional.cs");
+        var variantDirectory = System.IO.Directory.CreateDirectory(Path.Combine(Directory, variant)).FullName;
+        var output = Path.Combine(variantDirectory, "NetWasm.CoreLib.dll");
+        _variants.TryAdd(output, 0);
         var coreLibDirectory = Path.Combine(Root, "src", "NetWasm.CoreLib");
         File.WriteAllText(sourcePath, additionalSource);
         var sources = System.IO.Directory
@@ -387,7 +395,8 @@ public sealed class TestAssets : IDisposable
         var sourcePath = Path.Combine(Directory, assemblyName + ".cs");
         var output = Path.Combine(Directory, assemblyName + ".dll");
         File.WriteAllText(sourcePath, source);
-        Compile(Root, coreLib, output, sourcePath, allowUnsafe: false);
+        Compile(Root, coreLib, output, [sourcePath], allowUnsafe: false, optimize: false, references: [],
+            frameworkReferences: !_variants.ContainsKey(coreLib));
         return output;
     }
 
@@ -485,7 +494,8 @@ public sealed class TestAssets : IDisposable
         string? sourceLinkPath = null,
         IReadOnlyList<string>? defines = null,
         IReadOnlyList<string>? analyzers = null,
-        IReadOnlyList<(string Path, string Name)>? resources = null)
+        IReadOnlyList<(string Path, string Name)>? resources = null,
+        bool frameworkReferences = true)
     {
         var sdkVersion = sdkVersionOverride ?? ReadSdkVersion(root);
         var dotnet = DotNetHost.Executable;
@@ -540,8 +550,9 @@ public sealed class TestAssets : IDisposable
         {
             start.ArgumentList.Add("-reference:" + coreLib);
         }
-        // NetWasm.App's assemblies with NetWasm's CoreLib; a library built for netstandard has netstandard.dll alone.
-        if (coreLib is not null && Path.GetFileName(coreLib) == "NetWasm.CoreLib.dll")
+        // NetWasm.App's assemblies with NetWasm's CoreLib; a library built for netstandard has netstandard.dll alone, and
+        // a fixture of a CoreLib variant the variant alone (NetWasm.App's assemblies are built against CoreLib itself).
+        if (frameworkReferences && coreLib is not null && Path.GetFileName(coreLib) == "NetWasm.CoreLib.dll")
         {
             var explicitNames = references.Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.Ordinal);
             foreach (var framework in FrameworkAssemblies(root).Where(path => !explicitNames.Contains(Path.GetFileNameWithoutExtension(path))))

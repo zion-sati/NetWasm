@@ -111,8 +111,8 @@ internal sealed class CompilationAnalysisBuilder(
         // Whether a method's this can be null depends on every call of it, so its
         // proof waits for the whole program.
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,
-            preparation.OptimizationSettings.NewObjectNullCheckElimination ==
-            NewObjectNullCheckEliminationPolicy.ConstructedObjects).Prove(program);
+            preparation.OptimizationSettings.NewObjectNullCheckElimination !=
+            NewObjectNullCheckEliminationPolicy.Disabled).Prove(program);
         // Whether a constructor's this is young depends on every way the program reaches it; only a collector with
         // generations, which records stores into old objects, reads it.
         if (preparation.CollectorHasGenerations)

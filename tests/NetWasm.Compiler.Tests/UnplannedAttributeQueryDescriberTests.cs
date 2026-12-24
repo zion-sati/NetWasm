@@ -17,42 +17,45 @@ public sealed class UnplannedAttributeQueryDescriberTests
     private static readonly AssemblyIdentity Assembly = new("Describer");
     private static readonly CliTypeIdentity Owner = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
 
+    // The report names the holder, where the query is, and the words of the query, the reason, the outcome and the remedy
+    // that its collaborators give for the reference and the fallback it was handed.
     [Fact]
-    public void AnUnresolvedQuerySaysTheCompileCannotResolveIt()
+    public void AssemblesTheReportFromTheHolderTheQueryAndTheExplanation()
     {
-        var report = Describe(new AttributeQueryFallback(AttributeQueryFallbackKind.Unresolved));
+        var phrases = new FixedPhrase("calls a query");
+        var explanations = new FixedExplanation(new("a reason", "an outcome", "a remedy"));
+        var fallback = new AttributeQueryFallback(AttributeQueryFallbackKind.Unresolved);
+        var (body, reference) = Fixture();
 
-        Assert.Equal(("Fixtures.Owner::Holder", 4, "calls Fixtures.Owner::GetCustomAttributes"),
-            (report.Method, report.IlOffset, report.Query));
-        Assert.Equal("the compile cannot resolve its target and filter", report.Reason);
-        Assert.Equal("Pass a target and a filter the compile knows.", report.Remedy);
-        Assert.Equal("the query throws PlatformNotSupportedException when reached", report.Outcome);
+        var report = new UnplannedAttributeQueryDescriber(new Symbols(), phrases, explanations)
+            .Describe(body, reference, fallback);
+
+        Assert.Equal(new UnplannedAttributeQuery(
+            "Fixtures.Owner::Holder", 4, "calls a query", "a reason", "an outcome", "a remedy"), report);
+        Assert.Same(reference, phrases.Asked);
+        Assert.Same(fallback, explanations.Asked);
     }
 
     [Fact]
-    public void AQueryATargetAnswersItselfNamesTheClassThatDoes()
+    public void RejectsAMissingArgumentOrCollaborator()
     {
-        var report = Describe(new AttributeQueryFallback(AttributeQueryFallbackKind.MemberTarget) { AnsweringType = Owner });
+        var describer = new UnplannedAttributeQueryDescriber(
+            new Symbols(), new FixedPhrase("q"), new FixedExplanation(new("r", "o", "m")));
+        var (body, reference) = Fixture();
+        var fallback = new AttributeQueryFallback(AttributeQueryFallbackKind.Unresolved);
 
-        Assert.Contains("such as the program's Fixtures.Owner", report.Outcome, StringComparison.Ordinal);
+        Assert.Throws<ArgumentNullException>(() => describer.Describe(null!, reference, fallback));
+        Assert.Throws<ArgumentNullException>(() => describer.Describe(body, null!, fallback));
+        Assert.Throws<ArgumentNullException>(() => describer.Describe(body, reference, null!));
+        Assert.Throws<ArgumentNullException>(() => new UnplannedAttributeQueryDescriber(
+            null!, new FixedPhrase("q"), new FixedExplanation(new("r", "o", "m"))));
+        Assert.Throws<ArgumentNullException>(() => new UnplannedAttributeQueryDescriber(
+            new Symbols(), null!, new FixedExplanation(new("r", "o", "m"))));
+        Assert.Throws<ArgumentNullException>(() => new UnplannedAttributeQueryDescriber(
+            new Symbols(), new FixedPhrase("q"), null!));
     }
 
-    // A query on an assembly known only at run time gives the program's reason where its assemblies declined a sealed
-    // filter, and otherwise says that its filter takes more than one attribute type.
-    [Fact]
-    public void ARunTimeAssemblyQuerySaysWhyItsAssembliesDidNotAnswerIt()
-    {
-        var declined = Describe(new AttributeQueryFallback(AttributeQueryFallbackKind.RunTimeAssembly, "a reason"));
-        var broad = Describe(new AttributeQueryFallback(AttributeQueryFallbackKind.RunTimeAssembly));
-
-        Assert.Equal("its target is an assembly known only at run time and a reason", declined.Reason);
-        Assert.Equal("Query typeof(T).Assembly or Assembly.GetExecutingAssembly().", declined.Remedy);
-        Assert.Equal("its target is an assembly known only at run time and its filter is not one sealed attribute type, " +
-            "which would build every matching attribute of every assembly the program has", broad.Reason);
-        Assert.Equal("Filter by the sealed attribute type the code needs, or query typeof(T).Assembly.", broad.Remedy);
-    }
-
-    private static UnplannedAttributeQuery Describe(AttributeQueryFallback fallback)
+    private static (ManagedMethodBody Body, AttributeQueryReference Reference) Fixture()
     {
         var holder = Method("Holder", 1);
         var query = Method("GetCustomAttributes", 2);
@@ -63,13 +66,35 @@ public sealed class UnplannedAttributeQueryDescriberTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var reference = new AttributeQueryReference(new CilInstruction(4, 9, CilOperation.Call, new CilOperand.MethodInstance(query)),
             query, null, null);
-        return new UnplannedAttributeQueryDescriber(new Symbols()).Describe(body, reference, fallback);
+        return (body, reference);
     }
 
     private static MethodInstanceModel Method(string name, int token)
     {
         var signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference), []);
         return new(new(new(Assembly, token), new(Assembly, 0x02000001), name, true, signature, 0), Owner, [], signature);
+    }
+
+    private sealed class FixedPhrase(string phrase) : IAttributeQueryPhraser
+    {
+        public AttributeQueryReference? Asked { get; private set; }
+
+        public string Phrase(AttributeQueryReference reference)
+        {
+            Asked = reference;
+            return phrase;
+        }
+    }
+
+    private sealed class FixedExplanation(AttributeQueryFallbackExplanation explanation) : IAttributeQueryFallbackExplainer
+    {
+        public AttributeQueryFallback? Asked { get; private set; }
+
+        public AttributeQueryFallbackExplanation Explain(AttributeQueryFallback fallback)
+        {
+            Asked = fallback;
+            return explanation;
+        }
     }
 
     private sealed class Symbols : ISymbolFormatter

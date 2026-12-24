@@ -170,7 +170,7 @@ public sealed class WasmLoopBranchLayoutTests
             Op(Block, Empty, Loop, Empty), Get(0), Op(BrIf, 1), Get(0), Op(BrIf, 1),
             Get(0), Const(1), Op(I32Sub), Set(0), Op(Br, 0, End, End), trap))]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(new WasmLoopBranchLayoutCounts(TrapExits: 2), result.Counts);
         Assert.Same(module, result.Module);
@@ -193,7 +193,7 @@ public sealed class WasmLoopBranchLayoutTests
             new(1, NoLocals, Op(Unreachable)),
         ]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(new WasmLoopBranchLayoutCounts(Exits: 1, TrapExits: 2), result.Counts);
         Assert.Equal(Body(NoLocals, Function(Op(If, Empty, Br, 2, End))), Bodies(result.Module)[0]);
@@ -206,7 +206,7 @@ public sealed class WasmLoopBranchLayoutTests
             Op(Block, I32, Loop, Empty), Const(7), Get(0), Op(BrIf, 1, Drop, Br, 0, End, Unreachable, End),
             Op(Call, 0, Unreachable)))]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(new WasmLoopBranchLayoutCounts(TrapExits: 1), result.Counts);
         Assert.Same(module, result.Module);
@@ -220,7 +220,7 @@ public sealed class WasmLoopBranchLayoutTests
             Op(Block, Empty, Block, Empty, Loop, Empty), Get(0), Op(BrIf, 1), Get(0), Op(BrIf, 2),
             Op(Br, 0, End, End, Nop, End, Unreachable)))]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(new WasmLoopBranchLayoutCounts(TrapExits: 2), result.Counts);
         Assert.Same(module, result.Module);
@@ -306,7 +306,7 @@ public sealed class WasmLoopBranchLayoutTests
             ? Code(Op(Loop, Empty, Unreachable, Loop, Empty), Get(0), Op(BrIf, 1, Br, 0, End, End))
             : Code(Op(Loop, Empty, Loop, Empty), Get(0), Op(BrIf, 1, Br, 0, End, End, Unreachable)))]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         if (headTraps)
         {
@@ -338,7 +338,7 @@ public sealed class WasmLoopBranchLayoutTests
         };
         var module = Module(Types, [new(0, NoLocals, code)]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(default, result.Counts);
         Assert.Same(module, result.Module);
@@ -387,7 +387,7 @@ public sealed class WasmLoopBranchLayoutTests
         var module = Module(Types, [new(0, OneI32Local, Code(
             Op(Loop, Empty), Get(0), Op(If, Empty), ThenArm, Op(Else), ElseArm, Op(End), test, Op(BrIf, 0, End)))]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         if (over == 0)
         {
@@ -448,7 +448,7 @@ public sealed class WasmLoopBranchLayoutTests
         };
         var module = Module(Types, [new(0, OneI32Local, code)]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(default, result.Counts);
         Assert.Same(module, result.Module);
@@ -483,7 +483,7 @@ public sealed class WasmLoopBranchLayoutTests
         var module = Module(Types, [new(0, OneI32Local, Code(
             Op(Loop, Empty), Get(0), Op(If, Empty), thenArm, Op(Else), elseArm, Op(End), Test, Op(BrIf, 0, End)))]);
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         Assert.Equal(default, result.Counts);
         Assert.Same(module, result.Module);
@@ -547,7 +547,7 @@ public sealed class WasmLoopBranchLayoutTests
             [plain, new(0, NoLocals, Code(Op(Loop, Empty), Get(0), Op(BrIf, 1, Br, 0, End)))],
             ("name", names), ("producers", [0x00]));
 
-        var result = new WasmLoopBranchLayout().LayOut(module);
+        var result = LoopBranchLayouts.Create().LayOut(module);
 
         var bodies = Bodies(result.Module);
         Assert.Equal([.. NoLocals, .. plain.Code, End], bodies[0]);
@@ -567,7 +567,7 @@ public sealed class WasmLoopBranchLayoutTests
         var module = Module(Types, [new(0, NoLocals, Code(Op(Loop, Empty), Get(0), Op(BrIf, 1, Br, 0, End)))],
             (section, [0x00]));
 
-        var exception = Assert.Throws<CompilerException>(() => new WasmLoopBranchLayout().LayOut(module));
+        var exception = Assert.Throws<CompilerException>(() => LoopBranchLayouts.Create().LayOut(module));
 
         Assert.Contains(section, exception.Message, StringComparison.Ordinal);
     }
@@ -609,7 +609,7 @@ public sealed class WasmLoopBranchLayoutTests
             ? Module(Types, [new(9, NoLocals, code)])
             : Module(Types, [new(0, NoLocals, code)]);
 
-        var exception = Assert.Throws<CompilerException>(() => new WasmLoopBranchLayout().LayOut(module));
+        var exception = Assert.Throws<CompilerException>(() => LoopBranchLayouts.Create().LayOut(module));
 
         Assert.Contains(message, exception.Message, StringComparison.Ordinal);
     }
@@ -619,8 +619,8 @@ public sealed class WasmLoopBranchLayoutTests
     {
         var module = Module(Types, [new(0, NoLocals, Code(Op(Loop, Empty), Get(0), Op(BrIf, 2, Br, 0, End)))]);
 
-        Assert.Throws<CompilerException>(() => new WasmLoopBranchLayout().LayOut(module));
-        Assert.Throws<ArgumentNullException>(() => new WasmLoopBranchLayout().LayOut(null!));
+        Assert.Throws<CompilerException>(() => LoopBranchLayouts.Create().LayOut(module));
+        Assert.Throws<ArgumentNullException>(() => LoopBranchLayouts.Create().LayOut(null!));
     }
 
     [Fact]
@@ -628,22 +628,22 @@ public sealed class WasmLoopBranchLayoutTests
     {
         var module = Module(Types, [new(0, NoLocals, Code(Op(Loop, Empty), Get(0), Op(BrIf, 1, Br, 0, End)))]);
         var files = new MemoryFiles { ["in.wasm"] = module };
-        var editor = new WasmCoreModuleLoopBranchLayoutEditor(files, files, new WasmLoopBranchLayout());
+        var editor = new WasmCoreModuleLoopBranchLayoutEditor(files, files, LoopBranchLayouts.Create());
 
         var counts = editor.LayOut("in.wasm", "out.wasm");
 
         Assert.Equal(new WasmLoopBranchLayoutCounts(Exits: 1), counts);
-        Assert.Equal(new WasmLoopBranchLayout().LayOut(module).Module, files["out.wasm"]);
+        Assert.Equal(LoopBranchLayouts.Create().LayOut(module).Module, files["out.wasm"]);
         Assert.Throws<ArgumentException>(() => editor.LayOut(" ", "out.wasm"));
         Assert.Throws<ArgumentException>(() => editor.LayOut("in.wasm", " "));
-        var layout = new WasmLoopBranchLayout();
+        var layout = LoopBranchLayouts.Create();
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleLoopBranchLayoutEditor(null!, files, layout));
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleLoopBranchLayoutEditor(files, null!, layout));
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleLoopBranchLayoutEditor(files, files, null!));
     }
 
     private static WasmLoopBranchLayoutResult LayOut(LoopLayoutFunction function) =>
-        new WasmLoopBranchLayout().LayOut(Module(Types, [function]));
+        LoopBranchLayouts.Create().LayOut(Module(Types, [function]));
 
     private static byte[] Single(WasmLoopBranchLayoutResult result) => Assert.Single(Bodies(result.Module));
 

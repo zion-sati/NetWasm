@@ -7,197 +7,156 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
+using static DispatcherFixtures;
+
+// The planner over fakes of its three actors: what it asks of each, and the table it builds of their answers.
 public sealed class DispatcherBranchTablePlannerTests
 {
-    private static readonly ImmutableArray<int> TopologicalOrder =
-        [7, 5, 6, 3, 2, 1, 4, 0];
+    private readonly Orderer _blocks = new();
+    private readonly Admission _admission = new();
+    private readonly Transitions _transitions = new();
 
-    private readonly DispatcherBranchTablePlanner _planner = new();
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ConstructorRejectsMissingDependency(int missing) =>
+        Assert.Throws<ArgumentNullException>(() => new DispatcherBranchTablePlanner(
+            missing == 0 ? null! : _blocks,
+            missing == 1 ? null! : _admission,
+            missing == 2 ? null! : _transitions));
 
     [Fact]
-    public void DenseForwardChainUsesReverseLayoutAndDirectTransitions()
+    public void RejectsAMissingDispatcher() => Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
+
+    // The cases are the exits, then the blocks in the order they are given, and admission is asked of exactly those.
+    [Fact]
+    public void AdmissionIsAskedOfTheExitsThenTheOrderedBlocks()
     {
-        var dispatcher = Dispatcher(Enumerable.Range(0, 32)
-            .Select(index => Block(index, index == 31 ? null : index + 1)));
+        var dispatcher = Dispatcher([Block(0, null), Block(1, null)], EmptyExit(5));
+        _blocks.Order = new([Block(1, null), Block(0, null)], IsAcyclic: true);
+        _admission.Admit = false;
 
-        var plan = Assert.IsType<DispatcherBranchTablePlan>(
-            Plan(dispatcher));
+        Assert.Null(Planner().Plan(dispatcher));
 
-        Assert.Equal(Enumerable.Range(0, 32).Reverse(),
-            plan.Cases.Select(item => item.Target));
-        Assert.Equal(0U, plan.Targets[0]);
-        Assert.Equal(31U, plan.Targets[31]);
-        var first = Assert.Single(plan.Cases.Where(item => item.Target == 0));
-        Assert.Equal(0U, first.WhenTrue!.DirectBranchDepth);
-        Assert.Null(first.WhenFalse);
-        var terminal = Assert.Single(plan.Cases.Where(item => item.Target == 31));
-        Assert.Null(terminal.WhenTrue);
+        Assert.Same(dispatcher, _admission.AskedDispatcher);
+        Assert.Equal([5, 1, 0], _admission.AskedCandidates.Select(candidate => candidate.Target));
+        Assert.True(_admission.AskedAcyclic);
+        Assert.Empty(_transitions.Asked);
     }
 
     [Fact]
-    public void DenseConditionalForkPlansBothDirectDepths()
+    public void TheOrdersAcyclicFlagIsPassedToAdmission()
     {
-        var blocks = Enumerable.Range(0, 32)
-            .Select(index => index == 0
-                ? Block(index, 1, 2)
-                : Block(index, null));
+        _blocks.Order = new([Block(0, null)], IsAcyclic: false);
+        _admission.Admit = false;
 
-        var plan = Assert.IsType<DispatcherBranchTablePlan>(
-            Plan(Dispatcher(blocks)));
-        var fork = Assert.Single(plan.Cases.Where(item => item.Target == 0));
+        Planner().Plan(Dispatcher([Block(0, null)]));
 
-        Assert.Equal(0U, fork.WhenTrue!.DirectBranchDepth);
-        Assert.Equal(1U, fork.WhenFalse!.DirectBranchDepth);
+        Assert.False(_admission.AskedAcyclic);
     }
 
     [Fact]
-    public void DenseCycleRetainsRedispatchBackedge()
+    public void TheBlocksAreOrderedFromTheDispatchersBlocks()
     {
-        var blocks = Enumerable.Range(0, 32)
-            .Select(index => Block(index, (index + 1) % 32));
+        var blocks = new[] { Block(0, 1), Block(1, null) };
+        _blocks.Order = new([.. blocks], IsAcyclic: true);
 
-        var plan = Assert.IsType<DispatcherBranchTablePlan>(
-            Plan(Dispatcher(blocks)));
-        var backedge = Assert.Single(plan.Cases.Where(item => item.Target == 31));
+        Planner().Plan(Dispatcher(blocks));
 
-        Assert.Equal(new StructuredBlockId(0), backedge.WhenTrue!.Target);
-        Assert.Null(backedge.WhenTrue.DirectBranchDepth);
+        Assert.Equal(blocks, _blocks.Asked);
     }
 
     [Fact]
-    public void SmallAcyclicDispatcherUsesTopologicalLayout()
+    public void ATargetTwoCasesShareIsNoTable()
     {
-        var blocks = new[]
+        _blocks.Order = new([Block(0, null)], IsAcyclic: true);
+
+        Assert.Null(Planner().Plan(Dispatcher([Block(0, null)], EmptyExit(0))));
+        Assert.Empty(_transitions.Asked);
+    }
+
+    // Case i of n answers its target with the depth n - i - 1; every other target of the table is sent past the last case.
+    [Fact]
+    public void TheTableSendsEachCasesTargetToItsDepthAndAnyOtherPastTheLast()
+    {
+        var dispatcher = Dispatcher([Block(0, null), Block(4, 0, 2)], EmptyExit(2));
+        _blocks.Order = new([Block(4, 0, 2), Block(0, null)], IsAcyclic: true);
+
+        var plan = Planner().Plan(dispatcher)!;
+
+        Assert.Equal([0U, 3U, 2U, 3U, 1U], plan.Targets);
+        Assert.Equal([2, 4, 0], plan.Cases.Select(item => item.Target));
+        Assert.NotNull(plan.Cases[0].Exit);
+        Assert.Null(plan.Cases[0].Block);
+        Assert.Null(plan.Cases[1].Exit);
+        Assert.Equal(Block(4, 0, 2), plan.Cases[1].Block);
+    }
+
+    // Each case's transitions are planned from its own position in the table, an exit's, which has none, as no transition.
+    [Fact]
+    public void EachCasesTransitionsArePlannedFromItsPosition()
+    {
+        var dispatcher = Dispatcher([Block(0, null), Block(4, 0, 2)], EmptyExit(2));
+        _blocks.Order = new([Block(4, 0, 2), Block(0, null)], IsAcyclic: true);
+
+        var plan = Planner().Plan(dispatcher)!;
+
+        Assert.Equal(
+            [(null, 0), (null, 0), (new StructuredBlockId(0), 1), (new StructuredBlockId(2), 1), (null, 2), (null, 2)],
+            _transitions.Asked);
+        Assert.Equal(new DispatcherTransitionPlan(new StructuredBlockId(0), 1U), plan.Cases[1].WhenTrue);
+        Assert.Equal(new DispatcherTransitionPlan(new StructuredBlockId(2), 1U), plan.Cases[1].WhenFalse);
+        Assert.Null(plan.Cases[0].WhenTrue);
+        Assert.Null(plan.Cases[2].WhenFalse);
+    }
+
+    private DispatcherBranchTablePlanner Planner() => new(_blocks, _admission, _transitions);
+
+    private sealed class Orderer : IDispatcherBlockOrderer
+    {
+        public DispatcherBlockOrder? Order { get; set; }
+
+        public ImmutableArray<StructuredDispatcherBlock> Asked { get; private set; }
+
+        DispatcherBlockOrder IDispatcherBlockOrderer.Order(ImmutableArray<StructuredDispatcherBlock> blocks)
         {
-            Block(0, 4),
-            Block(1, 2),
-            Block(2, 3),
-            Block(3, 6),
-            Block(4, 1),
-            Block(5, 7),
-            Block(6, 5),
-            Block(7, null),
-        };
-
-        var plan = Assert.IsType<DispatcherBranchTablePlan>(
-            Plan(Dispatcher(blocks)));
-
-        Assert.Equal(TopologicalOrder,
-            plan.Cases.Select(item => item.Target));
-        Assert.All(plan.Cases.Where(item => item.WhenTrue is not null),
-            item => Assert.NotNull(item.WhenTrue!.DirectBranchDepth));
+            Asked = blocks;
+            return Order ?? new(blocks, IsAcyclic: true);
+        }
     }
 
-    [Fact]
-    public void SmallCyclicDispatcherUsesLinearFallback()
+    private sealed class Admission : IDispatcherTableAdmission
     {
-        var blocks = Enumerable.Range(0, 8)
-            .Select(index => Block(index, (index + 1) % 8));
+        public bool Admit { get; set; } = true;
 
-        Assert.Null(Plan(Dispatcher(blocks)));
+        public StructuredDispatcher? AskedDispatcher { get; private set; }
+
+        public ImmutableArray<DispatcherCandidate> AskedCandidates { get; private set; }
+
+        public bool AskedAcyclic { get; private set; }
+
+        public bool Admits(StructuredDispatcher dispatcher, ImmutableArray<DispatcherCandidate> candidates, bool isAcyclic)
+        {
+            AskedDispatcher = dispatcher;
+            AskedCandidates = candidates;
+            AskedAcyclic = isAcyclic;
+            return Admit;
+        }
     }
 
-    [Fact]
-    public void EmptyExitCanBeThreadedDirectly()
+    private sealed class Transitions : IDispatcherTransitionPlanner
     {
-        var exit = new StructuredDispatcherExit(
-            new StructuredBlockId(32),
-            StructuredSequence.Empty);
-        var blocks = Enumerable.Range(0, 32)
-            .Select(index => Block(index, index == 0 ? 32 : null));
+        public List<(StructuredBlockId? Target, int SourceIndex)> Asked { get; } = [];
 
-        var plan = Assert.IsType<DispatcherBranchTablePlan>(
-            Plan(Dispatcher(blocks, exit)));
-        var entry = Assert.Single(plan.Cases.Where(item => item.Target == 0));
-
-        Assert.Equal(31U, entry.WhenTrue!.DirectBranchDepth);
-        // A branch straight to an exit leaves the dispatcher; one to a block does not.
-        Assert.True(entry.WhenTrue.LeavesDispatcher);
-        Assert.All(plan.Cases.Where(item => item.Block is not null && item.WhenTrue is { DirectBranchDepth: not null }
-                && item.WhenTrue.Target.Value != 32),
-            item => Assert.False(item.WhenTrue!.LeavesDispatcher));
+        public DispatcherTransitionPlan? Plan(
+            StructuredBlockId? target,
+            int sourceIndex,
+            ImmutableArray<DispatcherCandidate> candidates,
+            IReadOnlyDictionary<int, int> indices)
+        {
+            Asked.Add((target, sourceIndex));
+            return target is { } successor ? new DispatcherTransitionPlan(successor, (uint)sourceIndex) : null;
+        }
     }
-
-    [Fact]
-    public void PopulatedExitRetainsRedispatchTransition()
-    {
-        var exit = new StructuredDispatcherExit(
-            new StructuredBlockId(32),
-            new StructuredSequence([new StructuredCode(Occurrence(40))]));
-        var blocks = Enumerable.Range(0, 32)
-            .Select(index => Block(index, index == 0 ? 32 : null));
-
-        var plan = Assert.IsType<DispatcherBranchTablePlan>(
-            Plan(Dispatcher(blocks, exit)));
-        var entry = Assert.Single(plan.Cases.Where(item => item.Target == 0));
-
-        Assert.Null(entry.WhenTrue!.DirectBranchDepth);
-    }
-
-    [Fact]
-    public void SmallDispatcherUsesLinearFallback()
-    {
-        Assert.Null(Plan(Dispatcher(
-            Enumerable.Range(0, 31).Select(index => Block(index, null)))));
-    }
-
-    [Fact]
-    public void SparseDispatcherUsesLinearFallback()
-    {
-        var blocks = Enumerable.Range(0, 31)
-            .Append(128)
-            .Select(index => Block(index, null));
-
-        Assert.Null(Plan(Dispatcher(blocks)));
-    }
-
-    [Fact]
-    public void NegativeTargetUsesLinearFallback()
-    {
-        var blocks = Enumerable.Range(0, 31)
-            .Prepend(-1)
-            .Select(index => Block(index, null));
-
-        Assert.Null(Plan(Dispatcher(blocks)));
-    }
-
-    [Fact]
-    public void DuplicateTargetUsesLinearFallback()
-    {
-        var duplicate = new StructuredDispatcherExit(
-            new StructuredBlockId(0),
-            StructuredSequence.Empty);
-
-        Assert.Null(Plan(Dispatcher(
-            Enumerable.Range(0, 32).Select(index => Block(index, null)),
-            duplicate)));
-    }
-
-    [Fact]
-    public void RejectsMissingDispatcher()
-    {
-        Assert.Throws<ArgumentNullException>(() => Plan(null!));
-    }
-
-    private static StructuredDispatcher Dispatcher(
-        IEnumerable<StructuredDispatcherBlock> blocks,
-        params StructuredDispatcherExit[] exits) => new(
-        new StructuredBlockId(0),
-        blocks.ToImmutableArray(),
-        exits.ToImmutableArray());
-
-    private DispatcherBranchTablePlan? Plan(StructuredDispatcher dispatcher) =>
-        ((IDispatcherBranchTablePlanner)_planner).Plan(dispatcher);
-
-    private static StructuredDispatcherBlock Block(
-        int index,
-        int? whenTrue,
-        int? whenFalse = null) => new(
-        Occurrence(index),
-        whenTrue is { } trueTarget ? new StructuredBlockId(trueTarget) : null,
-        whenFalse is { } falseTarget ? new StructuredBlockId(falseTarget) : null);
-
-    private static StructuredBlockOccurrence Occurrence(int index) => new(
-        new StructuredBlockId(index),
-        StructuredBlockRole.Owner);
 }

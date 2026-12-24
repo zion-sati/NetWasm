@@ -423,8 +423,7 @@ public sealed class EntryPointEmitterTests
         var state = new ExceptionObjectStateReader(
             layouts,
             layouts, new ExceptionFieldLayoutResolver(
-            layouts,
-            program,
+            new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()),
             program,
             layouts));
         var terminal = new ManagedTerminalExceptionBoundaryEmitter(

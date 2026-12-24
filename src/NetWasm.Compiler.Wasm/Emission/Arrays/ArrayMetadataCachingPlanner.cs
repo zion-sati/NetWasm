@@ -13,10 +13,13 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
 internal sealed class ArrayMetadataCachingPlanner(
-    IArgumentSignatureTypeResolver arguments) : IArrayMetadataCachingPlanner
+    IArgumentSignatureTypeResolver arguments,
+    IArrayAccessOriginCollector origins) : IArrayMetadataCachingPlanner
 {
     private readonly IArgumentSignatureTypeResolver _arguments = arguments ??
         throw new ArgumentNullException(nameof(arguments));
+    private readonly IArrayAccessOriginCollector _origins = origins ??
+        throw new ArgumentNullException(nameof(origins));
 
     public ArrayMetadataCachingPlan Plan(StructuredMethod method, bool enabled, bool hoistNullChecks = false)
     {
@@ -29,9 +32,8 @@ internal sealed class ArrayMetadataCachingPlanner(
         var loopOffsets = new HashSet<int>();
         var loopEntries = new Dictionary<StructuredBlockId, HashSet<int>>();
         var preTested = new HashSet<StructuredBlockId>();
-        var nestedLoops = new HashSet<StructuredBlockId>();
-        new LoopOffsetCollection(method, loopEntries, preTested, nestedLoops)
-            .Walk(method.Body, new(Repeating: false, Enclosed: false, loopOffsets));
+        new LoopOffsetCollection(method, loopEntries, preTested)
+            .Walk(method.Body, new(Repeating: false, loopOffsets));
         if (loopOffsets.Count == 0)
         {
             return ArrayMetadataCachingPlan.Empty;
@@ -73,7 +75,7 @@ internal sealed class ArrayMetadataCachingPlanner(
             }
         }
 
-        var accesses = ArrayAccessOrigins.Collect(method, candidates);
+        var accesses = _origins.Collect(method, candidates);
 
         var selected = accesses.Where(pair => loopOffsets.Contains(pair.Key))
             .Select(pair => pair.Value).ToImmutableHashSet();
@@ -97,26 +99,14 @@ internal sealed class ArrayMetadataCachingPlanner(
             candidate.Describes(method.Header.Instructions, method.Header.Locals, method.Header.LocalSignatureTypes)
             ? candidate
             : null;
-        // Method entry snapshots an argument, which holds while it is never stored.
-        var unstoredArguments = selected.Where(slot => slot.IsArgument).ToHashSet();
-        foreach (var instruction in method.Header.Instructions)
-        {
-            if (instruction.Operation == CilOperation.StoreArgument)
-                unstoredArguments.Remove(new(true, CilOperandReader.GetIndex(instruction)));
-        }
+        // Method entry snapshots each argument and each store snapshots its slot, and no loop stores a candidate, so the
+        // snapshot a loop reads is current whenever it starts: a loop entry takes none. Every collector is non-moving, so
+        // a snapshot's data address holds until its slot is stored.
         return new(
             [.. selected.OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index)],
             selectedAccesses)
         {
             Ranks = ranks.Where(pair => selected.Contains(pair.Key)).ToImmutableDictionary(),
-            // Candidates are never stored inside a loop, so the snapshot an
-            // enclosing loop's entry takes holds for every loop inside it.
-            LoopEntries = loopEntries.Where(pair => !nestedLoops.Contains(pair.Key)).ToImmutableDictionary(
-                pair => pair.Key,
-                pair => accesses.Where(access => pair.Value.Contains(access.Key) && selected.Contains(access.Value) &&
-                        !unstoredArguments.Contains(access.Value))
-                    .Select(access => access.Value).Distinct()
-                    .OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index).ToImmutableArray()),
             // An earlier access already proves some of these arrays non-null.
             EntryNullChecks = entryChecks
                 .Select(pair => KeyValuePair.Create(pair.Key, pair.Value
@@ -180,9 +170,8 @@ internal sealed class ArrayMetadataCachingPlanner(
         return checks.ToImmutable();
     }
 
-    // Where a sequence stands: whether it repeats, whether a loop with an entry encloses it (loops inside one are
-    // collected into nestedLoops), and the offsets its repeating code adds to.
-    private readonly record struct LoopScope(bool Repeating, bool Enclosed, HashSet<int> Offsets);
+    // Where a sequence stands: whether it repeats, and the offsets its repeating code adds to.
+    private readonly record struct LoopScope(bool Repeating, HashSet<int> Offsets);
 
     // The offsets of the code that repeats, and each conditional loop's entry offsets, walked without recursion. A
     // conditional loop's body and continue body add to the loop's own offsets, which join the enclosing ones and the
@@ -190,8 +179,7 @@ internal sealed class ArrayMetadataCachingPlanner(
     private sealed class LoopOffsetCollection(
         StructuredMethod method,
         Dictionary<StructuredBlockId, HashSet<int>> loopEntries,
-        HashSet<StructuredBlockId> preTested,
-        HashSet<StructuredBlockId> nestedLoops) : StructuredSequenceWalker<LoopScope>
+        HashSet<StructuredBlockId> preTested) : StructuredSequenceWalker<LoopScope>
     {
         private readonly Stack<HashSet<int>> _loops = new();
 
@@ -217,10 +205,10 @@ internal sealed class ArrayMetadataCachingPlanner(
                     break;
                 case StructuredLoop { Condition: { } condition }:
                     preTested.Add(condition.Block);
-                    EnterLoop(condition, scope);
+                    EnterLoop(condition);
                     break;
                 case StructuredPostTestLoop loop:
-                    EnterLoop(loop.Condition, scope);
+                    EnterLoop(loop.Condition);
                     break;
                 case StructuredDispatcher dispatcher:
                     foreach (var block in dispatcher.Blocks) Add(block.Occurrence, true, scope.Offsets);
@@ -233,16 +221,16 @@ internal sealed class ArrayMetadataCachingPlanner(
             switch (region)
             {
                 case StructuredLoop { Condition: not null } when index < 2:
-                    return new(true, true, _loops.Peek());
+                    return new(true, _loops.Peek());
                 case StructuredLoop { Condition: { } condition }:
                     LeaveLoop(condition, scope);
                     return scope;
                 case StructuredPostTestLoop when index < 2:
-                    return new(true, true, _loops.Peek());
+                    return new(true, _loops.Peek());
                 case StructuredPostTestLoop loop:
                     LeaveLoop(loop.Condition, scope);
                     return scope;
-                // Like a dispatcher, an unconditional loop has no entry condition to snapshot metadata before; its
+                // Like a dispatcher, an unconditional loop has no entry condition to check arrays before; its
                 // body repeats. Its continue and exit bodies are empty (StructuredTargetValidator).
                 case StructuredLoop:
                     return scope with { Repeating = true };
@@ -254,9 +242,8 @@ internal sealed class ArrayMetadataCachingPlanner(
             }
         }
 
-        private void EnterLoop(StructuredBlockOccurrence condition, LoopScope scope)
+        private void EnterLoop(StructuredBlockOccurrence condition)
         {
-            if (scope.Enclosed) nestedLoops.Add(condition.Block);
             _loops.Push(method.Blocks[condition.Block].Instructions.Select(value => value.Offset).ToHashSet());
         }
 

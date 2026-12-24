@@ -12,7 +12,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Kickoffs;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
 
@@ -33,6 +33,15 @@ public interface ICompilationInputReader
 /// </summary>
 public sealed class CompilationInputReader : ICompilationInputReader
 {
+    private readonly IStateMachineKickoffFinder _kickoffs;
+    private readonly IAsyncIteratorMemberFinder _iterators;
+
+    internal CompilationInputReader(IStateMachineKickoffFinder kickoffs, IAsyncIteratorMemberFinder iterators)
+    {
+        _kickoffs = kickoffs ?? throw new ArgumentNullException(nameof(kickoffs));
+        _iterators = iterators ?? throw new ArgumentNullException(nameof(iterators));
+    }
+
     public CompilationInputs Read(MetadataCompilationSnapshot snapshot, CompilationInputs previous)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -58,7 +67,7 @@ public sealed class CompilationInputReader : ICompilationInputReader
         return new((ulong)(digest >> 64), (ulong)digest);
     }
 
-    private static AssemblyInputDetail ReadDetail(ManagedAssembly assembly)
+    private AssemblyInputDetail ReadDetail(ManagedAssembly assembly)
     {
         var reader = assembly.Reader;
         var shape = new ShapeHash(reader);
@@ -69,9 +78,9 @@ public sealed class CompilationInputReader : ICompilationInputReader
         var body = new XxHash128();
         // An async method compiled to a state machine compiles from its MoveNext too (StateMachineRewriter), so its
         // fingerprint covers MoveNext's body: an edit to the method's code changes only MoveNext's IL.
-        var stateMachines = AsyncStateMachineKickoffs.Find(reader);
+        var stateMachines = _kickoffs.Find(reader);
         // So do an async iterator machine's MoveNextAsync and DisposeAsync (AsyncIteratorBodyBuilder).
-        var iterators = AsyncStateMachineKickoffs.FindIteratorMembers(reader);
+        var iterators = _iterators.Find(reader);
         foreach (var handle in reader.MethodDefinitions)
         {
             var method = reader.GetMethodDefinition(handle);

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm;
 
@@ -135,19 +136,21 @@ public sealed class RawBuildImportValidatorTests
         var projector = provider.GetRequiredService<IRawCoreRuntimeImportDeclarationBuilder>();
 
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            null!, catalogs, declarations, modules, plans, signatures, projector));
+            null!, catalogs, declarations, modules, plans, signatures, projector, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            documents, null!, declarations, modules, plans, signatures, projector));
+            documents, null!, declarations, modules, plans, signatures, projector, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            documents, catalogs, null!, modules, plans, signatures, projector));
+            documents, catalogs, null!, modules, plans, signatures, projector, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            documents, catalogs, declarations, null!, plans, signatures, projector));
+            documents, catalogs, declarations, null!, plans, signatures, projector, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            documents, catalogs, declarations, modules, null!, signatures, projector));
+            documents, catalogs, declarations, modules, null!, signatures, projector, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            documents, catalogs, declarations, modules, plans, null!, projector));
+            documents, catalogs, declarations, modules, plans, null!, projector, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
-            documents, catalogs, declarations, modules, plans, signatures, null!));
+            documents, catalogs, declarations, modules, plans, signatures, null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() => new RawBuildImportSourceValidator(
+            documents, catalogs, declarations, modules, plans, signatures, projector, null!));
         Assert.Throws<ArgumentNullException>(() => new RawBuildImportValidator(null!));
     }
 

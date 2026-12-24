@@ -23,12 +23,14 @@ internal sealed class NoDeclaredValueRanges : IDeclaredValueRanges
 
 // A narrow local, argument or return holds only its type's values, as the stores, arguments and returns that may not
 // fit are converted (NarrowingCoercionFinder), and memory of a narrow type holds only its bytes, extended as loaded.
-internal sealed class DeclaredValueRanges(IMethodRepository methods, IFieldRepository fields, ITypeDefinitionResolver types)
+internal sealed class DeclaredValueRanges(
+    IMethodRepository methods, IFieldRepository fields, ITypeDefinitionResolver types, ISlotDeclaredTypeReader slots)
     : IDeclaredValueRanges
 {
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly ITypeDefinitionResolver _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
 
     public IntegerRange? Of(CilMethodBody body, CilInstruction instruction)
     {
@@ -37,7 +39,7 @@ internal sealed class DeclaredValueRanges(IMethodRepository methods, IFieldRepos
         var type = instruction.Operation switch
         {
             CilOperation.LoadLocal => body.LocalSignatureTypes[((CilOperand.Index)instruction.Operand).Value],
-            CilOperation.LoadArgument => DeclaredTypes.Argument(body, ((CilOperand.Index)instruction.Operand).Value),
+            CilOperation.LoadArgument => _slots.Read(body, (true, ((CilOperand.Index)instruction.Operand).Value)),
             CilOperation.LoadField or CilOperation.LoadStaticField => instruction.Operand is CilOperand.FieldInstance field
                 ? field.Value.FieldType
                 : _fields.GetField(((CilOperand.Entity)instruction.Operand).Key).SignatureType,
