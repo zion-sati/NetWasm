@@ -4,7 +4,9 @@
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DelegateAdapter;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using static NetWasm.Compiler.Wasm.Tests.ExpressionIntrinsicEmissionFixture;
@@ -14,52 +16,72 @@ namespace NetWasm.Compiler.Wasm.Tests;
 public sealed class ObjectArrayDelegateAdapterIntrinsicEmitterTests
 {
     [Theory]
-    [InlineData("layouts")]
-    [InlineData("addresses")]
-    [InlineData("types")]
-    [InlineData("objects")]
-    [InlineData("runtimeImports")]
-    [InlineData("exceptions")]
+    [InlineData("plans")]
     [InlineData("roots")]
+    [InlineData("unsupported")]
+    [InlineData("allocation")]
+    [InlineData("fields")]
     public void ConstructorRejectsMissingDependency(string dependency)
     {
-        var fixture = new ExpressionIntrinsicEmissionFixture(false);
-        var error = Assert.Throws<ArgumentNullException>(() => Create(fixture, dependency));
+        var error = Assert.Throws<ArgumentNullException>(() => new ObjectArrayDelegateAdapterIntrinsicEmitter(
+            dependency == "plans" ? null! : new Plans(),
+            dependency == "roots" ? null! : new ExpressionIntrinsicEmissionFixture(false).Roots,
+            dependency == "unsupported" ? null! : new Steps(new List<string>(), "unsupported"),
+            dependency == "allocation" ? null! : new Steps(new List<string>(), "allocation"),
+            dependency == "fields" ? null! : new Steps(new List<string>(), "fields")));
+
         Assert.Equal(dependency, error.ParamName);
     }
 
     [Fact]
-    public void EmitRejectsNullArgumentsBeforePublishingRoots()
+    public void EmitRejectsNullArgumentsBeforeReadingThePlan()
     {
         var fixture = new ExpressionIntrinsicEmissionFixture(false);
-        var emitter = Create(fixture);
+        var plans = new Plans();
+        var emitter = Create(fixture, plans, new List<string>());
+
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, fixture.Writer));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(
             fixture.Request(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate), null!));
-        Assert.Equal(0, fixture.RootCount);
+        Assert.Equal(0, plans.Reads);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void EmitRejectsMissingOrContradictoryPlanBeforeOutput(int defect)
+    [Fact]
+    public void ASupportedPlanPublishesRootsThenAllocatesThenFillsTheDelegate()
     {
         var fixture = new ExpressionIntrinsicEmissionFixture(false);
-        var factory = Method("Factory", defect == 3 ? CliValueKind.I4 : CliValueKind.ManagedReference,
-            parameters: [defect == 2 ? CliValueKind.I4 : CliValueKind.ManagedReference]);
-        var plan = new ObjectArrayDelegateAdapterPlan(
-            defect == 1 ? Method("Other", CliValueKind.ManagedReference, Type("Other")) : factory,
-            Type("Delegate"), Method("Invoke", CliValueKind.I4), Method("Adapter", CliValueKind.I4), true);
-        var request = fixture.Request(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate,
-            factory, defect == 0 ? null : plan);
+        var steps = new List<string>();
+        var plan = Plan(supported: true);
+        var request = fixture.Request(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate, plan.Factory, plan);
 
-        var error = Assert.Throws<CompilerException>(() => Create(fixture).Emit(request, fixture.Writer));
+        Create(fixture, new Plans(plan), steps, onRoots: () => steps.Add("roots")).Emit(request, fixture.Writer);
 
-        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-        Assert.Empty(fixture.Code);
-        Assert.Empty(fixture.Functions.Methods);
+        Assert.Equal(["roots", "allocation", "fields"], steps);
+        Assert.Equal(1, fixture.RootCount);
+        Assert.Same(request.Instruction, fixture.PublishedRequest);
+    }
+
+    [Fact]
+    public void AnUnsupportedPlanPublishesRootsThenCallsTheRejectionTarget()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var steps = new List<string>();
+        var plan = Plan(supported: false);
+        var request = fixture.Request(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate, plan.Factory, plan);
+
+        Create(fixture, new Plans(plan), steps).Emit(request, fixture.Writer);
+
+        Assert.Equal(["unsupported"], steps);
+        Assert.Equal(1, fixture.RootCount);
+    }
+
+    [Fact]
+    public void AContradictoryPlanFailsBeforeAnyRootIsPublished()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var request = fixture.Request(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate);
+
+        Assert.Throws<CompilerException>(() => Create(fixture, new Plans(null), new List<string>()).Emit(request, fixture.Writer));
         Assert.Equal(0, fixture.RootCount);
     }
 
@@ -70,7 +92,7 @@ public sealed class ObjectArrayDelegateAdapterIntrinsicEmitterTests
     [InlineData(true, false, false)]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
-    public void EmitPublishesRootsAndCreatesDelegateOrCallsRejectionTarget(
+    public void ComposedOfItsActorsPublishesRootsAndCreatesDelegateOrCallsRejectionTarget(
         bool memory64,
         bool supported,
         bool scalarFactoryResult)
@@ -78,15 +100,19 @@ public sealed class ObjectArrayDelegateAdapterIntrinsicEmitterTests
         var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
         var factory = Method(
             "Factory",
-            scalarFactoryResult
-                ? CliValueKind.I4
-                : CliValueKind.ManagedReference,
+            scalarFactoryResult ? CliValueKind.I4 : CliValueKind.ManagedReference,
             parameters: [CliValueKind.ManagedReference]);
         var plan = new ObjectArrayDelegateAdapterPlan(factory, Type("Delegate"),
             Method("Invoke", CliValueKind.I4), Method("Adapter", CliValueKind.I4), supported);
         var request = fixture.Request(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate, factory, plan);
 
-        Create(fixture).Emit(request, fixture.Writer);
+        new ObjectArrayDelegateAdapterIntrinsicEmitter(
+            new DelegateAdapterPlanReader(),
+            fixture.Roots,
+            new DelegateAdapterUnsupportedEmitter(),
+            new DelegateAdapterAllocationEmitter(
+                new AddressInstructionEmitter(fixture.Layouts), fixture.Layouts, fixture.Imports, fixture.Exceptions),
+            new DelegateAdapterFieldsEmitter(fixture.Layouts, fixture.Layouts)).Emit(request, fixture.Writer);
 
         Assert.Equal(1, fixture.RootCount);
         Assert.Same(request.Instruction, fixture.PublishedRequest);
@@ -94,46 +120,55 @@ public sealed class ObjectArrayDelegateAdapterIntrinsicEmitterTests
         if (!supported)
         {
             Assert.Equal<WasmInstruction>(
-                [
-                    Local(WasmOpcodes.Call, 71),
-                    WasmInstruction.NoOperand(WasmOpcodes.Unreachable),
-                ],
+                [Local(WasmOpcodes.Call, 71), WasmInstruction.NoOperand(WasmOpcodes.Unreachable)],
                 fixture.Code);
-            Assert.Empty(fixture.Exceptions.Kinds);
-            Assert.Null(fixture.Layouts.ObjectIdentityRequest);
             return;
         }
-
-        Assert.Equal(
-            Local(
-                WasmOpcodes.LocalSet,
-                request.Local(0, CliValueKind.ManagedReference)),
-            fixture.Code[^1]);
-        Assert.Equal(plan.DelegateType, fixture.Layouts.ObjectIdentityRequest);
+        Assert.Equal(Local(WasmOpcodes.LocalSet, request.Local(0, CliValueKind.ManagedReference)), fixture.Code[^1]);
         Assert.Equal([ManagedExceptionKind.OutOfMemory], fixture.Exceptions.Kinds);
-        Assert.Equal(memory64 ? WasmOpcodes.I64Constant : WasmOpcodes.I32Constant, fixture.Code[0].Opcode);
-        Assert.Equal(16, memory64 ? fixture.Code[0].Operand!.Signed64Value : fixture.Code[0].Operand!.SignedValue);
-        Assert.Equal(Local(WasmOpcodes.Call, fixture.Imports.Resolve(RuntimeImportSymbol.Allocate)), fixture.Code[2]);
-        Assert.Equal(Local(WasmOpcodes.LocalGet, request.Instruction.Context.ObjectTemporary), fixture.Code[4]);
-        Assert.Equal(memory64 ? WasmOpcodes.I64EqualZero : WasmOpcodes.I32EqualZero, fixture.Code[5].Opcode);
-        Assert.Equal(WasmOpcodes.If, fixture.Code[6].Opcode);
-        Assert.Equal(WasmOpcodes.Throw, fixture.Code[7].Opcode);
-        Assert.Equal(WasmOpcodes.End, fixture.Code[8].Opcode);
-        var targetStore = fixture.Code.Single(i => i.Operand?.Offset == fixture.Layouts.DelegateTargetOffset &&
-            i.Opcode == (memory64 ? WasmOpcodes.I64Store : WasmOpcodes.I32Store));
-        Assert.Equal((uint)(memory64 ? 3 : 2), targetStore.Operand!.Alignment);
         Assert.Equal(Local(WasmOpcodes.LocalGet, request.Local(0, CliValueKind.ManagedReference)), fixture.Code[10]);
-        Assert.Equal(WasmOpcodes.I32Store, fixture.Code[14].Opcode);
-        Assert.Equal((uint)fixture.Layouts.DelegateMethodIdOffset, fixture.Code[14].Operand!.Offset);
         Assert.Equal(71, fixture.Code[13].Operand!.SignedValue);
+        Assert.Equal(WasmOpcodes.I32Store, fixture.Code[14].Opcode);
     }
 
-    private static ObjectArrayDelegateAdapterIntrinsicEmitter Create(ExpressionIntrinsicEmissionFixture fixture, string? missing = null) => new(
-        missing == "layouts" ? null! : fixture.Layouts,
-        missing == "addresses" ? null! : new AddressInstructionEmitter(fixture.Layouts),
-        missing == "types" ? null! : fixture.Layouts,
-        missing == "objects" ? null! : fixture.Layouts,
-        missing == "runtimeImports" ? null! : fixture.Imports,
-        missing == "exceptions" ? null! : fixture.Exceptions,
-        missing == "roots" ? null! : fixture.Roots);
+    private static ObjectArrayDelegateAdapterPlan Plan(bool supported)
+    {
+        var factory = Method("Factory", CliValueKind.ManagedReference, parameters: [CliValueKind.ManagedReference]);
+        return new(factory, Type("Delegate"), Method("Invoke", CliValueKind.I4), Method("Adapter", CliValueKind.I4), supported);
+    }
+
+    private static ObjectArrayDelegateAdapterIntrinsicEmitter Create(
+        ExpressionIntrinsicEmissionFixture fixture, Plans plans, List<string> steps, Action? onRoots = null) => new(
+        plans,
+        onRoots is null ? fixture.Roots : new Rooted(fixture.Roots, onRoots),
+        new Steps(steps, "unsupported"),
+        new Steps(steps, "allocation"),
+        new Steps(steps, "fields"));
+
+    private sealed class Plans(ObjectArrayDelegateAdapterPlan? plan = null) : IDelegateAdapterPlanReader
+    {
+        public int Reads { get; private set; }
+
+        public ObjectArrayDelegateAdapterPlan Read(RuntimeIntrinsicEmissionRequest request)
+        {
+            Reads++;
+            return plan ?? throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.RuntimeContract, "no plan"));
+        }
+    }
+
+    private sealed class Steps(List<string> steps, string name) :
+        IDelegateAdapterUnsupportedEmitter, IDelegateAdapterAllocationEmitter, IDelegateAdapterFieldsEmitter
+    {
+        public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, ObjectArrayDelegateAdapterPlan plan) =>
+            steps.Add(name);
+    }
+
+    private sealed class Rooted(IRootPublicationEmitter inner, Action onEmit) : IRootPublicationEmitter
+    {
+        public void Emit(InstructionEmissionRequest request, IWasmInstructionWriter code, bool constructorCall = false)
+        {
+            onEmit();
+            inner.Emit(request, code, constructorCall);
+        }
+    }
 }

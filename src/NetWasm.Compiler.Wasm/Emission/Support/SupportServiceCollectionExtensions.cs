@@ -10,6 +10,7 @@ internal static class SupportServiceCollectionExtensions
     public static IServiceCollection AddWasmEmissionSupport(
         this IServiceCollection services)
     {
+        services.AddSingleton<IRuntimeImportCallEmitter, RuntimeImportCallEmitter>();
         services.AddSingleton<AddressInstructionEmitter>();
         services.AddSingleton<IAddressInstructionEmitter>(provider =>
             provider.GetRequiredService<AddressInstructionEmitter>());

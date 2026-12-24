@@ -46,8 +46,7 @@ public sealed class ManagedTerminalExceptionBoundaryEmitterTests
                 layouts,
                 layouts,
                 new ExceptionFieldLayoutResolver(
-                    layouts,
-                    program,
+                    new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()),
                     program,
                     layouts)));
         var buffer = new WasmBinaryBuffer();
@@ -106,7 +105,7 @@ public sealed class ManagedTerminalExceptionBoundaryEmitterTests
             imports,
             new ExceptionPayloadBlockEmitter(layouts),
             new ExceptionObjectStateReader(layouts, layouts,
-                new ExceptionFieldLayoutResolver(layouts, program, program, layouts)));
+                new ExceptionFieldLayoutResolver(new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()), program, layouts)));
         var outputBuffer = new WasmBinaryBuffer();
         var code = new WasmInstructionWriter(new WasmBinaryWriter(outputBuffer));
         ((IManagedTerminalExceptionBoundaryEmitter)emitter).Emit(
@@ -129,8 +128,7 @@ public sealed class ManagedTerminalExceptionBoundaryEmitterTests
         var exceptionState = new ExceptionObjectStateReader(
             layouts,
             layouts, new ExceptionFieldLayoutResolver(
-            layouts,
-            program,
+            new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()),
             program,
             layouts));
         var emitter = new ManagedTerminalExceptionBoundaryEmitter(
@@ -190,8 +188,7 @@ public sealed class ManagedTerminalExceptionBoundaryEmitterTests
         var exceptionState = new ExceptionObjectStateReader(
             layouts,
             layouts, new ExceptionFieldLayoutResolver(
-            layouts,
-            program,
+            new ProgramCoreLibraryTypeFinder(layouts, program, new TypeNamesakeResolver()),
             program,
             layouts));
         var emitter = new ManagedTerminalExceptionBoundaryEmitter(

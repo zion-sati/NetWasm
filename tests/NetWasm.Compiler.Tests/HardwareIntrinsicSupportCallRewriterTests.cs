@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Tests;
 // them at every level, before the constant-branch rules remove what they guard; other queries keep their calls.
 public sealed class HardwareIntrinsicSupportCallRewriterTests
 {
-    private static readonly AssemblyIdentity Assembly = new("CoreLib");
+    private static readonly AssemblyIdentity Assembly = new(CoreLibrary.Name);
     private static readonly MethodDefinitionModel Caller = new(
         new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Round", IsStatic: true,
         MethodSignatureModel.Create(CliValueKind.Void), 1);
@@ -44,6 +44,20 @@ public sealed class HardwareIntrinsicSupportCallRewriterTests
 
         Assert.Equal(CilOperation.LoadInt32, rewritten.Instructions[0].Operation);
         Assert.Equal(constant, Assert.IsType<CilOperand.ConstantI4>(rewritten.Instructions[0].Operand).Value);
+    }
+
+    // A program's own Vector128 is its own type: its getter is not CoreLib's, so the call stays whatever constant it reads.
+    [Theory]
+    [InlineData("System.Runtime.Intrinsics.Vector128", 1)]
+    [InlineData("System.Numerics.Vector", 1)]
+    [InlineData("System.Runtime.Intrinsics.Vector256", 0)]
+    public void AProgramsOwnVectorTypeKeepsItsAccelerationCall(string type, int constant)
+    {
+        var body = Body(CilOperation.Call);
+
+        Assert.Same(body, Rewriter(type, "get_IsHardwareAccelerated", true,
+            [new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(constant)), new(1, 2, CilOperation.Return, new CilOperand.None())],
+            new AssemblyIdentity("Program")).Rewrite(body));
     }
 
     // A getter that is no constant (WebAssembly's own PackedSimd.IsSupported, an intrinsic that reads itself), one whose
@@ -88,10 +102,10 @@ public sealed class HardwareIntrinsicSupportCallRewriterTests
         Rewriter(type, name, isStatic).Rewrite(Body(CilOperation.Call));
 
     private static HardwareIntrinsicSupportCallRewriter Rewriter(string type, string name, bool isStatic,
-        CilInstruction[]? calleeBody = null)
+        CilInstruction[]? calleeBody = null, AssemblyIdentity? declaringAssembly = null)
     {
         var signature = MethodSignatureModel.Create(CliValueKind.I4);
-        var definition = new MethodDefinitionModel(new(Assembly, 0x06000002), new(Assembly, 0x02000002), name,
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000002), new(declaringAssembly ?? Assembly, 0x02000002), name,
             isStatic, signature, 0);
         var target = new MethodInstanceModel(definition,
             CliTypeIdentity.Named(Assembly, "Fixtures", "Query", isValueType: false), [], signature);

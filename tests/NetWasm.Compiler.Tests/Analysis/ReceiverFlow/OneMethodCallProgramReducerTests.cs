@@ -102,7 +102,7 @@ public sealed class OneMethodCallProgramReducerTests
         var other = Method(Open, 13, isVirtual: false);
         var program = ConstantArgumentProgramReducerTests.Program(Managed(Caller, body)) with
         {
-            DispatchCallSites = sites.ToImmutableDictionary(StringComparer.Ordinal),
+            DispatchCallSites = sites.ToImmutableDictionary(StringComparer.Ordinal).ToProgramDictionary(),
         };
         program = program with
         {

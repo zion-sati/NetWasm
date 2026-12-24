@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
@@ -33,9 +34,12 @@ internal static class InstructionEmissionServiceCollectionExtensions
         services.AddSingleton<IValueCopyEmitter>(provider =>
             new SmallValueCopyEmitter(provider.GetRequiredService<BulkValueCopyEmitter>()));
         services.AddSingleton<IImplicitExceptionEmitter, ImplicitExceptionEmitter>();
+        services.AddSingleton<IReceiverNullProver, ReceiverNullProver>();
         services.AddSingleton<IRectangularArrayFailureEmitter, RectangularArrayFailureEmitter>();
         services.AddSingleton<IExceptionPayloadBlockEmitter,
             ExceptionPayloadBlockEmitter>();
+        services.TryAddSingleton<ITypeNamesakeResolver, TypeNamesakeResolver>();
+        services.AddSingleton<IProgramCoreLibraryTypeFinder, ProgramCoreLibraryTypeFinder>();
         services.AddSingleton<IExceptionFieldLayoutResolver,
             ExceptionFieldLayoutResolver>();
         services.AddSingleton<IExceptionObjectStateReader, ExceptionObjectStateReader>();

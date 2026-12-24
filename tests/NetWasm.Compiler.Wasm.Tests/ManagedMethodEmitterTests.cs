@@ -5,6 +5,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
@@ -22,6 +23,7 @@ using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
 public sealed class ManagedMethodEmitterTests
 {
@@ -295,6 +297,49 @@ public sealed class ManagedMethodEmitterTests
         Assert.Equal(1, calls);
     }
 
+    // An argument read in place has no address, so a filter environment that captured it would copy from one of its fields.
+    [Fact]
+    public void TheFilterEnvironmentIsPlannedWithoutTheRootsOfAnArgumentReadInPlace()
+    {
+        var program = new FakeProgram();
+        var method = program.GetMethod(EntryKey);
+        var structured = Structure(program, method,
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return));
+        RootSource inPlace = new(RootSourceKind.Argument, 0, 8);
+        RootSource kept = new(RootSourceKind.Argument, 1);
+        var roots = new MethodRootMap(EntryKey,
+            ImmutableDictionary<RootSource, int>.Empty.Add(inPlace, 0).Add(kept, 1),
+            ImmutableDictionary<int, SafepointRootMap>.Empty.Add(1, new(1, [inPlace, kept], [])));
+        var filters = new RecordingFilterEnvironments();
+
+        EmitThroughContract(
+            CreateEmitter(program, frames: new RecordingFrameEntry(), filterEnvironments: filters, fieldArguments: new ConfinesTheFirstArgument()),
+            method, structured, roots, null, (code, _, _) => code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable)));
+
+        Assert.NotNull(filters.Roots);
+        Assert.Equal([kept], filters.Roots.Safepoints[1].Roots);
+    }
+
+    private sealed class RecordingFilterEnvironments : IFilterEnvironmentLayoutPlanner
+    {
+        public MethodRootMap? Roots { get; private set; }
+
+        public FilterEnvironmentLayout Create(StructuredMethod method, ValueFrameLayout valueLayout, MethodRootMap rootMap)
+        {
+            Roots = rootMap;
+            return FilterEnvironmentLayout.Empty;
+        }
+    }
+
+    private sealed class ConfinesTheFirstArgument : IFieldArgumentPlanner
+    {
+        public FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
+            StructResultShape? returnShape, IReadOnlySet<int> laneLocals) =>
+            new([0, 1], ImmutableDictionary<int, FieldArgument>.Empty, ImmutableDictionary<int, FieldArgument>.Empty, [],
+                ImmutableDictionary<int, (int, CliValueKind)>.Empty, ImmutableDictionary<(int, int), int>.Empty, [],
+                ImmutableDictionary<int, int>.Empty, [0]);
+    }
+
     private static IManagedMethodEmitter ThroughContract(IManagedMethodEmitter emitter) => emitter;
 
     private static ManagedMethodEmitter CreateEmitter(
@@ -302,7 +347,9 @@ public sealed class ManagedMethodEmitterTests
         IValueFrameLayoutPlanner? valueFrames = null,
         ITerminalBranchValueFramePlanner? branchFrames = null,
         IMethodFrameEntryEmitter? frames = null,
-        IStructResultClassifier? structResults = null)
+        IStructResultClassifier? structResults = null,
+        IFilterEnvironmentLayoutPlanner? filterEnvironments = null,
+        IFieldArgumentPlanner? fieldArguments = null)
     {
         var layouts = new RecordingLayoutProvider();
         var imports = WasmRuntimeImports.CreateCatalog();
@@ -312,31 +359,32 @@ public sealed class ManagedMethodEmitterTests
             layouts,
             new ManagedMethodFunctionTypeResolver(),
             valueFrames ?? CreateValueFrameLayoutPlanner(program, layouts),
-            new FilterEnvironmentLayoutPlanner(
+            filterEnvironments ?? new FilterEnvironmentLayoutPlanner(
                 layouts,
                 layouts,
                 CreateArgumentTypes(program),
                 types,
-                new ExceptionGroupEnumerator()),
-            new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Captures()),
+            ExceptionGroupShapes.Enumerator(),
             frameEntry,
             new GeneratedFunctionWriterFactory(),
-            new InstructionCountingWriterFactory(), branchFrames ?? new TerminalBranchValueFramePlanner(CreateArgumentSignatureTypes(program)),
-            new ArrayMetadataCachingPlanner(types),
-            new ArrayLengthRunPlanner(types),
-            new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
-                new ImplicitExceptionEmitter(layouts)),
-            new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysis(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
-            new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(),
-            new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
-                new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), layouts),
-                new LazyRootFramePlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
+            new InstructionCountingWriterFactory(), branchFrames ?? TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
+            new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+            new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
+            new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
+            new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
+            new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new DeferredRootSelector()), new AuthoritativeRootLayoutPlanner(),
+            new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+                new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), layouts, new DeferredRootSelector()),
+                LazyRootFramePlannerFactory.Create(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                     new FallbackPublicationClassifier()),
-                new RootValueElisionPlanner(new StructuredBlockPredecessorReader()),
+                new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
-            new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
+            new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
+                new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
             TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
-            new EmittedCallSiteReader(new WasmIndexOperandScanner()), structResults: structResults);
+            new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(), structResults: structResults,
+            fieldArgumentPlanner: fieldArguments);
     }
 
     private sealed class EmptyFloatingCallPlanner : IScalarCallLifetimePlanner

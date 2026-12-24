@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.RuntimeAsyncAwaits;
 
@@ -39,7 +40,7 @@ internal interface IRuntimeAsyncEntryBuilder
 // of a method no direct call reaches then has the one caller, which the optimizer inlines.
 internal sealed class RuntimeAsyncEntryBuilder(
     Func<IRuntimeAsyncMemberResolver> members,
-    IMethodRepository methods,
+    IRuntimeAsyncBodyResolver bodies,
     ICilBodyLayout layout,
     IRuntimeAsyncCatchEmitter catches,
     ISymbolFormatter symbols) : IRuntimeAsyncEntryBuilder
@@ -56,7 +57,7 @@ internal sealed class RuntimeAsyncEntryBuilder(
             "is a runtime-async method (MethodImplOptions.Async) that returns neither a Task nor a ValueTask",
             symbols.Format(method.Definition)));
         var overrides = method.Definition.IsVirtual;
-        var body = RuntimeAsyncBodies.For(methods, method);
+        var body = bodies.Resolve(method);
         var mode = new CilBodyLocal(runtime.Resolve(RuntimeAsyncMember.Helper("TakeCallMode")).Signature.ReturnSignatureType);
         var direct = new CilBodyLocal(CliTypeIdentity.FromStackKind(CliValueKind.I4));
         var execution = new CilBodyLocal(runtime.Resolve(RuntimeAsyncMember.Helper("CaptureExecution")).Signature.ReturnSignatureType);
@@ -85,7 +86,7 @@ internal sealed class RuntimeAsyncEntryBuilder(
                 Call(runtime.Resolve(RuntimeAsyncMember.Helper(helper))), Mark(restored)];
         }
 
-        var firstArgument = method.Definition.IsStatic ? 0 : 1;
+        var firstArgument = method.FirstParameterArgument;
         var arguments = firstArgument + method.Signature.ParameterSignatureTypes.Length;
         // The body's call: the arguments as they came, and the mode.
         CilBodyElement[] CallBody() =>

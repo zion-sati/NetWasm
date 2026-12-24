@@ -18,26 +18,18 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class FilterFuncletEmitter(
 ITargetLayout layouts,
-    IValueFrameLayoutPlanner valueFrames,
     IExceptionPayloadBlockEmitter exceptions,
     IGeneratedFunctionWriterFactory writers,
-    IStructResultScratchPlanner structResultScratch) : IFilterFuncletEmitter
+    IStructResultScratchPlanner structResultScratch,
+    IFilterBodyReader filterBodies) : IFilterFuncletEmitter
 {
-    // A method's filters share its value frame plan: it is planned once per method and plans, not once per filter, so
-    // a method with a filter at every level of its nesting does not plan its whole frame again for each of them.
-    private static readonly ConditionalWeakTable<StructuredMethod, PlannedFrame> s_frames = new();
-
-    private sealed record PlannedFrame(NativeImportPlan? NativeImports, MemberExecutionPlan? MemberExecution,
-        ValueFrameLayout Layout);
-
     public FilterFuncletEmission Emit(
         FilterFunclet filter,
         FilterEnvironmentLayout environment,
         MethodRootMap rootMap,
         IFilterSequenceEmitter emitSequence,
         MemberExecutionPlan? memberExecution = null,
-        OptionalFunctionIndex managedThrowFunction = default,
-        NativeImportPlan? nativeImports = null)
+        OptionalFunctionIndex managedThrowFunction = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(environment);
@@ -61,11 +53,8 @@ ITargetLayout layouts,
         var numericTemporaryI4 = checked(interopHandle + 1);
         var numericTemporaryI8 = checked(numericTemporaryI4 + 1);
         var dispatcherProgramCounter = checked(numericTemporaryI8 + 1);
-        // The filter's frame is its method's, which reserves storage for the method's native calls by their plan.
-        var valueLayout = Frame(filter.Method, nativeImports, memberExecution) with
-        {
-            Size = environment.Size,
-        };
+        // The filter's frame is its method's, laid out once, by the method.
+        var valueLayout = environment.Storage with { Size = environment.Size };
         // One builder for the locals added below, as MethodEmissionContextFactory does: ImmutableArray.Add copies.
         var localTypes = WasmLocalLayoutPlanner.CreateFilterLocals(header).ToBuilder();
         var anchorLocals = ImmutableDictionary.CreateBuilder<int, int>();
@@ -78,7 +67,7 @@ ITargetLayout layouts,
         // The locals the filter's calls move returned fields through, last, as a method's are.
         var structResults = new Dictionary<CliValueKind, ImmutableArray<int>.Builder>();
         foreach (var kind in structResultScratch.Plan(
-                     FilterCapturedSlots.EnumerateInstructions(filter.Method, filter.Clause.FilterBody), memberExecution))
+                     filterBodies.Read(filter.Method, filter.Clause.FilterBody), memberExecution))
         {
             if (!structResults.TryGetValue(kind, out var ofKind)) structResults.Add(kind, ofKind = ImmutableArray.CreateBuilder<int>());
             ofKind.Add(checked(parameterCount + localTypes.Count));
@@ -162,20 +151,6 @@ ITargetLayout layouts,
         return new(
             output.Snapshots.Read(),
             sequenceEmission.OriginalBlockEmissionCounts);
-    }
-
-    private ValueFrameLayout Frame(StructuredMethod method, NativeImportPlan? nativeImports,
-        MemberExecutionPlan? memberExecution)
-    {
-        if (s_frames.TryGetValue(method, out var planned) &&
-            ReferenceEquals(planned.NativeImports, nativeImports) &&
-            ReferenceEquals(planned.MemberExecution, memberExecution))
-        {
-            return planned.Layout;
-        }
-        var layout = valueFrames.Create(method, nativeImports, memberExecution);
-        s_frames.AddOrUpdate(method, new(nativeImports, memberExecution, layout));
-        return layout;
     }
 
     private void EmitAddressConstant(IWasmInstructionWriter code, int value)

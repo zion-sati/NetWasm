@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Awaits;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 
@@ -24,15 +25,17 @@ internal sealed class AnyRuntimeAsyncMethodMaySuspend : IRuntimeAsyncSuspensionF
 // A runtime-async method can suspend at an await of something that may not be complete: an awaitable or an awaiter (a
 // leaf), a virtual or interface call (whose override may be any lowered method, or not lowered at all), or a direct call
 // of a runtime-async method that can. The facts are the least fixed point over the direct-call graph, each method read
-// as its lowering reads it (RuntimeAsyncSourceReader, RuntimeAsyncAwaits): the components of the graph found from the
+// as its lowering reads it (RuntimeAsyncSourceReader, RuntimeAsyncAwaitClassifier): the components of the graph found from the
 // method asked about (Tarjan's, iteratively), each component suspending when a member has a leaf or virtual await or
 // a direct callee outside it suspends. A method whose source cannot be read is taken to suspend.
 // Cost: each method's source read and classified once, and each direct call followed once, over the methods reached.
 internal sealed class RuntimeAsyncSuspensionFacts(
     IRuntimeAsyncSourceReader sources,
-    Func<IRuntimeAsyncMemberResolver> members) : IRuntimeAsyncSuspensionFacts
+    Func<IRuntimeAsyncMemberResolver> members,
+    IRuntimeAsyncAwaitClassifier awaitClassifier) : IRuntimeAsyncSuspensionFacts
 {
     private readonly Lazy<IRuntimeAsyncMemberResolver> _members = new(members);
+    private readonly IRuntimeAsyncAwaitClassifier _awaits = awaitClassifier ?? throw new ArgumentNullException(nameof(awaitClassifier));
     private readonly Dictionary<string, bool> _known = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
@@ -55,7 +58,6 @@ internal sealed class RuntimeAsyncSuspensionFacts(
         public MethodInstanceModel Method { get; } = method;
         public int Index { get; } = index;
         public int LowLink { get; set; } = index;
-        public bool OnStack { get; set; } = true;
         public bool Leaf { get; set; }
         public List<MethodInstanceModel> Callees { get; } = [];
         public int Next { get; set; }
@@ -90,7 +92,8 @@ internal sealed class RuntimeAsyncSuspensionFacts(
                     Open(callee);
                     continue;
                 }
-                if (reached.OnStack) node.LowLink = Math.Min(node.LowLink, reached.Index);
+                // A method opened and not yet known is on the stack still: its component is open.
+                node.LowLink = Math.Min(node.LowLink, reached.Index);
                 continue;
             }
             path.Pop();
@@ -105,12 +108,11 @@ internal sealed class RuntimeAsyncSuspensionFacts(
             var suspends = false;
             foreach (var member in members)
             {
-                member.OnStack = false;
                 suspends |= member.Leaf;
                 foreach (var callee in member.Callees)
                 {
-                    if (!names.Contains(callee.CanonicalName) && _known.TryGetValue(callee.CanonicalName, out var calleeSuspends))
-                        suspends |= calleeSuspends;
+                    // A callee outside the component closed before it, so its fact is known.
+                    if (!names.Contains(callee.CanonicalName)) suspends |= _known[callee.CanonicalName];
                 }
             }
             foreach (var member in members) _known[member.Method.CanonicalName] = suspends;
@@ -130,7 +132,7 @@ internal sealed class RuntimeAsyncSuspensionFacts(
             node.Leaf = true;
             return;
         }
-        var awaits = RuntimeAsyncAwaits.Classify(body, _members.Value.AsyncHelpers);
+        var awaits = _awaits.Classify(body, _members.Value.AsyncHelpers);
         if (awaits.IsEmpty) return;
         Dictionary<int, CilInstruction>? byOffset = null;
         foreach (var awaited in awaits)
@@ -141,7 +143,7 @@ internal sealed class RuntimeAsyncSuspensionFacts(
                 continue;
             }
             byOffset ??= Index(body);
-            // A direct await's call names its method instance (RuntimeAsyncAwaits.DirectCall).
+            // A direct await's call names its method instance (DirectCallFinder).
             node.Callees.Add(((CilOperand.MethodInstance)byOffset[call].Operand).Value);
         }
     }

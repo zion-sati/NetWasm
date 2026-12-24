@@ -18,9 +18,9 @@ public sealed class VectorLocalLaneStoreRewriterTests
     private static readonly AssemblyIdentity Assembly = new("fixture");
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Single = CliTypeIdentity.Primitive("f4", CliValueKind.F4);
-    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
+    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector4", isValueType: true);
     private static readonly CliTypeIdentity Vector128 = CliTypeIdentity.GenericInstantiation(
-        CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Single]);
+        CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Single]);
 
     [Fact]
     public void AStoreToALaneReplacesTheLaneInTheValue()

@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -205,7 +206,7 @@ public sealed class BoxingInstructionEmitterTests
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target)) { ObjectReferenceOffsets = references ? [4] : [] };
         var addresses = new AddressInstructionEmitter(layouts);
-        var runtimeImports = WasmRuntimeImports.CreateCatalog();
+        var allocationCalls = new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(WasmRuntimeImports.CreateCatalog()));
         var exceptions = new ImplicitExceptionEmitter(layouts);
         var types = CreateTypeOperands(new FakeProgram());
         var unboxes = new BoxedValueUnboxEmitter(
@@ -220,7 +221,7 @@ public sealed class BoxingInstructionEmitterTests
                 exceptions, new KeyedDispatchEmitter()),
             new ValueFrameAddressEmitter(layouts));
         return new BoxingInstructionEmitter(layouts, addresses, layouts, layouts, types,
-            runtimeImports,
+            allocationCalls,
             exceptions,
             new NullableTypeResolver(),
             new NullableBoxEmitter(
@@ -228,7 +229,7 @@ public sealed class BoxingInstructionEmitterTests
                 addresses,
                 layouts,
                 layouts,
-                runtimeImports,
+                allocationCalls,
                 exceptions),
             unboxes);
     }

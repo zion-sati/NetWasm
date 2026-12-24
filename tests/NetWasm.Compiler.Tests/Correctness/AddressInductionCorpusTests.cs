@@ -318,9 +318,10 @@ public sealed class AddressInductionCorpusTests(CorrectnessTestRunner runner)
         var indexed = Compile(assets, assembly, target,
             new WasmOptimizationOverrides(LoopStrengthReduction: ManagedLoopStrengthReduction.Disabled));
 
+        // Ints is the array fill helper, whose counted loop reads its array through a moving reference too.
         string[] loops =
         [
-            "BelowTheReference", "CompareChars", "CountDown", "CounterAfterTheLoop", "NativeBelowTheReference",
+            "BelowTheReference", "CompareChars", "CountDown", "CounterAfterTheLoop", "Ints", "NativeBelowTheReference",
             "SpanBeforeTheStartLoop", "SpanChoice", "SpanPastTheEndLoop", "StepByTwo", "SumWithChoice", "TwoReferences",
         ];
         var actual = string.Join(", ", Advanced(reduced));

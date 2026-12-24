@@ -236,32 +236,13 @@ public sealed class ManagedMemoryEmitterTests
     }
 
     [Fact]
-    public void EvaluationStackLoadAndStoreMoveValuesThroughLocals()
-    {
-        var code = new EmitterTestSupport.RecordingInstructionWriter();
-        var stack = new List<CliValueKind> { CliValueKind.I4 };
-
-        ManagedMemoryEmitter.EmitLoad(
-            code, stack, stackBase: 3, sourceLocal: 7, type: CliValueKind.I8);
-        ManagedMemoryEmitter.EmitStore(
-            code, stack, stackBase: 3, targetLocal: 9);
-
-        Assert.Equal([CliValueKind.I4], stack);
-        Assert.Contains(WasmOpcodes.LocalGet, code.ToArray());
-        Assert.Contains(WasmOpcodes.LocalSet, code.ToArray());
-    }
-
-    [Fact]
     public void NegativeLocalsAndMemoryOffsetsAreRejected()
     {
         var code = new EmitterTestSupport.RecordingInstructionWriter();
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            ManagedMemoryEmitter.EmitLoad(
-                code, [], stackBase: 0, sourceLocal: -1, type: CliValueKind.I4));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            ManagedMemoryEmitter.EmitLoad(
-                code, [], stackBase: -1, sourceLocal: 0, type: CliValueKind.I4));
+            ManagedMemoryEmitter.EmitRootSlotStore(
+                code, WasmTargetLayout.Wasm32, rootFrameLocal: -1, slot: 0, valueLocal: 0));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             ManagedMemoryEmitter.EmitLoadBySize(
                 code, WasmTargetLayout.Wasm32, offset: -1, size: 1));

@@ -1,0 +1,141 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Loops.Elementwise;
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Tests.Analysis.Loops.Elementwise;
+
+// The counter is local 0. Locals 1 and 2 are written in the body, and arguments 0 and 1 are int arrays.
+public sealed class ElementwiseBodyParserTests
+{
+    private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
+    private static readonly CliTypeIdentity Int16 = CliTypeIdentity.Primitive("i2", CliValueKind.I4);
+
+    // An element knows how many of the body's stores ran before it was read, whether a store, a fold or a copy uses it.
+    [Fact]
+    public void ElementsRecordTheStoresBeforeThem()
+    {
+        var body = Parse(
+        [
+            .. Element(1), I(CilOperation.StoreLocal, new CilOperand.Index(2)),
+            Argument(0), Counter(), .. Element(1), I(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32)),
+            .. Fold(CilOperation.Add, Element(0)),
+            Argument(1), Counter(), .. Element(0), I(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32)),
+        ])!;
+
+        Assert.Equal(0, body.Copies[2].StoresBefore);
+        Assert.Equal([0, 1], body.Stores.Select(static store => Assert.IsType<Element>(store.Value).StoresBefore));
+        Assert.Equal(1, Assert.IsType<Element>(Assert.Single(body.Folds).Value).StoresBefore);
+    }
+
+    // Values the loop does not change are computed ahead of it, with everything applied to them.
+    [Theory]
+    [InlineData("a float", new[] { CilOperation.LoadFloat32 }, CliValueKind.F4)]
+    [InlineData("an argument as a float", new[] { CilOperation.LoadArgument, CilOperation.ConvertFloat32 }, CliValueKind.F4)]
+    [InlineData("an argument negated", new[] { CilOperation.LoadArgument, CilOperation.Negate }, CliValueKind.Unknown)]
+    [InlineData("an argument shifted", new[] { CilOperation.LoadArgument, CilOperation.LoadInt32, CilOperation.ShiftLeft }, CliValueKind.Unknown)]
+    public void UnchangedValuesAreHoistedWhole(string value, CilOperation[] operations, CliValueKind kind)
+    {
+        CilInstruction[] code = value switch
+        {
+            "a float" => [I(CilOperation.LoadFloat32, new CilOperand.ConstantF4(2))],
+            "an argument as a float" => [Argument(2), I(CilOperation.ConvertFloat32)],
+            "an argument negated" => [Argument(2), I(CilOperation.Negate)],
+            _ => [Argument(2), Constant(3), I(CilOperation.ShiftLeft)],
+        };
+
+        var stored = Assert.IsType<Invariant>(Assert.Single(Parse(Store([Argument(0)], [Counter()], code))!.Stores).Value);
+
+        Assert.Equal(operations, stored.Code.Select(static instruction => instruction.Operation));
+        Assert.Equal(kind, stored.Kind);
+    }
+
+    // A store is an array's, which one instruction pushes, at the counter plus a small constant.
+    [Theory]
+    [InlineData("an argument as the index")]
+    [InlineData("a constant index")]
+    [InlineData("an index past the largest offset")]
+    [InlineData("a constant as the array")]
+    [InlineData("a converted argument as the array")]
+    [InlineData("a long as the array")]
+    [InlineData("shorts")]
+    public void OtherStoresAreRefused(string shape)
+    {
+        CilInstruction[] array = [Argument(0)], index = [Counter()], value = [Constant(1)];
+
+        Assert.NotNull(Parse(Store(array, index, value)));
+        Assert.Null(Parse(shape switch
+        {
+            "an argument as the index" => Store(array, [Argument(2)], value),
+            "a constant index" => Store(array, [Constant(1)], value),
+            "an index past the largest offset" => Store(array, [Counter(), Constant(65536), I(CilOperation.Add)], value),
+            "a constant as the array" => Store([Constant(0)], index, value),
+            "a converted argument as the array" => Store([Argument(2), I(CilOperation.ConvertInt64)], index, value),
+            "a long as the array" => Store([I(CilOperation.LoadInt64, new CilOperand.ConstantI8(0))], index, value),
+            _ => Store(array, index, value, Int16),
+        }));
+    }
+
+    // A local folds what is added to it, or combined bit by bit, on either side.
+    [Theory]
+    [InlineData(CilOperation.Add, true)]
+    [InlineData(CilOperation.BitwiseAnd, true)]
+    [InlineData(CilOperation.BitwiseOr, true)]
+    [InlineData(CilOperation.BitwiseXor, true)]
+    [InlineData(CilOperation.Subtract, false)]
+    [InlineData(CilOperation.Multiply, false)]
+    [InlineData(CilOperation.Divide, false)]
+    public void LocalsFoldOperationsThatRegroup(CilOperation operation, bool folds)
+    {
+        foreach (var body in new[] { Fold(operation, Element(0)), Assign([.. Element(0), Local(1), I(operation)]) })
+        {
+            var parsed = Parse(body);
+
+            Assert.Equal(folds, parsed is not null);
+            if (parsed is null) continue;
+            var fold = Assert.Single(parsed.Folds);
+            Assert.Equal((1, operation), (fold.Local, fold.Operation));
+            Assert.IsType<Element>(fold.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("the counter")]
+    [InlineData("a constant")]
+    [InlineData("another local plus an element")]
+    [InlineData("an element plus another local")]
+    public void OtherLocalStoresAreRefused(string shape) => Assert.Null(Parse(shape switch
+    {
+        "nothing" => Assign([]),
+        "the counter" => [Constant(1), I(CilOperation.StoreLocal, new CilOperand.Index(0))],
+        "a constant" => Assign([Constant(5)]),
+        "another local plus an element" => Assign([Local(2), .. Element(0), I(CilOperation.Add)]),
+        _ => Assign([.. Element(0), Local(2), I(CilOperation.Add)]),
+    }));
+
+    private static ElementwiseBody? Parse(CilInstruction[] body) =>
+        new ElementwiseBodyParser(new OperandCalledMethodResolver(), new PureMathCallClassifier()).Parse(body, 0, [0, 1, 2]);
+
+    private static CilInstruction[] Store(CilInstruction[] array, CilInstruction[] index, CilInstruction[] value, CliTypeIdentity? type = null) =>
+        [.. array, .. index, .. value, I(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(type ?? Int32))];
+
+    private static CilInstruction[] Fold(CilOperation operation, CilInstruction[] value) => Assign([Local(1), .. value, I(operation)]);
+
+    private static CilInstruction[] Assign(CilInstruction[] value) => [.. value, I(CilOperation.StoreLocal, new CilOperand.Index(1))];
+
+    private static CilInstruction[] Element(int array) =>
+        [Argument(array), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32))];
+
+    private static CilInstruction Counter() => Local(0);
+
+    private static CilInstruction Local(int index) => I(CilOperation.LoadLocal, new CilOperand.Index(index));
+
+    private static CilInstruction Argument(int index) => I(CilOperation.LoadArgument, new CilOperand.Index(index));
+
+    private static CilInstruction Constant(int value) => I(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
+
+    private static CilInstruction I(CilOperation operation, CilOperand? operand = null) => new(0, 0, operation, operand ?? new CilOperand.None());
+}

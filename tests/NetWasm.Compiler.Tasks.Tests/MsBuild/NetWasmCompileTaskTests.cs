@@ -70,6 +70,7 @@ public sealed class NetWasmCompileTaskTests
         task.ManagedLoopStrengthReduction = "Disabled";
         task.ManagedRangeBranchFolding = "Enabled";
         task.ManagedUnwrittenStaticFieldFolding = "Disabled";
+        task.ManagedConstantMathFolding = "Enabled";
 
         Assert.Equal(
             [
@@ -101,6 +102,7 @@ public sealed class NetWasmCompileTaskTests
                 "-managedloopstrengthreduction:Disabled",
                 "-managedrangebranchfolding:Enabled",
                 "-managedunwrittenstaticfieldfolding:Disabled",
+                "-managedconstantmathfolding:Enabled",
             ],
             Lines(task.ResponseFileCommands));
     }
@@ -150,10 +152,10 @@ public sealed class NetWasmCompileTaskTests
         NetWasm.Compiler.Cli.NwcArguments arguments;
         try
         {
-            arguments = NetWasm.Compiler.Cli.NwcArgumentReader.Read(
-                ["@" + responseFile],
-                NetWasm.Compiler.Cli.CompileCliOptions.Names,
-                new NetWasm.Compiler.Cli.SystemTextFileReader());
+            arguments = new NetWasm.Compiler.Cli.NwcArgumentReader(new NetWasm.Compiler.Cli.NwcResponseFileReader(
+                new NetWasm.Compiler.Cli.SystemTextFileReader())).Read(
+                    ["@" + responseFile],
+                    NetWasm.Compiler.Cli.CompileCliOptions.Names);
         }
         finally
         {

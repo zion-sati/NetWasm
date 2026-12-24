@@ -25,7 +25,7 @@ internal enum KnownArgumentUseKind
     // as ldarg numbers the callee's arguments.
     PassedOn,
     // Decided with a constant: compared with ldc.i4 by a comparison or a two-operand branch, switched on as the first
-    // test of a lowered switch (LoweredSwitchTests), or first combined with ldc.i4 by one binary operation whose result
+    // test of a lowered switch (ILoweredSwitchTestReader), or first combined with ldc.i4 by one binary operation whose result
     // is decided so or tested by brtrue or brfalse. A constant argument folds such a use; an object has none.
     ConstantTest,
 }
@@ -52,9 +52,11 @@ internal interface IKnownArgumentUseFinder
         int argument);
 }
 
-internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods) : IKnownArgumentUseFinder
+internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods, IBranchOperandCounter branches, ILoweredSwitchTestReader switchTests) : IKnownArgumentUseFinder
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IBranchOperandCounter _branches = branches ?? throw new ArgumentNullException(nameof(branches));
+    private readonly ILoweredSwitchTestReader _switchTests = switchTests ?? throw new ArgumentNullException(nameof(switchTests));
 
     public ImmutableArray<KnownArgumentUse> Find(
         CilMethodBody body,
@@ -66,7 +68,7 @@ internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods
         ArgumentNullException.ThrowIfNull(validated);
         ArgumentNullException.ThrowIfNull(origins);
         var uses = ImmutableArray.CreateBuilder<KnownArgumentUse>();
-        var switches = new Lazy<Dictionary<int, int>>(() => LoweredSwitchTests.Entries(body.Instructions));
+        var switches = new Lazy<IReadOnlyDictionary<int, int>>(() => _branches.Count(body.Instructions));
         for (var load = 0; load < body.Instructions.Length; load++)
         {
             var instruction = body.Instructions[load];
@@ -92,7 +94,7 @@ internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods
         CilMethodBody body,
         ValidatedControlFlowGraph validated,
         StackSlotOrigins origins,
-        Lazy<Dictionary<int, int>> switches,
+        Lazy<IReadOnlyDictionary<int, int>> switches,
         int load,
         int reader)
     {
@@ -137,11 +139,11 @@ internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods
     // Whether the reader decides on the value `producer` pushed with a constant: a comparison or two-operand branch with
     // ldc.i4 as its other operand, or the dup that heads a lowered switch. The reader is reachable (Use checks the load's
     // reader, and a reachable operation's reader is reachable), so it has an entry stack.
-    private static bool DecidedByConstant(
+    private bool DecidedByConstant(
         CilMethodBody body,
         ValidatedControlFlowGraph validated,
         StackSlotOrigins origins,
-        Lazy<Dictionary<int, int>> switches,
+        Lazy<IReadOnlyDictionary<int, int>> switches,
         int producer,
         int reader)
     {
@@ -156,7 +158,7 @@ internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods
                 CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualSigned or
                 CilOperation.BranchIfLessThanOrEqualUnsigned =>
                 IsConstant(body, Other(origins, instruction, validated.InstructionEntryStacks[instruction.Offset].Length, producer)),
-            CilOperation.Duplicate => LoweredSwitchTests.IsTest(body.Instructions, reader, switches.Value, first: true),
+            CilOperation.Duplicate => _switchTests.Read(body.Instructions, reader, switches.Value, first: true) is not null,
             _ => false,
         };
     }
@@ -177,7 +179,7 @@ internal sealed class KnownArgumentUseFinder(ICalledMethodResolver calledMethods
             return null;
         }
         // The values the call reads, as ldarg numbers them in the callee: its receiver, then its parameters.
-        var count = callee.Signature.ParameterTypes.Length + (callee.Definition.IsStatic ? 0 : 1);
+        var count = callee.ArgumentCount;
         for (var position = 0; position < count; position++)
         {
             if (origins.Producer(call.Offset, depth - count + position) != load)

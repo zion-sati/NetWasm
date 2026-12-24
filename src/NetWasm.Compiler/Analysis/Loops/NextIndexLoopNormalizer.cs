@@ -27,8 +27,10 @@ internal interface INextIndexLoopNormalizer
 // block, whose handler could read it after the bound throws). The next value must be read only by the test and the
 // store, the counter's address never taken, and the bound a short computation that neither reads the counter nor
 // branches. Nothing else may enter the test, so the work is linear in the body.
-internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNormalizer
+internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries, bool enabled) : INextIndexLoopNormalizer
 {
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+
     // A test longer than this is not an enumerator's, which bounds the work per loop.
     private const int MaximumTestLength = 32;
 
@@ -43,8 +45,7 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
         var indices = new Dictionary<int, int>(instructions.Length);
         for (var index = 0; index < instructions.Length; index++) indices[instructions[index].Offset] = index;
         var uses = LocalUses.Of(body);
-        // Each branch target's branches, and where a branch lands or a protected region starts or ends: no rewrite may
-        // move one.
+        // Each branch target's branches.
         var branches = new Dictionary<int, List<int>>();
         for (var index = 0; index < instructions.Length; index++)
         {
@@ -53,13 +54,7 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
             sources.Add(index);
         }
         // Where a branch lands or a protected region starts or ends: no rewrite may move one.
-        var targets = new HashSet<int>(branches.Keys);
-        foreach (var region in body.ExceptionRegions)
-        {
-            targets.UnionWith([region.TryOffset, region.TryOffset + region.TryLength, region.HandlerOffset,
-                region.HandlerOffset + region.HandlerLength]);
-            if (region.FilterOffset is { } filter) targets.Add(filter);
-        }
+        var targets = _entries.Find(body);
 
         // Each rewrite touches its entry's jump, its start's constant and its test, which no other loop's touches: an
         // entry's jump branches forward, a test's only unconditional jump branches back, and the start's search stops at
@@ -83,9 +78,10 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
     // The loop whose branch back is at back, when it has the shape above.
     private static Loop? Match(
         CilMethodBody body, Dictionary<int, int> indices, LocalUses uses, Dictionary<int, List<int>> branches,
-        HashSet<int> targets, int back)
+        IReadOnlySet<int> targets, int back)
     {
         var instructions = body.Instructions;
+        var sequence = new InstructionSequence(instructions);
         if (instructions[back] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var headOffset } } ||
             headOffset >= instructions[back].Offset ||
             !indices.TryGetValue(headOffset, out var head) || head == 0 ||
@@ -95,7 +91,7 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
             return null;
         }
         // `ldloc i; ldc.i4 c [conv.i]; add; stloc next; ldloc next; <bound>; bge exit; ldloc next; stloc i; br head`.
-        var load = Next(instructions, test - 1, back);
+        var load = sequence.Next(test - 1, back);
         if (instructions[load] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
             (uint)counter >= (uint)body.Locals.Length ||
             body.Locals[counter] is not (CliValueKind.I4 or CliValueKind.NativeInt) ||
@@ -105,15 +101,15 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
         }
         var kind = body.Locals[counter];
         var native = kind == CliValueKind.NativeInt;
-        var constant = Next(instructions, load, back);
-        var add = Next(instructions, constant, back);
+        var constant = sequence.Next(load, back);
+        var add = sequence.Next(constant, back);
         if (native)
         {
             if (instructions[add].Operation != CilOperation.ConvertNativeInt) return null;
-            add = Next(instructions, add, back);
+            add = sequence.Next(add, back);
         }
-        var stored = Next(instructions, add, back);
-        var tested = Next(instructions, stored, back);
+        var stored = sequence.Next(add, back);
+        var tested = sequence.Next(stored, back);
         if (instructions[constant] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: > 0 and var step } } ||
             instructions[add].Operation != CilOperation.Add ||
             instructions[stored] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var next } } ||
@@ -130,11 +126,11 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
         {
             return null;
         }
-        var reload = Next(instructions, exit, back);
-        var store = Next(instructions, reload, back);
+        var reload = sequence.Next(exit, back);
+        var store = sequence.Next(reload, back);
         if (!Loads(instructions[reload], next) ||
             instructions[store] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var restored } } ||
-            restored != counter || Next(instructions, store, back) != back)
+            restored != counter || sequence.Next(store, back) != back)
         {
             return null;
         }
@@ -155,7 +151,7 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
     // The `ldc.i4 k` of `ldc.i4 k; stloc i` that a short straight run with no other access to the counter leads from to
     // the entry's jump, so the constant can be stepped in place; null when there is none or k + step leaves int.
     private static int? Initialization(
-        ImmutableArray<CilInstruction> instructions, HashSet<int> targets, int entry, int counter, int step)
+        ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> targets, int entry, int counter, int step)
     {
         for (var index = entry; index >= 1 && entry - index < MaximumInitializationDistance; index--)
         {
@@ -266,14 +262,6 @@ internal sealed class NextIndexLoopNormalizer(bool enabled) : INextIndexLoopNorm
     // An ldloc always names its local by index.
     private static bool Loads(CilInstruction instruction, int local) =>
         instruction.Operation == CilOperation.LoadLocal && ((CilOperand.Index)instruction.Operand).Value == local;
-
-    // The instruction after index, past any nops, or last when there is none before it.
-    private static int Next(ImmutableArray<CilInstruction> instructions, int index, int last)
-    {
-        do index++;
-        while (index < last && instructions[index].Operation == CilOperation.Nop);
-        return index;
-    }
 
     private static CilInstruction Instruction(CilOperation operation, CilOperand operand) => new(0, 1, operation, operand);
 

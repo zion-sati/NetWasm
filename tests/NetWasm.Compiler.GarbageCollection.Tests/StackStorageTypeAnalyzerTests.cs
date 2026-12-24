@@ -89,7 +89,7 @@ public sealed class StackStorageTypeAnalyzerTests
                 [new(CliTypeIdentity.ManagedByReference(scalar), false) { CapturedBackings = [Pair] }]), []));
         var anchors = new RecordingAnchorPlanner();
         var analyzer = new IRootMapAnalyzer[] { new RootMapAnalyzer(repository, storage,
-            new StackStorageContinuationAnalyzer(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()) }[0];
+            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
         Assert.Throws<CompilerException>(() => analyzer.Analyze(new(method,
             Lookups.Of(new HashSet<EntityKey> { CollectKey }), Lookups.Of(new HashSet<string>()))));
         Assert.Equal(0, anchors.Calls);
@@ -118,7 +118,7 @@ public sealed class StackStorageTypeAnalyzerTests
         });
         var anchors = new RecordingAnchorPlanner();
         var analyzer = new IRootMapAnalyzer[] { new RootMapAnalyzer(repository, storage,
-            new StackStorageContinuationAnalyzer(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()) }[0];
+            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
         Assert.Throws<CompilerException>(() => analyzer.Analyze(new(method,
             Lookups.Of(new HashSet<EntityKey> { CollectKey }), Lookups.Of(new HashSet<string>()))));
         Assert.Equal(0, anchors.Calls);
@@ -661,7 +661,7 @@ public sealed class StackStorageTypeAnalyzerTests
             LocalSignatureTypes = [parameter],
         };
         var graph = ((IControlFlowGraphBuilderFactory)new ControlFlowGraphBuilderFactory()).Create().Build(body);
-        var validated = new TypedStackValidator(repository, repository, repository, new StackTypeCompatibilityValidator()).Validate(graph);
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(repository, repository, repository).Validate(graph);
         var method = new ManagedMethodBody(instance, validated);
         var result = Analyze(repository, method);
         Assert.Equal(CliTypeIdentity.ManagedByReference(Pair), Assert.Single(result[1]).Type);
@@ -1107,9 +1107,9 @@ public sealed class StackStorageTypeAnalyzerTests
         var repository = new Repository(4);
         var method = Body(repository, Method(EntryKey, Void), [], I(0, CilOperation.Return));
         var storage = new RecordingStorage();
-        var analyzer = new[] { new RootMapAnalyzer(repository, storage, new StackStorageContinuationAnalyzer(),
-            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
-            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()) }
+        var analyzer = new[] { new RootMapAnalyzer(repository, storage, new StackStorageContinuationAnalyzerFactory().Create(),
+            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
+            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }
             .Cast<IRootMapAnalyzer>().Single();
         Assert.Empty(analyzer.Analyze(new(method, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()))).Safepoints);
         Assert.Equal(0, storage.Calls);
@@ -1119,12 +1119,13 @@ public sealed class StackStorageTypeAnalyzerTests
     public void ConstructorAndAnalysisRejectMissingCapabilitiesAndInput()
     {
         var repository = new Repository(4);
-        var continuations = new StackStorageContinuationAnalyzer();
-        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(null!, repository, repository, repository, continuations));
-        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, null!, repository, repository, continuations));
-        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, null!, repository, continuations));
-        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, repository, null!, continuations));
-        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, repository, repository, null!));
+        var continuations = new StackStorageContinuationAnalyzerFactory().Create();
+        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(null!, repository, repository, repository, continuations, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, null!, repository, repository, continuations, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, null!, repository, continuations, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, repository, null!, continuations, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, repository, repository, null!, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageTypeAnalyzer(repository, repository, repository, repository, continuations, null!));
         Assert.Throws<ArgumentNullException>(() => Analyze(repository, null!));
     }
 
@@ -1282,17 +1283,17 @@ public sealed class StackStorageTypeAnalyzerTests
     private static StackStorageAnalysis AnalyzeStorage(Repository repository, ManagedMethodBody method)
     {
         var analyzer = new[] { new StackStorageTypeAnalyzer(repository, repository, repository, repository,
-            new StackStorageContinuationAnalyzer()) }
+            new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()) }
             .Cast<IStackStorageTypeAnalyzer>().Single();
         return analyzer.Analyze(method);
     }
 
     private static IRootMapAnalyzer CreateRootAnalyzer(Repository repository) =>
         new IRootMapAnalyzer[] { new RootMapAnalyzer(repository,
-            new StackStorageTypeAnalyzer(repository, repository, repository, repository, new StackStorageContinuationAnalyzer()),
-            new StackStorageContinuationAnalyzer(),
-            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
-            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()) }[0];
+            new StackStorageTypeAnalyzer(repository, repository, repository, repository, new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
+            new StackStorageContinuationAnalyzerFactory().Create(),
+            new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
+            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
 
     private static ManagedMethodBody Body(Repository repository, MethodDefinitionModel entry,
         ImmutableArray<CliTypeIdentity> locals, params CilInstruction[] instructions)
@@ -1310,7 +1311,7 @@ public sealed class StackStorageTypeAnalyzerTests
             ExceptionRegions = regions,
         };
         var graph = ((IControlFlowGraphBuilderFactory)new ControlFlowGraphBuilderFactory()).Create().Build(body);
-        var validated = new TypedStackValidator(repository, repository, repository, new StackTypeCompatibilityValidator()).Validate(graph);
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(repository, repository, repository).Validate(graph);
         return new(instance, validated);
     }
 

@@ -36,7 +36,7 @@ internal sealed class MetadataMethodResolver(
         var reference = source.Reader.GetMemberReference(
             (MemberReferenceHandle)handle);
         var signature = reference.DecodeMethodSignature(
-            new SignatureTypeProvider(
+            SignatureTypeProviderFactory.Create(
                 source.Identity,
                 source.Reader,
                 source.AssemblyIdentityAliases),

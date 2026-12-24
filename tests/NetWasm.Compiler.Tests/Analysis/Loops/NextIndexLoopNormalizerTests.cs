@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 
@@ -39,7 +40,7 @@ public sealed class NextIndexLoopNormalizerTests
     [Fact]
     public void AnEnumeratorsLoopCountsAsACountedLoopEnteredAtItsTest()
     {
-        var normalized = new NextIndexLoopNormalizer(true).Rewrite(Body(Base()));
+        var normalized = new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(Base()));
 
         // The constant start is stepped in place, the test reads the stepped counter, and the way out falls through.
         Assert.Equal(
@@ -65,7 +66,7 @@ public sealed class NextIndexLoopNormalizerTests
             "LoadLocal 0", "LoadLocal 2", "BranchIfLessThanSigned -> 5",
             "LoadLocal 0", "LoadInt32 1", "Subtract", "StoreLocal 0",
             "LoadLocal 0", "Return",
-        ], Text(new NextIndexLoopNormalizer(true).Rewrite(Body(code)))[13..]);
+        ], Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)))[13..]);
     }
 
     // A counter started from anything but a constant steps before the entry's jump; so does a native int counter, whose
@@ -84,7 +85,7 @@ public sealed class NextIndexLoopNormalizerTests
         if (native) Retarget(widened, from: 11);
         var kind = native ? CliValueKind.NativeInt : CliValueKind.I4;
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(Body(widened, kind)));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(widened, kind)));
 
         string[] step = native
             ? ["LoadLocal 0", "LoadInt32 1", "ConvertNativeInt", "Add", "StoreLocal 0"]
@@ -101,7 +102,7 @@ public sealed class NextIndexLoopNormalizerTests
         code[0] = Constant(-2);
         code[10] = Constant(2);
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(Body(code)));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
 
         Assert.Equal("LoadInt32 0", text[0]);
         Assert.Equal(["LoadLocal 0", "LoadInt32 2", "Add", "StoreLocal 0"], text[9..13]);
@@ -114,7 +115,7 @@ public sealed class NextIndexLoopNormalizerTests
         var code = Base();
         code[15] = Jump(CilOperation.BranchIfGreaterThanOrEqualSigned, 20);
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(Body(code)));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
 
         Assert.Equal(["BranchIfLessThanSigned -> 5", "Branch -> 18", "LoadLocal 3", "Return"], text[15..]);
     }
@@ -193,7 +194,7 @@ public sealed class NextIndexLoopNormalizerTests
         }
         var body = Body(code) with { Locals = locals, ExceptionRegions = regions };
 
-        Assert.Same(body, new NextIndexLoopNormalizer(enabled).Rewrite(body));
+        Assert.Same(body, new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), enabled).Rewrite(body));
     }
 
     // The start is stepped in place only when nothing between it and the jump touches the counter or joins the path, and
@@ -220,7 +221,7 @@ public sealed class NextIndexLoopNormalizerTests
             case "no constant start": code[0] = Load(Sum); break;
         }
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(Body(code)));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
 
         // Past the first instruction, which is a join's jump in two of the shapes.
         var entry = Array.FindIndex(text, 1, static line => line.StartsWith("Branch -> ", StringComparison.Ordinal));
@@ -250,7 +251,7 @@ public sealed class NextIndexLoopNormalizerTests
         code = [.. code[..14], .. bound, .. code[15..]];
         Retarget(code, from: 15, by: bound.Length - 1);
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(Body(code)));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
 
         Assert.Equal(["LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0", "LoadLocal 0"], text[9..14]);
         Assert.Equal("BranchIfLessThanSigned -> 5", text[14 + bound.Length]);
@@ -264,7 +265,7 @@ public sealed class NextIndexLoopNormalizerTests
         code = [.. code[..5], Load(Sum), Jump(CilOperation.BranchIfTrue, 9), .. code[5..]];
         Retarget(code, from: 6, by: 2);
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(Body(code)));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
 
         Assert.Equal("BranchIfTrue -> 11", text[6]);
         Assert.Equal(["LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0"], text[11..15]);
@@ -288,7 +289,7 @@ public sealed class NextIndexLoopNormalizerTests
         (CilOperation, CilOperand)[] code = [.. first, .. second, Load(Sum), Simple(CilOperation.Return)];
         var body = Body(code) with { Locals = [.. Enumerable.Repeat(CliValueKind.I4, 6)] };
 
-        var text = Text(new NextIndexLoopNormalizer(true).Rewrite(body));
+        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(body));
 
         Assert.Equal(["BranchIfLessThanSigned -> 5", "BranchIfLessThanSigned -> 23"],
             text.Where(static line => line.StartsWith("BranchIfLessThanSigned", StringComparison.Ordinal)));
@@ -296,7 +297,7 @@ public sealed class NextIndexLoopNormalizerTests
 
     [Fact]
     public void ABodyIsRequired() =>
-        Assert.Throws<ArgumentNullException>(() => new NextIndexLoopNormalizer(true).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(null!));
 
     // Every branch from index on moves by that many instructions.
     private static void Retarget((CilOperation Operation, CilOperand Operand)[] code, int from, int by = 1)

@@ -417,9 +417,9 @@ public sealed class ManagedMethodInlinerTests
                 new(18, 19, CilOperation.Return, new CilOperand.None()),
             ]);
         var plan = Plan(callee, calleeBody);
-        var inliner = new ManagedMethodInliner(
+        var inliner = ManagedMethodInlinerFactory.Create(
             new MultipleResolver(new Dictionary<int, ManagedInliningPlan> { [1] = plan, [7] = plan }),
-            new TerminalContinuationInliningPlanner(),
+            TerminalContinuationShapes.Planner(),
             NoAddresses);
 
         var result = Inline(inliner, caller, callerBody);
@@ -434,6 +434,55 @@ public sealed class ManagedMethodInlinerTests
                 .Select(static instruction => instruction.CallSite));
         // Nothing else the inliner writes names a call.
         Assert.Equal(3, result.Instructions.Count(static instruction => instruction.CallSite != 0));
+    }
+
+    // Every instruction copied in carries the methods it was inlined through: those its callee's body had inlined it
+    // through, innermost, then the callee, then the call's own chain. The caller's own calls keep theirs.
+    [Fact]
+    public void AnInlinedCallCarriesTheMethodsItWasInlinedThrough()
+    {
+        var caller = Method("Caller", MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var callee = Method("Forward", MethodSignatureModel.Create(Void, Int32), 2);
+        var leaf = Method("Leaf", MethodSignatureModel.Create(Void, Int32), 3);
+        var brought = new InlineChain("Inner", null);
+        var calleeBody = Body(
+            callee.Definition,
+            [
+                new(0, 2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(2, 7, CilOperation.Call, new CilOperand.MethodInstance(leaf)) { InlinedFrom = brought },
+                new(7, 8, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var outer = new InlineChain("Outer", null);
+        var callerBody = Body(
+            caller.Definition,
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                new(1, 6, CilOperation.Call, new CilOperand.MethodInstance(callee)) { InlinedFrom = outer },
+                new(6, 7, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+                new(7, 12, CilOperation.Call, new CilOperand.MethodInstance(callee)),
+                new(12, 13, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+                new(13, 18, CilOperation.Call, new CilOperand.MethodInstance(leaf)) { InlinedFrom = outer },
+                new(18, 19, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var plan = Plan(callee, calleeBody);
+        var inliner = ManagedMethodInlinerFactory.Create(
+            new MultipleResolver(new Dictionary<int, ManagedInliningPlan> { [1] = plan, [7] = plan }),
+            TerminalContinuationShapes.Planner(),
+            NoAddresses);
+
+        var result = Inline(inliner, caller, callerBody);
+
+        Assert.Equal(
+            [
+                new InlineChain("Inner", new InlineChain(callee.CanonicalName, outer)),
+                new InlineChain("Inner", new InlineChain(callee.CanonicalName, null)),
+                outer,
+            ],
+            result.Instructions.Where(static instruction => instruction.Operation == CilOperation.Call)
+                .Select(static instruction => instruction.InlinedFrom));
+        // The callee's own instructions take the callee and the call's chain as they are.
+        Assert.Contains(result.Instructions, instruction => instruction.Operation == CilOperation.LoadLocal &&
+            Equals(instruction.InlinedFrom, new InlineChain(callee.CanonicalName, outer)));
     }
 
     [Fact]
@@ -545,6 +594,45 @@ public sealed class ManagedMethodInlinerTests
         Assert.Equal(2, result.Instructions.Count(static instruction => instruction.Operation == CilOperation.Return));
         var inlined = Assert.Single(result.Instructions, static instruction => instruction.Operation == CilOperation.Call);
         Assert.Equal(CallSites.Inlined(CallSites.Decoded(1), CallSites.Decoded(2)), inlined.CallSite);
+    }
+
+    // So do those inlined where the caller's terminal suffix is copied to each return.
+    [Fact]
+    public void AnInlinedCallBeforeACopiedTerminalSuffixCarriesTheMethodsItWasInlinedThrough()
+    {
+        var caller = Method("Caller", MethodSignatureModel.Create(Int32, Int32), 1);
+        var callee = Method("BranchingLeaf", MethodSignatureModel.Create(Void, Int32), 2);
+        var leaf = Method("Leaf", MethodSignatureModel.Create(Void), 3);
+        var brought = new InlineChain("Inner", null);
+        var calleeBody = Body(
+            callee.Definition,
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
+                new(2, 3, CilOperation.Call, new CilOperand.MethodInstance(leaf)) { InlinedFrom = brought },
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+                new(4, 5, CilOperation.Nop, new CilOperand.None()),
+                new(5, 6, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var outer = new InlineChain("Outer", null);
+        var call = new CilInstruction(1, 2, CilOperation.Call, new CilOperand.MethodInstance(callee)) { InlinedFrom = outer };
+        var callerBody = Body(
+            caller.Definition,
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                call,
+                new(2, 3, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+            ]);
+
+        var result = Create(call, callee, calleeBody).Inline(caller, callerBody,
+            new Dictionary<int, ImmutableArray<CliValueKind>> { [call.Offset] = [CliValueKind.I4], [3] = [CliValueKind.I4] });
+
+        Assert.Equal(2, result.Instructions.Count(static instruction => instruction.Operation == CilOperation.Return));
+        var inlined = Assert.Single(result.Instructions, static instruction => instruction.Operation == CilOperation.Call);
+        Assert.Equal(new InlineChain("Inner", new InlineChain(callee.CanonicalName, outer)), inlined.InlinedFrom);
+        Assert.Contains(result.Instructions, instruction => instruction.Operation == CilOperation.BranchIfFalse &&
+            Equals(instruction.InlinedFrom, new InlineChain(callee.CanonicalName, outer)));
     }
 
     [Fact]
@@ -666,9 +754,9 @@ public sealed class ManagedMethodInlinerTests
             [4] = [],
         };
 
-        var result = new ManagedMethodInliner(
+        var result = ManagedMethodInlinerFactory.Create(
             resolver,
-            new TerminalContinuationInliningPlanner(),
+            TerminalContinuationShapes.Planner(),
             NoAddresses).Inline(
                 caller,
                 callerBody,
@@ -838,7 +926,7 @@ public sealed class ManagedMethodInlinerTests
         Assert.DoesNotContain(result.Instructions, static instruction => instruction.Operation == CilOperation.StoreLocal);
         Assert.Equal(CilOperation.Nop, result.Instructions[3].Operation);
         Assert.Equal(new CilInstruction(-1, -1, address, new CilOperand.Index(0)),
-            result.Instructions[4] with { Offset = -1, NextOffset = -1, OriginalOffset = null });
+            result.Instructions[4] with { Offset = -1, NextOffset = -1, OriginalOffset = null, InlinedFrom = null });
         Assert.Equal(CilOperation.LoadField, result.Instructions[5].Operation);
     }
 
@@ -1184,7 +1272,7 @@ public sealed class ManagedMethodInlinerTests
             ]);
         var resolver = new LoopRecordingResolver();
 
-        Inline(new ManagedMethodInliner(resolver, new TerminalContinuationInliningPlanner(), NoAddresses), caller, body);
+        Inline(ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses), caller, body);
 
         // The branch at 3 loops over 1 to 3, and the one at 5 back to 4.
         Assert.Equal(
@@ -1247,7 +1335,7 @@ public sealed class ManagedMethodInlinerTests
         };
         var resolver = new AddressRecordingResolver();
 
-        new ManagedMethodInliner(resolver, new TerminalContinuationInliningPlanner(), NoAddresses).Inline(caller, body, stacks);
+        ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses).Inline(caller, body, stacks);
 
         // The call at 3 passes on the address the caller received; the one at 6 has no method operand, and the one at
         // 8 has no entry stack.
@@ -1266,10 +1354,10 @@ public sealed class ManagedMethodInlinerTests
         var joined = new AddressRecordingResolver();
         var unknown = new AddressRecordingResolver();
 
-        new ManagedMethodInliner(joined, new TerminalContinuationInliningPlanner(),
+        ManagedMethodInlinerFactory.Create(joined, TerminalContinuationShapes.Planner(),
                 new JoinedLocalAddressesFactory(new GivenOrigins(JoinedAt(8, call: 6, producer: 0, depth: 2))))
             .Inline(caller, body, ConditionalArgumentStacks);
-        new ManagedMethodInliner(unknown, new TerminalContinuationInliningPlanner(), NoAddresses)
+        ManagedMethodInlinerFactory.Create(unknown, TerminalContinuationShapes.Planner(), NoAddresses)
             .Inline(caller, body, ConditionalArgumentStacks);
 
         Assert.Equal([(6, "0")], joined.Requests);
@@ -1308,7 +1396,7 @@ public sealed class ManagedMethodInlinerTests
         var unused = new RecordingResolver(null);
 
         Assert.Same(body, Inline(
-            new ManagedMethodInliner(unused, new TerminalContinuationInliningPlanner(), NoAddresses),
+            ManagedMethodInlinerFactory.Create(unused, TerminalContinuationShapes.Planner(), NoAddresses),
             caller,
             body));
         // Only calls are offered to the resolver.
@@ -1324,9 +1412,9 @@ public sealed class ManagedMethodInlinerTests
         Assert.Same(
             protectedBody,
             Inline(
-                new ManagedMethodInliner(
+                ManagedMethodInlinerFactory.Create(
                     new UnusedResolver(),
-                    new TerminalContinuationInliningPlanner(),
+                    TerminalContinuationShapes.Planner(),
                     NoAddresses),
                 caller,
                 protectedBody));
@@ -1364,7 +1452,7 @@ public sealed class ManagedMethodInlinerTests
                 new(CilExceptionRegionKind.Filter, 1, 3, 5, 1, null, 4),
             ],
         };
-        var inliner = new ManagedMethodInliner(
+        var inliner = ManagedMethodInlinerFactory.Create(
             new RecordingResolver(Plan(callee, calleeBody), call.Offset),
             new UnusedTerminalContinuations(),
             NoAddresses);
@@ -1415,7 +1503,7 @@ public sealed class ManagedMethodInlinerTests
         {
             ExceptionRegions = [new(CilExceptionRegionKind.Finally, 2, 2, 4, 1, null, null)],
         };
-        var inliner = new ManagedMethodInliner(
+        var inliner = ManagedMethodInlinerFactory.Create(
             new RecordingResolver(Plan(callee, calleeBody), call.Offset),
             new UnusedTerminalContinuations(),
             NoAddresses);
@@ -1453,7 +1541,7 @@ public sealed class ManagedMethodInlinerTests
         var constrained = new RecordingResolver(Plan(callee, small), call.Offset);
         var constrainedBody = Caller(CilOperation.Constrained);
         Assert.Same(constrainedBody,
-            Inline(new ManagedMethodInliner(constrained, new TerminalContinuationInliningPlanner(), NoAddresses), caller, constrainedBody));
+            Inline(ManagedMethodInlinerFactory.Create(constrained, TerminalContinuationShapes.Planner(), NoAddresses), caller, constrainedBody));
         Assert.Equal(0, constrained.Calls);
 
         // Past the most instructions that are not nops, past the most instructions in all, past the most locals.
@@ -1466,8 +1554,8 @@ public sealed class ManagedMethodInlinerTests
         {
             var unchanged = Caller(CilOperation.Nop);
             Assert.Same(unchanged, Inline(
-                new ManagedMethodInliner(new RecordingResolver(Plan(callee, calleeBody), call.Offset),
-                    new TerminalContinuationInliningPlanner(), NoAddresses),
+                ManagedMethodInlinerFactory.Create(new RecordingResolver(Plan(callee, calleeBody), call.Offset),
+                    TerminalContinuationShapes.Planner(), NoAddresses),
                 caller, unchanged));
         }
     }
@@ -1622,7 +1710,7 @@ public sealed class ManagedMethodInlinerTests
                 new(1, 2, CilOperation.Return, new CilOperand.None()),
             ]);
 
-        var result = new ManagedMethodInliner(resolver, new TerminalContinuationInliningPlanner(), NoAddresses).Inline(
+        var result = ManagedMethodInlinerFactory.Create(resolver, TerminalContinuationShapes.Planner(), NoAddresses).Inline(
             caller, callerBody, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, nested: true);
 
         // The callee's own call waits for the pipeline's next round.
@@ -1684,21 +1772,21 @@ public sealed class ManagedMethodInlinerTests
             caller.Definition,
             [new(0, 1, CilOperation.Return, new CilOperand.None())]);
 
-        Assert.Throws<ArgumentNullException>(() => new ManagedMethodInliner(
+        Assert.Throws<ArgumentNullException>(() => ManagedMethodInlinerFactory.Create(
             null!,
-            new TerminalContinuationInliningPlanner(),
+            TerminalContinuationShapes.Planner(),
             NoAddresses));
-        Assert.Throws<ArgumentNullException>(() => new ManagedMethodInliner(
+        Assert.Throws<ArgumentNullException>(() => ManagedMethodInlinerFactory.Create(
             new RecordingResolver(null),
             null!,
             NoAddresses));
-        Assert.Throws<ArgumentNullException>(() => new ManagedMethodInliner(
+        Assert.Throws<ArgumentNullException>(() => ManagedMethodInlinerFactory.Create(
             new RecordingResolver(null),
-            new TerminalContinuationInliningPlanner(),
+            TerminalContinuationShapes.Planner(),
             null!));
-        var inliner = new ManagedMethodInliner(
+        var inliner = ManagedMethodInlinerFactory.Create(
             new RecordingResolver(null),
-            new TerminalContinuationInliningPlanner(),
+            TerminalContinuationShapes.Planner(),
             NoAddresses);
         Assert.Throws<ArgumentNullException>(() => inliner.Inline(
             null!,
@@ -1757,12 +1845,12 @@ public sealed class ManagedMethodInlinerTests
     // time, and 22 times that.
     private static InliningCost Fresh(int ilBytes) => new(60 + 3L * ilBytes, 22 * (60 + 3L * ilBytes));
 
-    private static ManagedMethodInliner Create(
+    private static IManagedMethodInliner Create(
         CilInstruction call,
         MethodInstanceModel method,
-        CilMethodBody body) => new(
+        CilMethodBody body) => ManagedMethodInlinerFactory.Create(
             new RecordingResolver(Plan(method, body), call.Offset),
-            new TerminalContinuationInliningPlanner(),
+            TerminalContinuationShapes.Planner(),
             NoAddresses);
 
     // `ldloca 0; ldarg 0; brtrue 5; ldc.i4 1; br 6; 5: ldc.i4 2; 6: call; ret`, with one int local: the call takes the
@@ -1823,7 +1911,7 @@ public sealed class ManagedMethodInlinerTests
         };
 
     private static CilMethodBody Inline(
-        ManagedMethodInliner inliner,
+        IManagedMethodInliner inliner,
         MethodInstanceModel caller,
         CilMethodBody body) => inliner.Inline(
             caller,

@@ -246,7 +246,8 @@ public sealed class StackStorageAnchorPlannerTests
     [Fact]
     public void MissingCapabilitiesAndRequestMembersFailAtTheirOwningBoundary()
     {
-        Assert.Throws<ArgumentNullException>(() => new StackStorageAnchorPlanner(null!));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageAnchorPlanner(null!, new ExceptionalTransferClassifier()));
+        Assert.Throws<ArgumentNullException>(() => new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), null!));
         var method = Body([I(0, CilOperation.Return)]);
         var continuations = new RecordingContinuations(Flow(method));
         var planner = CreatePlanner(continuations);
@@ -283,17 +284,17 @@ public sealed class StackStorageAnchorPlannerTests
     }
 
     private static IStackStorageAnchorPlanner CreatePlanner(IStackStorageContinuationAnalyzer continuations) =>
-        new IStackStorageAnchorPlanner[] { new StackStorageAnchorPlanner(continuations) }[0];
+        new IStackStorageAnchorPlanner[] { new StackStorageAnchorPlanner(continuations, new ExceptionalTransferClassifier()) }[0];
 
     private static StackStorageContinuations Flow(ManagedMethodBody method) =>
-        ((IStackStorageContinuationAnalyzer)new StackStorageContinuationAnalyzer()).Analyze(method);
+        ((IStackStorageContinuationAnalyzer)new StackStorageContinuationAnalyzerFactory().Create()).Analyze(method);
 
     private static StackStorageAnalysis AnalyzeStorage(ManagedMethodBody method)
     {
         var repository = new Repository();
         var analyzer = new IStackStorageTypeAnalyzer[]
         {
-            new StackStorageTypeAnalyzer(repository, repository, repository, repository, new RecordingContinuations(Flow(method))),
+            new StackStorageTypeAnalyzer(repository, repository, repository, repository, new RecordingContinuations(Flow(method)), new ExceptionalTransferClassifier()),
         }[0];
         return analyzer.Analyze(method);
     }
@@ -312,7 +313,7 @@ public sealed class StackStorageAnchorPlannerTests
         };
         var graph = ((IControlFlowGraphBuilderFactory)new ControlFlowGraphBuilderFactory()).Create().Build(body);
         var repository = new Repository();
-        return new(method, new TypedStackValidator(repository, repository, repository, new StackTypeCompatibilityValidator()).Validate(graph));
+        return new(method, new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(repository, repository, repository).Validate(graph));
     }
 
     private static MethodDefinitionModel Method(EntityKey key, CliTypeIdentity result, params CliTypeIdentity[] parameters) =>

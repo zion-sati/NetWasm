@@ -16,23 +16,23 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 namespace NetWasm.Compiler.Analysis;
 
 internal sealed record ReachabilityLedgerSnapshot(
-    ImmutableDictionary<EntityKey, ManagedMethodBody> Methods,
-    ImmutableDictionary<string, ManagedMethodBody> ConstructedMethods,
-    ImmutableDictionary<string, MethodInstanceModel> MethodInstances,
-    ImmutableHashSet<CliTypeIdentity> ConstructedTypes,
+    ProgramDictionary<EntityKey, ManagedMethodBody> Methods,
+    ProgramDictionary<string, ManagedMethodBody> ConstructedMethods,
+    ProgramDictionary<string, MethodInstanceModel> MethodInstances,
+    ProgramSet<CliTypeIdentity> ConstructedTypes,
     ImmutableHashSet<EntityKey> RuntimeTypeDefinitions,
-    ImmutableDictionary<string, FieldInstanceModel> ConstructedFields,
-    ImmutableHashSet<EntityKey> Types,
-    ImmutableHashSet<EntityKey> Fields,
+    ProgramDictionary<string, FieldInstanceModel> ConstructedFields,
+    ProgramSet<EntityKey> Types,
+    ProgramSet<EntityKey> Fields,
     ImmutableHashSet<string> Strings,
-    ImmutableHashSet<EntityKey> StaticInitializers,
-    ImmutableHashSet<string> ConstructedStaticInitializers,
+    ProgramSet<EntityKey> StaticInitializers,
+    ProgramSet<string> ConstructedStaticInitializers,
     ImmutableDictionary<CliTypeIdentity, MethodInstanceModel> Finalizers,
     ImmutableHashSet<ManagedExceptionKind> ImplicitExceptions,
     ImmutableHashSet<CliTypeIdentity> AllocatedTypes,
     IReadOnlyDictionary<string, DispatchDeclaration> DispatchDeclarations,
     // Each slot use's targets, in receiver order.
-    ImmutableDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> DispatchTargets,
+    ProgramDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> DispatchTargets,
     ImmutableDictionary<string, MethodInstanceModel> CallableMethods,
     ImmutableDictionary<EntityKey, MethodDefinitionModel> JavaScriptImports,
     ImmutableDictionary<EntityKey, MethodDefinitionModel> WitImports,
@@ -60,8 +60,8 @@ internal sealed record ReachabilityLedgerSnapshot(
 
     // Each dispatched call's admitted receivers when the closure dispatched them by receiver flow; empty when it
     // dispatched them by type.
-    internal ImmutableDictionary<string, ReceiverFlow.ReceiverFlowAdmission> ReceiverFlowAdmissions { get; init; } =
-        ImmutableDictionary<string, ReceiverFlow.ReceiverFlowAdmission>.Empty;
+    internal ProgramDictionary<string, ReceiverFlow.ReceiverFlowAdmission> ReceiverFlowAdmissions { get; init; } =
+        ProgramCollections.EmptyDictionary<string, ReceiverFlow.ReceiverFlowAdmission>();
 
     internal ImmutableHashSet<CliTypeIdentity> StructMarshallingTypes { get; init; } = [];
 
@@ -145,7 +145,7 @@ internal sealed record ReachabilityLedgerSnapshot(
     }
 
     // Each slot's targets in receiver then method order; the slots are ordered side by side.
-    private static ImmutableDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> OrderedTargets(
+    private static ProgramDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> OrderedTargets(
         ReachabilityLedger ledger)
     {
         var slots = ledger.DispatchTargets.ToArray();
@@ -153,27 +153,28 @@ internal sealed record ReachabilityLedgerSnapshot(
             .OrderBy(target => target.ReceiverType.CanonicalName, StringComparer.Ordinal)
             .ThenBy(target => target.Method.CanonicalName, StringComparer.Ordinal)
             .ToImmutableArray());
-        var targets = ImmutableDictionary.CreateBuilder<DispatchSlot, ImmutableArray<DispatchTargetModel>>();
+        var targets = new Dictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>>(slots.Length);
         for (var index = 0; index < slots.Length; index++) targets.Add(slots[index].Key, ordered[index]);
-        return targets.ToImmutable();
+        return ProgramCollections.Adopt(targets);
     }
 
     // A build's ledger is its own and is not written after its snapshot (ReachabilityLedgerFactory makes one per build), so
     // the snapshot reads the hash tables only lookups and order-free readers use as they are, without a copy each round.
     internal static ReachabilityLedgerSnapshot From(ReachabilityLedger ledger) => new(
-        ledger.Methods.ToImmutable(),
-        ledger.ConstructedMethods.ToImmutable(),
-        ledger.MethodInstances.ToImmutable(),
-        ledger.ConstructedTypes.ToImmutable(),
+        ProgramCollections.Adopt(ledger.Methods),
+        ProgramCollections.Adopt(ledger.ConstructedMethods),
+        ProgramCollections.Adopt(ledger.MethodInstances),
+        ProgramCollections.Adopt(ledger.ConstructedTypes),
         ledger.RuntimeTypeDefinitions.ToImmutable(),
-        ledger.ConstructedFields.ToImmutable(),
-        ledger.Types.ToImmutable(),
-        ledger.Fields.ToImmutable(),
+        ProgramCollections.Adopt(ledger.ConstructedFields),
+        ProgramCollections.Adopt(ledger.Types),
+        ProgramCollections.Adopt(ledger.Fields),
         ledger.Strings.ToImmutable(),
-        ledger.StaticInitializers.ToImmutable(),
-        ledger.ConstructedStaticInitializers.ToImmutable(),
+        ProgramCollections.Adopt(ledger.StaticInitializers),
+        ProgramCollections.Adopt(ledger.ConstructedStaticInitializers),
         ledger.Finalizers.ToImmutable(),
-        ledger.ImplicitExceptions.ToImmutable(),
+        // Kept immutable, so its order stays the exception kinds' own: each kind hashes to its value.
+        [.. ledger.ImplicitExceptions],
         ImmutableHashSet.CreateRange(ledger.AllocatedTypes),
         ledger.DispatchDeclarations,
         OrderedTargets(ledger),

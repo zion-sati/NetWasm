@@ -83,12 +83,10 @@ public sealed class BrowserManagedInliningTests
             : IsSpeedProfile(optimization)
                 ? WasmInlineAnnotationSelection.Preserve
                 : WasmInlineAnnotationSelection.SizeAware;
-        // Managed AggressiveInlining hints also survive at Oz.
+        // Managed AggressiveInlining hints also survive at Os and Oz.
         var managedExpected = Unoptimized(optimization)
             ? WasmInlineAnnotationSelection.Remove
-            : IsSpeedProfile(optimization) || optimization == FinalWasmOptimization.Oz
-                ? WasmInlineAnnotationSelection.Preserve
-                : WasmInlineAnnotationSelection.SizeAware;
+            : WasmInlineAnnotationSelection.Preserve;
 
         foreach (var (managedEdit, runtimeEdit, merge) in new[]
         {

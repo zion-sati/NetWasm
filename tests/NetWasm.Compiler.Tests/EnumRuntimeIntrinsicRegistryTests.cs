@@ -11,7 +11,7 @@ public sealed class EnumRuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryMapsEveryEnumRuntimeContract()
     {
-        var assembly = new AssemblyIdentity("EnumIntrinsicTests");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var definitions = new[]
         {
@@ -131,7 +131,7 @@ public sealed class EnumRuntimeIntrinsicRegistryTests
     [Fact]
     public void RegistryIgnoresMethodsOutsideSystemEnum()
     {
-        var assembly = new AssemblyIdentity("EnumIntrinsicTests");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var enumType = new EntityKey(assembly, 1);
         var otherType = new EntityKey(assembly, 3);
         var method = new MethodDefinitionModel(
@@ -152,8 +152,8 @@ public sealed class EnumRuntimeIntrinsicRegistryTests
         int token,
         string name,
         int genericArity = 0) => new(
-        new EntityKey(new AssemblyIdentity("EnumIntrinsicTests"), token),
-        new EntityKey(new AssemblyIdentity("EnumIntrinsicTests"), 1),
+        new EntityKey(new AssemblyIdentity(CoreLibrary.Name), token),
+        new EntityKey(new AssemblyIdentity(CoreLibrary.Name), 1),
         name,
         true,
         MethodSignatureModel.Create(CliValueKind.ManagedReference),

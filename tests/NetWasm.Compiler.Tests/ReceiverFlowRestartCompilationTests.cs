@@ -116,7 +116,7 @@ public sealed class ReceiverFlowRestartCompilationTests
             MethodSignatureModel.Create(CliValueKind.Void), 0);
     }
 
-    private static ReachableProgram EmptyProgram() => new(Run(), [], [], [], [], [], [], [], [], [], []);
+    private static ReachableProgram EmptyProgram() => new(Run(), ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(), [], [], [], [], [], [], [], [], []);
 
     private sealed class FixedReducer(IDictionary<string, CilMethodBody> changes) : IReachableProgramReducer
     {

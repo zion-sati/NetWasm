@@ -12,15 +12,17 @@ namespace NetWasm.Hosting.Build.MsBuild;
 public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
 {
     private readonly IJavaScriptBundler _bundler;
+    private readonly IJavaScriptRuntimeManifestReader _manifests;
 
     public NetWasmBundleJavaScriptTask()
-        : this(new StampedJavaScriptBundler(new ProcessJavaScriptBundler()))
+        : this(new StampedJavaScriptBundler(new ProcessJavaScriptBundler()), new JavaScriptRuntimeManifestReader())
     {
     }
 
-    internal NetWasmBundleJavaScriptTask(IJavaScriptBundler bundler)
+    internal NetWasmBundleJavaScriptTask(IJavaScriptBundler bundler, IJavaScriptRuntimeManifestReader manifests)
     {
         _bundler = bundler ?? throw new ArgumentNullException(nameof(bundler));
+        _manifests = manifests ?? throw new ArgumentNullException(nameof(manifests));
     }
 
     [Required] public string NodePath { get; set; } = string.Empty;
@@ -85,8 +87,8 @@ public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
             throw new InvalidTaskInputException("The JavaScript runtime URL prefix must be ./ or a sequence of ../.");
         }
         var manifestPath = Path.GetFullPath(RuntimeManifestPath);
-        var modules = JavaScriptRuntimeManifest.Read(manifestPath);
-        var used = JavaScriptRuntimeManifest.FindImports(File.ReadAllText(request.EntryPath));
+        var modules = _manifests.Read(manifestPath);
+        var used = JavaScriptRuntime.FindImports(File.ReadAllText(request.EntryPath));
         var missing = used.FirstOrDefault(module => !modules.ContainsKey(module));
         if (missing is not null)
         {

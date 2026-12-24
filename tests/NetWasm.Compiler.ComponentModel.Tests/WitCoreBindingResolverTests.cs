@@ -19,15 +19,28 @@ public sealed class WitCoreBindingResolverTests
     {
         Assert.Throws<ArgumentNullException>(() => new WitCoreBindingResolver(
             null!,
-            new WitWorldSpecifierFormatter()));
+            new WitWorldSpecifierFormatter(),
+            Applier()));
         Assert.Throws<ArgumentNullException>(() => new WitCoreBindingResolver(
             new RecordingTools(0, "(module)", string.Empty),
+            null!,
+            Applier()));
+        Assert.Throws<ArgumentNullException>(() => new WitCoreBindingResolver(
+            new RecordingTools(0, "(module)", string.Empty),
+            new WitWorldSpecifierFormatter(),
             null!));
     }
 
+
     // The core module names an interface by its world key: its package path
+
+
     // with the compatibility version, an inline interface's name, or the name
+
+
     // of `export math-alias: math-api;`.
+
+
     [Theory]
     [InlineData("example:worker/math-api@1.0.0", "example:worker/math-api@1",
         "example:worker/math-api@1")]
@@ -39,7 +52,7 @@ public sealed class WitCoreBindingResolverTests
         string physicalName,
         string expected)
     {
-        var (document, world) = FunctionDocument(worldItemName);
+        var (document, world) = WitCoreBindingDocuments.FunctionDocument(worldItemName);
         var tools = new RecordingTools(
             0,
             $"""
@@ -51,17 +64,19 @@ public sealed class WitCoreBindingResolverTests
             string.Empty);
         var resolver = new WitCoreBindingResolver(
             tools,
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
 
         var resolved = resolver.Resolve("fixture.wit", document, world);
 
         Assert.Equal(expected,
-            Assert.Single(resolved.SelectWorld("application").Exports).CoreBindingName);
+            Assert.Single(new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(resolved, "application").Exports).CoreBindingName);
         Assert.Equal(
             ["component", "embed", "fixture.wit", "--world",
                 "example:worker/application@1.0.0", "--dummy", "-t"],
             Assert.Single(tools.Invocations));
     }
+
 
     [Fact]
     public void ResolvesResourceOnlyAliasesFromExportResourceImports()
@@ -79,7 +94,7 @@ public sealed class WitCoreBindingResolverTests
             "example:worker@1.0.0",
             [],
             [new WitWorldItem("object-api", 0, null)]);
-        var document = Document(
+        var document = WitCoreBindingDocuments.Document(
             definition,
             world,
             [new WitTypeDefinition(
@@ -96,13 +111,15 @@ public sealed class WitCoreBindingResolverTests
                 )
                 """,
                 string.Empty),
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
 
         var resolved = resolver.Resolve("fixture.wit", document, world);
 
         Assert.Equal("object-api",
-            Assert.Single(resolved.SelectWorld("application").Exports).CoreBindingName);
+            Assert.Single(new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(resolved, "application").Exports).CoreBindingName);
     }
+
 
     [Fact]
     public void KeepsImportAndExportNamespaceInventoriesSeparate()
@@ -141,10 +158,10 @@ public sealed class WitCoreBindingResolverTests
                 )
                 """,
                 string.Empty),
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
 
-        var resolved = resolver.Resolve("fixture.wit", document, world)
-            .SelectWorld("application");
+        var resolved = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(resolver.Resolve("fixture.wit", document, world), "application");
 
         Assert.Equal("example:worker/input@1",
             Assert.Single(resolved.Imports).CoreBindingName);
@@ -152,52 +169,17 @@ public sealed class WitCoreBindingResolverTests
             Assert.Single(resolved.Exports).CoreBindingName);
     }
 
+
     // The inventory's namespace for the world key must hold exactly the
+
+
     // interface's members; another namespace with them does not stand in.
-    [Fact]
-    public void RejectsMembersUnderAnotherNamespaceThanTheWorldKeys()
-    {
-        var (document, world) = FunctionDocument("math-alias");
 
-        var failure = Assert.Throws<CompilerException>(() =>
-            WitCoreBindingResolver.Resolve(
-                document,
-                world,
-                """
-                (module
-                  (export "cm32p2|example:worker/math-api@1|add-value" (func 2))
-                  (export "cm32p2|example:worker/math-api@1|add-value_post" (func 3))
-                )
-                """));
-
-        Assert.Contains("'math-alias' has no exact core binding namespace", failure.Message,
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void RejectsTruncatedMemberInventories()
-    {
-        var (document, world) = FunctionDocument("math-alias");
-
-        var failure = Assert.Throws<CompilerException>(() =>
-            WitCoreBindingResolver.Resolve(
-                document,
-                world,
-                """
-                (module
-                  (export "cm32p2|math-alias|add-value" (func 0))
-                )
-                """));
-
-        Assert.Contains("no exact core binding namespace and member inventory",
-            failure.Message,
-            StringComparison.Ordinal);
-    }
 
     [Fact]
     public void RejectsMultiplePlacementsOfOneSemanticInterface()
     {
-        var (document, world) = FunctionDocument(
+        var (document, world) = WitCoreBindingDocuments.FunctionDocument(
             "first",
             new WitWorldItem("second", 0, null));
         var resolver = new WitCoreBindingResolver(
@@ -210,7 +192,8 @@ public sealed class WitCoreBindingResolverTests
                 )
                 """,
                 string.Empty),
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
 
         var exception = Assert.Throws<CompilerException>(() =>
             resolver.Resolve("fixture.wit", document, world));
@@ -219,13 +202,15 @@ public sealed class WitCoreBindingResolverTests
             StringComparison.Ordinal);
     }
 
+
     [Fact]
     public void RejectsMissingOrFailedCoreInventories()
     {
-        var (document, world) = FunctionDocument("math-alias");
+        var (document, world) = WitCoreBindingDocuments.FunctionDocument("math-alias");
         var missing = new WitCoreBindingResolver(
             new RecordingTools(0, "(module)", string.Empty),
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
         var missingFailure = Assert.Throws<CompilerException>(() =>
             missing.Resolve("fixture.wit", document, world));
         Assert.Contains("no exact core binding namespace", missingFailure.Message,
@@ -233,7 +218,8 @@ public sealed class WitCoreBindingResolverTests
 
         var failed = new WitCoreBindingResolver(
             new RecordingTools(1, string.Empty, "bad\nworld"),
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
         var toolFailure = Assert.Throws<CompilerException>(() =>
             failed.Resolve("fixture.wit", document, world));
         Assert.Contains("invalid WIT core binding inventory: bad world",
@@ -241,203 +227,15 @@ public sealed class WitCoreBindingResolverTests
 
         var unknown = new WitCoreBindingResolver(
             new RecordingTools(1, string.Empty, " \r\n"),
-            new WitWorldSpecifierFormatter());
+            new WitWorldSpecifierFormatter(),
+            Applier());
         var unknownFailure = Assert.Throws<CompilerException>(() =>
             unknown.Resolve("fixture.wit", document, world));
         Assert.Contains("wasm-tools reported an unknown error", unknownFailure.Message,
             StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void RejectsAWorldThatDoesNotBelongToTheDocument()
-    {
-        var (document, world) = FunctionDocument("math-alias");
-        var detached = world with { Id = 99, Name = "detached" };
-
-        var failure = Assert.Throws<CompilerException>(() =>
-            WitCoreBindingResolver.Resolve(
-                document,
-                detached,
-                """
-                (module
-                  (export "cm32p2|math-alias|add-value" (func 0))
-                  (export "cm32p2|math-alias|add-value_post" (func 1))
-                )
-                """));
-
-        Assert.Contains("does not belong", failure.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void InterfaceWithoutCoreMembersUsesItsWorldKey()
-    {
-        var definition = new WitInterface(
-            0,
-            "empty",
-            "example:worker@1.0.0",
-            [],
-            []);
-        var world = new WitWorld(
-            0,
-            "application",
-            "example:worker@1.0.0",
-            [],
-            [new("empty-alias", 0, null)]);
-        var document = Document(definition, world, []);
-
-        var resolved = WitCoreBindingResolver.Resolve(document, world, "(module)");
-
-        Assert.Equal(
-            "empty-alias",
-            Assert.Single(resolved.SelectWorld("application").Exports).CoreBindingName);
-    }
-
-    [Theory]
-    [InlineData(" ")]
-    [InlineData("(import \"cm32p2|math-alias\"")]
-    [InlineData("(import \"cm32p2|math-alias\" \"add-value")]
-    [InlineData("(export \"cm32p2|math-alias|add-value")]
-    public void RejectsEmptyOrMalformedToolInventories(string inventory)
-    {
-        var (document, world) = FunctionDocument("math-alias");
-
-        Assert.Throws<CompilerException>(() =>
-            WitCoreBindingResolver.Resolve(document, world, inventory));
-    }
-
-    [Fact]
-    public void IgnoresUnrelatedAndIncompleteCoreNamespaces()
-    {
-        var (document, world) = FunctionDocument("math-alias");
-
-        var resolved = WitCoreBindingResolver.Resolve(
-            document,
-            world,
-            """
-            (module
-              (import "other" "ignored" (func))
-              (import "cm32p2" "ignored" (func))
-              (import "cm32p2|" "ignored" (func))
-              (export "other|ignored" (func 0))
-              (export "cm32p2|missing-separator" (func 1))
-              (export "cm32p2||missing-namespace" (func 2))
-              (export "cm32p2|missing-member|" (func 3))
-              (export "cm32p2|math-alias|add-value" (func 4))
-              (export "cm32p2|math-alias|add-value_post" (func 5))
-            )
-            """);
-
-        Assert.Equal(
-            "math-alias",
-            Assert.Single(resolved.SelectWorld("application").Exports).CoreBindingName);
-    }
-
-    [Fact]
-    public void RootFunctionsAndNonResourceTypesNeedNoCoreNamespace()
-    {
-        using var scalarKind = JsonDocument.Parse("\"u32\"");
-        using var recordKind = JsonDocument.Parse("{\"record\":{\"fields\":[]}}");
-        var definition = new WitInterface(
-            0,
-            "empty",
-            "example:worker@1.0.0",
-            ImmutableDictionary<string, int>.Empty
-                .Add("value", 0)
-                .Add("record", 1),
-            []);
-        var world = new WitWorld(
-            0,
-            "application",
-            "example:worker@1.0.0",
-            [new("configure", null, new("configure", [], null, new("freestanding")))],
-            [new("empty-alias", 0, null)]);
-        var document = Document(
-            definition,
-            world,
-            [
-                new(0, "value", scalarKind.RootElement.Clone(), 0),
-                new(1, "record", recordKind.RootElement.Clone(), 0),
-            ]);
-
-        var resolved = WitCoreBindingResolver.Resolve(document, world, "(module)")
-            .SelectWorld("application");
-
-        Assert.Equal(string.Empty, Assert.Single(resolved.Imports).CoreBindingName);
-        Assert.Equal("empty-alias",
-            Assert.Single(resolved.Exports).CoreBindingName);
-    }
-
-    [Fact]
-    public void ResolvesImportedResourceDropNamespace()
-    {
-        using var resourceKind = JsonDocument.Parse("\"resource\"");
-        var definition = new WitInterface(
-            0,
-            "objects",
-            "example:worker@1.0.0",
-            ImmutableDictionary<string, int>.Empty.Add("widget", 0),
-            []);
-        var world = new WitWorld(
-            0,
-            "application",
-            "example:worker@1.0.0",
-            [new("object-api", 0, null)],
-            []);
-        var document = Document(
-            definition,
-            world,
-            [new(0, "widget", resourceKind.RootElement.Clone(), 0)]);
-
-        var resolved = WitCoreBindingResolver.Resolve(
-            document,
-            world,
-            """
-            (module
-              (import "cm32p2|object-api" "widget_drop" (func))
-            )
-            """)
-            .SelectWorld("application");
-
-        Assert.Equal("object-api", Assert.Single(resolved.Imports).CoreBindingName);
-    }
-
-    private static (WitDocument Document, WitWorld World) FunctionDocument(
-        string worldItemName,
-        params WitWorldItem[] additionalExports)
-    {
-        var function = new WitFunction(
-            "add-value",
-            [],
-            new WitTypeReference.Primitive("s32"),
-            new WitFunctionKind("freestanding"));
-        var definition = new WitInterface(
-            0,
-            "math-api",
-            "example:worker@1.0.0",
-            ImmutableDictionary<string, int>.Empty,
-            [function]);
-        var world = new WitWorld(
-            0,
-            "application",
-            "example:worker@1.0.0",
-            [],
-            [new WitWorldItem(worldItemName, 0, null), .. additionalExports]);
-        return (Document(definition, world, []), world);
-    }
-
-    private static WitDocument Document(
-        WitInterface definition,
-        WitWorld world,
-        ImmutableArray<WitTypeDefinition> types) => new(
-        [new WitPackage(
-            0,
-            "example:worker@1.0.0",
-            ImmutableDictionary<string, int>.Empty.Add(definition.Name, 0),
-            ImmutableDictionary<string, int>.Empty.Add(world.Name, 0))],
-        [definition],
-        [world],
-        types,
-        "{}");
+    private static WitCoreBindingApplier Applier() => new(new WitCoreBindingInventoryReader());
 
     private sealed class RecordingTools(
         int exitCode,

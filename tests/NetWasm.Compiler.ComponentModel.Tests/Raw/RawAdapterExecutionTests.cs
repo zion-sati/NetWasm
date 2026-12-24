@@ -827,7 +827,7 @@ public sealed class RawAdapterExecutionTests
                 {
                     var payload = new RawWitImportDeclaration.Payload(
                         Interface, DeploymentInterface, declaration, index, payloads[index], operation);
-                    var payloadLayout = new RawPayloadImportLayoutBuilder(resolver).Build(new(document, payload, target));
+                    var payloadLayout = new RawPayloadImportLayoutBuilder(resolver, new RawPayloadImportNamer(), new RawPayloadCoreSignaturePlanner()).Build(new(document, payload, target));
                     layouts.Add(payloadLayout);
                     imports.Add(payloadLayout.Identity, payload);
                 }
@@ -845,7 +845,7 @@ public sealed class RawAdapterExecutionTests
             [.. layout.Signature.Parameters.Select(value => Project(value, target))],
             layout.Signature.Result == CliValueKind.Void ? [] : [Project(layout.Signature.Result, target)]))
             .ToImmutableArray();
-        var bytes = new RawAdapterWriter(new WitInterfaceSpecifierFormatter()).Write(new(plan, expected, expected));
+        var bytes = new RawAdapterWriter(new WitInterfaceSpecifierFormatter()).Write(new([new(plan, expected, expected)]));
         return System.Text.Encoding.UTF8.GetString(bytes);
     }
 

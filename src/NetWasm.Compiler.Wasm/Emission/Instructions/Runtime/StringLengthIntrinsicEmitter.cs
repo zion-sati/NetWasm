@@ -10,13 +10,14 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 internal sealed class StringLengthIntrinsicEmitter(
     IRuntimeObjectLayout objects,
     IImplicitExceptionEmitter exceptions,
-    IAddressInstructionEmitter addresses) : IRuntimeIntrinsicEmitter
+    IAddressInstructionEmitter addresses,
+    IReceiverNullProver receiverNulls) : IRuntimeIntrinsicEmitter
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var stringLocal = request.Local(0, CliValueKind.ManagedReference);
         // A string the analysis proved non-null needs no check.
-        if (!ReceiverNullProof.Proves(request.Instruction))
+        if (!receiverNulls.Proves(request.Instruction))
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(stringLocal))));
             addresses.Emit(code, AddressOperation.EqualZero);

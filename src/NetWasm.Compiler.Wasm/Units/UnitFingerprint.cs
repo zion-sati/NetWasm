@@ -9,6 +9,7 @@ using System.Collections.Immutable;
 using System.IO.Hashing;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 
@@ -36,6 +37,13 @@ internal ref struct UnitFingerprintBuilder
     private Stage _stage;
     private int _staged;
     private XxHash128? _hash;
+
+    // A type test site's matching types and a dispatch site's targets, fingerprinted once for each array: every site
+    // testing one target, or dispatching through one slot use, shares its array, and adding the members again for each
+    // site took 13 s of the issue-253 SampleApp's emission CPU on four cores. A site adds its list's fingerprint; keeping
+    // the members' bytes for each array instead allocated about 10 GB over that compile.
+    private static readonly ConditionalWeakTable<CliTypeIdentity[], StrongBox<UnitFingerprint>> s_matchingTypes = new();
+    private static readonly ConditionalWeakTable<DispatchTargetModel[], StrongBox<UnitFingerprint>> s_targets = new();
 
     public void Add(bool value) => Add(value ? 1 : 0);
 
@@ -164,6 +172,8 @@ internal ref struct UnitFingerprintBuilder
         // Whether this is young at entry depends on every caller, and decides which stores are recorded.
         Add(body.YoungThisAtEntry);
         Add(body.NonNullArguments.Order());
+        Add(body.NonNullFields.Count);
+        foreach (var field in body.NonNullFields.OrderBy(static key => key.ToString(), StringComparer.Ordinal)) Add(field);
         Add(body.PinnedLocals.Order());
         // localsinit decides what localloc and the value frame's entry zero.
         Add(body.InitializesLocals);
@@ -188,6 +198,8 @@ internal ref struct UnitFingerprintBuilder
         Add(instruction.OriginalOffset ?? -1);
         Add(instruction.SequencePointOffset ?? -1);
         Add(instruction.CallSite);
+        for (var link = instruction.InlinedFrom; link is not null; link = link.Outer) Add(link.Method);
+        Add((string?)null);
         Add(instruction.Suspends ? 1 : 0);
         Add((int)instruction.Operation);
         switch (instruction.Operand)
@@ -337,12 +349,20 @@ internal ref struct UnitFingerprintBuilder
         Add(site.Declaration.CanonicalName);
         Add(site.SharesObjectDispatch);
         Add(site.PreciseTargets);
-        Add(site.Targets.Length);
-        foreach (var target in site.Targets)
-        {
-            Add(target.ReceiverType);
-            Add(target.Method.CanonicalName);
-        }
+        Add(s_targets.GetValue(
+            ImmutableCollectionsMarshal.AsArray(site.Targets) ??
+                throw new ArgumentException("A dispatch site names no targets.", nameof(site)),
+            static targets =>
+            {
+                var list = new UnitFingerprintBuilder();
+                list.Add(targets.Length);
+                foreach (var target in targets)
+                {
+                    list.Add(target.ReceiverType);
+                    list.Add(target.Method.CanonicalName);
+                }
+                return new(list.Finish());
+            }).Value);
         // An audit build checks the receiver against the analysis's set, which other methods' code can change.
         Add(site.AuditedReceivers.IsDefault ? -1 : site.AuditedReceivers.Length);
         if (!site.AuditedReceivers.IsDefault)
@@ -358,8 +378,22 @@ internal ref struct UnitFingerprintBuilder
         Add(site.Caller);
         Add(site.IlOffset);
         Add(site.TargetType);
-        Add(site.MatchingTypes.Length);
-        foreach (var type in site.MatchingTypes) Add(type);
+        Add(s_matchingTypes.GetValue(
+            ImmutableCollectionsMarshal.AsArray(site.MatchingTypes) ??
+                throw new ArgumentException("A type test site names no matching types.", nameof(site)),
+            static types =>
+            {
+                var list = new UnitFingerprintBuilder();
+                list.Add(types.Length);
+                foreach (var type in types) list.Add(type);
+                return new(list.Finish());
+            }).Value);
+    }
+
+    private void Add(UnitFingerprint value)
+    {
+        Add((long)value.First);
+        Add((long)value.Second);
     }
 
     // The fingerprint of everything added so far; adding more and finishing again fingerprints all of it.

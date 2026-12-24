@@ -30,9 +30,11 @@ internal sealed class InstanceFieldDefaults(
     ITypeIdentityResolver typeIdentities,
     ITypeDefinitionResolver typeDefinitions,
     IBaseTypeResolver baseTypes,
-    IRuntimeWrittenFields runtimeFields) : IInstanceFieldDefaults
+    IRuntimeWrittenFields runtimeFields,
+    IConstantFieldStorageReader storages) : IInstanceFieldDefaults
 {
-    private static readonly FrozenSet<string> BuiltWithoutIL = new[]
+    // The types whose objects the compiler or runtime builds without running their IL constructors.
+    internal static readonly FrozenSet<string> BuiltWithoutIL = new[]
     {
         "System.String", "System.Type", "System.Exception", "System.Delegate", "System.Threading.Tasks.Task",
     }.ToFrozenSet(StringComparer.Ordinal);
@@ -41,13 +43,14 @@ internal sealed class InstanceFieldDefaults(
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IBaseTypeResolver _baseTypes = baseTypes ?? throw new ArgumentNullException(nameof(baseTypes));
     private readonly IRuntimeWrittenFields _runtimeFields = runtimeFields ?? throw new ArgumentNullException(nameof(runtimeFields));
+    private readonly IConstantFieldStorageReader _storages = storages ?? throw new ArgumentNullException(nameof(storages));
     private readonly Dictionary<EntityKey, bool> _foldableOwners = [];
 
     public CilInstruction? Default(FieldDefinitionModel field)
     {
         ArgumentNullException.ThrowIfNull(field);
         if (field.IsStatic || field.IsLiteral || _runtimeFields.IsWritten(field) || !FoldableOwner(field.DeclaringType) ||
-            StaticFieldConstantLoads.Storage(field.SignatureType, _typeDefinitions) is not { } storage)
+            _storages.Read(field.SignatureType) is not { } storage)
         {
             return null;
         }

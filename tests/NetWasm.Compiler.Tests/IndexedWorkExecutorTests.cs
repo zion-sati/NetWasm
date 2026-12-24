@@ -53,6 +53,7 @@ public sealed class IndexedWorkExecutorTests
     [Fact]
     public void RejectsInvalidInputs()
     {
+        Assert.Throws<ArgumentNullException>("threads", () => new IndexedWorkExecutor(null!));
         var executor = Create();
         Assert.Throws<ArgumentNullException>(() =>
             executor.Execute<int, int>(null!, 1, (worker, index) => index));
@@ -82,6 +83,6 @@ public sealed class IndexedWorkExecutorTests
 
     // This test intentionally exercises the injected capability contract.
 #pragma warning disable CA1859
-    private static IIndexedWorkExecutor Create() => new IndexedWorkExecutor();
+    private static IIndexedWorkExecutor Create() => new IndexedWorkExecutor(LargeStackWorkRunner.Shared);
 #pragma warning restore CA1859
 }

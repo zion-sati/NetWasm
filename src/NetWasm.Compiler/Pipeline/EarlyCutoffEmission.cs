@@ -1,0 +1,18 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.Wasm.Units;
+
+namespace NetWasm.Compiler.Pipeline;
+
+/// <summary>
+/// The last compile's module with the edited methods emitted again, the compile it was kept
+/// with and its facts, or why not.
+/// </summary>
+internal sealed record EarlyCutoffEmission(byte[]? Module, int Patched, string Account)
+{
+    public static EarlyCutoffEmission Declined(string reason) => new(null, 0, $"early cutoff: declined ({reason})\n");
+
+    public UnitKeptCompile? Kept { get; init; }
+    public KeptCompilationFacts? Facts { get; init; }
+}

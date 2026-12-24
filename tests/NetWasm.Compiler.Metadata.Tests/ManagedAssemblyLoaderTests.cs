@@ -53,7 +53,7 @@ public sealed class ManagedAssemblyLoaderTests
         var loader = new ManagedAssemblyLoader(
             reader,
             new ValueTypeDefinitionStackKindResolver(),
-            new NativeImportDeclarationReader(),
+            NativeImportReaders.Create(),
             new NativeCallbackDeclarationReader());
 
         using var assembly = loader.Load("memory/application.dll");
@@ -68,13 +68,13 @@ public sealed class ManagedAssemblyLoaderTests
         Assert.Throws<ArgumentNullException>(() => new ManagedAssemblyLoader(
             null!,
             new ValueTypeDefinitionStackKindResolver(),
-            new NativeImportDeclarationReader(),
+            NativeImportReaders.Create(),
             new NativeCallbackDeclarationReader()));
         Assert.Throws<ArgumentNullException>(() =>
             new ManagedAssemblyLoader(
                 new ManagedAssemblyImageReader(),
                 null!,
-                new NativeImportDeclarationReader(),
+                NativeImportReaders.Create(),
                 new NativeCallbackDeclarationReader()));
         Assert.Throws<ArgumentNullException>(() =>
             new ManagedAssemblyLoader(
@@ -86,7 +86,7 @@ public sealed class ManagedAssemblyLoaderTests
             new ManagedAssemblyLoader(
                 new ManagedAssemblyImageReader(),
                 new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(),
+                NativeImportReaders.Create(),
                 null!));
         Assert.Throws<ArgumentException>(() => new ManagedAssemblyImageReader().Read(""));
     }

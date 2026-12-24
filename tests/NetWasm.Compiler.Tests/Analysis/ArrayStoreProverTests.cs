@@ -88,7 +88,7 @@ public sealed class ArrayStoreProverTests
             },
         };
 
-        var proved = ArrayStoreProverFactory.Create(new Types(), new Fields(), new WasmOptimizationSettingsResolver().Resolve(optimization))
+        var proved = ArrayStoreProverFactory.Create(new Types(), new Fields(), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(optimization))
             .Prove(body, EntryStacks);
 
         Assert.Equal(proves, proved.ArrayStoreProof?.ExactStores.Contains(3) == true);

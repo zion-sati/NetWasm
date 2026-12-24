@@ -24,6 +24,7 @@ internal static class BrowserLinkToolFlags
     {
         "--converge", "--low-memory-unused", "--remove-unused-module-elements", "--strip-debug",
         "--merge-similar-functions",
+        "--simplify-locals-notee-nostructure", "--vacuum", "--reorder-locals",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     // Options followed by a count, such as the size of a function Binaryen still inlines into its one caller.

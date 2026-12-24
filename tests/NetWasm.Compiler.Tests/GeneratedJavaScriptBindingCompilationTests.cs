@@ -249,7 +249,8 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
     // NetWasm's own export, which no generator wrapped, still has to take a shape NetWasm's interop takes.
     // Where the program exports them, a program may still call its own exports from C#: the call to a Task-returning
     // one is an ordinary call (it used to be emitted as an async import call and stop the build with NW1008), and at
-    // O1 the calls passing null reach copies, which are not exported again.
+    // O1 the calls passing null reach copies, which are not exported again (inlining and the reductions that would fold
+    // those calls away are off).
     [Theory]
     [InlineData(FinalWasmOptimization.O0, false)]
     [InlineData(FinalWasmOptimization.O1, true)]
@@ -275,6 +276,7 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
         {
             UseJavaScriptExportBoundary = true,
             Optimization = optimization,
+            OptimizationOverrides = KnownConstantCopyCompilationTests.CopiesOnly,
         };
 
         var (result, _) = Compile(options);
@@ -306,6 +308,7 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
         {
             UseJavaScriptExportBoundary = true,
             Optimization = FinalWasmOptimization.O1,
+            OptimizationOverrides = KnownConstantCopyCompilationTests.CopiesOnly,
         };
         var requests = new ConcurrentQueue<ReachabilityImportRequest>();
         using var services = new ServiceCollection().AddNetWasmCompiler()

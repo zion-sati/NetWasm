@@ -47,9 +47,9 @@ public sealed class EditedMethodAnalysisTests
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
         var types = services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot);
         var typeDefinitions = services.GetRequiredService<ITypeDefinitionResolverFactory>().Create(lease.Snapshot);
+        var foldedReads = new NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory().Create(fields, types, typeDefinitions);
         bool ReadsFoldedField(NetWasm.Compiler.Core.CilMethodBody body) =>
-            NetWasm.Compiler.Analysis.Constants.FoldedFieldReads.First(body.Instructions, writes.Written, writes.Instances, fields, types,
-                typeDefinitions) is not null;
+            foldedReads.Find(body.Instructions, writes.Written, writes.Instances) is not null;
         static bool OnlyNamesSoleTypes(NetWasm.Compiler.Core.CilMethodBody alone, NetWasm.Compiler.Core.CilMethodBody whole) =>
             alone.Instructions.Length == whole.Instructions.Length &&
             alone.Instructions.Zip(whole.Instructions).All(static pair =>

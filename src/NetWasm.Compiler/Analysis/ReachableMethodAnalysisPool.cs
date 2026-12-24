@@ -24,11 +24,12 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
     private readonly Lock _idleGate = new();
     private readonly Stack<IReachableMethodAnalyzer> _idleAnalyzers;
     private readonly IReachableMethodAnalyzer _closureAnalyzer;
+    private readonly IReachableMethodAnalysisLookup _known;
     private readonly Dictionary<ReachableMethodRequest, ReachableMethodAnalysisSlot> _slots =
         new(ReferenceEqualityComparer.Instance);
     // Set when a slot completes or a worker stops, for a closure waiting on either.
     private readonly ManualResetEventSlim _progress = new(false);
-    // How many times a worker that ran out of work spins for more before it leaves (LargeStackThreads spins as long).
+    // How many times a worker that ran out of work spins for more before it leaves (LargeStackWorkRunner spins as long).
     private const int SpinLimit = 50;
     private int _activeWorkers;
     private int _closed;
@@ -37,7 +38,8 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
 
     internal ReachableMethodAnalysisPool(
         ImmutableArray<IReachableMethodAnalyzer> workers,
-        IReachableMethodAnalyzer closureAnalyzer)
+        IReachableMethodAnalyzer closureAnalyzer,
+        IReachableMethodAnalysisLookup? known = null)
     {
         if (workers.IsDefaultOrEmpty)
         {
@@ -49,6 +51,7 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
         }
         _idleAnalyzers = new Stack<IReachableMethodAnalyzer>(workers);
         _closureAnalyzer = closureAnalyzer ?? throw new ArgumentNullException(nameof(closureAnalyzer));
+        _known = known ?? NoKnownReachableMethodAnalyses.Instance;
         WorkerCount = workers.Length;
     }
 
@@ -67,6 +70,16 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
             return slot;
         }
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
+        // A request whose analysis is already known (each closure after a reduction finds nearly all of its methods in
+        // the compile's memo) is done at once: queuing it woke a worker only to look it up, and the wake cost the
+        // closure more than the lookup.
+        if (_known.TryGet(request, out var known))
+        {
+            slot = ReachableMethodAnalysisSlot.Answered(request, known);
+            _slots.Add(request, slot);
+            Interlocked.Increment(ref _finishedAhead);
+            return slot;
+        }
         slot = new ReachableMethodAnalysisSlot(request);
         _slots.Add(request, slot);
         _queue.Enqueue(slot);

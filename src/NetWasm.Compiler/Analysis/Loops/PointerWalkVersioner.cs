@@ -248,6 +248,7 @@ internal sealed class PointerWalkVersioner(
             {
                 SequencePointOffset = instruction.LineOffset,
                 CallSite = instruction.CallSite,
+                InlinedFrom = instruction.InlinedFrom,
                 Suspends = instruction.Suspends,
             });
             if (walk.Addresses.Contains(index)) Add(CilOperation.Call, nonZero);

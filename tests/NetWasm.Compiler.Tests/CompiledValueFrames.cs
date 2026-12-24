@@ -34,14 +34,16 @@ internal static class CompiledValueFrames
             fields, methods, layouts, values,
             new CilTypeOperandResolver(identities), identities,
             new ArgumentTypeResolver(types), new ArgumentSignatureTypeResolver(identities),
-            new DirectValueLoadSelector(),
+            new DirectValueLoadSelector(
+                new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+                new PendingWriteFinder()),
             new TransientAggregatePromotionPlanner(
                 methods, new RuntimeIntrinsicRegistry(
                     MetadataCompilationTestActors.Symbols(snapshot), snapshot.Methods),
                 values, CreateInstanceFields(layouts)),
             new SimdValueFrameSlotAlignmentResolver()).Create(structured);
         var planner = Assert.IsAssignableFrom<ITerminalBranchValueFramePlanner>(
-            new TerminalBranchValueFramePlanner(new ArgumentSignatureTypeResolver(identities)));
+            TerminalBranchValueFramePlannerFactory.Create(new ArgumentSignatureTypeResolver(identities)));
         return (layout, planner.Plan(structured, layout, roots, copyTails: true));
     }
 }

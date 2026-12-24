@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.Metadata.Inputs;
+
+namespace NetWasm.Compiler.Metadata.Tests.Inputs;
+
+public sealed class InputChangeReportWriterTests
+{
+    private readonly InputChangeReportWriter _writer = new();
+
+    [Fact]
+    public void EachChangedAssemblyIsALineAndTheRestACount() =>
+        Assert.Equal(
+            "App: BodiesChanged 2 (0x06000001, 0x0600000a)\nLib: ShapeChanged\n1 unchanged, 3 removed; shape changed\n",
+            _writer.Write(new(
+            [
+                new("App", AssemblyInputChange.BodiesChanged, [0x06000001, 0x0600000a]),
+                new("Core", AssemblyInputChange.Unchanged, []),
+                new("Lib", AssemblyInputChange.ShapeChanged, []),
+            ], 3)));
+
+    [Theory]
+    [InlineData(AssemblyInputChange.Unchanged, 0, true)]
+    [InlineData(AssemblyInputChange.BodiesChanged, 0, true)]
+    [InlineData(AssemblyInputChange.ShapeChanged, 0, false)]
+    [InlineData(AssemblyInputChange.Unknown, 0, false)]
+    [InlineData(AssemblyInputChange.Unchanged, 1, false)]
+    public void OnlyUnchangedAndEditedAssembliesAreBodiesOnly(AssemblyInputChange change, int removed, bool bodiesOnly)
+    {
+        var changes = new CompilationInputChanges([new("App", change, [])], removed);
+
+        Assert.Equal(bodiesOnly, changes.IsBodiesOnly);
+        Assert.EndsWith(bodiesOnly ? "; bodies only\n" : "; shape changed\n", _writer.Write(changes), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ChangesAreRequired() => Assert.Throws<ArgumentNullException>("changes", () => _writer.Write(null!));
+}

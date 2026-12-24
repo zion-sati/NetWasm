@@ -661,6 +661,14 @@ NetWasm takes less time than Mono AOT in all 171 cases and less than desktop
 
 ## Math
 
+`Math.FusedMultiplyAdd` rounds the product and the sum once. WebAssembly has no
+instruction that does: its floating-point multiply and add each round, and
+Wasmtime compiles them to separate instructions on x64 and ARM64, so NetWasm
+computes the exact result in software, through the C library's `fma`.
+Relaxed SIMD's multiply-add may fuse, but an engine may also round twice, so
+it cannot give the exact result either. Desktop .NET uses the CPU's FMA
+instruction, which is why the `Double` case trails it.
+
 | Case | NetWasm (ns) | Mono AOT (ns) | Desktop JIT (ns) | NetWasm / Mono AOT | NetWasm / desktop |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `System.MathBenchmarks.Double.Abs()` | 4,766 | 4,899 | 4,787 | 0.97 | 1.00 |

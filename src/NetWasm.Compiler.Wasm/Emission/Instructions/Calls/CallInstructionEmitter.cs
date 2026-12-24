@@ -35,8 +35,7 @@ internal sealed class CallInstructionEmitter(
         IFunctionIndexResolver functionIndices)
     {
         var callSite = callSites.Resolve(instruction);
-        var consumed = callSite.Target.Signature.ParameterTypes.Length +
-                       (callSite.Target.Definition.IsStatic ? 0 : 1);
+        var consumed = callSite.Target.ArgumentCount;
         var request = new CallEmissionRequest(
             instruction,
             callSite.Target,

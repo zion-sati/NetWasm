@@ -5,6 +5,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -401,7 +402,9 @@ public sealed class IntegerDivRemCompilationTests
             identities,
             new ArgumentTypeResolver(types),
             new ArgumentSignatureTypeResolver(identities),
-            new DirectValueLoadSelector(),
+            new DirectValueLoadSelector(
+                new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+                new PendingWriteFinder()),
             promotionPlanner,
             new SimdValueFrameSlotAlignmentResolver());
         var baseline = CreateFramePlanner(EmptyPromotionPlanner.Instance).Create(

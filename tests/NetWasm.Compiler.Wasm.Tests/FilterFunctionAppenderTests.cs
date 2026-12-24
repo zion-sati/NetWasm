@@ -59,7 +59,6 @@ public sealed class FilterFunctionAppenderTests
         Assert.Same(target, sequences.Target);
         Assert.Same(target.MemberExecution, filters.MemberExecution);
         // The filter's frame plans its method's native calls by the module's plan.
-        Assert.Same(target.NativeImports, filters.NativeImports);
         Assert.Same(
             target.RootMaps.Required(ManagedMethodBodyKey.Resolve(filter.Method)),
             filters.RootMap);
@@ -184,7 +183,6 @@ public sealed class FilterFunctionAppenderTests
     {
         public MemberExecutionPlan? MemberExecution { get; private set; }
         public MethodRootMap? RootMap { get; private set; }
-        public NativeImportPlan? NativeImports { get; private set; }
 
         public FilterFuncletEmission Emit(
             FilterFunclet filter,
@@ -192,11 +190,9 @@ public sealed class FilterFunctionAppenderTests
             MethodRootMap rootMap,
             IFilterSequenceEmitter emitSequence,
             MemberExecutionPlan? memberExecution = null,
-            OptionalFunctionIndex managedThrowFunction = default,
-            NativeImportPlan? nativeImports = null)
+            OptionalFunctionIndex managedThrowFunction = default)
         {
             MemberExecution = memberExecution;
-            NativeImports = nativeImports;
             RootMap = rootMap;
             var emission = emitSequence.Emit(
                 new EmitterTestSupport.RecordingInstructionWriter(),

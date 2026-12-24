@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Stacks;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 
@@ -96,7 +97,7 @@ internal sealed class CilAddressUses
             var instruction = instructions[next];
             // Code another path reaches, or a write or another address of the same value, before the consumer.
             if (entries.Contains(instruction.Offset) || Touches(instruction, target)) return null;
-            if (CilStackDepths.Effect(instruction, int.MaxValue / 2) is not var (pops, pushes)) return null;
+            if (CilWalkEffects.Of(instruction, int.MaxValue / 2) is not var (pops, pushes)) return null;
             if (pops >= above)
             {
                 // The consumer: the address is its operand at this index, the first operand being 0.
@@ -135,25 +136,18 @@ internal sealed class CilAddressUses
     // value, by taking one it could store the address in, or by constructing a by-reference-like value.
     private static bool Keeps(MethodInstanceModel callee, CilOperation operation, Func<CliTypeIdentity, bool> isByRefLike)
     {
-        var returned = Unmodified(callee.Signature.ReturnSignatureType);
+        var returned = callee.Signature.ReturnSignatureType.Unmodified();
         if (returned.Shape is CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer or
                 CliTypeShape.FunctionPointer || isByRefLike(returned))
             return true;
         if (operation == CilOperation.NewObject && isByRefLike(callee.DeclaringType)) return true;
         foreach (var parameter in callee.Signature.ParameterSignatureTypes)
         {
-            var value = Unmodified(parameter);
-            if (value.Shape == CliTypeShape.ManagedByReference && value.ElementType is { } element) value = Unmodified(element);
+            var value = parameter.Unmodified();
+            if (value.Shape == CliTypeShape.ManagedByReference && value.ElementType is { } element) value = element.Unmodified();
             if (isByRefLike(value)) return true;
         }
         return !callee.Definition.IsStatic && callee.DeclaringType.IsValueType && isByRefLike(callee.DeclaringType);
-    }
-
-    // The type under its custom modifiers (an in parameter's modreq, a volatile field's).
-    private static CliTypeIdentity Unmodified(CliTypeIdentity type)
-    {
-        while (type.Shape == CliTypeShape.Modified && type.ElementType is { } inner) type = inner;
-        return type;
     }
 
     private static bool Touches(CilInstruction instruction, (bool Local, int Index) target) =>

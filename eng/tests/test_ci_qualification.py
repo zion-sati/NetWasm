@@ -297,14 +297,20 @@ class FindRunQualificationTests(unittest.TestCase):
             listed = {"id": 7, "conclusion": "success", "event": "push",
                       "head_repository": {"full_name": "zion-sati/NetWasm"}}
             listed.update(run or {})
-            responses = iter([
-                {"workflow_runs": [listed]},
-                {"artifacts": [{"name": "coverage-qualification", "expired": False, "archive_download_url": "d"}]},
-            ])
+            runs = "https://api.github.com/repos/zion-sati/NetWasm/actions"
+            retained = [{"name": "coverage-qualification", "expired": False, "archive_download_url": "d"}]
+
+            def respond(url):
+                if url.startswith(f"{runs}/workflows/coverage.yml/runs?"):
+                    return {"workflow_runs": [listed]}
+                # The receipt is asked for by name: one page does not list all of a run's artifacts.
+                self.assertEqual(f"{runs}/runs/7/artifacts?name=coverage-qualification", url)
+                return {"artifacts": retained}
+
             self.tested = tested
             return QUALIFICATION.find_run_qualification(
                 self.root, "zion-sati/NetWasm", workflow, "coverage-qualification", "2026-12-09T00:00:00Z",
-                lambda _url: next(responses), lambda _url: archive(receipt),
+                respond, lambda _url: archive(receipt),
             )
 
     def test_the_validated_commit_itself_is_reused(self):

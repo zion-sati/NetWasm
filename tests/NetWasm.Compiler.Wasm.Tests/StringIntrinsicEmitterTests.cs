@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 
@@ -18,7 +19,7 @@ public sealed class StringIntrinsicEmitterTests
         var emitter = new StringLengthIntrinsicEmitter(
             layouts,
             new ImplicitExceptionEmitter(layouts),
-            EmitterTestSupport.CreateAddressInstructions(layouts));
+            EmitterTestSupport.CreateAddressInstructions(layouts), new ReceiverNullProver());
         var request = EmitterTestSupport.CreateRuntimeIntrinsicRequest(
             RuntimeIntrinsic.StringLength,
             [CliValueKind.ManagedReference]);
@@ -53,7 +54,7 @@ public sealed class StringIntrinsicEmitterTests
             layouts,
             layouts,
             new ImplicitExceptionEmitter(layouts),
-            EmitterTestSupport.CreateAddressInstructions(layouts));
+            EmitterTestSupport.CreateAddressInstructions(layouts), new ReceiverNullProver());
         var request = EmitterTestSupport.CreateRuntimeIntrinsicRequest(
             RuntimeIntrinsic.StringCharacterAt,
             [CliValueKind.ManagedReference, CliValueKind.I4]);

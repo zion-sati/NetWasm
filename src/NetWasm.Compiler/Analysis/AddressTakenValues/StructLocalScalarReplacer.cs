@@ -27,8 +27,12 @@ internal interface IStructLocalScalarReplacer
 // store to a narrow field truncates, and the field's local keeps what it is
 // given (ImplicitCoercionRewriter fits only the stores the IL had to their
 // types), so it gains the conversion. A whole load whose dups a deconstruction's
-// field reads take reads the field locals instead. A whole store straight from
-// memory, as a foreach's element copy out of an array or a span is or a struct's
+// field reads take reads the field locals instead. A field read of a whole load,
+// directly or through those dups, reads the field's local only when nothing
+// between the two stores the local or pushes its address: the value is the one
+// the load took, so past such a write the load stays whole (through the
+// temporary), and a deconstruction's copies keep the local whole. A whole
+// store straight from memory, as a foreach's element copy out of an array or a span is or a struct's
 // unbox.any reads it out of its box, loads only the fields the local's reads need
 // from the element's or the box's address, and no temporary. A struct of declared size is split only when its whole value is
 // never read again, which is the only way its padding could be seen. A struct
@@ -104,7 +108,7 @@ internal sealed class StructLocalScalarReplacer(
     private ImmutableArray<(int Argument, CliTypeIdentity Type)> AddressedStructArguments(CilMethodBody body)
     {
         var parameters = (body.MethodInstance?.Signature ?? body.Method.Signature).ParameterSignatureTypes;
-        var first = body.Method.IsStatic ? 0 : 1;
+        var first = body.Method.FirstParameterArgument;
         return
         [
             .. body.Instructions
@@ -240,12 +244,24 @@ internal sealed class StructLocalScalarReplacer(
         var holders = _holders.Find(body, graph);
         var heldLocals = new Dictionary<int, int>();
         var heldFields = new Dictionary<int, FieldAddress>();
+        // The last instruction so far that stores a candidate or pushes its address or a field's (its ldloca, or a load
+        // of a by-reference local holding one), the only ways to write it. A whole load's value is what the local held
+        // at the load, so its field read may read the field's local only when none comes between the two; one that
+        // does pushes its address or the value above the loaded one, so it runs between them in the block.
+        var lastWrites = new Dictionary<int, int>();
+        // The candidates a deconstruction's dups copy whole and that are written before one of the copies' field reads.
+        var writtenUnderDuplicates = new HashSet<int>();
         for (var index = 0; index < instructions.Length; index++)
         {
             var instruction = instructions[index];
             if (!entryStacks.TryGetValue(instruction.Offset, out var stack))
             {
                 continue;
+            }
+            if (instruction is { Operation: CilOperation.StoreLocal or CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var touched } } &&
+                layouts.ContainsKey(touched))
+            {
+                lastWrites[touched] = index;
             }
             if (instruction is { Operation: CilOperation.StoreLocal or CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var holder } } &&
                 holders.ContainsKey(holder))
@@ -273,10 +289,12 @@ internal sealed class StructLocalScalarReplacer(
                 else if (heldLocals.TryGetValue(holder, out var heldLocal))
                 {
                     addresses[index] = heldLocal;
+                    lastWrites[heldLocal] = index;
                 }
                 else if (heldFields.TryGetValue(holder, out var heldField))
                 {
                     fieldAddresses[index] = heldField;
+                    lastWrites[heldField.Local] = index;
                 }
                 continue;
             }
@@ -362,6 +380,13 @@ internal sealed class StructLocalScalarReplacer(
                 layouts.TryGetValue(whole.Local, out var wholeFields) &&
                 FieldOf(wholeFields, instruction.Operand) is { } wholeField)
             {
+                // A write between the whole load and this copy's read keeps the local whole: its dups are recorded
+                // as taken, and the value they copy is the one loaded before the write.
+                if (WrittenSince(whole.Local, whole.Load))
+                {
+                    writtenUnderDuplicates.Add(whole.Local);
+                    continue;
+                }
                 plans[index] = new LoadField(whole.Local, wholeField);
                 accessed.Add(whole.Local);
                 continue;
@@ -387,6 +412,9 @@ internal sealed class StructLocalScalarReplacer(
             // whole access of another type keeps the struct whole.
             Plan? plan = instruction.Operation switch
             {
+                // A whole load's field read past a write to the local reads the value the load took: the load stays
+                // whole, through a temporary, below.
+                CilOperation.LoadField when !address && WrittenSince(local, producer) => null,
                 CilOperation.LoadField =>
                     FieldOf(localFields, instruction.Operand) is { } field ? new LoadField(local, field) : null,
                 _ when !address => null,
@@ -440,7 +468,10 @@ internal sealed class StructLocalScalarReplacer(
                 .Where(pair => duplicateConsumers.Count(edge => edge.Duplicate == pair.Key) != 2)
                 .Select(pair => pair.Value.Local))
             .Concat(AddressesLeavingBlocks(graph, instructions, entryStacks, producers, addresses, fieldAddresses, Accounted))
+            .Concat(writtenUnderDuplicates)
             .ToHashSet();
+        // Whether an instruction after the load stores the local or pushes its address or a field's.
+        bool WrittenSince(int local, int load) => lastWrites.GetValueOrDefault(local, -1) > load;
         // The candidate's address or a field's that every path brings to the access past a join before it.
         int? AcrossJoin(int access, int slot) =>
             (origins ??= _origins.Analyze(validated)).Producer(access, slot) is { } pushed &&
@@ -665,8 +696,7 @@ internal sealed class StructLocalScalarReplacer(
             {
                 // A call names its method instance by now.
                 var called = ((CilOperand.MethodInstance)instruction.Operand).Value;
-                var pops = called.Signature.ParameterTypes.Length +
-                    (!called.Definition.IsStatic && instruction.Operation != CilOperation.NewObject ? 1 : 0);
+                var pops = called.CallStackEffect(instruction.Operation).Pops;
                 return pops > above && !called.Definition.IsIntrinsic && called.Definition.HasManagedBody;
             }
             if (!KeepsLanes(instruction.Operation) || CilStackEffects.Of(instruction) is not { } effect ||
@@ -866,7 +896,7 @@ internal sealed class StructLocalScalarReplacer(
             CliValueKind.ManagedReference => type.StackKind == CliValueKind.ManagedReference,
             // A vector field is read or written whole as any vector of its width.
             CliValueKind.V128 => type.StackKind == CliValueKind.V128 && SimdVectorStorage.Width(type) == SimdVectorStorage.Width(field),
-            _ => LocalAddressDereferenceFolder.Width(type) is { } width && width == LocalAddressDereferenceFolder.Width(field),
+            _ => PrimitiveStorageWidths.Of(type) is { } width && width == PrimitiveStorageWidths.Of(field),
         };
 
     // The lane of a System.Numerics vector field that an ldfld, stfld or ldflda through the field's address takes.
@@ -1101,6 +1131,7 @@ internal sealed class StructLocalScalarReplacer(
                 {
                     OriginalOffset = source,
                     CallSite = instruction.CallSite,
+                    InlinedFrom = instruction.InlinedFrom,
                     Suspends = instruction.Suspends,
                 });
             }

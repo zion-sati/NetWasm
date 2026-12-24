@@ -38,7 +38,7 @@ internal static class ValidationTestData
             method,
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(
                 method.Key,
-                managed),
+                managed).ToProgramDictionary(),
             [type],
             [],
             [],
@@ -51,7 +51,7 @@ internal static class ValidationTestData
         {
             MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(
                 instance.CanonicalName,
-                instance),
+                instance).ToProgramDictionary(),
         };
     }
 

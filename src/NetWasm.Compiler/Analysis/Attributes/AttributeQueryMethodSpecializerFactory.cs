@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
@@ -13,8 +14,11 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 // Abstract Factory: compose bounded attribute lowering for one compilation.
 // Metadata selection, provenance, construction and rewriting stay in their actors.
 internal sealed class AttributeQueryMethodSpecializerFactory(
-    IMetadataCompilationMaterializationFactory materializations) : IAttributeQueryMethodSpecializerFactory
+    IMetadataCompilationMaterializationFactory materializations,
+    ITypeNamesakeResolver namesakes) : IAttributeQueryMethodSpecializerFactory
 {
+    private readonly ITypeNamesakeResolver _namesakes = namesakes ?? throw new ArgumentNullException(nameof(namesakes));
+
     public AttributeQueryServices Create(
         IMethodSpecializer specializer,
         MetadataCompilationSnapshot metadata,
@@ -117,7 +121,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         var provenance = new AttributeProvenanceAnalyzer(calls, types,
             new ReadonlyTypeFieldValueResolverFactory().Create(metadata, methodInstances,
                 typeDefinitions, typeRepository, typeType.Key),
-            unwrapMethods, nullableDefinition, assemblies, new AttributeTypeValueClassifier(relationships, typeIdentity),
+            unwrapMethods, nullableDefinition, new ExceptionalTransferClassifier(), new AddressTakenLocalFinder(), assemblies, new AttributeTypeValueClassifier(relationships, typeIdentity),
             fieldRepository);
         var resolver = new AttributeQueryResolver(typeDefinitions, relationships, attributeIdentity, objectIdentity);
         var constructionPlanner = new AttributeConstructionPlanner(methodInstances,
@@ -146,7 +150,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             new AttributeQueryMethodSpecializer(specializer, lowerer),
             lowerer,
             new RuntimeTypeAttributeQueryReducer(calls, classifier, graphs, stacks, provenance, runtimeTypeQueries, answers,
-                new RuntimeTypeAttributeDispatchBuilder(fragments), bodies, ambiguityConstructor, nullReference, argumentNull,
+                new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder()), bodies, ambiguityConstructor, nullReference, argumentNull,
                 Constants.ConstantBranchFoldingFactory.Create(graphs), assemblyQueries, assemblyFacts),
             new UnplannedAttributeQueryFinder(calls, classifier, provenance,
                 new AttributeQueryFallbackClassifier(resolver, planner, runtimeTypeQueries, typeDefinitions, relationships,
@@ -157,7 +161,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                         type.FullName == "System.Reflection.ParameterInfo") is { } parameterInfo
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
                         : null, assemblyQueries),
-                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts),
+                new UnplannedAttributeQueryDescriber(symbols, new AttributeQueryPhraser(symbols), new AttributeQueryFallbackExplainer()),
+                assemblyFacts),
             ValidatedPropertyTables());
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it
@@ -196,7 +201,9 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         Constants.IReachableProgramReducer ValidatedPropertyTables()
         {
             const string Namespace = "System.ComponentModel.DataAnnotations.";
-            var table = metadata.Types.SingleOrDefault(type => type.FullName == Namespace + "ValidatedPropertyTable");
+            var table = _namesakes.Resolve(
+                [.. metadata.Types.Where(type => type.FullName == Namespace + "ValidatedPropertyTable")],
+                "System.ComponentModel.Annotations");
             TypeDefinitionModel? Sibling(string name) => table is null ? null : metadata.Types.SingleOrDefault(type =>
                 type.Key.Assembly == table.Key.Assembly && type.FullName == Namespace + name);
             if (Sibling("ValidationAttribute") is not { } validation || Sibling("DisplayAttribute") is not { } display ||

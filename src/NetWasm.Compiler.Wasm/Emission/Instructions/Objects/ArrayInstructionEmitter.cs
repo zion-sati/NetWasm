@@ -28,7 +28,8 @@ internal sealed class ArrayInstructionEmitter(
     IArrayElementAddressEmitter elementAddresses,
     IStaticFieldLayoutProvider staticFields,
     IReferenceWriteBarrierEmitter writeBarrier,
-    IReferenceWriteAddressRememberer addressRememberer) :
+    IReferenceWriteAddressRememberer addressRememberer,
+    IReceiverNullProver receiverNulls) :
     InstructionCommandProvider
 {
     // What stelem.ref stores: a reference, whatever the array's element type.
@@ -149,7 +150,7 @@ internal sealed class ArrayInstructionEmitter(
         var runs = request.Context.ArrayLengthRuns;
         var reused = runs.Plan.Reuses.TryGetValue(request.Instruction.Offset, out var reusedSlot);
         if (!request.Context.ArrayMetadata.Plan.CheckedAccesses.Contains(request.Instruction.Offset) && !reused &&
-            !ReceiverNullProof.Proves(request))
+            !receiverNulls.Proves(request))
         {
             EmitNullCheck(code, arrayLocal, request.Context.ManagedThrowFunction);
         }

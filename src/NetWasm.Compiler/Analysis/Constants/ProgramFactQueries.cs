@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // The core library's queries whose calls the compiler answers from a fact about the whole program:
 // RuntimeAsync.ContextsMayChange (ContextChangeFactProgramReducer) and Monitor.OwnershipObserved
 // (MonitorOwnershipFactProgramReducer). Each returns true as written, an answer that stands only until the fact is
-// known, so its body is not what its calls run (BodiesThatRun): an analysis that read the as-written true into a caller
+// known, so its body is not what its calls run (RunningBodyClassifier): an analysis that read the as-written true into a caller
 // would keep that caller from ever seeing the fact's answer.
 internal interface IProgramFactQueries
 {

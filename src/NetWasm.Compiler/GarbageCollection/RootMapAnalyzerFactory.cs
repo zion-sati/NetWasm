@@ -38,17 +38,17 @@ public sealed class RootMapAnalyzerFactory(
         IEntryLookup<string, DispatchCallSiteModel> dispatchCallSites,
         ITypeClassifier typeClassifier)
     {
-        var continuations = new StackStorageContinuationAnalyzer();
+        var continuations = new StackStorageContinuationAnalyzerFactory().Create();
         return new RootMapAnalyzer(
             layouts,
-            new StackStorageTypeAnalyzer(types, fields, methods, layouts, continuations),
+            new StackStorageTypeAnalyzer(types, fields, methods, layouts, continuations, new ExceptionalTransferClassifier()),
             continuations,
-            new StackStorageAnchorPlanner(continuations),
+            new StackStorageAnchorPlanner(continuations, new ExceptionalTransferClassifier()),
             _rootDecisions.Create(types, fields, methods, dispatchCallSites, typeClassifier),
             _calleeArguments.Create(types, methods, dispatchCallSites, typeClassifier),
             _rootSlots,
-            new YoungObjectStoreFinder(),
-            new NullStackValueFinder(),
+            new YoungObjectStoreFinderFactory().Create(),
+            new NullStackValueFinder(), new ExceptionalTransferClassifier(),
             new MemberExecutionAllocationCallClassifier(types, methods));
     }
 }

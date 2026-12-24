@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.DefaultOrder;
@@ -90,7 +91,7 @@ internal static class OrderValues
                     _ => new OrderConstant(0, CliValueKind.I4),
                 },
             (_, OrderConstant first, OrderConstant second) when first.Kind == second.Kind =>
-                Arithmetic(operation, first.Value, second.Value) is { } value ? Constant(value, first.Kind) : null,
+                WrappingArithmetic.Evaluate(operation, first.Value, second.Value) is { } value ? Constant(value, first.Kind) : null,
             _ => null,
         };
 
@@ -178,15 +179,4 @@ internal static class OrderValues
 
     private static ulong Unsigned(OrderConstant constant) =>
         constant.Kind == CliValueKind.I4 ? unchecked((uint)constant.Value) : unchecked((ulong)constant.Value);
-
-    private static long? Arithmetic(CilOperation operation, long left, long right) => operation switch
-    {
-        CilOperation.Add => unchecked(left + right),
-        CilOperation.Subtract => unchecked(left - right),
-        CilOperation.Multiply => unchecked(left * right),
-        CilOperation.BitwiseAnd => left & right,
-        CilOperation.BitwiseOr => left | right,
-        CilOperation.BitwiseXor => left ^ right,
-        _ => null,
-    };
 }

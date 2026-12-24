@@ -31,7 +31,7 @@ public sealed class FlowContributionRecordingClosureBuilderTests
     }
 
     private static ReachableProgram Program() => new(null,
-        ImmutableDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>.Empty, [], [], [], [], [], [],
+        ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty,
         []);
 

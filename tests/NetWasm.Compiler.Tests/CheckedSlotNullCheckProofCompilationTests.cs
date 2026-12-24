@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -82,13 +83,17 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
 
     // A known-argument copy for a delegate its caller makes (Roslyn's cached static lambda, a closure) reads the
     // delegate's target without a null check from O1 on: every call that reaches the copy passes that delegate. O0
-    // makes no copies.
+    // makes no copies. Once the lambda is inlined, the cached lambda's copy has no read left: that lambda reads
+    // nothing from its instance, so the read is dead and goes, unless inlining or dead values are switched off.
     [Theory]
-    [InlineData(FinalWasmOptimization.O0)]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    [InlineData(FinalWasmOptimization.O3)]
-    public void AKnownDelegateArgumentNeedsNoNullCheck(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O0, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Disabled)]
+    public void AKnownDelegateArgumentNeedsNoNullCheck(
+        FinalWasmOptimization optimization, ManagedMethodInlining inlining, ManagedDeadValueElimination deadValues)
     {
         const string source = """
             using System;
@@ -106,11 +111,11 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
         var assembly = assets.CompileOptimizedSource("KnownDelegateNullCheckProof", source);
 
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
-            Target: WasmTarget.Wasm32, Optimization: optimization));
+            Target: WasmTarget.Wasm32, Optimization: optimization,
+            OptimizationOverrides: new(ManagedMethodInlining: inlining, DeadValueElimination: deadValues)));
 
         var copies = compilation.Program.Methods.Values.Concat(compilation.Program.ConstructedMethods.Values)
             .Where(static method => method.Method.Definition.Name == "Apply" && method.Method.KnownArguments is not null)
-            .Select(static method => method.Body)
             .ToArray();
         if (optimization == FinalWasmOptimization.O0)
         {
@@ -119,8 +124,14 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
         else
         {
             Assert.Equal(2, copies.Length);
-            Assert.All(copies, body => Assert.Equal(1, body.Instructions.Count(instruction =>
-                instruction.Operation == CilOperation.LoadField && body.ArrayBoundsProof?.ProvesNonNull(instruction.Offset) == true)));
+            Assert.All(copies, copy =>
+            {
+                var closure = copy.Method.KnownArguments!.Arguments is [{ Value: KnownDelegateObject bound }] &&
+                    bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true;
+                var keepsRead = closure || inlining == ManagedMethodInlining.Disabled || deadValues == ManagedDeadValueElimination.Disabled;
+                Assert.Equal(keepsRead ? 1 : 0, copy.Body.Instructions.Count(instruction =>
+                    instruction.Operation == CilOperation.LoadField && copy.Body.ArrayBoundsProof?.ProvesNonNull(instruction.Offset) == true));
+            });
         }
         // (4 + 1) + 3 * 4.
         Assert.Equal(17, ExecuteWithStandardWasiNode(compilation.ApplicationModule, assets.Directory, 4, WasmTarget.Wasm32,

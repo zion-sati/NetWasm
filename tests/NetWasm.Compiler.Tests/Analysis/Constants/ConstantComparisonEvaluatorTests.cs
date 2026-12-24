@@ -13,7 +13,7 @@ using static ConstantOperandReaderTests;
 public sealed class ConstantComparisonEvaluatorTests
 {
     internal static readonly CliTypeIdentity Text = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
-    private static readonly CliTypeIdentity Extensions = CliTypeIdentity.Named(Assembly, "System", "MemoryExtensions", false);
+    private static readonly CliTypeIdentity Extensions = CliTypeIdentity.Named(new AssemblyIdentity(CoreLibrary.Name), "System", "MemoryExtensions", false);
 
     [Fact]
     public void RejectsMissingInputs()
@@ -103,6 +103,9 @@ public sealed class ConstantComparisonEvaluatorTests
         var instance = SequenceEqual([Span(Byte), Span(Byte)], [Byte]);
         Assert.Null(comparisons.Evaluate(instance with { Definition = instance.Definition with { IsStatic = false } }, bytes));
         Assert.Null(comparisons.Evaluate(instance with { DeclaringType = Owner }, bytes));
+        // A program's own System.MemoryExtensions, such as a polyfill, compares however it wrote.
+        Assert.Null(comparisons.Evaluate(instance with { DeclaringType = CliTypeIdentity.Named(Assembly, "System", "MemoryExtensions", false) },
+            bytes));
     }
 
     internal static ScalarConstant Literal(string? value) => value is null ? new ScalarConstant.Null() : new ScalarConstant.String(value);

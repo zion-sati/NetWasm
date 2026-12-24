@@ -11,15 +11,79 @@ using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Metadata.Tests;
 
+using static NativeImportMetadata;
+
 public sealed class NativeImportDeclarationReaderTests
 {
     private static readonly string[] HResultFixtureMethods = ["Preserved", "Translated", "Managed"];
+
+    // The declaration reader with fakes for its two actors: it reads the library, entry point and calling convention
+    // itself, and takes what the parameters and the attributes say from them.
+    [Fact]
+    public void ComposesTheDeclarationFromTheFactsOfItsActors()
+    {
+        using var fixture = Create();
+        var flows = new NativeParameterFlows([NativeParameterFlow.In]);
+        var marshalAs = new NativeMarshalAsTypes(System.Runtime.InteropServices.UnmanagedType.I4, [null]);
+        var parameters = new Parameters(new NativeParameterFacts(flows, marshalAs, true));
+        var attributes = new Attributes(new NativeImportAttributeFacts(true, "unsupported"));
+        var method = fixture.Reader.GetMethodDefinition(fixture.Method);
+
+        var declaration = new NativeImportDeclarationReader(parameters, attributes).Read(fixture.Reader, method);
+
+        Assert.NotNull(declaration);
+        Assert.Equal("logical-library", declaration.LibraryName);
+        Assert.Equal("native_entry", declaration.EntryPoint);
+        Assert.Same(flows, declaration.ParameterFlows);
+        Assert.Same(marshalAs, declaration.MarshalAs);
+        Assert.True(declaration.HasMarshalling);
+        Assert.True(declaration.HasWasmImportLinkage);
+        Assert.Equal("unsupported", declaration.UnsupportedCallingConvention);
+        Assert.Equal(0, parameters.Count);
+        Assert.Equal(method.GetImport().Name, attributes.Import!.Value.Name);
+    }
+
+    // The signature's parameter count follows its generic parameter count.
+    [Fact]
+    public void AGenericSignatureHandsOnItsParameterCount()
+    {
+        using var image = new PEReader(ImmutableArray.Create(GenericImportImage()));
+        var metadata = image.GetMetadataReader();
+        var parameters = new Parameters(new NativeParameterFacts(NativeParameterFlows.None, NativeMarshalAsTypes.None, false));
+
+        new NativeImportDeclarationReader(parameters, new Attributes(new NativeImportAttributeFacts(false, null)))
+            .Read(metadata, metadata.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(1)));
+
+        Assert.Equal(2, parameters.Count);
+    }
+
+    [Fact]
+    public void AMethodThatIsNoImportAsksNeitherActor()
+    {
+        using var fixture = Create(pinvoke: false);
+        var parameters = new Parameters(new NativeParameterFacts(NativeParameterFlows.None, NativeMarshalAsTypes.None, false));
+        var attributes = new Attributes(new NativeImportAttributeFacts(false, null));
+
+        Assert.Null(new NativeImportDeclarationReader(parameters, attributes).Read(
+            fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method)));
+        Assert.Null(parameters.Count);
+        Assert.Null(attributes.Import);
+    }
+
+    [Fact]
+    public void RejectsMissingDependencies()
+    {
+        Assert.Throws<ArgumentNullException>(() => new NativeImportDeclarationReader(
+            null!, new Attributes(new NativeImportAttributeFacts(false, null))));
+        Assert.Throws<ArgumentNullException>(() => new NativeImportDeclarationReader(
+            new Parameters(new NativeParameterFacts(NativeParameterFlows.None, NativeMarshalAsTypes.None, false)), null!));
+    }
 
     [Fact]
     public void OrdinaryManagedMethodsDoNotActivateNativeInterop()
     {
         using var fixture = Create(pinvoke: false);
-        Assert.Null(((INativeImportDeclarationReader)new NativeImportDeclarationReader()).Read(
+        Assert.Null(((INativeImportDeclarationReader)NativeImportReaders.Create()).Read(
             fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method)));
     }
 
@@ -29,7 +93,7 @@ public sealed class NativeImportDeclarationReaderTests
     public void ReadsExactImportIdentityFlagsAndVarargFacts(bool varargs)
     {
         using var fixture = Create(varargs: varargs);
-        var declaration = ((INativeImportDeclarationReader)new NativeImportDeclarationReader()).Read(
+        var declaration = ((INativeImportDeclarationReader)NativeImportReaders.Create()).Read(
             fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method));
 
         Assert.NotNull(declaration);
@@ -47,7 +111,7 @@ public sealed class NativeImportDeclarationReaderTests
     public void PreservesMissingProviderAndMarshallingAsReachedValidationFacts()
     {
         using var fixture = Create(module: false, marshalling: [0x2A, 0x07]);
-        var declaration = ((INativeImportDeclarationReader)new NativeImportDeclarationReader()).Read(
+        var declaration = ((INativeImportDeclarationReader)NativeImportReaders.Create()).Read(
             fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method));
 
         Assert.NotNull(declaration);
@@ -64,7 +128,7 @@ public sealed class NativeImportDeclarationReaderTests
     public void RecordsASingleNativeTypeItCanExpress(byte nativeType, bool hasMarshalling)
     {
         using var fixture = Create(marshalling: [nativeType]);
-        var declaration = ((INativeImportDeclarationReader)new NativeImportDeclarationReader()).Read(
+        var declaration = ((INativeImportDeclarationReader)NativeImportReaders.Create()).Read(
             fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method))!;
 
         Assert.Equal(hasMarshalling, declaration.HasMarshalling);
@@ -84,7 +148,7 @@ public sealed class NativeImportDeclarationReaderTests
         string attribute, bool localConstructor)
     {
         using var fixture = Create(attribute: attribute, localConstructor: localConstructor, winApi: true);
-        var declaration = ((INativeImportDeclarationReader)new NativeImportDeclarationReader()).Read(
+        var declaration = ((INativeImportDeclarationReader)NativeImportReaders.Create()).Read(
             fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method));
 
         Assert.NotNull(declaration);
@@ -198,7 +262,7 @@ public sealed class NativeImportDeclarationReaderTests
     {
         using var fixture = Create(attribute: "OtherAttribute`1", genericAttribute: true);
 
-        var declaration = ((INativeImportDeclarationReader)new NativeImportDeclarationReader()).Read(
+        var declaration = ((INativeImportDeclarationReader)NativeImportReaders.Create()).Read(
             fixture.Reader, fixture.Reader.GetMethodDefinition(fixture.Method));
 
         Assert.NotNull(declaration);
@@ -222,7 +286,7 @@ public sealed class NativeImportDeclarationReaderTests
             namedArgument: namedArgument,
             winApi: true);
 
-        var declaration = new NativeImportDeclarationReader().Read(
+        var declaration = NativeImportReaders.Create().Read(
             fixture.Reader,
             fixture.Reader.GetMethodDefinition(fixture.Method));
 
@@ -236,7 +300,7 @@ public sealed class NativeImportDeclarationReaderTests
     {
         using var fixture = Create(attribute: "UnmanagedCallConvAttribute", fixedArgument: true);
 
-        var declaration = new NativeImportDeclarationReader().Read(
+        var declaration = NativeImportReaders.Create().Read(
             fixture.Reader,
             fixture.Reader.GetMethodDefinition(fixture.Method));
 
@@ -253,130 +317,12 @@ public sealed class NativeImportDeclarationReaderTests
             nullCallConvention: true,
             winApi: true);
 
-        var declaration = new NativeImportDeclarationReader().Read(
+        var declaration = NativeImportReaders.Create().Read(
             fixture.Reader,
             fixture.Reader.GetMethodDefinition(fixture.Method));
 
         Assert.NotNull(declaration);
         Assert.Null(declaration.UnsupportedCallingConvention);
-    }
-
-    private static MetadataFixture Create(
-        bool pinvoke = true,
-        bool module = true,
-        bool varargs = false,
-        byte[]? marshalling = null,
-        string? attribute = null,
-        bool localConstructor = false,
-        bool genericAttribute = false,
-        bool fixedArgument = false,
-        string? namedArgument = null,
-        bool nullCallConvention = false,
-        bool winApi = false)
-    {
-        var metadata = new MetadataBuilder();
-        var owningModule = metadata.AddModule(0, metadata.GetOrAddString("NativeMetadata"),
-            metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
-        metadata.AddTypeDefinition(TypeAttributes.NotPublic,
-            default, metadata.GetOrAddString("<Module>"), default,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
-        var signature = new BlobBuilder();
-        new BlobEncoder(signature).MethodSignature(varargs
-            ? SignatureCallingConvention.VarArgs : SignatureCallingConvention.Default)
-            .Parameters(0, result => result.Void(), _ => { });
-        var method = metadata.AddMethodDefinition(MethodAttributes.Static |
-            (pinvoke ? MethodAttributes.PinvokeImpl : 0), MethodImplAttributes.IL,
-            metadata.GetOrAddString("Call"), metadata.GetOrAddBlob(signature),
-            0, MetadataTokens.ParameterHandle(1));
-        if (pinvoke)
-        {
-            var library = module ? metadata.AddModuleReference(
-                metadata.GetOrAddString("logical-library")) : default;
-            metadata.AddMethodImport(method, (winApi ? MethodImportAttributes.CallingConventionWinApi :
-                MethodImportAttributes.CallingConventionCDecl) | MethodImportAttributes.ExactSpelling,
-                metadata.GetOrAddString("native_entry"), library);
-        }
-        if (marshalling is not null)
-        {
-            var parameter = metadata.AddParameter(ParameterAttributes.HasFieldMarshal,
-                metadata.GetOrAddString("result"), 0);
-            metadata.AddMarshallingDescriptor(parameter, metadata.GetOrAddBlob(marshalling));
-        }
-        if (attribute is not null)
-        {
-            var typeNamespace = metadata.GetOrAddString("System.Runtime.InteropServices");
-            var typeName = metadata.GetOrAddString(attribute);
-            EntityHandle constructor;
-            if (localConstructor)
-            {
-                metadata.AddTypeDefinition(TypeAttributes.Public, typeNamespace, typeName,
-                    default, MetadataTokens.FieldDefinitionHandle(1),
-                    MetadataTokens.MethodDefinitionHandle(2));
-                constructor = metadata.AddMethodDefinition(MethodAttributes.Public,
-                    MethodImplAttributes.IL, metadata.GetOrAddString(".ctor"),
-                    metadata.GetOrAddBlob(signature), 0, MetadataTokens.ParameterHandle(marshalling is not null ? 2 : 1));
-            }
-            else
-            {
-                EntityHandle type = metadata.AddTypeReference(owningModule,
-                    typeNamespace, typeName);
-                if (genericAttribute)
-                {
-                    var instantiated = new BlobBuilder();
-                    new BlobEncoder(instantiated).TypeSpecificationSignature()
-                        .GenericInstantiation(type, 1, isValueType: false)
-                        .AddArgument().Int32();
-                    type = metadata.AddTypeSpecification(metadata.GetOrAddBlob(instantiated));
-                }
-                var constructorSignature = new BlobBuilder();
-                new BlobEncoder(constructorSignature)
-                    .MethodSignature(isInstanceMethod: true)
-                    .Parameters(
-                        fixedArgument ? 1 : 0,
-                        result => result.Void(),
-                        parameters =>
-                        {
-                            if (fixedArgument)
-                            {
-                                parameters.AddParameter().Type().Int32();
-                            }
-                        });
-                constructor = metadata.AddMemberReference(
-                    type,
-                    metadata.GetOrAddString(".ctor"),
-                    metadata.GetOrAddBlob(constructorSignature));
-            }
-            var payload = new BlobBuilder();
-            payload.WriteUInt16(1);
-            if (fixedArgument)
-            {
-                payload.WriteInt32(1);
-            }
-            payload.WriteUInt16((ushort)(namedArgument is null && !nullCallConvention ? 0 : 1));
-            if (nullCallConvention)
-            {
-                payload.WriteByte(0x54); // property
-                payload.WriteByte(0x1d); // single-dimensional array
-                payload.WriteByte(0x50); // System.Type
-                payload.WriteSerializedString("CallConvs");
-                payload.WriteInt32(1);
-                payload.WriteSerializedString(null);
-            }
-            else if (namedArgument is not null)
-            {
-                payload.WriteByte(0x54); // property
-                payload.WriteByte(0x08); // int32
-                payload.WriteSerializedString(namedArgument);
-                payload.WriteInt32(1);
-            }
-            metadata.AddCustomAttribute(
-                method,
-                constructor,
-                metadata.GetOrAddBlob(payload));
-        }
-        var image = new BlobBuilder();
-        new MetadataRootBuilder(metadata).Serialize(image, 0, 0);
-        return new(MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray()), method);
     }
 
     // A generic method signature carries its generic parameter count before the parameter count; the parameters'
@@ -388,7 +334,7 @@ public sealed class NativeImportDeclarationReaderTests
         var metadata = image.GetMetadataReader();
         var method = metadata.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(1));
 
-        var declaration = new NativeImportDeclarationReader().Read(metadata, method);
+        var declaration = NativeImportReaders.Create().Read(metadata, method);
 
         Assert.NotNull(declaration);
         Assert.Equal("native", declaration.LibraryName);
@@ -397,40 +343,25 @@ public sealed class NativeImportDeclarationReaderTests
         Assert.Equal(NativeParameterFlow.In, declaration.ParameterFlows[1]);
     }
 
-    private static byte[] GenericImportImage()
+    private sealed class Parameters(NativeParameterFacts facts) : INativeParameterFactsReader
     {
-        var metadata = new MetadataBuilder();
-        metadata.AddModule(0, metadata.GetOrAddString("Native.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
-        metadata.AddAssembly(metadata.GetOrAddString("Native"), new(1, 0), default, default, 0, 0);
-        var signature = new BlobBuilder();
-        new BlobEncoder(signature).MethodSignature(genericParameterCount: 1)
-            .Parameters(2, returnType => returnType.Void(), parameters =>
-            {
-                parameters.AddParameter().Type().Int32();
-                parameters.AddParameter().Type().Int32();
-            });
-        var outParameter = metadata.AddParameter(ParameterAttributes.Out, metadata.GetOrAddString("result"), 1);
-        metadata.AddParameter(ParameterAttributes.In, metadata.GetOrAddString("value"), 2);
-        var method = metadata.AddMethodDefinition(
-            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.PinvokeImpl | MethodAttributes.HideBySig,
-            MethodImplAttributes.PreserveSig, metadata.GetOrAddString("Call"), metadata.GetOrAddBlob(signature), -1,
-            outParameter);
-        metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default,
-            MetadataTokens.FieldDefinitionHandle(1), method);
-        metadata.AddGenericParameter(method, GenericParameterAttributes.None, metadata.GetOrAddString("T"), 0);
-        var module = metadata.AddModuleReference(metadata.GetOrAddString("native"));
-        metadata.AddMethodImport(method, MethodImportAttributes.CallingConventionCDecl, metadata.GetOrAddString("call"), module);
-        var image = new BlobBuilder();
-        new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new BlobBuilder()).Serialize(image);
-        return image.ToArray();
+        public int? Count { get; private set; }
+
+        public NativeParameterFacts Read(MetadataReader metadata, MethodDefinition method, int parameterCount)
+        {
+            Count = parameterCount;
+            return facts;
+        }
     }
 
-    private sealed class MetadataFixture(
-        MetadataReaderProvider provider,
-        MethodDefinitionHandle method) : IDisposable
+    private sealed class Attributes(NativeImportAttributeFacts facts) : INativeImportAttributeReader
     {
-        public MetadataReader Reader { get; } = provider.GetMetadataReader();
-        public MethodDefinitionHandle Method { get; } = method;
-        public void Dispose() => provider.Dispose();
+        public MethodImport? Import { get; private set; }
+
+        public NativeImportAttributeFacts Read(MetadataReader metadata, MethodDefinition method, MethodImport import)
+        {
+            Import = import;
+            return facts;
+        }
     }
 }

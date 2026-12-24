@@ -30,12 +30,12 @@ internal sealed class WasmProtectedRegionScanner : IWasmProtectedRegionScanner
         var inLoops = new HashSet<uint>();
         var inArms = new HashSet<uint>();
         var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
-        var position = WasmIndexOperandScanner.CodeStart(body);
+        var position = WasmBodyReader.AtCode(body).Position;
         while (position < body.Length)
         {
             var opcode = body[position];
             operands.Clear();
-            var next = WasmIndexOperandScanner.Next(body, position, operands);
+            var next = WasmInstructionDecoder.Next(body, position, operands);
             switch (opcode)
             {
                 case Block:

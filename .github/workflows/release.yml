@@ -345,13 +345,13 @@ jobs:
             fi
           done
 
-  # The compiler validation (.github/workflows/validation.yml): the GC stress
-  # sweeps, the O3 corpus, the dev-loop levels and the verified compiled-unit
-  # corpus; and the full suite with coverage (.github/workflows/coverage.yml). A
-  # validate/** branch also runs both before its pull request. Each runs for a
-  # preview tag unless the qualified job found a run to reuse, and the release
-  # train is retained only after both pass, so a stable promotion never needs
-  # them again.
+  # The compiler validation (.github/workflows/validation.yml): the full suite
+  # at O0 and O3, the GC stress sweeps, the linked runtime's O3 corpus and
+  # dev-loop levels, and the verified compiled-unit corpus; and the full suite
+  # with coverage (.github/workflows/coverage.yml). A validate/** branch also
+  # runs both before its pull request. Each runs for a preview tag unless the
+  # qualified job found a run to reuse, and the release train is retained only
+  # after both pass, so a stable promotion never needs them again.
   validation:
     name: Validation
     needs: qualified

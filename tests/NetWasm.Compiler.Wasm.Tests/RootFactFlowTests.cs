@@ -30,6 +30,31 @@ public sealed class RootFactFlowTests
         Assert.Equal([0, 0, 0], entries.OrderBy(pair => pair.Key.Value).Select(pair => pair.Value));
     }
 
+    // A join meets its reached predecessors' exits in predecessor order, past a predecessor no path reaches.
+    [Fact]
+    public void AJoinMeetsItsReachedPredecessorsInOrderPastAnUnreachedOne()
+    {
+        var method = BlockMethods.Of(
+            BlockMethods.Block(0, [I(0, CilOperation.Nop)], new StructuredConditionalExit(
+                new(1, CilOperation.BranchIfTrue, 0, CliValueKind.I4, null), new(3), new(4))),
+            BlockMethods.Block(1, [I(2, CilOperation.Nop)], new StructuredBranchExit(3, new(2))),
+            BlockMethods.Block(2, [I(4, CilOperation.Nop)], new StructuredConditionalExit(
+                new(5, CilOperation.BranchIfTrue, 0, CliValueKind.I4, null), new(1), new(5))),
+            BlockMethods.Block(3, [I(6, CilOperation.Nop)], new StructuredBranchExit(7, new(5))),
+            BlockMethods.Block(4, [I(8, CilOperation.Nop)], new StructuredBranchExit(9, new(5))),
+            BlockMethods.Block(5, [I(10, CilOperation.Nop)], new StructuredTerminalExit(I(11, CilOperation.Return))));
+        var flow = new StructuredBlockPredecessorReader().Read(method);
+
+        // The meet does not commute, so the join's entry names the order its predecessors' exits met in.
+        var entries = RootFactFlow.Solve(method, flow, 0, (left, right) => left * 10 + right, (left, right) => left == right,
+            (block, fact) => block.Id.Value == 5 ? fact : block.Id.Value);
+
+        Assert.Equal([new StructuredBlockId(2), new(3), new(4)], flow.Predecessors[new(5)].OrderBy(id => id.Value));
+        Assert.Equal(new StructuredBlockId(2), flow.Predecessors[new(5)][0]);
+        Assert.Equal(34, entries[new(5)]);
+        Assert.Equal(0, entries[new(2)]);
+    }
+
     // A loop meets its back edge until the facts stop changing.
     [Fact]
     public void ALoopMeetsItsBackEdgeUntilTheFactsSettle()

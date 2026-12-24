@@ -21,6 +21,8 @@ internal interface IReachableMethodAnalyzerFactory
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
+        // Whether a static access may run its type's initializer.
+        IStaticAccessInitializerClassifier staticInitializers,
         WasmOptimizationSettings settings,
         // The target's native int size, 4 or 8 bytes.
         int nativeIntegerSize,

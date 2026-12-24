@@ -8,54 +8,10 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 
 namespace NetWasm.Compiler.ComponentModel.Optimization;
 
-public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettingsResolver
+// Each setting's default comes from the compiler's mode, which the level picks; an override replaces it at any level.
+public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeResolver modes) :
+    IWasmOptimizationSettingsResolver
 {
-    // None and O0 run no optimizer, so nothing reads the hints: the link keeps none.
-    private static readonly FrozenDictionary<FinalWasmOptimization, WasmInlineAnnotationSelection> Presets =
-        new Dictionary<FinalWasmOptimization, WasmInlineAnnotationSelection>
-        {
-            [FinalWasmOptimization.None] = WasmInlineAnnotationSelection.Remove,
-            [FinalWasmOptimization.O0] = WasmInlineAnnotationSelection.Remove,
-            [FinalWasmOptimization.O1] = WasmInlineAnnotationSelection.Preserve,
-            [FinalWasmOptimization.O2] = WasmInlineAnnotationSelection.Preserve,
-            [FinalWasmOptimization.O3] = WasmInlineAnnotationSelection.Preserve,
-            [FinalWasmOptimization.Os] = WasmInlineAnnotationSelection.SizeAware,
-            [FinalWasmOptimization.Oz] = WasmInlineAnnotationSelection.SizeAware,
-        }.ToFrozenDictionary();
-
-    // AggressiveInlining in managed code is honored wherever speed counts, Oz
-    // included, and Os ignores it. The runtime's own hints
-    // keep the preset's choice above.
-    private static readonly FrozenDictionary<FinalWasmOptimization, WasmInlineAnnotationSelection> ManagedHintPresets =
-        new Dictionary<FinalWasmOptimization, WasmInlineAnnotationSelection>
-        {
-            [FinalWasmOptimization.None] = WasmInlineAnnotationSelection.Remove,
-            [FinalWasmOptimization.O0] = WasmInlineAnnotationSelection.Remove,
-            [FinalWasmOptimization.O1] = WasmInlineAnnotationSelection.Preserve,
-            [FinalWasmOptimization.O2] = WasmInlineAnnotationSelection.Preserve,
-            [FinalWasmOptimization.O3] = WasmInlineAnnotationSelection.Preserve,
-            [FinalWasmOptimization.Os] = WasmInlineAnnotationSelection.SizeAware,
-            [FinalWasmOptimization.Oz] = WasmInlineAnnotationSelection.Preserve,
-        }.ToFrozenDictionary();
-
-    // Oz takes O3's field hoisting, static data-view elimination, address-taken
-    // promotion and bounds-check elimination: each shrinks the module, and with
-    // Oz's inlining inside loops they make DoomSharp 0.71 of Loops alone. Os has
-    // no managed inlining for them to work on: no faster,
-    // and its Brotli size grows, so it keeps them off.
-    private static readonly FrozenDictionary<FinalWasmOptimization, LoopInvariantFieldHoistingPolicy>
-        FieldHoistingPresets =
-        new Dictionary<FinalWasmOptimization, LoopInvariantFieldHoistingPolicy>
-        {
-            [FinalWasmOptimization.None] = LoopInvariantFieldHoistingPolicy.Disabled,
-            [FinalWasmOptimization.O0] = LoopInvariantFieldHoistingPolicy.Disabled,
-            [FinalWasmOptimization.O1] = LoopInvariantFieldHoistingPolicy.Disabled,
-            [FinalWasmOptimization.O2] = LoopInvariantFieldHoistingPolicy.Conservative,
-            [FinalWasmOptimization.O3] = LoopInvariantFieldHoistingPolicy.NullChecks,
-            [FinalWasmOptimization.Os] = LoopInvariantFieldHoistingPolicy.Disabled,
-            [FinalWasmOptimization.Oz] = LoopInvariantFieldHoistingPolicy.NullChecks,
-        }.ToFrozenDictionary();
-
     private static readonly FrozenDictionary<ManagedInliningHints, WasmInlineAnnotationSelection> Hints =
         new Dictionary<ManagedInliningHints, WasmInlineAnnotationSelection>
         {
@@ -63,95 +19,42 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             [ManagedInliningHints.Preserve] = WasmInlineAnnotationSelection.Preserve,
         }.ToFrozenDictionary();
 
-    private static readonly FrozenDictionary<FinalWasmOptimization,
-        StaticDataViewEliminationPolicy> StaticDataViewPresets =
-        new Dictionary<FinalWasmOptimization, StaticDataViewEliminationPolicy>
-        {
-            [FinalWasmOptimization.None] = StaticDataViewEliminationPolicy.Disabled,
-            [FinalWasmOptimization.O0] = StaticDataViewEliminationPolicy.Disabled,
-            [FinalWasmOptimization.O1] = StaticDataViewEliminationPolicy.Disabled,
-            [FinalWasmOptimization.O2] = StaticDataViewEliminationPolicy.Conservative,
-            [FinalWasmOptimization.O3] = StaticDataViewEliminationPolicy.Conservative,
-            [FinalWasmOptimization.Os] = StaticDataViewEliminationPolicy.Disabled,
-            [FinalWasmOptimization.Oz] = StaticDataViewEliminationPolicy.Conservative,
-        }.ToFrozenDictionary();
-
-    private static readonly FrozenDictionary<FinalWasmOptimization,
-        AddressTakenValuePromotionPolicy> AddressTakenValuePromotionPresets =
-        new Dictionary<FinalWasmOptimization, AddressTakenValuePromotionPolicy>
-        {
-            [FinalWasmOptimization.None] = AddressTakenValuePromotionPolicy.Disabled,
-            [FinalWasmOptimization.O0] = AddressTakenValuePromotionPolicy.Disabled,
-            [FinalWasmOptimization.O1] = AddressTakenValuePromotionPolicy.Disabled,
-            [FinalWasmOptimization.O2] = AddressTakenValuePromotionPolicy.Disabled,
-            [FinalWasmOptimization.O3] = AddressTakenValuePromotionPolicy.References,
-            [FinalWasmOptimization.Os] = AddressTakenValuePromotionPolicy.Disabled,
-            [FinalWasmOptimization.Oz] = AddressTakenValuePromotionPolicy.References,
-        }.ToFrozenDictionary();
-
-    private static readonly FrozenDictionary<FinalWasmOptimization,
-        ManagedMethodInliningPolicy> ManagedMethodInliningPresets =
-        new Dictionary<FinalWasmOptimization, ManagedMethodInliningPolicy>
-        {
-            [FinalWasmOptimization.None] = ManagedMethodInliningPolicy.Disabled,
-            [FinalWasmOptimization.O0] = ManagedMethodInliningPolicy.Disabled,
-            // As the managed hints above: AggressiveInlining callees inline at
-            // O1, O2 and Oz; O2 and Oz also inline inside loops (micro table
-            // geomean 0.904 at O2 for +2.3% size; DoomSharp at Oz 0.88 alone,
-            // 0.62 with Oz's shrinking flags above), and O3 inlines what pays
-            // for speed anywhere.
-            [FinalWasmOptimization.O1] = ManagedMethodInliningPolicy.Aggressive,
-            [FinalWasmOptimization.O2] = ManagedMethodInliningPolicy.Loops,
-            [FinalWasmOptimization.O3] = ManagedMethodInliningPolicy.Speed,
-            [FinalWasmOptimization.Os] = ManagedMethodInliningPolicy.Disabled,
-            [FinalWasmOptimization.Oz] = ManagedMethodInliningPolicy.Loops,
-        }.ToFrozenDictionary();
-
-    private static readonly FrozenDictionary<FinalWasmOptimization,
-        BranchPrefixDuplicationPolicy> BranchPrefixDuplicationPresets =
-        new Dictionary<FinalWasmOptimization, BranchPrefixDuplicationPolicy>
-        {
-            [FinalWasmOptimization.None] = BranchPrefixDuplicationPolicy.Disabled,
-            [FinalWasmOptimization.O0] = BranchPrefixDuplicationPolicy.Disabled,
-            [FinalWasmOptimization.O1] = BranchPrefixDuplicationPolicy.Speed,
-            [FinalWasmOptimization.O2] = BranchPrefixDuplicationPolicy.Speed,
-            [FinalWasmOptimization.O3] = BranchPrefixDuplicationPolicy.Speed,
-            [FinalWasmOptimization.Os] = BranchPrefixDuplicationPolicy.SizeAware,
-            [FinalWasmOptimization.Oz] = BranchPrefixDuplicationPolicy.SizeAware,
-        }.ToFrozenDictionary();
+    private readonly IManagedOptimizationModeResolver _modes = modes ??
+        throw new ArgumentNullException(nameof(modes));
 
     public WasmOptimizationSettings Resolve(
         FinalWasmOptimization preset,
         WasmOptimizationOverrides? options = null)
     {
-        if (!Presets.TryGetValue(preset, out var presetSelection) ||
-            !FieldHoistingPresets.TryGetValue(preset, out var fieldHoisting) ||
-            !StaticDataViewPresets.TryGetValue(preset, out var staticDataViews) ||
-            !AddressTakenValuePromotionPresets.TryGetValue(
-                preset,
-                out var addressTakenValuePromotion) ||
-            !ManagedMethodInliningPresets.TryGetValue(
-                preset,
-                out var managedMethodInlining) ||
-            !BranchPrefixDuplicationPresets.TryGetValue(
-                preset,
-                out var branchPrefixDuplication))
+        var mode = _modes.Resolve(preset);
+        // The development mode runs no optimizer, so nothing reads the hints: the link keeps none. The runtime's own
+        // hints follow the mode; AggressiveInlining in managed code is honored wherever speed counts, the size mode
+        // included.
+        var runtimeSelection = mode switch
         {
-            throw new ArgumentOutOfRangeException(nameof(preset));
-        }
+            ManagedOptimizationMode.Development => WasmInlineAnnotationSelection.Remove,
+            ManagedOptimizationMode.Speed => WasmInlineAnnotationSelection.Preserve,
+            _ => WasmInlineAnnotationSelection.SizeAware,
+        };
         var hint = options?.ManagedInliningHints ?? ManagedInliningHints.Auto;
-        var managedSelection = ManagedHintPresets[preset];
+        var managedSelection = mode == ManagedOptimizationMode.Development
+            ? WasmInlineAnnotationSelection.Remove
+            : WasmInlineAnnotationSelection.Preserve;
         if (hint != ManagedInliningHints.Auto &&
             !Hints.TryGetValue(hint, out managedSelection))
         {
             throw new ArgumentOutOfRangeException(nameof(options));
         }
 
+        // The size mode takes the speed mode's field hoisting, static data-view elimination, address-taken promotion
+        // and bounds-check elimination: each shrinks the module, and with its inlining inside loops they make
+        // DoomSharp 0.71 of that inlining alone.
         var fieldOverride = options?.LoopInvariantFieldHoisting ??
             ManagedLoopInvariantFieldHoisting.Auto;
-        fieldHoisting = fieldOverride switch
+        var fieldHoisting = fieldOverride switch
         {
-            ManagedLoopInvariantFieldHoisting.Auto => fieldHoisting,
+            ManagedLoopInvariantFieldHoisting.Auto => mode == ManagedOptimizationMode.Development
+                ? LoopInvariantFieldHoistingPolicy.Disabled : LoopInvariantFieldHoistingPolicy.NullChecks,
             ManagedLoopInvariantFieldHoisting.Disabled =>
                 LoopInvariantFieldHoistingPolicy.Disabled,
             ManagedLoopInvariantFieldHoisting.Enabled =>
@@ -163,9 +66,10 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
 
         var staticDataOverride = options?.StaticDataViewElimination ??
             ManagedStaticDataViewElimination.Auto;
-        staticDataViews = staticDataOverride switch
+        var staticDataViews = staticDataOverride switch
         {
-            ManagedStaticDataViewElimination.Auto => staticDataViews,
+            ManagedStaticDataViewElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? StaticDataViewEliminationPolicy.Disabled : StaticDataViewEliminationPolicy.Conservative,
             ManagedStaticDataViewElimination.Disabled =>
                 StaticDataViewEliminationPolicy.Disabled,
             ManagedStaticDataViewElimination.Enabled =>
@@ -175,9 +79,10 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
 
         var valuePromotionOverride = options?.AddressTakenValuePromotion ??
             ManagedAddressTakenValuePromotion.Auto;
-        addressTakenValuePromotion = valuePromotionOverride switch
+        var addressTakenValuePromotion = valuePromotionOverride switch
         {
-            ManagedAddressTakenValuePromotion.Auto => addressTakenValuePromotion,
+            ManagedAddressTakenValuePromotion.Auto => mode == ManagedOptimizationMode.Development
+                ? AddressTakenValuePromotionPolicy.Disabled : AddressTakenValuePromotionPolicy.References,
             ManagedAddressTakenValuePromotion.Disabled =>
                 AddressTakenValuePromotionPolicy.Disabled,
             ManagedAddressTakenValuePromotion.Enabled =>
@@ -187,11 +92,18 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
 
+        // The size mode inlines what the callee asks for, tiny callees and inside loops (DoomSharp 0.88 alone, 0.62 with
+        // the shrinking settings above); the speed mode inlines what pays for speed anywhere.
         var methodInliningOverride = options?.ManagedMethodInlining ??
             ManagedMethodInlining.Auto;
-        managedMethodInlining = methodInliningOverride switch
+        var managedMethodInlining = methodInliningOverride switch
         {
-            ManagedMethodInlining.Auto => managedMethodInlining,
+            ManagedMethodInlining.Auto => mode switch
+            {
+                ManagedOptimizationMode.Development => ManagedMethodInliningPolicy.Disabled,
+                ManagedOptimizationMode.Speed => ManagedMethodInliningPolicy.Speed,
+                _ => ManagedMethodInliningPolicy.Loops,
+            },
             ManagedMethodInlining.Disabled => ManagedMethodInliningPolicy.Disabled,
             ManagedMethodInlining.Enabled => ManagedMethodInliningPolicy.Speed,
             ManagedMethodInlining.Loops => ManagedMethodInliningPolicy.Loops,
@@ -201,9 +113,14 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var branchPrefixDuplicationOverride =
             options?.BranchPrefixDuplication ??
             ManagedBranchPrefixDuplication.Auto;
-        branchPrefixDuplication = branchPrefixDuplicationOverride switch
+        var branchPrefixDuplication = branchPrefixDuplicationOverride switch
         {
-            ManagedBranchPrefixDuplication.Auto => branchPrefixDuplication,
+            ManagedBranchPrefixDuplication.Auto => mode switch
+            {
+                ManagedOptimizationMode.Development => BranchPrefixDuplicationPolicy.Disabled,
+                ManagedOptimizationMode.Speed => BranchPrefixDuplicationPolicy.Speed,
+                _ => BranchPrefixDuplicationPolicy.SizeAware,
+            },
             ManagedBranchPrefixDuplication.Disabled =>
                 BranchPrefixDuplicationPolicy.Disabled,
             ManagedBranchPrefixDuplication.Enabled =>
@@ -214,7 +131,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var scalarOverride = options?.ScalarCallPreservation ?? ManagedScalarCallPreservation.Auto;
         var scalarCalls = scalarOverride switch
         {
-            ManagedScalarCallPreservation.Auto => preset == FinalWasmOptimization.O3
+            ManagedScalarCallPreservation.Auto => mode == ManagedOptimizationMode.Speed
                 ? ScalarCallPreservationPolicy.Conservative : ScalarCallPreservationPolicy.Disabled,
             ManagedScalarCallPreservation.Disabled => ScalarCallPreservationPolicy.Disabled,
             ManagedScalarCallPreservation.Enabled => ScalarCallPreservationPolicy.Conservative,
@@ -224,8 +141,8 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var arrayBoundsOverride = options?.ArrayBoundsCheckElimination ?? ManagedArrayBoundsCheckElimination.Auto;
         var arrayBounds = arrayBoundsOverride switch
         {
-            ManagedArrayBoundsCheckElimination.Auto => preset is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
-                ? ArrayBoundsCheckEliminationPolicy.Conservative : ArrayBoundsCheckEliminationPolicy.Disabled,
+            ManagedArrayBoundsCheckElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? ArrayBoundsCheckEliminationPolicy.Disabled : ArrayBoundsCheckEliminationPolicy.Conservative,
             ManagedArrayBoundsCheckElimination.Disabled => ArrayBoundsCheckEliminationPolicy.Disabled,
             ManagedArrayBoundsCheckElimination.Enabled => ArrayBoundsCheckEliminationPolicy.Conservative,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
@@ -234,20 +151,18 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var unrollingOverride = options?.LoopUnrolling ?? ManagedLoopUnrolling.Auto;
         var unrolling = unrollingOverride switch
         {
-            ManagedLoopUnrolling.Auto => preset == FinalWasmOptimization.O3
+            ManagedLoopUnrolling.Auto => mode == ManagedOptimizationMode.Speed
                 ? LoopUnrollingPolicy.Bounded : LoopUnrollingPolicy.Disabled,
             ManagedLoopUnrolling.Disabled => LoopUnrollingPolicy.Disabled,
             ManagedLoopUnrolling.Enabled => LoopUnrollingPolicy.Bounded,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
 
-        var wholeProgramDefaults = preset is FinalWasmOptimization.O2 or FinalWasmOptimization.O3 or
-            FinalWasmOptimization.Os or FinalWasmOptimization.Oz;
         var constantOverride = options?.ConstantArgumentPropagation ?? ManagedConstantArgumentPropagation.Auto;
         var constantArguments = constantOverride switch
         {
-            ManagedConstantArgumentPropagation.Auto => wholeProgramDefaults
-                ? ConstantArgumentPropagationPolicy.Conservative : ConstantArgumentPropagationPolicy.Disabled,
+            ManagedConstantArgumentPropagation.Auto => mode == ManagedOptimizationMode.Development
+                ? ConstantArgumentPropagationPolicy.Disabled : ConstantArgumentPropagationPolicy.Conservative,
             ManagedConstantArgumentPropagation.Disabled => ConstantArgumentPropagationPolicy.Disabled,
             ManagedConstantArgumentPropagation.Enabled => ConstantArgumentPropagationPolicy.Conservative,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
@@ -255,18 +170,18 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var populationOverride = options?.StaticArrayPopulationElimination ?? ManagedStaticArrayPopulationElimination.Auto;
         var staticPopulation = populationOverride switch
         {
-            ManagedStaticArrayPopulationElimination.Auto => wholeProgramDefaults
-                ? StaticArrayPopulationEliminationPolicy.Conservative : StaticArrayPopulationEliminationPolicy.Disabled,
+            ManagedStaticArrayPopulationElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? StaticArrayPopulationEliminationPolicy.Disabled : StaticArrayPopulationEliminationPolicy.Conservative,
             ManagedStaticArrayPopulationElimination.Disabled => StaticArrayPopulationEliminationPolicy.Disabled,
             ManagedStaticArrayPopulationElimination.Enabled => StaticArrayPopulationEliminationPolicy.Conservative,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // Folding removes calls and the code their results decide, so it suits size and speed presets alike.
+        // Folding removes calls and the code their results decide, so it suits both optimizing modes.
         var callFoldingOverride = options?.ConstantCallFolding ?? ManagedConstantCallFolding.Auto;
         var callFolding = callFoldingOverride switch
         {
-            ManagedConstantCallFolding.Auto => wholeProgramDefaults
-                ? ConstantCallFoldingPolicy.Conservative : ConstantCallFoldingPolicy.Disabled,
+            ManagedConstantCallFolding.Auto => mode == ManagedOptimizationMode.Development
+                ? ConstantCallFoldingPolicy.Disabled : ConstantCallFoldingPolicy.Conservative,
             ManagedConstantCallFolding.Disabled => ConstantCallFoldingPolicy.Disabled,
             ManagedConstantCallFolding.Enabled => ConstantCallFoldingPolicy.Conservative,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
@@ -275,7 +190,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var bitTestOverride = options?.SwitchBitTests ?? ManagedSwitchBitTests.Auto;
         var bitTests = bitTestOverride switch
         {
-            ManagedSwitchBitTests.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedSwitchBitTests.Auto => mode == ManagedOptimizationMode.Development
                 ? SwitchBitTestPolicy.Disabled : SwitchBitTestPolicy.Conservative,
             ManagedSwitchBitTests.Disabled => SwitchBitTestPolicy.Disabled,
             ManagedSwitchBitTests.Enabled => SwitchBitTestPolicy.Conservative,
@@ -286,44 +201,101 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var conditionalSelectOverride = options?.ConditionalSelects ?? ManagedConditionalSelects.Auto;
         var conditionalSelects = conditionalSelectOverride switch
         {
-            ManagedConditionalSelects.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedConditionalSelects.Auto => mode == ManagedOptimizationMode.Development
                 ? ConditionalSelectPolicy.Disabled : ConditionalSelectPolicy.Enabled,
             ManagedConditionalSelects.Disabled => ConditionalSelectPolicy.Disabled,
             ManagedConditionalSelects.Enabled => ConditionalSelectPolicy.Enabled,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A check that cannot fail is code that only costs, so every optimizing preset leaves out the proven ones and
-        // versions loops: the size presets too, as a loop's copy costs under 1% of a program (the micro runner at Oz,
+        // A check that cannot fail is code that only costs, so both optimizing modes leave out the proven ones and
+        // version loops: the size mode too, as a loop's copy costs under 1% of a program (the micro runner at Oz,
         // +0.68%) for a fifth to a third fewer instructions in its span loops.
         var byRefNullCheckOverride = options?.ByRefNullCheckElimination ?? ManagedByRefNullCheckElimination.Auto;
         var byRefNullChecks = byRefNullCheckOverride switch
         {
-            ManagedByRefNullCheckElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedByRefNullCheckElimination.Auto => mode == ManagedOptimizationMode.Development
                 ? ByRefNullCheckEliminationPolicy.Disabled : ByRefNullCheckEliminationPolicy.VersionedLoops,
             ManagedByRefNullCheckElimination.Disabled => ByRefNullCheckEliminationPolicy.Disabled,
             ManagedByRefNullCheckElimination.Enabled => ByRefNullCheckEliminationPolicy.VersionedLoops,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A call passing a value the compiler knows (an object of a known class, null, a delegate over a known method, a
-        // constant its callee tests) calls a copy of the callee with the value fixed: its calls through the value are
-        // direct and its tests of it fold. The speed presets and Oz take the copies, Oz for the speed they buy at a
-        // small cost in size; Os inlines no managed method, so its copies rarely fold into their callers and mostly
-        // add code. None and O0 are the dev loop, judged on compile speed.
+        // A call passing a value the compiler knows (an object of a known class, null, a delegate over a known method,
+        // a constant its callee tests) calls a copy of the callee with the value fixed: its calls through the value are
+        // direct and its tests of it fold. The size mode takes the copies too, for the speed they buy at a small cost
+        // in size. The development mode is judged on compile speed.
         var knownArgumentOverride = options?.KnownArgumentSpecialization ?? ManagedKnownArgumentSpecialization.Auto;
         var knownArguments = knownArgumentOverride switch
         {
-            ManagedKnownArgumentSpecialization.Auto => preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or
-                FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
-                ? KnownArgumentSpecializationPolicy.Copies : KnownArgumentSpecializationPolicy.Disabled,
+            ManagedKnownArgumentSpecialization.Auto => mode == ManagedOptimizationMode.Development
+                ? KnownArgumentSpecializationPolicy.Disabled : KnownArgumentSpecializationPolicy.Copies,
             ManagedKnownArgumentSpecialization.Disabled => KnownArgumentSpecializationPolicy.Disabled,
             ManagedKnownArgumentSpecialization.Enabled => KnownArgumentSpecializationPolicy.Copies,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A loop nothing reads the work of is less code and no time, so both optimizing modes remove it, as LLVM's
+        // loop deletion does at -O1 and above. None and O0 are the dev loop, judged on compile speed.
+        var deadLoopOverride = options?.DeadLoopDeletion ?? ManagedDeadLoopDeletion.Auto;
+        var deadLoops = deadLoopOverride switch
+        {
+            ManagedDeadLoopDeletion.Auto => mode == ManagedOptimizationMode.Development
+                ? DeadLoopDeletionPolicy.Disabled : DeadLoopDeletionPolicy.FiniteLoops,
+            ManagedDeadLoopDeletion.Disabled => DeadLoopDeletionPolicy.Disabled,
+            ManagedDeadLoopDeletion.Enabled => DeadLoopDeletionPolicy.FiniteLoops,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A static method's tail calls of itself loop in both optimizing modes, as an optimized Release build's JIT
+        // makes them: the loop is faster than the calls and no larger. None and O0 keep the calls, as a Debug build
+        // does, so deep recursion overflows the stack there and not here (optimization.md, "When levels behave
+        // differently").
+        var tailRecursionOverride = options?.TailRecursionElimination ?? ManagedTailRecursionElimination.Auto;
+        var tailRecursion = tailRecursionOverride switch
+        {
+            ManagedTailRecursionElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? TailRecursionEliminationPolicy.Disabled : TailRecursionEliminationPolicy.SelfTailCalls,
+            ManagedTailRecursionElimination.Disabled => TailRecursionEliminationPolicy.Disabled,
+            ManagedTailRecursionElimination.Enabled => TailRecursionEliminationPolicy.SelfTailCalls,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A value nothing reads is less code and no time, so both optimizing modes drop it, as LLVM's dead code
+        // elimination does at -O1 and above. None and O0 are the dev loop, judged on compile speed.
+        var deadValueOverride = options?.DeadValueElimination ?? ManagedDeadValueElimination.Auto;
+        var deadValues = deadValueOverride switch
+        {
+            ManagedDeadValueElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? DeadValueEliminationPolicy.Disabled : DeadValueEliminationPolicy.EffectFreeValues,
+            ManagedDeadValueElimination.Disabled => DeadValueEliminationPolicy.Disabled,
+            ManagedDeadValueElimination.Enabled => DeadValueEliminationPolicy.EffectFreeValues,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A type whose static constructor only stores constants needs neither the constructor's run nor a check that
+        // it ran, as Native AOT preinitializes such types: its values are in the static data from the start. None and
+        // O0 keep the run and its checks: the early cutoff serves them with an edited body alone, and the values depend
+        // on another method, the constructor (an override turns the cutoff off).
+        var preinitializationOverride = options?.StaticPreinitialization ?? ManagedStaticPreinitialization.Auto;
+        var preinitialization = preinitializationOverride switch
+        {
+            ManagedStaticPreinitialization.Auto => mode == ManagedOptimizationMode.Development
+                ? StaticPreinitializationPolicy.Disabled : StaticPreinitializationPolicy.ConstantInitializers,
+            ManagedStaticPreinitialization.Disabled => StaticPreinitializationPolicy.Disabled,
+            ManagedStaticPreinitialization.Enabled => StaticPreinitializationPolicy.ConstantInitializers,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // MathF.Sin, Cos and Tan of a constant are their values, as desktop's JIT folds them; the compiler computes them
+        // bit for bit as the runtime's C library does. None and O0 keep the calls.
+        var constantMathOverride = options?.ConstantMathFolding ?? ManagedConstantMathFolding.Auto;
+        var constantMath = constantMathOverride switch
+        {
+            ManagedConstantMathFolding.Auto => mode == ManagedOptimizationMode.Development
+                ? ConstantMathFoldingPolicy.Disabled : ConstantMathFoldingPolicy.SingleTrigonometry,
+            ManagedConstantMathFolding.Disabled => ConstantMathFoldingPolicy.Disabled,
+            ManagedConstantMathFolding.Enabled => ConstantMathFoldingPolicy.SingleTrigonometry,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A direct call replaces a dispatch, so it is smaller as well as faster.
         var devirtualizationOverride = options?.Devirtualization ?? ManagedDevirtualization.Auto;
         var devirtualization = devirtualizationOverride switch
         {
-            ManagedDevirtualization.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedDevirtualization.Auto => mode == ManagedOptimizationMode.Development
                 ? DevirtualizationPolicy.Disabled : DevirtualizationPolicy.ExactType,
             ManagedDevirtualization.Disabled => DevirtualizationPolicy.Disabled,
             ManagedDevirtualization.Enabled => DevirtualizationPolicy.ExactType,
@@ -333,132 +305,130 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var allocationOverride = options?.AllocationElimination ?? ManagedAllocationElimination.Auto;
         var allocations = allocationOverride switch
         {
-            ManagedAllocationElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedAllocationElimination.Auto => mode == ManagedOptimizationMode.Development
                 ? AllocationEliminationPolicy.Disabled : AllocationEliminationPolicy.Unused,
             ManagedAllocationElimination.Disabled => AllocationEliminationPolicy.Disabled,
             ManagedAllocationElimination.Enabled => AllocationEliminationPolicy.Unused,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // Rotation repeats the loop condition, so Os keeps one copy. Oz rotates
-        // conditions without calls: once field hoisting drops the null check, an
-        // unrotated loop takes two branches per iteration.
+        // Rotation repeats the loop condition. The size mode rotates conditions without calls: once field hoisting
+        // drops the null check, an unrotated loop takes two branches per iteration.
         var rotationOverride = options?.LoopRotation ?? ManagedLoopRotation.Auto;
         var rotation = rotationOverride switch
         {
-            ManagedLoopRotation.Auto => preset switch
+            ManagedLoopRotation.Auto => mode switch
             {
-                FinalWasmOptimization.O3 => LoopRotationPolicy.Guarded,
-                FinalWasmOptimization.Oz => LoopRotationPolicy.CallFree,
-                _ => LoopRotationPolicy.Disabled,
+                ManagedOptimizationMode.Development => LoopRotationPolicy.Disabled,
+                ManagedOptimizationMode.Speed => LoopRotationPolicy.Guarded,
+                _ => LoopRotationPolicy.CallFree,
             },
             ManagedLoopRotation.Disabled => LoopRotationPolicy.Disabled,
             ManagedLoopRotation.Enabled => LoopRotationPolicy.Guarded,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // Removing a provably redundant check only shrinks code, so every optimizing preset keeps it.
+        // Removing a provably redundant check only shrinks code, so both optimizing modes do it.
         var storeCheckOverride = options?.ArrayStoreCheckElimination ?? ManagedArrayStoreCheckElimination.Auto;
         var storeChecks = storeCheckOverride switch
         {
-            ManagedArrayStoreCheckElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedArrayStoreCheckElimination.Auto => mode == ManagedOptimizationMode.Development
                 ? ArrayStoreCheckEliminationPolicy.Disabled : ArrayStoreCheckEliminationPolicy.ExactElementTypes,
             ManagedArrayStoreCheckElimination.Disabled => ArrayStoreCheckEliminationPolicy.Disabled,
             ManagedArrayStoreCheckElimination.Enabled => ArrayStoreCheckEliminationPolicy.ExactElementTypes,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // Labeled structure is smaller and faster than a dispatcher, so every
-        // optimizing preset takes it.
+        // Labeled structure is smaller and faster than a dispatcher, so both
+        // optimizing modes take it.
         var dispatcherOverride = options?.DispatcherElimination ?? ManagedDispatcherElimination.Auto;
         var dispatchers = dispatcherOverride switch
         {
-            ManagedDispatcherElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedDispatcherElimination.Auto => mode == ManagedOptimizationMode.Development
                 ? DispatcherEliminationPolicy.Disabled : DispatcherEliminationPolicy.Reducible,
             ManagedDispatcherElimination.Disabled => DispatcherEliminationPolicy.Disabled,
             ManagedDispatcherElimination.Enabled => DispatcherEliminationPolicy.Reducible,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A removed handler is less code and frees the try's body from root
-        // publication, so every optimizing preset takes it.
+        // publication, so both optimizing modes take it.
         var emptyFinallyOverride = options?.EmptyFinallyRemoval ?? ManagedEmptyFinallyRemoval.Auto;
         var emptyFinallys = emptyFinallyOverride switch
         {
-            ManagedEmptyFinallyRemoval.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedEmptyFinallyRemoval.Auto => mode == ManagedOptimizationMode.Development
                 ? EmptyFinallyRemovalPolicy.Disabled : EmptyFinallyRemovalPolicy.EmptyHandlers,
             ManagedEmptyFinallyRemoval.Disabled => EmptyFinallyRemovalPolicy.Disabled,
             ManagedEmptyFinallyRemoval.Enabled => EmptyFinallyRemovalPolicy.EmptyHandlers,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // Field locals are less code than a value-frame struct and stay in
-        // registers, so every optimizing preset takes them.
+        // registers, so both optimizing modes take them.
         var structOverride = options?.StructScalarReplacement ?? ManagedStructScalarReplacement.Auto;
         var structs = structOverride switch
         {
-            ManagedStructScalarReplacement.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedStructScalarReplacement.Auto => mode == ManagedOptimizationMode.Development
                 ? StructScalarReplacementPolicy.Disabled : StructScalarReplacementPolicy.FieldAccessedLocals,
             ManagedStructScalarReplacement.Disabled => StructScalarReplacementPolicy.Disabled,
             ManagedStructScalarReplacement.Enabled => StructScalarReplacementPolicy.FieldAccessedLocals,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // Field locals replace an allocation and its memory accesses with
-        // fewer instructions, so every optimizing preset takes them.
+        // fewer instructions, so both optimizing modes take them.
         var allocationScalarOverride = options?.AllocationScalarReplacement ?? ManagedAllocationScalarReplacement.Auto;
         var allocationScalars = allocationScalarOverride switch
         {
-            ManagedAllocationScalarReplacement.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedAllocationScalarReplacement.Auto => mode == ManagedOptimizationMode.Development
                 ? AllocationScalarReplacementPolicy.Disabled : AllocationScalarReplacementPolicy.NonEscapingObjects,
             ManagedAllocationScalarReplacement.Disabled => AllocationScalarReplacementPolicy.Disabled,
             ManagedAllocationScalarReplacement.Enabled => AllocationScalarReplacementPolicy.NonEscapingObjects,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A collapsed loop is less code and runs its body once, so every
-        // optimizing preset takes it.
+        // A collapsed loop is less code and runs its body once, so both
+        // optimizing modes take it.
         var idempotentLoopOverride = options?.IdempotentLoopCollapse ?? ManagedIdempotentLoopCollapse.Auto;
         var idempotentLoops = idempotentLoopOverride switch
         {
-            ManagedIdempotentLoopCollapse.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedIdempotentLoopCollapse.Auto => mode == ManagedOptimizationMode.Development
                 ? IdempotentLoopCollapsePolicy.Disabled : IdempotentLoopCollapsePolicy.CountedLoops,
             ManagedIdempotentLoopCollapse.Disabled => IdempotentLoopCollapsePolicy.Disabled,
             ManagedIdempotentLoopCollapse.Enabled => IdempotentLoopCollapsePolicy.CountedLoops,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A forwarded element leaves a loop's dependency chain without adding
-        // code, so every optimizing preset forwards.
+        // code, so both optimizing modes forward.
         var loopStoreOverride = options?.LoopStoreForwarding ?? ManagedLoopStoreForwarding.Auto;
         var loopStores = loopStoreOverride switch
         {
-            ManagedLoopStoreForwarding.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedLoopStoreForwarding.Auto => mode == ManagedOptimizationMode.Development
                 ? LoopStoreForwardingPolicy.Disabled : LoopStoreForwardingPolicy.Elements,
             ManagedLoopStoreForwarding.Disabled => LoopStoreForwardingPolicy.Disabled,
             ManagedLoopStoreForwarding.Enabled => LoopStoreForwardingPolicy.Elements,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A bulk fill, copy or fold is more code than the loop it runs ahead of, so
-        // only the speed presets take it.
+        // only the speed mode takes it.
         var arrayLoopOverride = options?.ArrayLoopIdioms ?? ManagedArrayLoopIdioms.Auto;
         var arrayLoops = arrayLoopOverride switch
         {
-            ManagedArrayLoopIdioms.Auto => preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ManagedArrayLoopIdioms.Auto => mode == ManagedOptimizationMode.Speed
                 ? ArrayLoopIdiomPolicy.Bulk : ArrayLoopIdiomPolicy.Disabled,
             ManagedArrayLoopIdioms.Disabled => ArrayLoopIdiomPolicy.Disabled,
             ManagedArrayLoopIdioms.Enabled => ArrayLoopIdiomPolicy.Bulk,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A vectorized loop runs ahead of a copy of the scalar loop, so only the
-        // O2 and O3 presets take it.
+        // A vectorized loop runs ahead of a copy of the scalar loop, so only the speed mode takes it.
         var vectorizationOverride = options?.LoopVectorization ?? ManagedLoopVectorization.Auto;
         var vectorization = vectorizationOverride switch
         {
-            ManagedLoopVectorization.Auto => preset is FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ManagedLoopVectorization.Auto => mode == ManagedOptimizationMode.Speed
                 ? LoopVectorizationPolicy.CountedLoops : LoopVectorizationPolicy.Disabled,
             ManagedLoopVectorization.Disabled => LoopVectorizationPolicy.Disabled,
             ManagedLoopVectorization.Enabled => LoopVectorizationPolicy.CountedLoops,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A reused result is one call less and no more code, so every
-        // optimizing preset takes it.
+        // A reused result is one call less and no more code, so both
+        // optimizing modes take it.
         var pureCallOverride = options?.PureCallReuse ?? ManagedPureCallReuse.Auto;
         var pureCalls = pureCallOverride switch
         {
-            ManagedPureCallReuse.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedPureCallReuse.Auto => mode == ManagedOptimizationMode.Development
                 ? PureCallReusePolicy.Disabled : PureCallReusePolicy.RepeatedArguments,
             ManagedPureCallReuse.Disabled => PureCallReusePolicy.Disabled,
             ManagedPureCallReuse.Enabled => PureCallReusePolicy.RepeatedArguments,
@@ -467,7 +437,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var fieldLoadsOverride = options?.FieldLoadReuse ?? ManagedFieldLoadReuse.Auto;
         var fieldLoads = fieldLoadsOverride switch
         {
-            ManagedFieldLoadReuse.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedFieldLoadReuse.Auto => mode == ManagedOptimizationMode.Development
                 ? FieldLoadReusePolicy.Disabled : FieldLoadReusePolicy.AvailableLoads,
             ManagedFieldLoadReuse.Disabled => FieldLoadReusePolicy.Disabled,
             ManagedFieldLoadReuse.Enabled => FieldLoadReusePolicy.AvailableLoads,
@@ -476,7 +446,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var storeMergingOverride = options?.ConditionalStoreMerging ?? ManagedConditionalStoreMerging.Auto;
         var storeMerging = storeMergingOverride switch
         {
-            ManagedConditionalStoreMerging.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedConditionalStoreMerging.Auto => mode == ManagedOptimizationMode.Development
                 ? ConditionalStoreMergingPolicy.Disabled : ConditionalStoreMergingPolicy.SameFieldArms,
             ManagedConditionalStoreMerging.Disabled => ConditionalStoreMergingPolicy.Disabled,
             ManagedConditionalStoreMerging.Enabled => ConditionalStoreMergingPolicy.SameFieldArms,
@@ -485,7 +455,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var arrayDataOverride = options?.InlineArrayData ?? ManagedInlineArrayData.Auto;
         var arrayData = arrayDataOverride switch
         {
-            ManagedInlineArrayData.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedInlineArrayData.Auto => mode == ManagedOptimizationMode.Development
                 ? InlineArrayDataPolicy.Disabled : InlineArrayDataPolicy.Inline,
             ManagedInlineArrayData.Disabled => InlineArrayDataPolicy.Disabled,
             ManagedInlineArrayData.Enabled => InlineArrayDataPolicy.Inline,
@@ -494,7 +464,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var quotientsOverride = options?.QuotientReuse ?? ManagedQuotientReuse.Auto;
         var quotients = quotientsOverride switch
         {
-            ManagedQuotientReuse.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedQuotientReuse.Auto => mode == ManagedOptimizationMode.Development
                 ? QuotientReusePolicy.Disabled : QuotientReusePolicy.AvailableQuotients,
             ManagedQuotientReuse.Disabled => QuotientReusePolicy.Disabled,
             ManagedQuotientReuse.Enabled => QuotientReusePolicy.AvailableQuotients,
@@ -503,49 +473,42 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var integerChecksOverride = options?.IntegerCheckElimination ?? ManagedIntegerCheckElimination.Auto;
         var integerChecks = integerChecksOverride switch
         {
-            ManagedIntegerCheckElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedIntegerCheckElimination.Auto => mode == ManagedOptimizationMode.Development
                 ? IntegerCheckEliminationPolicy.Disabled : IntegerCheckEliminationPolicy.ProvenRanges,
             ManagedIntegerCheckElimination.Disabled => IntegerCheckEliminationPolicy.Disabled,
             ManagedIntegerCheckElimination.Enabled => IntegerCheckEliminationPolicy.ProvenRanges,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // Moving a branching computation out of its loop makes every iteration
-        // shorter and adds only the local that carries its value, so every
-        // optimizing preset takes it.
+        // shorter and adds only the local that carries its value, so both
+        // optimizing modes take it.
         var invariantExpressionsOverride = options?.LoopInvariantExpressionHoisting ?? ManagedLoopInvariantExpressionHoisting.Auto;
         var invariantExpressions = invariantExpressionsOverride switch
         {
-            ManagedLoopInvariantExpressionHoisting.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedLoopInvariantExpressionHoisting.Auto => mode == ManagedOptimizationMode.Development
                 ? LoopInvariantExpressionHoistingPolicy.Disabled : LoopInvariantExpressionHoistingPolicy.BranchingExpressions,
             ManagedLoopInvariantExpressionHoisting.Disabled => LoopInvariantExpressionHoistingPolicy.Disabled,
             ManagedLoopInvariantExpressionHoisting.Enabled => LoopInvariantExpressionHoistingPolicy.BranchingExpressions,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A second copy of each delegate type's dispatch saves multicast entries a call,
-        // so only the speed presets take it.
+        // so only the speed mode takes it.
         var multicastOverride = options?.MulticastInlineDispatch ?? ManagedMulticastInlineDispatch.Auto;
         var multicast = multicastOverride switch
         {
-            ManagedMulticastInlineDispatch.Auto => preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or
-                FinalWasmOptimization.O3
+            ManagedMulticastInlineDispatch.Auto => mode == ManagedOptimizationMode.Speed
                 ? MulticastDispatchPolicy.Inline : MulticastDispatchPolicy.Shared,
             ManagedMulticastInlineDispatch.Disabled => MulticastDispatchPolicy.Shared,
             ManagedMulticastInlineDispatch.Enabled => MulticastDispatchPolicy.Inline,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // Objects newobj produced are proven within each method. Proving a constructor's this
-        // non-null takes one more pass over the whole program, so only the presets that
-        // already pay for whole-program work take it: O3, and Os and Oz, where each null
-        // check left out is also bytes saved.
+        // Objects newobj produced are proven within each method, and a constructor's this by one more pass over the
+        // whole program, where each null check left out is also bytes saved.
         var newObjectsOverride = options?.NewObjectNullCheckElimination ?? ManagedNewObjectNullCheckElimination.Auto;
         var newObjects = newObjectsOverride switch
         {
-            ManagedNewObjectNullCheckElimination.Auto => preset switch
-            {
-                FinalWasmOptimization.None or FinalWasmOptimization.O0 => NewObjectNullCheckEliminationPolicy.Disabled,
-                FinalWasmOptimization.O1 or FinalWasmOptimization.O2 => NewObjectNullCheckEliminationPolicy.NewObjects,
-                _ => NewObjectNullCheckEliminationPolicy.ConstructedObjects,
-            },
+            ManagedNewObjectNullCheckElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? NewObjectNullCheckEliminationPolicy.Disabled : NewObjectNullCheckEliminationPolicy.ConstructedObjects,
             ManagedNewObjectNullCheckElimination.Disabled => NewObjectNullCheckEliminationPolicy.Disabled,
             ManagedNewObjectNullCheckElimination.Enabled => NewObjectNullCheckEliminationPolicy.ConstructedObjects,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
@@ -555,7 +518,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var strengthReductionOverride = options?.LoopStrengthReduction ?? ManagedLoopStrengthReduction.Auto;
         var strengthReduction = strengthReductionOverride switch
         {
-            ManagedLoopStrengthReduction.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedLoopStrengthReduction.Auto => mode == ManagedOptimizationMode.Development
                 ? LoopStrengthReductionPolicy.Disabled : LoopStrengthReductionPolicy.AddressInduction,
             ManagedLoopStrengthReduction.Disabled => LoopStrengthReductionPolicy.Disabled,
             ManagedLoopStrengthReduction.Enabled => LoopStrengthReductionPolicy.AddressInduction,
@@ -566,7 +529,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
         var rangeBranchesOverride = options?.RangeBranchFolding ?? ManagedRangeBranchFolding.Auto;
         var rangeBranches = rangeBranchesOverride switch
         {
-            ManagedRangeBranchFolding.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ManagedRangeBranchFolding.Auto => mode == ManagedOptimizationMode.Development
                 ? RangeBranchFoldingPolicy.Disabled : RangeBranchFoldingPolicy.ProvenRanges,
             ManagedRangeBranchFolding.Disabled => RangeBranchFoldingPolicy.Disabled,
             ManagedRangeBranchFolding.Enabled => RangeBranchFoldingPolicy.ProvenRanges,
@@ -624,6 +587,11 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
              strengthReductionOverride == ManagedLoopStrengthReduction.Enabled ||
              rangeBranchesOverride == ManagedRangeBranchFolding.Enabled ||
              knownArgumentOverride == ManagedKnownArgumentSpecialization.Enabled ||
+             deadLoopOverride == ManagedDeadLoopDeletion.Enabled ||
+             tailRecursionOverride == ManagedTailRecursionElimination.Enabled ||
+             deadValueOverride == ManagedDeadValueElimination.Enabled ||
+             preinitializationOverride == ManagedStaticPreinitialization.Enabled ||
+             constantMathOverride == ManagedConstantMathFolding.Enabled ||
              branchPrefixDuplicationOverride ==
                 ManagedBranchPrefixDuplication.Enabled))
         {
@@ -633,8 +601,9 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
 
         return new(
             preset,
+            mode,
             managedSelection,
-            presetSelection,
+            runtimeSelection,
             fieldHoisting,
             staticDataViews,
             addressTakenValuePromotion,
@@ -651,13 +620,13 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             allocations,
             rotation,
             storeChecks,
-            // Fewer checks run and fewer are emitted, so every optimizing preset hoists.
-            preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            // Fewer checks run and fewer are emitted, so both optimizing modes hoist.
+            mode == ManagedOptimizationMode.Development
                 ? StaticInitializationHoistingPolicy.Disabled
                 : StaticInitializationHoistingPolicy.MethodEntry,
             // Inline blocks cost code at every call site with a variable size,
-            // so only the speed presets take them.
-            preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            // so only the speed mode takes them.
+            mode == ManagedOptimizationMode.Speed
                 ? SmallBlockOperationPolicy.Inline
                 : SmallBlockOperationPolicy.Bulk,
             dispatchers,
@@ -678,7 +647,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             invariantExpressions,
             multicast,
             // Static data starts above the first KiB, so wasm-opt may fold constant address adds
-            // into offsets, but no preset asks it to: Cranelift keeps a folded heap + index live
+            // into offsets, but no level asks it to: Cranelift keeps a folded heap + index live
             // across calls and adds it with arm64's slower extended-register form, and both arm64
             // and x86-64 have more cases slower with it than without.
             options?.LowMemoryUnused ?? false,
@@ -687,53 +656,53 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             rangeBranches,
             unwrittenStaticFields,
             // A shared body for object's virtual calls costs a call and saves a dispatch over every allocated type
-            // at each call: a fifth of an HttpClient program at Oz. The speed presets share only at 1,024 targets:
+            // at each call: a fifth of an HttpClient program at Oz. The speed mode shares only at 1,024 targets:
             // a test framework's engine at O3 shrinks from 58.9 MB to 18.3 MB with no slowdown measured
             // (micro screen, run.py, DoomBench), and a small program keeps its calls inline, unchanged.
-            preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            mode == ManagedOptimizationMode.Speed
                 ? ObjectDispatchPolicy.SharedAtLargeSites
                 : ObjectDispatchPolicy.Shared,
             conditionalSelects,
-            // Without wasm-opt, whose coalesce-locals merges them at every other preset, each IL local stays one of
+            // Without wasm-opt, whose coalesce-locals merges them at every other level, each IL local stays one of
             // the function's locals, and Debug IL gives every condition one: an engine that keeps the locals' state
             // per block (V8) compiles a long else-if chain in memory quadratic in its length.
-            preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            mode == ManagedOptimizationMode.Development
                 ? LocalSlotSharingPolicy.BlockLocals
                 : LocalSlotSharingPolicy.Disabled,
-            // Which runtime-async methods cannot suspend is a whole-program fact, as the whole-program reductions'
-            // are: the presets that take those take it.
-            wholeProgramDefaults ? RuntimeAsyncSuspensionPolicy.WholeProgram : RuntimeAsyncSuspensionPolicy.Local,
+            // Which runtime-async methods cannot suspend is a whole-program fact, which the development mode's early
+            // cutoff cannot keep for an edited body alone.
+            mode == ManagedOptimizationMode.Development ? RuntimeAsyncSuspensionPolicy.Local : RuntimeAsyncSuspensionPolicy.WholeProgram,
             byRefNullChecks,
-            // A finally's normal exits run copies of it, which the optimizing presets take: the speed ones for copies up
-            // to 256 instructions in all, the size ones up to 48, a small handler such as a using statement's Dispose.
-            preset switch
+            // A finally's normal exits run copies of it, which the optimizing modes take: the speed one for copies up
+            // to 256 instructions in all, the size one up to 48, a small handler such as a using statement's Dispose.
+            mode switch
             {
-                FinalWasmOptimization.None or FinalWasmOptimization.O0 => 0,
-                FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 48,
-                _ => 256,
+                ManagedOptimizationMode.Development => 0,
+                ManagedOptimizationMode.Speed => 256,
+                _ => 48,
             },
-            // Every preset dispatches every virtual call by which receivers reach it, so an optimization level reaches the
+            // Every mode dispatches every virtual call by which receivers reach it, so an optimization level reaches the
             // host imports every other level reaches (a call dispatched by type reaches overrides no receiver brings it).
             // The early cutoff still serves an edit at None and O0 when every edited method gives the flow what it gave
             // before (MethodFlowContributionRecorder).
             ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            // A loop version's original runs in the method's twin at the speed presets, which take its function for
-            // the copy's registers; the size presets keep one function.
+            // A loop version's original runs in the method's twin in the speed mode, which takes its function for
+            // the copy's registers; the size mode keeps one function.
             byRefNullChecks == ByRefNullCheckEliminationPolicy.VersionedLoops &&
-                preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+                mode == ManagedOptimizationMode.Speed
                 ? LoopVersionPlacementPolicy.MethodTwin
                 : LoopVersionPlacementPolicy.InFunction,
             knownArguments,
             options?.MergeSimilarFunctions ?? false,
-            // O3 lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout).
-            preset == FinalWasmOptimization.O3
+            // The speed mode lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout).
+            mode == ManagedOptimizationMode.Speed
                 ? LoopBranchLayoutPolicy.FallThrough
                 : LoopBranchLayoutPolicy.Disabled,
             // wasm-opt orders a commutative operation's local.tee before a local.get, so an address computed with a tee
             // and an equal one computed with a get come out in opposite orders, which the engine takes for two values
-            // (WasmCommutativeOperandOrder). Every preset that runs wasm-opt orders them by local after it; None and O0
+            // (WasmCommutativeOperandOrder). Every level that runs wasm-opt orders them by local after it; None and O0
             // run no wasm-opt.
-            preset is not (FinalWasmOptimization.None or FinalWasmOptimization.O0)
+            mode != ManagedOptimizationMode.Development
                 ? CommutativeOperandOrderPolicy.ByLocal
                 : CommutativeOperandOrderPolicy.Disabled,
             // wasm-opt folds a run of identical tails into one only when they are big enough to pay for the block it
@@ -741,15 +710,20 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             // code its local CSE reuses values across. The compiler places the shared blocks itself above O0. None and
             // O0 keep each check's own throw: the early cutoff serves them with an edited body alone, which must give
             // what a full compile gives.
-            preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            mode == ManagedOptimizationMode.Development
                 ? ImplicitThrowFoldingPolicy.Disabled
                 : ImplicitThrowFoldingPolicy.SharedBlocks,
             // A method keeps the registers and frame room its suspensions need on every call, which they take only when
-            // an await suspends, so the optimizing presets move each suspension into a function of its own. None and O0
+            // an await suspends, so the optimizing modes move each suspension into a function of its own. None and O0
             // keep it in place: the early cutoff serves them with an edited body alone, which must give what a full
             // compile gives.
-            preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            mode == ManagedOptimizationMode.Development
                 ? SuspendPathOutliningPolicy.Disabled
-                : SuspendPathOutliningPolicy.Outlined);
+                : SuspendPathOutliningPolicy.Outlined,
+            deadLoops,
+            tailRecursion,
+            deadValues,
+            preinitialization,
+            constantMath);
     }
 }

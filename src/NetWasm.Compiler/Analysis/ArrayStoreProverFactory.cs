@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
@@ -17,7 +18,7 @@ internal static class ArrayStoreProverFactory
         WasmOptimizationSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new(new ExactArrayStoreAnalysis(typeDefinitions, fields),
+        return new(new ExactArrayStoreAnalysisFactory().Create(typeDefinitions, fields),
             settings.ArrayStoreCheckElimination == ArrayStoreCheckEliminationPolicy.ExactElementTypes);
     }
 }

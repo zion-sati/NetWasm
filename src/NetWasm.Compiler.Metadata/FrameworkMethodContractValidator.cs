@@ -82,7 +82,7 @@ internal sealed class FrameworkMethodContractValidator(IMetadataAssemblyResolver
     }
 
     private static SignatureTypeProvider Provider(MetadataAssemblySnapshot source) =>
-        new(source.Identity, source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true);
+        SignatureTypeProviderFactory.Create(source.Identity, source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true);
 
     private static CliTypeIdentity DecodeConstraint(MetadataAssemblySnapshot source,
         SignatureTypeProvider provider, GenericParameterConstraintHandle handle)

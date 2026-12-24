@@ -143,10 +143,7 @@ internal sealed class ReadOnlySpanInstructionEmitter(
         CliTypeIdentity type,
         CliTypeIdentity elementType)
     {
-        while (type.Shape == CliTypeShape.Modified)
-        {
-            type = type.ElementType!;
-        }
+        type = type.Unmodified();
         return type.Shape == CliTypeShape.ManagedByReference &&
             type.ElementType!.Equals(elementType);
     }

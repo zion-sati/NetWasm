@@ -22,10 +22,12 @@ namespace NetWasm.Compiler.Analysis.Constants;
 internal sealed class UnimplementedVirtualCallProgramReducer(
     IDelegateTypeRecognizer delegates,
     IMethodSpecializer rewrites,
+    IBranchTargetFinder branchTargets,
     bool auditsReceivers = false) : IReachableProgramReducer
 {
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -36,7 +38,7 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
         {
             var instructions = method.Body.Instructions;
             List<CilInstruction>[]? replacements = null;
-            HashSet<int>? targets = null;
+            IReadOnlySet<int>? targets = null;
             for (var index = 0; index < instructions.Length; index++)
             {
                 if (instructions[index] is not
@@ -54,7 +56,7 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
                 {
                     continue;
                 }
-                targets ??= CilBranchTargets.Of(instructions);
+                targets ??= _branchTargets.Find(instructions);
                 replacements ??= [.. instructions.Select(original => new List<CilInstruction> { original })];
                 // The arguments above the receiver: pushes that only push, right before the call, go; others are popped.
                 var arguments = called.Signature.ParameterTypes.Length;

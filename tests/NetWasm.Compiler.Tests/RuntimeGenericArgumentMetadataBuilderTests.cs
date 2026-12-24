@@ -238,7 +238,7 @@ public sealed class RuntimeGenericArgumentMetadataBuilderTests
     private static ReachableProgram Program(
         bool requiresGenericArguments = false) => new(
         EntryPoint: null,
-        Methods: [],
+        Methods: ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(),
         Types: [],
         Fields: [],
         StaticInitializers: [],

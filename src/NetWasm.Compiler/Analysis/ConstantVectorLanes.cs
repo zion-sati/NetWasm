@@ -8,15 +8,6 @@ namespace NetWasm.Compiler.Analysis;
 // What the constant vector rules (ConstantVectorRewriter, ConstantShuffleRewriter) read of a call and of a vector type.
 internal static class ConstantVectorLanes
 {
-    // The method a call reaches and the runtime intrinsic it is, if any.
-    public static (MethodInstanceModel Method, RuntimeIntrinsic Intrinsic)? Intrinsic(
-        CilInstruction instruction, ICalledMethodResolver calledMethods, IRuntimeIntrinsicRegistry intrinsics) =>
-        instruction.Operation == CilOperation.Call &&
-        calledMethods.Resolve(instruction) is { } method &&
-        intrinsics.TryGetIntrinsic(method.Definition.Key, out var intrinsic)
-            ? (method, intrinsic)
-            : null;
-
     // The element size in bytes of a Vector128<T> or Vector<T> (one type argument) of a fixed-size integer, or of a
     // float or double when floating lanes are asked for. A native-sized integer's size is the target's, so it has none
     // here.

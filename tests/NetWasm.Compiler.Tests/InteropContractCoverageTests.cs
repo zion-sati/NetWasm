@@ -5,8 +5,10 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
@@ -41,7 +43,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var metadata = Snapshot([]);
         var symbols = new Symbols();
 
@@ -96,7 +98,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(functionDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var contract = functionResolver.Resolve(
             Snapshot([method, secondExport]),
             symbols,
@@ -152,7 +154,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new WitManagedBindingSelector());
+            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var options = Options() with { WitPath = "fixture.wit" };
 
         var contract = resolver.Resolve(
@@ -218,7 +220,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new WitManagedBindingSelector());
+            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         var contract = resolver.Resolve(
             Snapshot([second, first]),
@@ -248,7 +250,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         var unbound = resolver.Resolve(
             metadata,
@@ -273,7 +275,8 @@ public sealed class InteropContractCoverageTests
                 "{}")),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(),
+            new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var asyncInterface = new WitInterface(0, "iface", "pkg", [], [asynchronous]);
         Assert.Empty(AsyncResolver(
                 new WitWorld(0, "world", "pkg", [new WitWorldItem("run", null, asynchronous)], []), [])
@@ -315,7 +318,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(exportDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var missingExport = Assert.Throws<CompilerException>(() => exportResolver.Resolve(
             metadata,
             symbols,
@@ -325,6 +328,28 @@ public sealed class InteropContractCoverageTests
                 WitWorld = "world",
             }));
         Assert.Contains("exactly one matching", missingExport.Message);
+    }
+
+    // Of the types a world declares itself, only resources need an imported function (their drop).
+    [Theory]
+    [InlineData("""{"record":{"fields":[]}}""")]
+    [InlineData("\"u32\"")]
+    public void AWorldsOwnTypesThatAreNoResourcesNeedNoImport(string kind)
+    {
+        using var parsed = JsonDocument.Parse(kind);
+        var document = new WitDocument(
+            [new WitPackage(0, "pkg", [], ImmutableDictionary<string, int>.Empty.Add("world", 0))],
+            [],
+            [new WitWorld(0, "world", "pkg", [], []) { Types = ImmutableDictionary<string, int>.Empty.Add("own", 0) }],
+            [new WitTypeDefinition(0, "own", parsed.RootElement.Clone(), null)],
+            "{}");
+        var resolver = new ComponentContractResolver(new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+
+        var contract = resolver.Resolve(Snapshot([]), new Symbols(), Options() with { WitPath = "types.wit" });
+
+        Assert.Empty(contract.Imports);
+        Assert.Empty(contract.Exports);
     }
 
     [Fact]
@@ -378,7 +403,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(resourceDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         var resourceContract = resourceResolver.Resolve(
             Snapshot([.. resourceMethods]),
@@ -415,7 +440,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(resourceDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new WitManagedBindingSelector());
+            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var aliasContract = aliasResolver.Resolve(
             Snapshot([.. resourceMethods, equivalentDrop]),
             new Symbols(),
@@ -465,7 +490,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(noResultDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var noResultContract = noResultResolver.Resolve(
             Snapshot([noisyMethod, wrongExport, noResultMethod]),
             new Symbols(),
@@ -476,7 +501,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(noResultDocument),
             new ManagedAddressSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var managedAddressMethod = noResultMethod with
         {
             Key = new EntityKey(Assembly, 30),
@@ -532,7 +557,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(functionDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
         var validContract = postReturnResolver.Resolve(
             Snapshot([validExport, validPostReturn]),
             new Symbols(),
@@ -610,7 +635,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings());
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         var contract = resolver.Resolve(
             Snapshot([method]),
@@ -633,22 +658,24 @@ public sealed class InteropContractCoverageTests
         var options = Options();
 
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            null!, new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings()));
+            null!, new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), null!, new FixedCanonicalTypes(), new FixedBindings()));
+            new FixedDocuments(document), null!, new FixedCanonicalTypes(), new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), null!, new FixedBindings()));
+            new FixedDocuments(document), new FixedSignatures(), null!, new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), null!));
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings()).Resolve(null!, symbols, options));
-        Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings()).Resolve(metadata, null!, options));
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(), null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
             new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings()).Resolve(metadata, symbols, null!));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())).Resolve(null!, symbols, options));
+        Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())).Resolve(metadata, null!, options));
+        Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())).Resolve(metadata, symbols, null!));
     }
 
     [Fact]
@@ -792,7 +819,7 @@ public sealed class InteropContractCoverageTests
     [Fact]
     public void InteropDeclarationValidatorHandlesValidScalarWitDeclarations()
     {
-        var validator = new InteropDeclarationValidator(new DelegateTypeRecognizerFactory());
+        var validator = new InteropDeclarationValidator(new DelegateTypeRecognizerFactory(), JavaScriptSignatureValidatorFactory.CreateImports(), JavaScriptSignatureValidatorFactory.CreateExports());
         var typeDefinitions = new FixedTypeDefinitions(
             new TypeDefinitionModel(TypeKey, "", "Program", false, [], []),
             new TypeDefinitionModel(TypeKey, "", "Program", false, [], []));
@@ -817,7 +844,10 @@ public sealed class InteropContractCoverageTests
             Snapshot([invalid]), typeDefinitions, baseTypes, methods, new Symbols()));
         Assert.Contains("bodyless static", exception.Message);
 
-        Assert.Throws<ArgumentNullException>(() => new InteropDeclarationValidator(null!));
+        var signatures = (Imports: JavaScriptSignatureValidatorFactory.CreateImports(), Exports: JavaScriptSignatureValidatorFactory.CreateExports());
+        Assert.Throws<ArgumentNullException>("delegateTypes", () => new InteropDeclarationValidator(null!, signatures.Imports, signatures.Exports));
+        Assert.Throws<ArgumentNullException>("imports", () => new InteropDeclarationValidator(new DelegateTypeRecognizerFactory(), null!, signatures.Exports));
+        Assert.Throws<ArgumentNullException>("exports", () => new InteropDeclarationValidator(new DelegateTypeRecognizerFactory(), signatures.Imports, null!));
         Assert.Throws<ArgumentNullException>(() => validator.Validate(
             null!, typeDefinitions, baseTypes, methods, new Symbols()));
         Assert.Throws<ArgumentNullException>(() => validator.Validate(
@@ -1251,6 +1281,42 @@ public sealed class InteropContractCoverageTests
             "JSImport currently supports");
     }
 
+    // An import without a module names a global function by its path.
+    [Theory]
+    [InlineData("globalThis.console.log", true)]
+    [InlineData("globalThis.", false)]
+    [InlineData("console.log", false)]
+    public void AnImportWithoutAModuleNamesAGlobalFunction(string function, bool valid)
+    {
+        var import = Method("import", 80, VoidSignature()) with
+        {
+            RelativeVirtualAddress = 0,
+            JSImport = new InteropImportDeclaration(function, null),
+        };
+
+        if (valid) ValidateDeclaration([import]);
+        else AssertInvalidDeclaration([import], "JSImport without a module name must name a global function");
+    }
+
+    [Fact]
+    public void ACallbackDelegateHasAnInvokeMethod()
+    {
+        var callbacks = CallbackFixture.Create(
+            MethodSignatureModel.Create(CliValueKind.Void), MethodSignatureModel.Create(CliValueKind.Void));
+        var empty = new CallbackFixture
+        {
+            Success = callbacks.Success,
+            Failure = callbacks.Failure,
+            Factory = callbacks.Factory,
+            TypeDefinitions = new FixedDelegateTypeDefinitions(ImmutableDictionary<string, TypeDefinitionModel>.Empty
+                .Add(callbacks.Success.CanonicalName, new(new EntityKey(Assembly, 0x02000010), "Callbacks", "Success", false, [], []))),
+            Methods = callbacks.Methods,
+        };
+
+        AssertInvalidDeclaration([CallbackImport("no-invoke", 81, empty, false, empty.Success)],
+            "JSImport callback delegate has no Invoke method", empty);
+    }
+
     [Fact]
     public void JavaScriptAsyncBindingResolverValidatesDependenciesAndSynchronousMethods()
     {
@@ -1455,7 +1521,7 @@ public sealed class InteropContractCoverageTests
         IDelegateTypeRecognizerFactory? factory = null,
         ITypeDefinitionResolver? typeDefinitions = null,
         IMethodRepository? methodRepository = null) =>
-        new InteropDeclarationValidator(factory ?? new DelegateTypeRecognizerFactory()).Validate(
+        new InteropDeclarationValidator(factory ?? new DelegateTypeRecognizerFactory(), JavaScriptSignatureValidatorFactory.CreateImports(), JavaScriptSignatureValidatorFactory.CreateExports()).Validate(
             Snapshot([.. methods]),
             typeDefinitions ?? new FixedTypeDefinitions(
                 new TypeDefinitionModel(TypeKey, "", "Program", false, [], []),

@@ -13,9 +13,10 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // The fields, static and instance, that may hold something other than their default: every field reachable code
 // stores to or takes the address of, and every field the host or reflection can reach. An address
 // taken only to be dropped, as a fold leaves to keep its owner's initialization, writes nothing.
-internal sealed class FieldWriteCollector(IFieldRepository fields) : IFieldWriteCollector
+internal sealed class FieldWriteCollector(IFieldRepository fields, IFieldWriteFinder writes) : IFieldWriteCollector
 {
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IFieldWriteFinder _writes = writes ?? throw new ArgumentNullException(nameof(writes));
 
     public ImmutableHashSet<EntityKey> Collect(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -26,13 +27,9 @@ internal sealed class FieldWriteCollector(IFieldRepository fields) : IFieldWrite
         foreach (var body in program.Methods.Values.Concat(program.ConstructedMethods.Values))
         {
             var instructions = body.Body.Instructions;
-            HashSet<int>? entered = null;
-            for (var index = 0; index < instructions.Length; index++)
+            foreach (var index in _writes.Find(body.Body))
             {
-                if (FieldWrites.Writes(body.Body, index, ref entered))
-                {
-                    written.Add(_fields.GetField(CilOperands.FieldKey(instructions[index].Operand)).Key);
-                }
+                written.Add(_fields.GetField(CilOperands.FieldKey(instructions[index].Operand)).Key);
             }
         }
         return written.ToImmutable();

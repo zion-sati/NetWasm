@@ -20,9 +20,9 @@ public sealed partial class ReceiverFlowSummarizerTests
     private static readonly CliTypeIdentity Object = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
     private static readonly CliTypeIdentity ObjectReference = CliTypeIdentity.ManagedByReference(Object);
     private static readonly CliTypeIdentity Owner = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
-    private static readonly CliTypeIdentity SystemObject = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System", "Object", false);
+    private static readonly CliTypeIdentity SystemObject = CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Object", false);
     private static readonly CliTypeIdentity Helpers =
-        CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Runtime.CompilerServices", "AsyncHelpers", false);
+        CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Runtime.CompilerServices", "AsyncHelpers", false);
 
     // A copy from a local's address, and from a by-reference parameter's, flows from what those locations hold; a copy
     // from an array element's address, which has no node, is bounded.
@@ -52,6 +52,30 @@ public sealed partial class ReceiverFlowSummarizerTests
             Key: { Kind: FlowNodeKind.ReferentRead, Index: 0, Slot: (int)ReferentVariable.Parameter },
         } && edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
         Assert.Contains(summary.Edges, edge => Cause(edge) == "copy from an address of unknown origin");
+    }
+
+    // A handler starts with the exception it caught, of a type the body does not say, whatever branches back there with a
+    // reference of its own.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void AHandlersExceptionIsBoundedWhateverBranchesToItsStart(int target)
+    {
+        var summary = Summarize(Method("Handler", 1, true, Object, Object), [], _ => null, static _ => false, null,
+            [
+                (I(0, CilOperation.Leave, new CilOperand.BranchTarget(7)), []),
+                (I(1, CilOperation.Pop), [Reference]),
+                (I(2, CilOperation.LoadNull), []),
+                (I(3, CilOperation.LoadArgument, new CilOperand.Index(0)), [Reference]),
+                (I(4, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(target)), [Reference, Reference]),
+                (I(5, CilOperation.Pop), [Reference]),
+                (I(6, CilOperation.Leave, new CilOperand.BranchTarget(7)), []),
+                (I(7, CilOperation.LoadNull), []),
+                (I(8, CilOperation.Return), [Reference]),
+            ],
+            new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 1, 1, 6, new(Assembly, 0x02000002), null));
+
+        Assert.Single(summary.Edges, edge => Cause(edge) == "exception handler entry");
     }
 
     // The calls, the methods reached and the function addresses that escape in code a comparison with typeof guards are
@@ -112,10 +136,53 @@ public sealed partial class ReceiverFlowSummarizerTests
             edge.Target.Kind is FlowNodeKind.Result or FlowNodeKind.Return);
     }
 
+    // Unsafe.As<T>(object) is its argument, which the caller claims is a T: the result is the argument's node, recorded as
+    // reinterpreted. A program's own Unsafe, such as a polyfill, is an ordinary call whose As does whatever it wrote.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnsafeAsOfAnObjectIsItsArgumentReinterpreted(bool coreLib)
+    {
+        var signature = new MethodSignatureModel(Object, [Object]);
+        var asObject = new MethodInstanceModel(new(new(Assembly, 2), new(Assembly, 0x02000003), "As", true, signature, 1),
+            UnsafeIn(coreLib), [Owner], signature);
+        var summary = Summarize(Method("View", 1, true, Object, Object), [], instruction => instruction.Offset == 1 ? asObject : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Call, new CilOperand.MethodInstance(asObject)), [Reference]),
+            (I(2, CilOperation.Return), [Reference]));
+
+        Assert.Equal(coreLib, summary.Reinterpretations.Any(reinterpretation => reinterpretation.Item1 == Owner));
+    }
+
+    // Unsafe's results are what the caller claims, not what was stored, so an array one of its methods returns bounds its
+    // elements by nothing; a program's own Unsafe, such as a polyfill, returns what it stored, so the array's declared
+    // element type bounds them.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnArrayUnsafeReturnsBoundsItsElementsOnlyWhenTheProgramWroteUnsafe(bool coreLib)
+    {
+        var items = CliTypeIdentity.SzArray(Owner);
+        var signature = new MethodSignatureModel(items, []);
+        var made = new MethodInstanceModel(new(new(Assembly, 2), new(Assembly, 0x02000003), "Items", true, signature, 0),
+            UnsafeIn(coreLib), [], signature);
+        var summary = Summarize(Method("Read", 1, true, Object), [], instruction => instruction.Offset == 0 ? made : null,
+            (I(0, CilOperation.Call, new CilOperand.MethodInstance(made)), []),
+            (I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Reference]),
+            (I(2, CilOperation.LoadArrayElementReference), [Reference, CliValueKind.I4]),
+            (I(3, CilOperation.Return), [Reference]));
+
+        var element = Assert.Single(summary.Edges, edge => Cause(edge) == "array element");
+        Assert.Equal(coreLib ? [] : [Owner], ((FlowSource.Top)element.Source).Bound.Types);
+    }
+
+    private static CliTypeIdentity UnsafeIn(bool coreLib) => CliTypeIdentity.Named(
+        coreLib ? new AssemblyIdentity(CoreLibrary.Name) : Assembly, "System.Runtime.CompilerServices", "Unsafe", false);
+
     [Fact]
     public void AnAwaitOfARuntimeAsyncCallIsThatMethodsReturnedValue()
     {
-        var task = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Threading.Tasks", "Task`1", false);
+        var task = CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Threading.Tasks", "Task`1", false);
         var callee = Method("Callee", 2, true, task);
         callee = callee with { Definition = callee.Definition with { IsRuntimeAsync = true } };
         var await = Method("Await", 3, true, Object, [task], Helpers);
@@ -133,11 +200,32 @@ public sealed partial class ReceiverFlowSummarizerTests
         Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.AsyncReturn });
     }
 
+    // Combine's result invokes both delegates' targets; what Remove and RemoveAll take away flows nowhere the analysis follows.
+    [Theory]
+    [InlineData("Combine", 2)]
+    [InlineData("Remove", 1)]
+    [InlineData("RemoveAll", 1)]
+    public void ACombinedDelegateIsBothItsOperandsAndARemainderTheFirst(string name, int operands)
+    {
+        var type = CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Delegate", false);
+        var combine = Method(name, 2, true, type, [type, type], type);
+        var summary = Summarize(Method("Caller", 1, true, type, [type, type]), [],
+            instruction => instruction.Offset == 2 ? combine : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadArgument, new CilOperand.Index(1)), [Reference]),
+            (I(2, CilOperation.Call, new CilOperand.MethodInstance(combine)), [Reference, Reference]),
+            (I(3, CilOperation.Return), [Reference]));
+
+        var flowing = summary.Edges.Where(static edge => edge.Target.Kind == FlowNodeKind.Result)
+            .Select(static edge => edge.Source).OfType<FlowSource.Node>().Select(static node => node.Key.Index).Distinct().Order();
+        Assert.Equal(Enumerable.Range(0, operands), flowing);
+    }
+
     // An await of a task the method did not get from a runtime-async call is bounded; the task escapes.
     [Fact]
     public void AnAwaitOfAnotherTaskIsBounded()
     {
-        var task = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Threading.Tasks", "Task`1", false);
+        var task = CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Threading.Tasks", "Task`1", false);
         var await = Method("Await", 3, true, Object, [task], Helpers);
         var summary = Summarize(Method("Caller", 1, true, Object, task), [], instruction => instruction.Offset == 1 ? await : null,
             (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
@@ -378,8 +466,16 @@ public sealed partial class ReceiverFlowSummarizerTests
         var factory = new ReceiverFlowSummarizerFactory(calls, typeOperands, fields, delegates, siteKeys, runtimeFields,
             reflectionObjects, identities, inlineArrays);
         Assert.Throws<ArgumentNullException>("isDispatchSite", () => factory.Create(null!));
-        Assert.Throws<ArgumentNullException>("inlineArrays", () => new ReceiverFlowSummarizer(calls, typeOperands, fields,
-            delegates, siteKeys, static _ => false, new NoReachingStores(), runtimeFields, reflectionObjects, identities, null!));
+        var droppedLoads = new DroppedLoadFinder();
+        var addressCalls = new AddressCallClassifier();
+        var addressUses = new AddressUseResolver(new AddressMemoryFinder());
+        ReceiverFlowSummarizer Summarizer(IReceiverFlowInlineArrays? arrays, IDroppedLoadFinder? dropped, IAddressCallClassifier? addressed,
+            IAddressUseResolver? used) => new(calls, typeOperands, fields, delegates, siteKeys, static _ => false, new NoReachingStores(),
+            runtimeFields, reflectionObjects, identities, arrays!, dropped!, addressed!, used!);
+        Assert.Throws<ArgumentNullException>("inlineArrays", () => Summarizer(null, droppedLoads, addressCalls, addressUses));
+        Assert.Throws<ArgumentNullException>("droppedLoads", () => Summarizer(inlineArrays, null, addressCalls, addressUses));
+        Assert.Throws<ArgumentNullException>("addressCalls", () => Summarizer(inlineArrays, droppedLoads, null, addressUses));
+        Assert.Throws<ArgumentNullException>("addressUses", () => Summarizer(inlineArrays, droppedLoads, addressCalls, null));
         Assert.Throws<ArgumentNullException>("summarizers", () => new ReceiverFlowFingerprinter(null!));
     }
 
@@ -655,20 +751,23 @@ public sealed partial class ReceiverFlowSummarizerTests
 
     private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
         Func<CilInstruction, MethodInstanceModel?> calls, Func<string, bool> isDispatchSite,
-        IReadOnlyDictionary<int, int>? guarded, (CilInstruction Instruction, CliValueKind[] Entry)[] instructions)
+        IReadOnlyDictionary<int, int>? guarded, (CilInstruction Instruction, CliValueKind[] Entry)[] instructions,
+        params CilExceptionRegion[] regions)
     {
         var body = new CilMethodBody(method.Definition, 8, [.. locals.Select(local => local.StackKind)],
             [.. instructions.Select(item => item.Instruction)])
         {
             MethodInstance = method,
             LocalSignatureTypes = [.. locals],
+            ExceptionRegions = [.. regions],
         };
         var entries = instructions.ToImmutableDictionary(item => item.Instruction.Offset, item => item.Entry.ToImmutableArray());
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var managed = new ManagedMethodBody(method, new(graph, entries, entries));
         var summarizer = new ReceiverFlowSummarizer(new Calls(calls), new TypeOperands(), new NoFields(), new NoDelegates(),
             new SiteKeys(), isDispatchSite, new NoReachingStores(), new NoRuntimeFields(), new NoReflectionObjects(),
-            new NoTypeIdentities(), new InlineArrays());
+            new NoTypeIdentities(), new InlineArrays(), new DroppedLoadFinder(), new AddressCallClassifier(),
+            new AddressUseResolver(new AddressMemoryFinder()));
         return summarizer.Summarize(managed, guarded);
     }
 

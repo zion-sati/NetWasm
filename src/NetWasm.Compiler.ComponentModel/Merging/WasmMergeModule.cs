@@ -7,7 +7,7 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 
 namespace NetWasm.Compiler.ComponentModel.Merging;
 
-internal readonly record struct WasmMergeRange(int Start, int Length);
+public readonly record struct WasmMergeRange(int Start, int Length);
 
 internal sealed record WasmMergeImport(string Module, string Name, byte Kind, uint Type, WasmMergeRange Descriptor);
 

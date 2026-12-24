@@ -38,7 +38,7 @@ public static class BrowserRawCoreModules
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
                 new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
                 new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip()),
-            new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver());
+            new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));
         execution.Run(request, new ComponentPackageWorkspace(new BrowserLinkDirectoryCleanupCapture(workspace.TemporaryDirectory),
             workspace.TemporaryDirectory, workspace.LinkedModulePath,
             Path.Combine(workspace.TemporaryDirectory, "unused-embedded.wasm"),

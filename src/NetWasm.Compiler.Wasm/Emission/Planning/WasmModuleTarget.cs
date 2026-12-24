@@ -158,7 +158,7 @@ IJSImportForwarderPlanner jsImportForwarders) : IWasmModuleTargetFactory
                 ? new SidecarDescriptor(
                     slot,
                     // Names a program reads lazily too, so the flag says whether it may wait to load them.
-                    (sidecars.LoadTypeSymbols && StartupPreflightPlacement.LoadsSymbols(request)
+                    (sidecars.LoadTypeSymbols && request.LoadsSymbols
                         ? SidecarDescriptor.TypeSymbolsFlag : 0) |
                     (plan.StackTraceMethods.Symbols.IsEmpty ? 0 : SidecarDescriptor.MethodSymbolsFlag),
                     buildId,

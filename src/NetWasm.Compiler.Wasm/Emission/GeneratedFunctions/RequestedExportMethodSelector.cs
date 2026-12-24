@@ -8,9 +8,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
-internal static class RequestedExportMethodSelector
+internal sealed class RequestedExportMethodSelector : IRequestedExportMethodSelector
 {
-    public static ImmutableDictionary<string, MethodInstanceModel> Select(
+    public ImmutableDictionary<string, MethodInstanceModel> Select(
         IReadOnlyDictionary<string, EntityKey> requestedExports,
         IReadOnlyDictionary<string, MethodInstanceModel> methodInstances)
     {

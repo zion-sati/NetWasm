@@ -33,7 +33,7 @@ internal sealed class BlockRangeStructurer(
             allowed, new HashSet<int>()));
         return reducibleControlFlow is not null &&
             StructuredDispatcherDrafts.Contains(structured) &&
-            state.Graph.RegionBlocks.HoldsNoOtherRegion(offset, length) &&
+            state.Graph.RegionRanges.HoldsNoOtherRegion(offset, length) &&
             reducibleControlFlow.Structure(state.Validated, new StructuringRange(entry, allowed)) is { } labeled
                 ? labeled
                 : structured;

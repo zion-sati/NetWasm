@@ -343,6 +343,100 @@ public sealed class StructMarshallingDataBuilderTests
         Assert.All(packed, type => Assert.Equal(value, flags[type]));
     }
 
+    // An enum field is its underlying value; an instantiated generic struct and a struct that holds itself have no shape.
+    [Fact]
+    public void AFieldsOwnShapeDecidesItsStructs()
+    {
+        var fixture = new Fixture(WasmTargetLayout.Wasm32);
+        var color = fixture.Enum("Color");
+        var withEnum = fixture.Struct("WithEnum", 4, 2, ("First", color, 0), ("Second", color, 2));
+        var generic = fixture.Struct("Generic", 4, 4, ("X", Int32, 0));
+        var withGeneric = fixture.Struct("WithGeneric", 4, 4, ("G", CliTypeIdentity.GenericInstantiation(generic, [Int32]), 0));
+        var recursive = fixture.Struct("Recursive", 4, 4, ("Self", Int32, 0));
+        fixture.ChangeField(recursive, "Self", field => field with { SignatureType = recursive });
+        var state = new ManagedStaticDataBuildState();
+
+        fixture.Collector([withEnum, withGeneric, recursive], false, state).Collect();
+
+        const int invalid = StructMarshallingDataCollector.ValueType | StructMarshallingDataCollector.InvalidLayout;
+        Assert.Equal([StructMarshallingDataCollector.ValueType, invalid, invalid],
+            state.PendingStructMarshalling.Select(pending => pending.Flags));
+    }
+
+    // Only an instance constructor without parameters is the default one.
+    [Fact]
+    public void OtherConstructorsAndMethodsAreNotTheDefaultConstructor()
+    {
+        var fixture = new Fixture(WasmTargetLayout.Wasm32);
+        var point = fixture.Struct("Point", 4, 4, ("X", Int32, 0));
+        fixture.AddMethod(point, ".ctor", isStatic: true);
+        fixture.AddMethod(point, "Reset", isStatic: false);
+        fixture.AddMethod(point, ".ctor", isStatic: false, CliValueKind.I4);
+        var state = new ManagedStaticDataBuildState();
+
+        fixture.Collector([point], false, state).Collect();
+
+        Assert.Equal(StructMarshallingDataCollector.ValueType, Assert.Single(state.PendingStructMarshalling).Flags);
+    }
+
+    // PtrToStructure runs a type's constructor on its object: a struct's payload starts after its box's header.
+    [Fact]
+    public void AConstructedStructKeepsItsBoxsPayloadOffset()
+    {
+        var fixture = new Fixture(WasmTargetLayout.Wasm32);
+        var point = fixture.Struct("Point", 4, 4, ("X", Int32, 0));
+        var formatted = fixture.FormattedClass("Formatted", ("X", Int32, 8));
+        var plain = fixture.Struct("Plain", 4, 4, ("X", Int32, 0));
+        var definition = fixture.AddMethod(point, ".ctor", isStatic: false);
+        var constructor = new MethodInstanceModel(definition, point, [], definition.Signature);
+        var program = Fixture.Program([point, formatted, plain], fieldNames: false) with
+        {
+            StructMarshallingConstructors = ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty
+                .Add(point, constructor).Add(formatted, constructor),
+        };
+        var state = new ManagedStaticDataBuildState();
+
+        fixture.Collector(program, state).Collect();
+
+        Assert.Equal(
+            [(constructor, WasmTargetLayout.Align(WasmTargetLayout.Wasm32.ObjectHeaderSize, 4)), (constructor, 0), (null, 0)],
+            state.PendingStructMarshalling.Select(pending => (pending.Constructor, pending.BoxPayloadOffset)));
+    }
+
+    // An array field without a [MarshalAs] is one desktop .NET rejects.
+    [Fact]
+    public void ARejectedStructureHasAnUnmarshalableField()
+    {
+        var fixture = new Fixture(WasmTargetLayout.Wasm32);
+        var formatted = fixture.FormattedClass("Formatted", ("Items", CliTypeIdentity.SzArray(Int32), 8));
+        var state = new ManagedStaticDataBuildState();
+
+        fixture.Collector([formatted], false, state).Collect();
+
+        var pending = Assert.Single(state.PendingStructMarshalling);
+        Assert.Equal((StructMarshallingDataCollector.UnmarshalableField, 0), (pending.Flags, pending.Size));
+        Assert.Empty(pending.Steps);
+    }
+
+    // A delegate is a function pointer; an inline array of a structure names the structure by its type ID.
+    [Fact]
+    public void ADelegateAndAnArrayOfStructuresConvertByTheirKind()
+    {
+        var fixture = new Fixture(WasmTargetLayout.Wasm32);
+        var element = fixture.Struct("Element", 4, 4, ("X", Int32, 0));
+        var callback = fixture.Class("Callback", CliTypeLayoutKind.Auto);
+        fixture.Bases[callback] = CliTypeIdentity.Named(Assembly, "System", "MulticastDelegate", false);
+        var holder = fixture.FormattedClass("Holder", ("Callback", callback, 8), ("Items", CliTypeIdentity.SzArray(element), 12));
+        fixture.ChangeField(holder, "Items", field => Inline(field, UnmanagedType.ByValArray, 2));
+        var state = new ManagedStaticDataBuildState();
+
+        fixture.Collector([holder], false, state).Collect();
+
+        Assert.Equal([new NativeConversionStep(NativeConversionKind.Delegate, 8, 0, 4),
+            new NativeConversionStep(NativeConversionKind.ArrayStructure, 12, 4, 8) { Count = 2, TypeId = 40 }],
+            Assert.Single(state.PendingStructMarshalling).Steps);
+    }
+
     // A pointer is blittable but has no value layout of its own to publish.
     [Fact]
     public void AMarshalledPointerWithoutALayoutIsAContractFault()
@@ -445,13 +539,22 @@ public sealed class StructMarshallingDataBuilderTests
             return identity;
         }
 
-        internal void AddDefaultConstructor(CliTypeIdentity type) =>
-            _methods.Add(new MethodDefinitionModel(new(Assembly, 0x06000001 + _methods.Count), _types[type].Key,
-                ".ctor", false, MethodSignatureModel.Create(CliValueKind.Void), 0));
+        internal void AddDefaultConstructor(CliTypeIdentity type) => AddMethod(type, ".ctor", isStatic: false);
+
+        internal MethodDefinitionModel AddMethod(CliTypeIdentity type, string name, bool isStatic, params CliValueKind[] parameters)
+        {
+            var method = new MethodDefinitionModel(new(Assembly, 0x06000001 + _methods.Count), _types[type].Key,
+                name, isStatic, MethodSignatureModel.Create(CliValueKind.Void, parameters), 0);
+            _methods.Add(method);
+            return method;
+        }
 
         internal StructMarshallingDataCollector Collector(
             ImmutableArray<CliTypeIdentity> types, bool fieldNames, ManagedStaticDataBuildState state) =>
-            new(this, this, [.. _methods], this, this, Program(types, fieldNames), Layouts(), state);
+            Collector(Program(types, fieldNames), state);
+
+        internal StructMarshallingDataCollector Collector(ReachableProgram program, ManagedStaticDataBuildState state) =>
+            StructMarshallingDataCollectorFactory.Create(this, this, [.. _methods], this, this, program, Layouts(), state);
 
         // A formatted class's base, when a test sets one; none otherwise.
         internal Dictionary<CliTypeIdentity, CliTypeIdentity> Bases { get; } = [];
@@ -462,7 +565,7 @@ public sealed class StructMarshallingDataBuilderTests
             ImmutableArray<CliTypeIdentity> types, bool fieldNames, ManagedStaticDataBuildState state) =>
             new(Program(types, fieldNames), Layouts(), state);
 
-        private static ReachableProgram Program(ImmutableArray<CliTypeIdentity> types, bool fieldNames) =>
+        internal static ReachableProgram Program(ImmutableArray<CliTypeIdentity> types, bool fieldNames) =>
             ValidationTestData.Program() with { StructMarshallingTypes = types, StructMarshallingFieldNames = fieldNames };
 
         private ManagedTypeLayouts Layouts() =>

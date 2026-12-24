@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
@@ -17,12 +18,21 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 // address, the receiver and the arguments, as the targets take them.
 internal sealed class SharedVirtualDispatchCallEmitter(
     ITargetLayout layouts,
-    IImplicitExceptionEmitter exceptions,
-    IConstrainedReferenceReceiverEmitter constrainedReceivers,
+    IDispatchReceiverEmitter receivers,
+    IValueFrameAddressEmitter frameAddresses,
     IValueTypeArgumentConventionFactory argumentConventions,
     IValueTypeResultConventionFactory resultConventions,
     IReceiverFlowAuditEmitter audits) : ICallEmitter
 {
+    private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IDispatchReceiverEmitter _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
+    private readonly IValueFrameAddressEmitter _frameAddresses = frameAddresses ?? throw new ArgumentNullException(nameof(frameAddresses));
+    private readonly IValueTypeArgumentConventionFactory _argumentConventions =
+        argumentConventions ?? throw new ArgumentNullException(nameof(argumentConventions));
+    private readonly IValueTypeResultConventionFactory _resultConventions =
+        resultConventions ?? throw new ArgumentNullException(nameof(resultConventions));
+    private readonly IReceiverFlowAuditEmitter _audits = audits ?? throw new ArgumentNullException(nameof(audits));
+
     public void Emit(CallEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -33,17 +43,8 @@ internal sealed class SharedVirtualDispatchCallEmitter(
             $"{instruction.Header.MethodInstance!.CanonicalName}@{instruction.Instruction.Offset:x8}");
         var shared = instruction.Target.FunctionIndices.SharedVirtualDispatches[site.Declaration.CanonicalName];
         var context = instruction.Context;
-        var receiverLocal = constrainedReceivers.Emit(instruction, code, request.ArgumentBase, request.ConstrainedType) ??
-            StackLocal(context, request.ArgumentBase, CliValueKind.ManagedReference);
-        if (!ReceiverNullProof.Proves(instruction))
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)receiverLocal)));
-            code.Write(WasmInstruction.NoOperand(layouts.Target.UsesMemory64 ? WasmOpcodes.I64EqualZero : WasmOpcodes.I32EqualZero));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-            exceptions.Emit(code, ManagedExceptionKind.NullReference, context.ManagedThrowFunction);
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        }
-        audits.Emit(code, site, receiverLocal, context.NumericTemporaryI4, functionIndices);
+        var receiverLocal = _receivers.Emit(request, code);
+        _audits.Emit(code, site, receiverLocal, context.NumericTemporaryI4, functionIndices);
         var signature = request.Method.Signature;
         var returnsValue = signature.ReturnSignatureType.StackKind == CliValueKind.ValueType;
         var lanes = context.CallResultLanes.Calls.ContainsKey(instruction.Instruction.Offset);
@@ -54,7 +55,7 @@ internal sealed class SharedVirtualDispatchCallEmitter(
             for (var index = 1; index < request.Consumed; index++)
             {
                 var local = StackLocal(context, request.ArgumentBase + index, instruction.Stack[request.ArgumentBase + index]);
-                argumentConventions.Create(StructParameters.Parameter(signature, false, index)).Emit(code,
+                _argumentConventions.Create(StructParameters.Parameter(signature, false, index)).Emit(code,
                     writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local))), new(context, instruction.Instruction.Offset, index, context.VectorScratch));
             }
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)shared.Value)));
@@ -62,8 +63,8 @@ internal sealed class SharedVirtualDispatchCallEmitter(
         // The shared body returns as the declaration's signature does.
         if (returnsValue)
         {
-            resultConventions.Create(signature.ReturnSignatureType).Emit(code,
-                writer => EmitValueFrameAddress(writer, context, returnOffset), new(context.StructResultLocals, context.VectorScratch, lanes),
+            _resultConventions.Create(signature.ReturnSignatureType).Emit(code,
+                writer => _frameAddresses.Emit(writer, context, returnOffset), new(context.StructResultLocals, context.VectorScratch, lanes),
                 EmitCall);
         }
         else
@@ -79,7 +80,7 @@ internal sealed class SharedVirtualDispatchCallEmitter(
         }
         if (returnsValue)
         {
-            EmitValueFrameAddress(code, context, returnOffset);
+            _frameAddresses.Emit(code, context, returnOffset);
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)StackLocal(
                 context, request.ArgumentBase, CliValueKind.ValueType))));
             instruction.Stack.Add(CliValueKind.ValueType);
@@ -92,23 +93,6 @@ internal sealed class SharedVirtualDispatchCallEmitter(
         }
     }
 
-    private void EmitValueFrameAddress(IWasmInstructionWriter code, MethodEmissionContext context, int offset)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)context.ValueFrame)));
-        if (offset == 0)
-            return;
-        if (layouts.Target.UsesMemory64)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(offset)));
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64Add));
-        }
-        else
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(offset)));
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Add));
-        }
-    }
-
     private int StackLocal(MethodEmissionContext context, int slot, CliValueKind type) =>
-        WasmLocalLayoutPlanner.GetEvaluationStackLocal(context.StackLocals, slot, type, layouts.Target);
+        WasmLocalLayoutPlanner.GetEvaluationStackLocal(context.StackLocals, slot, type, _layouts.Target);
 }

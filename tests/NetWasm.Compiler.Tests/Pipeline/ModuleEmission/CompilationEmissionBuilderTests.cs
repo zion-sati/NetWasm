@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Validation;
+using NetWasm.Compiler.Wasm;
+using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Units;
+
+namespace NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+
+public sealed class CompilationEmissionBuilderTests
+{
+    [Fact]
+    public void TheModuleIsLoweredPlannedEmittedValidatedAndKept()
+    {
+        List<string> calls = [];
+        var program = ValidationTestData.Program();
+        var services = EmissionFixtures.Services();
+        var lowering = ValidationTestData.Lower(program);
+        var request = WasmEmissionRequest.Create(program.EntryPoint, lowering.Methods, program.RootMaps, [],
+            new Dictionary<string, EntityKey>());
+        var planned = new PlannedSidecars(new("app", true, [1], 8), new([], [], [1]));
+        var emission = new WasmModuleEmissionResult([41, 42], 96, [], []);
+        using var units = new CompiledUnitState(null);
+        T Step<T>(string name, object? result) where T : class => EmissionFixtures.Fake<T>((_, _) =>
+        {
+            calls.Add(name);
+            return result;
+        });
+        var emitter = EmissionFixtures.Fake<IManagedModuleEmitter>((_, arguments) =>
+        {
+            calls.Add("emit");
+            Assert.Same(planned.Request, ((WasmEmissionRequest)arguments[0]!).Sidecars);
+            return emission;
+        });
+        var builder = new CompilationEmissionBuilder(
+            Step<IProgramMetadataServicesFactory>("services", services),
+            Step<IProgramLowerer>("lower", lowering),
+            Step<IProgramEmitterFactory>("emitter", emitter),
+            Step<IEmissionRequestBuilder>("request", request),
+            Step<ISidecarPlanner>("sidecars", planned),
+            new Invariants(calls),
+            Step<IEmittedUnitCommitter>("commit", null),
+            new NamedSteps(calls));
+
+        var built = builder.Emit(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), new(program),
+            new(EmissionFixtures.Layouts()), EmissionFixtures.Options, units);
+
+        Assert.Equal(["services", "lower", "emitter", "request", "sidecars", "emission module", "emit", "emission invariants",
+            "invariants 2 Wasm32", "commit"], calls);
+        Assert.Same(emission, built.Result);
+        Assert.Same(lowering, built.Lowering);
+        Assert.Same(planned.TypeSymbols, built.TypeSymbols);
+        Assert.True(built.ReadsTypeNames);
+    }
+
+    // A span cannot be boxed for a dispatch proxy.
+    private sealed class Invariants(List<string> calls) : IWasmEmissionInvariantValidator
+    {
+        public void Validate(ReadOnlySpan<byte> bytes, WasmTarget target) => calls.Add($"invariants {bytes.Length} {target}");
+    }
+}

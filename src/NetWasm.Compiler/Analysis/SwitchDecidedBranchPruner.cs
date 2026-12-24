@@ -21,11 +21,13 @@ internal interface ISwitchDecidedBranchPruner
 // branch. A range goes only where no branch from outside it lands in it, and a body with exception regions is read as
 // it is. The instructions left keep their offsets, so their branches still name their targets.
 internal sealed class SwitchDecidedBranchPruner(
-    ICalledMethodResolver calledMethods,
-    IFeatureSwitchValueSelector values) : ISwitchDecidedBranchPruner
+    IBranchLandingReader landings,
+    IRangeEntryChecker entries,
+    IDecidedBranchFinder decided) : ISwitchDecidedBranchPruner
 {
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IFeatureSwitchValueSelector _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly IBranchLandingReader _landings = landings ?? throw new ArgumentNullException(nameof(landings));
+    private readonly IRangeEntryChecker _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+    private readonly IDecidedBranchFinder _decided = decided ?? throw new ArgumentNullException(nameof(decided));
 
     public CilMethodBody Prune(CilMethodBody body)
     {
@@ -41,25 +43,13 @@ internal sealed class SwitchDecidedBranchPruner(
         {
             indices[instructions[index].Offset] = index;
         }
-        // The branches that land on each instruction, by the index of the branch.
-        var landings = new Dictionary<int, List<int>>();
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var target } && indices.TryGetValue(target, out var landing))
-            {
-                if (!landings.TryGetValue(landing, out var branches))
-                {
-                    landings[landing] = branches = [];
-                }
-                branches.Add(index);
-            }
-        }
+        var landed = _landings.Read(instructions, indices);
 
         var kept = ImmutableArray.CreateBuilder<CilInstruction>(instructions.Length);
         var position = 0;
         while (position < instructions.Length)
         {
-            if (Decide(instructions, indices, position) is { } end && !LandedFromOutside(landings, position, end))
+            if (_decided.Find(instructions, indices, position) is { } end && !_entries.IsEnteredFromOutside(landed, position, end))
             {
                 position = end;
                 continue;
@@ -68,52 +58,5 @@ internal sealed class SwitchDecidedBranchPruner(
             position++;
         }
         return kept.Count == instructions.Length ? body : body with { Instructions = kept.ToImmutable() };
-    }
-
-    // Where the code from the call at the index goes on, when the switches decide the branch after it: the target of a
-    // taken branch, or the instruction after one that falls through.
-    private int? Decide(ImmutableArray<CilInstruction> instructions, Dictionary<int, int> indices, int index)
-    {
-        if (instructions[index].Operation != CilOperation.Call ||
-            _calledMethods.Resolve(instructions[index]) is not { } method ||
-            !method.Definition.IsStatic ||
-            !method.Definition.Signature.ParameterSignatureTypes.IsEmpty ||
-            method.Definition.Signature.ReturnSignatureType.CanonicalName != "primitive:bool" ||
-            _values.Select(method.Definition) is not { } value)
-        {
-            return null;
-        }
-        var branch = index + 1;
-        while (branch < instructions.Length && instructions[branch].Operation == CilOperation.Nop)
-        {
-            branch++;
-        }
-        if (branch == instructions.Length ||
-            instructions[branch] is not { Operation: CilOperation.BranchIfTrue or CilOperation.BranchIfFalse, Operand: CilOperand.BranchTarget { Offset: var target } } ||
-            !indices.TryGetValue(target, out var targetIndex) ||
-            targetIndex <= branch)
-        {
-            return null;
-        }
-        return value == (instructions[branch].Operation == CilOperation.BranchIfTrue) ? targetIndex : branch + 1;
-    }
-
-    // Whether a branch outside [start, end) lands on an instruction in it.
-    private static bool LandedFromOutside(Dictionary<int, List<int>> landings, int start, int end)
-    {
-        for (var index = start; index < end; index++)
-        {
-            if (landings.TryGetValue(index, out var branches))
-            {
-                foreach (var branch in branches)
-                {
-                    if (branch < start || branch >= end)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 }

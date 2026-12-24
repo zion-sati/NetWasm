@@ -61,7 +61,14 @@ internal sealed class CheckedBinaryEmitter(
         WriteLocalSet(code, resultLocal);
         if (operation == CilOperation.MultiplyChecked)
         {
-            EmitSignedMultiplyCheck(code, usesI64, leftLocal, rightLocal, resultLocal, throwFunction);
+            if (usesI64)
+            {
+                EmitSigned64MultiplyCheck(code, leftLocal, rightLocal, resultLocal, throwFunction);
+            }
+            else
+            {
+                EmitWideningMultiplyCheck(code, signed: true, leftLocal, rightLocal, resultLocal, throwFunction);
+            }
             return;
         }
         EmitSignedAddOrSubtractCheck(
@@ -140,49 +147,34 @@ internal sealed class CheckedBinaryEmitter(
         WriteOperation(code, WasmOpcodes.End);
     }
 
-    private void EmitSignedMultiplyCheck(
+    // A 64-bit product has no wider type to be checked in: it overflows where the right operand is -1 and the left is
+    // the minimum, or where dividing it back by a right operand that is not zero does not give the left.
+    private void EmitSigned64MultiplyCheck(
         IWasmInstructionWriter code,
-        bool usesI64,
         int leftLocal,
         int rightLocal,
         int resultLocal,
         OptionalFunctionIndex throwFunction)
     {
         WriteLocalGet(code, rightLocal);
-        WriteOperation(code, usesI64 ? WasmOpcodes.I64EqualZero : WasmOpcodes.I32EqualZero);
+        WriteOperation(code, WasmOpcodes.I64EqualZero);
         WriteBlockInstruction(code, WasmOpcodes.If);
         WriteOperation(code, WasmOpcodes.Else);
         WriteLocalGet(code, leftLocal);
-        if (usesI64)
-        {
-            WriteConstant(code, long.MinValue, true);
-            WriteOperation(code, WasmOpcodes.I64Equal);
-        }
-        else
-        {
-            WriteConstant(code, int.MinValue, false);
-            WriteOperation(code, WasmOpcodes.I32Equal);
-        }
+        WriteConstant(code, long.MinValue, true);
+        WriteOperation(code, WasmOpcodes.I64Equal);
         WriteLocalGet(code, rightLocal);
-        if (usesI64)
-        {
-            WriteConstant(code, -1L, true);
-            WriteOperation(code, WasmOpcodes.I64Equal);
-        }
-        else
-        {
-            WriteConstant(code, -1, false);
-            WriteOperation(code, WasmOpcodes.I32Equal);
-        }
+        WriteConstant(code, -1L, true);
+        WriteOperation(code, WasmOpcodes.I64Equal);
         WriteOperation(code, WasmOpcodes.I32And);
         WriteBlockInstruction(code, WasmOpcodes.If);
         exceptions.Emit(code, ManagedExceptionKind.Overflow, throwFunction);
         WriteOperation(code, WasmOpcodes.End);
         WriteLocalGet(code, resultLocal);
         WriteLocalGet(code, rightLocal);
-        WriteOperation(code, usesI64 ? WasmOpcodes.I64DivideSigned : WasmOpcodes.I32DivideSigned);
+        WriteOperation(code, WasmOpcodes.I64DivideSigned);
         WriteLocalGet(code, leftLocal);
-        WriteOperation(code, usesI64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal);
+        WriteOperation(code, WasmOpcodes.I64Equal);
         WriteOperation(code, WasmOpcodes.I32EqualZero);
         WriteBlockInstruction(code, WasmOpcodes.If);
         exceptions.Emit(code, ManagedExceptionKind.Overflow, throwFunction);
@@ -202,19 +194,50 @@ internal sealed class CheckedBinaryEmitter(
         WriteLocalGet(code, rightLocal);
         WriteOperation(code, usesI64 ? WasmOpcodes.I64Multiply : WasmOpcodes.I32Multiply);
         WriteLocalSet(code, resultLocal);
+        if (!usesI64)
+        {
+            EmitWideningMultiplyCheck(code, signed: false, leftLocal, rightLocal, resultLocal, throwFunction);
+            return;
+        }
+        // A 64-bit product overflows where dividing it back by a right operand that is not zero does not give the left.
         WriteLocalGet(code, rightLocal);
-        WriteOperation(code, usesI64 ? WasmOpcodes.I64EqualZero : WasmOpcodes.I32EqualZero);
+        WriteOperation(code, WasmOpcodes.I64EqualZero);
         WriteBlockInstruction(code, WasmOpcodes.If);
         WriteOperation(code, WasmOpcodes.Else);
         WriteLocalGet(code, resultLocal);
         WriteLocalGet(code, rightLocal);
-        WriteOperation(code, usesI64 ? WasmOpcodes.I64DivideUnsigned : WasmOpcodes.I32DivideUnsigned);
+        WriteOperation(code, WasmOpcodes.I64DivideUnsigned);
         WriteLocalGet(code, leftLocal);
-        WriteOperation(code, usesI64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal);
+        WriteOperation(code, WasmOpcodes.I64Equal);
         WriteOperation(code, WasmOpcodes.I32EqualZero);
         WriteBlockInstruction(code, WasmOpcodes.If);
         exceptions.Emit(code, ManagedExceptionKind.Overflow, throwFunction);
         WriteOperation(code, WasmOpcodes.End);
+        WriteOperation(code, WasmOpcodes.End);
+    }
+
+    // A 32-bit product overflows exactly when the 64-bit product of the extended operands differs from the extended
+    // 32-bit result: a multiply, not the divide that checking the product back would take (tens of cycles on x64).
+    private void EmitWideningMultiplyCheck(
+        IWasmInstructionWriter code,
+        bool signed,
+        int leftLocal,
+        int rightLocal,
+        int resultLocal,
+        OptionalFunctionIndex throwFunction)
+    {
+        var extend = signed ? WasmOpcodes.I64ExtendI32Signed : WasmOpcodes.I64ExtendI32Unsigned;
+        WriteLocalGet(code, leftLocal);
+        WriteOperation(code, extend);
+        WriteLocalGet(code, rightLocal);
+        WriteOperation(code, extend);
+        WriteOperation(code, WasmOpcodes.I64Multiply);
+        WriteLocalGet(code, resultLocal);
+        WriteOperation(code, extend);
+        WriteOperation(code, WasmOpcodes.I64Equal);
+        WriteOperation(code, WasmOpcodes.I32EqualZero);
+        WriteBlockInstruction(code, WasmOpcodes.If);
+        exceptions.Emit(code, ManagedExceptionKind.Overflow, throwFunction);
         WriteOperation(code, WasmOpcodes.End);
     }
 

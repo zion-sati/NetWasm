@@ -142,7 +142,8 @@ public sealed class TypeSwitchFoldShapeCorpusTests(CorrectnessTestRunner runner)
             """, "ArmA", "ArmB")
         {
             AllowUnsafe = true,
-            ArmA = "return 11;",
+            // ArmA makes nothing; it counts its runs, as a call that only returned a constant would be dropped.
+            ArmA = "s_armARuns++; return 11;",
             Declarations = """
                 public class A { }
                 public sealed class B { }
@@ -166,6 +167,7 @@ public sealed class TypeSwitchFoldShapeCorpusTests(CorrectnessTestRunner runner)
             Members = """
                 private static Maker s_maker = new MakesB();
                 private static unsafe delegate*<int> s_later;
+                private static int s_armARuns;
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static int Later() => 7;

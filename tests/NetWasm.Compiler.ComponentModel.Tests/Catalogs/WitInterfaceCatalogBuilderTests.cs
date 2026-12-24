@@ -4,12 +4,15 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.ComponentModel.Worlds;
-using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ComponentModel.Tests.Catalogs;
 
+using static WitCatalogShapes;
+
 public sealed class WitInterfaceCatalogBuilderTests
 {
+    // The builder composed of its real actors: a deterministic catalog of the imported interfaces with their exact
+    // signatures.
     [Fact]
     public void BuildsDeterministicImportedInterfaceCatalogWithExactSignatures()
     {
@@ -22,8 +25,15 @@ public sealed class WitInterfaceCatalogBuilderTests
             [new("zeta", 0, null), new("alpha", 1, null)],
             [new("run", null, exported)]);
         var document = new WitDocument([], [zeta, alpha], [world], [], "{\"canonical\":true}");
+        var interfaceFormatter = new WitInterfaceSpecifierFormatter();
+        var builder = new WitInterfaceCatalogBuilder(
+            new WitWorldValidator(),
+            new WitCatalogWorldItemValidator(),
+            new WitWorldSpecifierFormatter(),
+            interfaceFormatter,
+            new WitInterfaceFunctionBuilder(new WitTypeIdentityFormatter(interfaceFormatter)));
 
-        var catalog = Create().Build(document, world);
+        var catalog = builder.Build(document, world);
 
         Assert.Equal("wasi:cli/command@0.2.11", catalog.World);
         Assert.Equal(document.NormalizedJson, catalog.NormalizedWitJson);
@@ -34,57 +44,59 @@ public sealed class WitInterfaceCatalogBuilderTests
                 var function = Assert.Single(contract.Functions);
                 Assert.Equal(contract.Module, function.Interface);
                 Assert.Equal("run", function.Name);
-                Assert.Empty(function.Parameters);
-                Assert.Empty(function.Results);
             },
             contract =>
             {
                 Assert.Equal("wasi:test/zeta@1.2.3", contract.Module);
-                Assert.Collection(contract.Functions,
-                    function =>
-                    {
-                        Assert.Equal("a-first", function.Name);
-                        Assert.Empty(function.Parameters);
-                        Assert.Equal(["u32"], function.Results);
-                    },
-                    function =>
-                    {
-                        Assert.Equal("z-last", function.Name);
-                        Assert.Equal(["string"], function.Parameters);
-                        Assert.Empty(function.Results);
-                    });
+                Assert.Equal(["a-first", "z-last"], contract.Functions.Select(function => function.Name));
             });
+    }
+
+    [Fact]
+    public void EachImportedInterfaceHasItsFunctionsBuiltForItsModule()
+    {
+        var fixture = new Fixture();
+        var api = Interface(0, "api", Function("run", [], null));
+        var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [new("api", 0, null)], []);
+        var document = new WitDocument([], [api], [], [], "{}");
+
+        var catalog = fixture.Create().Build(document, world);
+
+        Assert.Equal(["items", "world", "functions"], fixture.Order);
+        var (builtDocument, definition, module) = Assert.Single(fixture.Calls);
+        Assert.Same(document, builtDocument);
+        Assert.Same(api, definition);
+        Assert.Equal("wasi:test/api@1.2.3", module);
+        Assert.Equal("built:wasi:test/api@1.2.3", Assert.Single(Assert.Single(catalog.Interfaces).Functions).Name);
     }
 
     [Fact]
     public void RejectsMissingDependenciesAndInputsBeforeDelegation()
     {
-        var validator = new RecordingWorldValidator();
-        var builder = Create(validator);
+        var fixture = new Fixture();
         var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [], []);
         var document = new WitDocument([], [], [world], [], "{}");
 
         Assert.Throws<ArgumentNullException>(() => new WitInterfaceCatalogBuilder(
-            null!, new WitWorldSpecifierFormatter(), new WitInterfaceSpecifierFormatter(),
-            new WitTypeIdentityFormatter(new WitInterfaceSpecifierFormatter())));
+            null!, fixture.Items, new WitWorldSpecifierFormatter(), new WitInterfaceSpecifierFormatter(), fixture.Functions));
         Assert.Throws<ArgumentNullException>(() => new WitInterfaceCatalogBuilder(
-            validator, null!, new WitInterfaceSpecifierFormatter(),
-            new WitTypeIdentityFormatter(new WitInterfaceSpecifierFormatter())));
+            fixture.Worlds, null!, new WitWorldSpecifierFormatter(), new WitInterfaceSpecifierFormatter(), fixture.Functions));
         Assert.Throws<ArgumentNullException>(() => new WitInterfaceCatalogBuilder(
-            validator, new WitWorldSpecifierFormatter(), null!,
-            new WitTypeIdentityFormatter(new WitInterfaceSpecifierFormatter())));
+            fixture.Worlds, fixture.Items, null!, new WitInterfaceSpecifierFormatter(), fixture.Functions));
         Assert.Throws<ArgumentNullException>(() => new WitInterfaceCatalogBuilder(
-            validator, new WitWorldSpecifierFormatter(), new WitInterfaceSpecifierFormatter(), null!));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(null!, world));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(document, null!));
-        Assert.Equal(0, validator.Calls);
+            fixture.Worlds, fixture.Items, new WitWorldSpecifierFormatter(), null!, fixture.Functions));
+        Assert.Throws<ArgumentNullException>(() => new WitInterfaceCatalogBuilder(
+            fixture.Worlds, fixture.Items, new WitWorldSpecifierFormatter(), new WitInterfaceSpecifierFormatter(), null!));
+        Assert.Throws<ArgumentNullException>(() => fixture.Create().Build(null!, world));
+        Assert.Throws<ArgumentNullException>(() => fixture.Create().Build(document, null!));
+        Assert.Empty(fixture.Order);
     }
 
     [Fact]
     public void RejectsDefaultCollectionsAndMissingNormalizedSourceBeforeValidation()
     {
-        var validator = new RecordingWorldValidator();
-        var builder = Create(validator);
+        var fixture = new Fixture();
+        var builder = fixture.Create();
         var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [], []);
         var document = new WitDocument([], [], [], [], "{}");
 
@@ -93,129 +105,96 @@ public sealed class WitInterfaceCatalogBuilderTests
         AssertContractFailure(() => builder.Build(document, world with { Imports = default }));
         AssertContractFailure(() => builder.Build(document, world with { Exports = default }));
         AssertContractFailure(() => builder.Build(document with { NormalizedJson = " " }, world));
-        Assert.Equal(0, validator.Calls);
+        Assert.Empty(fixture.Order);
     }
 
     [Fact]
-    public void RejectsInvalidWorldItemsBeforeValidation()
+    public void StopsWhenTheWorldItemsAreInvalidBeforeTheWorldIsValidated()
     {
-        var validator = new RecordingWorldValidator();
-        var definition = Interface(0, "api", Function("run", [], null));
-        var document = new WitDocument([], [definition], [], [], "{}");
-        var invalidItems = new WitWorldItem[]
-        {
-            null!,
-            new("missing", null, null),
-            new("mixed", 0, Function("run", [], null)),
-            new("unknown", 2, null),
-        };
+        var fixture = new Fixture { ItemFailure = new InvalidOperationException() };
+        var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [new("api", 0, null)], []);
 
-        foreach (var item in invalidItems)
-        {
-            AssertContractFailure(() => Create(validator).Build(
-                document, new(0, "command", "wasi:cli@0.2.11", [item], [])));
-        }
-        AssertContractFailure(() => Create(validator).Build(
-            document with { Interfaces = [null!] },
-            new(0, "command", "wasi:cli@0.2.11", [], [new("missing", 0, null)])));
-        Assert.Equal(0, validator.Calls);
-    }
-
-    [Fact]
-    public void RejectsDirectImportsDuplicateModulesAndInvalidFunctionInventories()
-    {
-        var noOp = new RecordingWorldValidator();
-        var directWorld = new WitWorld(0, "command", "wasi:cli@0.2.11",
-            [new("run", null, Function("run", [], null))], []);
-        AssertContractFailure(() => Create(noOp).Build(
-            new([], [], [], [], "{}"), directWorld));
-
-        var first = Interface(0, "api", Function("run", [], null));
-        var second = Interface(1, "api", Function("other", [], null));
-        var duplicateWorld = new WitWorld(0, "command", "wasi:cli@0.2.11",
-            [new("first", 0, null), new("second", 1, null)], []);
-        AssertContractFailure(() => Create(noOp).Build(
-            new([], [first, second], [], [], "{}"), duplicateWorld));
-
-        var emptyWorld = new WitWorld(0, "command", "wasi:cli@0.2.11",
-            [new("api", 0, null)], []);
-        var emptyCatalog = Create(noOp).Build(
-            new([], [Interface(0, "api")], [], [], "{}"), emptyWorld);
-        Assert.Empty(Assert.Single(emptyCatalog.Interfaces).Functions);
-        AssertInvalidInventory(noOp, InterfaceWithFunctions(default));
-        AssertInvalidInventory(noOp, InterfaceWithFunctions([null!]));
-        AssertInvalidInventory(noOp, Interface(0, "api", Function(" ", [], null)));
-        AssertInvalidInventory(noOp, Interface(0, "api",
-            Function("run", [], null), Function("run", [], null)));
-        AssertInvalidInventory(noOp, Interface(0, "api",
-            Function("run", default, null)));
-        AssertInvalidInventory(noOp, Interface(0, "api",
-            Function("run", [null!], null)));
-        AssertInvalidInventory(noOp, Interface(0, "api",
-            Function("run", [new("value", null!)], null)));
+        Assert.Same(fixture.ItemFailure, Assert.Throws<InvalidOperationException>(() =>
+            fixture.Create().Build(new([], [Interface(0, "api")], [], [], "{}"), world)));
+        Assert.Equal(["items"], fixture.Order);
     }
 
     [Fact]
     public void StopsWhenWorldValidationFails()
     {
-        var validator = new RecordingWorldValidator { Failure = new InvalidOperationException() };
-        var definition = Interface(0, "api", Function("run", [], null));
+        var fixture = new Fixture { WorldFailure = new InvalidOperationException() };
         var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [new("api", 0, null)], []);
 
-        Assert.Same(validator.Failure, Assert.Throws<InvalidOperationException>(() =>
-            Create(validator).Build(new([], [definition], [], [], "{}"), world)));
-        Assert.Equal(1, validator.Calls);
+        Assert.Same(fixture.WorldFailure, Assert.Throws<InvalidOperationException>(() =>
+            fixture.Create().Build(new([], [Interface(0, "api")], [], [], "{}"), world)));
+        Assert.Equal(["items", "world"], fixture.Order);
+        Assert.Empty(fixture.Calls);
     }
 
-    private static void AssertInvalidInventory(
-        IWitWorldValidator validator,
-        WitInterface definition)
+    [Fact]
+    public void RejectsDirectImportsAndDuplicateModules()
     {
-        var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [new("api", 0, null)], []);
-        AssertContractFailure(() => Create(validator).Build(
-            new([], [definition], [], [], "{}"), world));
+        var fixture = new Fixture();
+        var directWorld = new WitWorld(0, "command", "wasi:cli@0.2.11",
+            [new("run", null, Function("run", [], null))], []);
+        AssertContractFailure(() => fixture.Create().Build(new([], [], [], [], "{}"), directWorld));
+
+        var first = Interface(0, "api", Function("run", [], null));
+        var second = Interface(1, "api", Function("other", [], null));
+        var duplicateWorld = new WitWorld(0, "command", "wasi:cli@0.2.11",
+            [new("first", 0, null), new("second", 1, null)], []);
+        AssertContractFailure(() => fixture.Create().Build(new([], [first, second], [], [], "{}"), duplicateWorld));
     }
 
-    private static IWitInterfaceCatalogBuilder Create(IWitWorldValidator? validator = null)
+    private sealed class Fixture
     {
-        var interfaceFormatter = new WitInterfaceSpecifierFormatter();
-        return Assert.IsAssignableFrom<IWitInterfaceCatalogBuilder>(new WitInterfaceCatalogBuilder(
-            validator ?? new WitWorldValidator(),
-            new WitWorldSpecifierFormatter(),
-            interfaceFormatter,
-            new WitTypeIdentityFormatter(interfaceFormatter)));
+        public List<string> Order { get; } = [];
+
+        public Exception? ItemFailure { get; init; }
+
+        public Exception? WorldFailure { get; init; }
+
+        public Items Items => new(this);
+
+        public Worlds Worlds => new(this);
+
+        public Functions Functions => new(Order, _calls);
+
+        public List<(WitDocument Document, WitInterface Definition, string Module)> Calls => _calls;
+
+        private readonly List<(WitDocument Document, WitInterface Definition, string Module)> _calls = [];
+
+        public WitInterfaceCatalogBuilder Create() => new(
+            Worlds, Items, new WitWorldSpecifierFormatter(), new WitInterfaceSpecifierFormatter(), Functions);
     }
 
-    private static WitInterface Interface(
-        int id,
-        string name,
-        params WitFunction[] functions) => new(
-            id, name, "wasi:test@1.2.3", [], [.. functions]);
-
-    private static WitInterface InterfaceWithFunctions(
-        ImmutableArray<WitFunction> functions) => new(
-            0, "api", "wasi:test@1.2.3", [], functions);
-
-    private static WitFunction Function(
-        string name,
-        ImmutableArray<WitParameter> parameters,
-        WitTypeReference? result) => new(name, parameters, result, new("freestanding"));
-
-    private static void AssertContractFailure(Action action)
+    private sealed class Items(Fixture fixture) : IWitCatalogWorldItemValidator
     {
-        var exception = Assert.Throws<CompilerException>(action);
-        Assert.Equal("NW1009", exception.Diagnostic.Id);
-    }
-
-    private sealed class RecordingWorldValidator : IWitWorldValidator
-    {
-        public int Calls { get; private set; }
-        public Exception? Failure { get; init; }
-
         public void Validate(WitDocument document, WitWorld world)
         {
-            Calls++;
-            if (Failure is not null) throw Failure;
+            fixture.Order.Add("items");
+            if (fixture.ItemFailure is not null) throw fixture.ItemFailure;
+        }
+    }
+
+    private sealed class Worlds(Fixture fixture) : IWitWorldValidator
+    {
+        public void Validate(WitDocument document, WitWorld world)
+        {
+            fixture.Order.Add("world");
+            if (fixture.WorldFailure is not null) throw fixture.WorldFailure;
+        }
+    }
+
+    private sealed class Functions(
+        List<string> order,
+        List<(WitDocument Document, WitInterface Definition, string Module)> calls) : IWitInterfaceFunctionBuilder
+    {
+        public ImmutableArray<WitInterfaceFunction> Build(WitDocument document, WitInterface definition, string module)
+        {
+            order.Add("functions");
+            calls.Add((document, definition, module));
+            return [new WitInterfaceFunction(module, "built:" + module, [], [])];
         }
     }
 }

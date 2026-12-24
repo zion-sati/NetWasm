@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.PackedSimd;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -45,10 +46,15 @@ public sealed class SimdVectorIntrinsicEmitterTests
         var request = new RuntimeIntrinsicEmissionRequest(
             new CallEmissionRequest(instruction, method, 0, parameters.Length),
             intrinsic, null, WasmTargetLayout.Wasm32, CreateFunctionIndexResolver());
-        // Binary's other operations reach the arithmetic family's last case.
+        // Binary has no opcode for an operation that is not one of its own.
         IRuntimeIntrinsicEmitter emitter = intrinsic == RuntimeIntrinsic.ArrayNativeLength
-            ? new SimdVectorArithmeticIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions()), new NoExceptions())
-            : new SimdVectorConversionIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions()));
+            ? new SimdVectorAddSubtractIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions()))
+            : intrinsic switch
+            {
+                RuntimeIntrinsic.SimdConvert => new SimdVectorConvertIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions())),
+                RuntimeIntrinsic.SimdWidenLower => new SimdVectorWidenIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions())),
+                _ => new SimdVectorNarrowIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions())),
+            };
 
         var exception = Assert.Throws<InvalidOperationException>(() => emitter.Emit(request, GetCodeWriter(instruction)));
         Assert.Contains("has no lowering", exception.Message, StringComparison.Ordinal);
@@ -84,16 +90,16 @@ public sealed class SimdVectorIntrinsicEmitterTests
         var lanes = new SimdVectorLaneGuard(exceptions);
         IRuntimeIntrinsicEmitter emitter = intrinsic switch
         {
-            RuntimeIntrinsic.SimdAdd => new SimdVectorArithmeticIntrinsicEmitter(lanes, exceptions),
+            RuntimeIntrinsic.SimdAdd => new SimdVectorAddSubtractIntrinsicEmitter(lanes),
             RuntimeIntrinsic.SimdBitwiseAnd => new SimdVectorBitwiseIntrinsicEmitter(lanes),
-            RuntimeIntrinsic.SimdEquals => new SimdVectorComparisonIntrinsicEmitter(lanes),
-            RuntimeIntrinsic.SimdSum => new SimdVectorReductionIntrinsicEmitter(lanes),
+            RuntimeIntrinsic.SimdEquals => new SimdVectorMaskComparisonIntrinsicEmitter(lanes, new FixedSimdComparison(SimdComparison.Equal)),
+            RuntimeIntrinsic.SimdSum => new SimdVectorSumIntrinsicEmitter(lanes),
             RuntimeIntrinsic.SimdGetElement => new SimdVectorElementIntrinsicEmitter(lanes, exceptions),
             RuntimeIntrinsic.SimdCreateBroadcast => new SimdVectorCreationIntrinsicEmitter(lanes),
-            RuntimeIntrinsic.SimdLoad => new SimdVectorMemoryIntrinsicEmitter(lanes),
+            RuntimeIntrinsic.SimdLoad => new SimdVectorLoadIntrinsicEmitter(lanes),
             RuntimeIntrinsic.SimdShuffle => new SimdVectorPermutationIntrinsicEmitter(lanes),
             RuntimeIntrinsic.SimdGetHalf => new SimdVectorHalfIntrinsicEmitter(lanes),
-            _ => new SimdVectorConversionIntrinsicEmitter(lanes),
+            _ => new SimdVectorConvertIntrinsicEmitter(lanes),
         };
 
         emitter.Emit(request, GetCodeWriter(instruction));
@@ -116,7 +122,7 @@ public sealed class SimdVectorIntrinsicEmitterTests
     {
         var vector = Vector("i8");
         var half = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector64`1", true),
+            CliTypeIdentity.Named(CoreLib, "System.Runtime.Intrinsics", "Vector64`1", true),
             [CliTypeIdentity.Primitive("i8", CliValueKind.I8)]);
         Assert.Equal(CliValueKind.V128, half.StackKind);
         CliTypeIdentity[] parameters = intrinsic switch
@@ -224,7 +230,7 @@ public sealed class SimdVectorIntrinsicEmitterTests
             new CallEmissionRequest(instruction, method, 0, 3),
             RuntimeIntrinsic.PackedSimdInstruction, null, WasmTargetLayout.Wasm32, CreateFunctionIndexResolver());
 
-        new PackedSimdIntrinsicEmitter(new NoExceptions()).Emit(request, GetCodeWriter(instruction));
+        PackedSimdIntrinsicEmitterFactory.Create(new NoExceptions()).Emit(request, GetCodeWriter(instruction));
 
         var locals = Enumerable.Range(0, 3).ToDictionary(argument => (uint)request.Local(argument, CliValueKind.V128));
         var described = ((RecordingInstructionWriter)GetCodeWriter(instruction)).ToInstructions().Select(item =>
@@ -257,12 +263,12 @@ public sealed class SimdVectorIntrinsicEmitterTests
             RuntimeIntrinsic.PackedSimdInstruction, null, WasmTargetLayout.Wasm32, CreateFunctionIndexResolver());
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            new PackedSimdIntrinsicEmitter(new NoExceptions()).Emit(request, GetCodeWriter(instruction)));
+            PackedSimdIntrinsicEmitterFactory.Create(new NoExceptions()).Emit(request, GetCodeWriter(instruction)));
         Assert.Contains("Unlisted has no PackedSimd lowering", exception.Message, StringComparison.Ordinal);
     }
 
     private static CliTypeIdentity Vector(string element) => CliTypeIdentity.GenericInstantiation(
-        CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", true),
+        CliTypeIdentity.Named(CoreLib, "System.Runtime.Intrinsics", "Vector128`1", true),
         [CliTypeIdentity.Primitive(element, element == "i8" ? CliValueKind.I8 : CliValueKind.I4)]);
 
     private sealed class RecordingExceptions : IImplicitExceptionEmitter

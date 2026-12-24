@@ -55,6 +55,24 @@ public sealed class MemoizingReachableMethodAnalyzerTests
         Assert.Same(stored, taken);
     }
 
+    // The closure's pool reads the memo through its lookup: what the memoizing analyzer stored, for the same body, and
+    // nothing for a body it has not analyzed.
+    [Fact]
+    public void TheLookupFindsWhatTheMemoHolds()
+    {
+        var memo = new ReachableMethodAnalysisMemo();
+        var lookup = new ReachableMethodAnalysisLookup(memo);
+        var method = Method("Run", 1);
+        var analyzed = new MemoizingReachableMethodAnalyzer(new Recording([]), memo).Analyze(new(method));
+
+        Assert.True(lookup.TryGet(new(Method("Run", 1)), out var found));
+        Assert.Same(analyzed, found);
+        Assert.False(lookup.TryGet(new(method) { RewrittenBody = Body(method) }, out var missing));
+        Assert.Null(missing);
+        Assert.Throws<ArgumentNullException>(() => lookup.TryGet(null!, out _));
+        Assert.Throws<ArgumentNullException>(() => new ReachableMethodAnalysisLookup(null!));
+    }
+
     [Fact]
     public void RequiresItsCollaboratorsAndARequest()
     {

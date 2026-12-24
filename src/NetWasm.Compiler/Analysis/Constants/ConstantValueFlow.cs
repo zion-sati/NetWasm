@@ -11,9 +11,12 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Constants;
 
 // A constant a local holds: an int32 value, a null reference, an array whose length is known (Value), as `new T[0]`
-// is: its ldlen is that length, so a loop over it, an inlined enumerator's included, runs its count of times; or a
-// reference known only not to be null (IsObject): a literal, a new object of a class, an array of a length not known.
-internal readonly record struct KnownConstant(bool IsNull, int Value, bool IsArray = false, bool IsObject = false)
+// is: its ldlen is that length, so a loop over it, an inlined enumerator's included, runs its count of times; a
+// reference known only not to be null (IsObject): a literal, a new object of a class, an array of a length not known;
+// or a floating value of a float32 or float64 local (Float), kept by its bits, so +0.0 and -0.0, and NaNs of different
+// payloads, are different constants where paths meet, as they are to code that reads them.
+internal readonly record struct KnownConstant(
+    bool IsNull, int Value, bool IsArray = false, bool IsObject = false, CliValueKind? Float = null, long Bits = 0)
 {
     public static KnownConstant Null => new(true, 0);
 
@@ -23,7 +26,14 @@ internal readonly record struct KnownConstant(bool IsNull, int Value, bool IsArr
 
     public static KnownConstant ArrayOfLength(int length) => new(false, length, IsArray: true);
 
-    public bool IsInt32 => !IsNull && !IsArray && !IsObject;
+    // An ldc.r4's or ldc.r8's value, in the kind of local it may be stored to: a float32 one takes only an ldc.r4's.
+    public static KnownConstant Floating(double value, CliValueKind kind) =>
+        new(false, 0, Float: kind, Bits: BitConverter.DoubleToInt64Bits(value));
+
+    public bool IsInt32 => !IsNull && !IsArray && !IsObject && Float is null;
+
+    // A floating constant's value; a float32's widens exactly.
+    public double FloatingValue => BitConverter.Int64BitsToDouble(Bits);
 
     // A reference that is not null: an array of a known length or any other reference known not to be null.
     public bool IsNonNull => IsArray || IsObject;
@@ -123,7 +133,7 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         return facts.Count == 0 ? ConstantValueFacts.None : new ConstantValueFacts(facts);
     }
 
-    // The int32 and object-reference locals and arguments no instruction takes the address of and no finally or fault
+    // The int32, floating and object-reference locals and arguments no instruction takes the address of and no finally or fault
     // handler stores, or null when there are none or nothing stores to one: a variable is numbered as Access numbers it.
     // An argument is followed only where a starg stores to it, since one nothing stores holds only the value it was
     // passed, which nothing here knows. An instance method's `this` is not followed.
@@ -134,7 +144,8 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         var any = false;
         for (var variable = 0; variable < tracked.Length; variable++)
         {
-            tracked[variable] = Kind(body, variable) is CliValueKind.I4 or CliValueKind.ManagedReference;
+            tracked[variable] = Kind(body, variable) is CliValueKind.I4 or CliValueKind.ManagedReference or CliValueKind.F4 or
+                CliValueKind.F8;
             any |= tracked[variable];
         }
 
@@ -163,14 +174,13 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
     }
 
     // The arguments a method's IL numbers: its parameters, after `this` for an instance method.
-    private static int Arguments(MethodDefinitionModel method) =>
-        method.Signature.ParameterTypes.Length + (method.IsStatic ? 0 : 1);
+    private static int Arguments(MethodDefinitionModel method) => method.ArgumentCount;
 
     // A variable's kind: a local's, or a parameter's; an instance method's `this` has none.
     private static CliValueKind? Kind(CilMethodBody body, int variable)
     {
         if (variable < body.Locals.Length) return body.Locals[variable];
-        var parameter = variable - body.Locals.Length - (body.Method.IsStatic ? 0 : 1);
+        var parameter = variable - body.Locals.Length - body.Method.FirstParameterArgument;
         return parameter >= 0 ? body.Method.Signature.ParameterTypes[parameter] : null;
     }
 
@@ -243,6 +253,12 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
             {
                 case CilOperation.LoadInt32 when instruction.Operand is CilOperand.ConstantI4 constant:
                     state.Push(KnownConstant.Int32(constant.Value));
+                    break;
+                case CilOperation.LoadFloat64 when instruction.Operand is CilOperand.ConstantF8 float64:
+                    state.Push(KnownConstant.Floating(float64.Value, CliValueKind.F8));
+                    break;
+                case CilOperation.LoadFloat32 when instruction.Operand is CilOperand.ConstantF4 float32:
+                    state.Push(KnownConstant.Floating(float32.Value, CliValueKind.F4));
                     break;
                 case CilOperation.LoadNull:
                     state.Push(KnownConstant.Null);
@@ -317,11 +333,12 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
     }
 
     // What a store leaves in a local or argument of this kind: a null or a reference that is not null in a reference one,
-    // an int32 in an int32 one.
+    // an int32 in an int32 one, an ldc.r8's value in a float64 one and an ldc.r4's in a float32 one.
     private static KnownConstant? Accepts(CliValueKind? kind, KnownConstant? value) => value switch
     {
         { IsNull: true } or { IsNonNull: true } when kind == CliValueKind.ManagedReference => value,
         { IsInt32: true } when kind == CliValueKind.I4 => value,
+        { Float: { } floating } when kind == floating => value,
         _ => null,
     };
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -15,14 +16,15 @@ internal sealed class TypeRelationshipClassifierFactory :
         ITypeIdentityResolver identities,
         IImplementedInterfaceResolver interfaces,
         IBaseTypeResolver baseTypes,
-        TypeNumbering numbering) =>
+        TypePairMemo relationships) =>
         new TypeRelationshipClassifier(
             types,
             typeDefinitions,
             identities,
             interfaces,
             baseTypes,
-            numbering: numbering);
+            new ReducedArrayElementResolver(typeDefinitions),
+            relationships: relationships ?? throw new ArgumentNullException(nameof(relationships)));
 }
 
 // The classifier for a caller that classifies each pair once (assignability metadata): it remembers only the pairs it
@@ -41,5 +43,6 @@ internal sealed class UnrememberedTypeRelationshipClassifierFactory : IUnremembe
             identities,
             interfaces,
             baseTypes,
+            new ReducedArrayElementResolver(typeDefinitions),
             remembersClassifiedPairs: false);
 }

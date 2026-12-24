@@ -43,7 +43,7 @@ internal static class ControlFlowTestSupport
             CreateExceptionRegionValidator())).Create();
 
     internal static ICilExceptionRegionValidator CreateExceptionRegionValidator() =>
-        new CilExceptionRegionValidator();
+        CilExceptionRegionValidatorFactory.Create();
 
     internal static IControlFlowGraphAnalyzer CreateGraphAnalyzer() =>
         ((IControlFlowGraphAnalyzerFactory)new ControlFlowGraphAnalyzerFactory(

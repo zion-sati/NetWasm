@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Devirtualization;
+using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -433,22 +434,46 @@ public sealed class ExactReceiverDevirtualizerTests
     }
 
     [Fact]
-    public void RejectsMissingDependenciesAndInputs()
+    public void RejectsMissingInputs()
     {
         var fixture = new Fixture(Allocated());
-        var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var devirtualizer = ExactReceiverDevirtualizerFactory.Create(fixture, fixture, fixture, fixture,
+            new ControlFlowGraphBuilderFactory().Create(), fixture, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), true);
 
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(null!, fixture, fixture, fixture, graphs, fixture, dominance, true));
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(fixture, null!, fixture, fixture, graphs, fixture, dominance, true));
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(fixture, fixture, null!, fixture, graphs, fixture, dominance, true));
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(fixture, fixture, fixture, fixture, null!, fixture, dominance, true));
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(fixture, fixture, fixture, fixture, graphs, null!, dominance, true));
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(fixture, fixture, fixture, fixture, graphs, fixture, null!, true));
-        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(fixture, fixture, fixture, null!, graphs, fixture, dominance, true));
-        var devirtualizer = new ExactReceiverDevirtualizer(fixture, fixture, fixture, fixture, graphs, fixture, dominance, true);
         Assert.Throws<ArgumentNullException>(() => devirtualizer.Rewrite(null!, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         Assert.Throws<ArgumentNullException>(() => devirtualizer.Rewrite(fixture.Body, null!));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public void RequiresEveryActor(int missing)
+    {
+        var fixture = new Fixture(Allocated());
+        var constrained = new ConstrainedReadRecognizer(fixture);
+        var declared = new DeclaredArrayTypeReader(fixture);
+        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(fixture, declared, new NonFallthroughEntryFinder()));
+
+        Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(
+            missing == 0 ? null! : fixture,
+            missing == 1 ? null! : new ControlFlowGraphBuilderFactory().Create(),
+            missing == 2 ? null! : fixture,
+            missing == 3 ? null! : new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            missing == 4 ? null! : constrained,
+            missing == 5 ? null! : pushed,
+            missing == 6 ? null! : new ExactAllocationLocalFinder(constrained),
+            missing == 7 ? null! : new ArrayLocalFinder(pushed),
+            missing == 8 ? null! : new ExactReceiverTypeReader(pushed, new StoreReachDecider()),
+            missing == 9 ? null! : new ExactTargetResolver(fixture, fixture),
+            true));
     }
 
     // new Derived(); stored once; its virtual call.
@@ -520,7 +545,7 @@ public sealed class ExactReceiverDevirtualizerTests
             .Where(step => step.Offset != MissingStackAt)
             .ToImmutableDictionary(step => step.Offset, step => step.Stack);
 
-        public CilMethodBody Rewrite() => new ExactReceiverDevirtualizer(this, this, this, this,
+        public CilMethodBody Rewrite() => ExactReceiverDevirtualizerFactory.Create(this, this, this, this,
             new ControlFlowGraphBuilderFactory().Create(), this, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), Enabled)
             .Rewrite(Body, KnownStacks ? Stacks : ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
 

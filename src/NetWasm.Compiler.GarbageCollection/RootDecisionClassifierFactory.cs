@@ -29,5 +29,9 @@ public sealed class RootDecisionClassifierFactory(
             _runtimeSafepoints,
             typeClassifier,
             new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(methods)),
-            new StaticFieldInitializationClassifier(types, fields));
+            new StaticFieldInitializationClassifier(types, new StaticFieldAccessClassifier(),
+                new StaticFieldOwnerReader(fields), new EntryStaticAccessReader(new StaticFieldAccessClassifier())),
+            new TypeInitializerAllocationClassifier(types, methods),
+            new UnconditionalSafepointClassifier(),
+            new ExceptionalTransferClassifier());
 }

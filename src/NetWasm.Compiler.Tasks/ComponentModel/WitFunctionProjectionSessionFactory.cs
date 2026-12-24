@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
+using NetWasm.Compiler.ComponentModel.Worlds;
 
 namespace NetWasm.Compiler.Tasks.ComponentModel;
 
@@ -24,7 +25,8 @@ internal sealed class WitFunctionProjectionSessionFactory(
 internal sealed class WitFunctionProjectionSession(
     ServiceProvider services,
     IWitDocumentReader documents,
-    IWitWorldFunctionProjector functions) : IWitFunctionProjectionSession
+    IWitWorldFunctionProjector functions,
+    IWitWorldSelector worldSelector) : IWitFunctionProjectionSession
 {
     private readonly ServiceProvider _services = services ??
         throw new ArgumentNullException(nameof(services));
@@ -32,6 +34,8 @@ internal sealed class WitFunctionProjectionSession(
         throw new ArgumentNullException(nameof(documents));
     private readonly IWitWorldFunctionProjector _functions = functions ??
         throw new ArgumentNullException(nameof(functions));
+    private readonly IWitWorldSelector _worldSelector = worldSelector ??
+        throw new ArgumentNullException(nameof(worldSelector));
 
     public WitWorldFunctionProjection Project(
         string witPath,
@@ -42,21 +46,21 @@ internal sealed class WitFunctionProjectionSession(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(witPath);
         var document = _documents.Read(witPath);
-        var packagedWorld = document.SelectWorld(world);
+        var packagedWorld = _worldSelector.SelectWorld(document, world);
         if (applicationWitPath is null)
         {
             return _functions.Project(
                 document,
                 packagedWorld,
-                applicationWorld is null ? null : document.SelectWorld(applicationWorld));
+                applicationWorld is null ? null : _worldSelector.SelectWorld(document, applicationWorld));
         }
         var applicationDocument = _documents.Read(applicationWitPath);
         return _functions.Project(
             document,
             packagedWorld,
             applicationDocument,
-            applicationDocument.SelectWorld(applicationWorld),
-            applicationDocument.SelectWorld(sourceWorkerWorld));
+            _worldSelector.SelectWorld(applicationDocument, applicationWorld),
+            _worldSelector.SelectWorld(applicationDocument, sourceWorkerWorld));
     }
 
     public void Dispose() => _services.Dispose();

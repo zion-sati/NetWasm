@@ -19,7 +19,10 @@ public sealed class RootDecisionClassifier(
     IRuntimeAllocationSafepointClassifier runtimeSafepoints,
     ITypeClassifier typeClassifier,
     IMethodInitializationTriggerClassifier initializationTriggers,
-    IStaticFieldInitializationClassifier initializedFields) :
+    IStaticFieldInitializationClassifier initializedFields,
+    ITypeInitializerAllocationClassifier initializerAllocations,
+    IUnconditionalSafepointClassifier unconditional,
+    IExceptionalTransferClassifier transfers) :
     IRootDecisionClassifier
 {
     private readonly ITypeRepository _types =
@@ -39,6 +42,12 @@ public sealed class RootDecisionClassifier(
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IStaticFieldInitializationClassifier _initializedFields = initializedFields ??
         throw new ArgumentNullException(nameof(initializedFields));
+    private readonly ITypeInitializerAllocationClassifier _initializerAllocations = initializerAllocations ??
+        throw new ArgumentNullException(nameof(initializerAllocations));
+    private readonly IUnconditionalSafepointClassifier _unconditional = unconditional ??
+        throw new ArgumentNullException(nameof(unconditional));
+    private readonly IExceptionalTransferClassifier _transfers = transfers ??
+        throw new ArgumentNullException(nameof(transfers));
 
     public bool Decide(RootDecisionRequest request)
     {
@@ -48,7 +57,7 @@ public sealed class RootDecisionClassifier(
         ArgumentNullException.ThrowIfNull(request.AllocatingMethods);
         ArgumentNullException.ThrowIfNull(request.AllocatingConstructedMethods);
         var instruction = request.Instruction;
-        if (CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction))
+        if (_unconditional.RequiresRootDecision(instruction))
         {
             return true;
         }
@@ -69,7 +78,7 @@ public sealed class RootDecisionClassifier(
                     request.AllocatingMethods,
                     request.AllocatingConstructedMethods));
         }
-        if (CilSafepointClassifier.MayTransferControlExceptionally(instruction) && protectedBlock)
+        if (_transfers.MayTransfer(instruction) && protectedBlock)
         {
             return true;
         }
@@ -155,7 +164,7 @@ public sealed class RootDecisionClassifier(
         // The caller asked MayRunTypeInitializer first: the access has an initialization check.
         var field = _fields.GetField(CilOperands.FieldKey(instruction.Operand));
         var declaringType = (instruction.Operand as CilOperand.FieldInstance)?.Value.DeclaringType;
-        return TypeInitializerAllocation.IsAllocating(_types, _methods, field.DeclaringType, declaringType,
+        return _initializerAllocations.IsAllocating(field.DeclaringType, declaringType,
             allocatingMethods, allocatingConstructedMethods);
     }
 
@@ -164,6 +173,6 @@ public sealed class RootDecisionClassifier(
         CliTypeIdentity? declaringType,
         RootDecisionRequest request) =>
         _initializationTriggers.Classify(method) &&
-        TypeInitializerAllocation.IsAllocating(_types, _methods, method.DeclaringType, declaringType,
+        _initializerAllocations.IsAllocating(method.DeclaringType, declaringType,
             request.AllocatingMethods, request.AllocatingConstructedMethods);
 }

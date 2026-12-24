@@ -72,7 +72,7 @@ public sealed class CompilerDiagnosticBoundaryTests
         var program = ValidationTestData.Program() with
         {
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                .Add(site.Key, site),
+                .Add(site.Key, site).ToProgramDictionary(),
         };
 
         var text = new CompilerDiagnosticDispatchTraceFormatter().FormatDispatch(program);
@@ -252,7 +252,7 @@ public sealed class CompilerDiagnosticBoundaryTests
             Fields = [fieldKey],
             ConstructedFields = ImmutableDictionary<string, FieldInstanceModel>.Empty
                 .Add("static", staticConstructed)
-                .Add("instance", instanceConstructed),
+                .Add("instance", instanceConstructed).ToProgramDictionary(),
         };
         var text = new CompilerDiagnosticLayoutTraceFormatter().FormatLayouts(
             program,

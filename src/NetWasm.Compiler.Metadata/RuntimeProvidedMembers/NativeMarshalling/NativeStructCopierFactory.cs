@@ -3,19 +3,19 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.NativeStructs;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 
-// Lays a struct out natively for both pointer sizes from the value types the source describes, as NativeStructCopier
-// copies it.
-internal sealed class NativeStructCopierFactory(INativeStructSource structs) : INativeStructCopierFactory
+// Lays a struct out natively for both pointer sizes, as NativeStructCopier copies it.
+internal sealed class NativeStructCopierFactory(INativeStructLayoutPlanner layouts) : INativeStructCopierFactory
 {
-    private readonly INativeStructSource _structs = structs ?? throw new ArgumentNullException(nameof(structs));
+    private readonly INativeStructLayoutPlanner _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
 
     // Whether a struct lays out natively, and whether it converts, does not depend on the pointer size; only its sizes
     // and offsets do.
     public INativeStructCopier? Create(CliTypeIdentity type, NativeScalarConversions conversions) =>
-        NativeStructLayouts.Plan(type, _structs, pointerSize: 4) is { Converts: true } narrow
-            ? new NativeStructCopier(type, narrow, NativeStructLayouts.Plan(type, _structs, pointerSize: 8)!, conversions)
+        _layouts.Plan(type, pointerSize: 4) is { Converts: true } narrow
+            ? new NativeStructCopier(type, narrow, _layouts.Plan(type, pointerSize: 8)!, conversions)
             : null;
 }

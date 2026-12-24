@@ -22,12 +22,14 @@ internal interface IRawCilInstructionReader
 
 // Adapter: inspect operand boundaries in valid CLI bodies without requiring the
 // instructions to belong to NetWasm's reachable executable subset.
-internal sealed class RawCilInstructionReader : IRawCilInstructionReader
+internal sealed class RawCilInstructionReader(IRawCilBranchTargetReader targets) : IRawCilInstructionReader
 {
     private static readonly ImmutableDictionary<ushort, OpCode> OpCodesByValue =
         typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Select(field => (OpCode)field.GetValue(null)!)
             .ToImmutableDictionary(code => unchecked((ushort)code.Value));
+
+    private readonly IRawCilBranchTargetReader _targets = targets ?? throw new ArgumentNullException(nameof(targets));
 
     public ImmutableArray<RawCilInstruction> Read(ReadOnlySpan<byte> bytes)
     {
@@ -62,35 +64,11 @@ internal sealed class RawCilInstructionReader : IRawCilInstructionReader
                     : (int?)null;
             result.Add(new(offset, code, token)
             {
-                BranchTargets = ReadBranchTargets(code, bytes, position, size),
+                BranchTargets = _targets.Read(code, bytes, position, size),
             });
             position += size;
         }
         return result.ToImmutable();
-    }
-
-    private static ImmutableArray<int> ReadBranchTargets(OpCode code, ReadOnlySpan<byte> bytes,
-        int position, int size)
-    {
-        var next = position + size;
-        if (code.OperandType == OperandType.ShortInlineBrTarget)
-            return [Target(next, unchecked((sbyte)bytes[position]))];
-        if (code.OperandType == OperandType.InlineBrTarget)
-            return [Target(next, BinaryPrimitives.ReadInt32LittleEndian(bytes[position..]))];
-        if (code.OperandType != OperandType.InlineSwitch) return [];
-        var count = BinaryPrimitives.ReadInt32LittleEndian(bytes[position..]);
-        var targets = ImmutableArray.CreateBuilder<int>(count);
-        for (var index = 0; index < count; index++)
-            targets.Add(Target(next, BinaryPrimitives.ReadInt32LittleEndian(bytes[(position + 4 + index * 4)..])));
-        return targets.MoveToImmutable();
-    }
-
-    private static int Target(int next, int displacement)
-    {
-        var target = (long)next + displacement;
-        if (target < 0 || target > int.MaxValue)
-            throw new BadImageFormatException("Invalid CLI branch target while proving a readonly field.");
-        return (int)target;
     }
 
     private static int SwitchSize(ReadOnlySpan<byte> bytes, int position)

@@ -54,30 +54,30 @@ public sealed class StructuredMethodValidatorTests
     {
         var method = SimpleMethod();
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(
+            New.StructuredTargetValidatorFactory.Create().Validate(
                 method with { EntryBlock = new(99) }));
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(method with
+            New.StructuredTargetValidatorFactory.Create().Validate(method with
             {
                 Body = new([new New.StructuredCode(new(new(99), New.StructuredBlockRole.Owner))]),
             }));
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(method with
+            New.StructuredTargetValidatorFactory.Create().Validate(method with
             {
                 Body = new([new New.StructuredLoopBreak()]),
             }));
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(method with
+            New.StructuredTargetValidatorFactory.Create().Validate(method with
             {
                 Body = new([new New.StructuredLoopContinue()]),
             }));
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(method with
+            New.StructuredTargetValidatorFactory.Create().Validate(method with
             {
                 Body = new([new New.StructuredDispatcherContinue(new(0))]),
             }));
         Assert.Throws<ArgumentNullException>(() =>
-            ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(null!));
+            New.StructuredTargetValidatorFactory.Create().Validate(null!));
     }
 
     [Fact]
@@ -87,13 +87,13 @@ public sealed class StructuredMethodValidatorTests
         var group = RootedGroup(method);
 
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidator()).Validate(method with
+            ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidatorFactory().Create()).Validate(method with
             {
                 ExceptionGroups = ImmutableDictionary<New.StructuredExceptionGroupId, New.StructuredExceptionGroup>.Empty
                 .Add(group.Id, group),
             }));
         Assert.Throws<ArgumentNullException>(() =>
-            ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidator()).Validate(null!));
+            ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidatorFactory().Create()).Validate(null!));
     }
 
     [Fact]
@@ -151,10 +151,7 @@ public sealed class StructuredMethodValidatorTests
     [Fact]
     public void InstructionContractValidatesEveryExitAgainstOrderedSourceFacts()
     {
-#pragma warning disable CA1859 // Contract test deliberately dispatches through the capability interface.
-        New.IStructuredInstructionContractValidator validator =
-            new New.StructuredInstructionContractValidator();
-#pragma warning restore CA1859
+        var validator = StructuredContractFixtures.Validator();
         var method = SimpleMethod();
         var target = method.EntryBlock;
         var branchOperand = new CilOperand.BranchTarget(0);
@@ -948,7 +945,7 @@ public sealed class StructuredMethodValidatorTests
             new New.StructuredLabeledLoop(block.Id, Region(13)),
         ]);
 
-        ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidator()).Validate(method with
+        ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidatorFactory().Create()).Validate(method with
         {
             Body = body,
             ExceptionGroups = groups,
@@ -1243,17 +1240,17 @@ public sealed class StructuredMethodValidatorTests
                 .Add(groupKey, group),
         };
         Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidator()).Validate(candidate));
+            ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidatorFactory().Create()).Validate(candidate));
     }
 
     private static void ValidateTargets(New.StructuredMethod method) =>
-        ((New.IStructuredTargetValidator)new New.StructuredTargetValidator()).Validate(method);
+        New.StructuredTargetValidatorFactory.Create().Validate(method);
 
     private static void ValidateStacks(New.StructuredMethod method) =>
         ((New.IStructuredStackContractValidator)new New.StructuredStackContractValidator()).Validate(method);
 
     private static void ValidateExceptions(New.StructuredMethod method) =>
-        ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidator()).Validate(method);
+        ((New.IStructuredExceptionValidator)new New.StructuredExceptionValidatorFactory().Create()).Validate(method);
 
     private sealed record UnsupportedBlockExit() : New.StructuredBlockExit;
 

@@ -12,7 +12,13 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 internal sealed record ControlFlowDispatcherEmissionRequest(
     StructuredMethod Method,
     StructuredDispatcher Dispatcher,
-    int ProgramCounterLocal);
+    int ProgramCounterLocal,
+    int? HandlerEndDepth = null)
+{
+    // How much farther than the dispatcher's end its endfinally branches: to the end of the handler it is in, since
+    // code of the handler may follow the dispatcher.
+    internal uint EndFinallyDistance => HandlerEndDepth is int depth ? checked((uint)depth + 1) : 0;
+}
 
 internal sealed class ControlFlowDispatcherEmitter(
     IDispatcherBranchTablePlanner branchTables) : IControlFlowDispatcherEmitter
@@ -161,7 +167,7 @@ internal sealed class ControlFlowDispatcherEmitter(
                 {
                     code.Write(WasmInstruction.WithOperand(
                         WasmOpcodes.Branch,
-                        WasmInstructionOperand.Unsigned(2 + shift)));
+                        WasmInstructionOperand.Unsigned(2 + shift + request.EndFinallyDistance)));
                 }
                 else
                 {
@@ -355,7 +361,7 @@ internal sealed class ControlFlowDispatcherEmitter(
         {
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Branch,
-                WasmInstructionOperand.Unsigned(dispatcherExitDepth)));
+                WasmInstructionOperand.Unsigned(dispatcherExitDepth + request.EndFinallyDistance)));
             yield break;
         }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));

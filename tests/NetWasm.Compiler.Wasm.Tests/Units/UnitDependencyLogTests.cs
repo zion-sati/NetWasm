@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.IO.Hashing;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -12,6 +14,38 @@ public sealed class UnitDependencyLogTests
         new AssemblyIdentity("Program"), "", "Point", isValueType: false);
     private static readonly CliTypeIdentity Missing = CliTypeIdentity.Named(
         new AssemblyIdentity("Program"), "", "Missing", isValueType: false);
+
+    // Emission asks some queries in the order of a hash-ordered collection, which differs between processes; the
+    // method's list must not.
+    [Fact]
+    public void AMethodsQueriesComeInOneOrderWhateverTheOrderTheyWereAskedIn()
+    {
+        var log = new UnitDependencyLog();
+        var layouts = new RecordingTypeLayoutProvider(new FixedLayouts(), log);
+        var other = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "", "Other", isValueType: false);
+
+        log.Begin();
+        _ = layouts.StringTypeId;
+        _ = layouts.GetObjectLayout(Point);
+        _ = layouts.GetObjectLayout(other);
+        Assert.False(layouts.GetObjectLayout(Missing, out _));
+        var asked = log.End();
+        log.Begin();
+        Assert.False(layouts.GetObjectLayout(Missing, out _));
+        _ = layouts.GetObjectLayout(other);
+        _ = layouts.GetObjectLayout(Point);
+        _ = layouts.StringTypeId;
+        var reversed = log.End();
+
+        Assert.Equal(asked.Select(dependency => (dependency.Kind, dependency.Key)),
+            reversed.Select(dependency => (dependency.Kind, dependency.Key)));
+        // By kind first; within a kind by the key's XXH3, which is the same in every process.
+        Assert.Equal(asked.Select(dependency => dependency.Kind).Order(), asked.Select(dependency => dependency.Kind));
+        Assert.Equal(
+            new[] { other.CanonicalName, Point.CanonicalName }
+                .OrderBy(key => XxHash3.HashToUInt64(MemoryMarshal.AsBytes(key.AsSpan()))),
+            asked.Where(dependency => dependency.Kind == UnitQueryKind.ObjectLayout).Select(dependency => dependency.Key));
+    }
 
     [Fact]
     public void AMethodsQueriesAreRecordedOnceWithTheirAnswers()
@@ -37,6 +71,25 @@ public sealed class UnitDependencyLogTests
             ],
             dependencies.Select(dependency => (dependency.Kind, dependency.Key)).Order());
         Assert.Throws<InvalidOperationException>(() => log.End());
+    }
+
+    // Each method's answers are its own, in the one order, whether it asks more or fewer queries than the method before.
+    [Fact]
+    public void EachMethodEndsWithItsOwnAnswersWhateverTheMethodBeforeAsked()
+    {
+        var log = new UnitDependencyLog();
+        foreach (var count in new[] { 3, 1, 5, 2 })
+        {
+            log.Begin();
+            var keys = Enumerable.Range(0, count).Select(index => $"{count}:{index}").ToArray();
+            foreach (var key in keys.Reverse()) log.Record(UnitQueryKind.ObjectLayout, key, new(1, (ulong)count));
+            var answers = log.End();
+
+            Assert.Equal(
+                keys.OrderBy(key => XxHash3.HashToUInt64(MemoryMarshal.AsBytes(key.AsSpan()))),
+                answers.Select(answer => answer.Key));
+            Assert.All(answers, answer => Assert.Equal(new UnitFingerprint(1, (ulong)count), answer.Answer));
+        }
     }
 
     // A type's layout is asked of the provider once; every method that asks records it, with the same answer.
@@ -66,6 +119,12 @@ public sealed class UnitDependencyLogTests
         Assert.Equal(3, secondAnswers.Length);
         Assert.Equal(1, inner.Layouts);
         Assert.Equal(2, inner.Lookups);
+        // Every method records the one box of each answer, and it holds the answer.
+        foreach (var (before, after) in firstAnswers.Zip(secondAnswers)) Assert.Same(before.Value, after.Value);
+        Assert.Equal(first, Assert.IsType<ObjectLayout>(
+            secondAnswers.Single(answer => answer.Kind == UnitQueryKind.ObjectLayout).Value));
+        Assert.Equal(new UnitLookup<ObjectLayout>(true, found), Assert.IsType<UnitLookup<ObjectLayout>>(
+            secondAnswers.Single(answer => answer.Kind == UnitQueryKind.ObjectLayoutLookup && answer.Key == Point.CanonicalName).Value));
     }
 
     [Fact]

@@ -54,6 +54,7 @@ internal sealed class CilSwitchLowerer : ICilSwitchLowerer
                 {
                     OriginalOffset = instruction.SourceOffset,
                     CallSite = instruction.CallSite,
+                    InlinedFrom = instruction.InlinedFrom,
                 });
                 continue;
             }

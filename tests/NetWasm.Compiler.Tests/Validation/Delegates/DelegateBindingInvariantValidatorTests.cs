@@ -347,7 +347,7 @@ public sealed class DelegateBindingInvariantValidatorTests
             CliTypeIdentity.FromStackKind(CliValueKind.Void));
         return new ReachableProgram(
             entry.Definition,
-            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
+            ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(),
             [],
             [],
             [],

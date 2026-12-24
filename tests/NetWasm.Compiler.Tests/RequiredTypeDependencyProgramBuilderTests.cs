@@ -26,7 +26,7 @@ public sealed class RequiredTypeDependencyProgramBuilderTests
         {
             Types = [key],
             ConstructedTypes = [constructed],
-            MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(method.CanonicalName, method)
+            MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(method.CanonicalName, method).ToProgramDictionary()
         };
         var inner = new InnerBuilder();
         var validator = new Validator(inner);
@@ -91,7 +91,7 @@ public sealed class RequiredTypeDependencyProgramBuilderTests
         public bool Called { get; private set; }
         public ReachabilityLedgerSnapshot? State { get; private set; }
         public ReachableProgram Result { get; } = new(
-            null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty, [], [], [], [], [], [],
+            null, ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(), [], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
             ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 

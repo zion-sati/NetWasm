@@ -19,7 +19,7 @@ public sealed class ManagedAssemblyFieldMarshallingTests
     [Fact]
     public void AFieldsDescriptorGivesItsNativeTypeCountAndElementType()
     {
-        using var assembly = ManagedAssembly.Parse("memory/marshal.dll", Image(), AssemblyIdentityAliases.Empty,
+        using var assembly = ManagedAssemblyTestFactory.Parse("memory/marshal.dll", Image(), AssemblyIdentityAliases.Empty,
             new StackKinds(), new NoNativeImports());
 
         var fields = assembly.Fields.Values.ToDictionary(field => field.Name);

@@ -13,13 +13,18 @@ namespace NetWasm.Compiler.Wasm.Outlining;
 /// <summary>
 /// Moves code a function rarely runs into functions of its own, so that the engine keeps no registers or frame room
 /// for it on the function's other paths. A selector (Strategy) names each body's regions; each region is planned
-/// (WasmOutlineRegionAnalyzer) and written (WasmOutlineWriter), and the region's function is appended past every other
+/// (IWasmOutlineRegionAnalyzer) and written (IWasmOutlinedBodyWriter, IWasmOutlineFunctionWriter), and the region's function is appended past every other
 /// function, so no index moves. A region's function is never inlined and compiles no method of its own: it runs in the
 /// activation of the method whose body it came from. A region that cannot move as it is fails the compile, naming its
 /// function.
 /// </summary>
-internal sealed class WasmFunctionOutliner(ITargetLayout layouts) : IWasmFunctionOutliner
+internal sealed class WasmFunctionOutliner(ITargetLayout layouts, IWasmOutlineRegionAnalyzer regions,
+    IWasmOutlinedBodyWriter bodies, IWasmOutlineFunctionWriter regionFunctions) : IWasmFunctionOutliner
 {
+    private readonly IWasmOutlineRegionAnalyzer _regions = regions ?? throw new ArgumentNullException(nameof(regions));
+    private readonly IWasmOutlinedBodyWriter _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+    private readonly IWasmOutlineFunctionWriter _regionFunctions = regionFunctions ??
+        throw new ArgumentNullException(nameof(regionFunctions));
     private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
 
     public void Outline(List<WasmFunctionDefinition> functions, int importedFunctionCount, IWasmOutlineRegionSelector selector)
@@ -40,7 +45,7 @@ internal sealed class WasmFunctionOutliner(ITargetLayout layouts) : IWasmFunctio
                 var regions = selector.Select(body);
                 if (regions.IsEmpty) return;
                 bodies[function] = body;
-                plans[function] = WasmOutlineRegionAnalyzer.Plan(body, regions, callee =>
+                plans[function] = _regions.Analyze(body, regions, callee =>
                 {
                     var defined = (long)callee - importedFunctionCount;
                     return defined >= 0 && defined < count && functions[(int)defined].Type is
@@ -80,12 +85,12 @@ internal sealed class WasmFunctionOutliner(ITargetLayout layouts) : IWasmFunctio
         {
             if (bodies[function] is not { } body) return;
             var definition = functions[function];
-            bodiesOut[function] = WasmOutlineWriter.Body(body, plans[function], indices[function]);
+            bodiesOut[function] = _bodies.Write(body, plans[function], indices[function]);
             var made = new List<WasmFunctionDefinition>();
             foreach (var plan in plans[function])
             {
                 if (plan.Region.Kind != WasmOutlineRegionKind.Tail) continue;
-                made.Add(WasmOutlineWriter.Function(body, definition.Type, plan, $"{definition.Name}.outlined.{made.Count}"));
+                made.Add(_regionFunctions.Write(body, definition.Type, plan, $"{definition.Name}.outlined.{made.Count}"));
             }
             outlined[function] = made;
         });

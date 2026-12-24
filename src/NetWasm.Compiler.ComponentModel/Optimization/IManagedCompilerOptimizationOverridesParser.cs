@@ -44,5 +44,10 @@ public interface IManagedCompilerOptimizationOverridesParser
         string? unwrittenStaticFieldFolding = null,
         string? conditionalSelects = null,
         string? byRefNullCheckElimination = null,
-        string? knownArgumentSpecialization = null);
+        string? knownArgumentSpecialization = null,
+        string? deadLoopDeletion = null,
+        string? tailRecursionElimination = null,
+        string? deadValueElimination = null,
+        string? staticPreinitialization = null,
+        string? constantMathFolding = null);
 }

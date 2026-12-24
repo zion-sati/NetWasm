@@ -24,7 +24,7 @@ internal static class MetadataCompilationTestFactory
         new ManagedAssemblyLoader(
             new ManagedAssemblyImageReader(),
             new ValueTypeDefinitionStackKindResolver(),
-            new NativeImportDeclarationReader(),
+            new NativeImportDeclarationReader(new NativeParameterFactsReader(), new NativeImportAttributeReader()),
             new NativeCallbackDeclarationReader()),
         new MetadataCompilationFactory(),
         new TypeForwarderReader(new ManagedAssemblyImageReader()),

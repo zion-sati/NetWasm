@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
@@ -11,197 +10,172 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
 
 using static ConstantRewriteTestSupport;
+using static SoleAllocatedTypeFixtures;
 
+// The reducer over fakes of its four actors: what it asks of each, and which rewritten bodies it publishes.
 public sealed class SoleAllocatedTypeProgramReducerTests
 {
-    private static readonly CliTypeIdentity Sole = CliTypeIdentity.Named(Assembly, "Fixture", "Sole", false);
+    private static readonly CliTypeIdentity First = Named("First");
+    private static readonly CliTypeIdentity Second = Named("Second");
 
-    // GetType of an argument whose static type admits one allocated type names that type, and a comparison with
-    // typeof(that type) right after it is the constant true; a comparison a branch enters part way, from a path that may
-    // compare another type, stays.
+    private readonly Sites _sites = new();
+    private readonly Sole _sole = new();
+    private readonly Folder _folder = new();
+    private readonly Rewrites _rewrites = new();
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AComparisonABranchEntersPartWayStays(bool entered)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ConstructorRejectsMissingDependency(int missing) =>
+        Assert.Throws<ArgumentNullException>(() => new SoleAllocatedTypeProgramReducer(
+            missing == 0 ? null! : _sites,
+            missing == 1 ? null! : _sole,
+            missing == 2 ? null! : _folder,
+            missing == 3 ? null! : _rewrites));
+
+    [Fact]
+    public void ReduceRejectsAMissingProgram() =>
+        Assert.Throws<ArgumentNullException>(() => Reducer().Reduce(null!, ReachabilityRoots.Empty));
+
+    [Fact]
+    public void NoSitesReduceNothingAndNothingIsRewritten()
     {
-        var method = Method();
-        var body = new CilMethodBody(method.Definition, 4, [],
-        [
-            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            Instruction(1, CilOperation.GetObjectType),
-            Instruction(2, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Sole)),
-            Instruction(3, CilOperation.MaterializeType),
-            Instruction(4, CilOperation.CompareEqual),
-            Instruction(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(entered ? 3 : 6)),
-            Instruction(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            Instruction(7, CilOperation.Return),
-        ])
-        { MethodInstance = method };
-        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-        var reducer = AsReducer(new SoleAllocatedTypeProgramReducer(new Compatible(), new Unbounded(), new Unchanged()));
+        var program = Program(Trivial());
 
-        var result = reducer.Reduce(ConstantArgumentProgramReducerTests.Program(managed) with { AllocatedTypes = [Sole] }, ReachabilityRoots.Empty);
+        var result = Reducer().Reduce(program, ReachabilityRoots.Empty);
 
-        var instructions = Assert.Single(result).Value.Instructions;
-        Assert.Equal(new CilOperand.ExactType(Sole), instructions[1].Operand);
-        Assert.Equal(entered ? CilOperation.CompareEqual : CilOperation.LoadInt32, instructions[4].Operation);
-        if (!entered) Assert.Equal(new CilOperand.ConstantI4(1), instructions[4].Operand);
+        Assert.Empty(result);
+        Assert.Same(program, _sites.Asked);
+        Assert.Same(program, _sole.AskedProgram);
+        Assert.Empty(_folder.Calls);
+        Assert.Equal(0, _rewrites.Count);
     }
 
-    // An inlined equality of two types (a helper's `a == b`) compares them through its two parameters' temporaries, each
-    // stored and read only there: that comparison is answered too, its temporaries' stores and loads gone.
+    // The types are resolved as the finder numbered them, and a site is rewritten when its type's number has an answer.
     [Fact]
-    public void AComparisonThroughAnInlinedEqualitysTemporariesIsTheConstant()
+    public void ASiteWhoseTypeHasAnAnswerNamesItAndItsComparisonIsFolded()
     {
-        var method = Method();
-        var body = new CilMethodBody(method.Definition, 4, [CliValueKind.ManagedReference, CliValueKind.ManagedReference],
-        [
-            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            Instruction(1, CilOperation.GetObjectType),
-            Instruction(2, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Sole)),
-            Instruction(3, CilOperation.MaterializeType),
-            Instruction(4, CilOperation.StoreLocal, new CilOperand.Index(0)),
-            Instruction(5, CilOperation.StoreLocal, new CilOperand.Index(1)),
-            Instruction(6, CilOperation.LoadLocal, new CilOperand.Index(1)),
-            Instruction(7, CilOperation.LoadLocal, new CilOperand.Index(0)),
-            Instruction(8, CilOperation.CompareEqual),
-            Instruction(9, CilOperation.Return),
-        ])
-        { MethodInstance = method };
-        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-        var reducer = AsReducer(new SoleAllocatedTypeProgramReducer(new Compatible(), new Unbounded(), new Unchanged()));
+        var method = TwoSites(1);
+        var targets = new HashSet<int> { 3 };
+        _sites.Set = new([new(method, targets, [new(1, 0), new(4, 1)])], [First, Second]);
+        _sole.Answers = [Second, null];
+        var program = Program(method);
 
-        var result = reducer.Reduce(ConstantArgumentProgramReducerTests.Program(managed) with { AllocatedTypes = [Sole] }, ReachabilityRoots.Empty);
+        var result = Reducer().Reduce(program, ReachabilityRoots.Empty);
 
-        var instructions = Assert.Single(result).Value.Instructions;
-        Assert.Equal(new CilOperand.ExactType(Sole), instructions[1].Operand);
-        Assert.Equal(
-            [CilOperation.Pop, CilOperation.Nop, CilOperation.Nop, CilOperation.Nop, CilOperation.Nop, CilOperation.Nop, CilOperation.LoadInt32],
-            instructions[2..9].Select(static instruction => instruction.Operation));
-        Assert.Equal(new CilOperand.ConstantI4(1), instructions[8].Operand);
+        Assert.Equal([First, Second], _sole.AskedTypes);
+        var reduced = Assert.Single(result);
+        Assert.Equal(method.Method.CanonicalName, reduced.Key);
+        Assert.Equal(new CilOperand.ExactType(Second), reduced.Value.Instructions[1].Operand);
+        Assert.Equal(CilOperation.Nop, reduced.Value.Instructions[2].Operation);
+        Assert.Equal(method.Body.Instructions[4], reduced.Value.Instructions[4]);
+        Assert.Equal(99, reduced.Value.MaxStack);
+        var fold = Assert.Single(_folder.Calls);
+        Assert.Equal((1, Second), (fold.Index, fold.Exact));
+        Assert.Same(targets, fold.Targets);
+        Assert.Equal(1, _rewrites.Count);
     }
 
-    // More static types than OrderedParallel answers in turn, so they are answered side by side: each method's GetType
-    // names its own type's sole allocated type, and a type two allocated types are assignable to keeps its lookup.
     [Fact]
-    public void ManyStaticTypesAreEachAnsweredForTheirOwnSites()
+    public void EverySiteWithAnAnswerIsRewrittenInTheMethodsOneBody()
     {
-        const int Count = 80;
-        var methods = ImmutableDictionary.CreateBuilder<EntityKey, ManagedMethodBody>();
-        var allocated = new List<CliTypeIdentity>();
-        var assignable = new HashSet<(CliTypeIdentity, CliTypeIdentity)>();
-        for (var index = 0; index < Count; index++)
-        {
-            var method = Method(index + 1);
-            var body = new CilMethodBody(method.Definition, 4, [],
-            [
-                Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
-                Instruction(1, CilOperation.GetObjectType),
-                Instruction(2, CilOperation.Pop),
-                Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-                Instruction(4, CilOperation.Return),
-            ])
-            {
-                MethodInstance = method,
-                LocalSignatureTypes = [Named($"Static{index}")],
-            };
-            methods.Add(method.Definition.Key, new ManagedMethodBody(method, new(
-                new ControlFlowGraphBuilderFactory().Create().Build(body),
-                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
-                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty)));
-            allocated.Add(Named($"Derived{index}"));
-            assignable.Add((Named($"Derived{index}"), Named($"Static{index}")));
-            if (index % 5 != 0) continue;
-            allocated.Add(Named($"Other{index}"));
-            assignable.Add((Named($"Other{index}"), Named($"Static{index}")));
-        }
-        var program = ConstantArgumentProgramReducerTests.Program(methods.Values.First()) with
-        {
-            Methods = methods.ToImmutable(),
-            AllocatedTypes = [.. allocated],
-        };
+        var method = TwoSites(1);
+        _sites.Set = new([new(method, new HashSet<int>(), [new(1, 0), new(4, 1)])], [First, Second]);
+        _sole.Answers = [First, Second];
 
-        var result = new SoleAllocatedTypeProgramReducer(new Assignable(assignable), new Unbounded(),
-            new Unchanged()).Reduce(program, ReachabilityRoots.Empty);
+        var result = Reducer().Reduce(Program(method), ReachabilityRoots.Empty);
 
-        Assert.Equal(Count - Count / 5, result.Count);
-        for (var index = 0; index < Count; index++)
+        var reduced = Assert.Single(result).Value;
+        Assert.Equal(new CilOperand.ExactType(First), reduced.Instructions[1].Operand);
+        Assert.Equal(new CilOperand.ExactType(Second), reduced.Instructions[4].Operand);
+        Assert.Equal([1, 4], _folder.Calls.Select(call => call.Index));
+        Assert.Equal(1, _rewrites.Count);
+    }
+
+    [Fact]
+    public void AMethodWhoseSitesHaveNoAnswerIsNotRewritten()
+    {
+        var unanswered = TwoSites(1);
+        var answered = TwoSites(2);
+        _sites.Set = new(
+            [new(unanswered, new HashSet<int>(), [new(1, 1)]), new(answered, new HashSet<int>(), [new(1, 0)])],
+            [First, Second]);
+        _sole.Answers = [First, null];
+
+        var result = Reducer().Reduce(Program(unanswered, answered), ReachabilityRoots.Empty);
+
+        Assert.Equal([answered.Method.CanonicalName], result.Keys);
+        Assert.Equal(1, _rewrites.Count);
+    }
+
+    private SoleAllocatedTypeProgramReducer Reducer() => new(_sites, _sole, _folder, _rewrites);
+
+    private static ManagedMethodBody TwoSites(int token) => Managed(token,
+        Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+        Instruction(1, CilOperation.GetObjectType),
+        Instruction(2, CilOperation.Pop),
+        Instruction(3, CilOperation.LoadArgument, new CilOperand.Index(1)),
+        Instruction(4, CilOperation.GetObjectType),
+        Instruction(5, CilOperation.Pop),
+        Instruction(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+        Instruction(7, CilOperation.Return));
+
+    private sealed class Sites : IGetTypeSiteFinder
+    {
+        public GetTypeSiteSet Set { get; set; } = new([], []);
+
+        public ReachableProgram? Asked { get; private set; }
+
+        public GetTypeSiteSet Find(ReachableProgram program)
         {
-            var name = methods.Values.Single(body => body.Method.Definition.Key.MetadataToken == 0x06000000 + index + 1)
-                .Method.CanonicalName;
-            if (index % 5 == 0)
-            {
-                Assert.False(result.ContainsKey(name));
-                continue;
-            }
-            Assert.Equal(new CilOperand.ExactType(Named($"Derived{index}")), result[name].Instructions[1].Operand);
+            Asked = program;
+            return Set;
         }
     }
 
-    // Only the allocated types filed under the static type's relationship key are classified: one the classifier would
-    // admit but whose keys do not reach the static type's is never assignable to it, so the type filed there is sole.
-    [Fact]
-    public void OnlyTheAllocatedTypesTheStaticTypesKeyAdmitsAreClassified()
+    private sealed class Sole : ISoleAllocatedTypeResolver
     {
-        var method = Method();
-        var body = new CilMethodBody(method.Definition, 4, [],
-        [
-            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            Instruction(1, CilOperation.GetObjectType),
-            Instruction(2, CilOperation.Pop),
-            Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            Instruction(4, CilOperation.Return),
-        ])
-        { MethodInstance = method };
-        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-        var other = Named("Other");
-        var keys = new KeyedByName(new()
+        public ImmutableArray<CliTypeIdentity?> Answers { get; set; } = [];
+
+        public ReachableProgram? AskedProgram { get; private set; }
+
+        public ImmutableArray<CliTypeIdentity> AskedTypes { get; private set; }
+
+        public ImmutableArray<CliTypeIdentity?> Resolve(ReachableProgram program, ImmutableArray<CliTypeIdentity> types)
         {
-            [Sole] = new("sole", new HashSet<string> { "sole", "static" }, false),
-            [other] = new("other", new HashSet<string> { "other" }, false),
-        });
-
-        var result = new SoleAllocatedTypeProgramReducer(new Compatible(), keys, new Unchanged()).Reduce(
-            ConstantArgumentProgramReducerTests.Program(managed) with { AllocatedTypes = [other, Sole] }, ReachabilityRoots.Empty);
-
-        Assert.Equal(new CilOperand.ExactType(Sole), Assert.Single(result).Value.Instructions[1].Operand);
+            AskedProgram = program;
+            AskedTypes = types;
+            return Answers;
+        }
     }
 
-    private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Assembly, "Fixture", name, false);
-
-    private static IReachableProgramReducer AsReducer(IReachableProgramReducer reducer) => reducer;
-
-    private sealed class Compatible : ITypeRelationshipClassifier
+    // Marks the instruction after the site, so the body the reducer publishes is shown to be the one the folder wrote to.
+    private sealed class Folder : ITypeComparisonFolder
     {
-        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target) =>
-            new(TypeRelationshipCharacteristics.Hierarchy);
+        public List<(int Index, CliTypeIdentity Exact, IReadOnlySet<int> Targets)> Calls { get; } = [];
+
+        public void Fold(
+            ImmutableArray<CilInstruction> instructions,
+            ImmutableArray<CilInstruction>.Builder rewritten,
+            int index,
+            CliTypeIdentity exact,
+            IReadOnlySet<int> targets)
+        {
+            Calls.Add((index, exact, targets));
+            rewritten[index + 1] = instructions[index + 1] with { Operation = CilOperation.Nop };
+        }
     }
 
-    // The named candidates are assignable to their targets, and nothing else is.
-    private sealed class Assignable(HashSet<(CliTypeIdentity Candidate, CliTypeIdentity Target)> pairs) : ITypeRelationshipClassifier
+    private sealed class Rewrites : IMethodSpecializer
     {
-        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target) =>
-            new(pairs.Contains((candidate, target)) ? TypeRelationshipCharacteristics.Hierarchy : TypeRelationshipCharacteristics.None);
-    }
+        public int Count { get; private set; }
 
-    // Every type's keys are unknown, so every allocated type is classified.
-    private sealed class Unbounded : ITypeRelationshipKeyResolver
-    {
-        public TypeRelationshipKeys Resolve(CliTypeIdentity type) => new(type.CanonicalName, new HashSet<string>(), true);
-    }
-
-    // The listed types' keys; any other type is the static type, keyed "static".
-    private sealed class KeyedByName(Dictionary<CliTypeIdentity, TypeRelationshipKeys> keys) : ITypeRelationshipKeyResolver
-    {
-        public TypeRelationshipKeys Resolve(CliTypeIdentity type) =>
-            keys.GetValueOrDefault(type) ?? new("static", new HashSet<string> { "static" }, false);
-    }
-
-    private sealed class Unchanged : IMethodSpecializer
-    {
-        public CilMethodBody Rewrite(CilMethodBody body) => body;
+        public CilMethodBody Rewrite(CilMethodBody body)
+        {
+            Count++;
+            return body with { MaxStack = 99 };
+        }
     }
 }

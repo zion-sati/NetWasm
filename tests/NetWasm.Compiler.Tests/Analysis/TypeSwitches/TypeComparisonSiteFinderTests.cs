@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.TypeSwitches;
 using NetWasm.Compiler.Core;
@@ -272,13 +273,14 @@ public sealed class TypeComparisonSiteFinderTests
     [Fact]
     public void RejectsMissingDependenciesAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new TypeComparisonSiteFinder(null!, new Comparison(null)));
-        Assert.Throws<ArgumentNullException>(() => new TypeComparisonSiteFinder(new MethodFacts(), null!));
+        Assert.Throws<ArgumentNullException>(() => new TypeComparisonSiteFinder(null!, new Comparison(null), new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new TypeComparisonSiteFinder(new MethodFacts(), null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new TypeComparisonSiteFinder(new MethodFacts(), new Comparison(null), null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
     }
 
     internal static TypeComparisonSiteFinder Finder(ReferenceComparison? kind = ReferenceComparison.Equal) =>
-        new(new MethodFacts(), new Comparison(kind));
+        new(new MethodFacts(), new Comparison(kind), new NonFallthroughEntryFinder());
 
     // ldarg.0; ldtoken type; MaterializeType; ceq; ret
     internal static CilMethodBody Comparison(CliTypeIdentity type) => Body(

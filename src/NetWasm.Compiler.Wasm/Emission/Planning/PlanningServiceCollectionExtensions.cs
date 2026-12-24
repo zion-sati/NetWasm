@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Wasm.Emission.Planning.ModulePlans;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -25,12 +26,15 @@ internal static class PlanningServiceCollectionExtensions
         services.AddSingleton<INativeImportPlanner, NativeImportPlanner>();
         services.AddSingleton<INativeCallSitePlanner, NativeCallSitePlanner>();
         services.AddSingleton<INativeCallbackPlanBuilder, NativeCallbackPlanBuilder>();
+        services.AddSingleton<IInteropImportNeedsReader, InteropImportNeedsReader>();
+        services.AddSingleton<IInteropImportPlacer, InteropImportPlacer>();
         services.AddSingleton<InteropImportPlanner>();
         services.AddSingleton<IInteropImportPlanner>(provider =>
             provider.GetRequiredService<InteropImportPlanner>());
         services.AddSingleton<IWasmModulePlanInvariantValidator,
             WasmModulePlanInvariantValidator>();
         services.AddSingleton<IFinalizationPlanBuilder, FinalizationPlanBuilder>();
+        services.AddModulePlanning();
         services.AddSingleton<WasmModulePlanner>();
         services.AddSingleton<IWasmModulePlanner>(provider =>
             provider.GetRequiredService<WasmModulePlanner>());

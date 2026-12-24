@@ -34,7 +34,7 @@ says so; anything not listed behaves as in any other .NET project.
 
 | Setting | Default | Values and meaning |
 | --- | --- | --- |
-| `NetWasmOptimization` | `O0` in Debug, `Oz` otherwise | `None`, `O0`, `O1`, `O2`, `O3`, `Os` or `Oz`. `O1` to `O3` favor speed, `Os` and `Oz` size. Each level is a set of the switches in the [optimization reference](optimization.md), which a project can also set one by one. |
+| `NetWasmOptimization` | `O0` in Debug, `Oz` otherwise | `None`, `O0`, `O1`, `O2`, `O3`, `Os` or `Oz`. `O1` to `O3` favor speed, `Os` and `Oz` size; within each group only what `wasm-opt` runs differs. Each group is a set of the switches in the [optimization reference](optimization.md), which a project can also set one by one. |
 | `NetWasmOptimizerConverge` | `false` | `true` repeats Binaryen's passes until the module stops shrinking: a slower build for a slightly smaller module. |
 | `NetWasmOptimizerLowMemoryUnused` | `false` | `true` lets Binaryen assume the first KiB of memory is unused, which NetWasm guarantees, and fold constant address offsets into loads and stores. |
 | `NetWasmOptimizerMergeSimilarFunctions` | `false` | `true` has Binaryen merge functions that differ only in constants and the functions they call, such as a generic method's copies for many types. The merged function calls through typed function references, so the module needs a host that supports them. |

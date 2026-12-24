@@ -61,7 +61,7 @@ internal sealed class ManagedAggregateValueAnalyzer(
         while (pending.TryDequeue(out var blockId))
         {
             var exit = _blocks.Apply(blockId, entries[blockId], session);
-            foreach (var successor in ManagedAggregateBlockExits.Successors(request.Method.Blocks[blockId].Exit))
+            foreach (var successor in request.Method.Blocks[blockId].Exit.GetSuccessors())
             {
                 if (request.Method.Blocks.ContainsKey(successor))
                 {

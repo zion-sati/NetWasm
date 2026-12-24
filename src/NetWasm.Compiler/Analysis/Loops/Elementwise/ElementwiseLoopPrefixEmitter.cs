@@ -12,9 +12,11 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseNodes;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver methods) : IElementwiseLoopPrefixEmitter
+internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver methods, IElementwiseHazardFinder hazards) :
+    IElementwiseLoopPrefixEmitter
 {
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IElementwiseHazardFinder _hazards = hazards ?? throw new ArgumentNullException(nameof(hazards));
 
     public List<CilInstruction> Emit(
         int test,
@@ -109,7 +111,7 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
                 element.Type,
                 testTarget);
         }
-        foreach (var (first, second) in Hazards(stores)!)
+        foreach (var (first, second) in _hazards.Find(stores, loop.Folds, loop.Copies.Values)!)
         {
             prefix.Add(Copy(first));
             prefix.Add(Copy(second));

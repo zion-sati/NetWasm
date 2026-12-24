@@ -17,9 +17,9 @@ internal sealed class ByRefNullCheckEliminatorFactory : IByRefNullCheckEliminato
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new ByRefNullCheckEliminator(graphs, stacks,
-            new ByRefNullCheckPlanner(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics,
-                new IntegerRangeAnalysis(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
-                new ArrayIndexBoundsAnalysis(new StackEffectResolver(calledMethods)), nativeIntegerSize),
+            ByRefNullCheckPlannerFactory.Create(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics,
+                IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
+                ArrayIndexBoundsAnalysisFactory.Create(new StackEffectResolver(calledMethods)), nativeIntegerSize),
             settings.ByRefNullCheckElimination != ByRefNullCheckEliminationPolicy.Disabled);
     }
 }

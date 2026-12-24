@@ -313,11 +313,4 @@ public sealed class PlatformServiceBindingCompilationTests
         Assert.Equal(DiagnosticCode.PlatformService, exception.Diagnostic.Code);
         Assert.Contains(message, exception.Message);
     }
-
-    [Fact]
-    public void ResolverRejectsMissingCollaborators()
-    {
-        Assert.Throws<ArgumentNullException>(() =>
-            new NetWasm.Compiler.Analysis.PlatformServices.PlatformServiceBindingResolverFactory(null!));
-    }
 }

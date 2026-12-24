@@ -39,7 +39,7 @@ public sealed class ModuleDataPlannerTests
             new ModuleDataPlanner(
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             [],
             [later, earlier],
@@ -66,7 +66,7 @@ public sealed class ModuleDataPlannerTests
             new ModuleDataPlanner(
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             [],
             [],
@@ -87,7 +87,7 @@ public sealed class ModuleDataPlannerTests
             new ModuleDataPlanner(
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             [],
             [],
@@ -109,7 +109,7 @@ public sealed class ModuleDataPlannerTests
         var plan = new ModuleDataPlanner(
             new RecordingLayoutProvider(),
             new RecordingLayoutProvider(),
-            new ExceptionGroupEnumerator(),
+            ExceptionGroupShapes.Enumerator(),
             new StructuredExceptionGroupKeyFactory()).Build(
                 [],
                 [],
@@ -143,7 +143,7 @@ public sealed class ModuleDataPlannerTests
         var plan = new ModuleDataPlanner(
             new RecordingLayoutProvider(),
             new RecordingLayoutProvider(),
-            new ExceptionGroupEnumerator(),
+            ExceptionGroupShapes.Enumerator(),
             new StructuredExceptionGroupKeyFactory()).Build(
                 [],
                 [],
@@ -180,7 +180,7 @@ public sealed class ModuleDataPlannerTests
             new ModuleDataPlanner(
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             [method],
             [],
@@ -221,7 +221,7 @@ public sealed class ModuleDataPlannerTests
             new ModuleDataPlanner(
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
-                new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Enumerator(),
                 new StructuredExceptionGroupKeyFactory()),
             [method],
             [],
@@ -265,7 +265,7 @@ public sealed class ModuleDataPlannerTests
                 new ModuleDataPlanner(
                     new RecordingLayoutProvider(),
                     new RecordingLayoutProvider(),
-                    new ExceptionGroupEnumerator(),
+                    ExceptionGroupShapes.Enumerator(),
                     new StructuredExceptionGroupKeyFactory()),
                 [method],
                 [],
@@ -302,7 +302,7 @@ public sealed class ModuleDataPlannerTests
         var layouts = new ClosedCatchLayouts(first, second);
 
         var plan = BuildThroughContract(new ModuleDataPlanner(new RecordingLayoutProvider(),
-            layouts, new ExceptionGroupEnumerator(),
+            layouts, ExceptionGroupShapes.Enumerator(),
             new StructuredExceptionGroupKeyFactory()), [method], [], [], false);
 
         var data = Assert.Single(plan.DataSegments).Data;

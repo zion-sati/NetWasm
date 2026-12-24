@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Constants.SpanParameters;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -15,11 +16,12 @@ internal sealed class CallArgumentConstantCollector(
     ICalledMethodResolver calls,
     INonNullValueFlow flow,
     IConstantValueFlow constants,
-    IStackEffectResolver effects)
+    IStackEffectResolver effects,
+    ISpanAddressReadDecider spanAddresses)
     : ICallArgumentConstantCollector
 {
-    private const string ReadOnlyCharSpan = CharSpanParameterReads.ReadOnlyCharSpan;
-    private const string CharSpan = CharSpanParameterReads.CharSpan;
+    private const string ReadOnlyCharSpan = CharSpanTypes.ReadOnlyCharSpan;
+    private const string CharSpan = CharSpanTypes.CharSpan;
 
     // Beside a stack entry not known, in place of the parameter it forwards: a value that entered its block, on the
     // block's stack as it starts or in a local the block loads before it stores it.
@@ -29,6 +31,7 @@ internal sealed class CallArgumentConstantCollector(
     private readonly INonNullValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
     private readonly IConstantValueFlow _constants = constants ?? throw new ArgumentNullException(nameof(constants));
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly ISpanAddressReadDecider _spanAddresses = spanAddresses ?? throw new ArgumentNullException(nameof(spanAddresses));
 
     // Across blocks, references that are not null (NonNullValueFlow) and the constants locals hold (ConstantValueFlow:
     // null and int32, as an inlined callee's argument stored before a branch and passed after it) are followed, and only
@@ -51,13 +54,13 @@ internal sealed class CallArgumentConstantCollector(
         var result = ImmutableArray.CreateBuilder<ConstantCallEvaluation>();
         // A parameter the method stores to or takes the address of may not hold its caller's value when loaded; an
         // address only a span's Length or IsEmpty reads leaves it as it was.
-        var receiver = method.Method.Definition.IsStatic ? 0 : 1;
+        var firstParameter = method.Method.FirstParameterArgument;
         var instructions = method.Body.Instructions;
         var changed = new HashSet<int>();
         for (var position = 0; position < instructions.Length; position++)
         {
             if (instructions[position].Operation is CilOperation.StoreArgument ||
-                instructions[position].Operation is CilOperation.LoadArgumentAddress && !CharSpanParameterReads.ReadsOnly(instructions, position, _calls))
+                instructions[position].Operation is CilOperation.LoadArgumentAddress && !_spanAddresses.ReadsOnly(instructions, position))
                 changed.Add(((CilOperand.Index)instructions[position].Operand).Value);
         }
         // A local whose address the method takes may change through it, so only the others are followed, and only
@@ -166,7 +169,7 @@ internal sealed class CallArgumentConstantCollector(
                 if (target is not null && instruction.Operation is CilOperation.Call or CilOperation.CallVirtual &&
                     target.Signature.ReturnType != CliValueKind.Void && nonNull.Returns(method.Method, block.Instructions, position, target))
                 {
-                    var consumed = target.Signature.ParameterTypes.Length + (target.Definition.IsStatic ? 0 : 1);
+                    var consumed = target.ArgumentCount;
                     if (consumed > stack.Count) throw new InvalidOperationException("Validated call stack is shorter than its receiver and signature.");
                     stack.RemoveRange(stack.Count - consumed, consumed);
                     forwarded.RemoveRange(forwarded.Count - consumed, consumed);
@@ -211,7 +214,8 @@ internal sealed class CallArgumentConstantCollector(
                         Push(value);
                         break;
                     case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var entered } }
-                        when several && !stored.Contains(entered) && constants.TryGetValue(instruction.Offset, out var constant):
+                        when several && !stored.Contains(entered) && constants.TryGetValue(instruction.Offset, out var constant) &&
+                            constant.Float is null:
                         Push(constant switch
                         {
                             { IsNull: true } => new ScalarConstant.Null(),
@@ -230,8 +234,8 @@ internal sealed class CallArgumentConstantCollector(
                         Push(new ScalarConstant.Int32(((CilOperand.ConstantI4)instruction.Operand).Value));
                         break;
                     case { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } }
-                        when argument >= receiver && !changed.Contains(argument):
-                        Push(null, argument - receiver);
+                        when argument >= firstParameter && !changed.Contains(argument):
+                        Push(null, argument - firstParameter);
                         break;
                     // The address of a local, argument, static, array element or field is never null (NonNullAddresses).
                     // The instruction pops what it takes (nothing, an object, or an array and its indices) and pushes the

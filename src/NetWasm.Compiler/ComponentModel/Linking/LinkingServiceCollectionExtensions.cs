@@ -20,16 +20,24 @@ internal static class LinkingServiceCollectionExtensions
         this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<IManagedOptimizationModeResolver, ManagedOptimizationModeResolver>();
         services.AddSingleton<IWasmOptimizationSettingsResolver, WasmOptimizationSettingsResolver>();
         services.AddSingleton<IManagedInliningHintsParser, ManagedInliningHintsParser>();
         services.AddSingleton<IManagedCompilerOptimizationOverridesParser,
             ManagedCompilerOptimizationOverridesParser>();
         services.AddSingleton<IWasmInlineAnnotationFilter, WasmInlineAnnotationFilter>();
         services.AddSingleton<IWasmCoreModuleInlineAnnotationEditor, WasmCoreModuleInlineAnnotationEditor>();
+        services.AddSingleton<IWasmOffsetSectionGuard, WasmOffsetSectionGuard>();
+        services.AddSingleton<IWasmFunctionSignatureReader, WasmFunctionSignatureReader>();
+        services.AddSingleton<IWasmLoopBodyPlanner, WasmLoopBodyPlanner>();
+        services.AddSingleton<IWasmLoopBodyWriter, WasmLoopBodyWriter>();
+        services.AddSingleton<IWasmLoopBodyLayout, WasmLoopBodyLayout>();
+        services.AddSingleton<IWasmCodeSectionRebuilder, WasmCodeSectionRebuilder>();
         services.AddSingleton<IWasmLoopBranchLayout, WasmLoopBranchLayout>();
         services.AddSingleton<IWasmCoreModuleLoopBranchLayoutEditor, WasmCoreModuleLoopBranchLayoutEditor>();
         services.AddSingleton<IWasmCommutativeOperandOrder, WasmCommutativeOperandOrder>();
         services.AddSingleton<IWasmCoreModuleCommutativeOperandOrderEditor, WasmCoreModuleCommutativeOperandOrderEditor>();
+        services.AddSingleton<IWasmDebugLineScanner, WasmDebugLineScanner>();
         services.AddSingleton<IWasmDebugInformationWriter, WasmDebugInformationWriter>();
         services.AddSingleton<IWasmCoreModuleMerger, WasmCoreModuleMerger>();
         services.AddSingleton<IComponentCoreModuleMergeRunner, WasmCoreModuleMergeRunner>();

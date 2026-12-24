@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 
 namespace NetWasm.Compiler.Core.Tests;
 
@@ -29,8 +30,8 @@ public sealed class JavaScriptArraySegmentTests
         Assert.Equal(JavaScriptArraySegment.AbiType, JavaScriptConversion.HandleAbiType(type));
         Assert.True(JavaScriptConversion.IsHandleValue(type));
         Assert.Equal("From" + suffix, JavaScriptConversion.FromManaged(type));
-        Assert.Null(JavaScriptMarshalAsRules.Mismatch(type, "MemoryView", _ => null));
-        Assert.Equal("MemoryView", JavaScriptMarshalAsRules.Mismatch(type, "Array<Number>", _ => null));
+        Assert.Null(new JavaScriptMarkerMismatchFinder().Find(type, "MemoryView", _ => null));
+        Assert.Equal("MemoryView", new JavaScriptMarkerMismatchFinder().Find(type, "Array<Number>", _ => null));
     }
 
     [Fact]

@@ -53,6 +53,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
     // rewrite: a later closure build (a second analysis of the same program) starts from the bodies as read, and its
     // rounds must lower them again rather than take the earlier build's rewrite as done.
     private readonly Dictionary<string, LoweredBody> _lowered = new(StringComparer.Ordinal);
+    private readonly SelectedCallSites _queries = new(calls, method => classifier.Classify(method) is not null);
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -69,7 +70,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
             var name = method.Method.CanonicalName;
             var previous = _lowered.GetValueOrDefault(name) is { } lowered && Carries(method.Body, lowered) ? lowered : null;
             var source = previous?.Source ?? method.Body;
-            var next = Lower(source, runtimeTypes, assemblies);
+            var next = Lower(name, source, runtimeTypes, assemblies);
             if (next is null && previous is not null)
             {
                 // A later round declines every query an earlier one answered (an attribute it now selects cannot be built,
@@ -89,22 +90,15 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         return result.ToImmutable();
     }
 
-    private LoweredBody? Lower(CilMethodBody body, ImmutableHashSet<CliTypeIdentity> runtimeTypes,
+    private LoweredBody? Lower(string name, CilMethodBody body, ImmutableHashSet<CliTypeIdentity> runtimeTypes,
         RuntimeAssemblyFacts assemblies)
     {
-        var queries = new List<(CilInstruction Instruction, MethodInstanceModel Method, AttributeQueryCall Call)>();
-        foreach (var instruction in body.Instructions)
-        {
-            if (instruction.Operation is CilOperation.Call or CilOperation.CallVirtual &&
-                calls.Resolve(instruction) is { } method && classifier.Classify(method) is { } call)
-            {
-                queries.Add((instruction, method, call));
-            }
-        }
-        if (queries.Count == 0)
+        var sites = _queries.Of(name, body);
+        if (sites.IsEmpty)
         {
             return null;
         }
+        var queries = sites.Select(site => (site.Instruction, site.Method, Call: classifier.Classify(site.Method)!));
         var proofs = provenance.Analyze(stacks.Validate(graphs.Build(body)));
         var replacements = ImmutableDictionary.CreateBuilder<int, AttributeCilFragment>();
         var cases = ImmutableArray.CreateBuilder<string>();

@@ -90,7 +90,8 @@ public sealed class TypeRelationshipClassifierActorTests
                 Definition(unrelated, 3)),
             new ArrayTypeIdentityResolver(),
             new OverlappingInterfaceResolver(candidate, target, overlap),
-            new BaseResolver());
+            new BaseResolver(),
+            new ReducedArrayElementResolver(new DefinitionResolver()));
         var secondTarget = sameTarget ? target : unrelated;
 
         var first = Task.Factory.StartNew(
@@ -210,7 +211,8 @@ public sealed class TypeRelationshipClassifierActorTests
                 Definition(producer, 5, CliGenericVariance.Covariant)),
             new ArrayTypeIdentityResolver(),
             new InterfaceResolver((candidate, Instantiate(output, StringType))),
-            new BaseResolver((StringType, ObjectType)));
+            new BaseResolver((StringType, ObjectType)),
+            new ReducedArrayElementResolver(new DefinitionResolver()));
 
         foreach (var (source, target) in new[]
         {
@@ -317,7 +319,8 @@ public sealed class TypeRelationshipClassifierActorTests
             definitions,
             new ArrayTypeIdentityResolver(),
             new EmptyInterfaceResolver(),
-            new BaseResolver((StringType, ObjectType)));
+            new BaseResolver((StringType, ObjectType)),
+            new ReducedArrayElementResolver(definitions));
         var strings = CliTypeIdentity.SzArray(StringType);
 
         foreach (var interfaceType in interfaces)
@@ -353,6 +356,23 @@ public sealed class TypeRelationshipClassifierActorTests
             CliTypeIdentity.Array(StringType, 1),
             strings).IsAssignmentCompatible);
         Assert.False(classifier.Classify(strings, ObjectType).IsAssignmentCompatible);
+    }
+
+    [Fact]
+    public void RejectsMissingDependencies()
+    {
+        ArrayTypeFinder types = new();
+        DefinitionResolver definitions = new();
+        ArrayTypeIdentityResolver identities = new();
+        EmptyInterfaceResolver interfaces = new();
+        BaseResolver bases = new();
+        ReducedArrayElementResolver reduced = new(definitions);
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifier(null!, definitions, identities, interfaces, bases, reduced));
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifier(types, null!, identities, interfaces, bases, reduced));
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifier(types, definitions, null!, interfaces, bases, reduced));
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifier(types, definitions, identities, null!, bases, reduced));
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifier(types, definitions, identities, interfaces, null!, reduced));
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifier(types, definitions, identities, interfaces, bases, null!));
     }
 
     [Fact]
@@ -444,7 +464,8 @@ public sealed class TypeRelationshipClassifierActorTests
             definitions,
             new ArrayTypeIdentityResolver(),
             new InterfaceResolver((marker, markerInterface)),
-            new BaseResolver());
+            new BaseResolver(),
+            new ReducedArrayElementResolver(definitions));
 #pragma warning restore CA1859
 
         var markerArray = CliTypeIdentity.SzArray(marker);
@@ -502,7 +523,8 @@ public sealed class TypeRelationshipClassifierActorTests
                 (cycle, inherited),
                 (cyclicCandidate, cycle),
                 (cycle, cyclicCandidate)),
-            new BaseResolver((candidate, cycle)));
+            new BaseResolver((candidate, cycle)),
+            new ReducedArrayElementResolver(definitions));
 
         Assert.True(classifier.Classify(candidate, inherited).IsAssignmentCompatible);
         Assert.True(classifier.Classify(cyclicCandidate, inherited).IsAssignmentCompatible);
@@ -530,7 +552,8 @@ public sealed class TypeRelationshipClassifierActorTests
             definitions,
             new ArrayTypeIdentityResolver(),
             new InterfaceResolver((candidate, covariantString)),
-            new BaseResolver((StringType, ObjectType)));
+            new BaseResolver((StringType, ObjectType)),
+            new ReducedArrayElementResolver(definitions));
 
         Assert.True(classifier.Classify(
             candidate,
@@ -555,7 +578,8 @@ public sealed class TypeRelationshipClassifierActorTests
             definitions,
             new ArrayTypeIdentityResolver(),
             interfaces,
-            new BaseResolver());
+            new BaseResolver(),
+            new ReducedArrayElementResolver(definitions));
 
         Assert.True(classifier.Classify(candidate, target).IsAssignmentCompatible);
         var callsAfterFirstClassification = interfaces.CallCount;
@@ -574,7 +598,8 @@ public sealed class TypeRelationshipClassifierActorTests
             definitions,
             new ArrayTypeIdentityResolver(),
             new EmptyInterfaceResolver(),
-            bases ?? new BaseResolver());
+            bases ?? new BaseResolver(),
+            new ReducedArrayElementResolver(definitions));
 
     private static CliTypeIdentity Named(string name, bool value = false) =>
         CliTypeIdentity.Named(Assembly, "Tests", name, value);

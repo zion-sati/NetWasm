@@ -241,5 +241,5 @@ public sealed class ManagedFunctionSetAppenderTests
         new NetWasm.Compiler.Wasm.Units.CompiledUnitCapturer(
             new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null),
             new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner(),
-            new ExceptionGroupEnumerator());
+            new NetWasm.Compiler.Wasm.Units.UnitExceptionGroupDescriber(ExceptionGroupShapes.Enumerator()));
 }

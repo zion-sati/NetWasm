@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
 
@@ -191,21 +192,23 @@ public sealed class ComponentizeCliCommandTests
         var entries = new RecordingEntryPoints();
 
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(null!, validator, manifests, packager, inputs, files, hints, entries));
+            new ComponentizeCliCommand(null!, validator, manifests, packager, inputs, files, hints, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, null!, manifests, packager, inputs, files, hints, entries));
+            new ComponentizeCliCommand(documents, null!, manifests, packager, inputs, files, hints, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, validator, null!, packager, inputs, files, hints, entries));
+            new ComponentizeCliCommand(documents, validator, null!, packager, inputs, files, hints, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, validator, manifests, null!, inputs, files, hints, entries));
+            new ComponentizeCliCommand(documents, validator, manifests, null!, inputs, files, hints, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, validator, manifests, packager, null!, files, hints, entries));
+            new ComponentizeCliCommand(documents, validator, manifests, packager, null!, files, hints, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, null!, hints, entries));
+            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, null!, hints, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, files, null!, entries));
+            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, files, null!, entries, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, files, hints, null!));
+            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, files, hints, null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ComponentizeCliCommand(documents, validator, manifests, packager, inputs, files, hints, entries, null!));
     }
 
     private sealed class Harness
@@ -221,7 +224,7 @@ public sealed class ComponentizeCliCommandTests
                 new RecordingManifestInputs(),
                 Files,
                 new ManagedInliningHintsParser(),
-                EntryPoints);
+                EntryPoints, new WitWorldSelector(new WitWorldSpecifierFormatter()));
         }
 
         public RecordingEntryPoints EntryPoints { get; } = new();

@@ -16,16 +16,19 @@ internal static class Program
     {
         var interfaceSpecifiers = new WitInterfaceSpecifierFormatter();
         return new HostingPlatformCatalogApplication(
-            new TextFileStore(),
+            new TextFileReader(),
             new WitDocumentJsonReader(),
             new WitInterfaceCatalogBuilder(
                 new WitWorldValidator(),
+                new WitCatalogWorldItemValidator(),
                 new WitWorldSpecifierFormatter(),
                 interfaceSpecifiers,
-                new WitTypeIdentityFormatter(interfaceSpecifiers)),
+                new WitInterfaceFunctionBuilder(new WitTypeIdentityFormatter(interfaceSpecifiers))),
             new HostingPlatformCatalogProjector(
                 new WasiCapabilityClassifier(),
                 new Sha256TextHasher()),
-            new HostingPlatformCatalogJavaScriptWriter());
+            new HostingPlatformCatalogJavaScriptWriter(),
+            new TextFileWriter(),
+            new WitWorldSelector(new WitWorldSpecifierFormatter()));
     }
 }

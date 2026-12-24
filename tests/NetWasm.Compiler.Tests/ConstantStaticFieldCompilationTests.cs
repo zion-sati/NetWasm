@@ -174,6 +174,66 @@ public sealed partial class ConstantStaticFieldCompilationTests
         }
     }
 
+    // A literal stored in a static readonly field, of type string or object, is the object every ldstr of its text
+    // pushes: Read loads each field as that literal, without an initialization check, and it is the same object.
+    private const string LiteralSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+
+        public static class Greetings
+        {
+            public static readonly string Hello = "Hello";
+            public static readonly object Boxed = "Boxed";
+            public static readonly int Count = 3;
+        }
+
+        public static class EntryPoint
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Read(int input)
+            {
+                var sum = 0;
+                for (var i = 0; i < input + 2; i++)
+                {
+                    sum += Greetings.Hello.Length * 7 + (ReferenceEquals(Greetings.Hello, "Hello") ? 5 : 0) + Greetings.Count;
+                    sum += Greetings.Boxed is string boxed && ReferenceEquals(boxed, "Boxed") ? boxed.Length : -100;
+                }
+                return sum;
+            }
+
+            public static int Run(int input) => Read(input) * 3 + input;
+        }
+        """;
+
+    // As .NET 10 computes them.
+    public static TheoryData<int, int> LiteralCases => new()
+    {
+        { 0, 288 },
+        { 1, 433 },
+        { 5, 1013 },
+        { 40, 6088 },
+    };
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    public void LiteralStaticFieldsLoadTheirLiteralWithoutInitialization(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"LiteralStaticField_{target}_{optimization}", LiteralSource);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
+
+        Assert.False(Initializes(assets, result, "Read"));
+        foreach (var (input, expected) in LiteralCases.Select(row => row.Data))
+        {
+            Assert.Equal(expected, ExecuteWithStandardWasiNode(
+                result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
+        }
+    }
+
     // Whether the EntryPoint method runs a static initialization check.
     private static bool Initializes(TestAssets assets, CompilationResult result, string name)
     {

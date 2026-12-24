@@ -15,6 +15,8 @@ internal sealed class ManagedStaticDataBuildState
         new(StringComparer.Ordinal);
     public Dictionary<string, StringLayout> Strings { get; } =
         new(StringComparer.Ordinal);
+    // The type initializers whose types start with their values in the static data and need no run.
+    public HashSet<EntityKey> PreinitializedInitializers { get; } = [];
     public Dictionary<ManagedExceptionKind, int> ExceptionObjects { get; } = [];
     public Dictionary<string, int> TypeObjects { get; } = new(StringComparer.Ordinal);
     public int TypeObjectTableAddress { get; set; }

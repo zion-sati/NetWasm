@@ -85,11 +85,12 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
         Assert.Equal(["[NetWasm.CoreLib]System.Collections.Generic.GenericArraySortHelper`1<" + underlying + ">"], typed);
     }
 
-    // A default sort passes its helper no comparer, which the whole-program constant-argument reduction (O2, O3, Os and
-    // Oz) gives the helper, so the helper's sort through a comparison is not compiled; at O0 and O1 it is. Through an
+    // A default sort passes its helper no comparer, which the whole-program constant-argument reduction (O1 and above)
+    // gives the helper, so the helper's sort through a comparison is not compiled; at O0 it is. Through an
     // inlined span.Sort() the null crosses a block in a local, and an enum's helper stores its comparer parameter
     // (comparer ??= Comparer<T>.Default) after it tests it.
     [Theory]
+    [InlineData("int", "array.AsSpan().Sort();", FinalWasmOptimization.O0)]
     [InlineData("int", "array.AsSpan().Sort();", FinalWasmOptimization.O1)]
     [InlineData("int", "array.AsSpan().Sort();", FinalWasmOptimization.O3)]
     [InlineData("int", "array.AsSpan().Sort();", FinalWasmOptimization.Oz)]
@@ -97,6 +98,7 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
     [InlineData("int", "Array.Sort(array);", FinalWasmOptimization.Oz)]
     [InlineData("int", "var list = new List<int>(array); list.Sort(); list.CopyTo(array);", FinalWasmOptimization.O3)]
     [InlineData("int", "var list = new List<int>(array); list.Sort(); list.CopyTo(array);", FinalWasmOptimization.Oz)]
+    [InlineData("Small", "array.AsSpan().Sort();", FinalWasmOptimization.O0)]
     [InlineData("Small", "array.AsSpan().Sort();", FinalWasmOptimization.O1)]
     [InlineData("Small", "array.AsSpan().Sort();", FinalWasmOptimization.O3)]
     [InlineData("Small", "array.AsSpan().Sort();", FinalWasmOptimization.Oz)]
@@ -110,7 +112,7 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
             Optimization: optimization));
 
         Assert.True(Reaches(result, "GenericArraySortHelper`1<"));
-        Assert.Equal(optimization == FinalWasmOptimization.O1, Reaches(result, "ArraySortHelper`1<"));
+        Assert.Equal(optimization == FinalWasmOptimization.O0, Reaches(result, "ArraySortHelper`1<"));
     }
 
     // Sorting elements that are no enum reaches none of the enum sort: no underlying-type test, no sort as another

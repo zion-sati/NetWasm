@@ -9,7 +9,7 @@ namespace NetWasm.Compiler.ComponentModel.Debugging;
 // section's contents, the functions with source lines, the managed name of each function with markers, and the
 // function names the module's name section already holds. Addresses count from the start of the code section's
 // contents, as Wasm DWARF counts them.
-internal sealed record WasmDebugLines(
+public sealed record WasmDebugLines(
     ImmutableArray<string> Files,
     int CodeSize,
     ImmutableArray<WasmDebugFunction> Functions,
@@ -17,7 +17,7 @@ internal sealed record WasmDebugLines(
     ImmutableArray<(uint Function, string Name)> ExistingNames);
 
 // A function's managed name, its body's address range and its line rows in address order.
-internal sealed record WasmDebugFunction(string Name, int Low, int High, ImmutableArray<WasmDebugRow> Rows);
+public sealed record WasmDebugFunction(string Name, int Low, int High, ImmutableArray<WasmDebugRow> Rows);
 
 // From this address on, the code belongs to this line of this file; line 0 is code with no source line.
-internal readonly record struct WasmDebugRow(int Address, int File, int Line);
+public readonly record struct WasmDebugRow(int Address, int File, int Line);

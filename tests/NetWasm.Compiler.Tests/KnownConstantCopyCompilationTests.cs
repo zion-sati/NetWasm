@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -33,16 +34,20 @@ public sealed class KnownConstantCopyCompilationTests
         }
         """;
 
-    // At O1 every copy stays a function; O3 inlines Flip's copy for false into the one for true, which calls itself.
+    // Without inlining every copy stays a function, as at the size levels; the speed levels inline Flip's copy for false
+    // into the one for true, which calls itself.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1, true)]
-    [InlineData(FinalWasmOptimization.O3, false)]
-    [InlineData(FinalWasmOptimization.Oz, true)]
-    public async Task ConstantCopiesStopAtTheValuesTheirTypesDefine(FinalWasmOptimization optimization, bool everyCopyStays)
+    [InlineData(FinalWasmOptimization.O1, false, false)]
+    [InlineData(FinalWasmOptimization.O1, true, true)]
+    [InlineData(FinalWasmOptimization.O3, false, false)]
+    [InlineData(FinalWasmOptimization.Oz, false, true)]
+    public async Task ConstantCopiesStopAtTheValuesTheirTypesDefine(
+        FinalWasmOptimization optimization, bool copiesOnly, bool everyCopyStays)
     {
         using var assets = TestAssets.Create();
         // A compile that makes copies without end throws TimeoutException here.
-        var result = await Task.Run(() => Compile(assets, Recursions, optimization), TestContext.Current.CancellationToken)
+        var result = await Task.Run(
+                () => Compile(assets, Recursions, optimization, copiesOnly ? CopiesOnly : null), TestContext.Current.CancellationToken)
             .WaitAsync(TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
         string[] bounded =
         [
@@ -56,12 +61,13 @@ public sealed class KnownConstantCopyCompilationTests
     }
 
     [Theory]
-    [InlineData(FinalWasmOptimization.O0)]
-    [InlineData(FinalWasmOptimization.Os)]
-    public void TheOtherPresetsMakeNoConstantCopies(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O0, ManagedKnownArgumentSpecialization.Auto)]
+    [InlineData(FinalWasmOptimization.Os, ManagedKnownArgumentSpecialization.Disabled)]
+    public void WithoutSpecializationThereAreNoConstantCopies(
+        FinalWasmOptimization optimization, ManagedKnownArgumentSpecialization specialization)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, Recursions, optimization);
+        var result = Compile(assets, Recursions, optimization, new(KnownArgumentSpecialization: specialization));
 
         Assert.Empty(Copies(result));
         Assert.Equal(Expected(5), CompilerTestSupport.ExecuteWithNode(result.ApplicationModule, assets.Directory, 5));
@@ -69,7 +75,7 @@ public sealed class KnownConstantCopyCompilationTests
 
     // string.Equals and StartsWith with a StringComparison are [Intrinsic] methods that switch on it, which desktop's JIT
     // expands for a constant: the copy for Ordinal keeps the ordinal path alone, with no test of the comparison left and
-    // no CompareInfo call, and the helper's copies keep their cases (O3 inlines them into Run). The prefix is no literal,
+    // no CompareInfo call, and the helper's copies keep their cases (the speed levels inline them into Run). The prefix is no literal,
     // whose compare OrdinalLiteralComparisonRewriter unrolls without a copy.
     private const string Comparisons = """
         using System;
@@ -104,13 +110,15 @@ public sealed class KnownConstantCopyCompilationTests
         """;
 
     [Theory]
-    [InlineData(FinalWasmOptimization.O1, true)]
-    [InlineData(FinalWasmOptimization.O3, false)]
-    [InlineData(FinalWasmOptimization.Oz, true)]
-    public void AStringComparisonsCopyKeepsItsPathAlone(FinalWasmOptimization optimization, bool helperCopiesStay)
+    [InlineData(FinalWasmOptimization.O1, false, false)]
+    [InlineData(FinalWasmOptimization.O1, true, true)]
+    [InlineData(FinalWasmOptimization.O3, false, false)]
+    [InlineData(FinalWasmOptimization.Oz, false, true)]
+    public void AStringComparisonsCopyKeepsItsPathAlone(
+        FinalWasmOptimization optimization, bool copiesOnly, bool helperCopiesStay)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, Comparisons, optimization);
+        var result = Compile(assets, Comparisons, optimization, copiesOnly ? CopiesOnly : null);
         var copies = Copies(result);
 
         var ordinal = copies["::Equals[2=i4:4]"];
@@ -153,7 +161,7 @@ public sealed class KnownConstantCopyCompilationTests
     public void BothRewritesLeaveTheCopiesNoLoadOfTheirConstant()
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, Rewrites, FinalWasmOptimization.O1);
+        var result = Compile(assets, Rewrites, FinalWasmOptimization.O1, CopiesOnly);
         var copies = Copies(result);
 
         foreach (var name in new[] { "EntryPoint::Group[0=i4:0]", "EntryPoint::Group[0=i4:1]", "EntryPoint::Normalize[0=i4:3]" })
@@ -197,6 +205,12 @@ public sealed class KnownConstantCopyCompilationTests
         Assert.Equal(6 + 10 * 10, CompilerTestSupport.ExecuteWithNode(result.ApplicationModule, assets.Directory, 5));
     }
 
+    // Only the copies: no inlining, and none of the whole-program reductions that fold a call of a copy to its answer.
+    internal static readonly WasmOptimizationOverrides CopiesOnly = new(
+        ManagedMethodInlining: ManagedMethodInlining.Disabled,
+        ConstantArgumentPropagation: ManagedConstantArgumentPropagation.Disabled,
+        ConstantCallFolding: ManagedConstantCallFolding.Disabled);
+
     // Recursions' Run, as desktop computes it.
     private static int Expected(int input)
     {
@@ -206,11 +220,13 @@ public sealed class KnownConstantCopyCompilationTests
         return Walk(0, input + 10) + Flip(true, input + 5) * 100 + Down(input) * 1000 + 14 * 100000;
     }
 
-    private static CompilationResult Compile(TestAssets assets, string source, FinalWasmOptimization optimization)
+    private static CompilationResult Compile(
+        TestAssets assets, string source, FinalWasmOptimization optimization, WasmOptimizationOverrides? overrides = null)
     {
         var assembly = assets.CompileOptimizedSource("Fixture", source);
         return NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization,
+            OptimizationOverrides: overrides));
     }
 
     // Each copy the program reached, by its method's name and its fixed values, with its body.

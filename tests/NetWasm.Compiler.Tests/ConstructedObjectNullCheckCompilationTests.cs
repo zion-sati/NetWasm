@@ -127,15 +127,15 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         Assert.Equal("stfld- stfld-", Describe(Method(disabled, "Derived", ".ctor").Body));
     }
 
-    // Every preset from O1 proves objects newobj produced within each method; only O3, Os
-    // and Oz pay for the whole-program pass that proves a constructor's this.
+    // Every level from O1 proves objects newobj produced within each method, and a constructor's this through the
+    // whole-program pass.
     [Theory]
     [InlineData(FinalWasmOptimization.O0, "stfld- ldfld-", "stfld-")]
-    [InlineData(FinalWasmOptimization.O1, "stfld+ ldfld+", "stfld-")]
-    [InlineData(FinalWasmOptimization.O2, "stfld+ ldfld+", "stfld-")]
+    [InlineData(FinalWasmOptimization.O1, "stfld+ ldfld+", "stfld+")]
+    [InlineData(FinalWasmOptimization.O2, "stfld+ ldfld+", "stfld+")]
     [InlineData(FinalWasmOptimization.O3, "stfld+ ldfld+", "stfld+")]
     [InlineData(FinalWasmOptimization.Os, "stfld+ ldfld+", "stfld+")]
-    public void PresetsFromO1ProveNewObjectsAndTheWholeProgramPresetsConstructors(
+    public void LevelsFromO1ProveNewObjectsAndConstructors(
         FinalWasmOptimization optimization, string probe, string constructor)
     {
         using var assets = TestAssets.Create();

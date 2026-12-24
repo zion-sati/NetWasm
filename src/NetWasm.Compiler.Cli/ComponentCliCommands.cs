@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Cli;
@@ -19,7 +20,8 @@ internal sealed class ComponentizeCliCommand(
     IComponentManifestInputReader manifestInputs,
     ITextFileWriter textFiles,
     IManagedInliningHintsParser inlineHints,
-    IManagedEntryPointReader entryPoints) : ICompilerCliCommand
+    IManagedEntryPointReader entryPoints,
+    IWitWorldSelector worldSelector) : ICompilerCliCommand
 {
     private readonly IWitDocumentReader _documents = documents ??
         throw new ArgumentNullException(nameof(documents));
@@ -37,6 +39,8 @@ internal sealed class ComponentizeCliCommand(
         throw new ArgumentNullException(nameof(inlineHints));
     private readonly IManagedEntryPointReader _entryPoints = entryPoints ??
         throw new ArgumentNullException(nameof(entryPoints));
+    private readonly IWitWorldSelector _worldSelector = worldSelector ??
+        throw new ArgumentNullException(nameof(worldSelector));
 
     public string Name => ComponentizeCliOptions.CommandName;
 
@@ -56,7 +60,7 @@ internal sealed class ComponentizeCliCommand(
             ? ComponentTarget.Wasm32Wasi02
             : ComponentTarget.Wasm64Wasi02;
         var document = _documents.Read(options.Wit);
-        var world = document.SelectWorld(options.World);
+        var world = _worldSelector.SelectWorld(document, options.World);
         _validator.Validate(document, world);
         var manifest = options.PlainCoreModule
             ? null

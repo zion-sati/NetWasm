@@ -51,9 +51,31 @@ internal sealed unsafe class WasiStreamBlockingOutputWriter<TStream>
         }
 
         var writable = _resource.Writable;
+        if (PlatformWorld.HasSynchronousExports() && WebAssembly.SynchronousExportScope.Depth != 0)
+        {
+            CopyFromBlock(writable, contents);
+            return;
+        }
+
         fixed (byte* address = contents)
         {
             Copy(writable, (nuint)address, unchecked((uint)contents.Length));
+        }
+    }
+
+    // A synchronous export cannot wait for a blocked copy, so the copy has a block of its own, which CanonicalAbi.Free
+    // keeps while the copy is in progress.
+    private void CopyFromBlock(int writable, ReadOnlySpan<byte> contents)
+    {
+        var address = WebAssembly.CanonicalAbi.Allocate(unchecked((uint)contents.Length), 1);
+        try
+        {
+            contents.CopyTo(new Span<byte>((void*)address, contents.Length));
+            Copy(writable, address, unchecked((uint)contents.Length));
+        }
+        finally
+        {
+            WebAssembly.CanonicalAbi.Free(address);
         }
     }
 

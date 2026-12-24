@@ -16,10 +16,23 @@ namespace NetWasm.Compiler.Metadata.Tests.RuntimeAsync;
 public sealed class StateMachineRewriterDeclineTests : IDisposable
 {
     private const string Source = """
+        using System;
         using System.Threading.Tasks;
 
         public sealed class Machines
         {
+            public static async Task<string> Shown(int input)
+            {
+                try
+                {
+                    await Task.Yield();
+                }
+                catch (InvalidOperationException error) when (error.Message.Length > input)
+                {
+                }
+                return input.ToString();
+            }
+
             public static async Task<int> Sum(int input, int other)
             {
                 var total = input;
@@ -56,7 +69,7 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     private readonly TestAssets _assets = TestAssets.Create();
     private readonly IMetadataCompilationLease _lease;
     private readonly IMethodRepository _methods;
-    private readonly StateMachineRewriter _rewriter;
+    private readonly IStateMachineRewriter _rewriter;
 
     public StateMachineRewriterDeclineTests()
     {
@@ -66,8 +79,8 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
         _methods = MetadataCapabilityTestData.Methods(_lease.Snapshot);
         var members = MetadataCapabilityTestData.RuntimeAsyncMembers(_lease.Snapshot);
         var definitions = MetadataCapabilityTestData.TypeDefinitions(_lease.Snapshot);
-        _rewriter = new StateMachineRewriter(() => members, MetadataCapabilityTestData.Fields(_lease.Snapshot), new CilBodyLayout(),
-            new MetadataStackTypeResolver(definitions));
+        _rewriter = StateMachineRewriterFactory.Create(() => members, MetadataCapabilityTestData.Fields(_lease.Snapshot), new CilBodyLayout(),
+            new MetadataStackTypeResolver(definitions), new IntegerComparisonOperationDecider());
     }
 
     public void Dispose()
@@ -87,6 +100,41 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
         var valued = new MethodInstanceModel(get, CliTypeIdentity.FromDefinition(owner), [], get.Signature);
         Assert.True(Kept(_rewriter.Rewrite(valued, Decoded(valued), (moveNext, moveNextBody))));
         Assert.True(Kept(_rewriter.Rewrite(kickoff, kickoffBody, null)));
+    }
+
+    // A filtered handler inside MoveNext's catch, and an argument read through its field's address.
+    [Fact]
+    public void AMachineWithAFilterAndAnArgumentsAddressIsRewritten()
+    {
+        var (kickoff, kickoffBody, moveNext, moveNextBody) = Machine("Machines", "Shown");
+        Assert.Contains(moveNextBody.ExceptionRegions, region => region.FilterOffset is not null);
+
+        var rewritten = _rewriter.Rewrite(kickoff, kickoffBody, (moveNext, moveNextBody));
+
+        Assert.False(Kept(rewritten));
+        Assert.Contains(rewritten.Instructions, instruction => instruction.Operation == CilOperation.LoadArgumentAddress);
+    }
+
+    // A generic machine names its fields as instances of its instantiation.
+    [Fact]
+    public void AMachineOfFieldInstancesIsRewrittenAsOneOfDefinitions()
+    {
+        var (kickoff, kickoffBody, moveNext, moveNextBody) = Machine("Machines", "Sum");
+        var fields = MetadataCapabilityTestData.Fields(_lease.Snapshot);
+        var instances = moveNextBody with
+        {
+            Instructions = [.. moveNextBody.Instructions.Select(instruction => instruction is
+            {
+                Operation: CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.StoreField,
+                Operand: CilOperand.Entity { Key: var key },
+            } && fields.GetField(key) is var definition
+                ? instruction with { Operand = new CilOperand.FieldInstance(new(definition, moveNext.DeclaringType, definition.SignatureType)) }
+                : instruction)],
+        };
+
+        Assert.Equal(
+            _rewriter.Rewrite(kickoff, kickoffBody, (moveNext, moveNextBody)).Instructions.Select(instruction => instruction.Operation),
+            _rewriter.Rewrite(kickoff, kickoffBody, (moveNext, instances)).Instructions.Select(instruction => instruction.Operation));
     }
 
     // A kept machine whose task is a struct awaits it through a temporary, as a caller awaits a ValueTask.

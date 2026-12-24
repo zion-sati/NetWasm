@@ -101,7 +101,7 @@ public sealed class RuntimeInlineIntentIntegrationTests
             "application_inline_candidate", InlinePreference.Aggressive));
         File.WriteAllBytes(environmentPath, EnvironmentModule(target));
 
-        var settings = new WasmOptimizationSettingsResolver().Resolve(
+        var settings = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(
             optimization,
             new(managedHints));
         var editor = new WasmCoreModuleInlineAnnotationEditor(

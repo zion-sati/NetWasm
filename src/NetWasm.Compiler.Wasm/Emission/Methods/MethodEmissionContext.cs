@@ -196,6 +196,13 @@ internal sealed record MethodEmissionContext(
     public int? ActiveCatchCellFrame { get; init; }
     // The frame local of the pass-through catch whose handler is being emitted (0 while it is passed by), or null.
     public int? ActiveCatchPassThroughToken { get; init; }
+    // Whether the code being emitted is a finally handler's own, whose regions are not followed by a leave test: the leave
+    // its protected block chose is dispatched only once the whole handler has run.
+    public bool InFinallyHandler { get; init; }
+    // Whether other code of its handler may follow the code being emitted: a protected block's continuation, which the
+    // code after that block follows, or a dispatcher's exit. An endfinally in it, which elsewhere falls out of its
+    // handler's end, branches there.
+    public bool BranchesToHandlerEnd { get; init; }
     public int RootSlotCount => RootMap.SlotCount;
 
     // WasmLocalLayoutPlanner.TemporaryLocals declares these after the dispatcher program counter.

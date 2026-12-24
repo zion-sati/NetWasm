@@ -13,14 +13,16 @@ namespace NetWasm.Compiler.Tests.Analysis.DefaultOrder;
 public sealed class DefaultOrderCallRewriterTests
 {
     private static readonly CliTypeIdentity Int = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-    private static readonly EntityKey Helpers = new(Assembly, 0x02000001);
-    private static readonly EntityKey Elsewhere = new(Assembly, 0x02000009);
+    private static readonly CliTypeIdentity Helpers = HelpersIn(new AssemblyIdentity(CoreLibrary.Name));
+
+    private static CliTypeIdentity HelpersIn(AssemblyIdentity assembly) =>
+        CliTypeIdentity.Named(assembly, "System.Runtime.CompilerServices", "RuntimeHelpers", isValueType: false);
 
     private static MethodInstanceModel Test(params CliTypeIdentity[] arguments) =>
-        Method("IsDefaultOrder", 90, 1) with { MethodArguments = [.. arguments] };
+        Method("IsDefaultOrder", 90, 1, declaringType: Helpers) with { MethodArguments = [.. arguments] };
 
     private static DefaultOrderCallRewriter Rewriter(Classifier classifier, Resolver? comparers = null) =>
-        new(KnownArgumentTestKit.Resolver.Instance, new Symbols(), Analyzer(), Values(), comparers ?? new Resolver(), classifier);
+        new(KnownArgumentTestKit.Resolver.Instance, Analyzer(), Values(), comparers ?? new Resolver(), classifier);
 
     // ldnull; ldftn target; newobj Compare(object, IntPtr); call IsDefaultOrder; pop; ret
     private static CilMethodBody Sorting(MethodInstanceModel target, MethodInstanceModel test) => Body(Method("Sort", 1, 1),
@@ -96,7 +98,7 @@ public sealed class DefaultOrderCallRewriterTests
             Calls(CilOperation.Call, Test(Int), 1), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0));
         var validator = new Validator();
         validator.Unreached.UnionWith([1, 2, 3, 4, 5, 6]);
-        var unreached = new DefaultOrderCallRewriter(KnownArgumentTestKit.Resolver.Instance, new Symbols(),
+        var unreached = new DefaultOrderCallRewriter(KnownArgumentTestKit.Resolver.Instance,
             new KnownValueBodyAnalyzer(Graphs(), validator, Origins(), new ReachingStores(StoredSlots.Arguments)), Values(),
             new Resolver(), classifier);
         AssertAnswered(unreached.Rewrite(afterReturn), 4, false);
@@ -170,11 +172,14 @@ public sealed class DefaultOrderCallRewriterTests
     {
         var target = Method("Compare", 50, 2);
         var classifier = new Classifier(true);
-        var elsewhere = Test(Int) with { Definition = Test(Int).Definition with { DeclaringType = Elsewhere } };
+        // A program's own RuntimeHelpers, such as a polyfill, is its own: its IsDefaultOrder does whatever it wrote.
+        var namesake = Test(Int) with { DeclaringType = HelpersIn(Assembly) };
+        var array = CliTypeIdentity.Named(new AssemblyIdentity(CoreLibrary.Name), "System", "Array", isValueType: false);
+        var elsewhere = Test(Int) with { DeclaringType = array };
         var named = Test(Int) with { Definition = Test(Int).Definition with { Name = "IsDefault" } };
         var unbound = Test();
 
-        foreach (var call in new[] { elsewhere, named, unbound })
+        foreach (var call in new[] { namesake, elsewhere, named, unbound })
         {
             var body = Sorting(target, call);
             Assert.Same(body, Rewriter(classifier).Rewrite(body));
@@ -184,13 +189,6 @@ public sealed class DefaultOrderCallRewriterTests
         Assert.Same(virtualCall, Rewriter(classifier).Rewrite(virtualCall));
         Assert.Empty(classifier.Asked);
         Assert.Throws<ArgumentNullException>(() => Rewriter(classifier).Rewrite(null!));
-    }
-
-    private sealed class Symbols : ISymbolFormatter
-    {
-        public string Format(EntityKey key) => key == Helpers ? "System.Runtime.CompilerServices.RuntimeHelpers" : "Fixture.Other";
-
-        public string Format(MethodDefinitionModel method) => method.Name;
     }
 
     internal sealed class Classifier(bool answer) : IDefaultOrderClassifier

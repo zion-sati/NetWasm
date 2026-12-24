@@ -22,7 +22,7 @@ public sealed partial class NullableUnboxCompilationTests
     // split at every optimizing level. UnboxPairBelow's Pair argument keeps it a frame of its own.
     private static readonly string[] PassedOn = ["UnboxBelow", "UnboxArgument", "UnboxGenericArgument", "UnboxReturned"];
 
-    // Values read through Nullable's accessors, whose locals split once the accessors inline (O3 and Oz).
+    // Values read through Nullable's accessors, whose locals split once the accessors inline.
     private static readonly string[] ReadInPlace =
     [
         "UnboxInt", "UnboxEnum", "UnboxLong", "UnboxCoalesce", "UnboxVector", "UnboxTwoSites", "UnboxLoop", "UnboxCaught",
@@ -55,10 +55,9 @@ public sealed partial class NullableUnboxCompilationTests
         var result = NetWasmCompiler.Compile(new(path, [assets.CoreLib], "NullableUnboxFixture.EntryPoint", "All", [],
             Target: target, Optimization: optimization));
         var optimizes = optimization != FinalWasmOptimization.O0;
-        var inlines = optimization is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz;
         string[] passed = [.. PassedOn, "UnboxPairBelow"];
-        string[] expanded = [.. optimizes ? passed : [], .. inlines ? ReadInPlace : []];
-        string[] kept = [.. Whole, .. optimizes ? [] : passed, .. inlines ? [] : ReadInPlace];
+        string[] expanded = optimizes ? [.. passed, .. ReadInPlace] : [];
+        string[] kept = optimizes ? Whole : [.. Whole, .. passed, .. ReadInPlace];
 
         foreach (var name in expanded)
         {
@@ -68,12 +67,12 @@ public sealed partial class NullableUnboxCompilationTests
         }
         Assert.All(kept, name => Assert.True(Unboxes(result, name) is { Casts: 0, Nullable: > 0 }, $"{name}: {Unboxes(result, name)}"));
         // Of its two values, the one whose address escapes keeps its unbox.
-        Assert.Equal(inlines ? 1 : 2, Unboxes(result, "UnboxMixed").Nullable);
+        Assert.Equal(optimizes ? 1 : 2, Unboxes(result, "UnboxMixed").Nullable);
         Assert.All(PlainLocals, name => Assert.Equal(optimizes ? (0, 1) : (1, 0), StructUnboxes(result, name)));
 
         var functions = Functions(assets, result);
-        string[] split = [.. PlainLocals, .. PassedOn];
-        string[] frameless = [.. Plain, .. optimizes ? split : [], .. inlines ? ReadInPlace : []];
+        string[] split = [.. PlainLocals, .. PassedOn, .. ReadInPlace];
+        string[] frameless = [.. Plain, .. optimizes ? split : []];
         foreach (var name in frameless)
         {
             var bodies = functions[$"$NullableUnboxFixture.EntryPoint::{name}"].ToArray();

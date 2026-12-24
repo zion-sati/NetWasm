@@ -1687,6 +1687,7 @@
     <Compile Include="Runtime/CompilerServices/TrueReadOnlyCollection.cs" />
     <Compile Include="Runtime/CompilerServices/ArrayLoops.cs" />
     <Compile Include="Runtime/CompilerServices/ReceiverFlowAudit.cs" />
+    <Compile Include="Runtime/CompilerServices/InBoundsIndex.cs" />
     <Compile Include="Runtime/CompilerServices/NonZeroAddress.cs" />
     <Compile Include="Runtime/CompilerServices/ObjectArrayDelegateAdapter.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeMemberExecution.cs" />
