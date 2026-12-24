@@ -20,7 +20,10 @@ internal sealed class RangeCalculator : IRangeCalculator
         if (operation is CilOperation.ConvertInt32 or CilOperation.ConvertInt64 or CilOperation.ConvertNumeric)
         {
             var conversion = instruction.Operand as CilOperand.NumericConversion;
-            if (IntegerRange.Of(controlFlow.InstructionEntryStacks[instruction.Offset][^1]) is null || conversion is { Native: true })
+            // An array's length is the one native integer that has a range.
+            if (IntegerRange.Of(controlFlow.InstructionEntryStacks[instruction.Offset][^1]) is null &&
+                controlFlow.InstructionEntryStacks[instruction.Offset][^1] != CliValueKind.NativeInt ||
+                stack[^1].Range is null || conversion is { Native: true })
             {
                 return null;
             }

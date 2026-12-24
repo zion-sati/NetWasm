@@ -18,8 +18,8 @@ public sealed class BranchNarrowerTests
     // Narrows the two slots that hold the compared values, and says what they can hold after.
     private static string Narrow(IntegerRange a, IntegerRange b, object relation)
     {
-        IntegerRange?[] slots = [a, b];
-        return new BranchNarrower().Narrow(slots, [new(a, 0), new(b, 1)], (RangeComparison)relation) ? Show(slots) : "no";
+        var slots = new RangeSlotsBuilder([a, b]);
+        return new BranchNarrower().Narrow(slots, [new(a, 0), new(b, 1)], (RangeComparison)relation) ? Show(slots.Slots) : "no";
     }
 
     [Theory]
@@ -45,28 +45,28 @@ public sealed class BranchNarrowerTests
     [Fact]
     public void AValueAloneIsComparedWithZero()
     {
-        IntegerRange?[] slots = [R(0, 1)];
+        var slots = new RangeSlotsBuilder([R(0, 1)]);
 
         Assert.True(new BranchNarrower().Narrow(slots, [Value(0, 1, slot: 0)], RangeComparison.NotEqual));
-        Assert.Equal("[1,1]", Show(slots));
+        Assert.Equal("[1,1]", Show(slots.Slots));
     }
 
     [Fact]
     public void LeavesWhatItCannotFollow()
     {
         var narrower = new BranchNarrower();
-        IntegerRange?[] slots = [null, R(0, 9)];
+        var slots = new RangeSlotsBuilder([null, R(0, 9)]);
 
         // No range for a value: nothing is known. No slot, or an unfollowed one: nothing to narrow.
         Assert.True(narrower.Narrow(slots, [new(null, 1), Value(3, 3)], RangeComparison.Equal));
         Assert.True(narrower.Narrow(slots, [Value(0, 9, slot: 0), Value(3, 3)], RangeComparison.Equal));
-        Assert.Equal("? [0,9]", Show(slots));
+        Assert.Equal("? [0,9]", Show(slots.Slots));
     }
 
     [Fact]
     public void ASlotThatCannotHoldTheNarrowedValueRulesTheEdgeOut()
     {
-        IntegerRange?[] slots = [R(20, 30), R(20, 30)];
+        var slots = new RangeSlotsBuilder([R(20, 30), R(20, 30)]);
         var narrower = new BranchNarrower();
 
         Assert.False(narrower.Narrow(slots, [Value(0, 9, slot: 0), Value(3, 3)], RangeComparison.Equal));

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -12,7 +13,7 @@ namespace NetWasm.Compiler.Tests;
 // How the integer range analysis's time grows with a loop nest's depth. Each level is a counted loop C# compiles, bounded
 // by the counter around it, and the innermost sums: a method of depth d has about 10d instructions and d + 1 locals, so
 // the ranges it holds grow with d squared, and so may the time; more, such as cubic, is the analysis revisiting the
-// nest. Timed; excluded from normal runs.
+// nest. The timed test is excluded from normal runs.
 public sealed class IntegerRangeScalingTests(ITestOutputHelper output)
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
@@ -34,6 +35,38 @@ public sealed class IntegerRangeScalingTests(ITestOutputHelper output)
         output.WriteLine($"depth 200: {shallowBest:F1} ms; depth 400: {deepBest:F1} ms");
 
         Assert.True(deepBest < 6 * shallowBest, $"depth 400 took {deepBest:F1} ms, depth 200 {shallowBest:F1} ms");
+    }
+
+    // Counts the blocks an analysis runs.
+    private sealed class CountedRunner(IRangeBlockRunner inner) : IRangeBlockRunner
+    {
+        public int Runs { get; private set; }
+
+        public IEnumerable<(int Successor, RangeState State)> Run(BasicBlock block, RangeState entry, RangeRunRequest request)
+        {
+            Runs++;
+            return inner.Run(block, entry, request);
+        }
+    }
+
+    [Fact]
+    public void ANestTwiceAsDeepRunsTwiceTheBlocks()
+    {
+        var runs = new List<int>();
+        foreach (var depth in new[] { 50, 100, 200 })
+        {
+            var runner = new CountedRunner(new RangeBlockRunner(
+                new RangeInstructionStepper(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance,
+                    new RangeCalculator(), new IdentityOperandReader(), new ComparisonTestReader()),
+                new BranchNarrower()));
+            var (graph, offsets) = Nest(depth);
+            _ = new IntegerRangeAnalysis(new RangeSlotPlanner(new UntrackedSlotFinder()), new BlockWalker(),
+                new RangeBlockOrderer(new LoopHeaderFinder()), runner, new RangeStateJoiner()).StacksAt(graph, offsets);
+            runs.Add(runner.Runs);
+        }
+        output.WriteLine(string.Join(", ", runs));
+
+        Assert.True(runs[1] <= 2.1 * runs[0] && runs[2] <= 2.1 * runs[1], string.Join(", ", runs));
     }
 
     private static double Time(IntegerRangeAnalysis analysis, (ValidatedControlFlowGraph Graph, IReadOnlySet<int> Offsets) nest)

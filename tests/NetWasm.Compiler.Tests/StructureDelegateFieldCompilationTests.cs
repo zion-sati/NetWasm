@@ -9,7 +9,8 @@ namespace NetWasm.Compiler.Tests;
 // A field of type Delegate names no signature, so NetWasm converts only null in it: a delegate throws PlatformNotSupportedException
 // before any memory access: StructureToPtr leaves the native structure as it was and, with fDeleteOld, frees none of
 // its old strings; PtrToStructure leaves the structure it fills as it was; and the same holds for a delegate in an
-// embedded class or a later element of an array of structures. A null delegate converts to a null pointer.
+// embedded class or a later element of an array of structures. A null delegate converts to a null pointer. So does a field
+// whose delegate takes a class with no native form, as ActivityListener's ExceptionRecorder does.
 public sealed class StructureDelegateFieldCompilationTests
 {
     public static TheoryData<bool, WasmTarget> Configurations => new()
@@ -33,7 +34,7 @@ public sealed class StructureDelegateFieldCompilationTests
             AllowUnsafe = true,
         });
 
-        Assert.Equal(63, result);
+        Assert.Equal(127, result);
     }
 
     private const string Source = """
@@ -61,6 +62,15 @@ public sealed class StructureDelegateFieldCompilationTests
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Elements { public int A; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 2)] public Element[] Items; }
+
+        public sealed class Plain { public object Value; }
+
+        public delegate void TakesPlain(Plain plain, ref Plain other);
+
+        public delegate void TakesValues([MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 9)] int[] values);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WithUnmarshallable { public int A; public TakesPlain H; public TakesValues T; }
 
         public static unsafe class EntryPoint
         {
@@ -118,6 +128,15 @@ public sealed class StructureDelegateFieldCompilationTests
                 Marshal.StructureToPtr(elements, native, false);
                 if (Marshal.ReadInt32(native) == 1 && Marshal.PtrToStructure<Elements>(native).Items[1].Tag == 3)
                     result |= 32;
+                // 64: a delegate that takes a class with no native form, and one whose array has its length in no parameter.
+                new Span<byte>((void*)native, 64).Fill(0xAA);
+                var unwritten = Throws(() => Marshal.StructureToPtr(
+                    new WithUnmarshallable { A = 1, H = (Plain _, ref Plain _) => { } }, native, false)) &&
+                    Untouched(native, Marshal.SizeOf<WithUnmarshallable>());
+                unwritten &= Throws(() => Marshal.StructureToPtr(
+                    new WithUnmarshallable { A = 1, T = _ => { } }, native, false)) && Untouched(native, Marshal.SizeOf<WithUnmarshallable>());
+                Marshal.StructureToPtr(new WithUnmarshallable { A = 5 }, native, false);
+                if (unwritten && Marshal.PtrToStructure<WithUnmarshallable>(native) is { A: 5, H: null, T: null }) result |= 64;
                 Marshal.FreeHGlobal(native);
                 return result;
             }

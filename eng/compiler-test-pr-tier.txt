@@ -607,6 +607,7 @@ NetWasm.Compiler.Tests.Analysis.Loops.UnsafeAddInt32MethodTests
 NetWasm.Compiler.Tests.Analysis.Loops.UnwrittenLocalReadDetectorTests
 NetWasm.Compiler.Tests.Analysis.Loops.WidenInt32MethodTests
 NetWasm.Compiler.Tests.Analysis.Loops.WrittenSlotFinderTests
+NetWasm.Compiler.Tests.Analysis.MarshallableDelegateResolverTests
 NetWasm.Compiler.Tests.Analysis.MemberExecution.ConstructibleTypeCheckerTests
 NetWasm.Compiler.Tests.Analysis.MemberExecution.DelegateInvokeSupportCheckerTests
 NetWasm.Compiler.Tests.Analysis.MemberExecution.MemberExecutionPlannerTests
@@ -674,13 +675,14 @@ NetWasm.Compiler.Tests.Analysis.PureValueReaderTests
 NetWasm.Compiler.Tests.Analysis.PushedValueCounterTests
 NetWasm.Compiler.Tests.Analysis.Quotients.QuotientReuserTests
 NetWasm.Compiler.Tests.Analysis.Quotients.ReusableRemainderFinderTests
-NetWasm.Compiler.Tests.Analysis.Ranges.BackEdgeFinderTests
+NetWasm.Compiler.Tests.Analysis.Ranges.BlockWalkerTests
 NetWasm.Compiler.Tests.Analysis.Ranges.BranchDeciderTests
 NetWasm.Compiler.Tests.Analysis.Ranges.BranchNarrowerTests
 NetWasm.Compiler.Tests.Analysis.Ranges.ComparisonTestReaderTests
 NetWasm.Compiler.Tests.Analysis.Ranges.IdentityOperandReaderTests
 NetWasm.Compiler.Tests.Analysis.Ranges.IntegerRangeArithmeticTests
 NetWasm.Compiler.Tests.Analysis.Ranges.IntegerRangeTypeTests
+NetWasm.Compiler.Tests.Analysis.Ranges.LoopHeaderFinderTests
 NetWasm.Compiler.Tests.Analysis.Ranges.RangeBlockRunnerTests
 NetWasm.Compiler.Tests.Analysis.Ranges.RangeCalculatorTests
 NetWasm.Compiler.Tests.Analysis.Ranges.RangeComparisonsTests
@@ -757,12 +759,15 @@ NetWasm.Compiler.Tests.Analysis.ReceiverFlow.NoMethodFlowContributionsTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.OneMethodCallProgramReducerTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowAnalyzerTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowArgumentTypeReaderTests
+NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowBatchSummarizerTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowBodyRootsTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowFieldLayoutsTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowFingerprintTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowGraphTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowReportingClosureBuilderTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowSummarizerTests
+NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowSummaryFingerprintsTests
+NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowSummaryMakerTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverFlowSummaryMemoTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.ReceiverNumberSetTests
 NetWasm.Compiler.Tests.Analysis.ReceiverFlow.RuntimeWrittenFieldsTests
@@ -1547,6 +1552,7 @@ NetWasm.Compiler.Tests.RttiArrayOperationCompilationTests
 NetWasm.Compiler.Tests.RttiCastCorrectnessCompilationTests
 NetWasm.Compiler.Tests.RuntimeAssemblyAttributeQueryCompilationTests
 NetWasm.Compiler.Tests.RuntimeAssemblyAttributeQueryTests
+NetWasm.Compiler.Tests.RuntimeAsyncFaultedVirtualAwaitCompilationTests
 NetWasm.Compiler.Tests.RuntimeAsyncLeaveIntoLoopCompilationTests
 NetWasm.Compiler.Tests.RuntimeExceptionGetterContractTests
 NetWasm.Compiler.Tests.RuntimeGenericArgumentMetadataBuilderTests

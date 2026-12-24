@@ -1005,9 +1005,9 @@ public sealed class ClosureReceiverFlowReplayTests
     }
 
     private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(
-        new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(),
-            Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
-            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>()),
+        new ReceiverFlowBatchSummarizerFactory(new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(),
+            Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>())),
         Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
         Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
         Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));

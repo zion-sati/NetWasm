@@ -28,6 +28,9 @@ public sealed class ProofPassFactoryTests
         IntegerCheckElimination = IntegerCheckEliminationPolicy.ProvenRanges,
     };
 
+    private static readonly ArrayLoopNonZeroReadServices Reads =
+        new(new MethodFacts(), NoRuntimeIntrinsics.Instance, new Arrays.ElementRangeFixture.Methods());
+
     [Fact]
     public void EachFactoryCreatesItsPass()
     {
@@ -36,14 +39,15 @@ public sealed class ProofPassFactoryTests
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var calls = new MethodFacts();
 
-        Assert.IsType<ArrayBoundsCheckEliminator>(new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, NoRuntimeIntrinsics.Instance, Enabled));
+        Assert.IsType<ArrayBoundsCheckEliminator>(new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, NoRuntimeIntrinsics.Instance, Enabled, Reads));
         Assert.IsType<RepeatedArrayAccessEliminator>(new RepeatedArrayAccessEliminatorFactory().Create(graphs, stacks, dominance, calls, Effects(calls), NoVersionMarks.Instance, Enabled));
         Assert.IsType<ObjectNullCheckEliminator>(
             new ObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, calls, Enabled));
         Assert.IsType<IntegerCheckEliminator>(new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, calls, Enabled));
 
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, null!, Enabled));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, NoRuntimeIntrinsics.Instance, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, null!, Enabled, Reads));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, NoRuntimeIntrinsics.Instance, null!, Reads));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, NoRuntimeIntrinsics.Instance, Enabled, null!));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminatorFactory().Create(graphs, stacks, dominance, calls, Effects(calls), NoVersionMarks.Instance, null!));
         Assert.Throws<ArgumentNullException>(() => new ObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, calls, null!));
         Assert.Throws<ArgumentNullException>(() => new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, calls, null!));
@@ -56,7 +60,7 @@ public sealed class ProofPassFactoryTests
         var body = Body(Instruction(0, CilOperation.Return)) with { ArrayBoundsProof = new([], [], [], []) };
         var bounds = new ArrayBoundsCheckEliminatorFactory().Create(
             new ControlFlowGraphBuilderFactory().Create(), Stacks(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance,
-            Disabled);
+            Disabled, Reads);
 
         Assert.Null(bounds.Rewrite(body).ArrayBoundsProof);
     }

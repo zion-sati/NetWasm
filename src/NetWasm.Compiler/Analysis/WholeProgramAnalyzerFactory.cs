@@ -13,6 +13,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 
 using NetWasm.Compiler.Analysis.ManagedCallSites;
 using NetWasm.Compiler.Analysis.Delegates;
@@ -202,6 +203,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         var renamedCalls = new ReceiverFlow.RenamedCalls();
         // The queries a fact reducer answers, whose as-written returns no return analysis reads.
         var factQueries = new ProgramFactQueries(typeFinder, methodRepository);
+        var nativeDelegates = new NativeDelegateTypeFinder(typeDefinitions, methodRepository);
         // A reducing closure builds the program again after each reduction, so the analyzers
         // share a memo and analyze again only the bodies a reduction rewrote.
         var reducerMemo = new ReachableMethodAnalysisMemo();
@@ -525,10 +527,11 @@ internal sealed class WholeProgramAnalyzerFactory(
             baseTypes);
         var flowBaseTypes = new ReceiverFlow.ReceiverFlowBaseTypes(typeDefinitions, baseTypes);
         var receiverFlowServices = new ReceiverFlow.ReceiverFlowServices(
-            new ReceiverFlow.ReceiverFlowSummarizerFactory(calls, types, fieldRepository, delegateTypeRecognizer, dispatchSiteKeys,
+            new ReceiverFlow.ReceiverFlowBatchSummarizerFactory(new ReceiverFlow.ReceiverFlowSummarizerFactory(calls, types,
+                fieldRepository, delegateTypeRecognizer, dispatchSiteKeys,
                 new ReceiverFlow.RuntimeWrittenFields(typeRepository),
                 new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities), typeIdentities,
-                new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository)),
+                new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository))),
             new ReceiverFlow.AddressCallClassifier(), delegateTypeRecognizer, relationships, relationshipKeys, intrinsics,
             parts.TypeNumbering, new ReceiverFlow.ReceiverFlowFieldLayouts(typeDefinitions, fieldRepository, flowBaseTypes), flowBaseTypes,
             new ReceiverFlow.ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
@@ -592,7 +595,10 @@ internal sealed class WholeProgramAnalyzerFactory(
                     RuntimeIntrinsicTypeRootPlannerFactory.Create(intrinsics, nullableTypes, typeDefinitions,
                         new ArrayCreationRootPlanner(typeDefinitions),
                         new StructureMarshallingClosure(typeDefinitions, fieldRepository, baseTypes),
-                        new NativeDelegateMarshallerResolver(typeFinder, typeDefinitions, methodRepository),
+                        new MarshallableDelegateResolver(
+                            new NativeDelegateMarshallerResolver(typeFinder, typeDefinitions, methodRepository),
+                            nativeDelegates, new NativeCallbackFinder(nativeDelegates, methodRepository), methodRepository,
+                            new CalleeFacts.RecordingCalleeMethodBodyReader(new CalleeMethodBodyReader(methodBodies), parts.EvaluatedMethods)),
                         new SharedArrayShapeResolver(typeFinder)),
                     new SharedArrayTypeOfResolver(typeFinder, methodRepository, methodInstances, symbols),
                     typeDefinitions,

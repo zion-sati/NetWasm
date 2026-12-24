@@ -402,7 +402,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "streams.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
@@ -539,7 +539,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "input.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
@@ -3007,7 +3007,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         ManagedExecutableCompletionShape completion,
         ManagedExecutableReturnShape returnShape = ManagedExecutableReturnShape.ExitCode,
         FinalWasmOptimization optimization = FinalWasmOptimization.None,
-        bool gcStress = false)
+        bool gcStress = false,
+        FinalWasmOptimization compilerOptimization = FinalWasmOptimization.Oz)
     {
         var entry = ReadEntryPoint(assembly);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -3015,7 +3016,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform/platform@1.0.0",
             EntryMethodToken: entry.Token,
-            EntryPointKind: CompilerEntryPointKind.ManagedExecutable));
+            EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
+            Optimization: compilerOptimization));
         var application = Path.Combine(assets.Directory, "application.wasm");
         var runtime = Path.Combine(assets.Directory, "runtime.wasm");
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
@@ -3023,7 +3025,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
         string[] stress = gcStress ? ["--gc-stress"] : [];
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             [Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release", .. stress]);
@@ -3148,7 +3150,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "managed.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
@@ -14,11 +15,8 @@ internal sealed class RangeStateJoiner : IRangeStateJoiner
         RangeWidening widening)
     {
         // The bounds the slots' ranges have on either side, which a growing bound may stop at.
-        Int128[] thresholds = widening == RangeWidening.Thresholds
-            ? [.. previous.Slots.Concat(next.Slots).OfType<IntegerRange>().SelectMany(static range => new[] { range.Low, range.High })]
-            : [];
-        var slots = previous.Slots.Select((range, slot) => Merge(range, next.Slots[slot], bounds[slot], widening, thresholds))
-            .ToArray();
+        IReadOnlyList<Int128> thresholds = widening == RangeWidening.Thresholds ? [.. previous.Slots.Ends, .. next.Slots.Ends] : [];
+        var slots = previous.Slots.Join(next.Slots, (slot, old, incoming) => Merge(old, incoming, bounds[slot], widening, thresholds));
         var stack = previous.Stack.Select((value, index) => new RangeValue(
                 Merge(value.Range, next.Stack[index].Range, IntegerRange.Of(kinds[index]), widening, thresholds),
                 value.Slot == next.Stack[index].Slot ? value.Slot : -1))
@@ -28,12 +26,13 @@ internal sealed class RangeStateJoiner : IRangeStateJoiner
 
     // The union of two ranges; widening sends each bound that grew to the
     // nearest threshold beyond it, or to its type's limit. A value has a range
-    // exactly when it is an integer, and paths that meet agree on their types.
+    // when it is an integer, and paths that meet agree on their types; a native
+    // integer has one only as an array's length, so it keeps one only where all do.
     private static IntegerRange? Merge(IntegerRange? previous, IntegerRange? next, IntegerRange? limits, RangeWidening widening,
-        Int128[] thresholds)
+        IReadOnlyList<Int128> thresholds)
     {
-        if (previous is not { } old) return null;
-        var union = old.Union(next!.Value);
+        if (previous is not { } old || next is not { } incoming) return null;
+        var union = old.Union(incoming);
         if (widening == RangeWidening.None || limits is not { } limit) return union;
         var low = union.Low >= old.Low ? union.Low
             : thresholds.Where(threshold => threshold < union.Low && threshold >= limit.Low).DefaultIfEmpty(limit.Low).Max();

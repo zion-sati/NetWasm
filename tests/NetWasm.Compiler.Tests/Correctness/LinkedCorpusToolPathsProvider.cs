@@ -9,7 +9,8 @@ internal sealed record LinkedCorpusToolEnvironment(
     string? WasmToolsPath,
     string? Collector = null,
     string? GcStress = null,
-    string? CheckMemory = null);
+    string? CheckMemory = null,
+    string? BashPath = null);
 
 // What each linked collector gives a fixture. Bump never collects, finalizes or
 // clears weak references.
@@ -75,7 +76,8 @@ internal sealed class LinkedCorpusToolPathsProvider(
             wasmTools,
             node,
             collector,
-            gcStress);
+            gcStress,
+            TestBash.Resolve(environment.BashPath));
     }
 
     private static string RequireAbsolute(string? path, string name)

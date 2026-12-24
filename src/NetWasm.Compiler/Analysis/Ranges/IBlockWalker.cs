@@ -6,8 +6,8 @@ using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.Ranges;
 
-internal interface IBackEdgeFinder
+internal interface IBlockWalker
 {
-    // The edges by which a depth-first walk from the roots reaches a block again while inside it.
-    IReadOnlySet<(int From, int To)> Find(ControlFlowGraph graph, IEnumerable<int> roots);
+    // Walks the blocks the roots lead to, depth first.
+    BlockWalk Walk(ControlFlowGraph graph, IEnumerable<int> roots);
 }

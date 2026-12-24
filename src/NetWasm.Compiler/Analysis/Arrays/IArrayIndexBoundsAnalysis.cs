@@ -9,8 +9,8 @@ using Slot = (bool IsArgument, int Index);
 namespace NetWasm.Compiler.Analysis.Arrays;
 
 // The index a local or argument holds is below, compared as unsigned, the length of the array another holds: the array
-// is not null, and 0 <= index < its length.
-internal readonly record struct ArrayIndexBound(Slot Array, Slot Index);
+// is not null, and 0 <= index < its length. With a lookahead, so is the index plus it: 0 <= index < its length - lookahead.
+internal readonly record struct ArrayIndexBound(Slot Array, Slot Index, int Lookahead = 0);
 
 internal interface IArrayIndexBoundsAnalysis
 {

@@ -766,6 +766,35 @@ jobs:
             --stage final \
             --timing-output ../artifacts/publish/timings/final.json
 
+      # After the packages are out, so that neither list can hold a release back.
+      - name: List what the packages contain
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          mkdir -p artifacts/evidence
+          published="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq .published_at)"
+          python3 infrastructure/eng/write-release-sbom.py \
+            --manifest artifacts/publish/release-manifest.json \
+            --packages artifacts/publish/packages \
+            --source-root source \
+            --created "$published" \
+            --output "artifacts/evidence/netwasm-$VERSION.spdx.json"
+          python3 infrastructure/eng/package-contents.py write \
+            --output "artifacts/evidence/netwasm-$VERSION.contents.json" \
+            artifacts/publish/packages/*.nupkg
+
+      - name: Retain the lists
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: netwasm-evidence-${{ needs.build.outputs.version }}
+          path: artifacts/evidence/
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+
       - name: Retain release timing evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -775,3 +804,31 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
           overwrite: true
+
+  # A job of its own, so that the one that signs and writes to the release has no access to the NuGet credentials.
+  evidence:
+    name: Attest and attach the package lists
+    needs: [build, publish]
+    if: ${{ always() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - name: Download the lists
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: netwasm-evidence-${{ needs.build.outputs.version }}
+          path: evidence
+      - name: Attest the lists
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: evidence/*
+      - name: Attach the lists to the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" evidence/* --clobber --repo "$GITHUB_REPOSITORY"

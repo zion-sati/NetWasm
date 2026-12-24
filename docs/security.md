@@ -24,6 +24,38 @@ NetWasm's own host. There is no implicit DOM, storage or global module
 registry. Its `HttpClient` requests go through `fetch`, under the browser's
 usual same-origin and CORS rules.
 
+## Learning about security fixes
+
+NetWasm publishes a security fix with a GitHub advisory that names the affected
+packages. `dotnet restore` checks a project's packages against the advisories
+NuGet.org carries and warns with `NU1901` to `NU1904`, by severity, when one
+applies. To make a build fail instead, list those codes in `WarningsAsErrors`.
+
+A program contains the parts of CoreLib, the runtime and the native libraries
+it uses, OpenSSL and Brotli among them. Updating the packages changes nothing
+in a program that is already deployed: rebuild it and deploy it again.
+
+## Checking a downloaded package
+
+From 0.19.0 on, each [GitHub Release](https://github.com/zion-sati/NetWasm/releases)
+carries two files. `netwasm-<version>.spdx.json` is a bill of materials in SPDX
+format: the third-party parts inside each package, with their versions.
+`netwasm-<version>.contents.json` lists the SHA-256 digest of every file in every
+package. Both are signed by the workflow that built the release, which the
+[GitHub CLI](https://cli.github.com) checks:
+
+```bash
+gh attestation verify netwasm-0.19.0.contents.json --repo zion-sati/NetWasm
+```
+
+NuGet.org adds its own signature to a package, so the digest of a whole `.nupkg`
+differs from the one that was built. Compare its files instead, with the script
+in the NetWasm repository:
+
+```bash
+python3 eng/package-contents.py check --contents netwasm-0.19.0.contents.json netwasm.sdk.0.19.0.nupkg
+```
+
 ## What startup checks
 
 A browser deployment's manifest, `deployment.json`, records the SHA-256 digest

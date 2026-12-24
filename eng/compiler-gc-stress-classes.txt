@@ -429,3 +429,4 @@ NetWasm.Compiler.Tests.Correctness.ElementRangeOffsetGuardCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructCursorCompilationTests
 NetWasm.Compiler.Tests.Correctness.LoopRootCorpusTests
 NetWasm.Compiler.Tests.Correctness.YieldFusionCorpusTests
+NetWasm.Compiler.Tests.Correctness.UnrolledLoopEdgeCorpusTests

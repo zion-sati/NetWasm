@@ -147,6 +147,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Fusion.Paths.SplitPathFusions",
         "NetWasm.Compiler.Analysis.Fusion.Paths.ValueCarrierClassifier",
         "NetWasm.Compiler.Analysis.Inlining.ProtectedCallees.PlannedCallInliningResolver",
+        "NetWasm.Compiler.Analysis.MarshallableDelegateResolver",
         "NetWasm.Compiler.Analysis.MemberExecution.ConstructibleTypeChecker",
         "NetWasm.Compiler.Analysis.MemberExecution.DelegateInvokeSupportChecker",
         "NetWasm.Compiler.Analysis.MemberExecution.MemberFieldSupportChecker",

@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
 // The services the receiver flow engine uses.
 internal sealed class ReceiverFlowServices(
-    IReceiverFlowSummarizerFactory summarizers,
+    IReceiverFlowBatchSummarizerFactory summarizers,
     IAddressCallClassifier addressCalls,
     IDelegateTypeRecognizer delegates,
     ITypeRelationshipClassifier relationships,
@@ -24,7 +24,7 @@ internal sealed class ReceiverFlowServices(
     IReceiverFlowBaseTypes baseTypes,
     IReceiverFlowArgumentTypeReader argumentTypes)
 {
-    public IReceiverFlowSummarizerFactory Summarizers { get; } = summarizers;
+    public IReceiverFlowBatchSummarizerFactory Summarizers { get; } = summarizers;
     public IAddressCallClassifier AddressCalls { get; } = addressCalls;
     public IDelegateTypeRecognizer Delegates { get; } = delegates;
     public ITypeRelationshipClassifier Relationships { get; } = relationships;
@@ -147,11 +147,7 @@ internal sealed class ReceiverFlowEngine
 
     private readonly ReceiverFlowServices _services;
     private readonly IReceiverFlowProgramView _view;
-    private readonly IReceiverFlowSummarizer _summarizer;
-    private readonly IReceiverFlowSummaryObserver _summaries;
-    private readonly IReceiverFlowSummaryMemo _memo;
-    // The calls the summary being made asked about, and whether each was a dispatch site (ReceiverFlowSummaryMemo).
-    private readonly List<(string Key, bool IsSite)> _asked = [];
+    private readonly IReceiverFlowBatchSummarizer _summarizer;
     private readonly HashSet<string> _reached = new(StringComparer.Ordinal);
     // Methods the flow reached before the closure had their bodies (a member descriptor's method, a call the closure
     // has yet to analyze): applied as methods without a body then, and with their bodies once those arrive.
@@ -205,7 +201,7 @@ internal sealed class ReceiverFlowEngine
     private readonly bool _recordsSiteTargets;
     private readonly Dictionary<MethodInstanceModel, int> _receiverParameters = new(ReferenceEqualityComparer.Instance);
 
-    // summaries: told each summary the engine makes as it applies the body. memo: the summaries the last full flow made,
+    // summaries: told each summary the flow makes. memo: the summaries the last full flow made,
     // which this one takes where they still hold and adds its own to; the observer was told those already.
     // recordsSiteTargets: whether each call keeps the names of the targets it reached, which only the report reads
     // (Precision, ListedSites). A closure's flow does not keep them: it adds a name per target per dispatched
@@ -216,10 +212,9 @@ internal sealed class ReceiverFlowEngine
         _recordsSiteTargets = recordsSiteTargets;
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
-        _memo = memo ?? throw new ArgumentNullException(nameof(memo));
+        _summarizer = services.Summarizers.Create(memo ?? throw new ArgumentNullException(nameof(memo)),
+            summaries ?? throw new ArgumentNullException(nameof(summaries)));
         Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes);
-        _summarizer = services.Summarizers.Create(IsDispatchSite);
         var escape = Graph.Id(FlowNodeKey.Escape);
         Graph.Watch(escape, Escaped);
         _bridges = new DataReferenceBridges(Graph, services.FieldLayouts, (type, source) => _reinterpretations.Add((type, source)));
@@ -281,7 +276,7 @@ internal sealed class ReceiverFlowEngine
         ApplyOpenedGroups();
         while (true)
         {
-            while (_queue.TryDequeue(out var method)) Apply(method);
+            while (_queue.Count > 0) ApplyQueued();
             Graph.Propagate();
             if (_queue.Count > 0 || Graph.HasPending) continue;
             // A method whose address the program takes other than for a delegate the analysis follows is called
@@ -599,10 +594,32 @@ internal sealed class ReceiverFlowEngine
         }
     }
 
-    private void Apply(MethodInstanceModel method)
+    // Applies the methods queued now, in turn. What a body's summary is made from does not change as the others are
+    // applied, so the summaries are all made first.
+    private void ApplyQueued()
+    {
+        var methods = _queue.ToArray();
+        _queue.Clear();
+        var requests = new List<ReceiverFlowSummaryRequest>(methods.Length);
+        var hasBody = new bool[methods.Length];
+        for (var index = 0; index < methods.Length; index++)
+        {
+            var name = methods[index].CanonicalName;
+            if (!_view.MethodBodies.TryGetValue(name, out var body)) continue;
+            hasBody[index] = true;
+            requests.Add(new(body, _view.Guards.Offsets(name)));
+        }
+        var summaries = _summarizer.Summarize(requests, _view.DispatchSites.Contains);
+        var applied = 0;
+        for (var index = 0; index < methods.Length; index++)
+            Apply(methods[index], hasBody[index] ? summaries[applied++] : null);
+    }
+
+    // summary: the method's body's, or null where the closure has no body for it.
+    private void Apply(MethodInstanceModel method, ReceiverFlowSummary? summary)
     {
         UnsafeAccess(method);
-        if (!_view.MethodBodies.TryGetValue(method.CanonicalName, out var body))
+        if (summary is null)
         {
             Bodiless(method);
             if (method.Definition.HasManagedBody) _awaitingBodies.TryAdd(method.CanonicalName, method);
@@ -617,7 +634,6 @@ internal sealed class ReceiverFlowEngine
             Bodiless(method);
             Boundary(method);
         }
-        var summary = Summary(body, _view.Guards.Offsets(method.CanonicalName));
         foreach (var edge in summary.Edges)
         {
             if (edge.Source is FlowSource.Object { Value: FlowObject.Delegate created }) Created(created);
@@ -640,28 +656,6 @@ internal sealed class ReceiverFlowEngine
             Graph.AddTop(Graph.Id(new FlowNodeKey(FlowNodeKind.Return, method.CanonicalName), task),
                 FlowBound.Of(task, "runtime-async method's task"));
         }
-    }
-
-    // The body's summary: the memo's where it still holds, else one made now, which the observer is told.
-    private ReceiverFlowSummary Summary(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded)
-    {
-        var recall = _memo.Recall(body, guarded, _view.DispatchSites.Contains, () => Summarize(body, guarded), _asked);
-        if (recall.Made) _summaries.Summarized(body, recall.Summary);
-        return recall.Summary;
-    }
-
-    private ReceiverFlowSummary Summarize(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded)
-    {
-        _asked.Clear();
-        return _summarizer.Summarize(body, guarded);
-    }
-
-    // Whether a call the summarizer asks about is a dispatch site, kept with the summary being made.
-    private bool IsDispatchSite(string key)
-    {
-        var isSite = _view.DispatchSites.Contains(key);
-        _asked.Add((key, isSite));
-        return isSite;
     }
 
     // A method without an IL body returns what the analysis cannot follow; a delegate it is given, or anything a

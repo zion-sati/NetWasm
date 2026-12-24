@@ -18,7 +18,7 @@ internal sealed class RangeBlockRunner(IRangeInstructionStepper stepper, IBranch
     public IEnumerable<(int Successor, RangeState State)> Run(BasicBlock block, RangeState entry, RangeRunRequest request)
     {
         var (controlFlow, plan) = (request.ControlFlow, request.Slots);
-        var slots = (IntegerRange?[])entry.Slots.Clone();
+        var slots = new RangeSlotsBuilder(entry.Slots);
         var stack = entry.Stack.ToBuilder();
         foreach (var instruction in block.Instructions.Take(block.Instructions.Length - 1))
         {
@@ -32,16 +32,16 @@ internal sealed class RangeBlockRunner(IRangeInstructionStepper stepper, IBranch
             case CilOperation.Return or CilOperation.Throw or CilOperation.Rethrow or CilOperation.EndFinally or CilOperation.EndFilter:
                 yield break;
             case CilOperation.Branch:
-                yield return (Target(terminator, request), new(slots, stack.ToImmutable()));
+                yield return (Target(terminator, request), new(slots.Slots, stack.ToImmutable()));
                 yield break;
             case CilOperation.Leave:
-                yield return (Target(terminator, request), new(slots, []));
+                yield return (Target(terminator, request), new(slots.Slots, []));
                 yield break;
         }
         if (RangeComparisons.Of(terminator.Operation, true) is not { } taken)
         {
             _stepper.Step(terminator, slots, stack, controlFlow, plan);
-            yield return (block.Index + 1, new(slots, stack.ToImmutable()));
+            yield return (block.Index + 1, new(slots.Slots, stack.ToImmutable()));
             yield break;
         }
         var operands = terminator.Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse ? 1 : 2;
@@ -54,7 +54,7 @@ internal sealed class RangeBlockRunner(IRangeInstructionStepper stepper, IBranch
                      (block.Index + 1, RangeComparisons.Of(terminator.Operation, false)!.Value),
                  })
         {
-            var narrowed = (IntegerRange?[])slots.Clone();
+            var narrowed = new RangeSlotsBuilder(slots.Slots);
             // A branch on a comparison's result also narrows what it compared: nonzero is the comparison, zero its
             // opposite.
             if (_narrower.Narrow(narrowed, compared, relation) &&
@@ -62,7 +62,7 @@ internal sealed class RangeBlockRunner(IRangeInstructionStepper stepper, IBranch
                  _narrower.Narrow(narrowed, [test.Left, test.Right],
                      relation == RangeComparison.NotEqual ? test.Relation : RangeComparisons.Opposite(test.Relation))))
             {
-                yield return (successor, new(narrowed, rest));
+                yield return (successor, new(narrowed.Slots, rest));
             }
         }
     }

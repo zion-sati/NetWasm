@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ComponentModel;
@@ -345,7 +346,8 @@ public sealed class ArrayLoopVersionerTests
             LoopUnrolling = LoopUnrollingPolicy.Bounded,
         };
         var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings);
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings,
+            new(new NoCalls(), NoRuntimeIntrinsics.Instance, new Analysis.Arrays.ElementRangeFixture.Methods()));
         var body = Body(new() { Fixed = [50, 25] });
 
         var result = eliminator.Rewrite(body);
@@ -505,7 +507,9 @@ public sealed class ArrayLoopVersionerTests
     {
         var (graphs, stacks) = Collaborators();
         var eliminator = new ArrayBoundsCheckEliminator(graphs, stacks,
-            new ArrayBoundsCheckEliminationPlanner(Induction(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new ValueOriginTracker()), true, Versioner());
+            new ArrayBoundsCheckEliminationPlanner(Induction(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new ValueOriginTracker()),
+            NetWasm.Compiler.Analysis.Arrays.GuardedIndexes.GuardedElementAccessFinderFactory.Create(new NoCalls(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            true, Versioner());
         var body = Body(new());
         var result = eliminator.Rewrite(body);
         Assert.Equal(1, result.Instructions.Count(instruction => instruction.Operation == CilOperation.BranchIfLessThanUnsigned));
@@ -531,7 +535,8 @@ public sealed class ArrayLoopVersionerTests
             LoopUnrolling = unrolling,
         };
         var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings);
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings,
+            new(new NoCalls(), NoRuntimeIntrinsics.Instance, new Analysis.Arrays.ElementRangeFixture.Methods()));
 
         var result = eliminator.Rewrite(Body(new()));
 
@@ -936,5 +941,10 @@ public sealed class ArrayLoopVersionerTests
         public FieldDefinitionModel GetField(EntityKey key) => throw new NotSupportedException();
 
         public MethodDefinitionModel GetMethod(EntityKey key) => throw new NotSupportedException();
+    }
+
+    private sealed class NoCalls : ICalledMethodResolver
+    {
+        public MethodInstanceModel? Resolve(CilInstruction instruction) => null;
     }
 }

@@ -22,7 +22,7 @@ internal sealed class RangeInstructionStepper(IStackEffectResolver effects, IDec
     private readonly IComparisonTestReader _tests = tests ?? throw new ArgumentNullException(nameof(tests));
 
     // What one instruction that is not a branch does to the slots and the stack.
-    public void Step(CilInstruction instruction, IntegerRange?[] slots, ImmutableList<RangeValue>.Builder stack,
+    public void Step(CilInstruction instruction, RangeSlotsBuilder slots, ImmutableList<RangeValue>.Builder stack,
         ValidatedControlFlowGraph controlFlow, RangeSlotPlan plan)
     {
         var after = controlFlow.InstructionEntryStacks.GetValueOrDefault(instruction.NextOffset);

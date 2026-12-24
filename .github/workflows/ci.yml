@@ -121,11 +121,14 @@ jobs:
         run: |
           git diff --check "$BASE_SHA" "$HEAD_SHA"
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest \
+            eng/tests/test_check_shipped_source.py \
+            eng/tests/test_check_upstream_security.py \
             eng/tests/test_ci_qualification.py \
             eng/tests/test_classify_ci_impact.py \
             eng/tests/test_create_compiler_test_shard_filter.py \
             eng/tests/test_fetch_moved_host_inputs.py \
             eng/tests/test_merge_compiler_test_timings.py \
+            eng/tests/test_package_contents.py \
             eng/tests/test_publish_release_packages.py \
             eng/tests/test_qualify_doomsharp.py \
             eng/tests/test_release_train.py \
@@ -135,7 +138,8 @@ jobs:
             eng/tests/test_compiler_tests_one_process_guard.py \
             eng/tests/test_verify_release_ci.py \
             eng/tests/test_verify_release_packages.py \
-            eng/tests/test_verify_ci_results.py
+            eng/tests/test_verify_ci_results.py \
+            eng/tests/test_write_release_sbom.py
           python3 -m json.tool eng/compiler-test-durations.json >/dev/null
           python3 -m json.tool eng/compiler-test-full-durations.json >/dev/null
           python3 -m json.tool eng/compiler-test-compiled-units-durations.json >/dev/null
@@ -577,6 +581,13 @@ jobs:
             --manifest "$RUNNER_TEMP/candidate-manifest.json" \
             --packages "$RUNNER_TEMP/packages" \
             --pins-root .
+          # Fails on a file of code that no rule says the origin of, before a release needs the list.
+          python eng/write-release-sbom.py \
+            --manifest "$RUNNER_TEMP/candidate-manifest.json" \
+            --packages "$RUNNER_TEMP/packages" \
+            --source-root . \
+            --created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --output "$RUNNER_TEMP/candidate.spdx.json"
       - name: Record immutable candidate provenance
         shell: bash
         env:

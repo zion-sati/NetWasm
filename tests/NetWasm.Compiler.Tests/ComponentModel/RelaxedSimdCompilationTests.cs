@@ -75,7 +75,7 @@ public sealed partial class RelaxedSimdCompilationTests
         var module = Path.Combine(assets.Directory, "relaxed-simd.wasm");
         await File.WriteAllBytesAsync(application, compiled.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compiled);
-        await Run("bash", Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"), "--runtime-layout", layout,
+        await Run(TestBash.Executable, Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"), "--runtime-layout", layout,
             "--output", runtime, "--target", "wasm32", "--configuration", "release",
             "--plain-core-module");
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
