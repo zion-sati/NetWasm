@@ -751,7 +751,7 @@ public sealed class SdkRoutingTests
         _ = await errorTask;
 
         Assert.Equal(0, process.ExitCode);
-        Assert.Equal("/tmp/netwasm-sdk-external/Release/net10.0/NetWasm.Sdk.Pack.dll", output);
+        Assert.Equal(Path.Combine("/tmp/netwasm-sdk-external", "Release", "net10.0", "NetWasm.Sdk.Pack.dll"), output);
     }
 
     [Fact]
@@ -764,7 +764,7 @@ public sealed class SdkRoutingTests
         Assert.Equal("NetWasm,Version=v0.1", project.Property("TargetFrameworkMoniker"));
         Assert.Equal("NetWasm,Version=v0.1", project.Property("NuGetTargetMoniker"));
         Assert.Equal("true", project.Property("NetWasmSdkCustomProfileEnabled"));
-        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets"), StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("GenerateNuspec", project.Property("PackDependsOn"));
         Assert.Equal("true", project.Property("NetWasmSdkCustomGenerateNuspecOverride"));
         Assert.Equal("true", project.Property("IsPackable"));
@@ -787,7 +787,7 @@ public sealed class SdkRoutingTests
         Assert.Contains("NetWasm,Version=v0.1", profile[0]);
         Assert.Equal("true", project.Property("NetWasmSdkCustomProfileEnabled"));
         Assert.Equal(["custom"], project.Items("NetWasmSdkPackRoute"));
-        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets"), StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("GenerateNuspec", project.Property("PackDependsOn"));
         Assert.Equal("true", project.Property("NetWasmSdkCustomGenerateNuspecOverride"));
         Assert.Equal("true", project.Property("IsPackable"));

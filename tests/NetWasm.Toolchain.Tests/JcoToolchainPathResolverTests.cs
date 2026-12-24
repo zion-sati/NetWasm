@@ -64,7 +64,7 @@ public sealed class JcoToolchainPathResolverTests
             result.NodeSocketsProvider.FilePaths);
         Assert.Equal(PackageRoot, closureVerifier.PackageRoot);
         Assert.Equal(
-            "tools/jco/closure-integrity.json",
+            Path.Combine("tools", "jco", "closure-integrity.json"),
             closureVerifier.ManifestRelativePath);
     }
 

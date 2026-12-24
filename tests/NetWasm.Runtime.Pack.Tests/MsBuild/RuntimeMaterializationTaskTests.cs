@@ -100,7 +100,7 @@ public sealed class RuntimeMaterializationTaskTests
         var descriptor = Assert.Single(actor.Request!.NativeLibraries);
         Assert.Equal("mule", descriptor.LibraryName);
         Assert.Equal("wasm64", descriptor.Target);
-        Assert.Equal("/package/native/wasm64/libmule.a", descriptor.Path);
+        Assert.Equal(Path.GetFullPath("/package/native/wasm64/libmule.a"), descriptor.Path);
         Assert.Equal(
             "/output/application.callbacks.o",
             actor.Request.NativeCallbackObjectPath);

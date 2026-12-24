@@ -102,7 +102,7 @@ public sealed class MsBuildAdapterAndTaskTests
         Assert.Equal("Project.Reference", command.Inputs.Dependencies[0].Id);
         Assert.Equal(PackageDependencyOrigin.ProjectReference, command.Inputs.Dependencies[0].Origin);
         Assert.Equal("/tmp/project.assets.json", command.Inputs.Restore.AssetsFilePath);
-        Assert.Equal("/tmp/obj/Sample.nuspec", command.Inputs.NuspecOutputPath);
+        Assert.Equal(Path.Combine("/tmp/obj", "Sample.nuspec"), command.Inputs.NuspecOutputPath);
         Assert.Equal("refs/heads/main", command.Inputs.Metadata.RepositoryBranch);
         Assert.Equal("0123456789abcdef0123456789abcdef01234567", command.Inputs.Metadata.RepositoryCommit);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000), command.Inputs.Determinism.EntryTimestamp);
