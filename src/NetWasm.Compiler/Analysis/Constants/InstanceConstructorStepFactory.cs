@@ -15,16 +15,16 @@ internal interface IInstanceConstructorStepFactory
 }
 
 internal sealed class InstanceConstructorStepFactory(
-    IFieldRepository fields,
+    IBaseConstructedFieldReader baseConstructed,
     IConstructorFieldAccessRecorder accesses,
     IConstructorEscapeRecorder escapes,
     IConstructorCallReader calls) : IInstanceConstructorStepFactory
 {
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IBaseConstructedFieldReader _baseConstructed = baseConstructed ?? throw new ArgumentNullException(nameof(baseConstructed));
     private readonly IConstructorFieldAccessRecorder _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly IConstructorEscapeRecorder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
     private readonly IConstructorCallReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
 
     public IConstructorInstructionStep Create(Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> chained, Func<MethodInstanceModel, bool> keeps) =>
-        new InstanceConstructorStep(_fields, _accesses, _escapes, _calls, chained, keeps);
+        new InstanceConstructorStep(_baseConstructed, _accesses, _escapes, _calls, chained, keeps);
 }

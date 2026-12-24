@@ -259,6 +259,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             // The fields every store fills with a reference that is not null, whose loads then need no null check
             // (List<T>._items in a loop over a list), from the same value flow as the calls that return no null.
             var runtimeFields = new ReceiverFlow.RuntimeWrittenFields(typeRepository);
+            var chains = new BaseTypeChainReader(baseTypes, typeDefinitions);
             var unsetFields = new UnsetFieldFailer();
             var constructorAccesses = new ConstructorFieldAccessRecorder();
             var constructorEscapes = new ConstructorEscapeRecorder(unsetFields);
@@ -266,8 +267,8 @@ internal sealed class WholeProgramAnalyzerFactory(
             var constructorWalk = new ConstructorFieldWalk(effects, calls, unsetFields, constructorEscapes);
             var instanceConstructorFlow =
                 new InstanceConstructorFieldFlow(constructorWalk,
-                    new InstanceConstructorStepFactory(fieldRepository, constructorAccesses, constructorEscapes, constructorCalls));
-            var chains = new BaseTypeChainReader(baseTypes, typeDefinitions);
+                    new InstanceConstructorStepFactory(new BaseConstructedFieldReader(fieldRepository, chains),
+                        constructorAccesses, constructorEscapes, constructorCalls));
             reducers.Add(new NeverNullFieldProgramReducer(new NeverNullFieldFinder(
                 new NeverNullFieldCandidateFinder(
                     fieldRepository,

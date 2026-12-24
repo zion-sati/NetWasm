@@ -226,7 +226,7 @@ public sealed class ConstructorFieldStoresTests
     private static ImmutableHashSet<EntityKey> First(Code[] code, CilExceptionRegion[]? regions = null) =>
         new ClassConstructorFieldStores(Walk(), new ClassConstructorStep(FieldRepository(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader())).StoredFirst(Body(ClassConstructor, code, regions: regions), [Static.Key]);
 
-    private static InstanceConstructorFieldFlow InstanceFlow() => new(Walk(), new InstanceConstructorStepFactory(FieldRepository(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader()));
+    private static InstanceConstructorFieldFlow InstanceFlow() => new(Walk(), new InstanceConstructorStepFactory(new BaseConstructedFieldReader(FieldRepository(), new Bases()), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader()));
 
     private static ConstructorFieldWalk Walk() =>
         new(new StackEffectResolver(new Calls()), new Calls(), new UnsetFieldFailer(), new ConstructorEscapeRecorder(new UnsetFieldFailer()));
@@ -262,6 +262,11 @@ public sealed class ConstructorFieldStoresTests
         public ConstructorFieldFlowResult Follow(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields,
             Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> chained, Func<MethodInstanceModel, bool> keeps) =>
             throw new InvalidOperationException("read");
+    }
+
+    private sealed class Bases : IBaseTypeChainReader
+    {
+        public IEnumerable<EntityKey> Read(CliTypeIdentity type) => [BaseType];
     }
 
     private sealed class Fields(FieldDefinitionModel[] fields) : IFieldRepository

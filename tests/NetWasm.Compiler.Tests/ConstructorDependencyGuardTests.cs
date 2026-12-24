@@ -102,6 +102,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Constants.InitializedFieldFinder",
         "NetWasm.Compiler.Analysis.Constants.InstanceConstructorFieldFlow",
         "NetWasm.Compiler.Analysis.Constants.InstanceConstructorFieldStores",
+        "NetWasm.Compiler.Analysis.Constants.BaseConstructedFieldReader",
         "NetWasm.Compiler.Analysis.Constants.InstanceConstructorStep",
         "NetWasm.Compiler.Analysis.Constants.InstanceConstructorStepFactory",
         "NetWasm.Compiler.Analysis.Constants.KnownPlatformCheckRewriter",

@@ -112,19 +112,18 @@ public sealed class InstanceConstructorStepTests
         Assert.True(shown.Escaped);
     }
 
-    // A base constructor sets the fields a base type declares, which are found once; System.Object's keeps its object.
+    // A base constructor sets the fields its type and the bases of that declare; System.Object's keeps its object.
     [Fact]
     public void ABaseConstructorSetsTheInheritedFields()
     {
-        var fields = new Fields();
-        var step = Step(fields, keeps: _ => false);
+        var step = Step(keeps: _ => false);
         var (reading, _) = Reading([ConstructorValue.This, ConstructorValue.This]);
         Assert.True(step.Read(Call(ObjectConstructor), ObjectConstructor, reading));
-        Assert.Equal([false, true], reading.Stored);
+        Assert.Equal([false, false], reading.Stored);
         Assert.False(reading.Escaped);
         step.Read(Call(BaseConstructor), BaseConstructor, reading);
+        Assert.Equal([false, true], reading.Stored);
         Assert.True(reading.Escaped);
-        Assert.Equal(2, fields.Asked);
         var (kept, _) = Reading([ConstructorValue.This]);
         Step(keeps: _ => true).Read(Call(BaseConstructor), BaseConstructor, kept);
         Assert.False(kept.Escaped);
@@ -168,9 +167,9 @@ public sealed class InstanceConstructorStepTests
         Assert.Throws<ArgumentNullException>(() => Step().Read(Instruction(CilOperation.Nop, new CilOperand.None()), null, null!));
     }
 
-    private static InstanceConstructorStep Step(Fields? fields = null, Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?>? chained = null,
+    private static InstanceConstructorStep Step(Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?>? chained = null,
         Func<MethodInstanceModel, bool>? keeps = null) =>
-        new(fields ?? new Fields(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader(),
+        new(new BaseFields(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader(),
             chained ?? (_ => null), keeps ?? (_ => false));
 
     internal static (ConstructorBlockState Reading, bool[] Failures) Reading(ConstructorValue[]? stack = null)
@@ -196,14 +195,9 @@ public sealed class InstanceConstructorStepTests
         return new(new MethodDefinitionModel(new(owner.Assembly, 0x06000100), owner, ".ctor", false, signature, 1), type, [], signature);
     }
 
-    internal sealed class Fields : IFieldRepository
+    internal sealed class BaseFields : IBaseConstructedFieldReader
     {
-        public int Asked { get; private set; }
-
-        public FieldDefinitionModel GetField(EntityKey key)
-        {
-            Asked++;
-            return key == Own.Key ? Own : Inherited;
-        }
+        public IEnumerable<EntityKey> Read(MethodInstanceModel baseConstructor, IEnumerable<EntityKey> fields) =>
+            baseConstructor == ObjectConstructor ? [] : fields.Where(static field => field == Inherited.Key);
     }
 }

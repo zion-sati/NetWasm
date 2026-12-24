@@ -160,6 +160,7 @@ NetWasm.Compiler.Tests.Correctness.ImplicitExceptionIdentityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ImplicitExceptionIdentitySiblingTests
 NetWasm.Compiler.Tests.Correctness.ImplicitThrowFoldCorpusTests
 NetWasm.Compiler.Tests.Correctness.IndexRangeCorpusTests
+NetWasm.Compiler.Tests.Correctness.InheritedFieldInitializationTests
 NetWasm.Compiler.Tests.Correctness.InlineArrayRootsGcTests
 NetWasm.Compiler.Tests.Correctness.InlineArrayStructureMarshallingCompilationTests
 NetWasm.Compiler.Tests.Correctness.InlinedReceiverCheckTests

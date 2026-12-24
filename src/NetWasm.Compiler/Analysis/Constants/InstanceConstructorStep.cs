@@ -15,24 +15,22 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // call shows it. Its base or chained constructor call (a call, not callvirt, on its object) shows it for the fields not
 // set yet unless that constructor keeps its object (keeps; System.Object's does): one that calls a virtual method a
 // derived type overrides could read a field the derived constructor has not stored yet. A chained constructor of the
-// same type sets what chained gives; a base constructor sets the fields a base type declares. Static-field
-// instructions are left to the walk's stack-effect rule.
+// same type sets what chained gives; a base constructor sets the fields its type and that type's bases declare.
+// Static-field instructions are left to the walk's stack-effect rule.
 internal sealed class InstanceConstructorStep(
-    IFieldRepository fields,
+    IBaseConstructedFieldReader baseConstructed,
     IConstructorFieldAccessRecorder accesses,
     IConstructorEscapeRecorder escapes,
     IConstructorCallReader calls,
     Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> chained,
     Func<MethodInstanceModel, bool> keeps) : IConstructorInstructionStep
 {
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IBaseConstructedFieldReader _baseConstructed = baseConstructed ?? throw new ArgumentNullException(nameof(baseConstructed));
     private readonly IConstructorFieldAccessRecorder _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly IConstructorEscapeRecorder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
     private readonly IConstructorCallReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> _chained = chained ?? throw new ArgumentNullException(nameof(chained));
     private readonly Func<MethodInstanceModel, bool> _keeps = keeps ?? throw new ArgumentNullException(nameof(keeps));
-    // The followed fields a base type declares, found on the first base constructor call.
-    private EntityKey[]? _inherited;
 
     public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockState state)
     {
@@ -98,8 +96,7 @@ internal sealed class InstanceConstructorStep(
             if (!_keeps(callee)) _escapes.Record(state);
             return;
         }
-        _inherited ??= [.. state.Fields.Keys.Where(field => _fields.GetField(field).DeclaringType != state.Owner)];
-        foreach (var field in _inherited) _accesses.Record(field, isStore: true, state);
+        foreach (var field in _baseConstructed.Read(callee, state.Fields.Keys)) _accesses.Record(field, isStore: true, state);
         if (!IsObject(callee) && !_keeps(callee)) _escapes.Record(state);
     }
 
