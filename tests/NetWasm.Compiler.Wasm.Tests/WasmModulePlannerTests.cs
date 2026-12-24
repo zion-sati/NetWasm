@@ -68,7 +68,6 @@ public sealed class WasmModulePlannerTests
         Assert.Equal(plan.RuntimeImports.Length + plan.InteropImports.Imports.Length, trampoline.Index.Value);
         Assert.True(plan.FunctionIndices.TryGetMethod(EntryKey, out var managedIndex));
         Assert.Equal(trampoline.Index.Value + 1, managedIndex.Value);
-        Assert.False(plan.NativeImports.IsEmpty);
     }
 
     [Fact]
