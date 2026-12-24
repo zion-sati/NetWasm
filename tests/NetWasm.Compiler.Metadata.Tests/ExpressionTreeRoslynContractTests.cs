@@ -417,7 +417,7 @@ public sealed class ExpressionTreeRoslynContractTests
         MetadataReader reader,
         EntityHandle target)
     {
-        var provider = new SignatureTypeProvider(
+        var provider = SignatureTypeProviderFactory.Create(
             new NetWasm.Compiler.Core.AssemblyIdentity("ExpressionTreeRoslynShapes"),
             reader);
         return Resolve(target, CliGenericContext.Empty);

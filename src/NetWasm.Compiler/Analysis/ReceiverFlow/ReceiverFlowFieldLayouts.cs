@@ -49,7 +49,7 @@ internal sealed class ReceiverFlowFieldLayouts(
     public ImmutableArray<(FlowNodeKey Node, CliTypeIdentity Type)> ReferenceFields(CliTypeIdentity type, bool statics = false)
     {
         ArgumentNullException.ThrowIfNull(type);
-        type = Unmodified(type);
+        type = type.Unmodified();
         if (_referenceFields.TryGetValue((type, statics), out var known)) return known;
         if (!ReceiverFlowCompositeTypes.Contains(type, _typeDefinitions) || !_listing.Add((type, statics))) return [];
         var found = ImmutableArray.CreateBuilder<(FlowNodeKey, CliTypeIdentity)>();
@@ -60,7 +60,7 @@ internal sealed class ReceiverFlowFieldLayouts(
             {
                 var field = _fields.GetField(key);
                 if (field.IsLiteral || field.IsStatic != statics) continue;
-                var fieldType = Unmodified(arguments.IsEmpty ? field.SignatureType : field.SignatureType.Substitute(arguments));
+                var fieldType = (arguments.IsEmpty ? field.SignatureType : field.SignatureType.Substitute(arguments)).Unmodified();
                 if (fieldType.StackKind == CliValueKind.ManagedReference) found.Add((ReceiverFlowFieldKeys.Of(key, owner), fieldType));
                 else if (fieldType.IsValueType) found.AddRange(ReferenceFields(fieldType));
             }
@@ -69,12 +69,6 @@ internal sealed class ReceiverFlowFieldLayouts(
         var result = found.ToImmutable();
         _referenceFields[(type, statics)] = result;
         return result;
-    }
-
-    private static CliTypeIdentity Unmodified(CliTypeIdentity type)
-    {
-        while (type.Shape == CliTypeShape.Modified) type = type.ElementType!;
-        return type;
     }
 }
 

@@ -32,6 +32,10 @@ internal interface ILoopInvariantSlotVersioner
 // would end what the object proof learned. A loop holding loops is copied only where the twin takes its original, so a
 // nest is not held twice in the function; else the loops it holds are copied in their turn. A loop inside a copied one
 // is not copied again. Loops in methods with protected regions, and a loop twin's, stay as they are.
+//
+// A loop the planner found element ranges for (LoopElementRangePlanner) tests them after its slots, its arrays among
+// them, in one branch to the same failure; the copy marks each covered access's index (InBoundsIndex), which the bounds
+// proof takes as within its array, and a covered access in a loop the loop holds rides along in the one copy.
 internal sealed class LoopInvariantSlotVersioner(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
@@ -57,6 +61,7 @@ internal sealed class LoopInvariantSlotVersioner(
         var instructions = body.Instructions;
         var replacements = instructions.Select(static instruction => new List<CilInstruction> { instruction }).ToArray();
         var versioned = false;
+        var depth = Math.Max(1, body.MaxStack);
         // Enclosing loops before the loops they hold; loops nest or keep apart.
         var copiedThrough = -1;
         foreach (var loop in loops.OrderBy(static loop => loop.Head).ThenByDescending(static loop => loop.Back))
@@ -70,6 +75,8 @@ internal sealed class LoopInvariantSlotVersioner(
             var twin = loop.Slots.Any(static slot => slot.StoredPast) ? [] : _fallback.Fallback(body, jump, loop.Entries);
             if (loop.Nested && twin.IsEmpty) continue;
             replacements[jump] = Versioned(body, loop, twin);
+            // A mark pushes the array over the index it marks.
+            if (loop.Ranges is { } ranges) depth = Math.Max(depth, Math.Max(ranges.Stack, body.MaxStack + 1));
             var entry = new CilOperand.BranchTarget(instructions[jump].Offset);
             foreach (var source in loop.Entries) replacements[source] = [instructions[source] with { Operand = entry }];
             copiedThrough = loop.Back;
@@ -79,7 +86,7 @@ internal sealed class LoopInvariantSlotVersioner(
         return RenumberedInstructions.Splice(body, replacements) with
         {
             // A test pushes one slot; a fallback to the twin pushes every argument.
-            MaxStack = Math.Max(Math.Max(1, body.MaxStack), body.Method.WasmParameterTypes.Length),
+            MaxStack = Math.Max(depth, body.Method.WasmParameterTypes.Length),
         };
     }
 
@@ -89,13 +96,26 @@ internal sealed class LoopInvariantSlotVersioner(
         var instructions = body.Instructions;
         var list = new List<CilInstruction>();
         // A copy of a lowered runtime-async method's suspension return is one too (CilInstruction.Suspends).
-        void Add(CilOperation operation, CilOperand operand, int? line = null, long site = 0, bool suspends = false) =>
-            list.Add(new CilInstruction(0, 1, operation, operand) { SequencePointOffset = line, CallSite = site, Suspends = suspends });
+        void Add(CilOperation operation, CilOperand operand, int? line = null, CilInstruction? copied = null) =>
+            list.Add(new CilInstruction(0, 1, operation, operand)
+            {
+                SequencePointOffset = line,
+                CallSite = copied?.CallSite ?? 0,
+                InlinedFrom = copied?.InlinedFrom,
+                Suspends = copied?.Suspends ?? false,
+            });
         var failure = new CilOperand.BranchTarget(int.MinValue);
         foreach (var slot in loop.Slots)
         {
             Add(slot.IsArgument ? CilOperation.LoadArgument : CilOperation.LoadLocal, new CilOperand.Index(slot.Index));
             Add(CilOperation.BranchIfFalse, failure);
+        }
+        // The element ranges' test, once every array it reads is known not null.
+        var rangeMarks = loop.Ranges?.Marks ?? ImmutableDictionary<int, ImmutableArray<CilInstruction>>.Empty;
+        if (loop.Ranges is { } ranges)
+        {
+            foreach (var instruction in ranges.Failure) Add(instruction.Operation, instruction.Operand);
+            Add(CilOperation.BranchIfTrue, failure);
         }
         var marks = loop.Slots
             .Where(static slot => slot.Element is not null)
@@ -110,7 +130,8 @@ internal sealed class LoopInvariantSlotVersioner(
         for (var index = loop.Head; index <= loop.Back; index++)
         {
             positions[index] = position;
-            position += Mark(instructions[index], marks) is null ? 1 : 2;
+            position += (Mark(instructions[index], marks) is null ? 1 : 2) +
+                (rangeMarks.TryGetValue(index, out var following) ? following.Length : 0);
         }
         Add(CilOperation.Branch, RenumberedInstructions.Local(positions[loop.Condition]));
         for (var index = loop.Head; index <= loop.Back; index++)
@@ -120,8 +141,12 @@ internal sealed class LoopInvariantSlotVersioner(
                 indices[target] is var destination && destination >= loop.Head && destination <= loop.Back
                     ? RenumberedInstructions.Local(positions[destination])
                     : instruction.Operand;
-            Add(instruction.Operation, operand, instruction.LineOffset, instruction.CallSite, instruction.Suspends);
+            Add(instruction.Operation, operand, instruction.LineOffset, instruction);
             if (Mark(instruction, marks) is { } mark) Add(CilOperation.Call, mark, instruction.LineOffset);
+            if (rangeMarks.TryGetValue(index, out var indexMark))
+            {
+                foreach (var marking in indexMark) Add(marking.Operation, marking.Operand, marking.LineOffset);
+            }
         }
         // A loop left past its branch back carries on after it.
         if (instructions[loop.Back].Operation != CilOperation.Branch)

@@ -149,7 +149,7 @@ public sealed class ComponentInstantiationCompilationTests
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         var document = services.GetRequiredService<IWitDocumentReader>().Read(wit);
-        var world = document.SelectWorld("netwasm:probe/local@1.0.0");
+        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "netwasm:probe/local@1.0.0");
         var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create().Generate(document, world);
         var assembly = CompileExecutable(assets, true, LibrarySource, bindings);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(

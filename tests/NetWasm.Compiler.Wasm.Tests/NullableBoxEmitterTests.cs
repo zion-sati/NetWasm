@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
@@ -200,7 +201,7 @@ public sealed class NullableBoxEmitterTests
             new AddressInstructionEmitter(layouts),
             layouts,
             layouts,
-            WasmRuntimeImports.CreateCatalog(),
+            new ObjectAllocationCallEmitter(new AddressInstructionEmitter(layouts), new RuntimeImportCallEmitter(WasmRuntimeImports.CreateCatalog())),
             new ImplicitExceptionEmitter(layouts));
 
     private static InstructionEmissionRequest Request() =>

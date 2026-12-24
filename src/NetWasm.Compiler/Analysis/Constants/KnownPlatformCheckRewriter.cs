@@ -14,15 +14,16 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // console sink enables Windows virtual-terminal processing behind IsOSPlatform(OSPlatform.Windows)); folding the check
 // before reachability leaves the guarded code, and its P/Invokes, out of the program. The platform comes from a
 // property call or a string literal immediately before the check, which no branch enters between.
-internal sealed class KnownPlatformCheckRewriter(ICalledMethodResolver calledMethods) : IMethodRewriteRule
+internal sealed class KnownPlatformCheckRewriter(ICalledMethodResolver calledMethods, IControlTargetFinder controlTargets) : IMethodRewriteRule
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IControlTargetFinder _controlTargets = controlTargets ?? throw new ArgumentNullException(nameof(controlTargets));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         ImmutableArray<CilInstruction>.Builder? rewritten = null;
-        HashSet<int>? targets = null;
+        IReadOnlySet<int>? targets = null;
         for (var index = 1; index < body.Instructions.Length; index++)
         {
             var instruction = body.Instructions[index];
@@ -44,30 +45,11 @@ internal sealed class KnownPlatformCheckRewriter(ICalledMethodResolver calledMet
                     NetWasmPlatformChecks.IsNeverMatchingPlatformName(name),
                 _ => false,
             };
-            if (!never || (targets ??= Targets(body)).Contains(instruction.Offset)) continue;
+            if (!never || (targets ??= _controlTargets.Find(body)).Contains(instruction.Offset)) continue;
             rewritten ??= body.Instructions.ToBuilder();
             rewritten[index - 1] = platform with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
             rewritten[index] = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(0) };
         }
         return rewritten is null ? body : body with { Instructions = rewritten.ToImmutable() };
-    }
-
-    private static HashSet<int> Targets(CilMethodBody body)
-    {
-        var targets = new HashSet<int>();
-        foreach (var instruction in body.Instructions)
-        {
-            if (instruction.Operand is CilOperand.BranchTarget branch)
-            {
-                targets.Add(branch.Offset);
-            }
-        }
-        foreach (var region in body.ExceptionRegions)
-        {
-            targets.Add(region.TryOffset);
-            targets.Add(region.HandlerOffset);
-            if (region.FilterOffset is { } filter) targets.Add(filter);
-        }
-        return targets;
     }
 }

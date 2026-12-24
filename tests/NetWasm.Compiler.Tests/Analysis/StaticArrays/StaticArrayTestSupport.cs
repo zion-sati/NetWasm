@@ -52,7 +52,7 @@ internal static class StaticArrayTestSupport
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
 
     internal static ReachableProgram Program(ManagedMethodBody body) => new(null,
-        ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body), [], [], [], [], [], [],
+        ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body).ToProgramDictionary(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 
     internal static CilInstruction I(int offset, CilOperation operation, CilOperand? operand = null) => new(offset, offset + 1, operation, operand ?? new CilOperand.None());

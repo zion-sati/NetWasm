@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -18,8 +19,12 @@ public sealed class ThrowCheckHoisterTests
     [Fact]
     public void RejectsMissingCollaboratorsAndBodies()
     {
-        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(null!, Validator()));
-        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(new ControlFlowGraphBuilderFactory().Create(), null!));
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(null!, Validator(), Values(), new ArgumentKindReader(), new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(graphs, null!, Values(), new ArgumentKindReader(), new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(graphs, Validator(), null!, new ArgumentKindReader(), new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(graphs, Validator(), Values(), null!, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ThrowCheckHoister(graphs, Validator(), Values(), new ArgumentKindReader(), null!));
         Assert.Throws<ArgumentNullException>(() => Hoister().Rewrite(null!));
     }
 
@@ -41,7 +46,7 @@ public sealed class ThrowCheckHoisterTests
         var selected = SelectRewriter().Rewrite(hoisted);
 
         Assert.Single(selected.Instructions, instruction => instruction.Operation == CilOperation.Select);
-        Assert.Single(selected.Instructions, BranchShapes.IsForwardConditionalBranch);
+        Assert.Single(selected.Instructions, BranchCondition.IsForward);
         _ = Validate(selected);
     }
 
@@ -82,7 +87,7 @@ public sealed class ThrowCheckHoisterTests
         var selected = SelectRewriter().Rewrite(hoisted);
 
         Assert.Single(selected.Instructions, instruction => instruction.Operation == CilOperation.Select);
-        Assert.Single(selected.Instructions, BranchShapes.IsForwardConditionalBranch);
+        Assert.Single(selected.Instructions, BranchCondition.IsForward);
         _ = Validate(selected);
     }
 
@@ -137,7 +142,7 @@ public sealed class ThrowCheckHoisterTests
         var selected = SelectRewriter().Rewrite(Hoister().Rewrite(Abs(CilOperation.StoreLocal, CilOperation.LoadLocal)));
 
         Assert.Single(selected.Instructions, instruction => instruction.Operation == CilOperation.Select);
-        Assert.Single(selected.Instructions, BranchShapes.IsForwardConditionalBranch);
+        Assert.Single(selected.Instructions, BranchCondition.IsForward);
         _ = Validate(selected);
     }
 
@@ -261,9 +266,13 @@ public sealed class ThrowCheckHoisterTests
         return new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
     }
 
-    private static ThrowCheckHoister Hoister() => new(new ControlFlowGraphBuilderFactory().Create(), Validator());
+    private static ThrowCheckHoister Hoister() =>
+        new(new ControlFlowGraphBuilderFactory().Create(), Validator(), Values(), new ArgumentKindReader(), new BranchEntryCounter());
 
-    private static ConditionalSelectRewriter SelectRewriter() => new(new ControlFlowGraphBuilderFactory().Create(), Validator());
+    private static ConditionalSelectRewriter SelectRewriter() =>
+        new(new ControlFlowGraphBuilderFactory().Create(), Validator(), Values(), new ArgumentKindReader(), new BranchEntryCounter());
+
+    private static PureValueReader Values() => new PureValueReader(new PureInstructionEffectReader(new ArgumentKindReader()), new IntegerConstantReader());
 
     private static ValidatedControlFlowGraph Validate(CilMethodBody body) =>
         Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));

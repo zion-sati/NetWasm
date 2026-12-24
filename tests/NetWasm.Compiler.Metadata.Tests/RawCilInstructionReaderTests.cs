@@ -13,7 +13,7 @@ public sealed class RawCilInstructionReaderTests
     {
         var bytes = new byte[] { 0x20, 0x7d, 0x7c, 0x7e, 0x80, 0x7d, 1, 0, 0, 4, 0x2a };
 
-        var instructions = Read(new RawCilInstructionReader(), bytes);
+        var instructions = Read(RawCilReaders.Create(), bytes);
 
         Assert.Equal([0, 5, 10], instructions.Select(instruction => instruction.Offset));
         Assert.Equal([OpCodes.Ldc_I4, OpCodes.Stfld, OpCodes.Ret], instructions.Select(instruction => instruction.OpCode));
@@ -38,7 +38,7 @@ public sealed class RawCilInstructionReaderTests
         var prefix = code > byte.MaxValue ? new byte[] { 0xfe, (byte)code } : [(byte)code];
         byte[] bytes = [.. prefix, .. new byte[size], 0x2a];
 
-        var instructions = Read(new RawCilInstructionReader(), bytes);
+        var instructions = Read(RawCilReaders.Create(), bytes);
 
         Assert.Equal(2, instructions.Length);
         Assert.Equal(unchecked((short)code), instructions[0].OpCode.Value);
@@ -46,33 +46,28 @@ public sealed class RawCilInstructionReaderTests
         Assert.Equal(OpCodes.Ret, instructions[1].OpCode);
     }
 
+    // The reader asks for an instruction's targets where its operand is: its position and size, after the opcode.
     [Fact]
-    public void BranchTargetsUseSignedDisplacementsFromTheEndOfTheInstruction()
+    public void AsksForTheBranchTargetsOfEachInstructionByItsOperand()
     {
-        var reader = new RawCilInstructionReader();
-        Assert.Equal<int>([0], Assert.Single(Read(reader, [0x2b, 0xfe])).BranchTargets);
-        Assert.Equal<int>([3], Assert.Single(Read(reader, [0x2b, 1])).BranchTargets);
-        Assert.Equal<int>([0], Assert.Single(Read(reader, [0x38, 0xfb, 0xff, 0xff, 0xff])).BranchTargets);
-        Assert.Equal<int>([6], Assert.Single(Read(reader, [0xdd, 1, 0, 0, 0])).BranchTargets);
-        Assert.Equal<int>([0, 14], Read(reader,
-            [0x45, 2, 0, 0, 0, 0xf3, 0xff, 0xff, 0xff, 1, 0, 0, 0, 0x2a])[0].BranchTargets);
-        Assert.Empty(Assert.Single(Read(reader, [0x45, 0, 0, 0, 0])).BranchTargets);
-        Assert.Empty(Assert.Single(Read(reader, [0x2a])).BranchTargets);
+        var targets = new RecordedTargets([7, 9]);
+        var reader = new RawCilInstructionReader(targets);
+
+        var instructions = reader.Read([0x2b, 0, 0x20, 1, 2, 3, 4, 0x45, 1, 0, 0, 0, 5, 0, 0, 0, 0x2a]);
+
+        Assert.Equal([(OpCodes.Br_S, 1, 1), (OpCodes.Ldc_I4, 3, 4), (OpCodes.Switch, 8, 8), (OpCodes.Ret, 17, 0)],
+            targets.Asked);
+        Assert.All(instructions, instruction => Assert.Equal<int>([7, 9], instruction.BranchTargets));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void UnrepresentableBranchTargetsAreRejected(bool overflow)
-    {
-        byte[] bytes = overflow ? [0x38, 0xff, 0xff, 0xff, 0x7f] : [0x2b, 0x80];
-        Assert.Throws<BadImageFormatException>(() => Read(new RawCilInstructionReader(), bytes));
-    }
+    [Fact]
+    public void AMissingBranchTargetReaderIsRejected() =>
+        Assert.Throws<ArgumentNullException>(() => new RawCilInstructionReader(null!));
 
     [Fact]
     public void SkipsEverySwitchTarget()
     {
-        var instructions = Read(new RawCilInstructionReader(),
+        var instructions = Read(RawCilReaders.Create(),
             [0x45, 2, 0, 0, 0, 0x7d, 0, 0, 0, 0x7c, 0, 0, 0, 0x2a]);
 
         Assert.Equal(2, instructions.Length);
@@ -86,7 +81,7 @@ public sealed class RawCilInstructionReaderTests
     [InlineData(0xd0)]
     public void PreservesMethodTypeAndGeneralMetadataTokens(int code)
     {
-        var instruction = Assert.Single(Read(new RawCilInstructionReader(), [(byte)code, 1, 2, 3, 4]));
+        var instruction = Assert.Single(Read(RawCilReaders.Create(), [(byte)code, 1, 2, 3, 4]));
 
         Assert.Equal(0x04030201, instruction.Token);
     }
@@ -110,12 +105,23 @@ public sealed class RawCilInstructionReaderTests
             _ => [0x45, 1, 0, 0, 0],
         };
 
-        Assert.Throws<BadImageFormatException>(() => Read(new RawCilInstructionReader(), bytes));
+        Assert.Throws<BadImageFormatException>(() => Read(RawCilReaders.Create(), bytes));
     }
 
     [Fact]
-    public void EmptyBodyHasNoInstructions() => Assert.Empty(Read(new RawCilInstructionReader(), []));
+    public void EmptyBodyHasNoInstructions() => Assert.Empty(Read(RawCilReaders.Create(), []));
 
     private static ImmutableArray<RawCilInstruction> Read<TReader>(TReader reader, byte[] bytes)
         where TReader : IRawCilInstructionReader => reader.Read(bytes);
+
+    private sealed class RecordedTargets(int[] targets) : IRawCilBranchTargetReader
+    {
+        public List<(OpCode Code, int Position, int Size)> Asked { get; } = [];
+
+        public ImmutableArray<int> Read(OpCode code, ReadOnlySpan<byte> bytes, int position, int size)
+        {
+            Asked.Add((code, position, size));
+            return [.. targets];
+        }
+    }
 }

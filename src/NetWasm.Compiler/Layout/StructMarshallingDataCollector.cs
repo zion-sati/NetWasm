@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.NativeStructs;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -16,8 +17,7 @@ internal sealed class StructMarshallingDataCollector(
     ITypeDefinitionResolver typeDefinitions,
     IFieldRepository fields,
     ImmutableArray<MethodDefinitionModel> methods,
-    IMetadataIdentityBaseTypeResolver baseTypes,
-    INativeStructSource structs,
+    INativeStructurePlanner structures,
     ReachableProgram program,
     ManagedTypeLayouts types,
     ManagedStaticDataBuildState state) : IStructMarshallingDataCollector
@@ -28,7 +28,7 @@ internal sealed class StructMarshallingDataCollector(
     internal const int DefaultConstructor = 8;
     // A structure that holds a bool, char, string, delegate or inline array, or a formatted class: its size and field
     // offsets are its native layout's, and its conversion steps copy it to that layout and back, as desktop .NET's
-    // runtime marshalling lays it out on Unix (NativeStructLayouts.PlanStructure).
+    // runtime marshalling lays it out on Unix (NativeStructurePlanner).
     internal const int NativeLayout = 16;
     // A structure with a field desktop .NET's marshalling rejects (an object, an array without ByValArray, a
     // StringBuilder, a class without layout): SizeOf and OffsetOf throw ArgumentException, and the members that
@@ -41,9 +41,7 @@ internal sealed class StructMarshallingDataCollector(
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
         throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IMetadataIdentityBaseTypeResolver _baseTypes = baseTypes ??
-        throw new ArgumentNullException(nameof(baseTypes));
-    private readonly INativeStructSource _structs = structs ?? throw new ArgumentNullException(nameof(structs));
+    private readonly INativeStructurePlanner _structures = structures ?? throw new ArgumentNullException(nameof(structures));
     private readonly ReachableProgram _program = program ?? throw new ArgumentNullException(nameof(program));
     private readonly ManagedTypeLayouts _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly ManagedStaticDataBuildState _state = state ?? throw new ArgumentNullException(nameof(state));
@@ -84,7 +82,7 @@ internal sealed class StructMarshallingDataCollector(
             ImmutableArray<(string Name, int Offset)> members = [];
             ImmutableArray<NativeConversionStep> steps = [];
             var plan = shape.Kind == ShapeKind.Conversion
-                ? NativeStructLayouts.PlanStructure(type, _structs, _types.Target.AddressSize, _baseTypes)
+                ? _structures.Plan(type, _types.Target.AddressSize)
                 : null;
             if (plan is { Layout: { } native })
             {
@@ -149,7 +147,7 @@ internal sealed class StructMarshallingDataCollector(
         }
         if (!type.IsValueType)
             return Shape.Conversion;
-        if (type.Shape != CliTypeShape.Named || type.ContainsGenericParameters || !active.Add(type))
+        if (type.Shape != CliTypeShape.Named || !active.Add(type))
             return Shape.Invalid;
         var definition = _typeDefinitions.ResolveTypeIdentity(type);
         if (definition.IsEnum)
@@ -246,7 +244,7 @@ internal sealed class StructMarshallingDataCollector(
         _ => NativeConversionKind.ArrayEnum,
     };
 
-    // An inline array's element: a primitive, a bool or a char (NativeStructLayouts); a structure or an enum names its
+    // An inline array's element: a primitive, a bool or a char (NativeStructLayoutPlanner); a structure or an enum names its
     // type instead.
     private static readonly ImmutableDictionary<string, NativeArrayElement> Elements = new Dictionary<string, NativeArrayElement>
     {

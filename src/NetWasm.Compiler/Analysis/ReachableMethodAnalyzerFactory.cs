@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -67,12 +68,13 @@ internal sealed class ReachableMethodAnalyzerFactory(
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
+        IStaticAccessInitializerClassifier staticInitializers,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
         IReachabilityInstructionAnalyzer instructionAnalyzer) =>
         new DiagnosticReachableMethodAnalyzer(
-            new ReachableMethodAnalyzer(
+            ReachableMethodAnalyzerComposition.Create(
             methodBodies,
             types,
             fields,
@@ -80,7 +82,8 @@ internal sealed class ReachableMethodAnalyzerFactory(
             specializer,
             optimizer,
             // A body a whole-program reduction rewrote finds its proofs again.
-            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, settings, nativeIntegerSize),
+            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, staticInitializers, settings,
+                nativeIntegerSize),
             ArrayStoreProverFactory.Create(typeDefinitions, fields, settings),
             exceptionDiscovery,
             _stackValidators,
@@ -89,8 +92,9 @@ internal sealed class ReachableMethodAnalyzerFactory(
             new TypeSwitches.TypeSwitchPartitioner(
                 new TypeSwitches.TypeComparisonSiteFinder(calledMethods,
                     new Constants.PureReferenceComparisonClassifier(new CalleeMethodBodyReader(methodBodies),
-                        calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics)),
-                new DominatorTreeBuilder())),
+                        calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics), new NonFallthroughEntryFinder()),
+                new TypeSwitches.ExceptionalDominanceAnalyzer(new DominatorTreeBuilder()),
+                new TypeSwitches.TypeComparisonGuardFinder(), new TypeSwitches.TypeSwitchRegionAssigner())),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
     // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a
@@ -103,19 +107,24 @@ internal sealed class ReachableMethodAnalyzerFactory(
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
+        IStaticAccessInitializerClassifier staticInitializers,
         WasmOptimizationSettings settings,
         int nativeIntegerSize)
     {
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var marks = new VersionMarkReader(intrinsics);
         return new(
-            _arrayBounds.Create(graphBuilder, stackValidator, dominance, settings,
+            _arrayBounds.Create(graphBuilder, stackValidator, dominance, intrinsics, settings,
                 new Arrays.ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
-            _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
+            _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods,
+                new FieldLoadEffectsFactory(calledMethods, new PureMathCallClassifier(), marks, fields, new OverwrittenContainerFinder(),
+                    staticInitializers, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), marks, settings),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),
             _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings),
-            InitializedStaticAccessProver.Create(graphBuilder, dominance, fields, settings));
+            InitializedStaticAccessProver.Create(graphBuilder, dominance, new StaticFieldAccessClassifier(),
+                new StaticFieldOwnerReader(fields), settings));
     }
 }

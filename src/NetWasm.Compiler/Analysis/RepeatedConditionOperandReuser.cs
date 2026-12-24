@@ -20,7 +20,7 @@ namespace NetWasm.Compiler.Analysis;
 // The comparisons then read locals only, which a condition must for ConditionalSelectRewriter to compute it after its
 // arms, so a chain whose arms are constants becomes one expression of selects, as RyuJIT if-converts it: a binary
 // search's comparison is taken either way at random, and a branch on it mispredicts.
-internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks) :
+internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, IBranchEntryCounter entries) :
     IMethodRewriteRule
 {
     // The longest operand computation looked for: a field read through an address and a converted argument fit.
@@ -28,21 +28,22 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
 
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly IBranchEntryCounter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         // The proofs are keyed by instruction offset, which the rewrite renumbers.
         if (body.ArrayBoundsProof is not null || body.IntegerCheckProof is not null ||
-            BranchShapes.CountForwardConditionalBranches(body) < 2)
+            BranchCondition.CountForward(body) < 2)
         {
             return body;
         }
         var entryStacks = _stacks.Validate(_graphs.Build(body)).InstructionEntryStacks;
-        var indices = BranchShapes.Indices(body);
-        var entries = BranchShapes.EntryCounts(body);
+        var indices = InstructionSpans.Indices(body);
+        var entries = _entries.Count(body);
         var instructions = body.Instructions;
-        var spans = new List<BranchShapes.Span>();
+        var spans = new List<InstructionSpan>();
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         // Where the chains found already continue: the comparison there is part of its chain, not the start of another.
@@ -67,7 +68,7 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
             stored.Add(last);
             for (var value = chain.Kinds.Length - 1; value >= 0; value--)
             {
-                stored.Add(BranchShapes.Synthetic(last, CilOperation.StoreLocal, new CilOperand.Index(first + value)));
+                stored.Add(InstructionSpans.Synthetic(last, CilOperation.StoreLocal, new CilOperand.Index(first + value)));
             }
             stored.AddRange(Loads(last, first, chain.Kinds.Length));
             spans.Add(new(index - 1, index - 1, stored.ToImmutable()));
@@ -82,7 +83,7 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
             return body;
         }
         spans.Sort(static (left, right) => left.First.CompareTo(right.First));
-        return BranchShapes.Splice(body with { Locals = locals.ToImmutable(), LocalSignatureTypes = localTypes.ToImmutable() },
+        return InstructionSpans.Splice(body with { Locals = locals.ToImmutable(), LocalSignatureTypes = localTypes.ToImmutable() },
             spans);
     }
 
@@ -93,14 +94,14 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
     private static Chain? Match(
         CilMethodBody body,
         Dictionary<int, int> indices,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         StackDictionary entryStacks,
         int branchIndex)
     {
         var instructions = body.Instructions;
         if (Operands(instructions[branchIndex], entryStacks) is not { } kinds ||
             OperandStart(instructions, branchIndex, kinds.Length) is not { } start ||
-            BranchShapes.Entered(instructions, entries, start + 1, branchIndex + 1))
+            InstructionSpans.Entered(instructions, entries, start + 1, branchIndex + 1))
         {
             return null;
         }
@@ -122,9 +123,9 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
     private static ImmutableArray<CliValueKind>? Operands(
         CilInstruction branch,
         StackDictionary entryStacks) =>
-        BranchShapes.IsForwardConditionalBranch(branch) &&
+        BranchCondition.IsForward(branch) &&
             entryStacks.TryGetValue(branch.Offset, out var entry) &&
-            BranchShapes.Condition(branch.Operation, entry) is { } condition
+            BranchCondition.Of(branch.Operation, entry) is { } condition
             ? entry[^condition.Operands..]
             : null;
 
@@ -154,7 +155,7 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
     private static int? Continuation(
         CilMethodBody body,
         Dictionary<int, int> indices,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         int branchIndex,
         int start,
         int length)
@@ -177,12 +178,12 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
     // follows them.
     private static bool Repeats(
         ImmutableArray<CilInstruction> instructions,
-        Dictionary<int, int> entries,
+        IReadOnlyDictionary<int, int> entries,
         int start,
         int copy,
         int length)
     {
-        if (copy + length >= instructions.Length || BranchShapes.Entered(instructions, entries, copy + 1, copy + length + 1))
+        if (copy + length >= instructions.Length || InstructionSpans.Entered(instructions, entries, copy + 1, copy + length + 1))
         {
             return false;
         }
@@ -201,34 +202,34 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
         operation is CilOperation.Return or CilOperation.Branch or CilOperation.Throw or CilOperation.Rethrow or
             CilOperation.Leave;
 
-    // What an instruction that computes a value without a side effect pops and pushes. It may read memory and may
-    // trap: the copy it stands for reads the same memory after it, with nothing written between.
-    private static (int Pops, int Pushes)? Effect(CilInstruction instruction) => instruction.Operation switch
-    {
+    // What an instruction that computes a value without a side effect pops and pushes (the shared table's numbers,
+    // CilStackEffects); null for any other. It may read memory and may trap: the copy it stands for reads the same
+    // memory after it, with nothing written between.
+    private static (int Pops, int Pushes)? Effect(CilInstruction instruction) =>
+        ComputesWithoutSideEffect(instruction.Operation) ? CilStackEffects.Of(instruction) : null;
+
+    private static bool ComputesWithoutSideEffect(CilOperation operation) => operation is
         CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadLocalAddress or
-            CilOperation.LoadArgumentAddress or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
-            CilOperation.LoadFloat32 or CilOperation.LoadFloat64 => (0, 1),
+        CilOperation.LoadArgumentAddress or CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or
+        CilOperation.LoadFloat64 or
         CilOperation.LoadField or CilOperation.LoadObject or CilOperation.Negate or CilOperation.OnesComplement or
-            CilOperation.ConvertInt32 or CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or
-            CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or
-            CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or
-            CilOperation.ConvertNumeric => (1, 1),
+        CilOperation.ConvertInt32 or CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or
+        CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or
+        CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or
+        CilOperation.ConvertNumeric or
         CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide or
-            CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
-            CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or
-            CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned or CilOperation.CompareEqual or
-            CilOperation.CompareGreaterThanSigned or CilOperation.CompareGreaterThanUnsigned or
-            CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned or
-            CilOperation.LoadArrayElement => (2, 1),
-        _ => null,
-    };
+        CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
+        CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or
+        CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned or CilOperation.CompareEqual or
+        CilOperation.CompareGreaterThanSigned or CilOperation.CompareGreaterThanUnsigned or
+        CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayElement;
 
     private static ImmutableArray<CilInstruction> Loads(CilInstruction source, int first, int count)
     {
         var loads = ImmutableArray.CreateBuilder<CilInstruction>(count);
         for (var value = 0; value < count; value++)
         {
-            loads.Add(BranchShapes.Synthetic(source, CilOperation.LoadLocal, new CilOperand.Index(first + value)));
+            loads.Add(InstructionSpans.Synthetic(source, CilOperation.LoadLocal, new CilOperand.Index(first + value)));
         }
         return loads.MoveToImmutable();
     }

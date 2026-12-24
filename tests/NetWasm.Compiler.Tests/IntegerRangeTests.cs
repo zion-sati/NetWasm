@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -439,6 +440,94 @@ public sealed class IntegerRangeTests
         Assert.False(NonZero(proof, 16));
     }
 
+    // An outer loop's counter keeps the bounds its own test gives it inside an inner loop that never writes it, however
+    // many times the inner loop's own values widen first: for (n = 10; n <= 15; n++) { m = n - 1; for (i = 1; i <= m;
+    // i++) x = arg0 / m; }, inside for (j = 1; j <= 240000; j++) at three levels, and with the inner loop also growing
+    // a sum. m is 9 to 14 at the division; widening n there, as a join from outside the inner loop once did, lets it
+    // grow past 14.
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public void AnOuterCounterKeepsItsBoundsInAnInnerLoop(int levels, bool sum)
+    {
+        var code = new CilBuilder();
+        if (levels == 3)
+        {
+            code.Op(CilOperation.LoadInt32, 1).Local(CilOperation.StoreLocal, 0).Branch(CilOperation.Branch, "j test").Label("j");
+        }
+        code.Op(CilOperation.LoadInt32, 10).Local(CilOperation.StoreLocal, 1).Branch(CilOperation.Branch, "n test").Label("n")
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Subtract).Local(CilOperation.StoreLocal, 2)
+            .Op(CilOperation.LoadInt32, 1).Local(CilOperation.StoreLocal, 3).Branch(CilOperation.Branch, "i test").Label("i")
+            .Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadLocal, 2).Op(CilOperation.Divide).Local(CilOperation.StoreLocal, 4);
+        if (sum)
+        {
+            code.Local(CilOperation.LoadLocal, 5).Local(CilOperation.LoadLocal, 3).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 5);
+        }
+        code.Local(CilOperation.LoadLocal, 3).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 3)
+            .Label("i test").Local(CilOperation.LoadLocal, 3).Local(CilOperation.LoadLocal, 2)
+            .Branch(CilOperation.BranchIfLessThanOrEqualSigned, "i")
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 1)
+            .Label("n test").Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 15)
+            .Branch(CilOperation.BranchIfLessThanOrEqualSigned, "n");
+        if (levels == 3)
+        {
+            code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0)
+                .Label("j test").Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 240000)
+                .Branch(CilOperation.BranchIfLessThanOrEqualSigned, "j");
+        }
+        var instructions = code.Local(CilOperation.LoadLocal, 4).Return().Build();
+
+        var divide = instructions.First(static instruction => instruction.Operation == CilOperation.Divide).Offset;
+
+        var stack = StackAt([Int32], [Int32, Int32, Int32, Int32, Int32, Int32],
+            [.. instructions.Select(static instruction => (instruction.Operation, (CilOperand?)instruction.Operand))], divide);
+
+        Assert.Equal(new IntegerRange(9, 14), stack[^1]);
+    }
+
+    // A bound that keeps growing around a loop widens to the nearest threshold another range at the head has, four times
+    // at most, then straight to its type's limit, so the analysis ends however many thresholds there are: do { n++; }
+    // while (n < 50), with locals holding 10, 20, 30, 40 and 60. n passes 10, 20, 30 and 40, then goes to int.MaxValue
+    // rather than stopping at 60, so after the loop it is 50 or more with no upper bound.
+    [Fact]
+    public void AfterFourThresholdsAGrowingBoundGoesToItsLimit()
+    {
+        var code = new CilBuilder();
+        foreach (var (local, value) in (ReadOnlySpan<(int, int)>)[(0, 0), (1, 10), (2, 20), (3, 30), (4, 40), (5, 60)])
+        {
+            code.Op(CilOperation.LoadInt32, value).Local(CilOperation.StoreLocal, local);
+        }
+        var instructions = code.Label("n")
+            .Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0)
+            .Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 50).Branch(CilOperation.BranchIfLessThanSigned, "n")
+            .Local(CilOperation.LoadLocal, 0).Return().Build();
+
+        var stack = StackAt([], [Int32, Int32, Int32, Int32, Int32, Int32],
+            [.. instructions.Select(static instruction => (instruction.Operation, (CilOperand?)instruction.Operand))],
+            instructions[^1].Offset);
+
+        Assert.Equal(new IntegerRange(50, int.MaxValue), stack[^1]);
+    }
+
+    // A cycle entered at two of its blocks widens too, since a depth-first walk finds a back edge on every cycle: a counter
+    // both blocks step grows to its limits, where it may be zero, and the analysis ends.
+    [Fact]
+    public void ACycleEnteredTwiceWidens()
+    {
+        var proof = Prove([Int32], [Int32],
+            I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Local(CilOperation.StoreLocal, 0),
+            Argument(0), I(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(8)),
+            Local(CilOperation.LoadLocal, 0), I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), I(CilOperation.Add),
+            Local(CilOperation.StoreLocal, 0),
+            Local(CilOperation.LoadLocal, 0), I(CilOperation.LoadInt32, new CilOperand.ConstantI4(2)), I(CilOperation.Add),
+            Local(CilOperation.StoreLocal, 0),
+            Argument(0), I(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+            Argument(0), Local(CilOperation.LoadLocal, 0), I(CilOperation.Divide), I(CilOperation.Return));
+        Assert.False(NonZero(proof, 16));
+    }
+
     // A value on the stack across a loop's back edge widens with the loop.
     [Fact]
     public void StackValuesAcrossALoopWiden()
@@ -506,7 +595,7 @@ public sealed class IntegerRangeTests
     public void AMethodPastTheSlotBudgetIsNotAnalyzed(int extraBlocks, bool analyzed)
     {
         const int locals = 4095;
-        var blocks = (int)(IntegerRangeAnalysis.MaximumSlotRanges / (locals + 1)) + extraBlocks;
+        var blocks = (int)(RangeSlotPlanner.MaximumSlotRanges / (locals + 1)) + extraBlocks;
         var code = new List<CilInstruction>();
         for (var block = 0; block < blocks - 1; block++)
         {
@@ -519,7 +608,7 @@ public sealed class IntegerRangeTests
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [Int32]), 1),
             1, [.. Enumerable.Repeat(CliValueKind.I4, locals)], [.. code])));
 
-        var stacks = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
+        var stacks = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
             .StacksAt(graph, new HashSet<int> { 1 });
 
         Assert.Equal(blocks, graph.Graph.ReachableBlocks.Count);
@@ -529,7 +618,7 @@ public sealed class IntegerRangeTests
     [Fact]
     public void TheEliminatorAndAnalysisRequireTheirInputs()
     {
-        var ranges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var ranges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
         var graph = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(new CilMethodBody(
             new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Empty", true,
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []), 1),
@@ -663,7 +752,7 @@ public sealed class IntegerRangeTests
     [Fact]
     public void TheGuardedDivisorProverRejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => new GuardedDivisorProver(null!));
+        Assert.Throws<ArgumentNullException>(() => GuardedDivisorProverFactory.Create(null!));
         var body = new CilMethodBody(new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Empty", true,
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []), 1),
             0, [], [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())]);
@@ -681,7 +770,8 @@ public sealed class IntegerRangeTests
 
     private static IntegerDivRemCalls DivRems() => new(new Calls(), new Intrinsics());
 
-    private static GuardedDivisorProver Guards() => new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
+    private static IGuardedDivisorProver Guards() =>
+        GuardedDivisorProverFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
 
     // A static method of two operands of one type, returning both results: DivRem's shape.
     private static MethodInstanceModel DivRem(string name, CliTypeIdentity element)
@@ -699,6 +789,22 @@ public sealed class IntegerRangeTests
     private static IntegerCheckProof? Prove(CliTypeIdentity[] parameters, CliTypeIdentity[] locals, params Code[] code) =>
         ProveBody(parameters, locals, code);
 
+    // The ranges of the values on the stack as the instruction at the offset runs, of a static method returning an int32.
+    private static ImmutableArray<IntegerRange?> StackAt(CliTypeIdentity[] parameters, CliTypeIdentity[] locals, Code[] code, int offset)
+    {
+        var method = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Probe", true,
+            new MethodSignatureModel(Int32, [.. parameters]), 1);
+        var body = new CilMethodBody(method, 8, [.. locals.Select(static local => local.StackKind)],
+            [.. code.Select(static (instruction, index) =>
+                new CilInstruction(index, index + 1, instruction.Operation, instruction.Operand ?? new CilOperand.None()))])
+        {
+            LocalSignatureTypes = [.. locals],
+        };
+        var graph = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
+        return IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
+            .StacksAt(graph, new HashSet<int> { offset })[offset];
+    }
+
     private static IntegerCheckProof? ProveBody(CliTypeIdentity[] parameters, CliTypeIdentity[] locals, Code[] code,
         CilExceptionRegion[]? regions = null, CliTypeIdentity? returns = null, bool instance = false)
     {
@@ -711,13 +817,13 @@ public sealed class IntegerRangeTests
             LocalSignatureTypes = [.. locals],
             ExceptionRegions = [.. regions ?? []],
         };
-        var kindRanges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var kindRanges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
         return new IntegerCheckEliminator(new ControlFlowGraphBuilderFactory().Create(), Validator(), kindRanges,
             DivRems(), Guards(), true).Rewrite(body).IntegerCheckProof;
     }
 
-    private static TypedStackValidator Validator() =>
-        new(new Repository(), new Repository(), new Repository(), new StackTypeCompatibilityValidator());
+    private static ITypedStackValidator Validator() =>
+        new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new Repository(), new Repository(), new Repository());
 
     private static Code I(CilOperation operation, CilOperand? operand = null) => (operation, operand);
 

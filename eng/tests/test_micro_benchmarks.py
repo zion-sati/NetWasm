@@ -52,6 +52,15 @@ class TableTests(unittest.TestCase):
         self.assertIn("| All | 2 | 0.50 | 1.41 |", text)
         self.assertIn("| `Benchstone.B.Test()` † | 10.0 | 0.0 | 10.0 | 1000.00 | 1.00 |", text)
 
+    def test_leaves_cases_netwasm_removed_out_of_both_means(self) -> None:
+        rows = [("Benchstone.A.Test()", 10.0, 20.0, 5.0), ("IfStatements.IfStatements.Single()", 1.0, 1.0, 100.0)]
+
+        text = TABLE.render(rows, set(), {"IfStatements.IfStatements.Single()"})
+
+        self.assertIn("| Runtime | 2 | 0.50 | 2.00 |", text)
+        self.assertIn("| All | 2 | 0.50 | 2.00 |", text)
+        self.assertIn("| `IfStatements.IfStatements.Single()` ‡ | 1.0 | 1.0 | 100.0 | 1.00 | 0.01 |", text)
+
     def test_reads_only_cases_every_runtime_timed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             results = Path(directory) / "results.tsv"
@@ -65,6 +74,12 @@ class TableTests(unittest.TestCase):
 
         self.assertEqual(2, len(removed))
         self.assertIn("PerfLabTests.LowLevelPerf.NewDelegateClassEmptyInstanceFn()", removed)
+
+    def test_reads_the_cases_netwasm_removes(self) -> None:
+        ours = TABLE.read_cases(HARNESS / "netwasm-removed.txt")
+
+        self.assertEqual(10, len(ours))
+        self.assertIn("IfStatements.IfStatements.SingleArray()", ours)
 
 
 class ExclusionTests(unittest.TestCase):

@@ -14,15 +14,17 @@ namespace NetWasm.Compiler.Analysis;
 // field, token and string references, delegate creation, dispatch sites, implicit exceptions), the receiver flow's and
 // the module planners'. Folding erases what the branches it decides cut off; this catches what the managed optimizer
 // leaves after it, such as the code after an inlined callee that never returns.
-internal static class UnreachableCodeEraser
+internal sealed class UnreachableCodeEraser(IUnreachableInstructionEraser instructions) : IUnreachableCodeEraser
 {
+    private readonly IUnreachableInstructionEraser _instructions = instructions ?? throw new ArgumentNullException(nameof(instructions));
+
     // The proofs the body carries speak of its reachable instructions, which erasure keeps as they are (the same
     // instructions, at the same offsets), so a proof that described the body describes the erased one.
-    public static CilMethodBody Erase(CilMethodBody body, ControlFlowGraph graph)
+    public CilMethodBody Erase(CilMethodBody body, ControlFlowGraph graph)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(graph);
-        var erased = UnreachableInstructionRewriter.Erase(body, graph);
+        var erased = _instructions.Erase(body, graph);
         if (ReferenceEquals(erased, body)) return body;
         return erased with
         {

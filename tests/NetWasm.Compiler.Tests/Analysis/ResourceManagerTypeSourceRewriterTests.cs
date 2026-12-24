@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Symbols;
 
 namespace NetWasm.Compiler.Tests.Analysis;
 
@@ -52,7 +53,7 @@ public sealed class ResourceManagerTypeSourceRewriterTests
     private static ResourceManagerTypeSourceRewriter Rewriter(bool withHandleConstructor, string @namespace)
     {
         var fakes = new Fakes(withHandleConstructor, @namespace);
-        return new(fakes, fakes, fakes, fakes, fakes);
+        return new(fakes, fakes, fakes, fakes, fakes, new RuntimeTypeNameReader());
     }
 
     // ldtoken T; call Type.GetTypeFromHandle; newobj ResourceManager(Type); ret

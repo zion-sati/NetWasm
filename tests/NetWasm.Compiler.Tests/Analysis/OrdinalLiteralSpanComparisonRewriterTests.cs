@@ -242,12 +242,13 @@ public sealed class OrdinalLiteralSpanComparisonRewriterTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => new OrdinalLiteralSpanComparisonRewriter(null!, new Helpers()));
-        Assert.Throws<ArgumentNullException>(() => new OrdinalLiteralSpanComparisonRewriter(new Calls(), null!));
+        Assert.Throws<ArgumentNullException>(() => new OrdinalLiteralSpanComparisonRewriter(null!, new Helpers(), new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new OrdinalLiteralSpanComparisonRewriter(new Calls(), null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new OrdinalLiteralSpanComparisonRewriter(new Calls(), new Helpers(), null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
-    private static OrdinalLiteralSpanComparisonRewriter Rewriter() => new(new Calls(), new Helpers());
+    private static OrdinalLiteralSpanComparisonRewriter Rewriter() => new(new Calls(), new Helpers(), new NonFallthroughEntryFinder());
 
     private static CliTypeIdentity Span(CliTypeIdentity element) =>
         CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Core, "System", "ReadOnlySpan`1", true), [element]);

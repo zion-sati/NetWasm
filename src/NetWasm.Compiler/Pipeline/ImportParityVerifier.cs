@@ -14,9 +14,12 @@ internal interface IImportParityVerifier
     void Verify(ReachableProgram program, ReachableProgram reference, ISymbolFormatter symbols);
 }
 
-// An optimization level never changes which host imports a program has (WIT, JavaScript and native import methods):
-// a host that withholds a capability would reject one level and run another. Fails naming each import only one of
-// the two programs reaches, with how that program reached it.
+// An optimization level never changes which host imports a program has (WIT and JavaScript imports, and native imports
+// with Wasm import linkage, which the host supplies): a host that withholds a capability would reject one level and
+// run another. Any other native import is no host import: it binds to a library the module links (libc, which also
+// gives Math and MathF their libm, or a NativeLibrary item) or compiles to a body that throws (NativeLibraryBinding),
+// so a level that removes a call to it changes no import the host sees. Fails naming each import only one of the two
+// programs reaches, with how that program reached it.
 internal sealed class ImportParityVerifier : IImportParityVerifier
 {
     public void Verify(ReachableProgram program, ReachableProgram reference, ISymbolFormatter symbols)
@@ -43,7 +46,7 @@ internal sealed class ImportParityVerifier : IImportParityVerifier
         var imports = new Dictionary<EntityKey, MethodDefinitionModel>();
         foreach (var method in program.WitImportMethods.Concat(program.JSImportMethods).Concat(program.MethodInstances.Values
             .Select(instance => instance.Definition)
-            .Where(definition => definition.NativeImport is not null)))
+            .Where(definition => definition.NativeImport is { HasWasmImportLinkage: true })))
         {
             imports.TryAdd(method.Key, method);
         }

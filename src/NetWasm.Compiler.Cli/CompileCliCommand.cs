@@ -19,6 +19,7 @@ internal sealed class CompileCliCommand(
     IManagedEntryPointReader entryPoints,
     ICompilerArtifactWriter artifacts,
     IManagedCompilerOptimizationOverridesParser optimizationOverrides,
+    IManagedOptimizationModeResolver optimizationModes,
     IConsole console) : ICompilerCliCommand
 {
     // What each target compiles its entry point as.
@@ -39,6 +40,8 @@ internal sealed class CompileCliCommand(
         throw new ArgumentNullException(nameof(artifacts));
     private readonly IManagedCompilerOptimizationOverridesParser _optimizationOverrides = optimizationOverrides ??
         throw new ArgumentNullException(nameof(optimizationOverrides));
+    private readonly IManagedOptimizationModeResolver _optimizationModes = optimizationModes ??
+        throw new ArgumentNullException(nameof(optimizationModes));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public string Name => string.Empty;
@@ -87,7 +90,12 @@ internal sealed class CompileCliCommand(
             options.ManagedUnwrittenStaticFieldFolding,
             options.ManagedConditionalSelects,
             options.ManagedByRefNullCheckElimination,
-            options.ManagedKnownArgumentSpecialization);
+            options.ManagedKnownArgumentSpecialization,
+            options.ManagedDeadLoopDeletion,
+            options.ManagedTailRecursionElimination,
+            options.ManagedDeadValueElimination,
+            options.ManagedStaticPreinitialization,
+            options.ManagedConstantMathFolding);
         if (options.TypeNames == TypeNameScope.None && options.TypeSymbols is not null)
         {
             throw CliOptionException.Create("-typenames:None writes no type-symbols sidecar; remove -typesymbols");
@@ -135,7 +143,8 @@ internal sealed class CompileCliCommand(
             ReferenceOrigins = options.ReferenceOrigins,
             Collector = options.Collector,
             PlainCoreModule = options.Target == NwcTarget.CoreModule,
-            CompiledUnits = CompiledUnits(Environment.GetEnvironmentVariable("NETWASM_COMPILED_UNITS"), options),
+            CompiledUnits = CompiledUnits(Environment.GetEnvironmentVariable("NETWASM_COMPILED_UNITS"), options,
+                _optimizationModes.Resolve(options.Optimization)),
             VerifyCompiledUnits = VerifiesCompiledUnits(Environment.GetEnvironmentVariable("NETWASM_COMPILED_UNITS"), options),
             CodeSplitting = options.CodeSplitting,
         });
@@ -171,13 +180,13 @@ internal sealed class CompileCliCommand(
     // Whether nwc writes its stage timings: -timings+, or NETWASM_COMPILE_TIMINGS=1 for every compile a build runs.
     internal static bool Timings(string? environment, CompileCliOptions options) => environment == "1" || options.Timings;
 
-    internal static bool CompiledUnits(string? environment, CompileCliOptions options) => environment switch
-    {
-        "0" => false,
-        "1" or "verify" => true,
-        // Verifying units asks for them; otherwise they are on where builds compile for speed.
-        _ => options.CompiledUnits ?? (options.VerifyCompiledUnits ||
-            options.Optimization is NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O0 or
-                NetWasm.Compiler.ComponentModel.FinalWasmOptimization.None),
-    };
+    internal static bool CompiledUnits(
+        string? environment, CompileCliOptions options, ManagedOptimizationMode mode) => environment switch
+        {
+            "0" => false,
+            "1" or "verify" => true,
+            // Verifying units asks for them; otherwise they are on where builds compile for speed.
+            _ => options.CompiledUnits ?? (options.VerifyCompiledUnits ||
+                mode == ManagedOptimizationMode.Development),
+        };
 }

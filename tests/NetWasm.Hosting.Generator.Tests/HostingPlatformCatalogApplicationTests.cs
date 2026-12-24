@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Hosting.Capabilities;
 using NetWasm.Hosting.Generator;
@@ -59,15 +60,19 @@ public sealed class HostingPlatformCatalogApplicationTests
         Assert.Throws<ArgumentNullException>(() => application.Run([], null!, writer));
         Assert.Throws<ArgumentNullException>(() => application.Run([], writer, null!));
         Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
-            null!, fixture.Documents, fixture.Catalogs, fixture.Projector, fixture.Writer));
+            null!, fixture.Documents, fixture.Catalogs, fixture.Projector, fixture.Writer, fixture.Files, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
-            fixture.Files, null!, fixture.Catalogs, fixture.Projector, fixture.Writer));
+            fixture.Files, null!, fixture.Catalogs, fixture.Projector, fixture.Writer, fixture.Files, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
-            fixture.Files, fixture.Documents, null!, fixture.Projector, fixture.Writer));
+            fixture.Files, fixture.Documents, null!, fixture.Projector, fixture.Writer, fixture.Files, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
-            fixture.Files, fixture.Documents, fixture.Catalogs, null!, fixture.Writer));
+            fixture.Files, fixture.Documents, fixture.Catalogs, null!, fixture.Writer, fixture.Files, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
-            fixture.Files, fixture.Documents, fixture.Catalogs, fixture.Projector, null!));
+            fixture.Files, fixture.Documents, fixture.Catalogs, fixture.Projector, null!, fixture.Files, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
+            fixture.Files, fixture.Documents, fixture.Catalogs, fixture.Projector, fixture.Writer, null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() => new HostingPlatformCatalogApplication(
+            fixture.Files, fixture.Documents, fixture.Catalogs, fixture.Projector, fixture.Writer, fixture.Files, null!));
     }
 
     [Fact]
@@ -143,7 +148,7 @@ public sealed class HostingPlatformCatalogApplicationTests
         }
 
         public HostingPlatformCatalogApplication Create(
-            ITextFileStore? files = default,
+            ITextFileReader? files = default,
             IWitDocumentJsonReader? documents = default,
             IWitInterfaceCatalogBuilder? catalogs = default,
             IHostingPlatformCatalogProjector? projector = default,
@@ -152,10 +157,12 @@ public sealed class HostingPlatformCatalogApplicationTests
                 documents ?? Documents,
                 catalogs ?? Catalogs,
                 projector ?? Projector,
-                writer ?? Writer);
+                writer ?? Writer,
+                Files,
+                new WitWorldSelector(new WitWorldSpecifierFormatter()));
     }
 
-    private sealed class RecordingFiles : ITextFileStore
+    private sealed class RecordingFiles : ITextFileReader, ITextFileWriter
     {
         public Dictionary<string, string> Values { get; } = [];
         public Dictionary<string, string> Writes { get; } = [];

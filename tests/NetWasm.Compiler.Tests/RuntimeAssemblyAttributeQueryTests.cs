@@ -196,7 +196,7 @@ public sealed class RuntimeAssemblyAttributeQueryTests
         }
         var main = new MethodDefinitionModel(new(Entry, 0x06000001), new(Entry, 0x02000001), "Main", true,
             new(CliTypeIdentity.FromStackKind(CliValueKind.Void), []), 0);
-        return new(entryPoint ? main : null, methods, [new(Other, 0x02000002)], [], [], [], [], [],
+        return new(entryPoint ? main : null, methods.ToProgramDictionary(), [new(Other, 0x02000002)], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
     }
 

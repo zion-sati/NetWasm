@@ -9,8 +9,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis;
 
 internal sealed class InitializeArrayCallRewriter(
-    ICalledMethodResolver calledMethods,
-    ISymbolFormatter symbols) : IMethodRewriteRule
+    ICalledMethodResolver calledMethods) : IMethodRewriteRule
 {
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -27,8 +26,7 @@ internal sealed class InitializeArrayCallRewriter(
             }
             var target = calledMethods.Resolve(call);
             if (target is null ||
-                symbols.Format(target.Definition.DeclaringType) !=
-                    "System.Runtime.CompilerServices.RuntimeHelpers" ||
+                target.DeclaringType.CoreLibFullName != "System.Runtime.CompilerServices.RuntimeHelpers" ||
                 target.Definition.Name != "InitializeArray")
             {
                 continue;

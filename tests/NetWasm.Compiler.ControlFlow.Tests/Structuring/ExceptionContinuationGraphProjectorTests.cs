@@ -14,8 +14,9 @@ public sealed class ExceptionContinuationGraphProjectorTests
     public void ProjectRejectsNullGraph()
     {
         var projector = Assert.IsAssignableFrom<IExceptionContinuationGraphProjector>(
-            new ExceptionContinuationGraphProjector());
+            new ExceptionContinuationGraphProjector(new CatchContinuationFinder()));
         Assert.Throws<ArgumentNullException>(() => projector.Project(null!));
+        Assert.Throws<ArgumentNullException>(() => new ExceptionContinuationGraphProjector(null!));
     }
 
     [Fact]
@@ -36,7 +37,7 @@ public sealed class ExceptionContinuationGraphProjectorTests
             [0, 1, 2, 3, 4, 5, 7, 8]);
 
         var projector = Assert.IsAssignableFrom<IExceptionContinuationGraphProjector>(
-            new ExceptionContinuationGraphProjector());
+            new ExceptionContinuationGraphProjector(new CatchContinuationFinder()));
         var projected = projector.Project(graph);
 
         Assert.Equal<int>([1, 7, 8], projected.Successors[0]);
@@ -68,7 +69,7 @@ public sealed class ExceptionContinuationGraphProjectorTests
             [0, 1]);
 
         var projector = Assert.IsAssignableFrom<IExceptionContinuationGraphProjector>(
-            new ExceptionContinuationGraphProjector());
+            new ExceptionContinuationGraphProjector(new CatchContinuationFinder()));
         var projected = projector.Project(graph);
 
         Assert.Empty(projected.Successors[0]);
@@ -94,7 +95,7 @@ public sealed class ExceptionContinuationGraphProjectorTests
             [0, 1, 2, 3, 4, 5, 6, 7]);
 
         var projector = Assert.IsAssignableFrom<IExceptionContinuationGraphProjector>(
-            new ExceptionContinuationGraphProjector());
+            new ExceptionContinuationGraphProjector(new CatchContinuationFinder()));
         var projected = projector.Project(graph);
 
         Assert.Equal<int>([1, 7], projected.Successors[0]);
@@ -110,7 +111,7 @@ public sealed class ExceptionContinuationGraphProjectorTests
         var graph = Graph([], [I(0, CilOperation.Return)], [0]);
 
         var projector = Assert.IsAssignableFrom<IExceptionContinuationGraphProjector>(
-            new ExceptionContinuationGraphProjector());
+            new ExceptionContinuationGraphProjector(new CatchContinuationFinder()));
         var projected = projector.Project(graph);
 
         Assert.Empty(projected.Successors[0]);

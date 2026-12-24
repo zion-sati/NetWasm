@@ -370,7 +370,7 @@ public sealed class UnitTargetViewTests
         // A guard's answer names whether it calls the definition or a constructed owner.
         Assert.NotEqual(recorded[(UnitQueryKind.StaticInitializerGuard, "direct")].Answer,
             recorded[(UnitQueryKind.StaticInitializerGuard, "constructed")].Answer);
-        Assert.Contains((UnitQueryKind.ExceptionMetadata, UnitTargetViews.ExceptionGroupKeyText(group)), recorded.Keys);
+        Assert.Contains((UnitQueryKind.ExceptionMetadata, UnitTargetKeys.ExceptionGroup(group)), recorded.Keys);
         Assert.Contains((UnitQueryKind.StackTraceLocationSymbols, "9"), recorded.Keys);
     }
 
@@ -453,67 +453,5 @@ public sealed class UnitTargetViewTests
     private sealed class NoFields : IFieldRepository
     {
         public FieldDefinitionModel GetField(EntityKey key) => throw new NotSupportedException();
-    }
-}
-
-// Under verification each restored or replayed body is emitted too, and any difference from
-// emission fails the compile, naming what differs.
-public sealed class UnitVerificationTests
-{
-    private static ManagedBodyEmission Emission(byte[] body, Func<WasmFunctionDefinition, WasmFunctionDefinition>? function = null,
-        string environment = "", int instructions = 3, int blocks = 1) => new(
-        (function ?? (definition => definition))(new("Program_Run", WasmFunctionType.Create(CliValueKind.I4), body)),
-        environment, FilterEnvironmentLayout.Empty,
-        new("Program::Run", "Program::Run", new(body, instructions, 0, null, "Program::Run", FilterEnvironmentLayout.Empty,
-            ImmutableDictionary<int, int>.Empty.Add(0, blocks))));
-
-    [Fact]
-    public void ARestoredUnitThatMatchesEmissionIsTaken()
-    {
-        var emitted = Emission([0x00, 0x0B]);
-        var restored = Emission([0x00, 0x0B]);
-
-        Assert.Same(restored, NetWasm.Compiler.Wasm.Emission.Methods.ManagedBodyBatchEmitter.Verified("Program::Run", restored, emitted));
-        Assert.Same(emitted, NetWasm.Compiler.Wasm.Emission.Methods.ManagedBodyBatchEmitter.Verified("Program::Run", null, emitted));
-    }
-
-    public static TheoryData<string> Differences => new()
-    {
-        "name", "type", "body", "inlining", "call sites", "environment key", "instruction count", "block counts",
-    };
-
-    [Theory]
-    [MemberData(nameof(Differences))]
-    public void ARestoredUnitThatDiffersFromEmissionFailsTheCompile(string difference)
-    {
-        var emitted = Emission([0x00, 0x01, 0x0B]);
-        var restored = difference switch
-        {
-            "name" => Emission([0x00, 0x01, 0x0B], function => function with { Name = "Other" }),
-            "type" => Emission([0x00, 0x01, 0x0B], function => function with { Type = WasmFunctionType.Create(CliValueKind.I8) }),
-            "body" => Emission([0x00, 0x00, 0x0B]),
-            "inlining" => Emission([0x00, 0x01, 0x0B], function => function with { IsNoInlining = true }),
-            "call sites" => Emission([0x00, 0x01, 0x0B], function => function with { CallSites = [5] }),
-            "environment key" => Emission([0x00, 0x01, 0x0B], environment: "env"),
-            "instruction count" => Emission([0x00, 0x01, 0x0B], instructions: 4),
-            _ => Emission([0x00, 0x01, 0x0B], blocks: 2),
-        };
-
-        var failure = Assert.Throws<InvalidOperationException>(() =>
-            NetWasm.Compiler.Wasm.Emission.Methods.ManagedBodyBatchEmitter.Verified("Program::Run", restored, emitted));
-
-        Assert.Contains($"restored a {difference} that differs from emission", failure.Message, StringComparison.Ordinal);
-        Assert.Equal(difference == "body", failure.Message.Contains("at byte 1", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void AReplayedBodyThatDiffersFromEmissionFailsTheCompile()
-    {
-        NetWasm.Compiler.Wasm.Emission.Methods.ManagedBodyBatchEmitter.RequireReplayedBody("Program::Run", [0x00, 0x0B], [0x00, 0x0B]);
-
-        var failure = Assert.Throws<InvalidOperationException>(() =>
-            NetWasm.Compiler.Wasm.Emission.Methods.ManagedBodyBatchEmitter.RequireReplayedBody("Program::Run", [0x00, 0x0B], [0x00, 0x01]));
-
-        Assert.Contains("differs from emission at byte 1", failure.Message, StringComparison.Ordinal);
     }
 }

@@ -30,6 +30,7 @@ internal static class PackagingServiceCollectionExtensions
         services.AddSingleton<IComponentPackager, ComponentPackager>();
         services.AddSingleton<IWitWorldSpecifierFormatter,
             WitWorldSpecifierFormatter>();
+        services.AddSingleton<IWitWorldSelector, WitWorldSelector>();
         services.AddSingleton<IComponentBuilder, ComponentBuilder>();
         return services;
     }

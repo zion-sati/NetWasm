@@ -16,7 +16,7 @@ namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 // converting it: SafeHandle and CriticalHandle values, results and by-reference parameters, HandleRef values and arrays
 // of blittable elements, which it pins; and it converts bool and char values, by value, by reference and as results,
 // string arguments, and structs holding a bool or char through their native copy, as desktop .NET does on Unix
-// (NativeScalarMarshalling, NativeStringMarshalling, NativeStructLayouts). Anything else
+// (NativeScalarMarshalling, NativeStringMarshalling, NativeStructLayoutPlanner). Anything else
 // desktop .NET's runtime marshalling converts (string results, strings by reference, StringBuilder, delegates, classes
 // with layout, arrays that need their elements converted) is outside NetWasm's native profile and fails the build where
 // a program reaches it.
@@ -54,9 +54,9 @@ internal sealed class NativeMarshallingClassifier(
     private NativeArgumentStreams? StructArgument(int argument, CliTypeIdentity type, CliTypeIdentity native,
         NativeImportDeclaration import, string method)
     {
-        type = Unmodified(type);
+        type = type.Unmodified();
         var byReference = type.Shape == CliTypeShape.ManagedByReference;
-        var value = Unmodified(byReference ? type.ElementType! : type);
+        var value = (byReference ? type.ElementType! : type).Unmodified();
         if (!NativeMarshallingStubSignature.IsStruct(value) || native.Equals(type))
             return null;
         var flow = import.ParameterFlows[argument];
@@ -70,7 +70,7 @@ internal sealed class NativeMarshallingClassifier(
     private NativeResultStreams? StructResult(CliTypeIdentity type, MethodSignatureModel native, bool throughPointer,
         NativeImportDeclaration import, string method)
     {
-        type = Unmodified(type);
+        type = type.Unmodified();
         if (!NativeMarshallingStubSignature.IsStruct(type) || !throughPointer && native.ReturnSignatureType.Equals(type))
             return null;
         return StructResultMarshaller.Plan(type, Copier(type, import.Attributes, method),
@@ -85,8 +85,8 @@ internal sealed class NativeMarshallingClassifier(
     private NativeArgumentStreams Argument(int argument, CliTypeIdentity type, NativeParameterFlow flow,
         UnmanagedType? marshalAs, MethodImportAttributes attributes, string method)
     {
-        type = Unmodified(type);
-        if (type.Shape == CliTypeShape.ManagedByReference && Unmodified(type.ElementType!) is var scalar &&
+        type = type.Unmodified();
+        if (type.Shape == CliTypeShape.ManagedByReference && type.ElementType!.Unmodified() is var scalar &&
             NativeScalarMarshalling.Converts(scalar))
         {
             // By reference without [In] or [Out] is both, as on desktop .NET.
@@ -107,7 +107,7 @@ internal sealed class NativeMarshallingClassifier(
         {
             throw Unsupported(method, mismatch);
         }
-        if (type.Shape == CliTypeShape.ManagedByReference && Unmodified(type.ElementType!) is var element &&
+        if (type.Shape == CliTypeShape.ManagedByReference && type.ElementType!.Unmodified() is var element &&
             !element.IsValueType)
         {
             var kind = Handle(element) ?? throw Unsupported(method,
@@ -151,7 +151,7 @@ internal sealed class NativeMarshallingClassifier(
     private NativeResultStreams Result(CliTypeIdentity type, UnmanagedType? marshalAs, MethodImportAttributes attributes,
         string method)
     {
-        type = Unmodified(type);
+        type = type.Unmodified();
         if (NativeScalarMarshalling.Converts(type))
         {
             return ConvertingResultMarshaller.Plan(type, Scalar(type, marshalAs, attributes, method), Conversions(attributes));
@@ -230,7 +230,7 @@ internal sealed class NativeMarshallingClassifier(
     // explicit layout whose fields are all blittable. bool and char take conversion under runtime marshalling.
     private bool IsBlittable(CliTypeIdentity type, HashSet<CliTypeIdentity> active)
     {
-        type = Unmodified(type);
+        type = type.Unmodified();
         if (type.Shape is CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer)
         {
             return true;
@@ -257,15 +257,6 @@ internal sealed class NativeMarshallingClassifier(
 
     // The compilation's value types, for a struct's native layout.
 
-
-    private static CliTypeIdentity Unmodified(CliTypeIdentity type)
-    {
-        while (type.Shape == CliTypeShape.Modified)
-        {
-            type = type.ElementType!;
-        }
-        return type;
-    }
 
     private static CompilerException Unsupported(string method, string message) =>
         new(new(DiagnosticCode.NativeInterop, message, method));

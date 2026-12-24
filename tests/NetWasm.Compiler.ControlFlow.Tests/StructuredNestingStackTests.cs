@@ -85,7 +85,7 @@ public sealed class StructuredNestingStackTests
     [Theory]
     [MemberData(nameof(SearchedContainers))]
     public void EndFinallyPlacementCostsNoFrameALevel(DraftNesting container) =>
-        AssertNoFrameALevel(container, body => EndFinallyPlacement.EndLast(body));
+        AssertNoFrameALevel(container, body => new EndFinallyPlacer().Place(body));
 
     // An exception group's code is walked on the same heap stack as the code around its region.
     [Fact]
@@ -219,7 +219,7 @@ public sealed class StructuredNestingStackTests
     private static int DeepestFrames(ReducibleNesting nesting, int depth)
     {
         var frames = new FrameRecordingBranches();
-        Assert.NotNull(new ReducibleControlFlowStructurer(frames, frames, new IrreducibleCycleSplitter())
+        Assert.NotNull(new ReducibleControlFlowStructurer(frames, frames, new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(ControlFlowTestSupport.Validate(ReducibleNest(nesting, depth))));
         return frames.Deepest;
     }
@@ -318,7 +318,7 @@ public sealed class StructuredNestingStackTests
     [Theory]
     [MemberData(nameof(StructuredContainers))]
     public void TargetValidationCostsNoFrameALevel(StructuredNesting container) =>
-        AssertNoFrameALevel(container, method => new StructuredTargetValidator().Validate(method));
+        AssertNoFrameALevel(container, method => StructuredTargetValidatorFactory.Create().Validate(method));
 
     [Theory]
     [MemberData(nameof(StructuredContainers))]
@@ -328,7 +328,7 @@ public sealed class StructuredNestingStackTests
     [Theory]
     [MemberData(nameof(StructuredContainers))]
     public void ExceptionValidationCostsNoFrameALevel(StructuredNesting container) =>
-        AssertNoFrameALevel(container, method => new StructuredExceptionValidator().Validate(method));
+        AssertNoFrameALevel(container, method => new StructuredExceptionValidatorFactory().Create().Validate(method));
 
     [Theory]
     [MemberData(nameof(StructuredContainers))]

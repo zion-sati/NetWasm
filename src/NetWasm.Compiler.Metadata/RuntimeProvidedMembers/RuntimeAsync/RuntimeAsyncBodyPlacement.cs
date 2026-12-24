@@ -12,14 +12,14 @@ internal interface IRuntimeAsyncBodyPlacement
     bool Separates(MethodDefinitionModel method);
 }
 
-// A compilation that takes whole-program facts (O2, O3, Os, Oz) separates every body a method has: there
+// A compilation that takes whole-program facts (O1 and above) separates every body a method has: there
 // RuntimeAsync.ContextsMayChange folds, so a direct await calls the body with no request and no entry.
 internal sealed class SeparateRuntimeAsyncBodies : IRuntimeAsyncBodyPlacement
 {
     public bool Separates(MethodDefinitionModel method) => method.RuntimeAsyncBody is not null;
 }
 
-// Any other (None, O0, O1) separates none: nothing folds the question, so every direct await would reach the entry
+// Any other (None, O0) separates none: nothing folds the question, so every direct await would reach the entry
 // through its request and pay the entry's call on top of what the method did before. Every method runs its own body.
 internal sealed class NoSeparateRuntimeAsyncBodies : IRuntimeAsyncBodyPlacement
 {

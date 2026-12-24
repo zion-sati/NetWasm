@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -12,10 +13,12 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // once a fold makes b a constant (an unwritten field's default), `if (a || b)` is a br carrying that constant into the
 // branch that tests the joined value, where no fold of a single block sees it. Each br is threaded on its own, so the
 // other paths into the branch keep it. A br that is itself a branch target is left alone (a path may reach it without
-// the push before it). A br and its target share a protected region, as do a branch and its targets, so the threaded
-// br stays inside its region.
-internal sealed class ConstantBranchThreader : IMethodRewriteRule
+// the push before it). A br and its target share a protected region, as do a branch and its target. The code after a
+// branch may start a try, which is entered only by falling into it, so a br the test would send there stays.
+internal sealed class ConstantBranchThreader(IBranchTargetFinder branchTargets) : IMethodRewriteRule
 {
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -28,11 +31,10 @@ internal sealed class ConstantBranchThreader : IMethodRewriteRule
         }
         if (!candidate) return body;
         var index = new Dictionary<int, int>(instructions.Length);
-        var entered = new HashSet<int>();
+        var entered = _branchTargets.Find(instructions);
         for (var position = 0; position < instructions.Length; position++)
         {
             index[instructions[position].Offset] = position;
-            if (instructions[position].Operand is CilOperand.BranchTarget { Offset: var target }) entered.Add(target);
         }
         CilInstruction[]? rewritten = null;
         for (var position = 1; position < instructions.Length; position++)
@@ -42,17 +44,19 @@ internal sealed class ConstantBranchThreader : IMethodRewriteRule
             {
                 continue;
             }
-            // Every branch names an instruction (ControlTargets), and a conditional branch falls through to the next.
+            // Every branch names an instruction (IControlTargetFinder), and a conditional branch falls through to the next.
             var test = instructions[index[join]];
             if (test is not { Operation: CilOperation.BranchIfTrue or CilOperation.BranchIfFalse, Operand: CilOperand.BranchTarget { Offset: var taken } })
             {
                 continue;
             }
             var goes = (value != 0) == (test.Operation == CilOperation.BranchIfTrue);
+            var lands = goes ? taken : instructions[index[join] + 1].Offset;
+            if (!goes && body.ExceptionRegions.Any(region => region.TryOffset == lands)) continue;
             rewritten ??= [.. instructions];
             rewritten[position] = rewritten[position] with
             {
-                Operand = new CilOperand.BranchTarget(goes ? taken : instructions[index[join] + 1].Offset),
+                Operand = new CilOperand.BranchTarget(lands),
             };
             rewritten[position - 1] = rewritten[position - 1] with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
         }

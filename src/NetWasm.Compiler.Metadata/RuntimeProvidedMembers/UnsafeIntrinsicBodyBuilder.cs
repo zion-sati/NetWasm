@@ -19,7 +19,7 @@ internal sealed class UnsafeIntrinsicBodyBuilder : IUnsafeIntrinsicBodyBuilder
     public CilMethodBody? Build(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
-        if (method.DeclaringType.FullName != "System.Runtime.CompilerServices.Unsafe")
+        if (method.DeclaringType.CoreLibFullName != "System.Runtime.CompilerServices.Unsafe")
         {
             return null;
         }

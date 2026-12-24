@@ -18,7 +18,7 @@ public sealed class MetadataFieldResolverTests
     {
         using var assets = TestAssets.Create();
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CoreLib);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
         var candidate = assembly.Reader.MemberReferences
             .Select(handle => TryGetFieldReference(assembly, provider, handle))
             .OfType<FieldReferenceCandidate>()
@@ -89,7 +89,7 @@ public sealed class MetadataFieldResolverTests
     {
         using var assets = TestAssets.Create();
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CoreLib);
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader);
         var handle = assembly.Reader.MemberReferences
             .First(candidate => TryGetFieldReference(assembly, provider, candidate) is not null);
         var emptyType = new TypeDefinitionModel(

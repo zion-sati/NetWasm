@@ -7,6 +7,7 @@ using NetWasm.Hosting.Build.Deployment;
 using NetWasm.Hosting.Build.Execution;
 using NetWasm.Hosting.Deployment;
 using NetWasm.Hosting.Execution;
+using NetWasm.Toolchain.Manifest;
 using NetWasm.Toolchain.Prerequisites;
 using NetWasm.Toolchain.Resolution;
 
@@ -59,7 +60,15 @@ public static class HostingBuildComposition
             executableResolver,
             new ProcessHostToolCompatibilityProbe(),
             new HostToolCompatibilityValidatorResolver(HostToolIds.Known, registrations),
-            new ToolchainPackagePathResolver(),
+            new ToolchainPackagePathResolver(
+                new FilePresenceChecker(),
+                new JsonToolchainManifestReader(),
+                new ToolchainPathResolversFactory(
+                    new FilePresenceChecker(),
+                    new Sha256ArtifactDigestVerifier(),
+                    new JcoClosureIntegrityVerifier(),
+                    new HostingBundleClosureIntegrityVerifier()),
+                new ToolchainPackageIdentityVerifier()),
             new HostToolsPackageResolver(
                 new PhysicalHostToolsPackageFileReader(),
                 new JsonHostToolsPackageManifestReader()),

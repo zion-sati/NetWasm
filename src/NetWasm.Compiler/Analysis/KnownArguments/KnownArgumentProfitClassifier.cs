@@ -137,7 +137,7 @@ internal sealed class KnownArgumentProfitClassifier(
                 return CalleeUses.None;
             }
             var analyzed = _analyzer.Analyze(body,
-                Enumerable.Range(0, callee.Signature.ParameterTypes.Length + (callee.Definition.IsStatic ? 0 : 1)));
+                Enumerable.Range(0, callee.ArgumentCount));
             return new(argument => _uses.Find(body, analyzed.Validated, analyzed.Origins, argument) is { IsDefault: false } found
                     ? [.. found.Where(use => analyzed.ReadsEntryValue(use.Load))]
                     : default,

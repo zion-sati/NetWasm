@@ -30,7 +30,7 @@ public sealed class CompilerArtifactManifestTests
         var layout = directory.Write("runtime-layout.json", "layout");
         var request = CreateRequest(directory.Path, input, reference, core, layout);
 
-        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator()).Build(request);
+        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver()).Build(request);
 
         Assert.Equal(1, result.Manifest.SchemaVersion);
         Assert.Equal("wasm64", result.Manifest.Target);
@@ -64,7 +64,7 @@ public sealed class CompilerArtifactManifestTests
         var core = directory.Write("app.core.wasm", "wasm");
         var layout = directory.Write("runtime-layout.json", "layout");
         var request = CreateRequest(directory.Path, input, input, core, layout);
-        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator());
+        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
 
         var first = builder.Build(request).Manifest;
         var second = builder.Build(request).Manifest;
@@ -92,7 +92,7 @@ public sealed class CompilerArtifactManifestTests
                 "Never")),
         };
         var builder = new CompilerArtifactManifestBuilder(
-            new Sha256ArtifactFileDigestCalculator());
+            new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
 
         var published = builder.Build(request with
         {
@@ -122,7 +122,7 @@ public sealed class CompilerArtifactManifestTests
         File.WriteAllText(core, "wasm");
         var request = CreateRequest(project, external, external, core, core);
 
-        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator()).Build(request);
+        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver()).Build(request);
 
         Assert.Equal("external/shared.dll", result.Manifest.Inputs[0].Path);
     }
@@ -135,7 +135,7 @@ public sealed class CompilerArtifactManifestTests
         var core = directory.Write("app.core.wasm", "wasm");
         var layout = directory.Write("runtime-layout.json", "layout");
         var request = CreateRequest(directory.Path, input, input, core, layout);
-        var manifest = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator()).Build(request).Manifest;
+        var manifest = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver()).Build(request).Manifest;
         var path = Path.Combine(directory.Path, "nested", "manifest.json");
 
         new CompilerArtifactManifestWriter().Write(new(path, manifest));
@@ -159,7 +159,7 @@ public sealed class CompilerArtifactManifestTests
         var layout = directory.Write("runtime-layout.json", "layout");
         var manifestPath = Path.Combine(directory.Path, "manifest.json");
         var request = CreateRequest(directory.Path, input, input, core, layout) with { ManifestPath = manifestPath };
-        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator());
+        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
         var manifest = builder.Build(request).Manifest;
         new CompilerArtifactManifestWriter().Write(new(manifestPath, manifest));
         File.AppendAllText(core, "changed");
@@ -184,7 +184,7 @@ public sealed class CompilerArtifactManifestTests
             ManifestPath = manifestPath,
             Inputs = [new(kind, input)],
         };
-        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator());
+        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
         new CompilerArtifactManifestWriter().Write(new(manifestPath, builder.Build(request).Manifest));
         File.AppendAllText(input, "changed");
 
@@ -209,7 +209,7 @@ public sealed class CompilerArtifactManifestTests
         var core = Path.Combine(project, "app.core.wasm");
         File.WriteAllText(core, "wasm");
 
-        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator())
+        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver())
             .Build(CreateRequest(link, input, input, core, core));
 
         Assert.All(result.Manifest.Inputs, static entry => Assert.Equal("app.dll", entry.Path));
@@ -226,7 +226,7 @@ public sealed class CompilerArtifactManifestTests
         File.WriteAllText(Path.Combine(project, "app.dll"), "input");
         File.WriteAllText(Path.Combine(project, "app.core.wasm"), "wasm");
         var manifestPath = Path.Combine(project, "manifest.json");
-        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator());
+        var builder = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
         var built = CreateRequest(project, "app.dll", "app.dll", "app.core.wasm", "app.core.wasm") with { ManifestPath = manifestPath };
         new CompilerArtifactManifestWriter().Write(new(manifestPath, builder.Build(built).Manifest));
         var linked = Path.Combine(link, "app.dll");
@@ -249,7 +249,7 @@ public sealed class CompilerArtifactManifestTests
         directory.Write("app.dll", "input");
         directory.Write("app.core.wasm", "wasm");
 
-        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator())
+        var result = new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver())
             .Build(CreateRequest(directory.Path, "app.dll", "app.dll", "app.core.wasm", "app.core.wasm"));
 
         Assert.All(result.Manifest.Inputs, static entry => Assert.Equal("app.dll", entry.Path));
@@ -268,7 +268,7 @@ public sealed class CompilerArtifactManifestTests
             ManifestPath = manifestPath,
         };
         var builder = new CompilerArtifactManifestBuilder(
-            new Sha256ArtifactFileDigestCalculator());
+            new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
         var expected = builder.Build(request);
         new CompilerArtifactManifestWriter().Write(new(manifestPath, expected.Manifest));
         var validator = Assert.IsAssignableFrom<ICompilerArtifactManifestValidator>(
@@ -295,7 +295,7 @@ public sealed class CompilerArtifactManifestTests
             Path.Combine(directory.Path, "layout.json"));
 
         Assert.Throws<FileNotFoundException>(() => new CompilerArtifactManifestBuilder(
-            new Sha256ArtifactFileDigestCalculator()).Build(request));
+            new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver()).Build(request));
     }
 
     private static CompilerArtifactManifestBuildRequest CreateRequest(

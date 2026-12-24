@@ -84,7 +84,7 @@ internal sealed class ByReferenceLocalForwarder(
         var rewritten = instructions.ToBuilder();
         var changed = false;
         // Each load of a lane's holder, which becomes two instructions.
-        var laneLoads = new List<BranchShapes.Span>();
+        var laneLoads = new List<InstructionSpan>();
         foreach (var (_, (stores, loads, addressed)) in candidates)
         {
             if (addressed || stores.Count != 1) continue;
@@ -104,8 +104,8 @@ internal sealed class ByReferenceLocalForwarder(
                 {
                     laneLoads.Add(new(load, load,
                     [
-                        BranchShapes.Synthetic(instructions[load], instructions[vector].Operation, instructions[vector].Operand),
-                        BranchShapes.Synthetic(instructions[load], CilOperation.LoadFieldAddress, instructions[producer].Operand),
+                        InstructionSpans.Synthetic(instructions[load], instructions[vector].Operation, instructions[vector].Operand),
+                        InstructionSpans.Synthetic(instructions[load], CilOperation.LoadFieldAddress, instructions[producer].Operand),
                     ]));
                 }
                 changed = true;
@@ -136,7 +136,7 @@ internal sealed class ByReferenceLocalForwarder(
         if (laneLoads.Count > 0)
         {
             laneLoads.Sort(static (left, right) => left.First.CompareTo(right.First));
-            forwarded = BranchShapes.Splice(forwarded, laneLoads);
+            forwarded = InstructionSpans.Splice(forwarded, laneLoads);
         }
         return new(forwarded, forwardedOthers.ToImmutable());
     }

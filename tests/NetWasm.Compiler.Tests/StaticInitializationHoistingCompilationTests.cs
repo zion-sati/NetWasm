@@ -78,7 +78,7 @@ public sealed class StaticInitializationHoistingCompilationTests
         Assert.NotEqual(CilOperation.LoadStaticFieldAddress, Body("Guarded").Instructions[0].Operation);
         // A read that may throw comes first, so the type checks at its first access, which covers the second.
         var afterARead = Body("AfterAThrowingRead");
-        var accesses = afterARead.Instructions.Where(StaticFieldInitializationClassifier.IsStaticFieldAccess).ToArray();
+        var accesses = afterARead.Instructions.Where(new StaticFieldAccessClassifier().Classify).ToArray();
         Assert.Equal([false, true], accesses.Select(access => afterARead.ArrayBoundsProof?.ProvesInitialized(access.Offset) == true));
         Assert.Equal(504, ExecuteWithNode(compilation.ApplicationModule, assets.Directory, 1));
     }

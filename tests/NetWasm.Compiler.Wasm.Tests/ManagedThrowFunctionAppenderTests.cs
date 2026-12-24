@@ -1,28 +1,34 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class ManagedThrowFunctionAppenderTests
 {
+    private static readonly AssemblyIdentity Assembly = EmitterTestSupport.EntryKey.Assembly;
+
     [Fact]
     public void MissingPlanAppendsNothing()
     {
         var functions = new List<WasmFunctionDefinition>();
+        var finder = new Finder(ImmutableDictionary<int, int>.Empty);
 
-        CreateAppender().Append(
+        CreateAppender(finder: finder).Append(
             functions,
             OptionalFunctionIndex.Missing,
             OptionalFunctionIndex.Missing,
             [],
-            new Indices());
+            new ThrowFunctionIndices());
 
         Assert.Empty(functions);
+        Assert.Equal(0, finder.Calls);
     }
 
     [Theory]
@@ -38,43 +44,61 @@ public sealed class ManagedThrowFunctionAppenderTests
             OptionalFunctionIndex.At(37),
             rethrow ? OptionalFunctionIndex.At(38) : OptionalFunctionIndex.Missing,
             [],
-            new Indices());
+            new ThrowFunctionIndices());
 
         Assert.Equal(
             rethrow ? ["managed.throw", "managed.rethrow"] : ["managed.throw"],
             functions.Select(static function => function.Name));
-        AssertThrowFunction(functions[0], imports.Resolve(RuntimeImportSymbol.BeginThrow));
+        AssertThrowFunction(functions[0], imports.Resolve(RuntimeImportSymbol.BeginThrow), []);
         if (rethrow)
         {
-            AssertThrowFunction(functions[1], imports.Resolve(RuntimeImportSymbol.BeginRethrow));
+            AssertThrowFunction(functions[1], imports.Resolve(RuntimeImportSymbol.BeginRethrow), []);
         }
+    }
+
+    // The getters are found among the emitted methods for managed.throw, which dispatches on them first; managed.rethrow
+    // is thrown without a tag and neither finds nor dispatches.
+    [Fact]
+    public void TheThrowFunctionDispatchesOnTheGettersItIsHandedAndTheRethrowFunctionDoesNot()
+    {
+        var getters = new Dictionary<int, int> { [3] = 50 };
+        var finder = new Finder(getters);
+        var emitter = new Emitter();
+        var functions = new List<WasmFunctionDefinition>();
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var methods = ImmutableArray.Create(new ManagedDefinitionEmission(default!, new(Assembly, 0x06000010)));
+        var indices = new ThrowFunctionIndices();
+
+        CreateAppender(imports, finder, emitter).Append(
+            functions, OptionalFunctionIndex.At(37), OptionalFunctionIndex.At(38), methods, indices);
+
+        Assert.Equal(1, finder.Calls);
+        Assert.Equal(methods, finder.Methods);
+        Assert.Same(indices, finder.Indices);
+        Assert.Same(getters, Assert.Single(emitter.Calls));
+        AssertThrowFunction(functions[0], imports.Resolve(RuntimeImportSymbol.BeginThrow), [WasmOpcodes.Unreachable]);
+        AssertThrowFunction(functions[1], imports.Resolve(RuntimeImportSymbol.BeginRethrow), []);
     }
 
     [Fact]
     public void ConstructorAndAppenderRejectMissingDependencies()
     {
         var imports = WasmRuntimeImports.CreateCatalog();
-
         var writers = new GeneratedFunctionWriterFactory();
-        var layouts = new RecordingLayoutProvider();
-        var program = new Program([]);
-        Assert.Throws<ArgumentNullException>(() =>
-            new ManagedThrowFunctionAppender(null!, imports, layouts, program, program));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ManagedThrowFunctionAppender(writers, null!, layouts, program, program));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ManagedThrowFunctionAppender(writers, imports, null!, program, program));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ManagedThrowFunctionAppender(writers, imports, layouts, null!, program));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ManagedThrowFunctionAppender(writers, imports, layouts, program, null!));
+        var finder = new Finder(ImmutableDictionary<int, int>.Empty);
+        var emitter = new Emitter();
+
+        Assert.Throws<ArgumentNullException>(() => new ManagedThrowFunctionAppender(null!, imports, finder, emitter));
+        Assert.Throws<ArgumentNullException>(() => new ManagedThrowFunctionAppender(writers, null!, finder, emitter));
+        Assert.Throws<ArgumentNullException>(() => new ManagedThrowFunctionAppender(writers, imports, null!, emitter));
+        Assert.Throws<ArgumentNullException>(() => new ManagedThrowFunctionAppender(writers, imports, finder, null!));
         Assert.Throws<ArgumentNullException>(() =>
             CreateAppender(imports).Append(
                 null!,
                 OptionalFunctionIndex.At(0),
                 OptionalFunctionIndex.Missing,
                 [],
-                new Indices()));
+                new ThrowFunctionIndices()));
         Assert.Throws<ArgumentNullException>(() =>
             CreateAppender(imports).Append(
                 [],
@@ -84,34 +108,17 @@ public sealed class ManagedThrowFunctionAppenderTests
                 null!));
     }
 
-    // A check passes its kind's tag; managed.throw calls the CoreLib getter for
-    // it and throws the exception the getter returns, and throws any other
-    // argument as it is. A method of the getter's name on another type is no
-    // getter.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ThrowReplacesTagsWithTheirGettersExceptionsAndTrapsAfterAStopsReport(bool wasm64)
+    // The appender composed of its real actors: a check passes its kind's tag; managed.throw calls the CoreLib getter
+    // for it and throws the exception the getter returns, and throws any other argument as it is.
+    [Fact]
+    public void ComposedOfItsActorsTheThrowFunctionReplacesATagWithItsGettersException()
     {
         var helpers = new EntityKey(Assembly, 0x02000010);
-        var other = new EntityKey(Assembly, 0x02000011);
-        MethodDefinitionModel Method(int token, EntityKey type, string name) =>
-            new(new(Assembly, token), type, name, true, new(CliValueKind.Void, []), 1);
-        var methods = new[]
+        var method = new MethodDefinitionModel(
+            new(Assembly, 0x06000010), helpers, "GetIndexOutOfRangeException", true, new(CliValueKind.Void, []), 1);
+        var program = new ThrowProgram([method])
         {
-            Method(0x06000010, helpers, "GetIndexOutOfRangeException"),
-            Method(0x06000011, other, "GetNullReferenceException"),
-            Method(0x06000012, helpers, "GetNullReferenceException"),
-            Method(0x06000013, helpers, "Unrelated"),
-            Method(0x06000014, helpers, "ReportDispatchMiss"),
-        };
-        var program = new Program(methods)
-        {
-            Types =
-            {
-                [helpers] = new(helpers, "System", "RuntimeExceptionHelpers", false, [], []),
-                [other] = new(other, "Example", "RuntimeExceptionHelpers", false, [], []),
-            },
+            Types = { [helpers] = new(helpers, "System", "RuntimeExceptionHelpers", false, [], []) },
         };
         var imports = WasmRuntimeImports.CreateCatalog();
         var functions = new List<WasmFunctionDefinition>();
@@ -119,37 +126,23 @@ public sealed class ManagedThrowFunctionAppenderTests
         new ManagedThrowFunctionAppender(
             new GeneratedFunctionWriterFactory(),
             imports,
-            new RecordingLayoutProvider(wasm64 ? WasmTargetLayout.Wasm64 : WasmTargetLayout.Wasm32),
-            program,
-            program).Append(
+            new ExceptionGetterFinder(program, program),
+            new ExceptionGetterDispatchEmitter(new RecordingLayoutProvider())).Append(
                 functions,
                 OptionalFunctionIndex.At(37),
                 OptionalFunctionIndex.At(38),
-                [.. methods.Select(static method => new ManagedDefinitionEmission(default!, method.Key))],
-                new Indices
-                {
-                    [new(Assembly, 0x06000010)] = 51,
-                    [new(Assembly, 0x06000012)] = 50,
-                    [new(Assembly, 0x06000014)] = 52,
-                });
+                [new ManagedDefinitionEmission(default!, method.Key)],
+                new ThrowFunctionIndices { [method.Key] = 51 });
 
-        byte constant = wasm64 ? WasmOpcodes.I64Constant : WasmOpcodes.I32Constant;
         Assert.Equal(
             [
                 0,
-                WasmOpcodes.LocalGet, 0, constant, 1, wasm64 ? WasmOpcodes.I64Subtract : WasmOpcodes.I32Subtract,
-                constant, RuntimeExceptionGetters.TagLimit - 1,
-                wasm64 ? WasmOpcodes.I64LessThanUnsigned : WasmOpcodes.I32LessThanUnsigned,
+                WasmOpcodes.LocalGet, 0, WasmOpcodes.I32Constant, 1, WasmOpcodes.I32Subtract,
+                WasmOpcodes.I32Constant, RuntimeExceptionGetters.TagLimit - 1, WasmOpcodes.I32LessThanUnsigned,
                 WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
-                WasmOpcodes.LocalGet, 0, constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.NullReference),
-                wasm64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal, WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
-                WasmOpcodes.Call, 50, WasmOpcodes.LocalSet, 0, WasmOpcodes.Branch, 1, WasmOpcodes.End,
-                WasmOpcodes.LocalGet, 0, constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.IndexOutOfRange),
-                wasm64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal, WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
+                WasmOpcodes.LocalGet, 0, WasmOpcodes.I32Constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.IndexOutOfRange),
+                WasmOpcodes.I32Equal, WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
                 WasmOpcodes.Call, 51, WasmOpcodes.LocalSet, 0, WasmOpcodes.Branch, 1, WasmOpcodes.End,
-                WasmOpcodes.LocalGet, 0, constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.DispatchMiss),
-                wasm64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal, WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
-                WasmOpcodes.Call, 52, WasmOpcodes.Unreachable, WasmOpcodes.End,
                 WasmOpcodes.Unreachable, WasmOpcodes.End,
                 WasmOpcodes.LocalGet, 0,
                 WasmOpcodes.Call, (byte)imports.Resolve(RuntimeImportSymbol.BeginThrow),
@@ -158,10 +151,10 @@ public sealed class ManagedThrowFunctionAppenderTests
                 WasmOpcodes.End,
             ],
             functions[0].Body);
-        AssertThrowFunction(functions[1], imports.Resolve(RuntimeImportSymbol.BeginRethrow));
+        AssertThrowFunction(functions[1], imports.Resolve(RuntimeImportSymbol.BeginRethrow), []);
     }
 
-    private static void AssertThrowFunction(WasmFunctionDefinition function, int beginImport)
+    private static void AssertThrowFunction(WasmFunctionDefinition function, int beginImport, byte[] dispatch)
     {
         Assert.Equal(CliValueKind.Void, function.Type.Result);
         Assert.Equal(
@@ -172,6 +165,7 @@ public sealed class ManagedThrowFunctionAppenderTests
         Assert.Equal(
             [
                 0,
+                .. dispatch,
                 WasmOpcodes.LocalGet, 0,
                 WasmOpcodes.Call, (byte)beginImport,
                 WasmOpcodes.LocalGet, 0,
@@ -181,38 +175,42 @@ public sealed class ManagedThrowFunctionAppenderTests
             function.Body);
     }
 
-    private static readonly AssemblyIdentity Assembly = EmitterTestSupport.EntryKey.Assembly;
-
     private static ManagedThrowFunctionAppender CreateAppender(
-        IRuntimeImportResolver? imports = null)
-    {
-        var program = new Program([]);
-        return new ManagedThrowFunctionAppender(
+        IRuntimeImportResolver? imports = null,
+        IExceptionGetterFinder? finder = null,
+        IExceptionGetterDispatchEmitter? emitter = null) => new(
             new GeneratedFunctionWriterFactory(),
             imports ?? WasmRuntimeImports.CreateCatalog(),
-            new RecordingLayoutProvider(),
-            program,
-            program);
+            finder ?? new Finder(ImmutableDictionary<int, int>.Empty),
+            emitter ?? new Emitter());
+
+    private sealed class Finder(IReadOnlyDictionary<int, int> getters) : IExceptionGetterFinder
+    {
+        public int Calls { get; private set; }
+
+        public ImmutableArray<ManagedDefinitionEmission> Methods { get; private set; }
+
+        public IFunctionIndexResolver? Indices { get; private set; }
+
+        public IReadOnlyDictionary<int, int> Find(
+            ImmutableArray<ManagedDefinitionEmission> methods,
+            IFunctionIndexResolver functionIndices)
+        {
+            Calls++;
+            Methods = methods;
+            Indices = functionIndices;
+            return getters;
+        }
     }
 
-    private sealed class Program(IEnumerable<MethodDefinitionModel> methods) : IMethodRepository, ITypeRepository
+    private sealed class Emitter : IExceptionGetterDispatchEmitter
     {
-        private readonly Dictionary<EntityKey, MethodDefinitionModel> _methods = methods.ToDictionary(static method => method.Key);
+        public List<IReadOnlyDictionary<int, int>> Calls { get; } = [];
 
-        public Dictionary<EntityKey, TypeDefinitionModel> Types { get; } = [];
-
-        public MethodDefinitionModel GetMethod(EntityKey key) => _methods[key];
-
-        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => Types[key];
-    }
-
-    private sealed class Indices : Dictionary<EntityKey, int>, IFunctionIndexResolver
-    {
-        public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(37);
-
-        public int Resolve(EntityKey method) => this[method];
-        public int Resolve(string method) => throw new NotSupportedException();
-        public int Resolve(MethodInstanceModel method) => throw new NotSupportedException();
-        public int Resolve(InteropImportKey import) => throw new NotSupportedException();
+        public void Emit(IWasmInstructionWriter code, IReadOnlyDictionary<int, int> getters)
+        {
+            Calls.Add(getters);
+            code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
+        }
     }
 }

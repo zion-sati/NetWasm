@@ -278,8 +278,9 @@ public sealed class ConstantBranchRewriterTests
     public void RejectsMissingGraphBuilderAndBody()
     {
         var body = Body(Instruction(0, CilOperation.Return));
-        Assert.Throws<ArgumentNullException>(() => new ConstantBranchRewriter(null!, Flow()));
-        Assert.Throws<ArgumentNullException>(() => new ConstantBranchRewriter(Graph(body), null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantBranchRewriter(null!, Flow(), new IntegerComparisonOperationDecider()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantBranchRewriter(Graph(body), null!, new IntegerComparisonOperationDecider()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantBranchRewriter(Graph(body), Flow(), null!));
         Assert.Throws<ArgumentNullException>(() => Rule(body).Rewrite(null!));
     }
 
@@ -335,7 +336,7 @@ public sealed class ConstantBranchRewriterTests
             Instruction(2, operation),
             Instruction(3, CilOperation.Return));
 
-        var rewritten = new ConstantBranchRewriter(Graph(body), Flow()).Rewrite(body);
+        var rewritten = new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
@@ -359,7 +360,7 @@ public sealed class ConstantBranchRewriterTests
             Instruction(2, operation),
             Instruction(3, CilOperation.Return));
 
-        Assert.Same(body, new ConstantBranchRewriter(Graph(body), Flow()).Rewrite(body));
+        Assert.Same(body, new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider()).Rewrite(body));
     }
 
     [Theory]
@@ -373,7 +374,7 @@ public sealed class ConstantBranchRewriterTests
             Instruction(1, operation),
             Instruction(2, CilOperation.Return));
 
-        var rewritten = new ConstantBranchRewriter(Graph(body), Flow()).Rewrite(body);
+        var rewritten = new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(new CilOperand.ConstantI4(expected), rewritten.Instructions[1].Operand);
@@ -399,7 +400,7 @@ public sealed class ConstantBranchRewriterTests
             Instruction(3, CilOperation.Return),
             Instruction(4, CilOperation.Return));
 
-        var rewritten = new ConstantBranchRewriter(Graph(body), Flow()).Rewrite(body);
+        var rewritten = new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
@@ -417,7 +418,7 @@ public sealed class ConstantBranchRewriterTests
             Instruction(2, CilOperation.CompareEqual),
             Instruction(3, CilOperation.Return));
 
-        var rewritten = new ConstantBranchRewriter(Graph(body), Flow()).Rewrite(body);
+        var rewritten = new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
@@ -441,7 +442,7 @@ public sealed class ConstantBranchRewriterTests
             Instruction(3, CilOperation.LoadLocal, new CilOperand.Index(0)),
             Instruction(4, CilOperation.Return));
 
-        var rewritten = new ConstantBranchRewriter(Graph(body), Flow()).Rewrite(body);
+        var rewritten = new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider()).Rewrite(body);
 
         if (folds) Assert.Equal(CilOperation.LoadInt32, rewritten.Instructions[3].Operation);
         else Assert.Same(body, rewritten);
@@ -613,5 +614,19 @@ public sealed class ConstantBranchRewriterTests
         Assert.Equal(new CilOperand.UserString("lit"), rewritten.Instructions[1].Operand);
     }
 
-    internal static IMethodRewriteRule Rule(CilMethodBody body) => new ConstantBranchRewriter(Graph(body), Flow());
+    // A float64 local's constant is no int32: its load stays a load, for the floating rule to read.
+    [Fact]
+    public void AFloatingLocalsLoadIsNoInt32()
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadFloat64, new CilOperand.ConstantF8(0)),
+            Instruction(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.Return)) with
+        { Locals = [CliValueKind.F8] };
+
+        Assert.Same(body, Rule(body).Rewrite(body));
+    }
+
+    internal static IMethodRewriteRule Rule(CilMethodBody body) => new ConstantBranchRewriter(Graph(body), Flow(), new IntegerComparisonOperationDecider());
 }

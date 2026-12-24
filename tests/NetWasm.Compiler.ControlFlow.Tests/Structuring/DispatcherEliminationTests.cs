@@ -23,7 +23,7 @@ public sealed class DispatcherEliminationTests
         var found = validated.Graph.GetBlockAtOffset(27).Index;
 
         var regions = DraftDescendants(Assert.IsType<StructuredSequenceDraft>(
-            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(validated))).ToArray();
+            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy()).Structure(validated))).ToArray();
 
         Assert.DoesNotContain(regions, region => region is StructuredDispatcherDraft);
         Assert.Equal(2, regions.OfType<StructuredLoopDraft>().Count(loop => loop.ConditionBlock is not null));
@@ -118,7 +118,7 @@ public sealed class DispatcherEliminationTests
         var body = IrreducibleCycleBody(0, deadBlock);
         var validated = Validate(body);
 
-        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(validated);
 
         Assert.NotNull(draft);
@@ -149,7 +149,7 @@ public sealed class DispatcherEliminationTests
     {
         var body = IrreducibleCycleBody(IrreducibleCycleSplitter.MaxCopiedInstructions);
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(Validate(body)));
+        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy()).Structure(Validate(body)));
         Assert.Contains(
             Descendants(StructureWith(body, DispatcherEliminationPolicy.Reducible).Body),
             region => region is StructuredDispatcher);
@@ -165,7 +165,7 @@ public sealed class DispatcherEliminationTests
         var validated = Validate(body);
         var increment = validated.Graph.Blocks.Single(block => block.StartOffset == 12).Index;
 
-        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(validated);
 
         Assert.NotNull(draft);
@@ -194,7 +194,7 @@ public sealed class DispatcherEliminationTests
         var validated = Validate(body);
         var inner = validated.Graph.Blocks.Single(block => block.StartOffset == 26).Index;
 
-        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(validated);
 
         Assert.NotNull(draft);
@@ -242,7 +242,7 @@ public sealed class DispatcherEliminationTests
             ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 2, 2, 2, null, null)],
         };
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(Validate(body)));
+        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy()).Structure(Validate(body)));
     }
 
     // A protected block whose loop a resumption edge enters at its head and jumps into the middle of, as a lowered
@@ -281,7 +281,7 @@ public sealed class DispatcherEliminationTests
             .Where(block => block.StartOffset is >= 6 and < 26)
             .Select(block => block.Index)
             .ToImmutableHashSet<int>();
-        var structurer = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter());
+        var structurer = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy());
 
         Assert.NotNull(structurer.Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(6).Index, protectedBlocks)));
         Assert.Null(structurer.Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(24).Index, protectedBlocks)));
@@ -312,22 +312,28 @@ public sealed class DispatcherEliminationTests
             .Select(block => block.Index)
             .ToImmutableHashSet<int>();
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(2).Index, handler)));
     }
 
     [Fact]
-    public void RejectsAMissingConditionalBranchClassifierChainPolicyOrCycleSplitter()
+    public void RejectsAMissingCollaborator()
     {
         Assert.Equal("conditionalBranches",
             Assert.Throws<ArgumentNullException>(() =>
-                new ReducibleControlFlowStructurer(null!, new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())).ParamName);
+                new ReducibleControlFlowStructurer(null!, new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())).ParamName);
         Assert.Equal("elseIfChains",
             Assert.Throws<ArgumentNullException>(() =>
-                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), null!, new IrreducibleCycleSplitter())).ParamName);
+                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), null!, new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())).ParamName);
         Assert.Equal("cycleSplitter",
             Assert.Throws<ArgumentNullException>(() =>
-                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), null!)).ParamName);
+                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), null!, new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())).ParamName);
+        Assert.Equal("orderedArms",
+            Assert.Throws<ArgumentNullException>(() =>
+                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), null!, new OrderedChainNestingPolicy())).ParamName);
+        Assert.Equal("orderedNesting",
+            Assert.Throws<ArgumentNullException>(() =>
+                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), null!)).ParamName);
     }
 
     // if (x != 0) x++; return x; the join follows both the condition and the increment, so it is labeled, and the arm
@@ -718,7 +724,8 @@ public sealed class DispatcherEliminationTests
     }
 
     private static ReducibleControlFlowStructurer Structurer() =>
-        new(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter());
+        new(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(),
+            new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy());
 
     // try { the cycle of IrreducibleCycleBody, leaving instead of returning } finally { } return 0;
     private static CilMethodBody IrreducibleCycleInAProtectedBlockBody() =>

@@ -8,40 +8,20 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
-internal sealed class ExceptionContinuationGraphProjector : IExceptionContinuationGraphProjector
+internal sealed class ExceptionContinuationGraphProjector(ICatchContinuationFinder continuations) : IExceptionContinuationGraphProjector
 {
+    private readonly ICatchContinuationFinder _continuations = continuations ?? throw new ArgumentNullException(nameof(continuations));
+
     public ControlFlowGraph Project(ControlFlowGraph graph)
     {
         ArgumentNullException.ThrowIfNull(graph);
 
         var successors = graph.Successors.ToArray();
-        // Blocks by start, so each handler's blocks are found by a binary search rather than a scan of the method.
-        var byStart = graph.Blocks.OrderBy(block => block.StartOffset).ToArray();
         foreach (var region in graph.MethodBody.ExceptionRegions)
         {
-            if (region.Kind is not (CilExceptionRegionKind.Catch or CilExceptionRegionKind.Filter))
-            {
-                continue;
-            }
-
+            if (region.Kind is not (CilExceptionRegionKind.Catch or CilExceptionRegionKind.Filter)) continue;
             var entry = graph.GetBlockAtOffset(region.TryOffset).Index;
-            var handlerEnd = checked(region.HandlerOffset + region.HandlerLength);
-            var low = 0;
-            var high = byStart.Length;
-            while (low < high)
-            {
-                var middle = low + (high - low) / 2;
-                if (byStart[middle].StartOffset < region.HandlerOffset) low = middle + 1;
-                else high = middle;
-            }
-            var continuations = byStart.Skip(low).TakeWhile(block => block.StartOffset < handlerEnd)
-                .Where(block => graph.ReachableBlocks.Contains(block.Index) &&
-                    block.StartOffset >= region.HandlerOffset && block.StartOffset < handlerEnd &&
-                    block.Terminator.Operation == CilOperation.Leave)
-                .Select(block => ((CilOperand.BranchTarget)block.Terminator.Operand).Offset)
-                .Where(offset => offset < region.HandlerOffset || offset >= handlerEnd)
-                .Select(offset => graph.GetBlockAtOffset(offset).Index);
-            successors[entry] = [.. successors[entry].Concat(continuations).Distinct().Order()];
+            successors[entry] = [.. successors[entry].Concat(_continuations.Find(graph, region)).Distinct().Order()];
         }
 
         var predecessors = new ImmutableArray<int>.Builder[successors.Length];

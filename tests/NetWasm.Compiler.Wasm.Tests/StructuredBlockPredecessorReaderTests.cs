@@ -36,6 +36,25 @@ public sealed class StructuredBlockPredecessorReaderTests
 
     // A leave target may follow a finally, a handler or filter is entered by an exception, and a
     // block no ordinary edge reaches has no known predecessor: facts never reach their entries.
+    // A conditional whose arms go to one block is one edge, and the blocks come in the method's order.
+    [Fact]
+    public void AConditionalWithBothArmsToOneBlockIsOneEdge()
+    {
+        var method = BlockMethods.Of(
+            BlockMethods.Block(0, [I(0, CilOperation.Call)], new StructuredConditionalExit(
+                new(1, CilOperation.BranchIfTrue, 0, CliValueKind.I4, null), new(1), new(1))),
+            BlockMethods.Block(1, [I(2, CilOperation.Call)], new StructuredConditionalExit(
+                new(3, CilOperation.BranchIfTrue, 0, CliValueKind.I4, null), new(2), new(3))),
+            BlockMethods.Block(2, [I(4, CilOperation.Call)], new StructuredFallthroughExit(new(3))),
+            BlockMethods.Block(3, [I(6, CilOperation.Return)], new StructuredTerminalExit(I(6, CilOperation.Return))));
+
+        var flow = _reader.Read(method);
+
+        Assert.Equal([new StructuredBlockId(0)], flow.Predecessors[new(1)]);
+        Assert.Equal([new StructuredBlockId(1), new(2)], flow.Predecessors[new(3)].OrderBy(id => id.Value));
+        Assert.Equal(method.Blocks.Keys, flow.Predecessors.Keys);
+    }
+
     [Fact]
     public void BlocksEnteredOtherThanByOrdinaryEdgesAreOpaque()
     {

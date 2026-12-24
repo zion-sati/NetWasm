@@ -611,8 +611,18 @@ public sealed class AttributeProvenanceAnalyzerTests
         return Analyze(CreateAnalyzer(fields ?? new Fields(null), typeValues ? new TypeValues() : null), validated);
     }
 
+    [Fact]
+    public void TheAddressTakenLocalFinderIsRequired() =>
+        Assert.Throws<ArgumentNullException>("addressTaken", () =>
+            new AttributeProvenanceAnalyzer(new Calls(), new Types(), new Fields(null), [], Nullable, new ExceptionalTransferClassifier(), null!));
+
+    [Fact]
+    public void RejectsAMissingTransferClassifier() =>
+        Assert.Throws<ArgumentNullException>("transfers", () =>
+            new AttributeProvenanceAnalyzer(new Calls(), new Types(), new Fields(null), [], Nullable, null!, new AddressTakenLocalFinder()));
+
     private static AttributeProvenanceAnalyzer CreateAnalyzer(Fields fields, IAttributeTypeValueClassifier? typeValues = null) =>
-        new(new Calls(), new Types(), fields, [Unwrap.Definition.Key], Nullable, typeValues: typeValues);
+        new(new Calls(), new Types(), fields, [Unwrap.Definition.Key], Nullable, new ExceptionalTransferClassifier(), new AddressTakenLocalFinder(), typeValues: typeValues);
 
     private static ImmutableDictionary<int, ImmutableArray<AttributeValueProof>> Analyze<TAnalyzer>(
         TAnalyzer analyzer, ValidatedControlFlowGraph graph) where TAnalyzer : IAttributeProvenanceAnalyzer =>

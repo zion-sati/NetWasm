@@ -71,7 +71,7 @@ internal sealed class DefaultOrderClassifier(
     private static bool Takes(MethodInstanceModel comparison, int first, CliTypeIdentity element)
     {
         var parameters = comparison.Signature.ParameterSignatureTypes;
-        var index = first - (comparison.Definition.IsStatic ? 0 : 1);
+        var index = first - comparison.FirstParameterArgument;
         return comparison.Signature.ReturnType == CliValueKind.I4 &&
             index >= 0 && index + 1 < parameters.Length &&
             parameters[index].CanonicalName == element.CanonicalName &&
@@ -335,7 +335,7 @@ internal sealed class DefaultOrderClassifier(
             : frame.Values.Count == 1 ? new Returned(frame.Values[0]) : null;
 
     private static int ArgumentCount(MethodInstanceModel method) =>
-        method.Signature.ParameterTypes.Length + (method.Definition.IsStatic ? 0 : 1);
+        method.ArgumentCount;
 
     private static OrderValue Pop(List<OrderValue> values)
     {

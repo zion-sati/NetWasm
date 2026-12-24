@@ -138,29 +138,44 @@ public sealed class StaticFieldInitializationClassifierTests
         Assert.False(classifier.IsInitializedFor(accessor, null, body, proof, Access(1, CilOperation.LoadStaticField, Field)));
     }
 
-    // Only a static field's load, store or address names a type to initialize;
-    // its owner comes from the field instance or from the field's definition.
+    // The classifier asks the access classifier first: an instruction it does not name a static field access has no
+    // type to find initialized, and its owner is never read.
     [Fact]
-    public void OnlyStaticFieldAccessesNameAnOwner()
+    public void AnInstructionTheAccessClassifierRejectsIsNotInitialized()
     {
-        var classifier = Classifier(isValueType: false, beforeFieldInit: false);
-        var instanceRead = Access(0, CilOperation.LoadField, Field);
-        var byIndex = new CilInstruction(0, 1, CilOperation.LoadStaticField, new CilOperand.Index(0));
-        var byEntity = new CilInstruction(0, 1, CilOperation.LoadStaticField, new CilOperand.Entity(Field.Key));
+        var read = Access(0, CilOperation.LoadStaticField, Field);
+        var classifier = new StaticFieldInitializationClassifier(
+            PreciseTypes(), new ScriptedAccesses(false), new UnaskedOwners(), new ScriptedEntries([]));
 
-        Assert.False(classifier.IsInitializedFor(Method, null, [instanceRead], null, instanceRead));
-        Assert.False(StaticFieldInitializationClassifier.IsStaticFieldAccess(byIndex));
-        Assert.True(StaticFieldInitializationClassifier.IsStaticFieldAccess(byEntity));
-        Assert.Equal(Field.DeclaringType, StaticFieldInitializationClassifier.Owner(byEntity, new Fields()).Type);
-        Assert.Throws<ArgumentException>(() => StaticFieldInitializationClassifier.Owner(byIndex, new Fields()));
+        Assert.False(classifier.IsInitializedFor(Method, null, [read], null, read));
+        Assert.True(Classifier(isValueType: false, beforeFieldInit: false).IsInitializedFor(Method, null, [read], null, read));
+    }
+
+    // The entries the entry reader names initialize their types for the rest of the body, whatever the body's shape.
+    [Fact]
+    public void AnEntryTheEntryReaderNamesInitializesItsType()
+    {
+        var entry = Access(0, CilOperation.LoadStaticFieldAddress, Field);
+        var read = Access(2, CilOperation.LoadStaticField, Field);
+        var accessor = Method with { IsStatic = true };
+        var classifier = new StaticFieldInitializationClassifier(
+            PreciseTypes(), new ScriptedAccesses(true), new StaticFieldOwnerReader(new Fields()), new ScriptedEntries([entry]));
+
+        Assert.True(classifier.IsInitializedFor(accessor, null, [entry, read], null, read));
+        Assert.False(Classifier(isValueType: false, beforeFieldInit: false).IsInitializedFor(accessor, null, [entry, read], null, read));
     }
 
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
         var types = new Types(new(Type, "", "Owner", false, [], []));
-        Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(null!, new Fields()));
-        Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(types, null!));
+        var accesses = new StaticFieldAccessClassifier();
+        var owners = new StaticFieldOwnerReader(new Fields());
+        var entries = new EntryStaticAccessReader(accesses);
+        Assert.Equal("types", Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(null!, accesses, owners, entries)).ParamName);
+        Assert.Equal("accesses", Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(types, null!, owners, entries)).ParamName);
+        Assert.Equal("owners", Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(types, accesses, null!, entries)).ParamName);
+        Assert.Equal("entries", Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(types, accesses, owners, null!)).ParamName);
         var classifier = Classifier(isValueType: false, beforeFieldInit: false);
         var access = Access(0, CilOperation.LoadStaticField, Field);
         Assert.Throws<ArgumentNullException>(() => classifier.IsInitializedFor(null!, null, [access], null, access));
@@ -172,11 +187,31 @@ public sealed class StaticFieldInitializationClassifierTests
         new(offset, offset + 1, operation, new CilOperand.FieldInstance(new FieldInstanceModel(
             field, declaringType ?? Owner, CliTypeIdentity.Primitive("i4", CliValueKind.I4))));
 
-    private static StaticFieldInitializationClassifier Classifier(bool isValueType, bool beforeFieldInit) =>
-        new(new Types(new(Type, "", "Owner", isValueType, [], [])
+    private static StaticFieldInitializationClassifier Classifier(bool isValueType, bool beforeFieldInit)
+    {
+        var accesses = new StaticFieldAccessClassifier();
+        return new(new Types(new(Type, "", "Owner", isValueType, [], [])
         {
             IsBeforeFieldInit = beforeFieldInit,
-        }), new Fields());
+        }), accesses, new StaticFieldOwnerReader(new Fields()), new EntryStaticAccessReader(accesses));
+    }
+
+    private static Types PreciseTypes() => new(new(Type, "", "Owner", false, [], []));
+
+    private sealed class ScriptedAccesses(bool answer) : IStaticFieldAccessClassifier
+    {
+        public bool Classify(CilInstruction instruction) => answer;
+    }
+
+    private sealed class UnaskedOwners : IStaticFieldOwnerReader
+    {
+        public StaticFieldOwner Read(CilInstruction access) => throw new InvalidOperationException("The owner was read.");
+    }
+
+    private sealed class ScriptedEntries(ImmutableArray<CilInstruction> entries) : IEntryStaticAccessReader
+    {
+        public ImmutableArray<CilInstruction> Read(ImmutableArray<CilInstruction> body) => entries;
+    }
 
     private sealed class Types(TypeDefinitionModel definition) : ITypeRepository
     {

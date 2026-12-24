@@ -20,6 +20,7 @@ public sealed class RootMapAnalyzer(
     IRootSlotAllocator rootSlots,
     IYoungObjectStoreFinder youngObjectStores,
     INullStackValueFinder nullStackValues,
+    IExceptionalTransferClassifier transfers,
     IAllocationTemporaryCallClassifier? allocationCalls = null) :
     IRootMapAnalyzer
 {
@@ -42,6 +43,8 @@ public sealed class RootMapAnalyzer(
         youngObjectStores ?? throw new ArgumentNullException(nameof(youngObjectStores));
     private readonly INullStackValueFinder _nullStackValues =
         nullStackValues ?? throw new ArgumentNullException(nameof(nullStackValues));
+    private readonly IExceptionalTransferClassifier _transfers = transfers ??
+        throw new ArgumentNullException(nameof(transfers));
 
     public MethodRootMap Analyze(RootMapAnalysisRequest request)
     {
@@ -226,7 +229,7 @@ public sealed class RootMapAnalyzer(
                 for (var index = instructions.Length - 1; index >= 0; index--)
                 {
                     var instruction = instructions[index];
-                    if (CilSafepointClassifier.MayTransferControlExceptionally(instruction))
+                    if (_transfers.MayTransfer(instruction))
                     {
                         // A throwing filter is rejected before later stores run.
                         live = live.Union(flow.Exceptional[block.Index]
@@ -306,7 +309,7 @@ public sealed class RootMapAnalyzer(
             CilOperation.LoadLocalAddress => SourcesFor(RootSourceKind.Local, ((CilOperand.Index)instruction.Operand).Value,
                 method.Body.LocalSignatureTypes[((CilOperand.Index)instruction.Operand).Value]),
             CilOperation.LoadArgumentAddress => SourcesFor(RootSourceKind.Argument, ((CilOperand.Index)instruction.Operand).Value,
-                GetParameterSignatureTypes(method)[((CilOperand.Index)instruction.Operand).Value]),
+                method.Method.GetArgumentTypes()[((CilOperand.Index)instruction.Operand).Value]),
             _ => [],
         };
 
@@ -327,7 +330,7 @@ public sealed class RootMapAnalyzer(
                 SourcesFor(
                     RootSourceKind.Argument,
                     index.Value,
-                    GetParameterSignatureTypes(method)[index.Value]),
+                    method.Method.GetArgumentTypes()[index.Value]),
             CilOperation.LoadLocal or CilOperation.LoadLocalAddress or
                 CilOperation.StoreLocal =>
                 SourcesFor(
@@ -361,22 +364,6 @@ public sealed class RootMapAnalyzer(
             : allocatingMethods.Contains(constructorMethod.Definition.Key);
     }
 
-    private static ImmutableArray<CliTypeIdentity> GetParameterSignatureTypes(
-        ManagedMethodBody method)
-    {
-        var instance = method.Method;
-        var definition = instance.Definition;
-        var signature = instance.Signature;
-        if (definition.IsStatic)
-        {
-            return signature.ParameterSignatureTypes;
-        }
-        // A value type's instance methods take their receiver by reference.
-        var declaringType = instance.DeclaringType;
-        return signature.ParameterSignatureTypes.Insert(0,
-            declaringType.IsValueType ? CliTypeIdentity.ManagedByReference(declaringType) : declaringType);
-    }
-
     // A pinned local keeps what it holds alive until it is overwritten, though
     // the code reads it only to take an address; it is zero until stored.
     private ImmutableArray<RootSource> GetPinnedLocalRoots(ManagedMethodBody method) =>
@@ -390,7 +377,7 @@ public sealed class RootMapAnalyzer(
     private ImmutableArray<RootSource> GetPersistentManagedAddressArgumentRoots(
         ManagedMethodBody method)
     {
-        var parameters = GetParameterSignatureTypes(method);
+        var parameters = method.Method.GetArgumentTypes();
         return [.. parameters.SelectMany((type, index) => type.StackKind == CliValueKind.ManagedAddress
             ? SourcesFor(RootSourceKind.Argument, index, type)
             : [])];

@@ -11,14 +11,15 @@ internal sealed class GetArrayDataReferenceIntrinsicEmitter(
     ITargetLayout layouts,
     IRuntimeObjectLayout objects,
     IImplicitExceptionEmitter exceptions,
-    IAddressInstructionEmitter addresses) : IRuntimeIntrinsicEmitter
+    IAddressInstructionEmitter addresses,
+    IReceiverNullProver receiverNulls) : IRuntimeIntrinsicEmitter
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var arrayLocal = request.Local(0, CliValueKind.ManagedReference);
         // An array a null test or an earlier access proved non-null, as a vectorized loop's entry check proves its
         // arrays, needs no check.
-        if (!ReceiverNullProof.Proves(request.Instruction))
+        if (!receiverNulls.Proves(request.Instruction))
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(arrayLocal))));
             addresses.Emit(code, AddressOperation.EqualZero);

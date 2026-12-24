@@ -1737,9 +1737,7 @@ public sealed class EnumIntrinsicBranchTests
     private static EnumToStringEmitter CreateToStringEmitter(
         EnumMetadataFixture metadata) => new(
             metadata,
-            metadata,
-            metadata,
-            metadata,
+            new CoreLibraryMethods(metadata, metadata),
             metadata.Layouts,
             metadata.Layouts,
             new AddressInstructionEmitter(metadata.Layouts),
@@ -1824,6 +1822,7 @@ public sealed class EnumIntrinsicBranchTests
     private static readonly EntityKey EnumTypeKey = new(TestAssembly, 0x02000002);
     private static readonly EntityKey BoxedTypeKey = new(TestAssembly, 0x02000003);
     private static readonly EntityKey AlgorithmsTypeKey = new(TestAssembly, 0x02000004);
+    private static readonly EntityKey ObjectTypeKey = new(TestAssembly, 0x02000005);
     private static readonly EntityKey FormatMethodKey = new(TestAssembly, 0x06000001);
     private static readonly EntityKey WrongNameMethodKey = new(TestAssembly, 0x06000002);
     private static readonly EntityKey InstanceFormatMethodKey = new(TestAssembly, 0x06000003);
@@ -1834,6 +1833,7 @@ public sealed class EnumIntrinsicBranchTests
         IEnumMetadataSource,
         ITypeDescriptorSource,
         ITypeRepository,
+        ITypeDefinitionResolver,
         IMethodRepository,
         IValueLayoutProvider,
         ITypeLayoutProvider,
@@ -1842,6 +1842,14 @@ public sealed class EnumIntrinsicBranchTests
         IManagedExceptionObjectProvider,
         IEnumTypeArgumentValidator
     {
+        // System.Object and EnumAlgorithms are found by name in the core library, here the test assembly.
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
+            identity == CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference)
+                ? new(ObjectTypeKey, "System", "Object", false, [], [])
+                : identity.Assembly == TestAssembly && identity.FullName == "System.EnumAlgorithms"
+                    ? GetTypeDefinition(AlgorithmsTypeKey)
+                    : throw new InvalidOperationException($"unexpected type {identity}");
+
         private readonly CliTypeIdentity _underlying;
         private readonly bool _flags;
         private readonly string? _boxedType;

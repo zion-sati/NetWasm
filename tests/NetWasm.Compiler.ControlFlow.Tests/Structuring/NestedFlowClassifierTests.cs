@@ -13,14 +13,20 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 public sealed class NestedFlowClassifierTests
 {
     [Fact]
-    public void NestedGroupsOutOfTryOrderAreRejected()
-    {
-        var state = ControlFlowStructuringStateTestFactory.Create();
-        var source = new ExceptionGroupSource(0, 10, []);
-        ExceptionGroupSource[] children = [new(6, 2, []), new(2, 2, [])];
+    public void NoGroupsNeedNesting() => Assert.Empty(Classify(State(2, (0, 1))));
 
-        Assert.Throws<InvalidOperationException>(() =>
-            new NestedFlowClassifier().Classify(state, [new NestedFlowGroup(source, children)]));
+    [Fact]
+    public void AGroupWithoutNestedGroupsHasOnePartAndOneFoundIsNotAskedAgain()
+    {
+        var group = new ExceptionGroupSource(0, 4, []);
+        var transfers = new CountedTransfers();
+        var classifier = new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), transfers);
+        var state = State(4, (0, 1), (1, 2), (2, 1));
+
+        Assert.Empty(classifier.Classify(state, [new(group, [])]));
+        Assert.Equal(0, transfers.Asked);
+        Assert.Equal([group], classifier.Classify(state, [new(group, [new(2, 1, [])])]));
+        Assert.Equal(1, transfers.Asked);
     }
 
     [Fact]
@@ -117,7 +123,7 @@ public sealed class NestedFlowClassifierTests
     private static ExceptionGroupSource[] Classify(
         ControlFlowStructuringState state,
         params (ExceptionGroupSource Source, ExceptionGroupSource[] Children)[] groups) =>
-        [.. new NestedFlowClassifier()
+        [.. new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), new PartTransferClassifier())
             .Classify(state, [.. groups.Select(group => new NestedFlowGroup(group.Source, group.Children))])
             .OrderBy(source => source.TryOffset)];
 
@@ -144,5 +150,16 @@ public sealed class NestedFlowClassifierTests
             graph,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+    }
+
+    private sealed class CountedTransfers : IPartTransferClassifier
+    {
+        public int Asked { get; private set; }
+
+        public bool Crosses(int[] partStarts, int from, int to)
+        {
+            Asked++;
+            return true;
+        }
     }
 }

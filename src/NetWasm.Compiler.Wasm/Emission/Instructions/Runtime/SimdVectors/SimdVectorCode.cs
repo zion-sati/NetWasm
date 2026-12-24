@@ -182,6 +182,47 @@ internal static class SimdVectorCode
         Simd(code, Splat(lane));
     }
 
+    // The product of the first two operands, either of which may be a scalar that every lane multiplies by.
+    internal static void Product(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, SimdLane lane)
+    {
+        Operand(request, code, 0, lane);
+        Operand(request, code, 1, lane);
+        if (lane.Shape != SimdLaneShape.I8)
+        {
+            Simd(code, Binary(RuntimeIntrinsic.SimdMultiply, lane));
+            return;
+        }
+        // No 8-bit multiply: the low byte of each widened product.
+        Simd(code, I16x8ExtendMultiplyLowI8x16Unsigned);
+        Operand(request, code, 0, lane);
+        Operand(request, code, 1, lane);
+        Simd(code, I16x8ExtendMultiplyHighI8x16Unsigned);
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.SimdPrefixed,
+            WasmInstructionOperand.FromBytes([(byte)I8x16Shuffle, .. EvenBytes])));
+    }
+
+    // Divide(Vector128<T>, T) and the operator take a scalar divisor.
+    internal static bool ByScalar(RuntimeIntrinsicEmissionRequest request) =>
+        request.Method.Signature.ParameterTypes[1] != CliValueKind.V128;
+
+    // Pushes the divisor of one lane: the lane of the second vector, or the scalar.
+    internal static void Divisor(
+        RuntimeIntrinsicEmissionRequest request,
+        IWasmInstructionWriter code,
+        SimdLane lane,
+        int index)
+    {
+        if (ByScalar(request))
+        {
+            Get(code, request.Local(1, request.Method.Signature.ParameterTypes[1]));
+        }
+        else
+        {
+            LoadLane(request, code, 1, lane, index);
+        }
+    }
+
     internal static void Simd(IWasmInstructionWriter code, uint opcode) =>
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.SimdPrefixed,

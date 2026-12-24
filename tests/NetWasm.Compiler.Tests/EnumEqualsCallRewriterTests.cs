@@ -92,7 +92,7 @@ public sealed class EnumEqualsCallRewriterTests
     private static EnumEqualsCallRewriter Rule(string declaringType, bool isEnum)
     {
         var program = new Program(declaringType, isEnum);
-        return new(program, program, program, enabled: true);
+        return new(program, program, program, new NonFallthroughEntryFinder(), enabled: true);
     }
 
     private static CilMethodBody Body(CliTypeIdentity type)

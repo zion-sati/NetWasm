@@ -17,7 +17,7 @@ public sealed class StackSlotOriginAnalyzerTests
 
     [Fact]
     public void RejectsAMissingGraph() =>
-        Assert.Throws<ArgumentNullException>(() => new StackSlotOriginAnalyzer(new Calls([])).Analyze(null!));
+        Assert.Throws<ArgumentNullException>(() => new StackSlotOriginAnalyzer(new PushedValueCounter(new Calls([]))).Analyze(null!));
 
     // A format pushed before an argument written with ?: reaches the call from both paths, so it keeps its producer
     // and the call alone reads it; the argument's two producers disagree, and each is read where they meet.
@@ -105,8 +105,8 @@ public sealed class StackSlotOriginAnalyzerTests
             graph.Blocks.ToImmutableDictionary(block => block.Index, block => Stack(instructions[block.StartOffset].Height)),
             body.Instructions.ToImmutableDictionary(instruction => instruction.Offset,
                 instruction => Stack(instructions[instruction.Offset].Height)));
-        return new StackSlotOriginAnalyzer(new Calls(calls.ToDictionary(
-            offset => offset, offset => Method("Format", instructions[offset].Height)))).Analyze(validated);
+        return new StackSlotOriginAnalyzer(new PushedValueCounter(new Calls(calls.ToDictionary(
+            offset => offset, offset => Method("Format", instructions[offset].Height))))).Analyze(validated);
 
         static ImmutableArray<CliValueKind> Stack(int height) =>
             [.. Enumerable.Repeat(CliValueKind.ManagedReference, height)];

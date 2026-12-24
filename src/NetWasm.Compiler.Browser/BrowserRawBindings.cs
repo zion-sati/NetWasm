@@ -9,6 +9,7 @@ using NetWasm.Compiler.Browser.Wit;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Compiler.ComponentModel.Worlds;
 
 namespace NetWasm.Compiler.Browser;
 
@@ -38,7 +39,8 @@ public static class BrowserRawBindings
         registrations.AddSingleton<IWitDocumentReader>(new VirtualWitDocumentReader(
             request.NormalizedWitDocuments,
             request.WitCoreBindingInventories,
-            new WitDocumentJsonReader()));
+            new WitDocumentJsonReader(),
+            new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter())));
         registrations.RemoveAll<IRawModuleImportSignatureReader>();
         registrations.AddSingleton<IRawModuleImportSignatureReader>(imports);
 
@@ -62,7 +64,7 @@ public static class BrowserRawBindings
         var projection = services.GetRequiredService<IRawDeploymentFunctionProjector>()
             .Project(validation, request.RuntimeWitPath, request.RuntimeWorld);
         var adapter = services.GetRequiredService<IRawAdapterWriter>()
-            .WriteDeployment(new(projection.AdapterPlans));
+            .Write(new(projection.AdapterPlans));
         imports.RequireComplete();
         return new(adapter, projection.RequiredImports);
     }

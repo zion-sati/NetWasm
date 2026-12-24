@@ -45,11 +45,13 @@ public sealed class ArrayLoopUnrollingPlannerTests
     }
 
     // A span element's address, as Unsafe.Add computes it, and a primitive
-    // read or written through it; another call, or a struct read, stays.
+    // read or written through it, and a versioned copy's index mark; another
+    // call, or a struct read, stays.
     [Theory]
     [InlineData(RuntimeIntrinsic.UnsafeAdd, true)]
     [InlineData(RuntimeIntrinsic.UnsafeAddByteOffset, true)]
     [InlineData(RuntimeIntrinsic.UnsafeAs, true)]
+    [InlineData(RuntimeIntrinsic.InBoundsIndex, true)]
     [InlineData(RuntimeIntrinsic.NativeMemoryCopy, false)]
     public void AdmitsAddressIntrinsicsOnly(RuntimeIntrinsic intrinsic, bool admitted)
     {
@@ -154,6 +156,27 @@ public sealed class ArrayLoopUnrollingPlannerTests
             new Ranges(new IntegerRange(0, 3)) { Known = false }, 512).Plan(fixture.Flow));
     }
 
+    // Four copies take three from the bound: only an int local that can be under int.MinValue + 3 needs a test of its own.
+    [Theory]
+    [InlineData(int.MinValue, true, true)]
+    [InlineData(int.MinValue + 2, true, true)]
+    [InlineData(int.MinValue + 3, true, false)]
+    [InlineData(0, true, false)]
+    [InlineData(int.MinValue, false, false)]
+    public void SaysWhetherTheBoundIsTested(int low, bool local, bool tested)
+    {
+        var fixture = WithPayload(Payload(CilOperation.Add));
+        var proof = Assert.Single(fixture.Analyzer.Analyze(fixture.Flow));
+        var planner = new ArrayLoopUnrollingPlanner(
+            new FrozenInduction([local ? proof with { ArrayLocal = -1, LengthLocal = 2 } : proof]),
+            new Intrinsics(default, default), new Ranges(new IntegerRange(low, int.MaxValue)), 512);
+
+        var plan = Assert.Single(planner.Plan(fixture.Flow));
+
+        Assert.Equal(4, plan.Factor);
+        Assert.Equal(tested, plan.TestsBound);
+    }
+
     private static ArrayLoopUnrollingPlanner Planner(IArrayLoopInductionAnalyzer induction, int budget) =>
         new(induction, new Intrinsics(default, default), new Ranges(null), budget);
 
@@ -250,7 +273,8 @@ public sealed class ArrayLoopUnrollingPlannerTests
     private static (IArrayLoopInductionAnalyzer Analyzer, ValidatedControlFlowGraph Flow) WithPayload(
         ImmutableArray<CilInstruction> payload)
     {
-        var original = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow.Graph.MethodBody;
+        var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow;
+        var original = fixture.Graph.MethodBody;
         var guardOffset = 5 + payload.Length + 5;
         var instructions = original.Instructions[..5].AddRange(payload).AddRange(original.Instructions[9..14])
             .AddRange(original.Instructions[14..]);
@@ -269,8 +293,11 @@ public sealed class ArrayLoopUnrollingPlannerTests
         };
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        return (new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance),
-            new(graph, graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), []));
+        // The step keeps its stacks where the payload moves it, so the counter step reader reads it.
+        var steps = fixture.InstructionEntryStacks.Where(entry => entry.Key >= 9)
+            .ToImmutableDictionary(entry => entry.Key + payload.Length - 4, entry => entry.Value);
+        return (new ArrayLoopInductionAnalyzerFactory().Create(dominance),
+            new(graph, graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), steps));
     }
 
     [Theory]

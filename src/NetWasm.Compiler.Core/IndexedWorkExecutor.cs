@@ -12,6 +12,11 @@ namespace NetWasm.Compiler.Core;
 /// <summary>Runs private worker capabilities and returns results in request order.</summary>
 public sealed class IndexedWorkExecutor : IIndexedWorkExecutor
 {
+    private readonly ILargeStackWorkRunner _threads;
+
+    public IndexedWorkExecutor(ILargeStackWorkRunner threads) =>
+        _threads = threads ?? throw new ArgumentNullException(nameof(threads));
+
     public TResult[] Execute<TWorker, TResult>(
         IReadOnlyList<TWorker> workers,
         int requestCount,
@@ -36,7 +41,7 @@ public sealed class IndexedWorkExecutor : IIndexedWorkExecutor
         var failures = new ExceptionDispatchInfo?[requestCount];
         var next = -1;
         // Large-stack threads: a pass recurses once per nesting level of the method it works on.
-        LargeStackThreads.Run(Math.Min(workers.Count, requestCount), index =>
+        _threads.Run(Math.Min(workers.Count, requestCount), index =>
         {
             var worker = workers[index];
             while (true)

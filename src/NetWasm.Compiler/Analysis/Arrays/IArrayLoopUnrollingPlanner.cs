@@ -17,6 +17,10 @@ internal sealed record ArrayLoopUnrollingPlan(
     int Factor)
 {
     public int LengthLocal { get; init; } = -1;
+
+    // Whether the bound is tested once before the loop: the unrolled copy's guard takes Factor - 1 from it, which an int local
+    // can be too low for. An array's length never is.
+    public bool TestsBound { get; init; }
 }
 
 internal interface IArrayLoopUnrollingPlanner

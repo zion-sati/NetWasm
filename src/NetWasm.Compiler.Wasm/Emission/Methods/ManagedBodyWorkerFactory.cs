@@ -113,7 +113,7 @@ internal static class ManagedBodyWorkerCompositionRoot
                         }
                         return dependencies.Answers;
                     }, types, values, fields, statics, data, descriptors, exceptions, typeDescriptors,
-                    shared.TypeDefinitions, shared.Fields),
+                    shared.TypeDefinitions, shared.Fields, new UnitTypeResolver(shared.Fields)),
                 new WasmIndexOperandRewriter());
         }
         if (shared.Structuring is { } structuring)

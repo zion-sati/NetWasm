@@ -14,9 +14,9 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 internal interface IArrayBoundsCheckEliminatorFactory
 {
     // With nonZeroReads, a versioned loop's copy also skips the null checks of the span reads its test covers, where
-    // ByRefNullCheckElimination versions loops.
+    // ByRefNullCheckElimination versions loops. The intrinsics name the marks the proof reads (InBoundsIndex).
     IArrayBoundsCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, IControlFlowDominanceAnalyzer dominance,
-        WasmOptimizationSettings settings, ArrayLoopNonZeroReadServices? nonZeroReads = null);
+        IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings, ArrayLoopNonZeroReadServices? nonZeroReads = null);
 }
 
 // What finding and marking a versioned loop's non-zero reads takes: Unsafe.Add recognized, and the NonZeroAddress mark.

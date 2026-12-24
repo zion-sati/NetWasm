@@ -116,10 +116,7 @@ internal sealed class ObjectArrayDelegateAdapterPlanner(
 
     private static bool IsRepresentableGenericArgument(CliTypeIdentity type)
     {
-        while (type.Shape == CliTypeShape.Modified)
-        {
-            type = type.ElementType!;
-        }
+        type = type.Unmodified();
 
         return !type.ContainsGenericParameters &&
             type.Shape is not (

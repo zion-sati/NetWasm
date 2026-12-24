@@ -6,6 +6,7 @@ using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -19,7 +20,7 @@ internal sealed class BoxingInstructionEmitter(
     ITypeLayoutProvider typeLayouts,
     IValueLayoutProvider values,
     ICilTypeOperandResolver types,
-    IRuntimeImportResolver runtimeImports,
+    IObjectAllocationCallEmitter allocationCalls,
     IImplicitExceptionEmitter exceptions,
     INullableTypeResolver nullableTypes,
     INullableBoxEmitter nullableBoxes,
@@ -64,7 +65,7 @@ internal sealed class BoxingInstructionEmitter(
         var payloadOffset = WasmTargetLayout.Align(
             layouts.Target.ObjectHeaderSize,
             value.Alignment);
-        ObjectAllocationCall.Emit(code, addresses, runtimeImports, request.Target, boxed);
+        allocationCalls.Emit(code, request.Target.ObjectAllocation, boxed);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         EmitAllocationFailureCheck(code, request.Context.ObjectTemporary, request.Context.ManagedThrowFunction);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));

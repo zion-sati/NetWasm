@@ -28,8 +28,11 @@ public sealed class TargetConstantBranchCompilationTests
             namespace TargetConstantFixture;
             public static class EntryPoint
             {
-                [MethodImpl(MethodImplOptions.NoInlining)] static int OnlyWide() => 8;
-                [MethodImpl(MethodImplOptions.NoInlining)] static int OnlyNarrow() => 4;
+                // Each records that it ran: a call that only returned a constant would be dropped, whichever branch
+                // reached it (optimization.md).
+                static int s_ran;
+                [MethodImpl(MethodImplOptions.NoInlining)] static int OnlyWide() { s_ran = 8; return 8; }
+                [MethodImpl(MethodImplOptions.NoInlining)] static int OnlyNarrow() { s_ran = 4; return 4; }
                 public static unsafe int Run(int input)
                 {
                     int size = IntPtr.Size == 8 ? OnlyWide() : OnlyNarrow();

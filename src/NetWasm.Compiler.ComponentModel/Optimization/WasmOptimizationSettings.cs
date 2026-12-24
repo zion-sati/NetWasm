@@ -6,7 +6,10 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 namespace NetWasm.Compiler.ComponentModel.Optimization;
 
 public sealed record WasmOptimizationSettings(
+    // The level wasm-opt runs at.
     FinalWasmOptimization BackendPreset,
+    // What the compiler itself optimizes for at that level.
+    ManagedOptimizationMode Mode,
     WasmInlineAnnotationSelection ManagedInlineAnnotations,
     WasmInlineAnnotationSelection RuntimeInlineAnnotations,
     LoopInvariantFieldHoistingPolicy LoopInvariantFieldHoisting =
@@ -82,4 +85,14 @@ public sealed record WasmOptimizationSettings(
     // Where a function's failed checks throw from: each at its check, or one block per exception kind.
     ImplicitThrowFoldingPolicy ImplicitThrowFolding = ImplicitThrowFoldingPolicy.Disabled,
     // Where an await's suspension runs: in its method's function, or in a function of its own.
-    SuspendPathOutliningPolicy SuspendPathOutlining = SuspendPathOutliningPolicy.Disabled);
+    SuspendPathOutliningPolicy SuspendPathOutlining = SuspendPathOutliningPolicy.Disabled,
+    // Whether a finite loop whose work nothing reads is removed.
+    DeadLoopDeletionPolicy DeadLoopDeletion = DeadLoopDeletionPolicy.Disabled,
+    // Whether a static method's tail calls of itself become a loop.
+    TailRecursionEliminationPolicy TailRecursionElimination = TailRecursionEliminationPolicy.Disabled,
+    // Whether a value nothing later reads, which cannot throw or write memory, is computed.
+    DeadValueEliminationPolicy DeadValueElimination = DeadValueEliminationPolicy.Disabled,
+    // Whether a type whose static constructor only stores constants starts with them in its static data.
+    StaticPreinitializationPolicy StaticPreinitialization = StaticPreinitializationPolicy.Disabled,
+    // Whether MathF.Sin, Cos and Tan of a constant become their values.
+    ConstantMathFoldingPolicy ConstantMathFolding = ConstantMathFoldingPolicy.Disabled);

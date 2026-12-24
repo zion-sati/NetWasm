@@ -27,7 +27,7 @@ internal sealed class ReceiverFlowInlineArrays(ITypeDefinitionResolver typeDefin
     {
         ArgumentNullException.ThrowIfNull(array);
         ArgumentNullException.ThrowIfNull(element);
-        array = Unmodified(array);
+        array = array.Unmodified();
         if (!array.IsValueType || !ReceiverFlowCompositeTypes.Contains(array, _typeDefinitions)) return null;
         var definition = _typeDefinitions.ResolveTypeIdentity(array);
         if (definition.InlineArrayLength == 0) return null;
@@ -37,14 +37,8 @@ internal sealed class ReceiverFlowInlineArrays(ITypeDefinitionResolver typeDefin
         var instance = definition.Fields.Where(key => !_fields.GetField(key).IsStatic).Take(2).ToArray();
         if (instance is not [var key]) return null;
         var type = _fields.GetField(key).SignatureType;
-        return Unmodified(arguments.IsEmpty ? type : type.Substitute(arguments)) == Unmodified(element)
+        return (arguments.IsEmpty ? type : type.Substitute(arguments)).Unmodified() == element.Unmodified()
             ? ReceiverFlowFieldKeys.Of(key, array)
             : null;
-    }
-
-    private static CliTypeIdentity Unmodified(CliTypeIdentity type)
-    {
-        while (type.Shape == CliTypeShape.Modified) type = type.ElementType!;
-        return type;
     }
 }

@@ -18,8 +18,7 @@ internal static class StructuredCycles
     {
         ArgumentNullException.ThrowIfNull(method);
         return Blocks(method)
-            .SelectMany(id => method.Blocks[id].Instructions.Select(static instruction => instruction.Offset)
-                .Concat(StructuredBlockEdges.ExitOffset(method.Blocks[id].Exit)))
+            .SelectMany(id => StructuredBlockEdges.Offsets(method.Blocks[id]))
             .ToImmutableHashSet();
     }
 
@@ -70,7 +69,8 @@ internal static class StructuredCycles
             index[block] = low[block] = index.Count;
             stack.Push(block);
             onStack.Add(block);
-            work.Push((block, StructuredBlockEdges.Successors(method.Blocks[block].Exit).GetEnumerator()));
+            IEnumerable<StructuredBlockId> successors = method.Blocks[block].Exit.GetSuccessors();
+            work.Push((block, successors.GetEnumerator()));
         }
     }
 }

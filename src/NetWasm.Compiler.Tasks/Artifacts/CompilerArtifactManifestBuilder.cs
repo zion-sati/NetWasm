@@ -12,10 +12,12 @@ internal sealed class CompilerArtifactManifestBuilder : ICompilerArtifactManifes
 {
     private const int SchemaVersion = 1;
     private readonly IArtifactFileDigestCalculator _digests;
+    private readonly IArtifactPathResolver _paths;
 
-    public CompilerArtifactManifestBuilder(IArtifactFileDigestCalculator digests)
+    public CompilerArtifactManifestBuilder(IArtifactFileDigestCalculator digests, IArtifactPathResolver paths)
     {
         _digests = digests ?? throw new ArgumentNullException(nameof(digests));
+        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     }
 
     public CompilerArtifactManifestBuildResult Build(CompilerArtifactManifestBuildRequest request)
@@ -26,7 +28,7 @@ internal sealed class CompilerArtifactManifestBuilder : ICompilerArtifactManifes
         // Relative paths are the project's, whatever the process's working directory, and a path
         // is placed in the project as the file system resolves both.
         var projectDirectory = Path.GetFullPath(request.ProjectDirectory);
-        var resolvedProject = ArtifactPath.Resolve(projectDirectory);
+        var resolvedProject = _paths.Resolve(projectDirectory);
         var inputs = request.Inputs
             .Select(input => CreateInput(input, projectDirectory, resolvedProject))
             .OrderBy(input => input.Kind, StringComparer.Ordinal)
@@ -119,9 +121,9 @@ internal sealed class CompilerArtifactManifestBuilder : ICompilerArtifactManifes
         ArgumentException.ThrowIfNullOrWhiteSpace(request.RuntimeVersion);
     }
 
-    private static string NormalizePath(string fullPath, string resolvedProject)
+    private string NormalizePath(string fullPath, string resolvedProject)
     {
-        var relative = Path.GetRelativePath(resolvedProject, ArtifactPath.Resolve(fullPath));
+        var relative = Path.GetRelativePath(resolvedProject, _paths.Resolve(fullPath));
         var isOutsideProject = relative == ".." || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
         var normalized = isOutsideProject
             ? $"external/{Path.GetFileName(fullPath)}"

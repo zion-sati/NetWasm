@@ -26,7 +26,8 @@ internal sealed class CompilationRootMapBuilder(
     IManagedLayoutForkSourceFactory forks,
     IIndexedWorkExecutor work,
     CompilerParallelism parallelism,
-    ITypeClassifierFactory typeClassifiers) : ICompilationRootMapBuilder
+    ITypeClassifierFactory typeClassifiers,
+    IUnitTypeResolverFactory unitTypes) : ICompilationRootMapBuilder
 {
     private readonly IRootMapAnalyzerFactory _analyzers = analyzers ??
         throw new ArgumentNullException(nameof(analyzers));
@@ -53,6 +54,8 @@ internal sealed class CompilationRootMapBuilder(
 
     private readonly ITypeClassifierFactory _typeClassifiers = typeClassifiers ??
         throw new ArgumentNullException(nameof(typeClassifiers));
+    private readonly IUnitTypeResolverFactory _unitTypes = unitTypes ??
+        throw new ArgumentNullException(nameof(unitTypes));
 
     public ReachableProgram Analyze(
         MetadataCompilationSnapshot metadata,
@@ -119,7 +122,7 @@ internal sealed class CompilationRootMapBuilder(
         var workers = forkSet.Workers.Select(fork =>
         {
             var recorder = units?.Directory is null ? null : new UnitRootMapRecorder(units, fork.Values,
-                dispatchCallSites, allocatingMethods, allocatingConstructedMethods, fields);
+                dispatchCallSites, allocatingMethods, allocatingConstructedMethods, _unitTypes.Create(fields));
             return (Analyzer: _analyzers.Create(types, fields, methods, recorder?.Values ?? fork.Values,
                 recorder?.DispatchCallSites ?? dispatchCallSites, typeClassifier), Units: recorder);
         }).ToArray();

@@ -53,11 +53,14 @@ internal sealed class WasmModuleEmitter(
     ICompiledUnitPublisher units,
     ImplicitThrows.IImplicitThrowFolder implicitThrows,
     Outlining.IWasmFunctionOutliner outliner,
-    Outlining.IWasmOutlineRegionSelectorProvider outlineSelectors) : IWasmModuleEmitter
+    Outlining.IWasmOutlineRegionSelectorProvider outlineSelectors,
+    IRequestedExportMethodSelector exportMethods) : IWasmModuleEmitter
 {
     private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
     private readonly Outlining.IWasmFunctionOutliner _outliner = outliner;
     private readonly Outlining.IWasmOutlineRegionSelectorProvider _outlineSelectors = outlineSelectors;
+    private readonly IRequestedExportMethodSelector _exportMethods =
+        exportMethods ?? throw new ArgumentNullException(nameof(exportMethods));
     private readonly IMethodRepository _methods =
         methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly ISymbolFormatter _symbols =
@@ -99,7 +102,7 @@ internal sealed class WasmModuleEmitter(
         var methods = request.Methods;
         var rootMaps = request.RootMaps;
         var requestedExports = request.RequestedExports;
-        var selectedRequestedExports = RequestedExportMethodSelector.Select(
+        var selectedRequestedExports = _exportMethods.Select(
             requestedExports,
             request.MethodInstances);
         var constructedMethods =
@@ -245,7 +248,7 @@ internal sealed class WasmModuleEmitter(
             functionIndices,
             boundaryEntries,
             request.EntryPointArgumentFactory,
-            GeneratedFunctions.Startup.StartupPreflightPlacement.RunsInProcessEntry(request)
+            request.RunsStartupPreflights
                 ? _startupMethods.Select(request).Methods
                 : [],
             request.EntryPointExit);

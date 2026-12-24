@@ -3,6 +3,7 @@
 
 using System.Linq;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -38,21 +39,22 @@ public sealed class CompareChainCorpusTests(CorrectnessTestRunner runner)
 
     // A chain written as the integer types' CompareTo is reads its field once and becomes two selects wherever
     // branches become selects (O1 and up); O0 keeps the branches. Int32.CompareTo does the same where it is inlined
-    // (O3 and Oz), and tests of its result there test its values.
+    // (O1 and up, unless inlining is off), and tests of its result there test its values.
     [Theory]
-    [InlineData(FinalWasmOptimization.O0)]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    [InlineData(FinalWasmOptimization.O3)]
-    public void ChainsWithConstantArmsBecomeSelects(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O0, ManagedMethodInlining.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto)]
+    public void ChainsWithConstantArmsBecomeSelects(FinalWasmOptimization optimization, ManagedMethodInlining inlining)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("CompareChainShape", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "NetWasm.Correctness.CompareChain.EntryPoint", "Run", [],
-            Optimization: optimization));
+            Optimization: optimization, OptimizationOverrides: new(ManagedMethodInlining: inlining)));
         var selected = optimization != FinalWasmOptimization.O0;
-        var inlined = optimization is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz;
+        var inlined = selected && inlining == ManagedMethodInlining.Auto;
 
         Assert.Equal(selected ? 2 : 0, Count(result, "Ordered", static instruction => instruction.Operation == CilOperation.Select));
         Assert.Equal(selected ? 1 : 2, Count(result, "Ordered", static instruction => instruction.Operation == CilOperation.LoadField));

@@ -56,7 +56,7 @@ public sealed class MetadataGenericParameterConstraintReader : IGenericParameter
             HandleKind.TypeDefinition => reader.GetTypeDefinition((TypeDefinitionHandle)handle).GetGenericParameters(),
             _ => throw new ArgumentException("A type or method definition is required.", nameof(owner)),
         };
-        var provider = new SignatureTypeProvider(source.Identity, reader, source.AssemblyIdentityAliases);
+        var provider = SignatureTypeProviderFactory.Create(source.Identity, reader, source.AssemblyIdentityAliases);
         var result = ImmutableArray.CreateBuilder<GenericParameterConstraintModel>(handles.Count);
         foreach (var parameterHandle in handles)
         {

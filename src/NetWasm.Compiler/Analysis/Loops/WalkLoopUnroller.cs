@@ -31,7 +31,7 @@ internal interface IWalkLoopUnroller
 // elements of a group through s; wrapping integer arithmetic reassociates, so
 // the second to fourth fold into their own accumulators, which start at the
 // operation's identity and join s when the groups end.
-internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVectorLoopMethodResolver methods, bool enabled)
+internal sealed class WalkLoopUnroller(ICountedWalkFinder walks, IVectorLoopMethodResolver methods, IIntegerFoldFinder folds, bool enabled)
     : IWalkLoopUnroller
 {
     private const int Factor = 4;
@@ -41,7 +41,8 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
     // A body longer than this stays rolled.
     private const int MaximumBody = 32;
 
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ICountedWalkFinder _walks = walks ?? throw new ArgumentNullException(nameof(walks));
+    private readonly IIntegerFoldFinder _folds = folds ?? throw new ArgumentNullException(nameof(folds));
 
     // A fold and the accumulators of the group's second to fourth elements.
     private sealed record Fold(IntegerFold Statement, int[] Partials)
@@ -59,7 +60,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
         var instructions = body.Instructions;
         List<CilInstruction>[]? replacements = null;
         var partials = new List<CliValueKind>();
-        foreach (var walk in CountedWalks.Find(body, _calledMethods))
+        foreach (var walk in _walks.Find(body))
         {
             // Each walk has a head of its own, which one back edge alone enters.
             if (walk.Body.Length > MaximumBody || !Unrollable(walk))
@@ -68,7 +69,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
             }
             // The body touches n only in its decrement, which it leaves out, and
             // loads p only to read through it, so no fold accumulates into either.
-            var folds = IntegerFolds.Find([.. walk.Body], instructions, body.Locals, static _ => true)
+            var folds = _folds.Find([.. walk.Body], instructions, body.Locals, static _ => true)
                 .Select(fold => new Fold(fold, [.. Enumerable.Range(0, Factor - 1).Select(_ =>
                 {
                     partials.Add(fold.Kind);
@@ -139,7 +140,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
         void Add(CilOperation operation, CilOperand? operand = null) =>
             prefix.Add(new CilInstruction(0, 1, operation, operand ?? new CilOperand.None()));
         void Copy(CilInstruction instruction) =>
-            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite });
+            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite, InlinedFrom = instruction.InlinedFrom });
         void Count() => Add(CilOperation.LoadLocal, new CilOperand.Index(walk.Count));
         void Reference(int elements)
         {

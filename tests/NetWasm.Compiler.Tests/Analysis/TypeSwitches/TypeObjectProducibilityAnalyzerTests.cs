@@ -19,7 +19,7 @@ public sealed class TypeObjectProducibilityAnalyzerTests
     {
         var scan = Managed(Method(type, name, 1), Body(Instruction(0, CilOperation.Return)));
         var program = constructed
-            ? ProgramOf() with { ConstructedMethods = ImmutableDictionary<string, NetWasm.Compiler.ControlFlow.ManagedMethodBody>.Empty.Add(scan.Method.CanonicalName, scan) }
+            ? ProgramOf() with { ConstructedMethods = ImmutableDictionary<string, NetWasm.Compiler.ControlFlow.ManagedMethodBody>.Empty.Add(scan.Method.CanonicalName, scan).ToProgramDictionary() }
             : ProgramOf(scan);
 
         Assert.Null(new TypeObjectProducibilityAnalyzer(new Planner([])).Producible(program));

@@ -42,9 +42,9 @@ public sealed class CilDecoderTests
         _ = owner.CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        using var assembly = ManagedAssembly.Parse("memory/catch-context.dll", image.ToArray(),
+        using var assembly = ManagedAssemblyTestFactory.Parse("memory/catch-context.dll", image.ToArray(),
             AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(),
-            new NativeImportDeclarationReader());
+            NativeImportReaders.Create());
         var method = assembly.Methods.Values.Single(candidate => candidate.Name == "Run");
         var ownerIdentity = CliTypeIdentity.FromDefinition(assembly.Types[method.DeclaringType.MetadataToken]);
         var catchIdentity = closed
@@ -59,7 +59,7 @@ public sealed class CilDecoderTests
             new MetadataMethodBodyBlockReader(new FixedSymbols()), new FixedSymbols(),
             new FixedMethodReferences(method), entities,
             new FixedFieldReferences(MetadataActorTestData.Field, false), signatures,
-            new FixedCallSiteSignatures(), new IdentityMetadataStackTypeResolver(), new CilSwitchLowerer(), new PlatformGuardPlanner(new RawCilInstructionReader()), new CilTryReentryLowerer(), new CilLeaveChainer(), new NoTypedReferences()));
+            new FixedCallSiteSignatures(), new IdentityMetadataStackTypeResolver(), new CilSwitchLowerer(), PlatformGuardPlannerFactory.Create(RawCilReaders.Create()), CilTryReentryLowererFactory.Create(), CilLeaveChainerFactory.Create(), new NoTypedReferences()));
 
         var body = decoder.Decode(assembly, new MethodInstanceModel(method,
             context.TypeArguments.IsEmpty ? ownerIdentity
@@ -777,7 +777,7 @@ public sealed class CilDecoderTests
                 new FixedTypeSignatures(),
                 new FixedCallSiteSignatures(),
                 new IdentityMetadataStackTypeResolver(),
-                new CilSwitchLowerer(), new PlatformGuardPlanner(new RawCilInstructionReader()), new CilTryReentryLowerer(), new CilLeaveChainer(), new NoTypedReferences());
+                new CilSwitchLowerer(), PlatformGuardPlannerFactory.Create(RawCilReaders.Create()), CilTryReentryLowererFactory.Create(), CilLeaveChainerFactory.Create(), new NoTypedReferences());
 
             var body = ((ICilDecoder)decoder).Decode(
                 assembly,
@@ -834,7 +834,7 @@ public sealed class CilDecoderTests
             new FixedTypeSignatures(),
             new FixedCallSiteSignatures(),
             new IdentityMetadataStackTypeResolver(),
-            new CilSwitchLowerer(), new PlatformGuardPlanner(new RawCilInstructionReader()), new CilTryReentryLowerer(), new CilLeaveChainer(),
+            new CilSwitchLowerer(), PlatformGuardPlannerFactory.Create(RawCilReaders.Create()), CilTryReentryLowererFactory.Create(), CilLeaveChainerFactory.Create(),
             new NoTypedReferences());
 
         var body = ((ICilDecoder)decoder).Decode(assembly, new MethodInstanceModel(method,
@@ -898,7 +898,7 @@ public sealed class CilDecoderTests
                 new FixedTypeSignatures(),
                 new FixedCallSiteSignatures(),
                 new IdentityMetadataStackTypeResolver(),
-                new CilSwitchLowerer(), new PlatformGuardPlanner(new RawCilInstructionReader()), new CilTryReentryLowerer(), new CilLeaveChainer(),
+                new CilSwitchLowerer(), PlatformGuardPlannerFactory.Create(RawCilReaders.Create()), CilTryReentryLowererFactory.Create(), CilLeaveChainerFactory.Create(),
                 new FixedTypedReferences(new FixedMethodReferences(method), assembly.Metadata));
             try
             {
@@ -997,7 +997,7 @@ public sealed class CilDecoderTests
                 new FixedTypeSignatures(),
                 new FixedCallSiteSignatures(),
                 new IdentityMetadataStackTypeResolver(),
-                new CilSwitchLowerer(), new PlatformGuardPlanner(new RawCilInstructionReader()), new CilTryReentryLowerer(), new CilLeaveChainer(), new NoTypedReferences());
+                new CilSwitchLowerer(), PlatformGuardPlannerFactory.Create(RawCilReaders.Create()), CilTryReentryLowererFactory.Create(), CilLeaveChainerFactory.Create(), new NoTypedReferences());
             try
             {
                 var body = ((ICilDecoder)decoder).Decode(

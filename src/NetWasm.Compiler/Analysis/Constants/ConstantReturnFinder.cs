@@ -11,24 +11,26 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // A method whose every reachable ret returns the same null or int32: the value before each ret (past nops no branch
 // enters) is ldnull, ldc.i4 or a local or argument load constant value flow knows on every path. A ret control reaches by a branch
 // takes its value from wherever the branch came from, so it decides nothing; a ret control does not reach never runs,
-// and neither do the branches in such code, which a fold leaves behind and which enter nothing (ControlTargets.Reached).
-// Only a body that is what runs counts (BodiesThatRun).
+// and neither do the branches in such code, which a fold leaves behind and which enter nothing (IReachedInstructionFinder).
+// Only a body that is what runs counts (RunningBodyClassifier).
 internal sealed class ConstantReturnFinder(
-    IControlFlowGraphBuilder graphs, IConstantValueFlow flow, IRuntimeIntrinsicRegistry intrinsics, IProgramFactQueries queries)
+    IControlFlowGraphBuilder graphs, IConstantValueFlow flow, IRunningBodyClassifier running,
+    IReachedInstructionFinder reachedInstructions)
     : IConstantReturnFinder
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IConstantValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
-    private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
-    private readonly IProgramFactQueries _queries = queries ?? throw new ArgumentNullException(nameof(queries));
+    private readonly IRunningBodyClassifier _running = running ?? throw new ArgumentNullException(nameof(running));
+    private readonly IReachedInstructionFinder _reachedInstructions =
+        reachedInstructions ?? throw new ArgumentNullException(nameof(reachedInstructions));
 
     public KnownConstant? Find(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var kind = body.Method.Signature.ReturnType;
-        if (kind is not (CliValueKind.I4 or CliValueKind.ManagedReference) || !BodiesThatRun.Runs(body.Method, _intrinsics, _queries)) return null;
+        if (kind is not (CliValueKind.I4 or CliValueKind.ManagedReference) || !_running.Runs(body.Method)) return null;
         var instructions = body.Instructions;
-        var (reached, targets) = ControlTargets.Reached(body);
+        var (reached, targets) = _reachedInstructions.Find(body);
         KnownConstant? answer = null;
         ConstantValueFacts? facts = null;
         for (var index = 0; index < instructions.Length; index++)

@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
+using NetWasm.Compiler.ComponentModel.Worlds;
 
 namespace NetWasm.Hosting.Generator;
 
@@ -12,15 +13,17 @@ internal interface IHostingPlatformCatalogApplication
 }
 
 internal sealed class HostingPlatformCatalogApplication(
-    ITextFileStore files,
+    ITextFileReader files,
     IWitDocumentJsonReader documents,
     IWitInterfaceCatalogBuilder catalogs,
     IHostingPlatformCatalogProjector projector,
-    IHostingPlatformCatalogJavaScriptWriter writer) :
+    IHostingPlatformCatalogJavaScriptWriter writer,
+    ITextFileWriter outputs,
+    IWitWorldSelector worldSelector) :
     IHostingPlatformCatalogApplication
 {
     private const string PlatformWorld = "netwasm:hosting-platform@1.0.0/wasi";
-    private readonly ITextFileStore _files = files ??
+    private readonly ITextFileReader _files = files ??
         throw new ArgumentNullException(nameof(files));
     private readonly IWitDocumentJsonReader _documents = documents ??
         throw new ArgumentNullException(nameof(documents));
@@ -30,6 +33,10 @@ internal sealed class HostingPlatformCatalogApplication(
         throw new ArgumentNullException(nameof(projector));
     private readonly IHostingPlatformCatalogJavaScriptWriter _writer = writer ??
         throw new ArgumentNullException(nameof(writer));
+    private readonly ITextFileWriter _outputs = outputs ??
+        throw new ArgumentNullException(nameof(outputs));
+    private readonly IWitWorldSelector _worldSelector = worldSelector ??
+        throw new ArgumentNullException(nameof(worldSelector));
 
     public int Run(string[] arguments, TextWriter standardOutput, TextWriter standardError)
     {
@@ -46,10 +53,10 @@ internal sealed class HostingPlatformCatalogApplication(
         try
         {
             var document = _documents.Read(_files.Read(arguments[0]));
-            var world = document.SelectWorld(PlatformWorld);
+            var world = _worldSelector.SelectWorld(document, PlatformWorld);
             var catalog = _catalogs.Build(document, world);
             var projected = _projector.Project(catalog);
-            _files.Write(arguments[1], _writer.Write(projected));
+            _outputs.Write(arguments[1], _writer.Write(projected));
             standardOutput.WriteLine(
                 $"Generated {projected.Providers.Length} platform providers from " +
                 $"{catalog.Interfaces.Length} imported interfaces for {catalog.World}.");

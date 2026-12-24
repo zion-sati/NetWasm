@@ -252,7 +252,7 @@ public sealed class CustomAttributeBlobDecoderTests
             CliTypeIdentity.Named(new("Test"), "Test", "Outer`1+Code", true),
             [CliTypeIdentity.FromStackKind(CliValueKind.I4)]);
         internal static readonly CliTypeIdentity SystemType = CliTypeIdentity.Named(new("Core"), "System", "Type", false);
-        private readonly SignatureTypeProvider _primitives = new(new("Core"));
+        private readonly SignatureTypeProvider _primitives = SignatureTypeProviderFactory.Create(new("Core"));
 
         internal CustomAttributeValue<CliTypeIdentity> Decode(Action<BlobBuilder> write,
             ImmutableArray<CliTypeIdentity> parameters, bool validProlog = true, bool trailing = false,

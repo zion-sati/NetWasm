@@ -15,11 +15,18 @@ internal sealed class ArrayLoopUnroller(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IArrayLoopUnrollingPlanner planner,
+    IElementIndexLocalFinder indexLocals,
+    IIntegerFoldFinder folds,
+    IGroupGuardProver groupGuards,
     bool enabled) : IArrayLoopUnroller
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IArrayLoopUnrollingPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+    private readonly IElementIndexLocalFinder _indexLocals =
+        indexLocals ?? throw new ArgumentNullException(nameof(indexLocals));
+    private readonly IIntegerFoldFinder _folds = folds ?? throw new ArgumentNullException(nameof(folds));
+    private readonly IGroupGuardProver _groupGuards = groupGuards ?? throw new ArgumentNullException(nameof(groupGuards));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -29,12 +36,32 @@ internal sealed class ArrayLoopUnroller(
         // and needs no proof; an array loop's accesses need one.
         var proof = body.ArrayBoundsProof;
         if (proof is not null && !proof.Describes(body.Instructions, body.Locals, body.LocalSignatureTypes)) return body;
-        var plans = _planner.Plan(_stacks.Validate(_graphs.Build(body)))
+        var validated = _stacks.Validate(_graphs.Build(body));
+        var plans = _planner.Plan(validated)
             .Where(plan => proof is not null || plan.ArrayLocal < 0)
             .ToImmutableArray();
         if (plans.IsEmpty) return body;
+        // Only an access at the counter itself reads base + iteration; another proven access, such as a versioned
+        // copy's marked read at i - 1, keeps the index its copied instructions compute.
+        var indexLocals = _indexLocals.Find(validated);
         proof ??= new(body.Instructions, body.Locals, body.LocalSignatureTypes, []);
 
+        // The copies keep the accesses' proofs, which hold only where each group's guard stops short of the bound: a plan whose
+        // written guard is not proven to is left out, and the others, which it has no part in, are written without it.
+        var (result, unproven) = Unroll(body, proof, indexLocals, plans);
+        if (unproven.IsEmpty) return result;
+        plans = plans.RemoveRange(unproven);
+        return plans.IsEmpty ? body : Unroll(body, proof, indexLocals, plans).Result;
+    }
+
+    // The body with each planned loop unrolled, and the plans whose guards are not proven to stop short of their bounds.
+    private (CilMethodBody Result, ImmutableArray<ArrayLoopUnrollingPlan> Unproven) Unroll(
+        CilMethodBody body,
+        ArrayBoundsProof proof,
+        IReadOnlyDictionary<int, int> indexLocals,
+        ImmutableArray<ArrayLoopUnrollingPlan> plans)
+    {
+        var guards = new Dictionary<int, ArrayLoopUnrollingPlan>();
         var code = body.Instructions.ToBuilder();
         var locals = body.Locals.ToBuilder();
         var signatures = body.LocalSignatureTypes.ToBuilder();
@@ -60,13 +87,20 @@ internal sealed class ArrayLoopUnroller(
                 Append(CilOperation.ConvertInt32, new CilOperand.None());
                 Append(CilOperation.StoreLocal, new CilOperand.Index(length));
             }
+            // The guard below takes Factor - 1 from the bound, so a bound under zero goes to the loop as written.
+            if (plan.TestsBound)
+            {
+                Append(CilOperation.LoadLocal, new CilOperand.Index(length));
+                Append(CilOperation.LoadInt32, new CilOperand.ConstantI4(0));
+                Append(CilOperation.BranchIfLessThanSigned, new CilOperand.BranchTarget(plan.GuardOffset));
+            }
             // A fold of the body chains the group's iterations through its
             // accumulator. The second and later iterations fold into their own
             // accumulators, which join it on the way out of the fast loop. No
             // handler can see them part way: array loops are planned only in
             // methods without protected regions.
             var payload = plan.Body[..^4];
-            var folds = IntegerFolds.Find(payload, body.Instructions, body.Locals, local =>
+            var folds = _folds.Find(payload, body.Instructions, body.Locals, local =>
                     local != plan.IndexLocal && local != plan.ArrayLocal && local != plan.LengthLocal)
                 .Select(fold => (Statement: fold, Partials: Enumerable.Range(1, plan.Factor - 1).Select(_ =>
                 {
@@ -88,6 +122,8 @@ internal sealed class ArrayLoopUnroller(
             Append(CilOperation.LoadLocal, new CilOperand.Index(plan.IndexLocal));
             Append(CilOperation.LoadLocal, new CilOperand.Index(length));
             Append(CilOperation.LoadInt32, new CilOperand.ConstantI4(plan.Factor - 1));
+            // An array loop's bound is the length read just above, which is never under zero; any other is whatever the local holds.
+            if (plan.ArrayLocal < 0) guards.Add(next, plan);
             Append(CilOperation.Subtract, new CilOperand.None());
             var exit = code.Count;
             Append(CilOperation.BranchIfGreaterThanOrEqualSigned, new CilOperand.BranchTarget(plan.GuardOffset));
@@ -100,7 +136,11 @@ internal sealed class ArrayLoopUnroller(
                     if (proof.AccessOffsets.Contains(instruction.Offset))
                     {
                         accesses.Add(next);
-                        indexOffsets.Add(next, new(plan.IndexLocal, iteration));
+                        if (indexLocals.TryGetValue(instruction.Offset, out var accessLocal) &&
+                            accessLocal == plan.IndexLocal)
+                        {
+                            indexOffsets.Add(next, new(plan.IndexLocal, iteration));
+                        }
                     }
                     var operand = iteration != 0 && instruction is
                     { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var used } } &&
@@ -163,13 +203,14 @@ internal sealed class ArrayLoopUnroller(
             LocalSignatureTypes = signatures.ToImmutable(),
             ArrayBoundsProof = null,
         };
-        _stacks.Validate(_graphs.Build(result));
-        return result with
+        var unrolled = _stacks.Validate(_graphs.Build(result));
+        var proven = guards.Count == 0 ? [] : _groupGuards.Prove(unrolled, guards.Keys.ToHashSet());
+        return (result with
         {
             ArrayBoundsProof = new(result.Instructions, result.Locals, result.LocalSignatureTypes, accesses.ToImmutable())
             {
                 IndexOffsets = indexOffsets.ToImmutable(),
             },
-        };
+        }, [.. guards.Where(guard => !proven.Contains(guard.Key)).Select(static guard => guard.Value)]);
     }
 }

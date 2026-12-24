@@ -9,12 +9,6 @@ namespace NetWasm.Compiler.Analysis;
 // How instructions move values on the evaluation stack, for rules that follow
 // a value from the instruction that pushes it to the one that takes it before
 // the body's stacks are validated.
-internal interface IStackEffectResolver
-{
-    // How many values an instruction pops and pushes, or null for one this
-    // does not follow.
-    (int Pops, int Pushes)? Resolve(CilInstruction instruction);
-}
 
 internal sealed class StackEffectResolver(ICalledMethodResolver calledMethods) : IStackEffectResolver
 {
@@ -23,13 +17,8 @@ internal sealed class StackEffectResolver(ICalledMethodResolver calledMethods) :
 
     public (int Pops, int Pushes)? Resolve(CilInstruction instruction) => instruction.Operation switch
     {
-        CilOperation.Call or CilOperation.CallVirtual => _calledMethods.Resolve(instruction) is { } callee
-            ? (callee.Signature.ParameterTypes.Length + (callee.Definition.IsStatic ? 0 : 1),
-                callee.Signature.ReturnType == CliValueKind.Void ? 0 : 1)
-            : null,
-        CilOperation.NewObject => _calledMethods.Resolve(instruction) is { } constructor
-            ? (constructor.Signature.ParameterTypes.Length, 1)
-            : null,
+        CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject =>
+            _calledMethods.Resolve(instruction)?.CallStackEffect(instruction.Operation),
         _ => CilStackEffects.Of(instruction),
     };
 }

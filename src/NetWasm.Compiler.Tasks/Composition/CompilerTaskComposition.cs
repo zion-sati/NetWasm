@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.MsBuild;
@@ -18,10 +19,10 @@ internal static class CompilerTaskComposition
     public static IInternalRuntimeExportReader CreateInternalRuntimeExportReader() => new InternalRuntimeExportReader();
 
     public static ICompilerArtifactManifestTaskRequestBuilder CreateArtifactManifestTaskRequestBuilder() =>
-        new CompilerArtifactManifestTaskRequestBuilder();
+        new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver());
 
     public static ICompilerArtifactManifestBuilder CreateArtifactManifestBuilder() =>
-        new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator());
+        new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
 
     public static ICompilerArtifactManifestWriter CreateArtifactManifestWriter() =>
         new CompilerArtifactManifestWriter();
@@ -127,7 +128,8 @@ internal static class CompilerTaskComposition
         return new(
             services,
             services.GetRequiredService<IWitDocumentReader>(),
-            services.GetRequiredService<NetWasm.Compiler.ComponentModel.Catalogs.IWitWorldFunctionProjector>());
+            services.GetRequiredService<NetWasm.Compiler.ComponentModel.Catalogs.IWitWorldFunctionProjector>(),
+            services.GetRequiredService<IWitWorldSelector>());
     }
 
     private static ServiceProvider CreateCompilerServices(
@@ -149,8 +151,8 @@ internal static class CompilerTaskComposition
             var tools = new ProcessWasmTools(
                 serviceProvider.GetRequiredService<IExternalToolRunner>(),
                 wasmToolsCommand);
-            return CachingWasmTools.DefaultDirectory() is { } cache
-                ? new CachingWasmTools(tools, wasmToolsCommand, cache)
+            return CachingWasmToolsFactory.DefaultDirectory() is { } cache
+                ? CachingWasmToolsFactory.Create(tools, wasmToolsCommand, cache)
                 : tools;
         });
         if (binaryenConfiguration is not null)

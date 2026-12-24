@@ -112,9 +112,9 @@ public sealed class BrowserCompilationCommandTests
         [], Program(entry ?? Method(0x06000001)), null!, null!, 0));
 
     private static ReachableProgram Program(MethodDefinitionModel entry) => new(entry,
-        ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
-        ImmutableHashSet<EntityKey>.Empty,
-        ImmutableHashSet<EntityKey>.Empty,
+        ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(),
+        [],
+        [],
         [], ImmutableHashSet<string>.Empty, [], ImmutableHashSet<EntityKey>.Empty,
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
         ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty,

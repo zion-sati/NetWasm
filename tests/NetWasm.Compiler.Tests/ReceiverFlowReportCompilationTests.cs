@@ -89,6 +89,48 @@ public sealed class ReceiverFlowReportCompilationTests
         Assert.StartsWith("[ReceiverFlowViewFixture]Pair: offset of ", Assert.Single(views));
     }
 
+    // Unsafe.As<TFrom, TTo> of two structs views each as the other, so the report names both layouts. A program's own
+    // System.Runtime.CompilerServices.Unsafe, such as a polyfill, does whatever it wrote: its As views nothing, and the
+    // store through it lands where it put it, as on desktop.
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 2)]
+    public void OnlyCoreLibsUnsafeAsViewsItsStructs(bool ownUnsafe, int expected)
+    {
+        using var assets = TestAssets.Create();
+        var namesake = ownUnsafe ? """
+            namespace System.Runtime.CompilerServices
+            {
+                public static class Unsafe
+                {
+                    public static ref TTo As<TFrom, TTo>(ref TFrom source) => ref Cell<TTo>.Value;
+                }
+
+                public static class Cell<T> { public static T Value = default!; }
+            }
+            """ : "";
+        var assembly = assets.CompileSource("ReceiverFlowNamesakeFixture", $$"""
+            #pragma warning disable CS0436
+            {{namesake}}
+            public struct Left { public object A; }
+            public struct Right { public object B; }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var left = new Left { A = input };
+                    System.Runtime.CompilerServices.Unsafe.As<Left, Right>(ref left).B = "x";
+                    return left.A is int value ? value + 1 : 0;
+                }
+            }
+            """);
+        var views = ViewedLayouts(assets, assembly, ownUnsafe ? "own-unsafe" : "corelib-unsafe", input: 1, expected)
+            .Where(static view => view.StartsWith("[ReceiverFlowNamesakeFixture]", System.StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Equal(!ownUnsafe, views.Length > 0);
+    }
+
     // A receiver that arrives under more bounds than a node keeps is bounded by the types they all require: here nine
     // viewed fields of nine unrelated interfaces, so none, and the report lists the call as dispatching over any type.
     // The call runs as on desktop.

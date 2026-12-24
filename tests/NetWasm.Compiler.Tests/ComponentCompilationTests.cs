@@ -8,6 +8,7 @@ using System.Text.Json;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -105,7 +106,7 @@ public sealed class ComponentCompilationTests
             "string-component.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         var library = assets.CompileSource(
             "StringComponentLibrary",
             bindings +
@@ -194,7 +195,7 @@ public sealed class ComponentCompilationTests
         var documentReader = services.GetRequiredService<IWitDocumentReader>();
         var bindingGenerator = WitBindingCompositionRoot.Create();
         var document = documentReader.Read(witPath);
-        var bindings = bindingGenerator.Generate(document, document.SelectWorld(null));
+        var bindings = bindingGenerator.Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         var assembly = assets.CompileSource(
             "StringComponentFixture",
             bindings +
@@ -236,7 +237,7 @@ public sealed class ComponentCompilationTests
         var witPath = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "world-types.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         Assert.Contains("public enum MyEnum", bindings, StringComparison.Ordinal);
 
         var assembly = assets.CompileSource(
@@ -286,7 +287,7 @@ public sealed class ComponentCompilationTests
         var witPath = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "world-resources.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         Assert.Contains("[WitResource(\"counter\")]", bindings, StringComparison.Ordinal);
 
         var assembly = assets.CompileSource(
@@ -341,7 +342,7 @@ public sealed class ComponentCompilationTests
         var witPath = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "world-keys.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         foreach (var attribute in (string[])
                  [
                      "[WitImport(\"api\", \"some-func\")]", "[WitImport(\"my:ns/host\", \"hello\")]",
@@ -473,7 +474,7 @@ public sealed class ComponentCompilationTests
         var bindingGenerator = WitBindingCompositionRoot.Create();
         var wasmTools = services.GetRequiredService<IWasmTools>();
         var document = documentReader.Read(witPath);
-        var bindings = bindingGenerator.Generate(document, document.SelectWorld(null))
+        var bindings = bindingGenerator.Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null))
             .ReplaceLineEndings("\r\n");
 
         var assembly = assets.CompileSource(

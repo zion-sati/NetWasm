@@ -84,6 +84,10 @@ public sealed class ExceptionRegionEmitterTests
             (sequence, context, _, _, leaveDepth) =>
             {
                 visits.Add(sequence);
+                Assert.Equal(
+                    ReferenceEquals(sequence, handlerBody) && kind == CilExceptionRegionKind.Finally,
+                    context.InFinallyHandler);
+                Assert.Equal(ReferenceEquals(sequence, continuationBody), context.BranchesToHandlerEnd);
                 if (ReferenceEquals(sequence, protectedBody))
                 {
                     Assert.Same(group, context.ActiveExceptionGroup);
@@ -92,7 +96,7 @@ public sealed class ExceptionRegionEmitterTests
                 else if (ReferenceEquals(sequence, handlerBody))
                 {
                     Assert.Same(group, context.ActiveExceptionGroup);
-                    Assert.Equal(kind == CilExceptionRegionKind.Finally ? (int?)null : 0, leaveDepth);
+                    Assert.Equal(0, leaveDepth);
                 }
                 else
                 {

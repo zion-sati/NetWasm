@@ -623,15 +623,6 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
     public void PlannerValidatesItsActorContract()
     {
         var fixture = new Fixture();
-        var nullableTypes = new NullableTypeResolver();
-        var closure = new Closure(Fixture.NoReach);
-        var facts = new Shapes();
-        Assert.Throws<ArgumentNullException>(() => new RuntimeIntrinsicTypeRootPlanner(null!, nullableTypes, fixture, new ArrayCreationRootPlanner(fixture), closure, facts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeIntrinsicTypeRootPlanner(fixture, null!, fixture, new ArrayCreationRootPlanner(fixture), closure, facts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeIntrinsicTypeRootPlanner(fixture, nullableTypes, null!, new ArrayCreationRootPlanner(fixture), closure, facts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeIntrinsicTypeRootPlanner(fixture, nullableTypes, fixture, null!, closure, facts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeIntrinsicTypeRootPlanner(fixture, nullableTypes, fixture, new ArrayCreationRootPlanner(fixture), null!, facts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeIntrinsicTypeRootPlanner(fixture, nullableTypes, fixture, new ArrayCreationRootPlanner(fixture), closure, null!));
         var planner = fixture.CreatePlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!));
@@ -653,7 +644,7 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
         internal static readonly StructureMarshallingReach NoReach = new([], [], []);
 
         internal IRuntimeIntrinsicTypeRootPlanner CreatePlanner(StructureMarshallingReach? reach = null) =>
-            ThroughContract(new RuntimeIntrinsicTypeRootPlanner(this, new NullableTypeResolver(), this, new ArrayCreationRootPlanner(this),
+            ThroughContract(RuntimeIntrinsicTypeRootPlannerFactory.Create(this, new NullableTypeResolver(), this, new ArrayCreationRootPlanner(this),
                 new Closure(reach ?? NoReach), new Shapes()));
 
         internal CliTypeIdentity Enum(string name, int genericArity = 0)

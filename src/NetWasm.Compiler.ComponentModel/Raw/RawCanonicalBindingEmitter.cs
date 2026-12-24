@@ -23,7 +23,8 @@ namespace NetWasm.Compiler.ComponentModel.Raw;
 internal sealed class RawCanonicalBindingEmitter
 {
     private readonly bool _wasm64;
-    private readonly RawAdapterValuePlanner _planner;
+    private readonly RawAdapterValueLayoutPlanner _layouts;
+    private readonly RawAdapterValueFlattener _flattener;
     private readonly StringBuilder _functions = new();
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
     private int _next;
@@ -31,7 +32,8 @@ internal sealed class RawCanonicalBindingEmitter
     public RawCanonicalBindingEmitter(bool wasm64)
     {
         _wasm64 = wasm64;
-        _planner = new RawAdapterValuePlanner(wasm64 ? 8 : 4);
+        _layouts = new RawAdapterValueLayoutPlanner(wasm64 ? 8 : 4);
+        _flattener = new RawAdapterValueFlattener(wasm64 ? 8 : 4);
     }
 
     /// <summary>The shared lifting and lowering functions the emitted bindings call.</summary>
@@ -65,7 +67,7 @@ internal sealed class RawCanonicalBindingEmitter
         source.AppendLine("    const store = host.store();");
         if (indirectResult)
         {
-            var layout = _planner.Layout(result!);
+            var layout = _layouts.Layout(result!);
             source.Append("    const out = rcIndex(memory, ").Append(arguments[^1]).Append(", ")
                 .Append(Int(layout.Alignment)).Append(", ").Append(Int(layout.Size)).AppendLine(");");
         }
@@ -78,7 +80,7 @@ internal sealed class RawCanonicalBindingEmitter
         if (indirectParameters)
         {
             var tuple = RawAdapterValueType.Tuple(parameters);
-            var layout = _planner.Layout(tuple);
+            var layout = _layouts.Layout(tuple);
             source.Append("    const parameters = ").Append(Reader(tuple))
                 .Append("(memory, rcIndex(memory, a0, ").Append(Int(layout.Alignment)).Append(", ")
                 .Append(Int(layout.Size)).AppendLine("), lift, host);");
@@ -89,7 +91,7 @@ internal sealed class RawCanonicalBindingEmitter
             var slots = new Queue<Slot>(flatParameters.Select((core, slot) => new Slot(arguments[slot], core)));
             for (var parameter = 0; parameter < parameters.Length; parameter++)
             {
-                var expected = _planner.Flatten(parameters[parameter]);
+                var expected = _flattener.Flatten(parameters[parameter]);
                 if (!slots.Take(expected.Length).Select(slot => slot.Core).SequenceEqual(expected))
                 {
                     throw new InvalidOperationException("raw adapter flat parameters disagree with their types");
@@ -189,7 +191,7 @@ internal sealed class RawCanonicalBindingEmitter
         var type = element ?? new RawAdapterValueType { Kind = CanonicalAbiTypeKind.Unit };
         return Shared("codec", type, name =>
         {
-            var layout = _planner.Layout(type);
+            var layout = _layouts.Layout(type);
             var bytes = type.Underlying.Kind == CanonicalAbiTypeKind.U8;
             var body = new StringBuilder();
             body.Append("function ").Append(name).AppendLine("(host) {");
@@ -225,7 +227,7 @@ internal sealed class RawCanonicalBindingEmitter
 
     private void EmitLowering(StringBuilder source, RawAdapterValueType result, bool indirect)
     {
-        var flat = indirect ? 0 : _planner.Flatten(result).Length;
+        var flat = indirect ? 0 : _flattener.Flatten(result).Length;
         if (!indirect && flat > 1)
         {
             throw new InvalidOperationException("raw adapter flat results carry more than one core value");
@@ -322,14 +324,14 @@ internal sealed class RawCanonicalBindingEmitter
                 return "[" + string.Join(", ", type.Fields.Select(field => LiftFlat(field.Type, slots))) + "]";
             case CanonicalAbiTypeKind.Option or CanonicalAbiTypeKind.Result or CanonicalAbiTypeKind.Variant:
                 {
-                    var count = 1 + _planner.JoinedSlots(type.SelectionTypes).Length;
+                    var count = 1 + _flattener.JoinedSlots(type.SelectionTypes).Length;
                     var values = Enumerable.Range(0, count).Select(_ => slots.Dequeue().Name);
                     return $"{FlatVariantLifter(type)}(memory, lift, host, {string.Join(", ", values)})";
                 }
             case CanonicalAbiTypeKind.Enum: return $"rcEnumCase({Names(type.Cases.Select(item => item.Name))}, {slots.Dequeue().Name} >>> 0)";
             case CanonicalAbiTypeKind.Flags:
                 {
-                    var words = _planner.Flatten(type).Select(_ => $"{slots.Dequeue().Name} >>> 0");
+                    var words = _flattener.Flatten(type).Select(_ => $"{slots.Dequeue().Name} >>> 0");
                     return $"rcFlags({Names(type.Flags)}, [{string.Join(", ", words)}])";
                 }
             case CanonicalAbiTypeKind.OwnedResource: return $"lift.own({Int(type.ResourceType)}, {slots.Dequeue().Name} >>> 0)";
@@ -343,7 +345,7 @@ internal sealed class RawCanonicalBindingEmitter
     private string FlatVariantLifter(RawAdapterValueType type) => Shared("lift", type, name =>
     {
         var caseTypes = type.SelectionTypes;
-        var joined = _planner.JoinedSlots(caseTypes);
+        var joined = _flattener.JoinedSlots(caseTypes);
         var slotNames = joined.Select((_, slot) => $"s{Int(slot)}").ToArray();
         var body = new StringBuilder();
         body.Append("function ").Append(name).Append("(memory, lift, host, d")
@@ -354,7 +356,7 @@ internal sealed class RawCanonicalBindingEmitter
             string? payload = null;
             if (caseTypes[index] is { } caseType)
             {
-                var caseSlots = _planner.Flatten(caseType);
+                var caseSlots = _flattener.Flatten(caseType);
                 var slots = new Queue<Slot>(caseSlots.Select((core, slot) =>
                     new Slot(Coerce(slotNames[slot], joined[slot], core), core)));
                 payload = LiftFlat(caseType, slots);
@@ -424,20 +426,20 @@ internal sealed class RawCanonicalBindingEmitter
     {
         var body = new StringBuilder();
         body.Append("function ").Append(name).AppendLine("(memory, index, lift, host) {");
-        var layout = _planner.Layout(type);
+        var layout = _layouts.Layout(type);
         switch (type.Kind)
         {
             case CanonicalAbiTypeKind.Text:
                 body.Append("  return rcReadText(memory, ").Append(PointerRead("index")).Append(", ")
-                    .Append(PointerRead($"index + {Int(_planner.AddressSize)}")).AppendLine(");");
+                    .Append(PointerRead($"index + {Int(_layouts.AddressSize)}")).AppendLine(");");
                 break;
             case CanonicalAbiTypeKind.List when type.Element!.Underlying.Kind == CanonicalAbiTypeKind.U8:
                 body.Append("  return rcReadBytes(memory, ").Append(PointerRead("index")).Append(", ")
-                    .Append(PointerRead($"index + {Int(_planner.AddressSize)}")).AppendLine(");");
+                    .Append(PointerRead($"index + {Int(_layouts.AddressSize)}")).AppendLine(");");
                 break;
             case CanonicalAbiTypeKind.List:
                 body.Append("  return ").Append(ListReader(type)).Append("(memory, ").Append(PointerRead("index"))
-                    .Append(", ").Append(PointerRead($"index + {Int(_planner.AddressSize)}")).AppendLine(", lift, host);");
+                    .Append(", ").Append(PointerRead($"index + {Int(_layouts.AddressSize)}")).AppendLine(", lift, host);");
                 break;
             case CanonicalAbiTypeKind.Record:
                 body.Append("  return { ").Append(string.Join(", ", type.Fields.Select((field, item) =>
@@ -489,7 +491,7 @@ internal sealed class RawCanonicalBindingEmitter
     // listN(memory, address, length, lift) for a list of anything but bytes.
     private string ListReader(RawAdapterValueType type) => Shared("list", type, name =>
     {
-        var element = _planner.Layout(type.Element!);
+        var element = _layouts.Layout(type.Element!);
         var body = new StringBuilder();
         body.Append("function ").Append(name).AppendLine("(memory, address, rawLength, lift, host) {");
         body.AppendLine("  const length = rcSequenceLength(rawLength, \"list\");");
@@ -523,7 +525,7 @@ internal sealed class RawCanonicalBindingEmitter
         CanonicalAbiTypeKind.List when type.Element!.Underlying.Kind == CanonicalAbiTypeKind.U8 => $"{{ bytes: rcByteList({value}), address: {Zero} }}",
         CanonicalAbiTypeKind.Alias => Plan(type.Element!, value),
         CanonicalAbiTypeKind.Enum => $"rcEnumIndex({value}, {Names(type.Cases.Select(item => item.Name))})",
-        CanonicalAbiTypeKind.Flags => $"rcFlagWords({value}, {Names(type.Flags)}, {Int(_planner.Flatten(type).Length)})",
+        CanonicalAbiTypeKind.Flags => $"rcFlagWords({value}, {Names(type.Flags)}, {Int(_flattener.Flatten(type).Length)})",
         CanonicalAbiTypeKind.OwnedResource => $"tx.acquire({Int(type.ResourceType)}, {value})",
         CanonicalAbiTypeKind.BorrowedResource => "rcBorrowedResult()",
         CanonicalAbiTypeKind.Stream => $"host.componentModel.lowerStream({value}, {Codec(type.Element)}(host))",
@@ -546,7 +548,7 @@ internal sealed class RawCanonicalBindingEmitter
                         : "rcArray(value, undefined, \"list\")";
                     body.Append("  const values = ").Append(snapshot).AppendLine(";");
                     body.Append("  const byteLength = rcLoweredListByteLength(")
-                        .Append(Int(_planner.Layout(type.Element!).Size)).AppendLine(", values.length);");
+                        .Append(Int(_layouts.Layout(type.Element!).Size)).AppendLine(", values.length);");
                     body.Append("  return { items: values.map(item => (").Append(Plan(type.Element!, "item"))
                         .Append(")), byteLength, length: values.length, address: ").Append(Zero).AppendLine(" };");
                     break;
@@ -617,7 +619,7 @@ internal sealed class RawCanonicalBindingEmitter
                 break;
             case CanonicalAbiTypeKind.List:
                 {
-                    var element = _planner.Layout(type.Element!);
+                    var element = _layouts.Layout(type.Element!);
                     body.Append("  plan.address = tx.allocate(").Append(Int(element.Alignment)).AppendLine(", plan.byteLength);");
                     if (type.Element!.Allocates)
                     {
@@ -670,7 +672,7 @@ internal sealed class RawCanonicalBindingEmitter
         CanonicalAbiTypeKind.F32 => $"rcView(memory).setFloat32({index}, {plan}, true);",
         CanonicalAbiTypeKind.F64 => $"rcView(memory).setFloat64({index}, {plan}, true);",
         CanonicalAbiTypeKind.Alias => Write(type.Element!, index, plan),
-        CanonicalAbiTypeKind.Enum => $"{DiscriminantWrite(_planner.Layout(type).Size, index, plan)};",
+        CanonicalAbiTypeKind.Enum => $"{DiscriminantWrite(_layouts.Layout(type).Size, index, plan)};",
         CanonicalAbiTypeKind.OwnedResource => $"rcView(memory).setUint32({index}, {plan}.handle, true);",
         CanonicalAbiTypeKind.Stream or CanonicalAbiTypeKind.Future => $"rcView(memory).setUint32({index}, {plan}, true);",
         // Planning a borrowed handle as a result already threw.
@@ -683,14 +685,14 @@ internal sealed class RawCanonicalBindingEmitter
     {
         var body = new StringBuilder();
         body.Append("function ").Append(name).AppendLine("(memory, index, plan) {");
-        var layout = _planner.Layout(type);
+        var layout = _layouts.Layout(type);
         switch (type.Kind)
         {
             case CanonicalAbiTypeKind.Text or CanonicalAbiTypeKind.List:
                 {
                     var length = type.Kind == CanonicalAbiTypeKind.Text || type.Element!.Underlying.Kind == CanonicalAbiTypeKind.U8 ? "plan.bytes.length" : "plan.length";
                     body.Append("  ").Append(PointerWrite("index", "plan.address")).AppendLine(";");
-                    body.Append("  ").Append(PointerWrite($"index + {Int(_planner.AddressSize)}", length)).AppendLine(";");
+                    body.Append("  ").Append(PointerWrite($"index + {Int(_layouts.AddressSize)}", length)).AppendLine(";");
                     break;
                 }
             case CanonicalAbiTypeKind.Record or CanonicalAbiTypeKind.Tuple:
@@ -739,7 +741,7 @@ internal sealed class RawCanonicalBindingEmitter
         CanonicalAbiTypeKind.Alias => FlatResult(type.Element!, plan),
         CanonicalAbiTypeKind.Record or CanonicalAbiTypeKind.Tuple => type.Fields
             .Select((field, item) => (field, item))
-            .Where(entry => _planner.Flatten(entry.field.Type).Length == 1)
+            .Where(entry => _flattener.Flatten(entry.field.Type).Length == 1)
             .Select(entry => FlatResult(entry.field.Type, $"{plan}[{Int(entry.item)}]"))
             .Single(),
         // An option, result or variant whose cases carry no flat payload.

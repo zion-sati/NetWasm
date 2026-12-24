@@ -528,8 +528,7 @@ public sealed class ClosureReceiverFlowReplayTests
         {
             var body = ValidationTestData.ManagedMethodBody(
                 [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())], method.Definition, method);
-            if (method.IsConstructed) ledger.ConstructedMethods.Add(method.CanonicalName, body);
-            else ledger.Methods.Add(method.Definition.Key, body);
+            ledger.AddBody(method, body);
         }
         ledger.DispatchDeclarations.Add($"{made.CanonicalName}@9", Call(made.CanonicalName, 9, MapToString));
 
@@ -839,6 +838,26 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.Same(flow.SiteAdmissions(), flow.SiteAdmissions());
     }
 
+    // A body the ledger holds but AddBody never named would never be read: the flow takes in only the bodies BodyOrder
+    // names since its last look. Its view of the ledger refuses that state, whichever map the body was put in, rather
+    // than let a flow settle without it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyTheLedgerHoldsButAddBodyNeverNamedIsRefused(bool constructed)
+    {
+        var ledger = new ReachabilityLedger();
+        var named = NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Managed();
+        ledger.AddBody(named.Method, named);
+        if (constructed) ledger.ConstructedMethods.Add("Unnamed", named);
+        else ledger.Methods.Add(named.Method.Definition.Key with { MetadataToken = named.Method.Definition.Key.MetadataToken + 1 }, named);
+        var view = new ReachabilityLedgerFlowView(ledger, null, [], ReachabilityRoots.Empty);
+
+        var error = Assert.Throws<InvalidOperationException>(() => view.Bodies.ToList());
+        Assert.Equal("The ledger holds 2 method bodies, 1 of them added through AddBody.", error.Message);
+        Assert.Throws<InvalidOperationException>(() => view.MethodBodies.TryGetValue(named.Method.CanonicalName, out _));
+    }
+
     // A qualification build (the receiver flow audit) fails where the closure compiled a method the flow did not reach,
     // so each such path gets modeled; it audits only where the flow gates every virtual call. Any other build has the
     // flow apply that method and settles again.
@@ -849,7 +868,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var ledger = new ReachabilityLedger();
         var body = NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Managed();
-        ledger.Methods.Add(body.Method.Definition.Key, body);
+        ledger.AddBody(body.Method, body);
         var flow = new ClosureReceiverFlow(Services(new NoIntrinsics()), ledger, null, [], ReachabilityRoots.Empty,
             ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: audited, IgnoredReceiverFlowSummaries.Instance);
 
@@ -887,6 +906,95 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.False(program.DispatchTargets.TryGetValue("Caller@00000001", out _));
     }
 
+    // A release passes on only what each gated call gained since the last (ReceiverFlowEngine.TakeGrowth). With the
+    // compile's VerifyRoundReuse, what the releases passed on is checked against every gated call's whole admission,
+    // which includes a slot use whose calls admitted nothing yet: a replay's gate holds a known slot use's candidates
+    // and passes an unknown one's, so that slot use must be known.
+    [Fact]
+    public void ReleasesPassOnEverySlotUseTheirCallsAdmittedAtEmptyOnesIncluded()
+    {
+        var (admissions, passed) = PassedOn();
+
+        ClosureReceiverFlow.VerifyPassedOn(passed, admissions);
+
+        passed.Remove(new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName));
+        var error = Assert.Throws<InvalidOperationException>(() => ClosureReceiverFlow.VerifyPassedOn(passed, admissions));
+        Assert.Contains("passed on 1 slot uses where its gated calls admitted at 2", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("receiver")]
+    [InlineData("bound")]
+    [InlineData("bound count")]
+    [InlineData("slot")]
+    public void AReleaseThatPassedOnOtherThanItsCallsAdmittedFailsTheVerifiedBuild(string differs)
+    {
+        var (admissions, passed) = PassedOn();
+        var mapToString = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var other = FlowBound.Of(ArraySeq, "another bound");
+        var bound = passed[mapToString].Bounds[0];
+        switch (differs)
+        {
+            case "receiver":
+                passed[mapToString] = ([ArraySeq], [bound]);
+                break;
+            case "bound":
+                passed[mapToString] = ([ListSeq, ArraySeq], [other]);
+                break;
+            case "bound count":
+                passed[mapToString] = ([ListSeq, ArraySeq], [bound, other]);
+                break;
+            default:
+                var mapToNumber = new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName);
+                passed.Remove(mapToNumber);
+                passed.Add(new DispatchSlot(CilOperation.Call, MapToNumber.CanonicalName), ([], []));
+                break;
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() => ClosureReceiverFlow.VerifyPassedOn(passed, admissions));
+
+        Assert.Contains("passed on other receivers or bounds than its gated calls admitted at", error.Message, StringComparison.Ordinal);
+    }
+
+    // The gate checks a candidate when the closure files it and releases it when a release passes on what admits it,
+    // so a release that skipped a slot use that gained would leave a candidate held that the gate admits: the verified
+    // build fails on that.
+    [Fact]
+    public void AGateHoldingACandidateItAdmitsFailsTheVerifiedBuild()
+    {
+        var slot = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var within = false;
+        var gate = new ReceiverFlowDispatchGate((_, _) => within, ReceiverFlowDispatchPolicy.EveryVirtualCall);
+        gate.Admit(slot, [], [FlowBound.Of(Sequence, "unfollowed")]);
+        Assert.True(gate.Holds(new(slot, Call("Caller", 20, MapToString), ArraySeq)));
+
+        gate.VerifyHoldsNoneAdmitted();
+        within = true;
+        var error = Assert.Throws<InvalidOperationException>(gate.VerifyHoldsNoneAdmitted);
+
+        Assert.Contains($"holds a candidate it admits: {ArraySeq.CanonicalName}", error.Message, StringComparison.Ordinal);
+    }
+
+    // Two slot uses: one whose calls admitted receivers and a bound, one whose call admitted nothing yet.
+    private static ((string Site, DispatchSlot Slot, IReadOnlySet<CliTypeIdentity> Receivers, IReadOnlyList<FlowBound> Bounds)[] Admissions,
+        Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> Passed) PassedOn()
+    {
+        var mapToString = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var mapToNumber = new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName);
+        var bound = FlowBound.Of(Sequence, "unfollowed");
+        return (
+            [
+                ("Caller@20", mapToString, new HashSet<CliTypeIdentity> { ArraySeq }, []),
+                ("Caller@31", mapToString, new HashSet<CliTypeIdentity> { ListSeq }, [bound]),
+                ("Caller@40", mapToNumber, new HashSet<CliTypeIdentity>(), []),
+            ],
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            {
+                [mapToString] = ([ListSeq, ArraySeq], [bound]),
+                [mapToNumber] = ([], []),
+            });
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (ClosureReceiverFlow Flow, WeakReference Ledger) StartFirstBuild()
     {
@@ -896,12 +1004,13 @@ public sealed class ClosureReceiverFlowReplayTests
         return (flow, new WeakReference(ledger));
     }
 
-    private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(Unused<ICalledMethodResolver>(),
-        Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
-        Unused<ITypeRelationshipClassifier>(), Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(),
-        Unused<IRuntimeWrittenFields>(),
-        Unused<IReflectionObjectBounds>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
-        Unused<IReceiverFlowInlineArrays>(), Unused<IReceiverFlowBaseTypes>(), Unused<ITypeIdentityResolver>());
+    private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(
+        new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(),
+            Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>()),
+        Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
+        Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
 
     // A build that applies a body asks whether its method is an intrinsic.
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

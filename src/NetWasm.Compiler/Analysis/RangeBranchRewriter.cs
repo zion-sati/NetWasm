@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -31,6 +32,7 @@ internal sealed class RangeBranchRewriter(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IIntegerRangeAnalysis ranges,
+    IBranchDecider decider,
     IMethodRewriteRule orderings,
     IMethodRewriteRule threading,
     IMethodRewriteRule cutOff,
@@ -39,6 +41,7 @@ internal sealed class RangeBranchRewriter(
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IIntegerRangeAnalysis _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
+    private readonly IBranchDecider _decider = decider ?? throw new ArgumentNullException(nameof(decider));
     private readonly IMethodRewriteRule _orderings = orderings ?? throw new ArgumentNullException(nameof(orderings));
     private readonly IMethodRewriteRule _threading = threading ?? throw new ArgumentNullException(nameof(threading));
     private readonly IMethodRewriteRule _cutOff = cutOff ?? throw new ArgumentNullException(nameof(cutOff));
@@ -62,7 +65,7 @@ internal sealed class RangeBranchRewriter(
             var instruction = body.Instructions[index];
             replacements[index] = [instruction];
             if (!operands.TryGetValue(instruction.Offset, out var stack) ||
-                IntegerRangeAnalysis.Taken(instruction.Operation, stack) is not { } taken)
+                _decider.Decide(instruction.Operation, stack) is not { } taken)
             {
                 continue;
             }

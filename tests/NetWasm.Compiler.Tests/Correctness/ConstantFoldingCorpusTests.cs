@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -135,7 +136,9 @@ public sealed class ConstantFoldingCorpusTests(CorrectnessTestRunner runner)
         });
 
     // The size-dependent methods keep no sizeof, call or branch once
-    // specialized: each closed Shape<T> and Lanes<T> returns its constant.
+    // specialized: each closed Shape<T> and Lanes<T> returns its constant. The
+    // dead value rule would then drop each call, body and all, as its result is
+    // known (optimization.md); this pins the folded bodies, so it is off here.
     [Fact]
     public void SpecializedSizeChecksFoldAway()
     {
@@ -143,7 +146,8 @@ public sealed class ConstantFoldingCorpusTests(CorrectnessTestRunner runner)
         var assembly = assets.CompileOptimizedUnsafeSource("ConstantFolding", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "NetWasm.Correctness.ConstantFolding.EntryPoint", "Run", [],
-            Optimization: FinalWasmOptimization.O3));
+            Optimization: FinalWasmOptimization.O3,
+            OptimizationOverrides: new(DeadValueElimination: ManagedDeadValueElimination.Disabled)));
 
         // Pair's size comes from its layout, so Shape<Pair> keeps its sizeof.
         var shapes = result.Program.ConstructedMethods.Values

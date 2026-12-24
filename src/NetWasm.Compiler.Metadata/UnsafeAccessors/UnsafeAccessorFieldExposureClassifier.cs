@@ -28,7 +28,7 @@ public sealed class UnsafeAccessorFieldExposureClassifier : IUnsafeAccessorField
         {
             return false;
         }
-        var result = Unmodified(method.Signature.ReturnSignatureType);
+        var result = method.Signature.ReturnSignatureType.Unmodified();
         if (result.Shape != CliTypeShape.ManagedByReference)
         {
             return false;
@@ -39,35 +39,26 @@ public sealed class UnsafeAccessorFieldExposureClassifier : IUnsafeAccessorField
         {
             return true;
         }
-        if (!Unmodified(result.ElementType!).Equals(Unmodified(field.Definition.SignatureType)))
+        if (!result.ElementType!.Unmodified().Equals(field.Definition.SignatureType.Unmodified()))
         {
             return false;
         }
-        var owner = Unmodified(method.Signature.ParameterSignatureTypes[0]);
+        var owner = method.Signature.ParameterSignatureTypes[0].Unmodified();
         if (owner.Shape == CliTypeShape.ManagedByReference)
         {
-            owner = Unmodified(owner.ElementType!);
+            owner = owner.ElementType!.Unmodified();
         }
-        var wanted = Unmodified(field.DeclaringType);
+        var wanted = field.DeclaringType.Unmodified();
         // Proofs are cached by field definition. Exposure of any instantiation
         // invalidates that definition's proof, regardless of which closes first.
         if (owner.Shape == CliTypeShape.GenericInstantiation)
         {
-            owner = Unmodified(owner.ElementType!);
+            owner = owner.ElementType!.Unmodified();
         }
         if (wanted.Shape == CliTypeShape.GenericInstantiation)
         {
-            wanted = Unmodified(wanted.ElementType!);
+            wanted = wanted.ElementType!.Unmodified();
         }
         return owner.Equals(wanted);
-    }
-
-    private static CliTypeIdentity Unmodified(CliTypeIdentity type)
-    {
-        while (type.Shape == CliTypeShape.Modified)
-        {
-            type = type.ElementType!;
-        }
-        return type;
     }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 
 namespace NetWasm.Compiler.Core.Tests;
 
@@ -135,7 +136,7 @@ public sealed class JavaScriptMarshalAsRulesTests
     }
 
     private static string? Mismatch(CliTypeIdentity type, string marker) =>
-        JavaScriptMarshalAsRules.Mismatch(type, marker, Invoke);
+        new JavaScriptMarkerMismatchFinder().Find(type, marker, Invoke);
 
     // Callback is Func<string, int> and Notify is Action.
     private static MethodSignatureModel? Invoke(CliTypeIdentity type) =>

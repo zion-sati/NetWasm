@@ -16,6 +16,5 @@ internal interface IFilterFuncletEmitter
         MethodRootMap rootMap,
         IFilterSequenceEmitter emitSequence,
         MemberExecutionPlan? memberExecution = null,
-        OptionalFunctionIndex managedThrowFunction = default,
-        NativeImportPlan? nativeImports = null);
+        OptionalFunctionIndex managedThrowFunction = default);
 }

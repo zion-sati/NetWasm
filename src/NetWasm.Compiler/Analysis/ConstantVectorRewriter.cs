@@ -18,11 +18,11 @@ namespace NetWasm.Compiler.Analysis;
 // int64 literals, or int32 ones widened, for eight; and float32 or float64 literals for floating lanes, by their bits.
 // No branch or protected region enters the sequence after its first constant. Vectors of native-sized integers keep
 // their Create, as their lane size is the target's.
-internal sealed class ConstantVectorRewriter(ICalledMethodResolver calledMethods, IRuntimeIntrinsicRegistry intrinsics) :
+internal sealed class ConstantVectorRewriter(IIntrinsicCallReader intrinsicCalls, INonFallthroughEntryFinder entries) :
     IMethodRewriteRule
 {
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IIntrinsicCallReader _intrinsicCalls = intrinsicCalls ?? throw new ArgumentNullException(nameof(intrinsicCalls));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -33,7 +33,7 @@ internal sealed class ConstantVectorRewriter(ICalledMethodResolver calledMethods
             return body;
         }
         var instructions = body.Instructions;
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         List<CilInstruction>[]? replacements = null;
         for (var index = 1; index < instructions.Length; index++)
         {
@@ -41,7 +41,7 @@ internal sealed class ConstantVectorRewriter(ICalledMethodResolver calledMethods
             {
                 continue;
             }
-            entries ??= InstructionEntries.Of(body);
+            entries ??= _entries.Find(body);
             if (Enumerable.Range(start + 1, index - start).Any(inner => entries.Contains(instructions[inner].Offset)))
             {
                 continue;
@@ -59,7 +59,7 @@ internal sealed class ConstantVectorRewriter(ICalledMethodResolver calledMethods
     // The bytes a Create at index makes from constants right before it, and where the constants start.
     private (int Start, CilOperand.VectorBytes Value)? Read(ImmutableArray<CilInstruction> instructions, int create)
     {
-        if (ConstantVectorLanes.Intrinsic(instructions[create], _calledMethods, _intrinsics) is not var (method, intrinsic) ||
+        if (_intrinsicCalls.Read(instructions[create]) is not var (method, intrinsic) ||
             ConstantVectorLanes.Size(method.Signature.ReturnSignatureType, floating: true) is not { } size)
         {
             return null;

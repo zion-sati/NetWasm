@@ -27,6 +27,11 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     }
 
     [Fact]
+    public void ConstructorRejectsAMissingNamesakeResolver() =>
+        Assert.Equal("namesakes", Assert.Throws<ArgumentNullException>(() =>
+            new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), null!)).ParamName);
+
+    [Fact]
     public void AnAssemblyWithoutAttributeContractsKeepsItsOriginalSpecializer()
     {
         using var fixture = new Fixture();
@@ -192,7 +197,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new()).Serialize(image);
             _image = image.ToArray();
             _assembly = new ManagedAssemblyLoader(this, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()).Load("memory.dll");
+                new NativeImportDeclarationReader(new NativeParameterFactsReader(), new NativeImportAttributeReader()), new NativeCallbackDeclarationReader()).Load("memory.dll");
             var unrelated = new TypeDefinitionModel(new(new("Application"), 0x02000001),
                 "System", "Attribute", false, [], []);
             _metadata = new([_assembly], Assembly, [.. _assembly.Types.Values, unrelated],
@@ -225,7 +230,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal IMethodSpecializer Create(bool includeContracts = true) => Services(includeContracts).Specializer;
 
         internal AttributeQueryServices Services(bool includeContracts = true) =>
-            ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory())).Create(this,
+            ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver())).Create(this,
                 includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object")] },
                 this, this, this, this, this, this, this, this, this, this, this, this);
 

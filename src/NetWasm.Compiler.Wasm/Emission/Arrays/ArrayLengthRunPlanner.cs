@@ -31,10 +31,14 @@ internal sealed record ArrayLengthRunPlan(
 // first keeps it in the slot's length local, and the others take it from there and make no null check, as the first
 // made it on the same array. Accesses an earlier analysis proved in bounds read no length and stay out of runs, as do slots a
 // loop's snapshot caches, slots whose address is taken, and methods with exception handlers.
-internal sealed class ArrayLengthRunPlanner(IArgumentSignatureTypeResolver arguments) : IArrayLengthRunPlanner
+internal sealed class ArrayLengthRunPlanner(
+    IArgumentSignatureTypeResolver arguments,
+    IArrayAccessOriginCollector origins) : IArrayLengthRunPlanner
 {
     private readonly IArgumentSignatureTypeResolver _arguments = arguments ??
         throw new ArgumentNullException(nameof(arguments));
+    private readonly IArrayAccessOriginCollector _origins = origins ??
+        throw new ArgumentNullException(nameof(origins));
 
     public ArrayLengthRunPlan Plan(StructuredMethod method, ArrayMetadataCachingPlan cached, bool enabled)
     {
@@ -60,7 +64,7 @@ internal sealed class ArrayLengthRunPlanner(IArgumentSignatureTypeResolver argum
         candidates.ExceptWith(exposed);
         candidates.ExceptWith(cached.Slots);
         if (candidates.Count == 0) return ArrayLengthRunPlan.Empty;
-        var accesses = ArrayAccessOrigins.Collect(method, candidates);
+        var accesses = _origins.Collect(method, candidates);
         var proof = method.Header.ArrayBoundsProof is { } candidate &&
             candidate.Describes(method.Header.Instructions, method.Header.Locals, method.Header.LocalSignatureTypes)
             ? candidate

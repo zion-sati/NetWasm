@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Generic;
 using NetWasm.Compiler.ComponentModel.Merging;
 
 namespace NetWasm.Compiler.ComponentModel.Layout;
@@ -47,106 +46,37 @@ public sealed record WasmLoopBranchLayoutResult(byte[] Module, WasmLoopBranchLay
 /// holding only a branch back into a br_if, and its code folding merges the copied tests back into one tail.
 /// </para>
 /// </remarks>
-public sealed class WasmLoopBranchLayout : IWasmLoopBranchLayout
+public sealed class WasmLoopBranchLayout(
+    IWasmOffsetSectionGuard sections,
+    IWasmFunctionSignatureReader signatures,
+    IWasmLoopBodyLayout bodies,
+    IWasmCodeSectionRebuilder rebuilder) : IWasmLoopBranchLayout
 {
-    private const byte CodeSection = 10;
+    private readonly IWasmOffsetSectionGuard _sections = sections ?? throw new ArgumentNullException(nameof(sections));
+    private readonly IWasmFunctionSignatureReader _signatures = signatures ?? throw new ArgumentNullException(nameof(signatures));
+    private readonly IWasmLoopBodyLayout _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+    private readonly IWasmCodeSectionRebuilder _rebuilder = rebuilder ?? throw new ArgumentNullException(nameof(rebuilder));
 
     public WasmLoopBranchLayoutResult LayOut(byte[] coreModule)
     {
         ArgumentNullException.ThrowIfNull(coreModule);
         var module = coreModule;
         var parsed = WasmMergeModule.Parse(new WasmMergeInput("core module", module));
-        foreach (var section in parsed.CustomSections)
-        {
-            var at = section.Start;
-            var name = WasmMergeRead.Name(module, ref at);
-            if (name.StartsWith(".debug_", StringComparison.Ordinal) ||
-                name.StartsWith("metadata.code.", StringComparison.Ordinal) || name == "sourceMappingURL")
-            {
-                throw WasmMergeRead.Invalid(
-                    $"a core module holds the '{name}' section, whose code offsets the loop layout would move");
-            }
-        }
-        var types = new WasmFunctionSignature[parsed.Types.Count];
-        for (var index = 0; index < types.Length; index++) types[index] = Signature(module, parsed.Types[index]);
+        _sections.Check(module, parsed.CustomSections);
+        var types = _signatures.Read(module, parsed.Types);
         var counts = default(WasmLoopBranchLayoutCounts);
-        var bodies = new byte[]?[parsed.Bodies.Count];
-        for (var index = 0; index < bodies.Length; index++)
+        var laidOut = new byte[]?[parsed.Bodies.Count];
+        for (var index = 0; index < laidOut.Length; index++)
         {
             var type = parsed.Functions[index];
             if (type >= (uint)types.Length)
                 throw WasmMergeRead.Invalid($"function {index} names type {type}, which the module does not define");
-            bodies[index] = Body(module, parsed.Bodies[index], types[type], types, ref counts);
+            var result = _bodies.Lay(module, parsed.Bodies[index], types[type], types);
+            counts += result.Counts;
+            laidOut[index] = result.Body;
         }
         return counts.Changed == 0
             ? new(module, counts)
-            : new(Rebuild(module, parsed.Bodies, bodies), counts);
-    }
-
-    // The body laid out, or null when its plan changes nothing.
-    private static byte[]? Body(
-        byte[] module,
-        WasmMergeRange body,
-        WasmFunctionSignature signature,
-        IReadOnlyList<WasmFunctionSignature> types,
-        ref WasmLoopBranchLayoutCounts counts)
-    {
-        var instructions = new List<WasmBodyInstruction>();
-        var end = body.Start + body.Length;
-        var last = -1;
-        var lastOpcode = (byte)0;
-        WasmExpressionRemapper.Walk(module, body.Start, body.Length, (offset, opcode) =>
-        {
-            if (last >= 0) instructions.Add(new(last, offset, lastOpcode));
-            (last, lastOpcode) = (offset, opcode);
-        });
-        if (last >= 0) instructions.Add(new(last, end, lastOpcode));
-        var plan = WasmLoopBodyPlanner.Plan(module, instructions, signature, types);
-        counts += plan.Counts;
-        return plan.Counts.Changed == 0 ? null : WasmLoopBodyWriter.Write(module, body, instructions, signature, plan);
-    }
-
-    private static WasmFunctionSignature Signature(byte[] module, WasmMergeRange type)
-    {
-        var at = type.Start + 1;
-        var parameters = ValueTypes(module, ref at);
-        var results = ValueTypes(module, ref at);
-        return new(parameters, results);
-    }
-
-    private static WasmValueType[] ValueTypes(byte[] module, ref int at)
-    {
-        var types = new WasmValueType[WasmMergeRead.Unsigned(module, ref at)];
-        for (var index = 0; index < types.Length; index++) types[index] = WasmValueType.Read(module, ref at);
-        return types;
-    }
-
-    // The module with its code section rewritten from the bodies, each laid out one or the original; every other
-    // section is copied as it is.
-    private static byte[] Rebuild(byte[] module, List<WasmMergeRange> original, byte[]?[] bodies)
-    {
-        var code = new WasmMergeSink(module.Length);
-        code.Unsigned((uint)bodies.Length);
-        for (var index = 0; index < bodies.Length; index++)
-        {
-            ReadOnlySpan<byte> body = bodies[index] is { } laidOut
-                ? laidOut
-                : module.AsSpan(original[index].Start, original[index].Length);
-            code.Unsigned((uint)body.Length);
-            code.Write(body);
-        }
-        var output = new WasmMergeSink(module.Length + code.Length);
-        output.Write(module.AsSpan(0, WasmBinaryFormat.Header.Length));
-        var at = WasmBinaryFormat.Header.Length;
-        while (at < module.Length)
-        {
-            var start = at;
-            var id = WasmMergeRead.Byte(module, ref at);
-            var size = WasmMergeRead.Unsigned(module, ref at);
-            WasmMergeRead.Bytes(module, ref at, size);
-            if (id == CodeSection) output.Section(CodeSection, code);
-            else output.Write(module.AsSpan(start, at - start));
-        }
-        return output.ToArray();
+            : new(_rebuilder.Rebuild(module, parsed.Bodies, laidOut), counts);
     }
 }

@@ -83,6 +83,27 @@ public sealed class ManagedAssemblyLiteralTests
         Assert.Contains(expected, failure.Message);
     }
 
+    // An enum keeps its value in its one value__ field. A type based on System.Enum (CoreLib's or the image's own
+    // namesake) with none or several fails with a diagnostic, before the signature of a member of its type is decoded.
+    [Theory]
+    [InlineData("Fixture", 0, false, "Fixture.Choice")]
+    [InlineData("", 0, false, "Choice")]
+    [InlineData("Fixture", 0, true, "Fixture.Choice")]
+    [InlineData("Fixture", 2, false, "Fixture.Choice")]
+    public void ParseRejectsATypeBasedOnANamesakeOfSystemEnum(
+        string typeNamespace, int valueFields, bool ownEnum, string expected)
+    {
+        var failure = Assert.Throws<CompilerException>(() => Parse(
+            CreateEnumImage(PrimitiveTypeCode.Int32, true, typeNamespace: typeNamespace, valueFields: valueFields, ownEnum: ownEnum)));
+
+        Assert.Equal(DiagnosticCode.UnsupportedMetadata, failure.Diagnostic.Code);
+        Assert.Equal(
+            $"type '{expected}' in 'memory/constants.dll' derives from a type named System.Enum but declares " +
+            $"{valueFields} 'value__' fields, not one: it is not a valid enum, or its base is a namesake of CoreLib's " +
+            "System.Enum, which is not supported",
+            failure.Diagnostic.Message);
+    }
+
     [Fact]
     public void ParsePreservesTheRecordedWidthOfCharacterEnumMetadata()
     {
@@ -127,16 +148,17 @@ public sealed class ManagedAssemblyLiteralTests
     [Fact]
     public void ParseRejectsAnAbsentNativeReaderBeforeReadingTheImage()
     {
-        var failure = Assert.Throws<ArgumentNullException>(() => ManagedAssembly.Parse(
+        var failure = Assert.Throws<ArgumentNullException>(() => ManagedAssemblyTestFactory.Parse(
             "memory/constants.dll", [], AssemblyIdentityAliases.Empty, new StackKinds(), null!));
 
         Assert.Equal("nativeImports", failure.ParamName);
     }
 
-    private static ManagedAssembly Parse(byte[] image) => ManagedAssembly.Parse(
+    private static ManagedAssembly Parse(byte[] image) => ManagedAssemblyTestFactory.Parse(
         "memory/constants.dll", image, AssemblyIdentityAliases.Empty, new StackKinds(), new NoNativeImports());
 
-    private static byte[] CreateEnumImage(PrimitiveTypeCode underlying, bool hasConstant, object? value = null)
+    private static byte[] CreateEnumImage(PrimitiveTypeCode underlying, bool hasConstant, object? value = null,
+        string typeNamespace = "Fixture", int valueFields = 1, bool ownEnum = false)
     {
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("Constants.dll"),
@@ -144,16 +166,25 @@ public sealed class ManagedAssemblyLiteralTests
         metadata.AddAssembly(metadata.GetOrAddString("Constants"), new(1, 0), default, default, 0, 0);
         var runtime = metadata.AddAssemblyReference(metadata.GetOrAddString("System.Runtime"), new(10, 0),
             default, default, 0, default);
-        var enumBase = metadata.AddTypeReference(runtime, metadata.GetOrAddString("System"), metadata.GetOrAddString("Enum"));
+        EntityHandle enumBase = metadata.AddTypeReference(runtime, metadata.GetOrAddString("System"), metadata.GetOrAddString("Enum"));
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"),
             default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        if (ownEnum)
+        {
+            // The image's own System.Enum, an ordinary class with no fields, as C# compiles a program's namesake.
+            var objectBase = metadata.AddTypeReference(runtime, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
+            enumBase = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract,
+                metadata.GetOrAddString("System"), metadata.GetOrAddString("Enum"), objectBase,
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        }
         var enumType = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            metadata.GetOrAddString("Fixture"), metadata.GetOrAddString("Choice"), enumBase,
+            metadata.GetOrAddString(typeNamespace), metadata.GetOrAddString("Choice"), enumBase,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var backingSignature = new BlobBuilder();
         new BlobEncoder(backingSignature).FieldSignature().PrimitiveType(underlying);
-        metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName,
-            metadata.GetOrAddString("value__"), metadata.GetOrAddBlob(backingSignature));
+        for (var index = 0; index < valueFields; index++)
+            metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName,
+                metadata.GetOrAddString("value__"), metadata.GetOrAddBlob(backingSignature));
         var memberSignature = new BlobBuilder();
         new BlobEncoder(memberSignature).FieldSignature().Type(enumType, isValueType: true);
         var member = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal,

@@ -347,8 +347,8 @@ public sealed class MetadataReadonlyTypeFieldValueResolverTests
                 MetadataTokens.ParameterHandle(1));
             var image = new BlobBuilder();
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), il).Serialize(image);
-            _assembly = ManagedAssembly.Parse("memory.dll", image.ToArray(), AssemblyIdentityAliases.Empty,
-                new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+            _assembly = ManagedAssemblyTestFactory.Parse("memory.dll", image.ToArray(), AssemblyIdentityAliases.Empty,
+                new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
             _field = _assembly.Fields[MetadataTokens.GetToken(field)];
             _owner = CliTypeIdentity.FromDefinition(_assembly.Types[MetadataTokens.GetToken(owner)]);
         }

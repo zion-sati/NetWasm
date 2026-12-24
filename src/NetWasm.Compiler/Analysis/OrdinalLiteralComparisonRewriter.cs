@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 
@@ -19,18 +18,15 @@ namespace NetWasm.Compiler.Analysis;
 // left, right before a load of an argument or a local; no branch or protected region enters what it moves past. Two
 // literals, or a literal and null, stay for constant folding.
 internal sealed class OrdinalLiteralComparisonRewriter(
-    ICalledMethodResolver calledMethods,
-    IOrdinalLiteralHelperResolver helpers) : IMethodRewriteRule
+    IOrdinalLiteralCallFormReader forms,
+    IOrdinalLiteralSiteFinder sites,
+    IOrdinalLiteralHelperResolver helpers,
+    INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
-    // The core library's OrdinalLiteralComparison values.
-    private const int EqualComparison = 0;
-    private const int InstanceEqualComparison = 1;
-    private const int StartsWithComparison = 2;
-    private const int EndsWithComparison = 3;
-    private const int Ordinal = 4;
-
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IOrdinalLiteralCallFormReader _forms = forms ?? throw new ArgumentNullException(nameof(forms));
+    private readonly IOrdinalLiteralSiteFinder _sites = sites ?? throw new ArgumentNullException(nameof(sites));
     private readonly IOrdinalLiteralHelperResolver _helpers = helpers ?? throw new ArgumentNullException(nameof(helpers));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -42,15 +38,15 @@ internal sealed class OrdinalLiteralComparisonRewriter(
             return body;
         }
         var instructions = body.Instructions;
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         List<CilInstruction>[]? replacements = null;
         for (var call = 2; call < instructions.Length; call++)
         {
-            if (Form(instructions[call]) is not { } form || Match(instructions, call, form) is not var (literal, comparison, right))
+            if (_forms.Read(instructions[call]) is not { } form || _sites.Find(instructions, call, form) is not var (literal, comparison, right))
             {
                 continue;
             }
-            entries ??= InstructionEntries.Of(body);
+            entries ??= _entries.Find(body);
             if (Enumerable.Range(literal + 1, call - literal).Any(inner => entries.Contains(instructions[inner].Offset)))
             {
                 continue;
@@ -82,78 +78,4 @@ internal sealed class OrdinalLiteralComparisonRewriter(
             ? body
             : RenumberedInstructions.Splice(body, replacements) with { MaxStack = checked(body.MaxStack + 3) };
     }
-
-    // The literal's index, the comparison and whether the literal is on the right, where the call compares a literal it
-    // can take.
-    private static (int Literal, int Comparison, bool Right)? Match(ImmutableArray<CilInstruction> instructions, int call,
-        CallForm form)
-    {
-        var at = call - 1;
-        if (form.Ordinal)
-        {
-            if (instructions[at] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: Ordinal } })
-            {
-                return null;
-            }
-            at--;
-        }
-        if (at < 1)
-        {
-            return null;
-        }
-        if (IsLiteral(instructions[at]))
-        {
-            return IsConstant(instructions[at - 1]) ? null : (at, form.Right, true);
-        }
-        return form.Left is { } left && instructions[at].Operation is CilOperation.LoadArgument or CilOperation.LoadLocal &&
-            IsLiteral(instructions[at - 1])
-            ? (at - 1, left, false)
-            : null;
-    }
-
-    // What a call to string's comparisons takes: the comparison with the literal on the right and on the left (none
-    // where the order matters), whether a StringComparison argument precedes the call, and whether the result is negated.
-    private CallForm? Form(CilInstruction instruction)
-    {
-        if (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual) ||
-            _calledMethods.Resolve(instruction) is not { DeclaringType.CanonicalName: "primitive:string" } method)
-        {
-            return null;
-        }
-        var definition = method.Definition;
-        var parameters = definition.Signature.ParameterSignatureTypes;
-        if (parameters.IsEmpty || definition.Signature.ReturnSignatureType.CanonicalName != "primitive:bool")
-        {
-            return null;
-        }
-        var ordinal = parameters[^1].FullName == "System.StringComparison";
-        var strings = parameters.Length - (ordinal ? 1 : 0);
-        if (strings + (definition.IsStatic ? 0 : 1) != 2 ||
-            parameters.Take(strings).Any(static parameter => parameter.CanonicalName != "primitive:string"))
-        {
-            return null;
-        }
-        return (definition.Name, definition.IsStatic) switch
-        {
-            ("op_Equality", true) => new(EqualComparison, EqualComparison, false, false),
-            ("op_Inequality", true) => new(EqualComparison, EqualComparison, false, true),
-            ("Equals", true) => new(EqualComparison, EqualComparison, ordinal, false),
-            ("Equals", false) => new(InstanceEqualComparison, EqualComparison, ordinal, false),
-            ("StartsWith", false) when ordinal => new(StartsWithComparison, null, true, false),
-            ("EndsWith", false) when ordinal => new(EndsWithComparison, null, true, false),
-            _ => null,
-        };
-    }
-
-    private static bool IsLiteral(CilInstruction instruction) =>
-        instruction is
-        {
-            Operation: CilOperation.LoadString,
-            Operand: CilOperand.UserString { Value.Length: <= OrdinalLiteralArguments.MaximumLength },
-        };
-
-    private static bool IsConstant(CilInstruction instruction) =>
-        instruction.Operation is CilOperation.LoadString or CilOperation.LoadNull;
-
-    private sealed record CallForm(int Right, int? Left, bool Ordinal, bool Negated);
 }

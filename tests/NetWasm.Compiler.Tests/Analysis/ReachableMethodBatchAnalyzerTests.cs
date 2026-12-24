@@ -229,6 +229,33 @@ public sealed class ReachableMethodBatchAnalyzerTests
         Assert.True(observation.WorkerBusy >= TimeSpan.Zero && observation.OrderedWait >= TimeSpan.Zero);
     }
 
+    // A request whose analysis is known (a closure after a reduction finds most in the compile's memo) is answered
+    // with it: no worker or closure analyzer runs, while an unknown request in the same batch still is.
+    [Fact]
+    public void AKnownRequestIsAnsweredWithoutRunningAnyAnalyzer()
+    {
+        var known = new ReachableMethodRequest(CreateMethod());
+        var unknown = new ReachableMethodRequest(CreateMethod());
+        var answer = CreateAnalysis(known);
+        var analyzed = new System.Collections.Concurrent.ConcurrentBag<ReachableMethodRequest>();
+        var analyzer = new DelegatingAnalyzer(request =>
+        {
+            analyzed.Add(request);
+            return CreateAnalysis(request);
+        });
+        var observer = new RecordingReachableMethodBatchObserver();
+        using var session = new PooledReachableMethodAnalysisSessionFactory(
+            [analyzer], analyzer, observer, new KnownAnalyses(known, answer)).Begin();
+
+        session.Prefetcher.Prefetch(known);
+        var results = session.Batches.Analyze([known, unknown]).ToArray();
+
+        Assert.Same(answer, results[0]);
+        Assert.Same(unknown.Method, results[1].Method);
+        Assert.Same(unknown, Assert.Single(analyzed));
+        Assert.Equal(2, Assert.Single(observer.Observations).RequestCount);
+    }
+
     [Fact]
     public void TheClosureAnalyzesARequestNoWorkerHasStarted()
     {
@@ -396,6 +423,17 @@ public sealed class ReachableMethodBatchAnalyzerTests
             }
 
             current = observed;
+        }
+    }
+
+    private sealed class KnownAnalyses(ReachableMethodRequest request, ReachableMethodAnalysis analysis) :
+        IReachableMethodAnalysisLookup
+    {
+        public bool TryGet(ReachableMethodRequest candidate,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ReachableMethodAnalysis? known)
+        {
+            known = ReferenceEquals(candidate, request) ? analysis : null;
+            return known is not null;
         }
     }
 

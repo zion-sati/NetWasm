@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
+
 namespace NetWasm.Wit.Bindings;
 
 internal interface IWitBindingCommand
@@ -15,7 +17,8 @@ internal sealed class WitBindingCommand(
     IWitCSharpBindingGenerator bindings,
     IWitBindingSourceAccessibilityRewriter accessibility,
     ITextFileWriter textFiles,
-    TextWriter standardOutput) : IWitBindingCommand
+    TextWriter standardOutput,
+    IWitWorldSelector worldSelector) : IWitBindingCommand
 {
     private readonly IWitBindingOptionsReader _options = options ??
         throw new ArgumentNullException(nameof(options));
@@ -31,6 +34,8 @@ internal sealed class WitBindingCommand(
         throw new ArgumentNullException(nameof(textFiles));
     private readonly TextWriter _standardOutput = standardOutput ??
         throw new ArgumentNullException(nameof(standardOutput));
+    private readonly IWitWorldSelector _worldSelector = worldSelector ??
+        throw new ArgumentNullException(nameof(worldSelector));
 
     public int Run(string[] arguments)
     {
@@ -40,7 +45,7 @@ internal sealed class WitBindingCommand(
         {
             document = _documents.Read(input.Path);
         }
-        var world = document.SelectWorld(options.World);
+        var world = _worldSelector.SelectWorld(document, options.World);
         var source = _accessibility.Rewrite(
             _bindings.Generate(document, world, options.Namespace),
             options.Accessibility);

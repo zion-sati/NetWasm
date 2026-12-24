@@ -100,7 +100,7 @@ public sealed class NativeCallEmitterTests
     public void VectorValuesCrossTheNativeBoundaryThroughTheirStorage(WasmTarget target)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
-        var vector = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", true);
+        var vector = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector4", true);
         var pointer = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
         var logical = MethodSignatureModel.Create(vector, vector);
         var method = Method(logical);

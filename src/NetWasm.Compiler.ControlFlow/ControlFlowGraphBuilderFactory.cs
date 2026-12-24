@@ -3,6 +3,9 @@
 
 using System;
 
+using NetWasm.Compiler.ControlFlow.Blocks;
+using NetWasm.Compiler.Core;
+
 namespace NetWasm.Compiler.ControlFlow;
 
 public sealed class ControlFlowGraphBuilderFactory : IControlFlowGraphBuilderFactory
@@ -10,7 +13,7 @@ public sealed class ControlFlowGraphBuilderFactory : IControlFlowGraphBuilderFac
     private readonly ICilExceptionRegionValidator _exceptionRegions;
 
     public ControlFlowGraphBuilderFactory()
-        : this(new CilExceptionRegionValidator())
+        : this(CilExceptionRegionValidatorFactory.Create())
     {
     }
 
@@ -21,5 +24,6 @@ public sealed class ControlFlowGraphBuilderFactory : IControlFlowGraphBuilderFac
     }
 
     public IControlFlowGraphBuilder Create() =>
-        new CilControlFlowGraphBuilder(_exceptionRegions);
+        new CilControlFlowGraphBuilder(_exceptionRegions, new BlockLeaderFinder(), new BasicBlockCutter(),
+            new BlockSuccessorFinder(), new ExceptionalSuccessorFinder(new ExceptionalTransferClassifier()), new ReachableBlockFinder());
 }

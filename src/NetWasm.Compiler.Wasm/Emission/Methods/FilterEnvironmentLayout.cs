@@ -16,6 +16,10 @@ internal sealed record FilterEnvironmentLayout(
     public ImmutableDictionary<int, int> AnchorOffsets { get; init; } = [];
     public int ParentRootFrameOffset { get; init; }
 
+    // The storage the method's own frame reserves for its filters' instructions. A filter's funclet runs in that frame,
+    // so it takes its temporaries from here; every local and argument it names is a capture.
+    public ValueFrameLayout Storage { get; init; } = new(0, [], [], [], []);
+
     // The method's root map as its own safepoints publish it (after the value frame's map and authoritative slots
     // take their sources), which its filter funclets publish by, into the same root frame.
     public MethodRootMap? ParentRootMap { get; init; }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.ThreeWayTests;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -32,12 +33,16 @@ internal sealed class ThreeWayCompareTestFolder(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IControlFlowDominanceAnalyzer dominance,
-    IReadOnlyList<IThreeWayComparisonReader> readers) : IMethodRewriteRule
+    IReadOnlyList<IThreeWayComparisonReader> readers,
+    IThreeWayTestReader tests,
+    IThreeWayTestDecider decider) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ?? throw new ArgumentNullException(nameof(dominance));
     private readonly IReadOnlyList<IThreeWayComparisonReader> _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+    private readonly IThreeWayTestReader _tests = tests ?? throw new ArgumentNullException(nameof(tests));
+    private readonly IThreeWayTestDecider _decider = decider ?? throw new ArgumentNullException(nameof(decider));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -111,12 +116,12 @@ internal sealed class ThreeWayCompareTestFolder(
             };
             // No chain takes in a test: a branch ends it, a constant is no load to compare, and a select on a chain or a
             // local has no comparison for its condition.
-            if (source is not { } value || Test.Read(instructions, blocks, index + 1) is not { } test ||
+            if (source is not { } value || _tests.Read(instructions, blocks, index + 1) is not { } test ||
                 value.Chain.SignOnly && test.Against != 0)
             {
                 continue;
             }
-            replacements[value.Start] = test.Decided(value.Chain, instructions[value.Start]);
+            replacements[value.Start] = _decider.Decide(test, value.Chain, instructions[value.Start]);
             for (var position = value.Start + 1; position <= test.Last; position++)
             {
                 replacements[position] = [];
@@ -208,125 +213,5 @@ internal sealed class ThreeWayCompareTestFolder(
             }
             at.Add(index);
         }
-    }
-
-    // A test of a value, from the instruction after it to Last: a branch on it, a select on it, or a branch on it or a
-    // comparison of it against the constant Against.
-    private sealed record Test(int Last, int Against, CilInstruction Use)
-    {
-        // A body never ends in a value, so the instructions after one and after a constant exist.
-        public static Test? Read(ImmutableArray<CilInstruction> instructions, int[] blocks, int first)
-        {
-            if (blocks[first] != blocks[first - 1])
-            {
-                return null;
-            }
-            if (instructions[first].Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or CilOperation.Select)
-            {
-                return new(first, 0, instructions[first]);
-            }
-            return instructions[first] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var constant } } &&
-                blocks[first + 1] == blocks[first] && TestsAgainst(instructions[first + 1].Operation)
-                ? new(first + 1, constant, instructions[first + 1])
-                : null;
-        }
-
-        // What the test becomes for the chain, from source: one branch on the chain's values the test's orderings take,
-        // or their comparison, negated where it holds for the other orderings.
-        public List<CilInstruction> Decided(ThreeWayComparison chain, CilInstruction source)
-        {
-            var less = Taken(chain.Values[0]);
-            var equal = Taken(chain.Values[1]);
-            var greater = Taken(chain.Values[2]);
-            var branch = Use.Operand is CilOperand.BranchTarget;
-            List<CilInstruction> decided;
-            // A test every ordering takes is a jump or 1; one none takes, nothing, where a branch to the test may still
-            // land, or 0.
-            if (less == equal && equal == greater)
-            {
-                decided = [branch
-                    ? less
-                        ? source with { Operation = CilOperation.Branch, Operand = Use.Operand }
-                        : source with { Operation = CilOperation.Nop, Operand = new CilOperand.None() }
-                    : source with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(less ? 1 : 0) }];
-            }
-            else if (branch)
-            {
-                decided =
-                [
-                    source with { Operation = chain.Left.Operation, Operand = chain.Left.Operand },
-                    source with { Operation = chain.Right.Operation, Operand = chain.Right.Operand },
-                    source with
-                    {
-                        Operation = (less, equal, greater) switch
-                        {
-                            (true, false, false) => chain.Unsigned ? CilOperation.BranchIfLessThanUnsigned : CilOperation.BranchIfLessThanSigned,
-                            (false, true, false) => CilOperation.BranchIfEqual,
-                            (false, false, true) => chain.Unsigned ? CilOperation.BranchIfGreaterThanUnsigned : CilOperation.BranchIfGreaterThanSigned,
-                            (true, true, false) => chain.Unsigned ? CilOperation.BranchIfLessThanOrEqualUnsigned : CilOperation.BranchIfLessThanOrEqualSigned,
-                            (false, true, true) => chain.Unsigned ? CilOperation.BranchIfGreaterThanOrEqualUnsigned : CilOperation.BranchIfGreaterThanOrEqualSigned,
-                            _ => CilOperation.BranchIfNotEqual,
-                        },
-                        Operand = Use.Operand,
-                    },
-                ];
-            }
-            else
-            {
-                // The one ordering that passes, or the one that fails when two pass.
-                var negated = (less ? 1 : 0) + (equal ? 1 : 0) + (greater ? 1 : 0) == 2;
-                decided =
-                [
-                    source with { Operation = chain.Left.Operation, Operand = chain.Left.Operand },
-                    source with { Operation = chain.Right.Operation, Operand = chain.Right.Operand },
-                    source with
-                    {
-                        Operation = (less != negated, equal != negated) switch
-                        {
-                            (true, _) => chain.Unsigned ? CilOperation.CompareLessThanUnsigned : CilOperation.CompareLessThanSigned,
-                            (_, true) => CilOperation.CompareEqual,
-                            _ => chain.Unsigned ? CilOperation.CompareGreaterThanUnsigned : CilOperation.CompareGreaterThanSigned,
-                        },
-                        Operand = new CilOperand.None(),
-                    },
-                ];
-                if (negated)
-                {
-                    decided.Add(source with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(0) });
-                    decided.Add(source with { Operation = CilOperation.CompareEqual, Operand = new CilOperand.None() });
-                }
-            }
-            if (Use.Operation == CilOperation.Select)
-            {
-                decided.Add(Use);
-            }
-            return decided;
-        }
-
-        private bool Taken(int value) => Use.Operation switch
-        {
-            CilOperation.BranchIfTrue or CilOperation.Select => value != 0,
-            CilOperation.BranchIfFalse => value == 0,
-            CilOperation.BranchIfEqual or CilOperation.CompareEqual => value == Against,
-            CilOperation.BranchIfNotEqual => value != Against,
-            CilOperation.BranchIfGreaterThanSigned or CilOperation.CompareGreaterThanSigned => value > Against,
-            CilOperation.BranchIfGreaterThanOrEqualSigned => value >= Against,
-            CilOperation.BranchIfLessThanSigned or CilOperation.CompareLessThanSigned => value < Against,
-            CilOperation.BranchIfLessThanOrEqualSigned => value <= Against,
-            CilOperation.BranchIfGreaterThanUnsigned or CilOperation.CompareGreaterThanUnsigned => (uint)value > (uint)Against,
-            CilOperation.BranchIfGreaterThanOrEqualUnsigned => (uint)value >= (uint)Against,
-            CilOperation.BranchIfLessThanUnsigned or CilOperation.CompareLessThanUnsigned => (uint)value < (uint)Against,
-            _ => (uint)value <= (uint)Against,
-        };
-
-        // A branch on, or comparison of, a value against a constant.
-        private static bool TestsAgainst(CilOperation operation) =>
-            operation is CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or
-                CilOperation.BranchIfGreaterThanSigned or CilOperation.BranchIfGreaterThanOrEqualSigned or
-                CilOperation.BranchIfLessThanSigned or CilOperation.BranchIfLessThanOrEqualSigned or
-                CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned or
-                CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualUnsigned or
-                CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or CilOperation.CompareGreaterThanUnsigned or
-                CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned;
     }
 }

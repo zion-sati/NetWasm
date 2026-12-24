@@ -12,8 +12,10 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // tail's `while (length > 0) { length--; ... }`. The body runs only after the condition held, so the reads after the
 // update see i - c from minimum - c to the counter's value on entry less c; the counter only falls while it is at least
 // minimum, so it never wraps. The condition needs no test of its own. A minimum below 1 is left alone.
-internal sealed class FallingCounterConditionReader : IByRefLoopConditionReader
+internal sealed class FallingCounterConditionReader(ICounterUpdateReader updates) : IByRefLoopConditionReader
 {
+    private readonly ICounterUpdateReader _updates = updates ?? throw new ArgumentNullException(nameof(updates));
+
     public ByRefLoopCondition? Read(ByRefLoop loop)
     {
         ArgumentNullException.ThrowIfNull(loop);
@@ -36,7 +38,7 @@ internal sealed class FallingCounterConditionReader : IByRefLoopConditionReader
             instructions[constant] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var value } } ||
             (native && instructions[constant + 1].Operation != CilOperation.ConvertNativeInt) ||
             (inclusive.Value ? value : (long)value + 1) is not (>= 1 and <= int.MaxValue and var minimum) ||
-            CounterUpdates.Falling(loop, counter) is not var (load, store, step))
+            _updates.Read(loop, counter) is not var (load, store, step))
         {
             return null;
         }

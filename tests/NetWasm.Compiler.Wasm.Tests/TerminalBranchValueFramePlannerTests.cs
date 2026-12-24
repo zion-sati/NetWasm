@@ -14,7 +14,7 @@ using static EmitterTestSupport;
 public sealed class TerminalBranchValueFramePlannerTests
 {
     private readonly ITerminalBranchValueFramePlanner _planner =
-        new[] { new TerminalBranchValueFramePlanner(CreateArgumentSignatureTypes(new FakeProgram())) }
+        new[] { TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(new FakeProgram())) }
             .Cast<ITerminalBranchValueFramePlanner>().Single();
     private readonly MethodRootMap _roots = new(EntryKey, [], []);
 

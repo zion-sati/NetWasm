@@ -6,15 +6,18 @@ using NetWasm.Compiler.Diagnostics;
 
 namespace NetWasm.Compiler.Tests;
 
-// Runs each step and keeps its name, in the order the steps finish.
+// Runs each step and keeps its name, in the order the steps finish; steps that run side by side finish on their own
+// threads.
 internal sealed class RecordingAnalysisSteps : IAnalysisStepRecorder
 {
+    private readonly Lock _gate = new();
+
     public List<string> Steps { get; } = [];
 
     public T Record<T>(string step, Func<T> run)
     {
         var result = run();
-        Steps.Add(step);
+        lock (_gate) Steps.Add(step);
         return result;
     }
 }

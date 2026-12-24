@@ -13,7 +13,7 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
         get
         {
             var data = new TheoryData<int, string?>();
-            for (var feature = 0; feature < 33; feature++)
+            for (var feature = 0; feature < 38; feature++)
                 foreach (var value in new string?[] { null, "Auto", "Disabled", "Enabled", "enabled", "", "2" })
                     data.Add(feature, value);
             return data;
@@ -58,7 +58,12 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
             unwrittenStaticFieldFolding: feature == 29 ? value : null,
             conditionalSelects: feature == 30 ? value : null,
             byRefNullCheckElimination: feature == 31 ? value : null,
-            knownArgumentSpecialization: feature == 32 ? value : null);
+            knownArgumentSpecialization: feature == 32 ? value : null,
+            deadLoopDeletion: feature == 33 ? value : null,
+            tailRecursionElimination: feature == 34 ? value : null,
+            deadValueElimination: feature == 35 ? value : null,
+            staticPreinitialization: feature == 36 ? value : null,
+            constantMathFolding: feature == 37 ? value : null);
         if (value is null or "Auto")
         {
             Assert.Null(Parse());
@@ -136,8 +141,18 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
                 ? ManagedConditionalSelects.Enabled : ManagedConditionalSelects.Disabled),
             31 => new WasmOptimizationOverrides(ByRefNullCheckElimination: enabled
                 ? ManagedByRefNullCheckElimination.Enabled : ManagedByRefNullCheckElimination.Disabled),
-            _ => new WasmOptimizationOverrides(KnownArgumentSpecialization: enabled
+            32 => new WasmOptimizationOverrides(KnownArgumentSpecialization: enabled
                 ? ManagedKnownArgumentSpecialization.Enabled : ManagedKnownArgumentSpecialization.Disabled),
+            33 => new WasmOptimizationOverrides(DeadLoopDeletion: enabled
+                ? ManagedDeadLoopDeletion.Enabled : ManagedDeadLoopDeletion.Disabled),
+            34 => new WasmOptimizationOverrides(TailRecursionElimination: enabled
+                ? ManagedTailRecursionElimination.Enabled : ManagedTailRecursionElimination.Disabled),
+            35 => new WasmOptimizationOverrides(DeadValueElimination: enabled
+                ? ManagedDeadValueElimination.Enabled : ManagedDeadValueElimination.Disabled),
+            36 => new WasmOptimizationOverrides(StaticPreinitialization: enabled
+                ? ManagedStaticPreinitialization.Enabled : ManagedStaticPreinitialization.Disabled),
+            _ => new WasmOptimizationOverrides(ConstantMathFolding: enabled
+                ? ManagedConstantMathFolding.Enabled : ManagedConstantMathFolding.Disabled),
         };
         Assert.Equal(expected, Parse());
     }

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -41,6 +42,7 @@ internal sealed record CompilationScenario(
     internal bool EmitPortablePdb { get; init; }
     internal FinalWasmOptimization Optimization { get; init; } =
         TestOptimization.Default;
+    internal WasmOptimizationOverrides? OptimizationOverrides { get; init; }
     internal bool LoadStackTraceSymbols { get; init; } = true;
     internal int EntryInvocationCount { get; init; } = 1;
     internal string? DiagnosticTracePath { get; init; }
@@ -115,6 +117,7 @@ internal sealed class CompilationScenarioExecutor(TestAssets assets) :
             EmitStackTrace: scenario.EmitStackTrace,
             ProjectDirectory: _assets.Directory,
             Optimization: scenario.Optimization,
+            OptimizationOverrides: scenario.OptimizationOverrides,
             EntryPointKind: scenario.ObserveMethodName is null
                 ? CompilerEntryPointKind.RawFunction
                 : CompilerEntryPointKind.ManagedExecutable)

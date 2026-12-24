@@ -61,6 +61,7 @@ internal static class RenumberedInstructions
             {
                 OriginalOffset = body.Instructions[0].SourceOffset,
                 CallSite = instruction.CallSite,
+                InlinedFrom = instruction.InlinedFrom,
                 Suspends = instruction.Suspends,
             });
         }
@@ -80,6 +81,7 @@ internal static class RenumberedInstructions
                     OriginalOffset = source,
                     SequencePointOffset = instruction.SequencePointOffset ?? line,
                     CallSite = instruction.CallSite,
+                    InlinedFrom = instruction.InlinedFrom,
                     Suspends = instruction.Suspends,
                 });
             }

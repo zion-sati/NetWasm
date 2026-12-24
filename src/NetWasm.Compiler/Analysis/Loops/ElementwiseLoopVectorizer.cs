@@ -58,7 +58,7 @@ internal sealed class ElementwiseLoopVectorizer(
     IElementwiseWalkMatcher walks,
     IElementwiseLoopPrefixEmitter loopPrefixes,
     IElementwiseWalkPrefixEmitter walkPrefixes,
-    ICalledMethodResolver calledMethods,
+    ICountedWalkFinder countedWalks,
     bool enabled) : IElementwiseLoopVectorizer
 {
     private readonly IElementwiseLoopMatcher _loops = loops ?? throw new ArgumentNullException(nameof(loops));
@@ -67,7 +67,7 @@ internal sealed class ElementwiseLoopVectorizer(
         throw new ArgumentNullException(nameof(loopPrefixes));
     private readonly IElementwiseWalkPrefixEmitter _walkPrefixes = walkPrefixes ??
         throw new ArgumentNullException(nameof(walkPrefixes));
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ICountedWalkFinder _countedWalks = countedWalks ?? throw new ArgumentNullException(nameof(countedWalks));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -103,7 +103,7 @@ internal sealed class ElementwiseLoopVectorizer(
             replacements[jump] = [.. prefix, instructions[jump]];
             depth = Math.Max(depth, loopDepth);
         }
-        foreach (var counted in CountedWalks.Find(body, _calledMethods))
+        foreach (var counted in _countedWalks.Find(body))
         {
             // The instruction ahead of a walk falls into it, so it is no element
             // loop's entry jump, which the prefixes above replace.

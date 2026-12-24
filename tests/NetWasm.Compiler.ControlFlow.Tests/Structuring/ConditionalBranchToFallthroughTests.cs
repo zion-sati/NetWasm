@@ -93,7 +93,7 @@ public sealed class ConditionalBranchToFallthroughTests
     public void TheLabeledStructurerHasAnIfWithEmptyArms(CilOperation operation)
     {
         var body = Assert.IsType<StructuredSequenceDraft>(
-            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(Validate(InLoop(operation))));
+            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy()).Structure(Validate(InLoop(operation))));
         var conditionals = DraftDescendants(body).OfType<StructuredIfDraft>()
             .Where(conditional => conditional.ConditionBlock.Terminator.Operation == operation &&
                 conditional.ConditionBlock.StartOffset != 2)
@@ -102,6 +102,23 @@ public sealed class ConditionalBranchToFallthroughTests
         var conditional = Assert.Single(conditionals);
         Assert.Empty(conditional.WhenTrue.Regions);
         Assert.Empty(conditional.WhenFalse.Regions);
+    }
+
+    // The branch is the whole of one arm of an if, and both edges of it rejoin the other arm: the arm holds an if whose
+    // arms are empty, then the branch to where the arms rejoin.
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public void TheLabeledStructurerHasAnIfWithEmptyArmsInsideAnArm(CilOperation operation)
+    {
+        var body = Assert.IsType<StructuredSequenceDraft>(
+            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy()).Structure(Validate(InArm(operation))));
+
+        var conditional = Assert.Single(DraftDescendants(body).OfType<StructuredIfDraft>(),
+            conditional => conditional.ConditionBlock.StartOffset == 2);
+        Assert.Equal(operation, conditional.ConditionBlock.Terminator.Operation);
+        Assert.Empty(conditional.WhenTrue.Regions);
+        Assert.Empty(conditional.WhenFalse.Regions);
+        Assert.DoesNotContain(DraftDescendants(body).OfType<StructuredBlockDraft>(), block => block.Block.StartOffset == 2);
     }
 
     [Fact]
@@ -149,6 +166,21 @@ public sealed class ConditionalBranchToFallthroughTests
             I(1 + b, operation, new CilOperand.BranchTarget(2 + b)),
             I(2 + b, CilOperation.LoadArgument, new CilOperand.Index(0)),
             I(3 + b, CilOperation.Return),
+        ]);
+    }
+
+    // if (argument) { if (argument ? 3) {} } return argument;
+    private static CilMethodBody InArm(CilOperation operation)
+    {
+        var b = IsBinary(operation) ? 1 : 0;
+        return Body(CliValueKind.I4, 2, [],
+        [
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4 + b)),
+            .. Operands(operation, 2),
+            I(3 + b, operation, new CilOperand.BranchTarget(4 + b)),
+            I(4 + b, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(5 + b, CilOperation.Return),
         ]);
     }
 

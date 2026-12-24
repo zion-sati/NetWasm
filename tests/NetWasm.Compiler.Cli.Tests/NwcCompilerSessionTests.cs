@@ -76,7 +76,7 @@ public sealed class NwcCompilerSessionTests
     {
         var program = new ReachableProgram(
             hasEntry ? new MethodDefinitionModel(Main, Main, "Main", true, null!, 0) : null,
-            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
+            ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(),
             [], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
             ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty,

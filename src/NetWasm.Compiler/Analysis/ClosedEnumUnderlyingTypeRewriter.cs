@@ -14,17 +14,19 @@ namespace NetWasm.Compiler.Analysis;
 internal sealed class ClosedEnumUnderlyingTypeRewriter(
     ICalledMethodResolver calledMethods,
     ISymbolFormatter symbols,
-    ITypeDefinitionResolver types) : IMethodRewriteRule
+    ITypeDefinitionResolver types,
+    IBranchTargetFinder branchTargets) : IMethodRewriteRule
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
     private readonly ITypeDefinitionResolver _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         CilInstruction[]? instructions = null;
-        var targets = CilBranchTargets.Of(body.Instructions);
+        var targets = _branchTargets.Find(body.Instructions);
         for (var index = 2; index < body.Instructions.Length; index++)
         {
             var token = body.Instructions[index - 2];

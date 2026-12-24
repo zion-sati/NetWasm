@@ -701,25 +701,6 @@ public sealed partial class ByRefNullCheckPlannerTests
         (CilOperation, CilOperand)[] code, ImmutableArray<CliValueKind>[] stacks, int nativeIntegerSize) =>
         Assert.Empty(Plan(Flow(code, stacks), nativeIntegerSize));
 
-    [Fact]
-    public void RejectsMissingDependenciesAndInput()
-    {
-        var calls = new Calls();
-        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        var effects = new StackEffectResolver(calls);
-        var intrinsics = new Intrinsics();
-        var ranges = new IntegerRangeAnalysis(effects, NoDeclaredValueRanges.Instance);
-        var bounds = new ArrayIndexBoundsAnalysis(effects);
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(null!, effects, calls, intrinsics, ranges, bounds, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, null!, calls, intrinsics, ranges, bounds, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, null!, intrinsics, ranges, bounds, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, null!, ranges, bounds, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, null!, bounds, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, ranges, null!, 4));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, ranges, bounds, 2));
-        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
-    }
-
     private static CilOperand.Index Index(int value) => new(value);
 
     private static (CilOperation, CilOperand) Call(MethodInstanceModel method) => (CilOperation.Call, new CilOperand.MethodInstance(method));
@@ -885,12 +866,12 @@ public sealed partial class ByRefNullCheckPlannerTests
     private static ImmutableHashSet<int> Plan(ValidatedControlFlowGraph flow, int nativeIntegerSize = 4) =>
         Planner(nativeIntegerSize).Plan(flow);
 
-    private static ByRefNullCheckPlanner Planner(int nativeIntegerSize = 4)
+    private static IByRefNullCheckPlanner Planner(int nativeIntegerSize = 4)
     {
         var calls = new Calls();
-        return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls, new Intrinsics(),
-            new IntegerRangeAnalysis(new StackEffectResolver(calls), NoDeclaredValueRanges.Instance),
-            new ArrayIndexBoundsAnalysis(new StackEffectResolver(calls)), nativeIntegerSize);
+        return ByRefNullCheckPlannerFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls, new Intrinsics(),
+            IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calls), NoDeclaredValueRanges.Instance),
+            ArrayIndexBoundsAnalysisFactory.Create(new StackEffectResolver(calls)), nativeIntegerSize);
     }
 
     private static ValidatedControlFlowGraph Flow(

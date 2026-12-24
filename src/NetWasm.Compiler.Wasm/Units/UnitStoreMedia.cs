@@ -52,15 +52,17 @@ internal interface IUnitSegmentSealer
 }
 
 // A desktop compile writes the segment where the store keeps it, beside its final name and moved into place.
-internal sealed class FileUnitSegmentSealer : IUnitSegmentSealer
+internal sealed class FileUnitSegmentSealer(IUnitFileWriter files) : IUnitSegmentSealer
 {
+    private readonly IUnitFileWriter _files = files ?? throw new ArgumentNullException(nameof(files));
+
     public void Seal(string location, int sequence, UnitSegmentWriter writer)
     {
         ArgumentException.ThrowIfNullOrEmpty(location);
         ArgumentNullException.ThrowIfNull(writer);
         var directory = UnitStoreFiles.Directory(location);
         System.IO.Directory.CreateDirectory(directory);
-        FileUnitStoreCommitter.WriteAside(UnitStoreFiles.Segment(directory, sequence), writer.WriteTo);
+        _files.Write(UnitStoreFiles.Segment(directory, sequence), writer.WriteTo);
     }
 }
 
@@ -158,7 +160,7 @@ internal sealed class MappedFileUnitStoreLoader(IUnitMemoryPrefetcher prefetcher
         var manifest = UnitStoreFiles.Manifest(directory);
         if (!UnitStoreFormat.IsSupported || !File.Exists(manifest))
             return UnitStore.Empty;
-        return UnitStore.Over(File.ReadAllBytes(manifest),
+        return UnitStoreReader.Read(File.ReadAllBytes(manifest),
             sequence => new MappedUnitSegmentMemory(UnitStoreFiles.Segment(directory, sequence), _prefetcher));
     }
 }
@@ -168,18 +170,20 @@ internal sealed class MappedFileUnitStoreLoader(IUnitMemoryPrefetcher prefetcher
 /// into place; the facts last, so a reader that finds them finds the rest of this compile.
 /// The facts are removed first, so a compile that fails midway leaves none.
 /// </summary>
-internal sealed class FileUnitKeptCompileCommitter : IUnitKeptCompileCommitter
+internal sealed class FileUnitKeptCompileCommitter(IUnitFileWriter files) : IUnitKeptCompileCommitter
 {
+    private readonly IUnitFileWriter _files = files ?? throw new ArgumentNullException(nameof(files));
+
     public void Commit(string location, UnitKeptCompile kept)
     {
         ArgumentException.ThrowIfNullOrEmpty(location);
         ArgumentNullException.ThrowIfNull(kept);
         System.IO.Directory.CreateDirectory(UnitStoreFiles.Directory(location));
         File.Delete(UnitStoreFiles.FactsPath(location));
-        FileUnitStoreCommitter.WriteAside(UnitStoreFiles.ModulePath(location), stream => stream.Write(kept.Module));
-        FileUnitStoreCommitter.WriteAside(UnitStoreFiles.FunctionIndicesPath(location), stream => stream.Write(kept.FunctionIndices));
-        FileUnitStoreCommitter.WriteAside(UnitStoreFiles.PlansPath(location), stream => stream.Write(kept.Plans));
-        FileUnitStoreCommitter.WriteAside(UnitStoreFiles.FactsPath(location), stream => stream.Write(kept.Facts));
+        _files.Write(UnitStoreFiles.ModulePath(location), stream => stream.Write(kept.Module));
+        _files.Write(UnitStoreFiles.FunctionIndicesPath(location), stream => stream.Write(kept.FunctionIndices));
+        _files.Write(UnitStoreFiles.PlansPath(location), stream => stream.Write(kept.Plans));
+        _files.Write(UnitStoreFiles.FactsPath(location), stream => stream.Write(kept.Facts));
     }
 }
 
@@ -209,9 +213,10 @@ internal sealed class FileUnitKeptCompileLoader : IUnitKeptCompileLoader
 /// then the segments the manifest no longer lists are deleted. A segment another process
 /// still holds stays for the next compile to delete, and the summary names it.
 /// </summary>
-internal sealed class FileUnitStoreCommitter(IUnitFileDeleter files) : IUnitStoreCommitter
+internal sealed class FileUnitStoreCommitter(IUnitFileDeleter files, IUnitFileWriter writer) : IUnitStoreCommitter
 {
     private readonly IUnitFileDeleter _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly IUnitFileWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
 
     public void Commit(string location, UnitStoreChange change)
     {
@@ -224,10 +229,10 @@ internal sealed class FileUnitStoreCommitter(IUnitFileDeleter files) : IUnitStor
             // A segment sealed while the compile ran is in place already.
             foreach (var segment in change.Segments)
             {
-                if (segment.Writer is { } writer)
-                    WriteAside(UnitStoreFiles.Segment(directory, segment.Sequence), writer.WriteTo);
+                if (segment.Writer is { } units)
+                    _writer.Write(UnitStoreFiles.Segment(directory, segment.Sequence), units.WriteTo);
             }
-            WriteAside(UnitStoreFiles.Manifest(directory), stream => stream.Write(manifest));
+            _writer.Write(UnitStoreFiles.Manifest(directory), stream => stream.Write(manifest));
             var stale = new List<string>();
             foreach (var file in System.IO.Directory.EnumerateFiles(directory, "units-*.seg"))
             {
@@ -250,17 +255,6 @@ internal sealed class FileUnitStoreCommitter(IUnitFileDeleter files) : IUnitStor
             }
         }
         File.WriteAllText(Path.Combine(directory, "last-compile.txt"), summary);
-    }
-
-    internal static void WriteAside(string path, Action<Stream> write)
-    {
-        var staging = path + "." + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + ".tmp";
-        using (var stream = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None,
-                   1 << 16, FileOptions.SequentialScan))
-        {
-            write(stream);
-        }
-        File.Move(staging, path, overwrite: true);
     }
 }
 
@@ -663,7 +657,7 @@ internal sealed class MemoryUnitStoreLoader(UnitStoreMemory memory) : IUnitStore
     {
         ArgumentException.ThrowIfNullOrEmpty(location);
         return memory.Manifest(location) is { } manifest
-            ? UnitStore.Over(manifest, sequence =>
+            ? UnitStoreReader.Read(manifest, sequence =>
                 memory.Segment(location, sequence) is { } bytes ? new PinnedUnitSegmentMemory(bytes) : null)
             : UnitStore.Empty;
     }

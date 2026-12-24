@@ -21,11 +21,11 @@ public sealed class MalformedEnumMetadataTests
         var image = CompileEnumImage();
         ReplaceUnique(image, Int32FieldSignature, 2, 3);
 
-        using var assembly = ManagedAssembly.Parse(
+        using var assembly = ManagedAssemblyTestFactory.Parse(
             "char-enum.dll",
             image,
             AssemblyIdentityAliases.Empty,
-            new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+            new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
 
         var definition = assembly.Types.Values.Single(type => type.Name == "Probe");
         Assert.Equal("primitive:char", definition.EnumUnderlyingType.CanonicalName);
@@ -39,11 +39,11 @@ public sealed class MalformedEnumMetadataTests
         ReplaceUnique(image, Int32FieldSignature, 2, 12);
 
         var exception = Assert.Throws<CompilerException>(() =>
-            ManagedAssembly.Parse(
+            ManagedAssemblyTestFactory.Parse(
                 "float-enum.dll",
                 image,
                 AssemblyIdentityAliases.Empty,
-                new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader()));
+                new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create()));
 
         Assert.Contains("enum has unsupported underlying type 'primitive:f4'", exception.Message);
     }
@@ -54,20 +54,20 @@ public sealed class MalformedEnumMetadataTests
         var trailing = CompileEnumImage();
         ReplaceUnique(trailing, LiteralBlob, 0, 5);
         var trailingException = Assert.Throws<CompilerException>(() =>
-            ManagedAssembly.Parse(
+            ManagedAssemblyTestFactory.Parse(
                 "trailing-enum.dll",
                 trailing,
                 AssemblyIdentityAliases.Empty,
-                new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader()));
+                new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create()));
 
         var truncated = CompileEnumImage();
         ReplaceUnique(truncated, LiteralBlob, 0, 3);
         var truncatedException = Assert.Throws<CompilerException>(() =>
-            ManagedAssembly.Parse(
+            ManagedAssemblyTestFactory.Parse(
                 "truncated-enum.dll",
                 truncated,
                 AssemblyIdentityAliases.Empty,
-                new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader()));
+                new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create()));
 
         Assert.Contains("trailing literal bytes", trailingException.Message);
         Assert.Contains("truncated metadata constant", truncatedException.Message);
@@ -77,11 +77,11 @@ public sealed class MalformedEnumMetadataTests
     public void LoaderRejectsEnumMembersWithoutMetadataConstants()
     {
         var exception = Assert.Throws<CompilerException>(() =>
-            ManagedAssembly.Parse(
+            ManagedAssemblyTestFactory.Parse(
                 "missing-enum-constant.dll",
                 BuildMissingConstantImage(),
                 AssemblyIdentityAliases.Empty,
-                new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader()));
+                new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create()));
 
         Assert.Contains("enum member 'Missing' has no metadata constant", exception.Message);
     }

@@ -2497,8 +2497,7 @@ public sealed class RuntimeAsyncExecutionTests
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit)
-            .SelectWorld("netwasm:command/command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
             ComponentTarget.Wasm32Wasi02, runtime,

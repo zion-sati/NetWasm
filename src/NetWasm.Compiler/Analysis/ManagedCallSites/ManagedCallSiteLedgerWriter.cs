@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 
 namespace NetWasm.Compiler.Analysis.ManagedCallSites;
@@ -20,9 +21,12 @@ internal sealed class ManagedCallSiteLedgerWriter : IManagedCallSiteLedgerWriter
 
         foreach (var callSite in callSites)
         {
-            if (!ledger.ManagedCallSites.TryGetValue(callSite.Key, out var existing))
+            // One lookup a site: most are new, and a lookup then an add found each one's place twice.
+            ref var existing = ref CollectionsMarshal.GetValueRefOrAddDefault(
+                ledger.ManagedCallSites, callSite.Key, out var known);
+            if (!known)
             {
-                ledger.ManagedCallSites.Add(callSite.Key, callSite);
+                existing = callSite;
                 continue;
             }
 

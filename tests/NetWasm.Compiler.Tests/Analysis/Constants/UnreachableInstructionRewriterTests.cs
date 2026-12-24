@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
@@ -11,95 +12,39 @@ using static ConstantRewriteTestSupport;
 
 public sealed class UnreachableInstructionRewriterTests
 {
+    private static readonly CilMethodBody Straight = Body(Instruction(0, CilOperation.Return));
+
     [Fact]
-    public void RejectsMissingGraphBuilderAndBody()
+    public void RejectsMissingCollaboratorsAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new UnreachableInstructionRewriter(null!));
-        var body = Body(Instruction(0, CilOperation.Return));
-        Assert.Throws<ArgumentNullException>(() => new UnreachableInstructionRewriter(Graph(body)).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => new UnreachableInstructionRewriter(null!, new Eraser()));
+        Assert.Throws<ArgumentNullException>(() => new UnreachableInstructionRewriter(Graph(Straight), null!));
+        Assert.Throws<ArgumentNullException>(() => new UnreachableInstructionRewriter(Graph(Straight), new Eraser()).Rewrite(null!));
     }
 
     [Fact]
-    public void KeepsDeadBranchTargetsAndTerminalInstructions()
+    public void ErasesTheBodyByItsOwnGraph()
     {
-        var body = Body(
-            Instruction(0, CilOperation.Branch, new CilOperand.BranchTarget(7)),
-            Instruction(1, CilOperation.Nop),
-            Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            Instruction(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
-            Instruction(4, CilOperation.Branch, new CilOperand.BranchTarget(6)),
-            Instruction(5, CilOperation.Throw),
-            Instruction(6, CilOperation.Return),
-            Instruction(7, CilOperation.Return));
+        var eraser = new Eraser();
+        var rule = new UnreachableInstructionRewriter(Graph(Straight), eraser);
 
-        var rewritten = new UnreachableInstructionRewriter(Graph(body)).Rewrite(body);
+        var rewritten = rule.Rewrite(Straight);
 
-        Assert.Equal(CilOperation.Nop, rewritten.Instructions[2].Operation);
-        foreach (var index in new[] { 0, 1, 3, 4, 5, 6, 7 })
-            Assert.Same(body.Instructions[index], rewritten.Instructions[index]);
+        Assert.Same(eraser.Result, rewritten);
+        Assert.Same(Straight, eraser.Body);
+        Assert.Same(Straight, eraser.Graph!.MethodBody);
     }
 
-    [Fact]
-    public void RemovesDeadDependenciesButPreservesControlFlow()
+    private sealed class Eraser : IUnreachableInstructionEraser
     {
-        var body = Body(
-            Instruction(0, CilOperation.Branch, new CilOperand.BranchTarget(4)),
-            Instruction(1, CilOperation.LoadString, new CilOperand.None()),
-            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(Method())),
-            Instruction(3, CilOperation.Return),
-            Instruction(4, CilOperation.Return));
+        public CilMethodBody Result { get; } = ConstantRewriteTestSupport.Body(Instruction(0, CilOperation.Nop), Instruction(1, CilOperation.Return));
+        public CilMethodBody? Body { get; private set; }
+        public ControlFlowGraph? Graph { get; private set; }
 
-        var rewritten = new UnreachableInstructionRewriter(Graph(body)).Rewrite(body);
-
-        Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
-        Assert.Equal(CilOperation.Nop, rewritten.Instructions[2].Operation);
-        Assert.Equal(body.Instructions[0], rewritten.Instructions[0]);
-        Assert.Equal(body.Instructions[3], rewritten.Instructions[3]);
-        Assert.Equal(body.Instructions[4], rewritten.Instructions[4]);
-    }
-
-    [Fact]
-    public void PreservesHandlersAndReachableDependencies()
-    {
-        var body = Body(
-            Instruction(0, CilOperation.Call, new CilOperand.MethodInstance(Method())),
-            Instruction(1, CilOperation.Leave, new CilOperand.BranchTarget(4)),
-            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(Method())),
-            Instruction(3, CilOperation.EndFinally),
-            Instruction(4, CilOperation.Return)) with
+        public CilMethodBody Erase(CilMethodBody body, ControlFlowGraph graph)
         {
-            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 2, 2, 2, null, null)],
-        };
-
-        Assert.Same(body, new UnreachableInstructionRewriter(Graph(body)).Rewrite(body));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PreservesUnreachableExceptionMetadataForLexicalTransferValidation(bool hasDependency)
-    {
-        var body = Body(
-            Instruction(0, CilOperation.Branch, new CilOperand.BranchTarget(5)),
-            hasDependency
-                ? Instruction(1, CilOperation.Call, new CilOperand.MethodInstance(Method()))
-                : Instruction(1, CilOperation.Nop),
-            Instruction(2, CilOperation.Leave, new CilOperand.BranchTarget(5)),
-            Instruction(3, CilOperation.Nop),
-            Instruction(4, CilOperation.EndFinally),
-            Instruction(5, CilOperation.Return)) with
-        {
-            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 1, 2, 3, 2, null, null)],
-        };
-        var rule = Assert.IsAssignableFrom<IMethodRewriteRule>(new UnreachableInstructionRewriter(Graph(body)));
-
-        var rewritten = rule.Rewrite(body);
-
-        Assert.Equal(body.ExceptionRegions, rewritten.ExceptionRegions);
-        Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
-        Assert.Equal(body.Instructions[0], rewritten.Instructions[0]);
-        Assert.Equal(body.Instructions[2], rewritten.Instructions[2]);
-        Assert.Equal(body.Instructions[4], rewritten.Instructions[4]);
-        Assert.Equal(body.Instructions[5], rewritten.Instructions[5]);
+            (Body, Graph) = (body, graph);
+            return Result;
+        }
     }
 }

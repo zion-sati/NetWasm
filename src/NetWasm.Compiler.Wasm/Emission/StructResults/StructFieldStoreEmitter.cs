@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -14,6 +15,15 @@ namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 // what one store wrote, so it forwards from that store.
 internal static class StructFieldStoreEmitter
 {
+    // Takes a call's results off the stack into the locals that hold them field by field.
+    public static void Take(IWasmInstructionWriter code, ImmutableArray<int> locals)
+    {
+        for (var index = locals.Length - 1; index >= 0; index--)
+        {
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)locals[index])));
+        }
+    }
+
     public static void Emit(IWasmInstructionWriter code, WasmTargetLayout target, StructResultShape shape,
         IReadOnlyList<int> locals, Action<IWasmInstructionWriter> emitAddress, VectorScratch? scratch, int offset = 0)
     {

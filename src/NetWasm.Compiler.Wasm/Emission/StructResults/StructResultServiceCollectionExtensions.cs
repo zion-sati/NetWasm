@@ -3,6 +3,8 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
+using NetWasm.Compiler.Wasm.Emission.StructResults.FieldArguments;
 
 namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 
@@ -19,9 +21,16 @@ internal static class StructResultServiceCollectionExtensions
         services.TryAddSingleton<IValueTypeReturnConventionFactory, ValueTypeReturnConventionFactory>();
         services.TryAddSingleton<IStructConventionCallClassifier, StructConventionCallClassifier>();
         services.TryAddSingleton<IStructResultCallClassifier, StructResultCallClassifier>();
-        services.TryAddSingleton<Methods.IStructLaneFieldResolver, Methods.StructLaneFieldResolver>();
+        services.TryAddSingleton<Methods.IInstanceFieldPlaceReader, Methods.InstanceFieldPlaceReader>();
+        services.TryAddSingleton<IFieldArgumentLayoutReader, FieldArgumentLayoutReader>();
+        services.TryAddSingleton<IForwardedCallFinder, ForwardedCallFinder>();
+        services.TryAddSingleton<IReturnedArgumentFinder, ReturnedArgumentFinder>();
+        services.TryAddSingleton<IStoringLocalFinder, StoringLocalFinder>();
+        services.TryAddSingleton<IParameterFieldChainReader, ParameterFieldChainReader>();
+        services.TryAddSingleton<IFieldArgumentUseReader, FieldArgumentUseReader>();
+        services.TryAddSingleton<IFieldArgumentUseScanner, FieldArgumentUseScanner>();
         services.TryAddSingleton<IFieldArgumentPlanner, FieldArgumentPlanner>();
-        services.TryAddSingleton<Methods.IStructLanePlanner, Methods.StructLanePlanner>();
+        services.AddStructLanes();
         return services;
     }
 }
