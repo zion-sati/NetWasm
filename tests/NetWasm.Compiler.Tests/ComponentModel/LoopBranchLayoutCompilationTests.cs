@@ -265,7 +265,7 @@ public sealed class LoopBranchLayoutCompilationTests
     {
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
         RuntimeLayoutFiles.Write(layout, compiled);
-        var built = await RunTool("bash", Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
+        var built = await RunTool(TestBash.Executable, Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime, "--target", "wasm32", "--configuration", "release");
         Assert.True(built.ExitCode == 0, built.Output);
     }

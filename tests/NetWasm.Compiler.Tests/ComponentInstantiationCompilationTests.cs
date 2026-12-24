@@ -161,7 +161,7 @@ public sealed class ComponentInstantiationCompilationTests
         var component = Path.Combine(assets.Directory, "library.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");

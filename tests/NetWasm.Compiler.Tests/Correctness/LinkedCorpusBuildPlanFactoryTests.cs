@@ -21,6 +21,18 @@ public sealed class LinkedCorpusBuildPlanFactoryTests
         Assert.Equal(collectsAtEveryAllocation || gcStress, plan.Steps[0].Process.Arguments.Contains("--gc-stress"));
     }
 
+    // The runtime build script runs under the bash the tool paths name (NETWASM_BASH_PATH).
+    [Theory]
+    [InlineData("bash")]
+    [InlineData(@"C:\Program Files\Git\bin\bash.exe")]
+    public void RunsTheRuntimeBuildUnderTheConfiguredBash(string bash)
+    {
+        var plan = ((ILinkedCorpusBuildPlanFactory)new LinkedCorpusBuildPlanFactory()).Create(
+            Request with { Tools = Request.Tools with { Bash = bash } });
+
+        Assert.Equal(bash, plan.Steps[0].Process.FileName);
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, 0, "wasm32", "debug", 3)]
     [InlineData(WasmTarget.Wasm64, 0, "wasm64", "debug", 3)]

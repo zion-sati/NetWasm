@@ -17,7 +17,8 @@ internal static class LinkedCorpusServiceCollectionExtensions
             Environment.GetEnvironmentVariable("NETWASM_NODE_PATH"),
             Environment.GetEnvironmentVariable("NETWASM_WASM_TOOLS_PATH"),
             Environment.GetEnvironmentVariable("NETWASM_CORPUS_COLLECTOR"),
-            Environment.GetEnvironmentVariable("NETWASM_CORPUS_GC_STRESS")));
+            Environment.GetEnvironmentVariable("NETWASM_CORPUS_GC_STRESS"),
+            Environment.GetEnvironmentVariable(TestBash.EnvironmentVariable)));
         services.AddSingleton<ILinkedCorpusToolPathsProvider,
             LinkedCorpusToolPathsProvider>();
         services.AddSingleton<ICorpusArtifactFingerprint,
