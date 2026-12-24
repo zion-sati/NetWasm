@@ -613,10 +613,12 @@
     <Compile Include="Net/Sockets/SocketsTelemetry.cs" />
     <Compile Include="Net/Sockets/NetEventSource.Sockets.cs" />
     <Compile Include="Net/Sockets/ConnectAlgorithm.cs" />
+    <Compile Include="Runtime/InteropServices/Network/SocketDeadline.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetwork.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetworkComposition.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetworkImports.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetworkLayout.cs" />
+    <Compile Include="Runtime/InteropServices/Network/WasiNetworkTimeouts.cs" />
     <Compile Include="Runtime/InteropServices/PlatformServiceActors.cs" />
     <Compile Include="Runtime/InteropServices/WasiPlatformFacades.cs" />
     <Compile Include="Runtime/InteropServices/FileSystem/IWasiFileSystemCalls.cs" />

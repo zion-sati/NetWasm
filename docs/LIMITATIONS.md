@@ -44,10 +44,12 @@ evidence of support.
   Microsoft.Extensions.Hosting's configuration reload).
 - Networking is a WASI 0.3 subset. `System.Net.Sockets` (TCP, UDP, listeners),
   `Dns`, `ws://` WebSockets and `HttpClient` work where the host grants the
-  network, but sockets cannot be made non-blocking, socket timeouts, `Poll` and
-  `Select`, Unix domain sockets, multicast and broadcast, binding a dual-mode
-  socket to the IPv6 wildcard, and reverse DNS are not available, and `wss://`
-  waits for WASI's TLS interface.
+  network, but sockets cannot be made non-blocking, `Poll` and `Select`, Unix
+  domain sockets, multicast and broadcast, binding a dual-mode socket to the
+  IPv6 wildcard, and reverse DNS are not available, and `wss://` waits for
+  WASI's TLS interface. `ReceiveTimeout` and `SendTimeout` end blocking sends
+  and receives only, as on desktop, and a platform's own `INetwork` cannot keep
+  to them, so setting one there fails with `SocketError.OperationNotSupported`.
 - Process creation and discovery are missing. Selected CLI arguments,
   environment, output and exit plumbing do not provide
   `System.Diagnostics.Process`, subprocess creation, shell execution or process

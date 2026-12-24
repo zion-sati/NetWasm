@@ -116,12 +116,11 @@ namespace System.Net.Sockets
 
         // Set/Get ReadTimeout, note of a strange behavior, 0 timeout == infinite for sockets,
         // so we map this to -1, and if you set 0, we cannot support it
+        // NetWasm: upstream's WASI guards are removed, here and in WriteTimeout, as in Socket.ReceiveTimeout.
         public override int ReadTimeout
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
-
                 int timeout = (int)_streamSocket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout)!;
                 if (timeout == 0)
                 {
@@ -131,8 +130,6 @@ namespace System.Net.Sockets
             }
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
-
                 if (value <= 0 && value != System.Threading.Timeout.Infinite)
                 {
                     throw new ArgumentOutOfRangeException(nameof(value), SR.net_io_timeout_use_gt_zero);
@@ -147,8 +144,6 @@ namespace System.Net.Sockets
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
-
                 int timeout = (int)_streamSocket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendTimeout)!;
                 if (timeout == 0)
                 {
@@ -158,8 +153,6 @@ namespace System.Net.Sockets
             }
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
-
                 if (value <= 0 && value != System.Threading.Timeout.Infinite)
                 {
                     throw new ArgumentOutOfRangeException(nameof(value), SR.net_io_timeout_use_gt_zero);
@@ -687,7 +680,7 @@ namespace System.Net.Sockets
         private int _currentWriteTimeout = -1;
         internal void SetSocketTimeoutOption(SocketShutdown mode, int timeout, bool silent)
         {
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
+            _streamSocket.PrepareTimeout(timeout); // NetWasm: in place of upstream's WASI guard
 
             if (timeout < 0)
             {

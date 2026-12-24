@@ -38,6 +38,7 @@ internal sealed class WasiSocket(bool stream, AddressFamily family, int resource
 
 // NetWasm's WASI 0.3 network: TCP and UDP sockets and name lookup over wasi:sockets. A blocking
 // call waits for its subtask or copy; an async one completes its task from the event loop.
+// Once the program has set a timeout, the waits of blocking transfers are WasiNetworkTimeouts'.
 internal sealed class WasiNetwork : INetwork
 {
     private const string Operation = "An asynchronous socket operation";
@@ -312,11 +313,21 @@ internal sealed class WasiNetwork : INetwork
         while (written < length)
         {
             var status = Imports.WriteBytes(state.SendWritable, buffer.Address + written, length - written);
-            var progress = status == Layout.Blocked ? _copies.Await(state.SendWritable) : unchecked((uint)status);
+            var progress = status == Layout.Blocked
+                ? WasiNetworkTimeouts.Shared is null
+                    ? _copies.Await(state.SendWritable)
+                    : WasiNetworkTimeouts.Shared.AwaitWrite(state.SendWritable)
+                : unchecked((uint)status);
             written += progress >> 4;
             if ((progress & 0xF) != Layout.Completed)
             {
                 bytesSent = unchecked((int)written);
+                if (WasiNetworkTimeouts.Shared is not null && (progress & 0xF) == Layout.Cancelled)
+                {
+                    // The host may have taken the last bytes just as the time ran out; the cancel then counts them all.
+                    return written == length ? SocketError.Success : SocketError.TimedOut;
+                }
+
                 return SendFailure(state);
             }
         }
@@ -423,9 +434,19 @@ internal sealed class WasiNetwork : INetwork
         do
         {
             var status = Imports.ReadBytes(state.ReceiveReadable, copy.Address, length);
-            progress = status == Layout.Blocked ? _copies.Await(state.ReceiveReadable) : unchecked((uint)status);
+            progress = status == Layout.Blocked
+                ? WasiNetworkTimeouts.Shared is null
+                    ? _copies.Await(state.ReceiveReadable)
+                    : WasiNetworkTimeouts.Shared.AwaitRead(state.ReceiveReadable)
+                : unchecked((uint)status);
         }
         while (progress == Layout.Completed);
+
+        // Cancelled with no bytes. The stream stays readable, so the next receive goes on from here.
+        if (WasiNetworkTimeouts.Shared is not null && progress == Layout.Cancelled)
+        {
+            return SocketError.TimedOut;
+        }
 
         return Received(state, progress, copy.Address, buffer, out bytesReceived);
     }
@@ -525,7 +546,15 @@ internal sealed class WasiNetwork : INetwork
         using var bytes = Copy(data);
         using var parameters = DatagramParameters(state, bytes, data.Length, host);
         using var result = _allocator.Allocate(Layout.SmallResultSize, Layout.Pointer);
-        _subtasks.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address));
+        if (WasiNetworkTimeouts.Shared is null)
+        {
+            _subtasks.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address));
+        }
+        else if (!WasiNetworkTimeouts.Shared.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address)))
+        {
+            return SocketError.TimedOut;
+        }
+
         var error = Layout.ReadResult(result.Address);
         bytesSent = error == SocketError.Success ? data.Length : 0;
         return error;
@@ -576,7 +605,15 @@ internal sealed class WasiNetwork : INetwork
         }
 
         using var result = _allocator.Allocate(DatagramResultSize, Layout.Pointer);
-        _subtasks.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address));
+        if (WasiNetworkTimeouts.Shared is null)
+        {
+            _subtasks.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address));
+        }
+        else if (!WasiNetworkTimeouts.Shared.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address)))
+        {
+            return SocketError.TimedOut;
+        }
+
         var error = Datagram(result.Address, buffer, out bytesReceived, out var remote);
         remoteEndPoint = FromHost(state, remote);
         return error;

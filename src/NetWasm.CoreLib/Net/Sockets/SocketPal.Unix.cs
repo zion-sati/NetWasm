@@ -1595,7 +1595,7 @@ namespace System.Net.Sockets
             //       on dual-mode sockets. On these platforms, this call is a no-op.
             if (SupportsDualModeIPv4PacketInfo)
             {
-                socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, true);
+                socket.SetOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, 1); // NetWasm: see Socket.SetOption
             }
         }
 
