@@ -164,6 +164,39 @@ public sealed class DynamicCastBodyRewriterTests
         Assert.Equal(["CastClass"], Calls(rewritten.Instructions));
     }
 
+    // What the first rewrite kept is on Implementation's chain, in front of the chain it had, so a second one changes
+    // nothing, even once the helper calls around it are gone; a cast inlined into the body since still asks.
+    [Fact]
+    public void ARewrittenSiteIsNotRewrittenAgain()
+    {
+        var outer = new InlineChain("Caller", null);
+        var call = Body((CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            (CilOperation.CallVirtual, new CilOperand.MethodInstance(InterfaceMethod)), (CilOperation.Return, None));
+        call = Body(call.Body with { Instructions = call.Body.Instructions.SetItem(2, call.Body.Instructions[2] with { InlinedFrom = outer }) });
+        var creation = Body((CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.Duplicate, None),
+            (CilOperation.LoadVirtualFunction, new CilOperand.MethodInstance(InterfaceMethod)),
+            (CilOperation.NewObject, new CilOperand.MethodInstance(DelegateConstructor)), (CilOperation.Pop, None),
+            (CilOperation.Return, None));
+
+        var rewrittenCall = Rewriter().Rewrite(call);
+        var rewrittenCreation = Rewriter().Rewrite(creation);
+
+        var chain = new InlineChain(new Helpers().Resolve("Implementation", []).CanonicalName, null);
+        Assert.Equal([(CilOperation.IsInstance, chain), (CilOperation.CallVirtual, chain with { Outer = outer })],
+            rewrittenCall.Instructions.Where(instruction => instruction.InlinedFrom is not null)
+                .Select(instruction => (instruction.Operation, instruction.InlinedFrom!)));
+        Assert.Equal([CilOperation.IsInstance, CilOperation.LoadVirtualFunction], rewrittenCreation.Instructions
+            .Where(instruction => instruction.InlinedFrom is not null).Select(instruction => instruction.Operation));
+        Assert.All([rewrittenCall, rewrittenCreation], body => Assert.Same(body, Rewriter().Rewrite(Body(body))));
+
+        var grown = rewrittenCall with
+        {
+            Instructions = rewrittenCall.Instructions.SetItem(0,
+                new CilInstruction(0, 1, CilOperation.CastClass, new CilOperand.TypeIdentity(Interface))),
+        };
+        Assert.Equal(["CastClass", .. Calls(rewrittenCall.Instructions)], Calls(Rewriter().Rewrite(Body(grown)).Instructions));
+    }
+
     [Fact]
     public void RejectsMissingCollaborators()
     {
@@ -171,13 +204,15 @@ public sealed class DynamicCastBodyRewriterTests
         var helpers = new Helpers();
         var finder = new Finder([]);
         var targets = new Targets();
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(null!, types, types, finder, targets, helpers, Castable));
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, null!, types, finder, targets, helpers, Castable));
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, null!, finder, targets, helpers, Castable));
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, null!, targets, helpers, Castable));
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, null!, helpers, Castable));
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, targets, null!, Castable));
-        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, targets, helpers, null!));
+        var asked = new Asked();
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(null!, types, types, finder, targets, helpers, asked, Castable));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, null!, types, finder, targets, helpers, asked, Castable));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, null!, finder, targets, helpers, asked, Castable));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, null!, targets, helpers, asked, Castable));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, null!, helpers, asked, Castable));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, targets, null!, asked, Castable));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, targets, helpers, asked, null!));
+        Assert.Throws<ArgumentNullException>(() => new DynamicCastBodyRewriter(types, types, types, finder, targets, helpers, null!, Castable));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -185,7 +220,7 @@ public sealed class DynamicCastBodyRewriterTests
     {
         var types = new Types();
         return new DynamicCastBodyRewriter(types, types, types, new Finder(candidates.Length == 0 ? [WithMethod, WithoutMethod] : [.. candidates]),
-            new Targets(), new Helpers(), Castable);
+            new Targets(), new Helpers(), new Asked(), Castable);
     }
 
     private static string[] Calls(ImmutableArray<CilInstruction> instructions) =>
@@ -215,6 +250,12 @@ public sealed class DynamicCastBodyRewriterTests
         {
             MethodInstance = instance,
         };
+        return Body(body);
+    }
+
+    private static ManagedMethodBody Body(CilMethodBody body)
+    {
+        var instance = body.MethodInstance!;
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         return new ManagedMethodBody(instance, new ValidatedControlFlowGraph(graph,
             graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty),
@@ -242,6 +283,12 @@ public sealed class DynamicCastBodyRewriterTests
     private sealed class Finder(ImmutableArray<CliTypeIdentity> candidates) : IDynamicImplementationInterfaceFinder
     {
         public ImmutableArray<CliTypeIdentity> Find(CliTypeIdentity interfaceType) => candidates;
+    }
+
+    // An instruction with a helper of the fixture on its chain.
+    private sealed class Asked : IAskedInstructionClassifier
+    {
+        public bool IsAsked(CilInstruction instruction) => instruction.InlinedFrom?.Method.Contains("DynamicCastHelpers") == true;
     }
 
     // J implements M; K does not.

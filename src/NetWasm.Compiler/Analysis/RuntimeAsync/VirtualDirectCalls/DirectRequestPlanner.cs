@@ -71,7 +71,10 @@ internal sealed class DirectRequestPlanner(
         return new DirectRequestPlan(bodies, declining, dropped);
     }
 
-    // Every reached body has an instruction (at least its ret or throw).
-    private static bool Declines(CilMethodBody body) =>
-        RuntimeAsyncVirtualRequest.IsRuntimeAsyncCall(body.Instructions[0], "DeclineDirect");
+    // Whether the body declines before it calls anything. A pass that ran since the call was inserted may have put a nop or
+    // a copy of an argument in front of it. Every reached body has an instruction after those (at least its ret or throw).
+    private static bool Declines(CilMethodBody body) => RuntimeAsyncVirtualRequest.IsRuntimeAsyncCall(
+        body.Instructions.First(static instruction => instruction.Operation is not
+            (CilOperation.Nop or CilOperation.LoadArgument or CilOperation.LoadLocal or CilOperation.StoreLocal)),
+        "DeclineDirect");
 }

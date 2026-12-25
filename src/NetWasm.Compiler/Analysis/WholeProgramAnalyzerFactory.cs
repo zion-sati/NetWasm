@@ -239,13 +239,15 @@ internal sealed class WholeProgramAnalyzerFactory(
                 type.Key.Assembly == typeFinder.FindType("System.Object", "the root of every type").Key.Assembly) is { } castableType)
         {
             var castable = typeIdentities.GetTypeIdentity(castableType.Key);
-            growing.Add(new DynamicInterfaceCastableProgramReducer(parts.Relationships, calls, symbols,
+            var castHelpers = new DynamicCastHelperResolver(typeFinder, methodRepository, methodInstances, symbols);
+            growing.Add(new DynamicInterfaceCastableProgramReducer(parts.Relationships, symbols,
                 new DynamicCastBodyRewriter(types, calls, typeDefinitions,
                     new DynamicImplementationInterfaceFinder(metadata, typeIdentities, implementedInterfaces,
                         new CustomAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities),
                         parts.Relationships),
                     parts.DispatchTargets,
-                    new DynamicCastHelperResolver(typeFinder, methodRepository, methodInstances, symbols),
+                    castHelpers,
+                    new AskedInstructionClassifier(castHelpers),
                     castable),
                 castable));
         }

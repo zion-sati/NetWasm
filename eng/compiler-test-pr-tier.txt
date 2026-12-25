@@ -322,6 +322,7 @@ NetWasm.Compiler.Tests.Analysis.DiagnosticReachabilityImportClassifierTests
 NetWasm.Compiler.Tests.Analysis.DiagnosticReachableMethodAnalyzerTests
 NetWasm.Compiler.Tests.Analysis.DifferenceComparisonReaderTests
 NetWasm.Compiler.Tests.Analysis.DirectCallReaderTests
+NetWasm.Compiler.Tests.Analysis.DynamicCasts.AskedInstructionClassifierTests
 NetWasm.Compiler.Tests.Analysis.DynamicCasts.DynamicCastHelperResolverTests
 NetWasm.Compiler.Tests.Analysis.DynamicCasts.DynamicInterfaceCastableProgramReducerTests
 NetWasm.Compiler.Tests.Analysis.EffectFreeCallEffectClassifierTests
@@ -856,6 +857,7 @@ NetWasm.Compiler.Tests.Analysis.TypeFacts.CopyArgumentTypeReaderTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.CreatedTypeReaderTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.DynamicCastableClassifierTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.ExactTypeComparisonRewriterTests
+NetWasm.Compiler.Tests.Analysis.TypeFacts.InterfaceCastableClassifierTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.ReferenceTypeFactReaderTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.SoleRuntimeTypeClassifierTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.SoleStoreFinderTests
@@ -1218,6 +1220,7 @@ NetWasm.Compiler.Tests.Correctness.ScaleBCorpusTests
 NetWasm.Compiler.Tests.Correctness.SingleRootLogCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedCollectionsCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.SourceFailureReducerTests
+NetWasm.Compiler.Tests.Correctness.SpanStoreVectorizationCorpusTests
 NetWasm.Compiler.Tests.Correctness.StaticInitializationTests
 NetWasm.Compiler.Tests.Correctness.StaticProviderCatalogCompilationTests
 NetWasm.Compiler.Tests.Correctness.StaticTypeObjectTests

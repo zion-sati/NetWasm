@@ -180,7 +180,7 @@ internal sealed class MethodAnalysisParts
                 new FeatureSwitchStubValueSelector(world.FeatureSwitches))));
         var nestedTypes = new NestedTypeResolver(metadata.Types);
         var accessorFields = new UnsafeAccessorFieldExposure(metadata.Methods, new Metadata.UnsafeAccessors.UnsafeAccessorFieldExposureClassifier());
-        var castables = TypeFacts.TypeFactRuleFactory.Castables(metadata.Types, typeFinder, typeIdentities, relationships);
+        var castables = TypeFacts.TypeFactRuleFactory.Castables(metadata.Types, typeFinder, typeIdentities, typeDefinitions, relationships);
         var unextendedClasses = TypeFacts.TypeFactRuleFactory.UnextendedClasses(metadata.Types, typeDefinitions, typeIdentities, baseTypeIdentities);
         // Without the type names file a type reads as its ID, so a program built without it holds no name as text either.
         TypeNames.IClosedTypeNameReader typeNames =

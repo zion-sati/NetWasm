@@ -7,7 +7,7 @@ namespace NetWasm.Compiler.Analysis.TypeFacts;
 
 internal interface IDynamicCastableClassifier
 {
-    // Whether an object of the type, or of a type assignable to it by its own class, answers for interfaces it does not
-    // implement: the type implements IDynamicInterfaceCastable.
+    // Whether an object a reference of the type holds can answer for interfaces its class does not implement: the type
+    // implements IDynamicInterfaceCastable, or is an interface such an object can be cast to.
     bool IsCastable(CliTypeIdentity type);
 }

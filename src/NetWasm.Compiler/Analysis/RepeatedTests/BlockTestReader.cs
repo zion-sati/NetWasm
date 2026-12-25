@@ -30,7 +30,7 @@ internal sealed class BlockTestReader(IBranchOrderReader orders) : IBlockTestRea
             var loads = Loads(code, operands);
             if (loads.Length == operands && graph.InstructionEntryStacks[branch.Offset][^operands..].All(IsOrdered))
             {
-                tests.Add(block, new(loads, order, indices[branch.Offset]));
+                tests.Add(block, new(loads, order, indices[loads[0].Offset], indices[branch.Offset]));
             }
         }
         return tests;

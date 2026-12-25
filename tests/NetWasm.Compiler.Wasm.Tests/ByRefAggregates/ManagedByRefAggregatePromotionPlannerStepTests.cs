@@ -84,13 +84,15 @@ public sealed class ManagedByRefAggregatePromotionPlannerStepTests
     {
         var fixture = new AggregateFixture();
         var planner = ManagedByRefAggregatePromotionPlannerFactory.Create(
-            fixture, fixture, fixture, fixture, new Unused(), new Unused(), new Unused());
+            fixture, fixture, fixture, fixture, new Unused(), new Unused(), new Unused(), new Unused(), new Unused());
 
         Assert.Same(ManagedByRefAggregatePromotionPlan.Empty, planner.Plan(Request(Body)));
     }
 
-    private sealed class Unused : IArgumentSignatureTypeResolver, ICilTypeOperandResolver, IRuntimeIntrinsicRegistry
+    private sealed class Unused : IArgumentSignatureTypeResolver, ICilTypeOperandResolver, IRuntimeIntrinsicRegistry, ITypeRepository, IMethodRepository
     {
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new InvalidOperationException();
+        public MethodDefinitionModel GetMethod(EntityKey key) => throw new InvalidOperationException();
         public CliTypeIdentity Resolve(StructuredMethodHeader header, int index) => throw new InvalidOperationException();
         public CliTypeIdentity Resolve(CilInstruction instruction, MethodInstanceModel? methodInstance) => throw new InvalidOperationException();
         public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic) => throw new InvalidOperationException();

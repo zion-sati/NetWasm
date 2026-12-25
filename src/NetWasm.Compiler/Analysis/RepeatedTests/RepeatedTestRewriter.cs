@@ -12,8 +12,9 @@ namespace NetWasm.Compiler.Analysis.RepeatedTests;
 
 // `if ((uint)i < (uint)span.Length) span[i] = x` tests the index twice once the indexer is inlined, and so does an
 // enumerator's MoveNext before its Current. A branch on values an earlier branch tested, with nothing between them that
-// stores to one, goes the way the earlier one decided: it pops its operands, and jumps or falls through. The earlier
-// branch is the only way in, through blocks each entered only from the one before.
+// stores to one, goes the way the earlier one decided: it goes with its loads, and only a jump stays where it was taken.
+// Nothing is left for the loop rules to read between a loop's elements. The earlier branch is the only way in, through
+// blocks each entered only from the one before.
 internal sealed class RepeatedTestRewriter(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
@@ -44,10 +45,8 @@ internal sealed class RepeatedTestRewriter(
         {
             if (Decided(search, block, test) is not { } taken) continue;
             replacements ??= [.. body.Instructions.Select(static instruction => new List<CilInstruction> { instruction })];
-            var branch = body.Instructions[test.Branch];
-            replacements[test.Branch] =
-                [.. test.Loads.Select(_ => branch with { Operation = CilOperation.Pop, Operand = new CilOperand.None() })];
-            if (taken) replacements[test.Branch].Add(branch with { Operation = CilOperation.Branch });
+            for (var index = test.First; index <= test.Branch; index++) replacements[index].Clear();
+            if (taken) replacements[test.Branch].Add(body.Instructions[test.Branch] with { Operation = CilOperation.Branch });
         }
         return replacements is null ? body : RenumberedInstructions.Splice(body, replacements);
     }

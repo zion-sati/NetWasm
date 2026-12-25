@@ -35,7 +35,7 @@ public sealed class DynamicCastableClassifierTests
     {
         var other = new TypeDefinitionModel(new(Library, 0x02000078), "System", "Object", false, [], []);
 
-        var classifier = TypeFactRuleFactory.Castables([other, Types.Declared], new Types(), new Types(), new Relations((Asked, Castable)));
+        var classifier = TypeFactRuleFactory.Castables([other, Types.Declared], new Types(), new Types(), new Definitions(), new Relations((Asked, Castable)));
 
         Assert.True(classifier.IsCastable(Asked));
         Assert.False(classifier.IsCastable(Class("Plain")));
@@ -44,7 +44,7 @@ public sealed class DynamicCastableClassifierTests
     [Fact]
     public void NothingIsCastableInAProgramWithoutTheInterface()
     {
-        var classifier = TypeFactRuleFactory.Castables([], new Types(), new Types(), new Relations((Asked, Castable)));
+        var classifier = TypeFactRuleFactory.Castables([], new Types(), new Types(), new Definitions(), new Relations((Asked, Castable)));
 
         Assert.False(classifier.IsCastable(Asked));
         Assert.Throws<ArgumentNullException>(() => classifier.IsCastable(null!));

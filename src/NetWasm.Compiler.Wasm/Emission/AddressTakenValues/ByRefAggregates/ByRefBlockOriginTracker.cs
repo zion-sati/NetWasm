@@ -12,16 +12,18 @@ using NetWasm.Compiler.Wasm.Emission.AddressTakenValues.Origins;
 namespace NetWasm.Compiler.Wasm.Emission.AddressTakenValues.ByRefAggregates;
 
 // Walks a block's instructions with the stack of the parameter addresses they leave. A parameter that is assigned,
-// has its own address taken, or may be reached by a call that is not pure cannot be promoted.
+// has its own address taken, or may be reached by a call that is not pure or by another store cannot be promoted.
 internal sealed class ByRefBlockOriginTracker(
     IByRefFieldOriginApplier fields,
     IByRefObjectOriginApplier objects,
     IByRefCallPurityDecider purity,
+    IByRefMemoryChangeDecider changes,
     IUnmodeledInstructionApplier others) : IByRefBlockOriginTracker
 {
     private readonly IByRefFieldOriginApplier _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IByRefObjectOriginApplier _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IByRefCallPurityDecider _purity = purity ?? throw new ArgumentNullException(nameof(purity));
+    private readonly IByRefMemoryChangeDecider _changes = changes ?? throw new ArgumentNullException(nameof(changes));
     private readonly IUnmodeledInstructionApplier _others = others ?? throw new ArgumentNullException(nameof(others));
 
     public void Track(ByRefOriginScan scan, ManagedByRefAggregatePromotionRequest request, StructuredBlockDefinition block)
@@ -62,8 +64,14 @@ internal sealed class ByRefBlockOriginTracker(
                 continue;
             }
 
-            if (_fields.Apply(scan, instruction, origins) ||
-                _objects.Apply(scan, method.Header, instruction, origins))
+            var accessed = _fields.Apply(scan, instruction, origins) ||
+                _objects.Apply(scan, method.Header, instruction, origins);
+            // A store that is a parameter's projection writes its lane too; any other may write the lane's memory alone.
+            if (!scan.Projections.ContainsKey(instruction.Offset) && _changes.Decide(instruction))
+            {
+                scan.Rejected.UnionWith(scan.Candidates.Keys);
+            }
+            if (accessed)
             {
                 continue;
             }

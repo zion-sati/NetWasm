@@ -51,6 +51,7 @@ NetWasm.Compiler.Tests.Correctness.BranchValueFrameArgumentTests
 NetWasm.Compiler.Tests.Correctness.BranchValueThreadingCorpusTests
 NetWasm.Compiler.Tests.Correctness.ByRefNullDereferenceTests
 NetWasm.Compiler.Tests.Correctness.ByRefTargetRootsGcTests
+NetWasm.Compiler.Tests.Correctness.ByReferenceAliasCorpusTests
 NetWasm.Compiler.Tests.Correctness.CallArgumentRootingTests
 NetWasm.Compiler.Tests.Correctness.CapturingQueryCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldClosureCorpusTests

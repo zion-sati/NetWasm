@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Tests.Analysis.TypeFacts;
 public sealed class TypeTestDeciderTests
 {
     private static readonly CliTypeIdentity Animal = Class("Animal"), Dog = Class("Dog"), Car = Class("Car"), Lone = Class("Lone"),
-        Walks = Class("IWalks"), Runs = Class("IRuns"), Castable = Class("Castable"), Array = Class("Array");
+        Walks = Class("IWalks"), Runs = Class("IRuns"), Castable = Class("Castable"), Array = Class("Array"),
+        Answered = Class("IAnswered");
     private static readonly CliTypeIdentity Dogs = CliTypeIdentity.SzArray(Dog), Cars = CliTypeIdentity.SzArray(Car);
     private static readonly CliTypeIdentity GetsDog = Generic("Func", Dog), GetsCar = Generic("Func", Car), BoxOfDog = Generic("Box", Dog), BoxOfCar = Generic("Box", Car);
 
@@ -30,6 +31,14 @@ public sealed class TypeTestDeciderTests
     [Fact]
     public void AnInterfaceSaysNothingOfTheInterfacesItExtends() =>
         Assert.Equal(TypeTestAnswer.Unknown, Bound(Runs, Walks));
+
+    // The object may be there by its own answer, and the test may ask what its class implements.
+    [Fact]
+    public void AnInterfaceSaysNothingOfAnObjectThatAnswersForIt()
+    {
+        Assert.Equal(TypeTestAnswer.Unknown, Bound(Answered, Answered));
+        Assert.Equal(TypeTestAnswer.Always, Bound(Answered, Anything));
+    }
 
     [Fact]
     public void AnExactClassPassesNothingItIsNotAssignableTo()
@@ -116,15 +125,15 @@ public sealed class TypeTestDeciderTests
     // Dog is an Animal and walks, IRuns extends IWalks, Lone is sealed and runs, and arrays derive from Array.
     private static TypeTestAnswer Decide(TypeFact fact, CliTypeIdentity target)
     {
-        var definitions = new Definitions(("IWalks", Interface), ("IRuns", Interface), ("Lone", Sealed), ("Castable", Sealed),
+        var definitions = new Definitions(("IWalks", Interface), ("IRuns", Interface), ("IAnswered", Interface), ("Lone", Sealed), ("Castable", Sealed),
             ("Func", Variant(CliGenericVariance.Covariant)), ("Box", static definition => definition with { GenericParameterVariances = [CliGenericVariance.Invariant] }));
         return new TypeTestDecider(
-            new Relations((Dog, Animal), (Dog, Walks), (Runs, Walks), (Runs, Anything), (Lone, Runs), (Dogs, Array), (Cars, Array)),
+            new Relations((Dog, Animal), (Dog, Walks), (Runs, Walks), (Runs, Anything), (Answered, Anything), (Lone, Runs), (Dogs, Array), (Cars, Array)),
             definitions, new Nullables(), new SoleRuntimeTypeClassifier(definitions), new Castables()).Decide(fact, target);
     }
 
     private sealed class Castables : IDynamicCastableClassifier
     {
-        public bool IsCastable(CliTypeIdentity type) => type == Castable;
+        public bool IsCastable(CliTypeIdentity type) => type == Castable || type == Answered;
     }
 }

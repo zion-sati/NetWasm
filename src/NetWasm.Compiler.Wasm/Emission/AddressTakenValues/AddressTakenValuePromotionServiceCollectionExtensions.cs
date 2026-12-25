@@ -32,7 +32,9 @@ internal static class AddressTakenValuePromotionServiceCollectionExtensions
                 provider.GetRequiredService<IInstanceFieldLayoutProvider>(),
                 provider.GetRequiredService<IArgumentSignatureTypeResolver>(),
                 provider.GetRequiredService<ICilTypeOperandResolver>(),
-                provider.GetRequiredService<IRuntimeIntrinsicRegistry>()));
+                provider.GetRequiredService<IRuntimeIntrinsicRegistry>(),
+                provider.GetRequiredService<ITypeRepository>(),
+                provider.GetRequiredService<IMethodRepository>()));
         services.TryAddSingleton<IManagedByRefAggregateInitializationEmitter,
             ManagedByRefAggregateInitializationEmitter>();
         services.TryAddSingleton<IAddressTakenAggregateProjectionEmitter,

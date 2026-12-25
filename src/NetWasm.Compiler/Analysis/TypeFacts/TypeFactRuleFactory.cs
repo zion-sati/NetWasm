@@ -20,9 +20,10 @@ internal static class TypeFactRuleFactory
         ImmutableArray<TypeDefinitionModel> declared,
         ITypeFinder types,
         ITypeIdentityResolver typeIdentities,
+        ITypeDefinitionResolver typeDefinitions,
         ITypeRelationshipClassifier relationships) =>
         declared.Any(type => type.FullName == DynamicCastableClassifier.CastableType)
-            ? new DynamicCastableClassifier(types, typeIdentities, relationships)
+            ? new InterfaceCastableClassifier(new DynamicCastableClassifier(types, typeIdentities, relationships), declared, typeDefinitions, typeIdentities)
             : new UndeclaredCastableClassifier();
 
     public static ISoleRuntimeTypeClassifier UnextendedClasses(

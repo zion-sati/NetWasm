@@ -13,7 +13,8 @@ using static RepeatedTestKit;
 // `if (a < b) { ...; if (a < b) x; }`: whether the second branch goes the way the first one decided.
 public sealed class RepeatedTestRewriterTests
 {
-    private const string Popped = "Pop Pop";
+    // The first test, whose branch jumps to the end.
+    private const string First = "LoadLocal:0 LoadLocal:1 BranchIfGreaterThanOrEqualUnsigned";
 
     public static TheoryData<string> Shapes() => [.. Cases.Keys];
 
@@ -79,23 +80,25 @@ public sealed class RepeatedTestRewriterTests
     private static readonly Dictionary<string, (Func<CilBuilder, CilBuilder> Write, string Expected)> Cases = new()
     {
         ["the same test past the first falls through"] =
-            (static code => Mark(Test(Test(code, "end"), "end"), 1).Label("end").Return(), $"{Popped} LoadInt32:1"),
+            (static code => Mark(Test(Test(code, "end"), "end"), 1).Label("end").Return(), $"{First}>5 LoadInt32:1"),
         ["the opposite test past the first jumps"] = (static code => Mark(Test(Test(code, "end"), "end", CilOperation.BranchIfLessThanUnsigned), 1)
-            .Label("end").Return(), $"{Popped} Branch>10 LoadInt32:1"),
+            .Label("end").Return(), $"{First}>6 Branch>6 LoadInt32:1"),
         ["the same test where the first jumped to"] = (static code => Mark(Mark(Test(Test(code, "taken").Return().Label("taken"), "end"), 1)
-            .Return().Label("end"), 2).Return(), $"{Popped} Branch>12"),
+            .Return().Label("end"), 2).Return(), $"{First}>4 Return Branch>8 LoadInt32:1"),
         ["a test between that says nothing"] = (static code => Mark(Test(Test(code, "end").Argument(0)
-            .Branch(CilOperation.BranchIfTrue, "end"), "end"), 1).Label("end").Return(), $"{Popped} LoadInt32:1"),
+            .Branch(CilOperation.BranchIfTrue, "end"), "end"), 1).Label("end").Return(), "LoadArgument:0 BranchIfTrue>7 LoadInt32:1"),
+        ["nops among the loads"] = (static code => Mark(Test(code, "end").Get(0).Op(CilOperation.Nop).Get(1).Op(CilOperation.Nop)
+            .Branch(CilOperation.BranchIfGreaterThanOrEqualUnsigned, "end"), 1).Label("end").Return(), $"{First}>5 LoadInt32:1"),
         ["one value tested twice"] = (static code => Mark(code.Argument(1).Branch(CilOperation.BranchIfFalse, "end").Argument(1)
-            .Branch(CilOperation.BranchIfFalse, "end"), 1).Label("end").Return(), "LoadArgument:1 Pop LoadInt32:1"),
+            .Branch(CilOperation.BranchIfFalse, "end"), 1).Label("end").Return(), "LoadArgument:1 BranchIfFalse>4 LoadInt32:1"),
         ["another value stored between"] = (static code => Mark(Test(Test(code, "end").Op(CilOperation.LoadInt64, 3).Set(2), "end"), 1)
-            .Label("end").Return(), $"{Popped} LoadInt32:1"),
+            .Label("end").Return(), "StoreLocal:2 LoadInt32:1"),
         ["a value stored between"] = (static code => Mark(Test(Test(code, "end").Op(CilOperation.LoadInt32, 3).Set(0), "end"), 1).Label("end")
             .Return(), ""),
         ["a value stored in a block between"] = (static code => Mark(Test(Test(code, "end").Op(CilOperation.LoadInt32, 3).Set(1).Argument(0)
             .Branch(CilOperation.BranchIfTrue, "end"), "end"), 1).Label("end").Return(), ""),
         ["an equality the first test rules out"] = (static code => Mark(Test(Test(code, "end"), "end", CilOperation.BranchIfEqual), 1).Label("end")
-            .Return(), $"{Popped} LoadInt32:1"),
+            .Return(), $"{First}>5 LoadInt32:1"),
         ["signs that differ"] = (static code => Mark(Test(Test(code, "end"), "end", CilOperation.BranchIfLessThanSigned), 1).Label("end")
             .Return(), ""),
         ["the values the other way around"] = (static code => Mark(Test(code, "end").Get(1).Get(0)

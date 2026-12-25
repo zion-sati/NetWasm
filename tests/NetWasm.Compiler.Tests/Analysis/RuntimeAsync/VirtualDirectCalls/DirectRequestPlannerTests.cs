@@ -22,21 +22,24 @@ public sealed class DirectRequestPlannerTests
     private readonly ProgramFactRecorder _facts = new(null);
 
     // Each target that is not lowered is planned to decline once, however many calls reach it; one that declines already,
-    // and a lowered one, are left as they are.
+    // also behind the copy of an argument a later pass put first, and a lowered one, are left as they are.
     [Fact]
     public void EachOrdinaryTargetIsPlannedToDeclineOnce()
     {
         var lowered = Method(10, "Lowered", runtimeAsync: true);
         var ordinary = Method(11, "Ordinary");
         var declining = Method(12, "Declining");
+        var moved = Method(15, "Moved");
         var second = Method(14, "Second");
         var caller = Request(20, Method(13, "Declared"));
         var other = Request(21, Method(13, "Declared"));
-        _targets.ByCaller[caller.Method.CanonicalName] = [lowered, ordinary, declining];
+        _targets.ByCaller[caller.Method.CanonicalName] = [lowered, ordinary, declining, moved];
         _targets.ByCaller[other.Method.CanonicalName] = [lowered, ordinary, declining, second];
 
         var plan = Plan(caller, other, Managed(lowered), Managed(ordinary), Managed(second),
-            Managed(declining, Call(_runtime.Get("DeclineDirect")), Return()));
+            Managed(declining, Call(_runtime.Get("DeclineDirect")), Return()),
+            Managed(moved, Nop(), Slot(CilOperation.LoadArgument), Slot(CilOperation.StoreLocal),
+                Call(_runtime.Get("DeclineDirect")), Return()));
 
         Assert.Equal([ordinary.CanonicalName, second.CanonicalName], plan.Declining.Order(StringComparer.Ordinal));
         Assert.Empty(plan.Dropped);
@@ -183,6 +186,8 @@ public sealed class DirectRequestPlannerTests
             return ByCaller[caller.Method.CanonicalName];
         }
     }
+
+    private static CilInstruction Slot(CilOperation operation) => new(0, 1, operation, new CilOperand.Index(0));
 
     private sealed class Declinable : IDeclinableMethodProver
     {

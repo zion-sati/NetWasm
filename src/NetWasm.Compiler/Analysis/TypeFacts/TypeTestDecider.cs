@@ -17,8 +17,8 @@ namespace NetWasm.Compiler.Analysis.TypeFacts;
 //
 // It leaves the test where .NET's answer depends on more than those types:
 //
-// - an object of a class implementing IDynamicInterfaceCastable answers for the interfaces it does not implement, and an
-//   interface such an object was cast to says nothing of the interfaces it extends;
+// - an object of a class implementing IDynamicInterfaceCastable answers for the interfaces it does not implement: an
+//   interface such an object was cast to says nothing of the interfaces it extends, nor of what its class implements;
 // - two instantiations of one delegate type: a Func<AB> is both a Func<IA> and a Func<IB>;
 // - two arrays, whose elements convert by rules of their own (an int[] is a uint[], an enum's array its underlying type's);
 // - the array type arrays of a type made at run time share, whose element is in the object.
@@ -49,7 +49,9 @@ internal sealed class TypeTestDecider(
         var fromInterface = !fact.IsExact && IsInterface(fact.Type);
         if (_relationships.Classify(fact.Type, tested).IsAssignmentCompatible)
         {
-            return fromInterface && toInterface && !fact.Type.Equals(tested) ? TypeTestAnswer.Unknown : TypeTestAnswer.Always;
+            return fromInterface && toInterface && (!fact.Type.Equals(tested) || _castables.IsCastable(fact.Type))
+                ? TypeTestAnswer.Unknown
+                : TypeTestAnswer.Always;
         }
         var impossible = (fact.IsExact, toInterface, fromInterface) switch
         {
