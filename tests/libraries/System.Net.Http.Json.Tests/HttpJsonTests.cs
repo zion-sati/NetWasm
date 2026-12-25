@@ -18,38 +18,22 @@ namespace NetWasm.System.Net.Http.Json.Tests;
 
 public sealed partial class HttpJsonTests
 {
-#if NETWASM
     [Test]
-    public async Task JsonContentRejectsUnsupportedOutboundCharset()
+    public async Task JsonContentIsWrittenInItsCharset()
     {
-        bool rejected = false;
-        try
-        {
-            _ = JsonContent.Create(new Payload(1, "Ada"), JsonTestContext.Default.Payload,
-                new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-16" });
-        }
-        catch (NotSupportedException)
-        {
-            rejected = true;
-        }
-        await Assert.That(rejected).IsTrue();
+        using JsonContent created = JsonContent.Create(new Payload(1, "Zoë"), JsonTestContext.Default.Payload,
+            new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-16" });
+        using JsonContent changed = JsonContent.Create(new Payload(1, "Zoë"), JsonTestContext.Default.Payload);
+        string utf8 = await changed.ReadAsStringAsync();
+        await Assert.That(Encoding.Unicode.GetString(await created.ReadAsByteArrayAsync())).IsEqualTo(utf8);
 
-        using JsonContent mutable = JsonContent.Create(
-            new Payload(2, "Grace"), JsonTestContext.Default.Payload);
+        using JsonContent mutable = JsonContent.Create(new Payload(1, "Zoë"), JsonTestContext.Default.Payload);
         mutable.Headers.ContentType!.CharSet = "utf-16";
-        rejected = false;
-        try
-        {
-            using var destination = new MemoryStream();
-            await mutable.CopyToAsync(destination);
-        }
-        catch (NotSupportedException)
-        {
-            rejected = true;
-        }
-        await Assert.That(rejected).IsTrue();
+        using var destination = new MemoryStream();
+        await mutable.CopyToAsync(destination);
+        await Assert.That(Encoding.Unicode.GetString(destination.ToArray())).IsEqualTo(utf8);
     }
-#endif
+
     [Test]
     public async Task GetFromJsonAsyncUsesGeneratedMetadata()
     {
@@ -151,18 +135,22 @@ public sealed partial class HttpJsonTests
     }
 
     [Test]
-    public async Task ReadFromJsonAsyncRejectsUnsupportedCharsetAndStatus()
+    public async Task ReadFromJsonAsyncReadsTheContentsCharset()
     {
-#if NETWASM
-        using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+        using JsonContent payload = JsonContent.Create(new Payload(3, "Zoë"), JsonTestContext.Default.Payload);
+        string json = (await payload.ReadAsStringAsync()).Replace("\\u00EB", "ë", StringComparison.OrdinalIgnoreCase);
+        using var content = new ByteArrayContent(Encoding.Latin1.GetBytes(json));
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json")
         {
             CharSet = "iso-8859-1",
         };
-        await Assert.That(await ThrowsNotSupportedAsync(
-            () => content.ReadFromJsonAsync(JsonTestContext.Default.Payload))).IsTrue();
-#endif
+        Payload? read = await content.ReadFromJsonAsync(JsonTestContext.Default.Payload);
+        await Assert.That(read).IsEqualTo(new Payload(3, "Zoë"));
+    }
 
+    [Test]
+    public async Task GetFromJsonAsyncRejectsAnUnsuccessfulStatus()
+    {
         var handler = new RecordingHandler(() => new HttpResponseMessage(HttpStatusCode.BadRequest)
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json"),
@@ -172,19 +160,6 @@ public sealed partial class HttpJsonTests
             () => client.GetFromJsonAsync(
                 new Uri("https://example.test/failure"),
                 JsonTestContext.Default.Payload))).IsTrue();
-    }
-
-    private static async Task<bool> ThrowsNotSupportedAsync(Func<Task<Payload?>> operation)
-    {
-        try
-        {
-            await operation();
-            return false;
-        }
-        catch (NotSupportedException)
-        {
-            return true;
-        }
     }
 
     private static async Task<bool> ThrowsRequestAsync(Func<Task<Payload?>> operation)

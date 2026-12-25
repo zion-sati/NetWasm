@@ -9,8 +9,17 @@ const result = document.querySelector("#result");
 try {
   const lines = [];
   let failed = false;
+  // Until the end the page shows the case that runs and those that took a second or more: a run that stops says where.
+  const slow = [];
+  let running;
   for (const [host, { files, open }] of Object.entries(openers)) {
-    const { problems, skipped } = await runCases({ files, modules, open, server: new URL("/http/", location.href).href });
+    const starting = name => {
+      const now = performance.now();
+      if (running && now - running.since >= 1000) slow.push(`${Math.round(now - running.since)} ms: ${running.name}`);
+      running = { name: `${host}: ${name}`, since: now };
+      result.textContent = [...slow, `running: ${running.name}`].join("\n");
+    };
+    const { problems, skipped } = await runCases({ files, modules, open, server: new URL("/http/", location.href).href, starting });
     failed ||= problems.length !== 0;
     lines.push(...problems.map(line => `${host}: ${line}`), ...skipped.map(line => `${host}: left out: ${line}`));
   }

@@ -276,6 +276,9 @@ export const cases = {
   },
   "a request that fails is an HttpRequestException": async (app, tools) => {
     if (app.failRequest === undefined) return withoutHttp;
+    // WebKit on Windows can keep the page waiting for ever, and C# learns of it no other way.
+    const reported = await within(fetch(`${tools.server}broken`), 5_000).then(() => true, error => !(error instanceof Unfinished));
+    if (!reported) return "this browser does not report a connection that breaks off";
     tools.equal(await app.failRequest(`${tools.server}broken`), "HttpRequestException", "a connection that breaks off");
   },
   "closing a session ends its request": async (app, tools) => {
@@ -648,8 +651,8 @@ async function useASession(tools) {
 
 // Runs every case on its own session. Returns one line a case that failed or was left out, and the number that ran.
 // `modules` is what every open() gets, `files` has the host's mount(), if its app uses files, and `server` is the address
-// http-server.mjs answers below.
-export async function runCases({ collect, files, modules, open: start, server }) {
+// http-server.mjs answers below. `starting` gets the name of each case before it runs.
+export async function runCases({ collect, files, modules, open: start, server, starting = () => { } }) {
   const open = options => start({ modules, ...options });
   // host.mjs is bundled into the app and may load later than this file: whichever is first makes the shared object.
   const host = globalThis.behaviorState ??= {};
@@ -658,6 +661,7 @@ export async function runCases({ collect, files, modules, open: start, server })
   // What this engine throws for an exhausted stack: Firefox has its own error, the others a RangeError.
   const stackError = globalThis.InternalError ?? RangeError;
   for (const [name, run] of Object.entries(cases)) {
+    starting(name);
     Object.assign(host, { nest: undefined, signals: [], errors: [], callbackError: undefined, disposed: 0, openFiles: 0, input: undefined, now: undefined, random: undefined });
     let app;
     try {
@@ -673,10 +677,12 @@ export async function runCases({ collect, files, modules, open: start, server })
   return { count: Object.keys(cases).length, problems, skipped };
 }
 
+class Unfinished extends Error { }
+
 function within(promise, milliseconds) {
   let timer;
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`not finished after ${milliseconds} ms`)), milliseconds);
+    timer = setTimeout(() => reject(new Unfinished(`not finished after ${milliseconds} ms`)), milliseconds);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }

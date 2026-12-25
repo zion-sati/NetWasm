@@ -132,11 +132,17 @@ public static class EntryPoint
         if (!Throws<PlatformNotSupportedException>(() => Marshal.GetIDispatchForObject(new object())) || !Throws<PlatformNotSupportedException>(() => Marshal.ReleaseComObject(new object()))) return 31;
         if (!Throws<PlatformNotSupportedException>(() => Marshal.GetIUnknownForObject(new object())) || !Throws<PlatformNotSupportedException>(() => Marshal.BindToMoniker("m"))) return 32;
         if (!Throws<ArgumentNullException>(() => Marshal.GetHINSTANCE(null!)) || !Throws<ArgumentNullException>(() => Marshal.Prelink(null!))) return 33;
-        // The last system error is errno, and a P/Invoke error's message is the C library's text for it.
+        // The last system error is errno, and a P/Invoke error's message is the C library's text for it. The C library that
+        // NetWasm links has numbers of its own.
+#if DESKTOP_ORACLE
+        const int accessDenied = 13, noEntry = 2;
+#else
+        const int accessDenied = 2, noEntry = 44;
+#endif
         Marshal.SetLastSystemError(2);
         if (Marshal.GetLastSystemError() != 2) return 50;
-        Marshal.SetLastPInvokeError(13);
-        if (Marshal.GetLastPInvokeErrorMessage() != "Permission denied" || Marshal.GetPInvokeErrorMessage(2) != "No such file or directory") return 51;
+        Marshal.SetLastPInvokeError(accessDenied);
+        if (Marshal.GetLastPInvokeErrorMessage() != "Permission denied" || Marshal.GetPInvokeErrorMessage(noEntry) != "No such file or directory") return 51;
         if (Marshallers() is var marshallers and not 0) return marshallers;
         // A delegate keeps one native pointer, which gives the delegate back.
         Action called = () => { };

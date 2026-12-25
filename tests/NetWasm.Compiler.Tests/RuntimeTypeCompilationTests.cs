@@ -1557,13 +1557,16 @@ public sealed class RuntimeTypeCompilationTests
     }
 
     [Theory]
-    [InlineData(false, WasmTarget.Wasm32)]
-    [InlineData(false, WasmTarget.Wasm64)]
-    [InlineData(true, WasmTarget.Wasm32)]
-    [InlineData(true, WasmTarget.Wasm64)]
+    [InlineData(false, WasmTarget.Wasm32, FinalWasmOptimization.O0, 0)]
+    [InlineData(true, WasmTarget.Wasm64, FinalWasmOptimization.O0, 0)]
+    [InlineData(false, WasmTarget.Wasm64, FinalWasmOptimization.Oz, 61)]
+    [InlineData(true, WasmTarget.Wasm32, FinalWasmOptimization.Oz, 61)]
+    [InlineData(true, WasmTarget.Wasm32, FinalWasmOptimization.O3, 61)]
     public void CompilerExecutesDemandedRuntimeTypeNames(
         bool optimized,
-        WasmTarget target)
+        WasmTarget target,
+        FinalWasmOptimization optimization,
+        int withoutSidecar)
     {
         using var assets = TestAssets.Create();
 
@@ -1607,12 +1610,15 @@ public sealed class RuntimeTypeCompilationTests
             Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform/platform@1.0.0",
-            EmitTypeNames: true));
+            EmitTypeNames: true)
+        {
+            Optimization = optimization,
+        });
 
-        // The names come from the type-symbols sidecar; the module carries none (issue 225), so
-        // without the sidecar it keeps running with every name read as a type ID.
+        // The names come from the type-symbols sidecar (issue 225), so without it the program keeps running with a name read
+        // as a type ID. An optimized build knows these types and writes their names into the module; a namespace it does not.
         Assert.Equal(63, RunWithTypeSymbols(compilation, assets.Directory, target));
-        Assert.Equal(0, RunWithTypeSymbols(compilation, assets.Directory, target, loadSidecar: false));
+        Assert.Equal(withoutSidecar, RunWithTypeSymbols(compilation, assets.Directory, target, loadSidecar: false));
     }
 
     [Theory]
