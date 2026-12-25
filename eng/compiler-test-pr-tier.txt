@@ -167,7 +167,6 @@ NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentPr
 NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests
 NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceRecorderTests
 NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests
-NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.EmptySpanReadFinderTests
 NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.InlinedMethodOpenerTests
 NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.MethodPlacesTests
 NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.OpenMethodFinderTests
