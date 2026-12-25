@@ -355,18 +355,21 @@ dotnet test tests/NetWasm.Compiler.Tests --filter "FullyQualifiedName~CodeSplitt
 
 | Call | Time per call |
 | --- | --- |
-| Direct (unsplit) | 2.71 ns |
-| Through a stand-in (split) | 13.23 ns |
+| Direct (unsplit) | 4.82 ns |
+| Through a stand-in (split) | 5.38 ns |
 
-That is about 11 ns more per call into a piece. Calls inside a piece are direct.
+In a published program with the same loop, a direct call took 3.64 ns and a call
+through the stand-in 4.67 ns. So a call into a piece costs about 0.5 to 1 ns
+more. Calls inside a piece are direct.
 Calls from a piece into the main module go through the piece's imports, and
 each piece is optimized on its own, so `wasm-opt` cannot inline main-module
 code into a piece. That cost has not been measured yet.
 
 These numbers come from an Apple M1 Max on macOS 27.2.1, with Node 26.7 and
 Playwright 1.62.1: Chromium 151, WebKit 26.5 and Firefox 159 (Playwright
-1.62.1's own Firefox 153 does not start on that macOS), on 13 December 2026. The
-call overhead is the median of three runs.
+1.62.1's own Firefox 153 does not start on that macOS), on 25 December 2026. The
+call overhead was measured with the same Node.js in a Linux virtual machine on
+that Mac: the fastest of five runs of the test, and of 24 of the program.
 Expect other machines and networks to differ; compare split and unsplit on your
 own.
 
