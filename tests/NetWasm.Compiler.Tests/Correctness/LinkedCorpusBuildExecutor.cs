@@ -10,10 +10,15 @@ internal sealed record LinkedCorpusBuildStepResult(LinkedCorpusBuildStep Step, Q
 internal sealed class LinkedCorpusBuildException(
     LinkedCorpusBuildStage stage,
     ImmutableArray<LinkedCorpusBuildStepResult> completed) :
-    Exception($"linked corpus build failed at {stage}", completed[^1].Result.LaunchException)
+    Exception(Describe(stage, completed[^1].Result), completed[^1].Result.LaunchException)
 {
     public LinkedCorpusBuildStage Stage { get; } = stage;
     public ImmutableArray<LinkedCorpusBuildStepResult> Completed { get; } = completed;
+
+    // With what the tool printed: a run on another machine leaves only this message.
+    private static string Describe(LinkedCorpusBuildStage stage, QualifiedProcessResult result) =>
+        $"linked corpus build failed at {stage}: {result.Completion}, exit code {result.ExitCode}, after " +
+        $"{result.Elapsed.TotalSeconds:F1} s\n{result.StandardError}\n{result.StandardOutput}";
 }
 
 internal interface ILinkedCorpusBuildExecutor

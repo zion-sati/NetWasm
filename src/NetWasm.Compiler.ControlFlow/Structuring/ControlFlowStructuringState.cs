@@ -78,6 +78,9 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
 
     internal HashSet<int> ClaimedBlockBodies { get; } = [];
 
+    // The blocks copied so far into arms that share them (BudgetedBranchJoinSelector).
+    internal int CopiedBlocks { get; set; }
+
 
     // The blocks a loop that crosses a protected boundary has emitted; such a loop built first clips them from its body.
     // Claims made while a protected block's continuation is structured are undone after it (ExceptionGroupStructurer).

@@ -74,13 +74,10 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var subgraphCycles = new ControlFlowSubgraphCycleClassifier(
             _components,
             cycles);
-        var branchJoins = new TerminalBranchJoinSelector(new BranchJoinSelector(
-            joins,
-            reachableBlocks,
-            distances,
-            branchOverlaps,
-            subgraphCycles,
-            branchPrefixDuplication));
+        var branchJoins = new TerminalBranchJoinSelector(new BudgetedBranchJoinSelector(
+            new BranchJoinSelector(joins, reachableBlocks, distances, branchOverlaps, subgraphCycles, branchPrefixDuplication),
+            new BranchJoinSelector(joins, reachableBlocks, distances, branchOverlaps, subgraphCycles,
+                BranchPrefixDuplicationPolicy.Disabled)));
         var domains = new ControlFlowDomainFinder(reachableBlocks, new OutermostFirstExceptionRegionOrderer());
         var exitExtensions = new LoopExitExtensionCollector();
         var exitPartitions = new LoopExitPartitioner(exitExtensions, _reachableSetOverlaps);

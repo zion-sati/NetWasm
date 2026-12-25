@@ -102,6 +102,8 @@ public sealed class LinkedCorpusBuildExecutorTests
         Assert.Equal(failedStage + 1, error.Completed.Length);
         Assert.Same(failure, error.Completed[^1].Result);
         Assert.Null(error.InnerException);
+        Assert.Equal(
+            $"linked corpus build failed at {error.Stage}: Exited, exit code 1, after 1.0 s\nfailure\noutput", error.Message);
         Assert.Equal(plan.Steps.Take(failedStage + 1), error.Completed.Select(result => result.Step));
     }
 
