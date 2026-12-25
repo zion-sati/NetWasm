@@ -78,7 +78,7 @@ class TableTests(unittest.TestCase):
     def test_reads_the_cases_netwasm_removes(self) -> None:
         ours = TABLE.read_cases(HARNESS / "netwasm-removed.txt")
 
-        self.assertEqual(10, len(ours))
+        self.assertEqual(12, len(ours))
         self.assertIn("IfStatements.IfStatements.SingleArray()", ours)
 
 

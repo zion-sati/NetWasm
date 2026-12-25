@@ -122,9 +122,9 @@ application module, as `<AssemblyName>.<piece>.lazy.wasm`, and list it in
 prints the main module's size and each piece's:
 
 ```text
-NetWasm code splitting: main module 219075 bytes (SplitSample.wasm).
-NetWasm code splitting: piece 'reports-page' 99000 bytes (SplitSample.reports-page.lazy.wasm).
-NetWasm code splitting: piece 'settings-dialog' 362685 bytes (SplitSample.settings-dialog.lazy.wasm).
+NetWasm code splitting: main module 210354 bytes (SplitSample.wasm).
+NetWasm code splitting: piece 'reports-page' 91478 bytes (SplitSample.reports-page.lazy.wasm).
+NetWasm code splitting: piece 'settings-dialog' 335320 bytes (SplitSample.settings-dialog.lazy.wasm).
 ```
 
 When some of a piece's functions cannot move (see
@@ -311,13 +311,13 @@ Sizes (Release, Oz, wasm32; brotli at quality 11):
 
 | Module | Raw bytes | Brotli bytes |
 | --- | --- | --- |
-| Unsplit `SplitSample.wasm` | 607,520 | 165,676 |
-| Split `SplitSample.wasm` (main) | 219,075 | 70,710 |
-| `reports-page` piece | 99,000 | 29,129 |
-| `settings-dialog` piece | 362,685 | 84,378 |
+| Unsplit `SplitSample.wasm` | 568,392 | 161,226 |
+| Split `SplitSample.wasm` (main) | 210,354 | 69,052 |
+| `reports-page` piece | 91,478 | 27,625 |
+| `settings-dialog` piece | 335,320 | 82,160 |
 
-The main module is 64% smaller (57% compressed). The three split files total
-680,760 bytes, 12% more than the unsplit module, mostly stand-ins and imports.
+The main module is 63% smaller (57% compressed). The three split files total
+637,152 bytes, 12% more than the unsplit module, mostly stand-ins and imports.
 
 Timings are medians of 15 page loads, each in a new browser context with nothing
 cached, served from localhost. The page measures the time to its first run
@@ -326,25 +326,25 @@ the second opening of each lazy view:
 
 | Browser | Build | First run | Reports, first | Reports, again | Settings, first | Settings, again |
 | --- | --- | --- | --- | --- | --- | --- |
-| Chromium | split | 22.2 ms | 6.4 ms | 0.3 ms | 6.7 ms | 0.1 ms |
-| Chromium | unsplit | 21.6 ms | 3.1 ms | 0.2 ms | 4.1 ms | 0.0 ms |
-| Firefox | split | 43 ms | 5 ms | 1 ms | 9 ms | 0 ms |
-| Firefox | unsplit | 45 ms | 0 ms | 0 ms | 0 ms | 0 ms |
-| WebKit | split | 42 ms | 11 ms | 1 ms | 7 ms | 0 ms |
-| WebKit | unsplit | 41 ms | 4 ms | 1 ms | 1 ms | 0 ms |
+| Chromium | split | 20.7 ms | 6.6 ms | 0.3 ms | 6.7 ms | 0.1 ms |
+| Chromium | unsplit | 20.1 ms | 3.1 ms | 0.2 ms | 4.0 ms | 0.0 ms |
+| Firefox | split | 42 ms | 8 ms | 0 ms | 9 ms | 0 ms |
+| Firefox | unsplit | 43 ms | 0 ms | 0 ms | 0 ms | 0 ms |
+| WebKit | split | 40 ms | 11 ms | 1 ms | 7 ms | 0 ms |
+| WebKit | unsplit | 40 ms | 4 ms | 1 ms | 1 ms | 0 ms |
 
-From localhost, the smaller main module saves little: compiling 219 KB rather
-than 608 KB takes a millisecond or two less. The first opening of a lazy view
-pays to fetch and compile its piece, 5 to 11 ms here. On a slow connection the download
+From localhost, the smaller main module saves nothing measurable, though the
+browser compiles 210 KB rather than 568 KB. The first opening of a lazy view
+pays to fetch and compile its piece, 7 to 11 ms here. On a slow connection the download
 dominates. With Chromium throttled to 4 Mbit/s and 40 ms latency
 (`node measure.mjs out/split out/unsplit 5 chromium 4000`):
 
 | Build | First run | Reports, first | Settings, first |
 | --- | --- | --- | --- |
-| split | 2,101 ms | 255 ms | 785 ms |
-| unsplit | 2,848 ms | 4.3 ms | 6.0 ms |
+| split | 1,564 ms | 248 ms | 733 ms |
+| unsplit | 2,262 ms | 4.9 ms | 6.7 ms |
 
-The split page starts 26% sooner, and each view costs its download when it first
+The split page starts 31% sooner, and each view costs its download when it first
 opens. Call `PreloadAsync` when the user is likely to open a view, as the sample
 does when the pointer moves over its button.
 
@@ -360,20 +360,23 @@ at O2. Run it with:
 dotnet test tests/NetWasm.Compiler.Tests --filter "FullyQualifiedName~CodeSplittingCallOverheadTests" --logger "console;verbosity=detailed"
 ```
 
-| Call | Time per call |
-| --- | --- |
-| Direct (unsplit) | 3.12 ns |
-| Through a stand-in (split) | 9.19 ns |
+| Call | macOS | Linux virtual machine on the same Mac |
+| --- | --- | --- |
+| Direct (unsplit) | 2.71 ns | 4.82 ns |
+| Through a stand-in (split) | 13.23 ns | 5.38 ns |
 
-That is about 6 ns more per call into a piece. Calls inside a piece are direct.
+A call into a piece costs about 11 ns more on macOS and 0.6 ns more in the
+virtual machine, with the same processor and the same Node.js version. We don't
+know the reason for the difference yet. Calls inside a piece are direct.
 Calls from a piece into the main module go through the piece's imports, and
 each piece is optimized on its own, so `wasm-opt` cannot inline main-module
 code into a piece. That cost has not been measured yet.
 
 These numbers come from an Apple M1 Max on macOS 27.2.1, with Node 26.7 and
 Playwright 1.62.1: Chromium 151, WebKit 26.5 and Firefox 159 (Playwright
-1.62.1's own Firefox 153 does not start on that macOS), on 13 December 2026. The
-call overhead is the median of three runs.
+1.62.1's own Firefox 153 does not start on that macOS), on 25 December 2026. The
+call overhead is the median of three runs on macOS and the fastest of five in the
+virtual machine.
 Expect other machines and networks to differ; compare split and unsplit on your
 own.
 

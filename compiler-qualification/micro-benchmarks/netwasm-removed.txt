@@ -12,3 +12,7 @@ IfStatements.IfStatements.AndOr()
 IfStatements.IfStatements.SingleArray()
 IfStatements.IfStatements.AndArray()
 IfStatements.IfStatements.OrArray()
+# Each creates a delegate per iteration and drops it: NetWasm removes the allocation and then the empty loop, as Mono
+# AOT's LLVM does (they are in mono-removed.txt too). PerfLabTests.LowLevelPerfKept keeps each delegate.
+PerfLabTests.LowLevelPerf.NewDelegateClassEmptyInstanceFn()
+PerfLabTests.LowLevelPerf.NewDelegateClassEmptyStaticFn()
