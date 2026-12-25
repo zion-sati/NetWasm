@@ -22,10 +22,8 @@ internal sealed class StaticDataLayoutProvider(
     public ImmutableArray<MemoryRegion> SetupOnlyMemory =>
         [new(0, ManagedLayoutSnapshot.StaticDataStart), .. _snapshot.StaticData.SetupOnlyData];
     public int TypeTableAddress => _snapshot.StaticData.TypeTableAddress;
-    public int TypeObjectTableAddress => _snapshot.StaticData.TypeObjectTableAddress;
+    public ImmutableArray<TypeObjectRun> TypeObjectRuns => _snapshot.StaticData.TypeObjectRuns;
     public int TypeObjectCacheAddress => _snapshot.StaticData.TypeObjectCacheAddress;
-    public int TypeObjectCount => _snapshot.StaticData.TypeObjectCount;
-    public int TypeObjectSize => _snapshot.StaticData.TypeObjectSize;
     public int StringLiteralsStart => _snapshot.StaticData.StringLiteralsStart;
     public int StringLiteralsEnd => _snapshot.StaticData.StringLiteralsEnd;
     public int SharedArrayTargetsAddress => _snapshot.StaticData.SharedArrayTargetsAddress;

@@ -147,6 +147,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         task.RequiredImportModules = [Item("wasi:filesystem/preopens@0.3.2")];
         Assert.True(task.Execute());
         Assert.True(Assert.IsType<WorkerClientEntryRequest>(writer.Client).FileMounts);
+        Assert.False(Assert.IsType<WorkerClientEntryRequest>(writer.Client).OpensLatestBuild);
+
+        task.OpensLatestBuild = true;
+        Assert.True(task.Execute());
+        Assert.True(Assert.IsType<WorkerClientEntryRequest>(writer.Client).OpensLatestBuild);
     }
 
     [Fact]

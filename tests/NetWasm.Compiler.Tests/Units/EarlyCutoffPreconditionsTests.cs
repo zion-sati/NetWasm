@@ -34,6 +34,30 @@ public sealed class EarlyCutoffPreconditionsTests
         Assert.Equal("an assembly was added, removed or changed shape",
             _preconditions.Unmet(Observation(Inputs(10), new CompilationInputs([.. Inputs(10).Assemblies, new("Other", new(1, 1), new(Shape, Bodies(1)))]))));
 
+    // A hot-reload build tells what an assembly gained from another shape; what its new methods do is looked at later.
+    [Theory]
+    [InlineData(0x06000002, null)]
+    [InlineData(0x02000002, "App has a new type, field, property or event")]
+    [InlineData(0x04000002, "App has a new type, field, property or event")]
+    [InlineData(0x17000002, "App has a new type, field, property or event")]
+    public void AnAssemblyMayGainMethodsAndNothingElse(int token, string? obstacle)
+    {
+        var bodies = Observation(Inputs(10), Inputs(11));
+
+        Assert.Equal(obstacle, _preconditions.Unmet(bodies with
+        {
+            Changes = new([new("App", AssemblyInputChange.Extended, [0x06000001]) { Added = [0x06000003, token] }], 0),
+        }));
+    }
+
+    // The last compile's answers have the annotations where they were.
+    [Fact]
+    public void MovedAnnotationsRuleItOut() =>
+        Assert.Equal("nullability annotations moved in App", _preconditions.Unmet(Observation(Inputs(10), Inputs(11)) with
+        {
+            Changes = new([new("App", AssemblyInputChange.Reannotated, [])], 0),
+        }));
+
     [Fact]
     public void AnalysisAcrossMethodsRulesItOut() =>
         Assert.Equal("managed optimizations analyze across methods",

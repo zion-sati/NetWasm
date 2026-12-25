@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -50,10 +51,7 @@ public sealed class UnitQueryReplayerTests
         { nameof(UnitQueryKind.DataSegments), "" },
         { nameof(UnitQueryKind.TypeTable), "address" },
         { nameof(UnitQueryKind.TypeObjectAddress), "Program::Point" },
-        { nameof(UnitQueryKind.TypeObjectTable), "address" },
-        { nameof(UnitQueryKind.TypeObjectTable), "cache" },
-        { nameof(UnitQueryKind.TypeObjectTable), "count" },
-        { nameof(UnitQueryKind.TypeObjectTable), "size" },
+        { nameof(UnitQueryKind.TypeObjectCache), "" },
         { nameof(UnitQueryKind.FieldDescriptorAddress), Value.CanonicalName },
         { nameof(UnitQueryKind.MethodDescriptorAddress), Run.CanonicalName },
         { nameof(UnitQueryKind.MemberDescriptorOffsets), "declaring-type-id" },
@@ -272,10 +270,7 @@ public sealed class UnitQueryReplayerTests
         public ImmutableArray<DataSegment> DataSegments => [new(16, [1, 2])];
         public int TypeTableAddress => 512;
         public IEntryLookup<string, int> TypeObjectAddresses => Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });
-        public int TypeObjectTableAddress => 1024;
         public int TypeObjectCacheAddress => 2048;
-        public int TypeObjectCount => 3;
-        public int TypeObjectSize => 24;
     }
 
     private sealed class Members : IMemberDescriptorLayout

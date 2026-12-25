@@ -690,8 +690,8 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             // at each call: a fifth of an HttpClient program at Oz. The speed mode shares only at 1,024 targets:
             // a test framework's engine at O3 shrinks from 58.9 MB to 18.3 MB with no slowdown measured
             // (micro screen, run.py, DoomBench), and a small program keeps its calls inline, unchanged.
-            mode == ManagedOptimizationMode.Speed
-                ? ObjectDispatchPolicy.SharedAtLargeSites
+            options?.ProgramTypes == ProgramTypesPolicy.Open ? ObjectDispatchPolicy.Unshared
+                : mode == ManagedOptimizationMode.Speed ? ObjectDispatchPolicy.SharedAtLargeSites
                 : ObjectDispatchPolicy.Shared,
             conditionalSelects,
             // Without wasm-opt, whose coalesce-locals merges them at every other level, each IL local stays one of
@@ -712,11 +712,14 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 ManagedOptimizationMode.Speed => 256,
                 _ => 48,
             },
-            // Every mode dispatches every virtual call by which receivers reach it, so an optimization level reaches the
+            // Every closed program dispatches every virtual call by which receivers reach it, so an optimization level reaches the
             // host imports every other level reaches (a call dispatched by type reaches overrides no receiver brings it).
             // The early cutoff still serves an edit at None and O0 when every edited method gives the flow what it gave
             // before (MethodFlowContributionRecorder).
-            ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            // A hot-reload build's program is open: it reaches more imports, which only its development host has to have.
+            options?.ProgramTypes == ProgramTypesPolicy.Open
+                ? ReceiverFlowDispatchPolicy.NoCall
+                : ReceiverFlowDispatchPolicy.EveryVirtualCall,
             // A loop version's original runs in the method's twin in the speed mode, which takes its function for
             // the copy's registers; the size mode keeps one function.
             byRefNullChecks == ByRefNullCheckEliminationPolicy.VersionedLoops &&

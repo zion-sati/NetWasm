@@ -51,8 +51,19 @@ public sealed class CompilationKeeperTests
         Assert.NotEmpty(compile.Facts);
     }
 
-    private void Keep(CompilationInputObservation? inputs, EarlyCutoffEmission? cutoff, CompiledUnitState? units) => new CompilationKeeper(
+    // Nothing waits in a program that starts again.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("the edit changed a type", true)]
+    public void TheInputsAreRecordedWithWhetherTheProgramStartsAgain(string? reason, bool startsAgain)
+    {
+        Keep(StageFixtures.Inputs, null, null, reason);
+
+        Assert.Equal(startsAgain, Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).StartsAgain);
+    }
+
+    private void Keep(CompilationInputObservation? inputs, EarlyCutoffEmission? cutoff, CompiledUnitState? units, string? restart = null) => new CompilationKeeper(
         StageFixtures.Recording<ICompilationInputRecorder>(_recorded),
         StageFixtures.Recording<IUnitKeptCompileCommitter>(_kept), new CompilationOptionsFingerprinter()).Keep(EmissionFixtures.Options, inputs, cutoff, units,
-        StageFixtures.Program, new([1], StageFixtures.Manifest, 96), new([], [], [4]));
+        StageFixtures.Program, new([1], StageFixtures.Manifest, 96) { RestartReason = restart }, new([], [], [4]));
 }

@@ -20,8 +20,7 @@ internal sealed class SynchronousJSExportEmitter(
     IJavaScriptReferenceArgumentEmitter referenceArguments,
     IJavaScriptValueFramePlanner valueFramePlanner,
     IJavaScriptValueFrameEmitter valueFrames,
-    IManagedTerminalExceptionBoundaryEmitter terminalExceptions,
-    IManagedTerminalTrapBoundaryEmitter terminalTraps,
+    IUnhandledExceptionBoundaryEmitter unhandledExceptions,
     IAddressInstructionEmitter addresses,
     IGeneratedFunctionWriterFactory writers,
     IValueTypeArgumentConventionFactory argumentConventions,
@@ -69,12 +68,7 @@ internal sealed class SynchronousJSExportEmitter(
         var resultLocal = nextLocal;
         var exceptionLocal = resultLocal + (hasResult ? 1 : 0);
         var rootFrameLocal = exceptionLocal + 1;
-        var typeIdLocal = rootFrameLocal + 1;
-        var messageLocal = typeIdLocal + 1;
-        var messageLengthLocal = messageLocal + 1;
-        var stackTraceLocal = messageLengthLocal + 1;
-        var stackTraceLengthLocal = stackTraceLocal + 1;
-        var valueFrameLocal = stackTraceLengthLocal + 1;
+        var valueFrameLocal = exceptionLocal + UnhandledExceptionBoundary.LocalKinds.Length;
         // A value-type result goes to its frame slot as its return convention takes it: the slot's address first, or the
         // fields stored there after the call, through locals after the rest.
         var resultConvention = converted?.Result is not null && method.Signature.ReturnSignatureType.StackKind == CliValueKind.ValueType
@@ -87,13 +81,7 @@ internal sealed class SynchronousJSExportEmitter(
             [CliValueKind.I4, CliValueKind.ManagedReference,
                 .. referenceParameters.Select(_ => CliValueKind.ManagedReference),
                 .. (hasResult ? [resultKind] : Array.Empty<CliValueKind>()),
-                CliValueKind.ManagedReference,
-                CliValueKind.ManagedAddress,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
+                .. UnhandledExceptionBoundary.LocalKinds,
                 .. (converted is null ? Array.Empty<CliValueKind>() : [CliValueKind.ManagedAddress]),
                 .. (resultConvention?.FieldLocalKinds ?? [])],
             layouts.Target);
@@ -199,7 +187,6 @@ internal sealed class SynchronousJSExportEmitter(
                 WriteCall(code, runtimeImports.Resolve(
                     RuntimeImportSymbol.FinalizerSafepoint,
                     initialization.RuntimeImportSelection));
-                WriteLocalSet(code, exceptionLocal);
             }
             if (rootResult)
             {
@@ -212,62 +199,13 @@ internal sealed class SynchronousJSExportEmitter(
                 WriteLocalSet(code, resultLocal);
             }
             if (rootSlotCount != 0) LeaveRootFrame(code, rootFrameLocal);
-            if (hasFinalizers)
-            {
-                WriteLocalGet(code, exceptionLocal);
-                code.Instructions.Write(WasmInstruction.NoOperand(
-                    layouts.Target.UsesMemory64
-                        ? WasmOpcodes.I64EqualZero
-                        : WasmOpcodes.I32EqualZero));
-                code.Instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.If,
-                    WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-                code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-                WriteLocalGet(code, exceptionLocal);
-                code.Instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.Throw,
-                    WasmInstructionOperand.Unsigned(0)));
-                code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-            }
         }
 
-        if (initialization.RuntimeImportSelection.IncludeTerminalExceptionReporter)
-        {
-            terminalExceptions.Emit(
-                code.Instructions,
-                exceptionLocal,
-                rootFrameLocal,
-                typeIdLocal,
-                messageLocal,
-                messageLengthLocal,
-                stackTraceLocal,
-                stackTraceLengthLocal,
-                resultKind,
-                resultLocal,
-                runtimeImports.Resolve(
-                    RuntimeImportSymbol.ManagedTerminalExceptionReport,
-                    initialization.RuntimeImportSelection),
-                initialization.RuntimeImportSelection.IncludeTerminalExceptionRaise
-                    ? runtimeImports.Resolve(
-                        RuntimeImportSymbol.ManagedTerminalExceptionRaise,
-                        initialization.RuntimeImportSelection)
-                    : null,
-                EmitBody,
-                exceptionObserverFunctionIndex: interopImports.ExportFailure);
-        }
-        else
-        {
-            terminalTraps.Emit(
-                code.Instructions,
-                resultKind,
-                resultLocal,
-                EmitBody,
-                initialization.RuntimeImportSelection.Includes(RuntimeImportSymbol.ReportUnhandledException)
-                    ? runtimeImports.Resolve(
-                        RuntimeImportSymbol.ReportUnhandledException,
-                        initialization.RuntimeImportSelection)
-                    : null);
-        }
+        unhandledExceptions.Emit(
+            code.Instructions,
+            new(initialization.RuntimeImportSelection, exceptionLocal, resultKind, resultLocal,
+                ExceptionObserver: interopImports.ExportFailure),
+            EmitBody);
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Return));
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return code.Snapshots.Read();

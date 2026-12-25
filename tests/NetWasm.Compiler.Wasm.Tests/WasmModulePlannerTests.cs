@@ -6,6 +6,8 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -14,6 +16,7 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
+using NetWasm.Compiler.Wasm.Units;
 
 public sealed class WasmModulePlannerTests
 {
@@ -746,13 +749,14 @@ public sealed class WasmModulePlannerTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(
                 new ManagedMethodIdentityFactory(),
                 new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program),
-            new JSImportForwarderPlanner(program));
+            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new JSImportForwarderPlanner(program),
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
 
         var target = targetFactory.Create(request);
 
@@ -793,7 +797,7 @@ public sealed class WasmModulePlannerTests
 
         public StackTraceMethodPlan Build(bool enabled, ImmutableArray<EntityKey> directMethods,
             ImmutableArray<StackTraceConstructedMethod> constructedMethods,
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations)
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations, StackTraceNumbers? running)
         {
             Enabled = enabled;
             DirectMethods = directMethods;

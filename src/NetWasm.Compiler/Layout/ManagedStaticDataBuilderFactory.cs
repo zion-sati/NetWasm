@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
@@ -40,7 +41,19 @@ internal sealed class ManagedStaticDataBuilderFactory(
         ManagedTypeLayouts types)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        var state = new ManagedStaticDataBuildState();
+        var state = new ManagedStaticDataBuildState
+        {
+            Space = new(program.Numbers.NextAddress ?? ManagedLayoutSnapshot.StaticDataStart)
+            {
+                Kept = program.Numbers.StaticData,
+                Rooms = program.Numbers.Rooms,
+            },
+            KeptStringLiterals = program.Numbers.StringLiterals,
+            KeptStaticRoots = program.Numbers.StaticRoots,
+            KeptStaticRootCapacity = program.Numbers.StaticRootCapacity,
+            SpareStaticRoots = program.Numbers.SpareStaticRoots,
+        };
+        var allocator = new StaticDataAllocator(state.Space);
         var objectLayouts = new ObjectLayoutResolver(typeDefinitions, types);
         var assignableTypes = _assignableTypeMetadata.Create(
             metadata,
@@ -52,7 +65,7 @@ internal sealed class ManagedStaticDataBuilderFactory(
         return new ManagedStaticDataBuilder(
             types,
             state,
-            new StaticFieldStorageBuilder(typeRepository, fields, program, types, state),
+            new StaticFieldStorageBuilder(typeRepository, fields, program, types, state, allocator),
             new TypeDescriptorBuilder(
                 identities,
                 typeDefinitions,
@@ -80,7 +93,7 @@ internal sealed class ManagedStaticDataBuilderFactory(
             new RuntimeGenericArgumentMetadataBuilder(
                 program,
                 state),
-            new RuntimeTypeTableBuilder(program, types.Target, state, identities,
+            new RuntimeTypeTableBuilder(program, types.Target, state, allocator, identities,
                 new RuntimeTypeAssemblyResolver(typeDefinitions), _implementedInterfaces.Create(metadata),
                 new RuntimeTypeTableEncoder(), new RuntimeTypeTableSetupRegionFinder(),
                 new ProgramAssemblyNames(metadata), new ProgramManifestResources(metadata, program),
@@ -92,13 +105,15 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 program,
                 types,
                 types.Target,
-                state),
+                state,
+                allocator),
             new StringDataBuilder(
                 typeFinder,
                 program,
                 types,
                 types.Target,
                 state,
+                allocator,
                 new StringObjectEncoder()),
             new ExceptionObjectBuilder(
                 typeFinder,
@@ -107,30 +122,34 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 types,
                 types.Target,
                 state,
+                allocator,
                 _exceptionTypeNames),
             new TypeObjectDataBuilder(
                 typeFinder,
                 program,
                 types,
-                objectLayouts,
-                new TypeOperandResolver(identities),
+                program.Numbers.TakesEdits
+                    ? new RegisteredTypeObjectSelector(typeFinder, types, state)
+                    : new NamedTypeObjectSelector(program, objectLayouts, new TypeOperandResolver(identities)),
                 types.Target,
-                state),
+                state,
+                allocator,
+                new TypeObjectRunFinder()),
             new EnumMetadataCollector(
                 typeDefinitions, identities, types, program.EnumMetadataRequirements, state),
             new EnumMetadataBuilder(
                 state,
                 new EnumUnderlyingTypeCodeReader(),
                 new EnumMemberLayouter(state),
-                new EnumRuntimeDescriptorWriter(state, types.Target)),
-            new StaticRootTableBuilder(state),
+                new EnumRuntimeDescriptorWriter(state, allocator, types.Target)),
+            new StaticRootTableBuilder(state, allocator),
             StructMarshallingDataCollectorFactory.Create(typeDefinitions, fields, metadata.Methods, identityBaseTypes,
                 new CompilationNativeStructSource(typeDefinitions, fields),
                 new NativeDelegateMarshallerResolver(typeFinder, typeDefinitions, _methodRepositories.Create(metadata)), program, types, state),
-            new StructMarshallingDataBuilder(program, types, state),
+            new StructMarshallingDataBuilder(program, types, state, allocator),
             program.UninitializedObjectTypes,
             _steps,
-            new SharedArrayTargetDataBuilder(program, typeDefinitions, types, types.Target, state),
+            new SharedArrayTargetDataBuilder(program, typeDefinitions, types, types.Target, state, allocator),
             new PreinitializedStaticDataBuilder(fields, program, types, state));
     }
 }

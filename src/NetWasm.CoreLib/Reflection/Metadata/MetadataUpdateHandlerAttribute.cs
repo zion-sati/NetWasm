@@ -7,8 +7,8 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace System.Reflection.Metadata
 {
-    // Names a type whose ClearCache and UpdateApplication methods hot reload calls. NetWasm applies no updates,
-    // so nothing calls them; libraries carry the attribute unchanged.
+    // Names a type whose ClearCache and UpdateApplication methods hot reload calls, which only a hot-reload build has
+    // (MetadataUpdateNotification).
     [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
     public sealed class MetadataUpdateHandlerAttribute : Attribute
     {

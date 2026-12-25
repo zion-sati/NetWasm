@@ -5,41 +5,57 @@ using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.EntryPoints;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Pipeline.HotReload;
 
 namespace NetWasm.Compiler.Pipeline;
 
-internal sealed class CompilationPreparation(
-    ComponentBoundaryContract componentContract,
-    CompilationEntry entry,
-    ImmutableArray<ProgramExport> exports,
-    ReachabilityRoots reachabilityRoots,
-    EntityKey? entryPointArgumentFactory,
-    EntityKey? entryPointExit,
-    WasmOptimizationSettings optimizationSettings,
-    PlatformWorldCapabilities world)
+internal sealed record CompilationPreparation
 {
-    public ComponentBoundaryContract ComponentContract { get; } = componentContract ??
-        throw new ArgumentNullException(nameof(componentContract));
+    public CompilationPreparation(
+        ComponentBoundaryContract componentContract,
+        CompilationEntry entry,
+        ImmutableArray<ProgramExport> exports,
+        ReachabilityRoots reachabilityRoots,
+        EntityKey? entryPointArgumentFactory,
+        EntityKey? entryPointExit,
+        WasmOptimizationSettings optimizationSettings,
+        PlatformWorldCapabilities world)
+    {
+        ComponentContract = componentContract ?? throw new ArgumentNullException(nameof(componentContract));
+        Entry = entry ?? throw new ArgumentNullException(nameof(entry));
+        Exports = exports;
+        ReachabilityRoots = reachabilityRoots ?? throw new ArgumentNullException(nameof(reachabilityRoots));
+        EntryPointArgumentFactory = entryPointArgumentFactory;
+        EntryPointExit = entryPointExit;
+        OptimizationSettings = optimizationSettings ?? throw new ArgumentNullException(nameof(optimizationSettings));
+        World = world ?? throw new ArgumentNullException(nameof(world));
+    }
 
-    public CompilationEntry Entry { get; } = entry ??
-        throw new ArgumentNullException(nameof(entry));
+    public ComponentBoundaryContract ComponentContract { get; }
 
-    public ImmutableArray<ProgramExport> Exports { get; } = exports;
+    public CompilationEntry Entry { get; }
 
-    public ReachabilityRoots ReachabilityRoots { get; } = reachabilityRoots ??
-        throw new ArgumentNullException(nameof(reachabilityRoots));
+    public ImmutableArray<ProgramExport> Exports { get; }
 
-    public EntityKey? EntryPointArgumentFactory { get; } = entryPointArgumentFactory;
-    public EntityKey? EntryPointExit { get; } = entryPointExit;
+    public ReachabilityRoots ReachabilityRoots { get; init; }
 
-    public WasmOptimizationSettings OptimizationSettings { get; } =
-        optimizationSettings ?? throw new ArgumentNullException(nameof(optimizationSettings));
+    public EntityKey? EntryPointArgumentFactory { get; }
+    public EntityKey? EntryPointExit { get; }
+
+    public WasmOptimizationSettings OptimizationSettings { get; }
 
     // What the selected world and host give CoreLib's world-dependent composition.
-    public PlatformWorldCapabilities World { get; } = world ?? throw new ArgumentNullException(nameof(world));
+    public PlatformWorldCapabilities World { get; }
+
+    // The program this one takes the place of; none for one that starts by itself.
+    public RunningProgram? Running { get; init; }
+
+    // The numbers this one's types, data and functions keep, or the room it leaves edits for more.
+    public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
 
     // Methods nothing is inlined into, since their functions came out over an engine limit in an earlier
     // compile of the program.

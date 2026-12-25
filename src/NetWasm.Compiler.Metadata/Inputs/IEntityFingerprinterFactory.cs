@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Reflection.Metadata;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
 
 internal interface IEntityFingerprinterFactory
 {
-    IEntityFingerprinter Create(MetadataReader reader);
+    // The names are those the compile knows the image's members by.
+    IEntityFingerprinter Create(MetadataReader reader, IDefinitionNamer definitions, DefinitionNames names);
 }

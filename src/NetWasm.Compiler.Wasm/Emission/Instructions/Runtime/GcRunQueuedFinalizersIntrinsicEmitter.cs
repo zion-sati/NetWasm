@@ -7,34 +7,23 @@ using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
-// GCFinalizerRuntime.RunQueued: runs the finalizers a collection has queued, through the runtime's finalizer safepoint,
-// and yields the exception one of them let escape, or null. A program with no finalizable type queues none, so it
-// yields null without calling the runtime.
+// GCFinalizerRuntime.RunQueued: runs the finalizers a collection has queued, through the runtime's finalizer safepoint.
+// A program with no finalizable type queues none, so it does not call the runtime.
 internal sealed class GcRunQueuedFinalizersIntrinsicEmitter(IRuntimeImportResolver runtimeImports)
     : IRuntimeIntrinsicEmitter
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var selection = request.Instruction.Target.RuntimeImportSelection;
-        if (selection.IncludeFinalization)
+        if (!selection.IncludeFinalization)
         {
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                    RuntimeImportSymbol.FinalizerSafepoint,
-                    selection))));
-        }
-        else if (request.Target.UsesMemory64)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(0)));
-        }
-        else
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
+            return;
         }
 
         code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)request.Local(0, CliValueKind.ManagedReference))));
+            WasmOpcodes.Call,
+            WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
+                RuntimeImportSymbol.FinalizerSafepoint,
+                selection))));
     }
 }

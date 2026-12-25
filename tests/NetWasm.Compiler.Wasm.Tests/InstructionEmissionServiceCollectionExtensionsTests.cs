@@ -37,6 +37,7 @@ public sealed class InstructionEmissionServiceCollectionExtensionsTests
             typeof(IExceptionFieldLayoutResolver),
             typeof(IExceptionObjectStateReader),
             typeof(IManagedTerminalExceptionBoundaryEmitter),
+            typeof(IUnhandledExceptionBoundaryEmitter),
             typeof(IInstructionCommandFactory),
             typeof(ICheckedBinaryEmitter),
             typeof(IFloatingRemainderEmitter),

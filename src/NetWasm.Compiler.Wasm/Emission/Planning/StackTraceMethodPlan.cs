@@ -5,10 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
-
-internal readonly record struct StackTraceLocationSymbol(int Offset, int SymbolId);
 
 internal readonly record struct StackTraceConstructedMethod(
     string Name,
@@ -25,6 +24,9 @@ internal sealed record StackTraceMethodPlan(
     // Each shown constructed method's definition, whose source locations it takes.
     public IReadOnlyDictionary<string, EntityKey> ConstructedDefinitions { get; init; } =
         ImmutableDictionary<string, EntityKey>.Empty;
+
+    // The numbers of a program that takes the place of a running one, which has symbols of methods it no longer has.
+    public StackTraceNumbers? Numbers { get; init; }
 
     public static StackTraceMethodPlan Disabled { get; } = new(
         ImmutableDictionary<EntityKey, int>.Empty,

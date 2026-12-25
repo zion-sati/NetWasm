@@ -3,11 +3,13 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.Results;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
 internal interface ISlottedFunctionSelector
 {
-    // The functions a patch may replace, by index in order; none outside a hot-reload build, which needs no map.
-    ImmutableArray<int> Select(CompilerOptions options, ReachableProgram program, FunctionIndexMap? functions);
+    // The functions a patch may replace, by index in order; none outside a hot-reload build, which needs neither its
+    // map nor its parts.
+    ImmutableArray<int> Select(CompilerOptions options, ReachableProgram program, FunctionIndexMap? functions, ModuleParts? parts);
 }

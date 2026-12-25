@@ -21,7 +21,8 @@ namespace NetWasm.Compiler.Analysis;
 /// holds because any method adds them (<see cref="IMethodContributionItemReader"/>), and what
 /// is the method's own: the constructors it chains to before it can collect, what its callers' code
 /// took of its body (<see cref="ICallerViewFingerprinter"/>), what they rely on of when it collects
-/// (<see cref="ICollectionBehaviorFingerprinter"/>) and the shape of its exception regions. Each list is taken as a sorted
+/// (<see cref="ICollectionBehaviorFingerprinter"/>) and the shape of its exception regions
+/// (<see cref="IContributedExceptionRegionReader"/>). Each list is taken as a sorted
 /// set, and nothing keyed by the method's own IL offsets is included, since those reach no
 /// other method: an edit that only moves code keeps its contribution.
 /// </summary>
@@ -29,6 +30,7 @@ internal sealed class MethodContributionFingerprinter(
     IMethodContributionItemReader items,
     IYoungConstructorChainReader constructorChains,
     ICollectionBehaviorFingerprinter collections,
+    IContributedExceptionRegionReader exceptionRegions,
     ITypeSwitchGroupFactNamer groupFacts,
     ICallerViewFingerprinter callerViews) : IMethodContributionFingerprinter
 {
@@ -36,6 +38,7 @@ internal sealed class MethodContributionFingerprinter(
     private readonly IYoungConstructorChainReader _constructorChains = constructorChains ??
         throw new ArgumentNullException(nameof(constructorChains));
     private readonly ICollectionBehaviorFingerprinter _collections = collections ?? throw new ArgumentNullException(nameof(collections));
+    private readonly IContributedExceptionRegionReader _exceptionRegions = exceptionRegions ?? throw new ArgumentNullException(nameof(exceptionRegions));
     private readonly ITypeSwitchGroupFactNamer _groupFacts = groupFacts ?? throw new ArgumentNullException(nameof(groupFacts));
     private readonly ICallerViewFingerprinter _callerViews = callerViews ?? throw new ArgumentNullException(nameof(callerViews));
 
@@ -75,7 +78,7 @@ internal sealed class MethodContributionFingerprinter(
         Long(hash, collections.First);
         Long(hash, collections.Second);
         // Exception metadata is laid out per region, so the regions' shape is a contribution.
-        var regions = analysis.Body.Body.ExceptionRegions;
+        var regions = _exceptionRegions.Read(analysis.Body.Body);
         Int(hash, regions.Length);
         foreach (var region in regions)
         {

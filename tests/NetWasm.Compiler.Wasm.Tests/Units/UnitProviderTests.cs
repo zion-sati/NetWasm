@@ -4,6 +4,7 @@
 using System.Collections;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -31,11 +32,9 @@ public sealed class UnitProviderTests
         Assert.Equal(256, data.StaticDataEnd);
         Assert.Equal(192, data.StaticRootTableAddress);
         Assert.Equal(192, data.StaticRootTableAddress);
-        Assert.Equal(1024, data.TypeObjectTableAddress);
+        Assert.Equal(1024, data.TypeObjectCacheAddress);
         Assert.Equal(64, data.StringLiteralsStart);
         Assert.Equal(96, data.StringLiteralsEnd);
-        Assert.Equal(3, data.TypeObjectCount);
-        Assert.Equal(24, data.TypeObjectSize);
         Assert.Equal(Values, descriptors.ValueTypeDescriptors);
         Assert.Equal(Values, descriptors.ValueTypeDescriptors);
         Assert.Equal(Metadata, descriptors.MetadataTypeDescriptors);
@@ -45,8 +44,7 @@ public sealed class UnitProviderTests
         Assert.Equal(
             [
                 (UnitQueryKind.StaticDataEnd, ""), (UnitQueryKind.StaticRootTable, ""),
-                (UnitQueryKind.TypeObjectTable, "address"), (UnitQueryKind.TypeObjectTable, "count"),
-                (UnitQueryKind.TypeObjectTable, "size"), (UnitQueryKind.ValueTypeDescriptors, ""),
+                (UnitQueryKind.TypeObjectCache, ""), (UnitQueryKind.ValueTypeDescriptors, ""),
                 (UnitQueryKind.MetadataTypeDescriptors, ""),
                 (UnitQueryKind.StringLiterals, "end"), (UnitQueryKind.StringLiterals, "start"),
             ],
@@ -142,9 +140,7 @@ public sealed class UnitProviderTests
             ((UnitQueryKind.DataSegments, ""), ImmutableArray.Create(new DataSegment(16, [1, 2]))),
             ((UnitQueryKind.StringLiterals, "start"), 64),
             ((UnitQueryKind.StringLiterals, "end"), 96),
-            ((UnitQueryKind.TypeObjectTable, "address"), 1024),
-            ((UnitQueryKind.TypeObjectTable, "count"), 3),
-            ((UnitQueryKind.TypeObjectTable, "size"), 24),
+            ((UnitQueryKind.TypeObjectCache, ""), 1024),
             ((UnitQueryKind.TypeObjectAddress, "Program::Point"), new UnitLookup<int>(true, 128)),
             ((UnitQueryKind.TypeObjectAddress, "Program::Missing"), new UnitLookup<int>(false, 0)),
             ((UnitQueryKind.MemberDescriptorOffsets, "declaring-type-id"), 4),
@@ -162,9 +158,7 @@ public sealed class UnitProviderTests
         Assert.Equal(192, data.StaticRootTableAddress);
         Assert.Equal(16, Assert.Single(data.DataSegments).Address);
         Assert.Equal((64, 96), (data.StringLiteralsStart, data.StringLiteralsEnd));
-        Assert.Equal(1024, data.TypeObjectTableAddress);
-        Assert.Equal(3, data.TypeObjectCount);
-        Assert.Equal(24, data.TypeObjectSize);
+        Assert.Equal(1024, data.TypeObjectCacheAddress);
         Assert.True(data.TypeObjectAddresses.TryGetValue("Program::Point", out var point));
         Assert.Equal(128, point);
         Assert.False(data.TypeObjectAddresses.TryGetValue("Program::Missing", out _));
@@ -270,9 +264,7 @@ public sealed class UnitProviderTests
         public ImmutableArray<DataSegment> DataSegments => [];
         public IEntryLookup<string, int> TypeObjectAddresses =>
             Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });
-        public int TypeObjectTableAddress => 1024;
-        public int TypeObjectCount => 3;
-        public int TypeObjectSize => 24;
+        public int TypeObjectCacheAddress => 1024;
     }
 
     private sealed class Descriptors : ITypeDescriptorSource, IEnumMetadataSource

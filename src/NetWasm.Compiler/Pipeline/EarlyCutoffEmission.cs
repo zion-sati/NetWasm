@@ -19,4 +19,7 @@ internal sealed record EarlyCutoffEmission(byte[]? Module, int Patched, string A
 
     // What the edit wrote into the module, for a program that runs the last compile's.
     public PatchContent? Content { get; init; }
+
+    // Why a program that runs the last compile's module has to start again; null where none does.
+    public string? RestartReason { get; init; }
 }

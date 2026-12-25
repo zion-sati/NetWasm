@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
@@ -34,17 +36,17 @@ public sealed class RuntimeTypeTableBuilderTests
         var resources = new NoManifests();
         var nullables = new NullableTypeResolver();
 
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(null!, target, state, identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, null!, state, identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, null!, identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, null!, assemblies, interfaces, encoder, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, null!, interfaces, encoder, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, null!, encoder, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, null!, regions, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, null!, names, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, regions, null!, resources, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, regions, names, null!, nullables));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, identities, assemblies, interfaces, encoder, regions, names, resources, null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(null!, target, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, null!, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, null!, new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart)), identities, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), null!, assemblies, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, null!, interfaces, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, assemblies, null!, encoder, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, null!, regions, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, encoder, null!, names, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, encoder, regions, null!, resources, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, encoder, regions, names, null!, nullables));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeTypeTableBuilder(program, target, state, new StaticDataAllocator(state.Space), identities, assemblies, interfaces, encoder, regions, names, resources, null!));
     }
 
     // Each registered type takes its descriptor's layout and its facts; a nested type its enclosing
@@ -56,7 +58,7 @@ public sealed class RuntimeTypeTableBuilderTests
     {
         var state = State();
         var encoder = new CapturingEncoder();
-        var cursor = state.Cursor;
+        var cursor = state.Space.Next;
 
         Builder(Program(declaring), state, encoder).Build();
 
@@ -68,7 +70,7 @@ public sealed class RuntimeTypeTableBuilderTests
         Assert.Equal(16, request.Entries[1].ObjectSize);
         Assert.Equal([4], request.Entries[1].ReferenceOffsets);
         Assert.Equal(cursor, state.TypeTableAddress);
-        Assert.Equal(cursor + 3, state.Cursor);
+        Assert.Equal(cursor + 3, state.Space.Next);
         Assert.Equal(encoder.Bytes, Assert.Single(state.Segments).Data);
     }
 
@@ -337,6 +339,34 @@ public sealed class RuntimeTypeTableBuilderTests
         AssertRuntimeContract(() => Builder(Program(declaring: true), state, new CapturingEncoder()).Build());
     }
 
+    // An edit's program knows the assemblies the running one has by the numbers they have there.
+    [Fact]
+    public void TheRunningProgramsAssembliesKeepTheirIndexes()
+    {
+        var encoder = new CapturingEncoder();
+
+        Builder(Program(declaring: false) with { RequiresAssemblies = true, Numbers = ProgramNumbers.None with { Assemblies = [new("Gone"), Other] } },
+            State(), encoder).Build();
+
+        Assert.Equal([3, 2, 3], encoder.Request!.Entries.Select(entry => entry.AssemblyIndex));
+    }
+
+    // Types 1 to 3 need room for 4, the unused ID 0 counted.
+    [Theory]
+    [InlineData(null, 0, null)]
+    [InlineData(null, 6, 10)]
+    [InlineData(40, 6, 40)]
+    [InlineData(2, 6, 4)]
+    public void TheTableHasRoomForTheTypesOfEdits(int? running, int spare, int? expected)
+    {
+        var state = State();
+        var encoder = new CapturingEncoder();
+
+        Builder(Program(declaring: false) with { Numbers = ProgramNumbers.None with { TypeCapacity = running, SpareTypeIds = spare } }, state, encoder).Build();
+
+        Assert.Equal((expected, expected), (encoder.Request!.Capacity, state.TypeCapacity));
+    }
+
     private static ManagedStaticDataBuildState State()
     {
         var state = new ManagedStaticDataBuildState();
@@ -355,7 +385,7 @@ public sealed class RuntimeTypeTableBuilderTests
 
     private static RuntimeTypeTableBuilder Builder(
         ReachableProgram program, ManagedStaticDataBuildState state, CapturingEncoder encoder, CapturingRegions regions) =>
-        new(program, WasmTargetLayout.For(WasmTarget.Wasm32), state, new Identities(), new Assemblies(), new Interfaces(), encoder,
+        new(program, WasmTargetLayout.For(WasmTarget.Wasm32), state, new StaticDataAllocator(state.Space), new Identities(), new Assemblies(), new Interfaces(), encoder,
             regions, new NoManifests(), new NoManifests(), new NullableTypeResolver());
 
     private static ReachableProgram Program(bool declaring)

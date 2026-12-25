@@ -18,6 +18,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" />
+    <ProjectReference Include="../NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../LICENSES/LicenseRef-NetWasm-Community-1.0.txt"

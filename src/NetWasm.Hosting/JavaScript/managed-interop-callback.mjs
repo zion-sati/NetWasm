@@ -85,9 +85,9 @@ export function createManagedInteropCallback(request) {
           failure = cause;
         }
       } else {
-        // As a trap, a call stack that ran out reaches the caller as the engine's own error, and the program's exit
-        // as the error that ended the session.
-        failure = isStackExhaustion(cause) || cause instanceof NetWasmExitError
+        // As a trap, a call stack that ran out reaches the caller as the engine's own error, and the end of the
+        // program as the error that ended the session.
+        failure = isStackExhaustion(cause) || cause instanceof NetWasmExitError || cause instanceof NetWasmManagedError
           ? cause
           : new NetWasmManagedError(callback.exportName, { cause });
       }

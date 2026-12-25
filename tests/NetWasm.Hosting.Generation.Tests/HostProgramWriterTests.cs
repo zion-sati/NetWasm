@@ -45,7 +45,7 @@ public sealed class HostProgramWriterTests
     {
         var finder = new UnsupportedHostServiceFinder(HostCallees.Create());
         Assert.Null(finder.Find(Request(new("app", "f", [], "void"), new(HostModule, "value_copy", ["i32"], "i32"))));
-        Assert.Equal("the program calls the host function unknown",
+        Assert.Equal("it calls the host function unknown, which NetWasm does not have",
             finder.Find(Request(new("app", "f", [], "void"), new(HostModule, "unknown", ["i32"], "i32"))));
     }
 
@@ -135,6 +135,17 @@ public sealed class HostProgramWriterTests
         const string line = "[\"interop_release_subscription\"]: host.handles.releaseSubscription,";
         Assert.Contains(line, writer.Write(Request() with { Imports = [release] }).Code, StringComparison.Ordinal);
         Assert.DoesNotContain("release", writer.Write(Request() with { Imports = [release with { Module = "app" }, release with { Name = "f" }] }).Code, StringComparison.Ordinal);
+    }
+
+    // Only a program that can end in the middle of its own code asks for it, such as one with finalizers.
+    [Fact]
+    public void AProgramThatEndsMidwayHasTheFunction()
+    {
+        var writer = new HostImportTableWriter(HostCallees.Create(), new EchoImports());
+        var table = writer.Write(Request() with { Imports = [new("netwasm.host.v1", "raise_terminal_exception")] });
+        Assert.Contains("[\"raise_terminal_exception\"]: endProgram(host.reporter, host.halt),", table.Code, StringComparison.Ordinal);
+        Assert.Contains(new("host-program-end.mjs", "endProgram"), table.Helpers);
+        Assert.DoesNotContain(new("host-program-end.mjs", "endProgram"), writer.Write(Request()).Helpers);
     }
 
     [Fact]

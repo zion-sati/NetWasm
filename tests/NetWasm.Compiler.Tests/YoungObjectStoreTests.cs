@@ -472,7 +472,7 @@ public sealed class YoungObjectStoreTests
             new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder())),
             new YoungConstructorChainReader(),
             new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
-            new TypeSwitchGroupFactNamer(), new CallerViewFingerprinter([]));
+            new ContributedExceptionRegionReader(), new TypeSwitchGroupFactNamer(), new CallerViewFingerprinter([]));
         return fingerprinter.Fingerprint(new ReachableMethodAnalysis(body.Method, body, [], [],
             new ReachabilityInstructionAnalysis([], [], [], [], [], [], [], [], [], [], []))
         {

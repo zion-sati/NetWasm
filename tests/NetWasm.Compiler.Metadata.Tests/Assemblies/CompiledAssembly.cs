@@ -69,18 +69,21 @@ internal sealed class CompiledAssembly : IDisposable
         return new(decoded.ReturnType, decoded.ParameterTypes);
     }
 
-    internal AssemblyDefinitionTables Tables(INativeImportBinder? binder = null, INativeVariadicCallPlanner? variadics = null) =>
+    internal AssemblyDefinitionTables Tables(INativeImportBinder? binder = null, INativeVariadicCallPlanner? variadics = null,
+        AssignedDefinitions? known = null) =>
         new AssemblyDefinitionTableReader(Attributes,
-            new NativeVariadicDeclarationReader(NativeImportReaders.Create(), binder ?? NativeLibraryBinding.All, variadics ?? NoNativeVariadicCalls.Instance, new NativeMarshallingStubPlanner()), StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers()).Read(Reader, Identity, AssemblyIdentityAliases.Empty);
+            new NativeVariadicDeclarationReader(NativeImportReaders.Create(), binder ?? NativeLibraryBinding.All, variadics ?? NoNativeVariadicCalls.Instance, new NativeMarshallingStubPlanner()), StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers()).Read(Reader, Identity,
+                known ?? AssignedDefinitions.Image, AssemblyIdentityAliases.Empty);
 
     // The definitions before their struct stubs are laid out.
     internal AssemblyDefinitions Definitions(INativeImportBinder? binder = null, JavaScriptImportBinding? host = null) =>
         AssemblyDefinitionReaderFactory.Create(new ValueTypeDefinitionStackKindResolver(), new NativeCallbackDeclarationReader(),
             binder ?? NativeLibraryBinding.All, host ?? JavaScriptImportBinding.HostInterop).Read(Image, Tables(binder));
 
-    internal ManagedAssembly Parse(JavaScriptImportBinding? host = null, INativeImportBinder? binder = null) =>
+    internal ManagedAssembly Parse(JavaScriptImportBinding? host = null, INativeImportBinder? binder = null,
+        IDefinitionAssigner? definitions = null) =>
         ManagedAssemblyTestFactory.Parse("memory/fixture.dll", Bytes, AssemblyIdentityAliases.Empty,
-            new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create(), nativeBinding: binder, javaScriptBinding: host);
+            new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create(), nativeBinding: binder, javaScriptBinding: host, definitions: definitions);
 
     public void Dispose() => Image.Dispose();
 }

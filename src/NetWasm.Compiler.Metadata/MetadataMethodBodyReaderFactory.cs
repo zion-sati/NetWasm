@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Assemblies.Attributes;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Awaits;
 using NetWasm.Compiler.Metadata.NativeStubs;
@@ -17,6 +18,7 @@ using NetWasm.Compiler.Metadata.UnsafeAccessors;
 
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
+using NetWasm.Compiler.Metadata.TypeNames;
 
 namespace NetWasm.Compiler.Metadata;
 
@@ -203,6 +205,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             bodyPlacement,
             new RuntimeAsyncOwnerResolver(methods),
             new NativeImportForwarderBodyBuilder(methods),
-            new NativeImportAddressRedirector(methods));
+            new NativeImportAddressRedirector(methods),
+            new MetadataUpdateNotificationBodyBuilder(new MetadataUpdateHandlerFinder(new AttributeTypeNameReader(new TypeDefinitionNameReader())), snapshot, typeDefinitions, methods));
     }
 }

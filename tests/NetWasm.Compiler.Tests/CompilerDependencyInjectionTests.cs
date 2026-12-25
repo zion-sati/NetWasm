@@ -65,6 +65,18 @@ public sealed class CompilerDependencyInjectionTests
             services.GetRequiredService<IComponentReachabilityValidator>());
     }
 
+    // A service made by a factory resolves its parts only when it is first asked for, which no other check sees.
+    [Fact]
+    public void EveryRegisteredServiceCanBeMade()
+    {
+        var collection = new ServiceCollection();
+        collection.AddNetWasmCompiler();
+        using var services = collection.BuildServiceProvider();
+
+        Assert.All(collection.Select(static service => service.ServiceType).Where(static type => !type.IsGenericTypeDefinition).Distinct(),
+            type => Assert.NotNull(services.GetRequiredService(type)));
+    }
+
     [Fact]
     public void RegistrationRejectsANullServiceCollection()
     {
@@ -149,7 +161,8 @@ public sealed class CompilerDependencyInjectionTests
             IEnumerable<string>? originalContractReferencePaths,
             NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding,
             NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics,
-            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding) =>
+            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding,
+            IDefinitionAssigner? definitions) =>
             throw new StageReplacementObservedException(entryAssemblyPath);
     }
 

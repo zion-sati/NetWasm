@@ -1,6 +1,90 @@
 {
   "schemaVersion": 3,
   "methods": {
+    "NetWasm.Compiler.Tests.Correctness.CapturingQueryCorpusTests.QueriesThatCaptureMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 261.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.EveryLoadOfTheLocalGoes": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.OnlyTheUnreachedOfTwoRegionsGoes": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.OnlyTheLoopsLocalMoves": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.ALoopsLoadMovesToTheEntry": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.ABodyWithoutRegionsIsNotLookedAt": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.AFinallyThatIsNeverEnteredGoes": {
+      "cases": 1,
+      "durationSeconds": 0.005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.TurnedOffItLooksForNothing": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.AnEnteredFinallyStays": {
+      "cases": 1,
+      "durationSeconds": 0.252
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.EntryDelegateTargetReaderTests.ReadsTheLoadsTheMethodStartsWith": {
+      "cases": 6,
+      "durationSeconds": 0.1575
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetLoadFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetLoadFinderTests.FindsTheLoadsOfKnownTargets": {
+      "cases": 23,
+      "durationSeconds": 0.2185
+    },
+    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.WhatTheOtherClassifierCallsPureIsPure": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.OtherwiseTheBodyStays": {
+      "cases": 5,
+      "durationSeconds": 0.2585
+    },
+    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.008
+    },
+    "NetWasm.Compiler.Tests.Analysis.DeadValues.PoppedValueRuleTests.OnlyABodyThatPopsAValueIsRewritten": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.EntryDelegateTargetReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.016
+    },
+    "NetWasm.Compiler.Tests.Analysis.DeadValues.PoppedValueRuleTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.07
+    },
+    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.OnlyAddressArithmeticIsPure": {
+      "cases": 12,
+      "durationSeconds": 0.0515
+    },
     "NetWasm.Compiler.Tests.Analysis.KnownArguments.HeldDelegateArgumentRewriterTests.AnInstanceMethodCalledDirectlyIsTooWhileAVirtualCallIsKept": {
       "cases": 1,
       "durationSeconds": 0.0005

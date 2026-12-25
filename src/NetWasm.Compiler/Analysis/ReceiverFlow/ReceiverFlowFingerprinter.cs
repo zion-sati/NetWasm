@@ -31,6 +31,6 @@ internal sealed class ReceiverFlowFingerprinter(IReceiverFlowSummarizerFactory s
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(isDispatchSite);
         var summary = _summarizers.Create(isDispatchSite).Summarize(body);
-        return ReceiverFlowFingerprint.OfGraph(body.Method.CanonicalName, summary);
+        return ReceiverFlowFingerprint.Of(body.Method.CanonicalName, summary);
     }
 }

@@ -16,18 +16,23 @@ namespace NetWasm.Compiler.Wasm.Emission.Planning;
 // group of its own. Its filter's code is the same in each, as no protected block can begin in a filter, so they share it.
 internal sealed class FilterFuncletPlanner(
     IExceptionGroupEnumerator exceptionGroups,
-    IStructuredExceptionGroupKeyFactory exceptionGroupKeys) : IFilterFuncletPlanner
+    IStructuredExceptionGroupKeyFactory exceptionGroupKeys,
+    IFilterNamer names) : IFilterFuncletPlanner
 {
     private readonly IExceptionGroupEnumerator _exceptionGroups =
         exceptionGroups ?? throw new ArgumentNullException(nameof(exceptionGroups));
     private readonly IStructuredExceptionGroupKeyFactory _exceptionGroupKeys =
         exceptionGroupKeys ?? throw new ArgumentNullException(nameof(exceptionGroupKeys));
+    private readonly IFilterNamer _names = names ?? throw new ArgumentNullException(nameof(names));
 
-    public FilterFuncletPlan Plan(IEnumerable<StructuredMethodEmission> methods)
+    public FilterFuncletPlan Plan(IEnumerable<StructuredMethodEmission> methods, ImmutableDictionary<string, int> running)
     {
         ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(running);
         var funclets = ImmutableArray.CreateBuilder<FilterFunclet>();
         var ids = new Dictionary<ExceptionClauseKey, int>();
+        var numbers = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
+        var next = running.Values.DefaultIfEmpty(0).Max() + 1;
         foreach (var emission in methods.Where(emission => HasFilter(emission.Method)))
         {
             var idsByFilter = new Dictionary<int, int>();
@@ -36,14 +41,16 @@ internal sealed class FilterFuncletPlanner(
                 var filter = clause.FilterOffset!.Value;
                 if (!idsByFilter.TryGetValue(filter, out var id))
                 {
-                    id = funclets.Count + 1;
+                    var name = _names.Name(emission, filter);
+                    if (!running.TryGetValue(name, out id)) id = next++;
+                    numbers.Add(name, id);
                     idsByFilter.Add(filter, id);
                     funclets.Add(new(id, emission.Identity, emission.Method, clause));
                 }
                 ids.Add(key, id);
             }
         }
-        return new(funclets.ToImmutable(), ids);
+        return new([.. funclets.OrderBy(static funclet => funclet.Id)], ids) { Numbers = numbers.ToImmutable() };
     }
 
     private IEnumerable<(ExceptionClauseKey Key, StructuredExceptionClause Clause)> FilterClauses(StructuredMethod method) =>

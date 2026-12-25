@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Layout.MemberDescriptors;
 using NetWasm.Compiler.Metadata;
 
@@ -16,7 +17,8 @@ internal static class MemberDescriptorDataBuilderFactory
         ReachableProgram program,
         ManagedTypeLayouts types,
         WasmTargetLayout target,
-        ManagedStaticDataBuildState state)
+        ManagedStaticDataBuildState state,
+        IStaticDataAllocator allocator)
     {
         var offsets = new DescriptorFieldOffsetResolver(fieldRepository, types);
         var typeIds = new DescriptorTypeIdResolver(types);
@@ -27,9 +29,9 @@ internal static class MemberDescriptorDataBuilderFactory
             typeFinder,
             program,
             state,
-            new DescriptorReserver(types, target, state),
+            new DescriptorReserver(types, target, allocator),
             new AccessorPropertyIndexer(),
-            new ParameterTypeTableWriter(typeIds, state),
+            new ParameterTypeTableWriter(typeIds, allocator),
             new MethodDescriptorWriter(owners, new MethodDescriptorFlagReader(program), fields, names, typeIds, state),
             new FieldDescriptorWriter(owners, fields, names, typeIds),
             new PropertyDescriptorWriter(fields, names, typeIds, state));

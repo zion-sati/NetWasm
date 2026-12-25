@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -69,6 +70,10 @@ public sealed class ManagedLayoutSnapshot :
         StaticData.ValueTypeDescriptors;
     public ImmutableArray<MetadataTypeDescriptorLayout> MetadataTypeDescriptors =>
         StaticData.MetadataTypeDescriptors;
+    // The number of each type, by its canonical name.
+    internal ImmutableDictionary<string, TypeNumber> TypeNumbers => TypeLayouts.ObjectIdentities.Concat(TypeLayouts.ConstructedObjects)
+        .Select(static type => KeyValuePair.Create(type.Key.CanonicalName, new TypeNumber(type.Value.TypeId, type.Value.LastSubtypeId)))
+        .ToImmutableDictionary(StringComparer.Ordinal);
     /// <summary>The types runtime setup registers: their IDs start at 1, and a type may have a descriptor of two kinds.</summary>
     public int RegisteredTypeCount => TypeDescriptors.Select(descriptor => descriptor.TypeId)
         .Concat(ConstructedTypeDescriptors.Select(descriptor => descriptor.TypeId))
@@ -76,6 +81,8 @@ public sealed class ManagedLayoutSnapshot :
         .Concat(MetadataTypeDescriptors.Select(descriptor => descriptor.TypeId))
         .DefaultIfEmpty(0)
         .Max();
+    // The type IDs the runtime sets up room for, zero included; none for just the registered ones.
+    internal int? TypeCapacity => StaticData.TypeCapacity;
     public ImmutableArray<EnumMetadataLayout> EnumMetadata => StaticData.EnumMetadata;
     public ImmutableArray<StructMarshallingLayout> StructMarshalling => StaticData.StructMarshalling;
     public ImmutableArray<CliTypeIdentity> UninitializedObjectTypes => StaticData.UninitializedObjectTypes;

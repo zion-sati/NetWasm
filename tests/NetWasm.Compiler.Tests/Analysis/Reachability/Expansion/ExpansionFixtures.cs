@@ -63,6 +63,8 @@ internal sealed class World : IReachableMethodPrefetcher, IReachableMethodBatchA
 
     public HashSet<CliTypeIdentity> Delegates { get; } = [];
 
+    public Dictionary<CliTypeIdentity, MethodInstanceModel> Finalizers { get; } = [];
+
     public (EntityKey Key, CliTypeIdentity Identity) Define(string fullName, int genericArity = 0, params string[] methods)
     {
         var key = new EntityKey(Assembly, ++_nextType);
@@ -118,7 +120,7 @@ internal sealed class World : IReachableMethodPrefetcher, IReachableMethodBatchA
 
     public string Format(MethodDefinitionModel method) => method.Name;
 
-    public MethodInstanceModel? Resolve(CliTypeIdentity allocatedType) => null;
+    public MethodInstanceModel? Resolve(CliTypeIdentity allocatedType) => Finalizers.GetValueOrDefault(allocatedType);
 
     public bool Recognize(CliTypeIdentity type) => Delegates.Contains(type);
 

@@ -3,14 +3,14 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
-using NetWasm.Compiler.Analysis.ReceiverFlow;
-using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Splitting;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
@@ -27,8 +27,7 @@ public sealed class EditedMethodAnalyzerTests
     {
         CliTypeIdentity[] allocated = [CliTypeIdentity.Named(new("Program"), "", "Allocated", false)];
 
-        var edited = Analyzer().Analyze(SplittingFixtures.Metadata(), SplittingFixtures.Preparation,
-            [.. Enumerable.Range(1, 6).Select(SplittingFixtures.Key)], allocated);
+        var edited = Analyzer().Analyze([.. Enumerable.Range(1, 6).Select(static key => new WrittenMethod(SplittingFixtures.Key(key)))], allocated);
 
         Assert.Equal(["Method1", "Method2"], edited.Methods.Select(method => method.Method.Definition.Name));
         Assert.Equal([.. Enumerable.Range(3, 4).Select(SplittingFixtures.Key)], edited.Unanalyzed);
@@ -37,31 +36,54 @@ public sealed class EditedMethodAnalyzerTests
         Assert.Same(allocated, _methods.PlannedTypes);
     }
 
-    // The flow fingerprint reads which of the method's calls the plan dispatches.
     [Fact]
-    public void FingerprintsEachMethodAgainstItsPlannedCalls()
+    public void AnInstantiationIsAnalyzedItself()
     {
-        var edited = Analyzer().Analyze(SplittingFixtures.Metadata(), SplittingFixtures.Preparation,
-            [SplittingFixtures.Key(1)], []);
+        var generic = EditedMethodFixtures.Instantiation(0x06000003);
 
-        var fingerprint = Assert.Single(edited.FlowFingerprints);
-        Assert.Equal(edited.Methods[0].Method.CanonicalName, fingerprint.Key);
-        Assert.Equal(_methods.Flow, fingerprint.Value);
+        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(3), generic)], []);
+
+        Assert.Same(generic, Assert.Single(edited.Methods).Method);
+        Assert.Empty(edited.Unanalyzed);
+    }
+
+    // A contribution reads which of the method's calls the plan dispatches.
+    [Fact]
+    public void ReadsEachMethodsContributionAgainstItsPlannedCalls()
+    {
+        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(1))], []);
+
+        var contribution = Assert.Single(edited.Contributions);
+        Assert.Equal(edited.Methods[0].Method.CanonicalName, contribution.Key);
+        Assert.Equal(_methods.Contribution, contribution.Value);
         Assert.Equal((true, false), _methods.Sites);
     }
 
     [Fact]
-    public void NeedsMetadataPreparationAndDefinitions()
+    public void NeedsItsInputs()
     {
-        var analyzer = Analyzer();
+        var analysis = new StandaloneMethodAnalysis(_methods, _methods, _methods);
 
-        Assert.Throws<ArgumentNullException>(() => analyzer.Analyze(null!, SplittingFixtures.Preparation, [], []));
-        Assert.Throws<ArgumentNullException>(() => analyzer.Analyze(SplittingFixtures.Metadata(), null!, [], []));
-        Assert.Throws<ArgumentNullException>(() =>
-            analyzer.Analyze(SplittingFixtures.Metadata(), SplittingFixtures.Preparation, null!, []));
+        Assert.Throws<ArgumentNullException>("written", () => Analyzer().Analyze(null!, []));
+        Assert.Throws<ArgumentNullException>("analysis", () => new EditedMethodAnalyzer(null!, _methods, _methods));
+        Assert.Throws<ArgumentNullException>("methods", () => new EditedMethodAnalyzer(analysis, null!, _methods));
+        Assert.Throws<ArgumentNullException>("instances", () => new EditedMethodAnalyzer(analysis, _methods, null!));
     }
 
-    private EditedMethodAnalyzer Analyzer() => new(
+    [Fact]
+    public void AFactoryMakesOneForACompile()
+    {
+        var factory = Factory();
+
+        Assert.Equal("Method1", Assert.Single(factory.Create(SplittingFixtures.Metadata(), SplittingFixtures.Preparation)
+            .Analyze([new(SplittingFixtures.Key(1))], []).Methods).Method.Definition.Name);
+        Assert.Throws<ArgumentNullException>("metadata", () => factory.Create(null!, SplittingFixtures.Preparation));
+        Assert.Throws<ArgumentNullException>("preparation", () => factory.Create(SplittingFixtures.Metadata(), null!));
+    }
+
+    private EditedMethodAnalyzer Analyzer() => new(new(_methods, _methods, _methods), _methods, _methods);
+
+    private EditedMethodAnalyzerFactory Factory() => new(
         _capabilities.Of<IStandaloneMethodAnalyzerFactory>(new StandaloneMethodAnalysis(_methods, _methods, _methods)),
         _capabilities.Of<IRuntimeIntrinsicRegistryFactory>(), _capabilities.Of<ITypeRepositoryFactory>(),
         _capabilities.Of<IFieldRepositoryFactory>(), _capabilities.Of<IMethodRepositoryFactory>(_methods),
@@ -72,13 +94,13 @@ public sealed class EditedMethodAnalyzerTests
         _capabilities.Of<ISymbolFormatterFactory>());
 
     private sealed class Methods : IMethodRepository, IMethodInstanceResolver, IReachableMethodAnalyzer, IAnalyzedSitePlanner,
-        IReceiverFlowFingerprinter
+        IMethodContributionReader
     {
         public AnalyzedSites Planned { get; } = new(
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty.Add("site", null!),
             ImmutableDictionary<string, TypeTestSiteModel>.Empty);
 
-        public InputFingerprint Flow { get; } = new(3, 4);
+        public InputFingerprint Contribution { get; } = new(3, 4);
 
         public IReadOnlyCollection<ReachableMethodAnalysis>? PlannedMethods { get; private set; }
 
@@ -130,10 +152,10 @@ public sealed class EditedMethodAnalyzerTests
             return Planned;
         }
 
-        public InputFingerprint Fingerprint(ManagedMethodBody body, Func<string, bool> isDispatchSite)
+        public InputFingerprint Read(ReachableMethodAnalysis analysis, Func<string, bool> isDispatchSite)
         {
             Sites = (isDispatchSite("site"), isDispatchSite("other"));
-            return Flow;
+            return Contribution;
         }
     }
 }

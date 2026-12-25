@@ -26,6 +26,8 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     internal string? Directory { get; } = directory;
     // Whether restored methods are emitted as well and compared.
     internal bool Verifies { get; init; }
+    // The assemblies whose edits the running program takes, which need all the compile's layouts kept; none in most compiles.
+    internal IReadOnlySet<string> PatchableAssemblies { get; init; } = ImmutableHashSet<string>.Empty;
     // The pipeline's structuring, for outlines whose units turn out stale.
     internal IWasmMethodLowerer? Structuring { get; init; }
     // What each unit's input is made of.

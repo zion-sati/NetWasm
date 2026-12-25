@@ -11,10 +11,12 @@ namespace NetWasm.Hosting.Build.JavaScript;
 internal sealed class GeneralWorkerClientWriter : IWorkerClientSourceWriter
 {
     private readonly IJavaScriptExportParameterNamer _names;
+    private readonly IWorkerStartupWriter _startups;
 
-    public GeneralWorkerClientWriter(IJavaScriptExportParameterNamer names)
+    public GeneralWorkerClientWriter(IJavaScriptExportParameterNamer names, IWorkerStartupWriter startups)
     {
         _names = names ?? throw new ArgumentNullException(nameof(names));
+        _startups = startups ?? throw new ArgumentNullException(nameof(startups));
     }
 
     public string Write(WorkerClientEntryRequest request)
@@ -31,14 +33,13 @@ internal sealed class GeneralWorkerClientWriter : IWorkerClientSourceWriter
         source.AppendLine("export async function createWorker(options = {}) {");
         source.AppendLine("  const onNotification = options.onNotification ?? null;");
         source.AppendLine("  if (onNotification !== null && typeof onNotification !== \"function\") throw new TypeError(\"worker notification handler must be a function\");");
+        var startup = _startups.Write(request);
+        source.Append(startup.Reading);
         source.AppendLine(CultureInfo.InvariantCulture, $"  const worker = new Worker(new URL({BrowserHostSource.Json("./" + request.WorkerFileName)}, import.meta.url), {{ type: \"module\" }});");
         source.AppendLine("  const session = createWorkerSessionClient({");
         source.AppendLine("    operations, onNotification,");
         source.AppendLine("    environment: options.environment, stderr: options.stderr, stdout: options.stdout,");
-        source.AppendLine("    startup: Object.freeze({");
-        source.AppendLine(CultureInfo.InvariantCulture, $"      buildFingerprint: {BrowserHostSource.Json(request.BuildFingerprint)},");
-        source.AppendLine(CultureInfo.InvariantCulture, $"      manifestSha256: {BrowserHostSource.Json(request.ManifestSha256)},");
-        source.AppendLine("    }),");
+        source.Append("    startup: ").Append(startup.Value).AppendLine(",");
         source.AppendLine("    worker,");
         source.AppendLine("  });");
         source.AppendLine("  await session.ready;");

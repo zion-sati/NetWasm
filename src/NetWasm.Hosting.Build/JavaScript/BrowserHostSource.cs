@@ -18,6 +18,10 @@ internal static class BrowserHostSource
     // A browser grants no host directories: its filesystem is the host's in-memory tree
     // (#142), a read-write root holding /tmp and what the page mounts. Its network is HTTP
     // over fetch; the WASI platform supplies it to an execution the network grant allows.
+    // The promise of the build a site has now, which a hot-reload build's page asks for each time it opens the program.
+    public const string ReadLatestStartup =
+        $"fetch(new URL(\"./{DeploymentFileNames.Startup}\", import.meta.url), {{ cache: \"no-store\" }}).then(response => response.json())";
+
     private const string MemoryFilesystem =
         "createWasiFilesystem(Object.freeze({ hostFiles: fileMounts.hostFiles, preopens: Object.freeze([...preopens, " +
         "Object.freeze({ access: \"readWrite\", guestPath: \"/\", hostPath: \"/\" })]) }))";

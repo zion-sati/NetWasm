@@ -17,6 +17,7 @@ namespace NetWasm.Compiler.Metadata.Assemblies;
 internal sealed class ManagedAssemblyParser : IManagedAssemblyParser
 {
     private readonly IEnumDefinitionValidator _enums;
+    private readonly IDefinitionAssigner _assigner;
     private readonly IAssemblyDefinitionTableReader _tables;
     private readonly IAssemblyDefinitionReader _definitions;
     private readonly IFeatureSwitchSubstitutionReader _substitutions;
@@ -27,6 +28,7 @@ internal sealed class ManagedAssemblyParser : IManagedAssemblyParser
 
     public ManagedAssemblyParser(
         IEnumDefinitionValidator enums,
+        IDefinitionAssigner assigner,
         IAssemblyDefinitionTableReader tables,
         IAssemblyDefinitionReader definitions,
         IFeatureSwitchSubstitutionReader substitutions,
@@ -36,6 +38,7 @@ internal sealed class ManagedAssemblyParser : IManagedAssemblyParser
         IManifestResourceReader resources)
     {
         _enums = enums ?? throw new ArgumentNullException(nameof(enums));
+        _assigner = assigner ?? throw new ArgumentNullException(nameof(assigner));
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _substitutions = substitutions ?? throw new ArgumentNullException(nameof(substitutions));
@@ -56,13 +59,14 @@ internal sealed class ManagedAssemblyParser : IManagedAssemblyParser
             var reader = peReader.GetMetadataReader();
             var identity = new AssemblyIdentity(reader.GetString(reader.GetAssemblyDefinition().Name));
             _enums.Validate(reader, path);
-            var tables = _tables.Read(reader, identity, assemblyIdentityAliases);
+            var tables = _tables.Read(reader, identity, _assigner.Assign(identity, peReader, reader), assemblyIdentityAliases);
             var definitions = _definitions.Read(peReader, tables);
             // A struct's native layout is its own, whatever assembly declares it, so another assembly may ask for it.
             var structs = _structs.Create(definitions);
             _structStubs.Lay(definitions, structs, tables.DisablesRuntimeMarshalling);
-            foreach (var (token, stubs) in _substitutions.Read(peReader, reader))
+            foreach (var (imageToken, stubs) in _substitutions.Read(peReader, reader))
             {
+                var token = definitions.Tokens.OfImage(imageToken);
                 if (definitions.Methods.TryGetValue(token, out var method))
                     definitions.Methods[token] = method with { FeatureSwitchStubs = stubs };
             }
@@ -79,13 +83,15 @@ internal sealed class ManagedAssemblyParser : IManagedAssemblyParser
     private static MetadataAssemblySnapshot Snapshot(AssemblyDefinitions definitions, AssemblyIdentityAliases aliases)
     {
         var reader = definitions.Reader;
-        TypeDefinition Definition(int token) => reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(token));
+        TypeDefinition Definition(int token) => reader.GetTypeDefinition((TypeDefinitionHandle)definitions.Tokens.Handle(token));
         return new(definitions.Identity, reader, definitions.Types, definitions.Fields, definitions.Methods,
             definitions.Types.Keys.ToDictionary(token => token, token => Definition(token).BaseType),
             definitions.Types.Keys.ToDictionary(token => token, token => Definition(token).GetInterfaceImplementations()
                 .Select(handle => reader.GetInterfaceImplementation(handle).Interface).ToImmutableArray()))
         {
             AssemblyIdentityAliases = aliases,
+            Tokens = definitions.Tokens,
+            Names = definitions.Names,
             Properties = definitions.Properties,
         };
     }

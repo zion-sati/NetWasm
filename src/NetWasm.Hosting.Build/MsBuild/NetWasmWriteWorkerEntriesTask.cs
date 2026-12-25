@@ -218,6 +218,8 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
     [Required] public string DeclarationPath { get; set; } = string.Empty;
     [Required] public ITaskItem[] Exports { get; set; } = [];
     public ITaskItem[] RequiredImportModules { get; set; } = [];
+    // Of a hot-reload build, whose edits replace the site's files under the page.
+    public bool OpensLatestBuild { get; set; }
     // The published files (RelativePath, Role and Sha256), for a generated host, which the client lists its files for.
     public ITaskItem[] PublishedFiles { get; set; } = [];
     // Whether the program of a generated host uses files, which the page then mounts.
@@ -243,6 +245,7 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
                     ? RequiredImportModules.Any(item => item.ItemSpec.StartsWith("wasi:filesystem/", StringComparison.Ordinal))
                     : FileMounts,
                 HostFiles = PublishedFiles.Length == 0 ? null : _files.Select(PublishedFiles),
+                OpensLatestBuild = OpensLatestBuild,
             });
             return true;
         }

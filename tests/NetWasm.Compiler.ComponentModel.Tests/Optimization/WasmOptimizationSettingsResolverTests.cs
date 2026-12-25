@@ -259,6 +259,18 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? RuntimeAsyncSuspensionPolicy.Local
             : RuntimeAsyncSuspensionPolicy.WholeProgram;
 
+    // An open program (a hot-reload build's) dispatches by declared type: what an edit hands on then moves no call's targets.
+    [Fact]
+    public void AnOpenProgramDispatchesNoCallByReceiverFlow() =>
+        Assert.Equal(ReceiverFlowDispatchPolicy.NoCall, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())
+            .Resolve(FinalWasmOptimization.O0, new() { ProgramTypes = ProgramTypesPolicy.Open }).ReceiverFlowDispatch);
+
+    // The type an edit adds may be the one that brings object's calls to a threshold, which must not rewrite them all.
+    [Fact]
+    public void AnOpenProgramSharesNoObjectDispatchByItsTargetCount() =>
+        Assert.Equal(ObjectDispatchPolicy.Unshared, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())
+            .Resolve(FinalWasmOptimization.O0, new() { ProgramTypes = ProgramTypesPolicy.Open }).ObjectDispatch);
+
     // Every preset dispatches every virtual call by receiver flow, so every level reaches the same host imports; the
     // early cutoff serves an edit at None and O0 when the edited methods give the flow what they gave before.
     private static ReceiverFlowDispatchPolicy ReceiverFlowDispatch(FinalWasmOptimization preset) =>

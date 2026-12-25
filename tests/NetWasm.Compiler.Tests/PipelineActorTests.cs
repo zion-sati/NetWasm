@@ -36,9 +36,10 @@ public sealed class PipelineActorTests
 
         foreach (var actorType in actorTypes)
         {
+            // A record's copy constructor takes the record itself.
             var constructor = actorType.GetConstructors(
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Single();
+                .Single(constructor => constructor.GetParameters() is not [var only] || only.ParameterType != actorType);
             var parameters = constructor.GetParameters();
             for (var index = 0; index < parameters.Length; index++)
             {

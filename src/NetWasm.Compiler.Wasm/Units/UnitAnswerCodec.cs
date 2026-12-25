@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -58,7 +59,7 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.StaticDataEnd:
             case UnitQueryKind.StaticRootTable:
             case UnitQueryKind.TypeTable:
-            case UnitQueryKind.TypeObjectTable:
+            case UnitQueryKind.TypeObjectCache:
             case UnitQueryKind.MethodDescriptorAddress:
             case UnitQueryKind.FieldDescriptorAddress:
             case UnitQueryKind.MemberDescriptorOffsets:
@@ -445,7 +446,7 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.StaticDataEnd:
             case UnitQueryKind.StaticRootTable:
             case UnitQueryKind.TypeTable:
-            case UnitQueryKind.TypeObjectTable:
+            case UnitQueryKind.TypeObjectCache:
             case UnitQueryKind.MethodDescriptorAddress:
             case UnitQueryKind.FieldDescriptorAddress:
             case UnitQueryKind.MemberDescriptorOffsets:

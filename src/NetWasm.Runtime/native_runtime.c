@@ -224,36 +224,25 @@ u32 netwasm_evaluate_filter(
 #ifndef NETWASM_NO_FINALIZATION
 static uintptr_t finalizer_root;
 static u32 finalizer_count;
-static u32 escaped_finalizer_status;
 static int finalization_initialized;
 
 __attribute__((import_module("netwasm.application.v1"),
                import_name("netwasm.finalize")))
-u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type_id);
+void netwasm_managed_finalize(netwasm_reference_t object, u32 type_id);
 
 static void managed_finalizer(void *raw_object, void *client_data)
 {
     netwasm_reference_t object = (netwasm_reference_t)(uintptr_t)raw_object;
     u32 type_id = (u32)(uintptr_t)client_data;
-    u32 status;
     finalizer_root = (uintptr_t)raw_object;
-    if (escaped_finalizer_status != 0) {
-        collector_register_finalizer(
-            raw_object,
-            managed_finalizer,
-            client_data,
-            NULL,
-            NULL);
-        finalizer_root = 0;
-        return;
-    }
     FrameMarks marks = frame_marks_capture();
-    status = netwasm_managed_finalize(object, type_id);
+    u32 saved_floor = filter_search_floor;
+    /* .NET runs a finalizer on a thread of its own: no catch of the code that waits for it sees what it throws. */
+    filter_search_floor = exception_frame_top;
+    netwasm_managed_finalize(object, type_id);
+    filter_search_floor = saved_floor;
     frame_marks_restore(&marks);
     finalizer_count++;
-    if (status != 0 && escaped_finalizer_status == 0) {
-        escaped_finalizer_status = status;
-    }
     finalizer_root = 0;
 }
 #endif
@@ -471,6 +460,23 @@ void stack_trace_register_symbol(
         (size_t)length * sizeof(uint16_t));
     stack_trace_symbols[method_id].characters = copy;
     stack_trace_symbols[method_id].length = length;
+}
+
+/* Names a symbol whether or not it has a name: a hot-reload patch moves the lines of the methods below an edit, and
+   gives new lines names of their own. Only a hot-reload build imports it. */
+NETWASM_EXPORT("stack_trace_rename_symbol")
+void stack_trace_rename_symbol(
+    u32 method_id,
+    netwasm_address_t characters,
+    u32 length)
+{
+    if (method_id < stack_trace_symbol_capacity &&
+        stack_trace_symbols[method_id].characters != NULL) {
+        collector_release_metadata(
+            stack_trace_symbols[method_id].characters);
+        stack_trace_symbols[method_id].characters = NULL;
+    }
+    stack_trace_register_symbol(method_id, characters, length);
 }
 
 static u32 decimal_digit_count(u32 value)
@@ -1242,22 +1248,13 @@ NETWASM_EXPORT("exception_clear_active")
 void exception_clear_active(void)
 {
     end_catch();
-#ifndef NETWASM_NO_FINALIZATION
-    escaped_finalizer_status = 0;
-#endif
 }
 
 NETWASM_FINALIZATION_EXPORT("finalizer_safepoint")
-netwasm_reference_t finalizer_safepoint(void)
+void finalizer_safepoint(void)
 {
 #ifndef NETWASM_NO_FINALIZATION
-    if (escaped_finalizer_status != 0) {
-        return dispatch_root;
-    }
     runtime_run_queued_finalizers();
-    return escaped_finalizer_status == 0 ? 0 : dispatch_root;
-#else
-    return 0;
 #endif
 }
 
@@ -1547,6 +1544,40 @@ void register_types(netwasm_address_t table)
             }
         }
     }
+}
+
+/* Registers every type again as an edit of a running program wrote the table: a type the program had keeps its id and the
+   layout of its objects, but the edit may be the first to make objects of it or to give it a finalizer, and it may convert
+   to a type the edit added. A type the table no longer has stays as it was. Only a hot-reload build imports it. */
+NETWASM_EXPORT("extend_types")
+void extend_types(netwasm_address_t table)
+{
+    u32 capacity = type_table_header(table, 1);
+    u32 widths = type_table_header(table, 2);
+    u32 shape_index_bits = widths >> 6 & 63;
+    u32 flag_index_bits = widths >> 12 & 63;
+    u32 shape_bits = widths >> 24 & 63;
+    if (capacity > type_capacity) {
+        __builtin_trap();
+    }
+    for (u32 id = 1; id < capacity; id++) {
+        TypeDescriptor *entry = &type_descriptors[id];
+        u32 shape = type_table_read(table, type_table_header(table, 6) + (uint64_t)id * shape_index_bits, shape_index_bits);
+        if (type_table_read(table, type_table_header(table, 8) + (uint64_t)shape * shape_bits, flag_index_bits) == 0) {
+            continue;
+        }
+        if (entry->reference_count != 0) {
+            collector_release_metadata((void *)entry->reference_offsets);
+        }
+        if (entry->value_reference_count != 0) {
+            collector_release_metadata((void *)entry->value_reference_offsets);
+        }
+        if (entry->assignable_type_id_count != 0) {
+            collector_release_metadata((void *)(uintptr_t)entry->assignable_type_ids_address);
+        }
+        *entry = (TypeDescriptor){0};
+    }
+    register_types(table);
 }
 
 /* CoreLib's Type.BaseType and IsAssignableFrom ask the registry casting uses. */
@@ -3956,11 +3987,9 @@ u32 test_make_finalizers_pending(void)
 }
 
 NETWASM_TEST_EXPORT("test_drain_finalizers")
-u32 test_drain_finalizers(void)
+void test_drain_finalizers(void)
 {
-    escaped_finalizer_status = 0;
     (void)collector_invoke_finalizers();
-    return escaped_finalizer_status;
 }
 
 NETWASM_TEST_EXPORT("test_finalizer_count")
@@ -4062,7 +4091,5 @@ NETWASM_EXPORT("object_identity_hash") u32 object_identity_hash(netwasm_referenc
 NETWASM_FINALIZATION_EXPORT("gc_wait_for_pending_finalizers")
 void gc_wait_for_pending_finalizers(void)
 {
-    while (collector_has_pending_finalizers()) {
-        collector_invoke_finalizers();
-    }
+    runtime_wait_for_finalizers();
 }

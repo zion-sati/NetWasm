@@ -4,6 +4,7 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 namespace NetWasm.Compiler.Metadata.Tests.Inputs;
 
@@ -84,5 +85,5 @@ public sealed class EntityFingerprinterTests
     }
 
     private static IEntityFingerprinter Create(MetadataBuilder metadata) =>
-        new EntityFingerprinterFactory(new SignatureContentWriter()).Create(InputMetadata.Read(metadata));
+        new EntityFingerprinterFactory(new SignatureContentWriter()).Create(InputMetadata.Read(metadata), new TokenDefinitionNamer(DefinitionTokens.Image), DefinitionNames.Image);
 }

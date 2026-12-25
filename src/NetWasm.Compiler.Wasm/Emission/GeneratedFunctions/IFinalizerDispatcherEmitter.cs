@@ -10,6 +10,7 @@ internal interface IFinalizerDispatcherEmitter
 {
     byte[] Emit(
         FinalizerDispatchPlan[] finalizableTypes,
+        RuntimeImportSelection runtimeImports,
         IFunctionIndexResolver functionIndices);
 }
 

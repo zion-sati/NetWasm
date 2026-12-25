@@ -50,6 +50,44 @@ public sealed class PatchModuleWriterTests
             Writer.Write(new(module, [1, 3], [new(64, [8, 9])])));
     }
 
+    // f1, which an edit wrote, and the start function: it names two symbols through f0's slot, in either address width, and
+    // clears their names.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APatchNamesItsSymbolsAsItStarts(bool memory64)
+    {
+        var types = Section(1, Vec(FuncType([0x7f, memory64 ? (byte)0x7e : (byte)0x7f, 0x7f], []), FuncType([], [])));
+        var address = memory64 ? (byte)0x42 : (byte)0x41;
+        var module = Module(types, Section(2, Vec(ImportFunction("runtime", "rename", 0))), Section(3, Vec(U(1))),
+            Section(5, Vec([memory64 ? (byte)0x04 : (byte)0x00, 1])), Section(10, Vec(Body([], []))));
+
+        Assert.Equal(Module(
+            Section(1, Vec(FuncType([0x7f, memory64 ? (byte)0x7e : (byte)0x7f, 0x7f], []), FuncType([], []), FuncType([], []))),
+            Section(2, Vec(Import("table", TableKind, 0x70, 0x00, 2), Import("memory", MemoryKind, memory64 ? (byte)0x04 : (byte)0x00, 0))),
+            Section(3, Vec(U(1), U(2))),
+            Section(8, U(1)),
+            Section(9, Vec([0x00, 0x41, 1, 0x0b, 1, 0])),
+            Section(10, Vec(Body([], []), Body([],
+                [0x41, 5], [address, 8], [0x41, 3], [0x41, 0], [0x11, 0, 0], [0x41, 6], [address, 14], [0x41, 1], [0x41, 0], [0x11, 0, 0],
+                [address, 8], [0x41, 0], [address, 6], [0xfc, 11, 0], [address, 14], [0x41, 0], [address, 2], [0xfc, 11, 0]))),
+            Section(11, Vec([0x00, address, 4, 0x0b, 1, 9], [0x00, address, 8, 0x0b, 6, 1, 2, 3, 4, 5, 6], [0x00, address, 14, 0x0b, 2, 7, 8]))),
+            Writer.Write(new(module, [1], [new(4, [9])])
+            {
+                StartCalls = [new(0, [new(5), new(8, IsAddress: true), new(3)]), new(0, [new(6), new(14, IsAddress: true), new(1)])],
+                StartData = [new(8, [1, 2, 3, 4, 5, 6]), new(14, [7, 8])],
+            }));
+    }
+
+    // Lines that moved change no function.
+    [Fact]
+    public void APatchMayOnlyCall() => Assert.Equal(
+        Module(Section(1, Vec(FuncType([], []), FuncType([0x7f], []), FuncType([], []))),
+            Section(2, Vec(Import("table", TableKind, 0x70, 0x00, 1), Import("memory", MemoryKind, 0x00, 0))),
+            Section(3, Vec(U(2))), Section(8, U(0)),
+            Section(10, Vec(Body([], [0x41, 1], [0x41, 2], [0x41, 3], [0x41, 0], [0x11, 0, 0])))),
+        Writer.Write(new(Module(Types, Section(3, Vec(U(0))), Memory, Section(10, Vec(Body([], [])))), [], []) { StartCalls = [new(0, [new(1), new(2), new(3)])] }));
+
     // An edit that only drops code changes no function and adds no data; the patch still names the build it is for.
     [Fact]
     public void AnEditThatWroteNothingHasAPatchOfImports() => Assert.Equal(
@@ -84,7 +122,10 @@ public sealed class PatchModuleWriterTests
     {
         Assert.Throws<ArgumentNullException>("request", () => Writer.Write(null!));
         Assert.Throws<ArgumentNullException>("request.Module", () => Writer.Write(new(null!, [], [])));
-        Assert.Throws<ArgumentNullException>("calls", () => new PatchModuleWriter(null!, new StaticDataWriter()));
-        Assert.Throws<ArgumentNullException>("data", () => new PatchModuleWriter(new SlottedCallRewriter(), null!));
+        Assert.Throws<ArgumentNullException>("calls", () => new PatchModuleWriter(null!, new StaticDataWriter(), new PatchStartWriter()));
+        Assert.Throws<ArgumentNullException>("data", () => new PatchModuleWriter(new SlottedCallRewriter(), null!, new PatchStartWriter()));
+        Assert.Throws<ArgumentNullException>("starts", () => new PatchModuleWriter(new SlottedCallRewriter(), new StaticDataWriter(), null!));
+        Assert.Throws<ArgumentNullException>("slots", () => new PatchStartWriter().Write([], [], null!, false, new()));
+        Assert.Throws<ArgumentNullException>("code", () => new PatchStartWriter().Write([], [], new(new Dictionary<uint, uint>(), 0), false, null!));
     }
 }

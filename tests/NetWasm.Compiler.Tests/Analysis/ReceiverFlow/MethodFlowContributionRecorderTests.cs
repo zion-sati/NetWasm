@@ -74,18 +74,7 @@ public sealed class MethodFlowContributionRecorderTests
     [Fact]
     public void RejectsAMissingProgram() => Assert.Throws<ArgumentNullException>(() => Recorder().Record(null!));
 
-    // A program that keeps no items (an ordinary build's) is given none.
-    [Fact]
-    public void ListsTheMethodsTheFlowDidNotFollowAmongTheItemsAProgramKeeps()
-    {
-        _flow.Taken.Add(_applied.CanonicalName, Applied);
-
-        Assert.Empty(Recorder().Record(Program()).Items);
-        Assert.Equal([Own, new ProgramItemHasher().Hash(ProgramItemKinds.Unfollowed, _unapplied.CanonicalName)],
-            Recorder().Record(Program() with { Items = new HashSet<InputFingerprint> { Own } }).Items);
-    }
-
-    private MethodFlowContributionRecorder Recorder() => new(_flow, _flow, new ProgramItemHasher());
+    private MethodFlowContributionRecorder Recorder() => new(_flow, _flow);
 
     private static MethodContribution Contribution(ReachableProgram program, MethodInstanceModel method) =>
         program.MethodContributions[method.CanonicalName];

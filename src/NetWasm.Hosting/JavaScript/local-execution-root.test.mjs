@@ -26,6 +26,8 @@ const { createLocalRawNetWasmExecution } = await import(
   new URL("./local-raw-execution-root.mjs", import.meta.url));
 const { createLocalGeneratedNetWasmExecution } = await import(
   new URL("./local-generated-execution-root.mjs", import.meta.url));
+const { createLocalModulesNetWasmExecution } = await import(
+  new URL("./local-modules-execution-root.mjs", import.meta.url));
 const { commandModules, createTestCommand } = await import(
   new URL("./host-command.test-support.mjs", import.meta.url));
 
@@ -146,14 +148,19 @@ test("executes a raw deployment in the host generated for its program", async ()
       ...createTestCommand({ functions: { run: () => 1, resume: () => 0, code: () => 41 }, seen }),
       createWasiImports(host, wasi) { wasi.createImports(host); return {}; },
     };
-    const outcome = await createLocalGeneratedNetWasmExecution(program)({
-      manifestPath,
-      platform: {
-        createFilesystem: preopens => createWasiFilesystem(Object.freeze({ hostFiles: null, preopens })),
-        createImports() { assert.fail("an empty WIT provider set must not create imports"); },
-      },
-    })({ request: executionRequest(sha256(manifestBytes)), signal: null, stderr: sink, stdin: null, stdout: sink });
-    assert.deepEqual([outcome.completionKind, outcome.exitCode], ["normal", 41]);
+    for (const [execute, modules] of [
+      [createLocalGeneratedNetWasmExecution(program), {}],
+      [createLocalModulesNetWasmExecution(program, { app: async () => ({ version: 2 }) }), { app: { version: 2 } }],
+    ]) {
+      const outcome = await execute({
+        manifestPath,
+        platform: {
+          createFilesystem: preopens => createWasiFilesystem(Object.freeze({ hostFiles: null, preopens })),
+          createImports() { assert.fail("an empty WIT provider set must not create imports"); },
+        },
+      })({ request: executionRequest(sha256(manifestBytes)), signal: null, stderr: sink, stdin: null, stdout: sink });
+      assert.deepEqual([outcome.completionKind, outcome.exitCode, { ...seen.context.modules }], ["normal", 41, modules]);
+    }
     const { files: pieces, load } = seen.host.pieceSource;
     assert.deepEqual(pieces.map(piece => piece.name), ["app.reports.lazy.wasm"]);
     assert.ok(await load(pieces[0]) instanceof WebAssembly.Module);

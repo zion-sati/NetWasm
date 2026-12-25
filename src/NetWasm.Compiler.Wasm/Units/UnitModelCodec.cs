@@ -326,6 +326,15 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
 
     internal ReadOnlySpan<byte> Bytes() => Take(Int());
 
+    // The same bytes, for a reader that decodes them later.
+    internal ReadOnlyMemory<byte> Section()
+    {
+        var length = Int();
+        var start = _at;
+        Take(length);
+        return bytes.Slice(start, length);
+    }
+
     internal ImmutableArray<int> Ints()
     {
         var count = Int();

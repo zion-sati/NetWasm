@@ -5,7 +5,6 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using NetWasm.Compiler.ComponentModel.Debugging;
 
 namespace NetWasm.Compiler.ComponentModel.Raw;
 
@@ -19,19 +18,23 @@ public sealed class ModuleInterfaceSectionWriter : IModuleInterfaceSectionWriter
     private const int IdBytes = 16;
 
     private readonly IWasmFunctionImportReader _imports;
+    private readonly IInteropManifestContentReader _manifests;
+    private readonly IModuleInterfaceIdWriter _ids;
 
-    public ModuleInterfaceSectionWriter(IWasmFunctionImportReader imports) =>
+    public ModuleInterfaceSectionWriter(
+        IWasmFunctionImportReader imports, IInteropManifestContentReader manifests, IModuleInterfaceIdWriter ids)
+    {
         _imports = imports ?? throw new ArgumentNullException(nameof(imports));
+        _manifests = manifests ?? throw new ArgumentNullException(nameof(manifests));
+        _ids = ids ?? throw new ArgumentNullException(nameof(ids));
+    }
 
     public void Write(string modulePath, ModuleHostInterface host)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
         ArgumentNullException.ThrowIfNull(host);
         var module = File.ReadAllBytes(modulePath);
-        File.WriteAllBytes(modulePath, WasmCustomSections.Replace(
-            module,
-            name => name == ModuleHostInterface.SectionName,
-            [new(ModuleHostInterface.SectionName, Encoding.UTF8.GetBytes(Id(module, host)))]));
+        File.WriteAllBytes(modulePath, _ids.Write(module, Id(module, host)));
     }
 
     private string Id(byte[] module, ModuleHostInterface host)
@@ -45,7 +48,7 @@ public sealed class ModuleInterfaceSectionWriter : IModuleInterfaceSectionWriter
             Append(import.Identity.Module);
             Append(import.Identity.Name);
         }
-        hash.AppendData(File.ReadAllBytes(host.InteropManifestPath));
+        hash.AppendData(_manifests.Read(host.InteropManifestPath));
         return Convert.ToHexStringLower(hash.GetHashAndReset().AsSpan(0, IdBytes));
     }
 }

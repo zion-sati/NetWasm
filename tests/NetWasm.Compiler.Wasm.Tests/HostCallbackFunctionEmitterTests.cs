@@ -75,7 +75,7 @@ public sealed class HostCallbackFunctionEmitterTests
         var byteMarshaller = new RecordingByteArrayMarshaller();
         var runtime = new RecordingRuntimeInitializer();
         var layouts = new RecordingLayoutProvider();
-        var terminalBoundary = new PassthroughTerminalBoundary();
+        var terminalBoundary = new RecordingUnhandledExceptionBoundary();
         var runtimeImports = WasmRuntimeImports.CreateCatalog();
         var runtimeImportSelection = new RuntimeImportSelection(
             WasmModuleProfile.CoreApplication,
@@ -123,9 +123,8 @@ public sealed class HostCallbackFunctionEmitterTests
         Assert.True(runtime.Called);
         Assert.True(stringMarshaller.Called);
         Assert.True(byteMarshaller.Called);
-        Assert.Equal(runtimeImports.Resolve(
-            RuntimeImportSymbol.ManagedTerminalExceptionReport,
-            runtimeImportSelection), terminalBoundary.ReportFunctionIndex);
+        Assert.Equal(runtimeImportSelection, terminalBoundary.Boundary!.RuntimeImports);
+        Assert.False(terminalBoundary.Boundary.WithinProgram);
         Assert.Contains(WasmOpcodes.Call, body);
         Assert.Contains(WasmOpcodes.LocalSet, body);
     }
@@ -161,7 +160,7 @@ public sealed class HostCallbackFunctionEmitterTests
                 new JavaScriptReferenceArgumentEmitter(strings, new RecordingByteArrayMarshaller(), objects),
                 EmitterTestSupport.ValueFramePlanner(layouts),
                 EmitterTestSupport.ValueFrames(layouts, runtimeImports),
-                new PassthroughTerminalBoundary(),
+                new RecordingUnhandledExceptionBoundary(),
                 new AddressInstructionEmitter(layouts), new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
         }.Cast<IHostCallbackFunctionEmitter>().Single();
         var indices = new FunctionIndexMap([], [],
@@ -200,7 +199,7 @@ public sealed class HostCallbackFunctionEmitterTests
             [],
             method.Signature);
         var layouts = new RecordingLayoutProvider();
-        var terminalBoundary = new PassthroughTerminalBoundary();
+        var terminalBoundary = new RecordingUnhandledExceptionBoundary();
         var runtimeImports = WasmRuntimeImports.CreateCatalog();
         var runtimeImportSelection = new RuntimeImportSelection(
             WasmModuleProfile.ComponentCoreModule,
@@ -247,9 +246,8 @@ public sealed class HostCallbackFunctionEmitterTests
 
         Assert.Contains(WasmOpcodes.Call, body);
         Assert.DoesNotContain(WasmOpcodes.LocalSet, body[^2..]);
-        Assert.Equal(runtimeImports.Resolve(
-            RuntimeImportSymbol.ManagedTerminalExceptionReport,
-            runtimeImportSelection), terminalBoundary.ReportFunctionIndex);
+        Assert.Equal(runtimeImportSelection, terminalBoundary.Boundary!.RuntimeImports);
+        Assert.False(terminalBoundary.Boundary.WithinProgram);
     }
 
     private static IHostCallbackFunctionTypeResolver CreateFunctionTypes() =>
@@ -310,31 +308,5 @@ public sealed class HostCallbackFunctionEmitterTests
             int destination,
             int objectTemporary,
             OptionalFunctionIndex throwFunction) => Called = true;
-    }
-
-    private sealed class PassthroughTerminalBoundary :
-        IManagedTerminalExceptionBoundaryEmitter
-    {
-        public int? ReportFunctionIndex { get; private set; }
-
-        public void Emit(
-            IWasmInstructionWriter code,
-            int exceptionLocal,
-            int rootFrameLocal,
-            int typeIdLocal,
-            int messageLocal,
-            int messageLengthLocal,
-            int stackTraceLocal,
-            int stackTraceLengthLocal,
-            CliValueKind resultType,
-            int resultLocal,
-            int reportFunctionIndex,
-            int? raiseFunctionIndex,
-            Action emitBody,
-            int? exceptionObserverFunctionIndex = null)
-        {
-            ReportFunctionIndex = reportFunctionIndex;
-            emitBody();
-        }
     }
 }

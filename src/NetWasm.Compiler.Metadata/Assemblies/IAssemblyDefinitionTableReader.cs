@@ -9,5 +9,5 @@ namespace NetWasm.Compiler.Metadata.Assemblies;
 // Reads what an assembly's definitions share, in one pass over each table.
 internal interface IAssemblyDefinitionTableReader
 {
-    AssemblyDefinitionTables Read(MetadataReader reader, AssemblyIdentity identity, AssemblyIdentityAliases aliases);
+    AssemblyDefinitionTables Read(MetadataReader reader, AssemblyIdentity identity, AssignedDefinitions known, AssemblyIdentityAliases aliases);
 }

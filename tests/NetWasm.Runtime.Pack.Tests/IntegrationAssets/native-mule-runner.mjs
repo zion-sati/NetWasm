@@ -50,9 +50,10 @@ for (let index = 0; index < 2; index++) {
       const expectedPreparation = index === 0 ? 0 : 102;
       assert.equal(managed.instance.exports.run(index), expectedPreparation);
       assert.equal(events.length, 0);
+      // The exception ends the program, and the call gets it: no trap hides what it was.
       assert.throws(
         () => managed.instance.exports.native_mule_callback_failure(11),
-        WebAssembly.RuntimeError,
+        { message: "callback initializer first attempt" },
       );
       assert.equal(events.length, 1);
       assert.equal(events[0].message, "callback initializer first attempt");

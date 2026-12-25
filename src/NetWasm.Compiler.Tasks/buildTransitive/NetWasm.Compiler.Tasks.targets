@@ -161,6 +161,11 @@
     <!-- Code splitting (docs/code-splitting.md): cuts the code only LazyModule.LoadAsync's lambdas reach into pieces
          the host loads on first use. Off by default. -->
     <NetWasmCodeSplitting Condition="'$(NetWasmCodeSplitting)' == ''">false</NetWasmCodeSplitting>
+    <!-- A build whose running program takes the edits of the solution's own assemblies as patches: a Debug build of a page
+         or a module that dotnet watch starts. The path of its MSBuild is all dotnet watch leaves in a build's environment. -->
+    <_NetWasmMSBuildPath>$([System.Environment]::GetEnvironmentVariable('MSBUILD_EXE_PATH'))</_NetWasmMSBuildPath>
+    <NetWasmHotReload Condition="'$(NetWasmHotReload)' == '' AND $(_NetWasmMSBuildPath.Contains('dotnet-watch')) AND '$(NetWasmRawWasm)' == 'true' AND '$(Configuration)' == 'Debug' AND '$(NetWasmOptimization)' == 'O0' AND '$(NetWasmCodeSplitting)' != 'true' AND '$(NetWasmBarebones)' != 'true'">true</NetWasmHotReload>
+    <NetWasmHotReload Condition="'$(NetWasmHotReload)' == ''">false</NetWasmHotReload>
     <!-- true lowers the vector operations whose results may depend on the hardware to relaxed SIMD: the module then
          needs an engine with it. -->
     <NetWasmRelaxedSimd Condition="'$(NetWasmRelaxedSimd)' == ''">false</NetWasmRelaxedSimd>
@@ -416,6 +421,21 @@
     </PropertyGroup>
   </Target>
 
+  <!-- A hot-reload build imports the clocks and random numbers for the edits to come, which a host the project denies them
+       could not start. -->
+  <Target Name="_NetWasmDenyHotReload"
+          BeforeTargets="NetWasmWriteCompilationIdentity"
+          Condition="'$(NetWasmHotReload)' == 'true'">
+    <PropertyGroup>
+      <_NetWasmClockGrants>;@(NetWasmClockGrant);</_NetWasmClockGrants>
+      <_NetWasmDeniesHotReload Condition="'$(NetWasmRandomness)' == 'false' OR ('$(_NetWasmClockGrants)' != ';;' AND
+        (!$(_NetWasmClockGrants.Contains(';wall;')) OR !$(_NetWasmClockGrants.Contains(';monotonic;'))))">true</_NetWasmDeniesHotReload>
+      <NetWasmHotReload Condition="'$(_NetWasmDeniesHotReload)' == 'true'">false</NetWasmHotReload>
+    </PropertyGroup>
+    <Message Condition="'$(_NetWasmDeniesHotReload)' == 'true'" Importance="high"
+             Text="NetWasm: Each edit reloads the page: hot reload needs both clocks and random numbers, which the project does not grant." />
+  </Target>
+
   <Target Name="NetWasmWriteCompilationIdentity"
           DependsOnTargets="NetWasmGenerateConstantRegexes"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
@@ -466,6 +486,7 @@
       <!-- Code splitting cuts the module into pieces; the line is absent when it is off, so builds without it keep
            their identity. -->
       <_NetWasmCompilationIdentityLine Include="codeSplitting=true" Condition="'$(NetWasmCodeSplitting)' == 'true'" />
+      <_NetWasmCompilationIdentityLine Include="hotReload=true" Condition="'$(NetWasmHotReload)' == 'true'" />
       <_NetWasmCompilationIdentityLine Include="relaxedSimd=true" Condition="'$(NetWasmRelaxedSimd)' == 'true'" />
       <_NetWasmCompilationIdentityLine Include="optimization=$(_NetWasmCanonicalOptimization)" />
       <_NetWasmCompilationIdentityLine Include="managedLoopInvariantFieldHoisting=$(NetWasmManagedLoopInvariantFieldHoisting)" />
@@ -618,6 +639,12 @@
       <_NetWasmManagedLinkReference Include="@(_NetWasmFrameworkLinkReference)" />
       <_NetWasmManagedLinkReference Include="$(_NetWasmRegexAssembly)" />
       <_NetWasmManagedLinkReference Include="$(NetWasmRuntimeCoreLibPath)" />
+      <_NetWasmHotReloadAssembly Remove="@(_NetWasmHotReloadAssembly)" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NetWasmHotReload)' == 'true'">
+      <_NetWasmHotReloadAssembly Include="$(AssemblyName)" />
+      <_NetWasmHotReloadAssembly Include="@(_NetWasmManagedLinkReference->'%(Filename)')"
+                                 Condition="'%(_NetWasmManagedLinkReference.ReferenceSourceTarget)' == 'ProjectReference'" />
     </ItemGroup>
     <Error Code="NWSDK002"
            Condition="'$(NetWasmRuntimeCoreLibPath)' == '' OR !Exists('$(NetWasmRuntimeCoreLibPath)')"
@@ -659,6 +686,7 @@
                         JavaScriptInteropAsError="$(NetWasmJavaScriptInteropAsError)"
                         Barebones="$(NetWasmBarebones)"
                         ReceiverFlowAudit="$(NetWasmReceiverFlowAudit)"
+                        HotReloadAssemblies="@(_NetWasmHotReloadAssembly)"
                         WasmToolsNodePath="$(NetWasmNodePath)"
                         WasmToolsCommandPath="$(NetWasmWasmToolsCommandPath)"
                         WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"
@@ -897,6 +925,15 @@
                               Optimization="$(_NetWasmCanonicalOptimization)">
       <Output TaskParameter="Modules" ItemName="_NetWasmBuiltRawModule" />
     </NetWasmLinkRawModuleTask>
+  </Target>
+
+  <!-- The development server finds a program's patch beside the module it serves. No patch means the edit needs a new start. -->
+  <Target Name="NetWasmCompilerTasksPlacePatch"
+          AfterTargets="NetWasmCompilerTasksLinkRawModule"
+          Condition="'$(NetWasmHotReload)' == 'true'">
+    <Delete Files="$(NetWasmOutputPath).patch.wasm" />
+    <Copy Condition="Exists('$(NetWasmCoreModuleOutputPath).patch.wasm')"
+          SourceFiles="$(NetWasmCoreModuleOutputPath).patch.wasm" DestinationFiles="$(NetWasmOutputPath).patch.wasm" />
   </Target>
 
   <Target Name="NetWasmCompilerTasksBuildRawBindings"

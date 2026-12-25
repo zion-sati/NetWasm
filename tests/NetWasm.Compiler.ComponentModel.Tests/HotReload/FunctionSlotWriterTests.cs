@@ -51,7 +51,7 @@ public sealed class FunctionSlotWriterTests
                 // The forwarder of f1, which takes no parameter.
                 Body([], [0x41, 1], [0x11, 0, 0]))),
             Custom("name", [1, 2, 3])),
-            Writer.Write(new(module, [1, 2])));
+            Writer.Write(new(module, [1, 2], 0)));
     }
 
     [Fact]
@@ -85,7 +85,19 @@ public sealed class FunctionSlotWriterTests
                 Body([], []),
                 Body([], [0x41, 0], [0x11, 0, 1]),
                 Body([], [0x20, 0], [0x41, 1], [0x11, 1, 1])))),
-            Writer.Write(new(module, [0, 1])));
+            Writer.Write(new(module, [0, 1], 0)));
+    }
+
+    // Null until a patch fills them, and in the element segment only the module's own.
+    [Fact]
+    public void TheTableHasEmptySlotsForThePatchesFunctions()
+    {
+        var types = Section(1, Vec(FuncType([], [])));
+        var imports = Section(2, Vec(ImportFunction("env", "log", 0), ImportMemory("env", "memory", 1)));
+
+        Assert.Equal(
+            Module(types, imports, Section(4, Vec(FuncrefTable(301))), Section(7, [.. U(2), .. Reloading()]), Section(9, Vec(Slots(0, 1)))),
+            Writer.Write(new(Module(types, imports), [], 300)));
     }
 
     // Without a slotted function the bodies, exports and start are the module's; the table is still there for a patch's
@@ -98,11 +110,11 @@ public sealed class FunctionSlotWriterTests
 
         Assert.Equal(
             Module(types, imports, Section(4, Vec(FuncrefTable(1))), Section(7, [.. U(2), .. Reloading()]), Section(9, Vec(Slots(0, 1)))),
-            Writer.Write(new(Module(types, imports), [])));
+            Writer.Write(new(Module(types, imports), [], 0)));
         Assert.Equal(
             Module(types, imports, Section(4, Vec(FuncrefTable(1))), Section(7, [.. U(2), .. Reloading()]), Section(8, U(0)),
                 Section(9, Vec(Slots(0, 1))), Section(12, U(0))),
-            Writer.Write(new(Module(types, imports, Section(8, U(0)), Section(12, U(0))), [])));
+            Writer.Write(new(Module(types, imports, Section(8, U(0)), Section(12, U(0))), [], 0)));
     }
 
     [Fact]
@@ -125,10 +137,10 @@ public sealed class FunctionSlotWriterTests
             Section(1, Vec(FuncType([], []), [0x60, 1, 0x64, 0x00, 0])), functions, memory, bodies), 1));
         // The reference of a function no patch replaces is left alone.
         var referencing = Module(Types, functions, memory, Section(10, Vec(Body([], [0xd2, 0], [0x1a]), Body([], []))));
-        Assert.NotEmpty(Writer.Write(new(referencing, [1])));
+        Assert.NotEmpty(Writer.Write(new(referencing, [1], 0)));
 
         static string Failure(byte[] module, int function) =>
-            Assert.Throws<CompilerException>(() => Writer.Write(new(module, [function]))).Diagnostic.Message;
+            Assert.Throws<CompilerException>(() => Writer.Write(new(module, [function], 0))).Diagnostic.Message;
     }
 
     [Fact]
@@ -136,10 +148,10 @@ public sealed class FunctionSlotWriterTests
     {
         var planner = new FunctionSlotPlanner();
         Assert.Throws<ArgumentNullException>("request", () => Writer.Write(null!));
-        Assert.Throws<ArgumentNullException>("request.Module", () => Writer.Write(new(null!, [])));
+        Assert.Throws<ArgumentNullException>("request.Module", () => Writer.Write(new(null!, [], 0)));
         Assert.Throws<ArgumentNullException>("calls", () => new FunctionSlotWriter(planner, null!, new SlotForwarderWriter()));
         Assert.Throws<ArgumentNullException>("planner", () => new FunctionSlotWriter(null!, new SlottedCallRewriter(), new SlotForwarderWriter()));
-        Assert.Throws<ArgumentNullException>("module", () => planner.Plan(null!, []));
+        Assert.Throws<ArgumentNullException>("module", () => planner.Plan(null!, [], 0));
         Assert.Throws<ArgumentNullException>("forwarders", () => new FunctionSlotWriter(planner, new SlottedCallRewriter(), null!));
         var calls = new SlottedCalls(new Dictionary<uint, uint>(), 0);
         var module = Merging();

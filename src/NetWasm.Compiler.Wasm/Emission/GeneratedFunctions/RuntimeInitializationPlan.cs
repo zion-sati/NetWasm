@@ -29,7 +29,7 @@ internal sealed record RuntimeInitializationPlan
 
     public RuntimeImportSelection RuntimeImportSelection { get; }
 
-    public PatchReserve PatchReserve { get; init; } = PatchReserve.None;
+    public int? TypeCapacity { get; init; }
 
     public ImmutableArray<ModuleInitializerCall> ModuleInitializers { get; init; } = [];
 

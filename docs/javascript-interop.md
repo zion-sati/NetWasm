@@ -62,6 +62,13 @@ them, calls after it and `failure` give a `NetWasmHostError` whose `exitCode` is
 the program's exit code, 134 for `FailFast`. In a worker, the error's `exitCode`
 is the same. `close()` releases every handle the instance holds.
 
+An exception that leaves a finalizer is one that nothing in the program can
+catch, and it ends the instance too, as it ends the process on desktop .NET. The
+call in which the finalizer ran throws a `NetWasmManagedError` with the
+exception's message, also when that call is an export that had only to return.
+`failure` and later calls give a `NetWasmHostError` whose `cause` is that error.
+Catch exceptions inside the finalizer to keep the instance.
+
 Every option is optional:
 
 | Option | Effect |
@@ -160,9 +167,9 @@ Every app that one host module starts shares that file system.
 
 `HttpClient` sends its requests through the page's or Node.js's own `fetch`.
 
-An app that uses the clocks, random numbers or the network without the project
-granting them has no custom host: the build stops with NWSDK123 and names what
-it uses.
+An app that uses the clocks, random numbers or HTTP without the project
+granting them has no host at all: the build stops with NWSDK133 and names what
+to grant.
 
 ### Serve what C# asks the system for yourself
 
@@ -377,8 +384,8 @@ The request and the three classes are those of `wasi:http/types`,
 Only an app with `NetWasmJavaScriptHosts` can do this: the build stops with
 NWSDK124 anywhere else. In a `worker` your functions run in the worker. A page cannot
 hand them to its worker, so there the item has to name a file, and the build
-stops with NWSDK131 for a `HostSupplied` one. The same features that
-rule out a custom host rule it out too, with NWSDK130, which says why.
+stops with NWSDK131 for a `HostSupplied` one. If the app names an
+interface it cannot serve, the build stops with NWSDK133, which lists those it can.
 
 ## Declare imports and exports
 
@@ -553,15 +560,18 @@ With `NetWasmRawWasm`, `<AssemblyName>.mjs` is the program's whole JavaScript: i
 is written for the program, has only what the program uses, and is the only
 script the page loads. A program that uses something it does not serve, or a
 clock, random numbers or the network without the project's grant, gets a small
-module that loads `netwasm.browser.mjs`, the host for any program. The build log
-says which one it is, and why, at normal verbosity.
+module that loads `netwasm.browser.mjs`, the host for any program, which is
+published only then. The build log says which one it is, and why, at normal
+verbosity.
 
 A command application ends when `Main` returns, and its exports and callbacks
 end with it. A page that needs C# to keep answering JavaScript, for example
 from event handlers, should publish `<OutputType>JsModule</OutputType>` and
 call its exports instead of keeping `Main` alive.
 
-To build the request yourself, call `executeNetWasm`. Its request must
+A page that runs a component, which is what an application without
+`NetWasmRawWasm` publishes, can also build the request itself and pass it to
+`executeNetWasm`, which `browser/netwasm.browser.mjs` exports. The request must
 identify the browser deployment, not the separate local deployment. For a
 project that copies `index.html` and `app.mjs` to the publish directory, this
 `app.mjs` builds the request from the published manifest:

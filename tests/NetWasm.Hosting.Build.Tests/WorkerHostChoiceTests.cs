@@ -61,14 +61,36 @@ public sealed class WorkerHostChoiceTests
     [InlineData(true)]
     public void TheGeneratedClientGivesTheFilesAndExports(bool fileMounts)
     {
-        var source = new GeneratedWorkerClientWriter(new HostFileListWriter()).Write(Client with { HostFiles = Files, FileMounts = fileMounts });
+        var source = new GeneratedWorkerClientWriter(new ListedWorkerFactoryWriter(new HostFileListWriter())).Write(Client with { HostFiles = Files, FileMounts = fileMounts });
         string[] always = ["import { createWorkerFactory } from \"file:///hosting/host-worker-client.mjs\";",
-            "{ name: \"App.wasm\", kind: \"program\", sha256: \"aa\" }", "    \"add\": 2,\n    \"run\": 0,", "  files,",
+            "{ name: \"App.wasm\", kind: \"program\", sha256: \"aa\" }", "export const createWorker = createWorkerFactory({", "    \"add\": 2,\n    \"run\": 0,", "  files,",
             "new Worker(new URL(\"./App.worker.mjs\", import.meta.url), { type: \"module\" })"];
         Assert.All(always, line => Assert.Contains(line, source.ReplaceLineEndings("\n"), StringComparison.Ordinal));
         string[] forFiles = ["/worker-file-mounts.mjs\";", "export const { mount, unmount, sync } = fileMounts;", "  fileMounts,"];
         Assert.All(forFiles, line => Assert.Equal(fileMounts, source.Contains(line, StringComparison.Ordinal)));
         BrowserApiBindings.AssertNoneAtImport(source);
+    }
+
+    [Fact]
+    public void AHotReloadBuildChoosesTheLatestFiles()
+    {
+        var writer = new WorkerFactoryWriter(new Named("listed"), new Named("latest"));
+        Assert.Equal("listed", writer.Write(Client, "make"));
+        Assert.Equal("latest", writer.Write(Client with { OpensLatestBuild = true }, "make"));
+    }
+
+    // The files are read before the worker is made, whose first failure the page would miss while it waits.
+    [Fact]
+    public void AHotReloadBuildsClientReadsTheLatestFiles()
+    {
+        var source = new LatestWorkerFactoryWriter().Write(Client with { HostFiles = Files }, "make({ files })");
+        Assert.Equal("""
+            export async function createWorker(options) {
+              const files = await fetch(new URL("./startup.json", import.meta.url), { cache: "no-store" }).then(response => response.json());
+              return make({ files })(options);
+            }
+
+            """, source);
     }
 
     [Fact]
@@ -95,22 +117,31 @@ public sealed class WorkerHostChoiceTests
         Assert.Throws<ArgumentNullException>("generated", () => new WorkerHostSourceWriter(named, null!));
         Assert.Throws<ArgumentNullException>("general", () => new WorkerClientSourceWriter(null!, named));
         Assert.Throws<ArgumentNullException>("generated", () => new WorkerClientSourceWriter(named, null!));
-        Assert.Throws<ArgumentNullException>("names", () => new GeneralWorkerClientWriter(null!));
-        Assert.Throws<ArgumentNullException>("files", () => new GeneratedWorkerClientWriter(null!));
+        Assert.Throws<ArgumentNullException>("names", () => new GeneralWorkerClientWriter(null!, new PinnedWorkerStartupWriter()));
+        Assert.Throws<ArgumentNullException>("startups", () => new GeneralWorkerClientWriter(new WorkerJavaScriptExportParameterNamer(), null!));
+        Assert.Throws<ArgumentNullException>("factories", () => new GeneratedWorkerClientWriter(null!));
+        Assert.Throws<ArgumentNullException>("files", () => new ListedWorkerFactoryWriter(null!));
+        Assert.Throws<ArgumentNullException>("listed", () => new WorkerFactoryWriter(null!, named));
+        Assert.Throws<ArgumentNullException>("latest", () => new WorkerFactoryWriter(named, null!));
+        IWorkerFactoryWriter[] factories = [new WorkerFactoryWriter(named, named), new ListedWorkerFactoryWriter(files), new LatestWorkerFactoryWriter()];
+        Assert.All(factories, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!, "make")));
+        Assert.All(factories[1..], writer => Assert.Throws<ArgumentException>("factory", () => writer.Write(Client, " ")));
         Assert.Throws<ArgumentNullException>("files", () => new ListedPageBuildWriter(null!));
         Assert.Throws<ArgumentNullException>("files", () => files.Write("files", null!));
         Assert.Throws<ArgumentException>("name", () => files.Write(" ", Files));
         IWorkerHostSourceWriter[] hosts = [new WorkerHostSourceWriter(named, named), new GeneralWorkerHostWriter(), new GeneratedWorkerHostWriter()];
         Assert.All(hosts, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
         IWorkerClientSourceWriter[] clients = [new WorkerClientSourceWriter(named, named),
-            new GeneralWorkerClientWriter(new WorkerJavaScriptExportParameterNamer()), new GeneratedWorkerClientWriter(files)];
+            new GeneralWorkerClientWriter(new WorkerJavaScriptExportParameterNamer(), new PinnedWorkerStartupWriter()), new GeneratedWorkerClientWriter(named)];
         Assert.All(clients, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
         Assert.Throws<ArgumentNullException>(() => new GeneratedWorkerHostWriter().Write(Host));
-        Assert.Throws<ArgumentException>("request", () => new GeneratedWorkerClientWriter(files).Write(Client));
+        Assert.Throws<ArgumentException>("request", () => new ListedWorkerFactoryWriter(files).Write(Client, "make"));
     }
 
-    private sealed class Named(string name) : IWorkerHostSourceWriter, IWorkerClientSourceWriter
+    private sealed class Named(string name) : IWorkerHostSourceWriter, IWorkerClientSourceWriter, IWorkerFactoryWriter
     {
+        string IWorkerFactoryWriter.Write(WorkerClientEntryRequest request, string factory) => name;
+
         string IWorkerHostSourceWriter.Write(WorkerHostEntryRequest request) => name;
 
         string IWorkerClientSourceWriter.Write(WorkerClientEntryRequest request) => name;

@@ -32,27 +32,23 @@ internal sealed class MethodContributionItemReader(
         }
 
         foreach (var type in facts.RuntimeTypes) items.Add(type.CanonicalName);
-        Give(1);
+        Give(ProgramItemKinds.RuntimeTypes);
         foreach (var type in facts.ConstructedTypes) items.Add(type.CanonicalName);
-        Give(2);
+        Give(ProgramItemKinds.ConstructedTypes);
         foreach (var type in facts.AllocatedTypes) items.Add(type.CanonicalName);
         Give(3);
         foreach (var type in facts.Types) items.Add(type.ToString());
         Give(4);
         items.AddRange(_strings.Read(analysis));
         Give(5);
-        foreach (var method in facts.Methods) items.Add($"{(int)method.Operation}:{method.Method.CanonicalName}");
-        Give(6);
-        foreach (var entity in facts.Entities) items.Add($"{(int)entity.Operation}:{entity.Entity}");
-        Give(7);
+        foreach (var method in facts.Methods) items.Add(ProgramItemNames.Of(method));
+        Give(ProgramItemKinds.CalledMethods);
+        foreach (var entity in facts.Entities) items.Add(ProgramItemNames.Of(entity));
+        Give(ProgramItemKinds.NamedEntities);
         foreach (var field in facts.Fields) items.Add(field.CanonicalName);
         Give(8);
-        foreach (var dispatch in facts.Dispatches)
-        {
-            var declaration = dispatch.Declaration;
-            items.Add($"{(int)declaration.Operation}:{declaration.Declaration.CanonicalName}:{declaration.ReceiverBound?.CanonicalName}");
-        }
-        Give(9);
+        foreach (var dispatch in facts.Dispatches) items.Add(ProgramItemNames.Of(dispatch.Declaration));
+        Give(ProgramItemKinds.Dispatches);
         foreach (var method in facts.CallableMethods) items.Add(method.CanonicalName);
         Give(10);
         foreach (var method in facts.MethodDescriptors) items.Add(method.CanonicalName);
@@ -61,11 +57,10 @@ internal sealed class MethodContributionItemReader(
         Give(12);
         foreach (var method in facts.NativeCallbacks) items.Add(method.CanonicalName);
         Give(13);
-        foreach (var site in facts.CallSites)
-            items.Add($"{(int)site.Operation}:{site.TargetIdentity.CanonicalName}:{site.Target.CanonicalName}:{site.ConstrainedType?.CanonicalName}");
-        Give(14);
-        foreach (var requirement in analysis.Exceptions) items.Add($"{(int)requirement.Kind}:{requirement.TypeName}");
-        Give(15);
+        foreach (var site in facts.CallSites) items.Add(ProgramItemNames.Of(site));
+        Give(ProgramItemKinds.CallSites);
+        foreach (var requirement in analysis.Exceptions) items.Add(ProgramItemNames.Of(requirement));
+        Give(ProgramItemKinds.RuntimeExceptions);
         foreach (var type in analysis.CatchTypes) items.Add(type.ToString());
         Give(16);
         foreach (var type in analysis.RequiredTypes) items.Add(type.CanonicalName);

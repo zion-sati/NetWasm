@@ -23,6 +23,7 @@ internal static class MethodContributionComposition
             new YoungConstructorChainReader(),
             new ReplaceableMethodCollectionFingerprinter(replaceable,
                 new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier())),
+            appends == PatchAppendPolicy.Missing ? new NoContributedExceptionRegions() : new ContributedExceptionRegionReader(),
             new TypeSwitchGroupFactNamer(),
             callerViews);
 

@@ -713,7 +713,8 @@ internal static class CompilerTestSupport
         string directory,
         int input,
         WasmTarget target,
-        int staticDataEnd) =>
+        int staticDataEnd,
+        byte[]? methodSymbols = null) =>
         [.. ExecuteWithStandardWasiNodeCore(
             module,
             directory,
@@ -722,6 +723,7 @@ internal static class CompilerTestSupport
             staticDataEnd,
             ImmutableDictionary<string, string>.Empty,
             null,
+            methodSymbols,
             hotReloadPatches: patches).GetProperty("value").GetString()!.Split(',')
             .Select(value => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture))];
 

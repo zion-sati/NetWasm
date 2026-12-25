@@ -148,6 +148,7 @@ public sealed class UnitPlanCodecTests
     // Delegates converted from other delegates bind their Invoke, by definition and, for a
     // generic delegate, by canonical name (issue 223).
     private const string PlansName = "plans";
+    private const string PlansAssembly = "UnitPlans";
 
     private const string Delegates = """
         using System;
@@ -161,8 +162,10 @@ public sealed class UnitPlanCodecTests
                 Func<int, int> twice = value => value * 2;
                 var transform = new Transform(twice);
                 var back = new Func<int, int>(transform);
-                return back(input);
+                return back(Same(input));
             }
+
+            private static T Same<T>(T value) => value;
         }
         """;
 
@@ -178,7 +181,7 @@ public sealed class UnitPlanCodecTests
             ModuleData = decoded.Target.ModuleData with { StaticInitializerFunctions = new([], null) },
         };
 
-        Assert.Throws<InvalidOperationException>(() => UnitPlanCodec.Encode(target, decoded.RuntimeObjects, decoded.Program));
+        Assert.Throws<InvalidOperationException>(() => UnitPlanCodec.Encode(target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
     }
 
     [Theory]
@@ -197,7 +200,9 @@ public sealed class UnitPlanCodecTests
         var (kept, decoded, used) = Plans(assets, assembly, entry, target, platformWorld: program == "expressions");
 
         Assert.NotNull(decoded);
-        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program));
+        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+        Assert.Empty(decoded.Program.PatchableInstances);
+        Assert.Empty(decoded.Program.CallableMethods);
         Assert.NotEmpty(decoded.Program.AllocatedTypes);
         Assert.NotEmpty(decoded.Program.DirectMethods);
         var plans = decoded.Target;
@@ -225,6 +230,20 @@ public sealed class UnitPlanCodecTests
         Assert.Equal(expected.ManagedRethrowFunctionIndex, actual.ManagedRethrowFunctionIndex);
         Assert.Equal(expected.FirstRuledOutThrow, actual.FirstRuledOutThrow);
         Assert.Equal(used.ModuleData.StaticDataEnd, plans.ModuleData.StaticDataEnd);
+    }
+
+    // What an edit of a running program needs to know of it: the instances of the methods it may change, and the methods its delegates may call.
+    [Fact]
+    public void AProgramThatTakesEditsKeepsItsMethodsAndCallables()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "delegates");
+        var (kept, decoded, _) = Plans(PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false) with { HotReloadAssemblies = [PlansAssembly] });
+
+        Assert.NotNull(decoded);
+        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+        Assert.NotEmpty(decoded.Program.PatchableInstances);
+        Assert.NotEmpty(decoded.Program.CallableMethods);
     }
 
     // Relaxed SIMD changes the code of the methods it reaches: units compiled without it are not reused with it, and the
@@ -371,7 +390,7 @@ public sealed class UnitPlanCodecTests
     private static void AssertNativePlans(byte[] kept, UnitPlans? decoded, InstructionModuleTarget used)
     {
         Assert.NotNull(decoded);
-        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program));
+        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
         Assert.Equal(UnitTargetFingerprint.Of(used), UnitTargetFingerprint.Of(decoded.Target));
         Assert.Equal(used.NativeCallbacks.Methods.Select(callback => callback.GetterIndex),
             decoded.Target.NativeCallbacks.Methods.Select(callback => callback.GetterIndex));

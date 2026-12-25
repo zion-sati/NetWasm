@@ -171,6 +171,9 @@ public sealed partial record CompilationResult(
     // The room a hot-reload build leaves for what its edits add.
     internal PatchLedger? PatchLedger { get; init; }
 
+    // What a program running the last compile's module takes of this one; none where it has to start again.
+    internal PatchContent? PatchContent { get; init; }
+
     // With code splitting, the lazily loaded pieces cut from the module, in name order; ApplicationModule is then the
     // main module. Empty otherwise.
     public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];

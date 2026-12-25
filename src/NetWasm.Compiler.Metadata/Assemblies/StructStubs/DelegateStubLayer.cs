@@ -5,7 +5,6 @@ using System;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Metadata.NativeStubs;
@@ -45,7 +44,7 @@ internal sealed class DelegateStubLayer : IDelegateStubLayer
             return;
         }
         // Of the methods with this name and no body, the runtime implements only a delegate's.
-        var method = definitions.Reader.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(token));
+        var method = definitions.Reader.GetMethodDefinition((MethodDefinitionHandle)definitions.Tokens.Handle(token));
         if ((method.ImplAttributes & MethodImplAttributes.CodeTypeMask) != MethodImplAttributes.Runtime) return;
         var parameters = invoke.Signature.ParameterSignatureTypes;
         var declaration = _declarations.Read(definitions.Reader, method, parameters.Length);

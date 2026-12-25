@@ -130,7 +130,7 @@ internal static class WasmRuntimeImports
         new(RuntimeImportSymbol.FinalizerSafepoint, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,
             RuntimeAbi.RuntimeFinalizerSafepoint,
-            WasmFunctionType.Create(CliValueKind.ManagedReference))),
+            WasmFunctionType.Create(CliValueKind.Void))),
         new(RuntimeImportSymbol.GcWaitForPendingFinalizers, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,
             RuntimeAbi.RuntimeGcWaitForPendingFinalizers,
@@ -346,7 +346,13 @@ internal static class WasmRuntimeImports
             WasmFunctionType.Create(CliValueKind.Void))),
         new(RuntimeImportSymbol.CheckedAccess, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeCheckedAccess,
-            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress, CliValueKind.NativeInt)))
+            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress, CliValueKind.NativeInt))),
+        new(RuntimeImportSymbol.StackTraceRenameSymbol, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStackTraceRenameSymbol,
+            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.I4, CliValueKind.NativeInt, CliValueKind.I4))),
+        new(RuntimeImportSymbol.ExtendTypes, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeExtendTypes,
+            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress)))
     ];
 
     private static RuntimeImportBinding[] CreateCoreBindings() =>

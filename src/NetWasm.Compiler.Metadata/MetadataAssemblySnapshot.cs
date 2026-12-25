@@ -20,6 +20,10 @@ public sealed record MetadataAssemblySnapshot(
     internal AssemblyIdentityAliases AssemblyIdentityAliases { get; init; } =
         AssemblyIdentityAliases.Empty;
 
+    internal DefinitionTokens Tokens { get; init; } = DefinitionTokens.Image;
+
+    internal DefinitionNames Names { get; init; } = DefinitionNames.Image;
+
     public IReadOnlyDictionary<int, PropertyDefinitionModel> Properties { get; init; } =
         ImmutableDictionary<int, PropertyDefinitionModel>.Empty;
 

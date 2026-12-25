@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Barebones;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -135,7 +136,7 @@ internal static class ManagedBodyWorkerCompositionRoot
         ManagedBodyReplay? replay = null;
         if (shared.Units!.Replay is { } unitReplay)
             replay = new(Beside(worker, () => Create(unitReplay.Capabilities(shared), unitReplay.Fork)), unitReplay);
-        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.Logger)
+        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.SharedDispatches, worker.Logger)
         {
             Dependencies = dependencies,
             Restorer = restorer,
@@ -169,6 +170,7 @@ internal static class ManagedBodyWorkerCompositionRoot
             return new(owner,
                 provider.GetRequiredService<IManagedDefinitionFunctionAppender>(),
                 provider.GetRequiredService<IConstructedMethodFunctionAppender>(),
+                provider.GetRequiredService<ISharedVirtualDispatchFunctionAppender>(),
                 logger)
             {
                 Dependencies = dependencies,
@@ -186,10 +188,13 @@ internal sealed class ManagedBodyWorker(
     IDisposable provider,
     IManagedDefinitionFunctionAppender ordinary,
     IConstructedMethodFunctionAppender constructed,
+    ISharedVirtualDispatchFunctionAppender sharedDispatches,
     MethodBufferedLogger logger) : IDisposable
 {
     public IManagedDefinitionFunctionAppender Ordinary { get; } = ordinary;
     public IConstructedMethodFunctionAppender Constructed { get; } = constructed;
+    // Only a hot-reload patch writes one beside its methods; a module's come from its generated functions.
+    public ISharedVirtualDispatchFunctionAppender SharedDispatches { get; } = sharedDispatches;
     public MethodBufferedLogger Logger { get; } = logger;
     // Records the current method's queries when compiled units are on.
     public UnitDependencyLog? Dependencies { get; init; }

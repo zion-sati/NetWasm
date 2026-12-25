@@ -10,6 +10,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -23,6 +24,11 @@ internal sealed record UnitPlans(InstructionModuleTarget Target, IRuntimeObjectL
 {
     // The stack-trace numbering the compile used, when it wrote stack traces.
     public UnitStackTraces? StackTraces { get; init; }
+
+    public UnitKeptLayouts Layouts { get; init; } = UnitKeptLayouts.None;
+
+    // The numbers a hot-reload build's program knows its parts by; none in another build's.
+    public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
 }
 
 /// <summary>
@@ -47,11 +53,25 @@ internal sealed record UnitStackTraces(
 internal sealed record UnitProgramFacts(
     ImmutableArray<CliTypeIdentity> AllocatedTypes,
     IReadOnlyDictionary<EntityKey, string> DirectMethods,
-    ImmutableArray<string> ConstructedMethods,
+    IReadOnlySet<string> ConstructedMethods,
     IReadOnlyDictionary<string, ManagedByRefMethodEffects> ByRefEffects,
     IReadOnlyDictionary<string, ImmutableArray<string>> ByRefCallees,
     UnitFieldWrites? FieldWrites = null)
 {
+    // The instantiations of the methods an edit of a running program may change; none in a build that takes no edits.
+    public ImmutableArray<UnitMethodInstance> PatchableInstances { get; init; } = [];
+
+    // The types a program that takes edits may make Type objects of; none in another build.
+    public ImmutableArray<CliTypeIdentity> RuntimeTypes { get; init; } = [];
+
+    // The methods the delegates of a program that takes edits may call; none in another build.
+    public ImmutableArray<UnitMethodInstance> CallableMethods { get; init; } = [];
+
+    // Whether the method has a function: the instance, or without one the definition itself.
+    public bool Has(EntityKey definition, MethodInstanceModel? constructed) => constructed is null
+        ? DirectMethods.ContainsKey(definition)
+        : ConstructedMethods.Contains(constructed.CanonicalName);
+
     // The methods the compile ran for a caller, which holds what they returned.
     public ImmutableHashSet<EntityKey> EvaluatedMethods { get; init; } = [];
 }
@@ -91,13 +111,16 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    private const int Version = 36;
+    // 39: an import selection says both what a build that takes edits imports and whether JavaScript calls the module.
+    private const int Version = 39;
 
-    public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program)
+    public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program,
+        UnitKeptLayouts layouts, ProgramNumbers numbers)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(runtimeObjects);
         ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(layouts);
         var writer = new UnitModelWriter();
         writer.Int(unchecked((int)Magic));
         writer.Int(Version);
@@ -174,6 +197,15 @@ internal static class UnitPlanCodec
         writer.Int(runtimeObjects.DelegateInvocationListOffset);
         writer.Int(runtimeObjects.DelegateInvocationCountOffset);
         Program(writer, program);
+        writer.Int(layouts.Answers.Count);
+        foreach (var ((kind, key), answer) in layouts.Answers.OrderBy(static pair => pair.Key.Kind)
+            .ThenBy(static pair => pair.Key.Key, StringComparer.Ordinal))
+        {
+            writer.Byte((byte)kind);
+            writer.String(key);
+            writer.Bytes(answer.Span);
+        }
+        UnitProgramNumbersCodec.Write(writer, numbers);
         return writer.ToArray();
     }
 
@@ -249,8 +281,19 @@ internal static class UnitPlanCodec
         var runtimeObjects = new UnitRuntimeObjectLayout(reader.Int(), reader.Int(), reader.Int(), reader.Int(), reader.Int(),
             reader.Int(), reader.Int(), reader.Int(), reader.Int());
         var program = Program(reader);
+        var layouts = Layouts(reader);
+        var numbers = UnitProgramNumbersCodec.Read(reader);
         if (!reader.AtEnd) throw new InvalidDataException("A compile's kept plans are longer than they read.");
-        return new(target, runtimeObjects, program) { StackTraces = numbering };
+        return new(target, runtimeObjects, program) { StackTraces = numbering, Layouts = layouts, Numbers = numbers };
+    }
+
+    private static UnitKeptLayouts Layouts(UnitModelReader reader)
+    {
+        var count = reader.Int();
+        if (count == 0) return UnitKeptLayouts.None;
+        var answers = new Dictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>>(count);
+        for (; count > 0; count--) answers.Add(((UnitQueryKind)reader.Byte(), reader.String()!), reader.Section());
+        return new(answers);
     }
 
     private static SharedArrayPlan? SharedArrays(UnitModelReader reader)
@@ -283,8 +326,8 @@ internal static class UnitPlanCodec
             writer.Entity(key);
             writer.String(identity);
         }
-        writer.Int(program.ConstructedMethods.Length);
-        foreach (var identity in program.ConstructedMethods) writer.String(identity);
+        writer.Int(program.ConstructedMethods.Count);
+        foreach (var identity in program.ConstructedMethods.Order(StringComparer.Ordinal)) writer.String(identity);
         writer.Int(program.ByRefEffects.Count);
         foreach (var (identity, effects) in program.ByRefEffects.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -309,7 +352,29 @@ internal static class UnitPlanCodec
             writer.Int(writes.InstanceInstantiations.Count);
             foreach (var instantiation in writes.InstanceInstantiations.Order(StringComparer.Ordinal)) writer.String(instantiation);
         }
+        Instances(writer, program.PatchableInstances);
+        writer.Int(program.RuntimeTypes.Length);
+        foreach (var type in program.RuntimeTypes) writer.Type(type);
         Entities(writer, program.EvaluatedMethods);
+        Instances(writer, program.CallableMethods);
+    }
+
+    private static void Instances(UnitModelWriter writer, ImmutableArray<UnitMethodInstance> instances)
+    {
+        writer.Int(instances.Length);
+        foreach (var instance in instances)
+        {
+            writer.Entity(instance.Definition);
+            writer.Bytes(instance.Encoding);
+        }
+    }
+
+    private static ImmutableArray<UnitMethodInstance> Instances(UnitModelReader reader)
+    {
+        var count = reader.Int();
+        var instances = ImmutableArray.CreateBuilder<UnitMethodInstance>(count);
+        for (var index = 0; index < count; index++) instances.Add(new(reader.Entity(), reader.Bytes().ToArray()));
+        return instances.MoveToImmutable();
     }
 
     private static UnitProgramFacts Program(UnitModelReader reader)
@@ -325,7 +390,7 @@ internal static class UnitPlanCodec
             direct.Add(key, reader.String()!);
         }
         count = reader.Int();
-        var constructed = ImmutableArray.CreateBuilder<string>(count);
+        var constructed = new HashSet<string>(count, StringComparer.Ordinal);
         for (var index = 0; index < count; index++) constructed.Add(reader.String()!);
         count = reader.Int();
         var effects = new Dictionary<string, ManagedByRefMethodEffects>(count, StringComparer.Ordinal);
@@ -357,7 +422,16 @@ internal static class UnitPlanCodec
             for (var index = 0; index < count; index++) instantiations.Add(reader.String()!);
             fieldWrites = new(written, everywhere, some, instantiations.ToImmutable());
         }
-        return new(allocated.MoveToImmutable(), direct, constructed.MoveToImmutable(), effects, callees, fieldWrites) { EvaluatedMethods = Entities(reader) };
+        var instances = Instances(reader);
+        var runtimeTypes = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        for (count = reader.Int(); count > 0; count--) runtimeTypes.Add(reader.Type()!);
+        return new(allocated.MoveToImmutable(), direct, constructed, effects, callees, fieldWrites)
+        {
+            PatchableInstances = instances,
+            RuntimeTypes = runtimeTypes.ToImmutable(),
+            EvaluatedMethods = Entities(reader),
+            CallableMethods = Instances(reader),
+        };
     }
 
     private static void Arguments(UnitModelWriter writer, ImmutableHashSet<int> arguments)
@@ -664,13 +738,16 @@ internal static class UnitPlanCodec
         writer.Bool(selection.IncludeDispatchMissReport);
         writer.Bool(selection.IncludeStartupSnapshot);
         writer.Bool(selection.IncludeCheckedAccess);
+        writer.Bool(selection.IncludeStackTraceRenaming);
+        writer.Bool(selection.IncludeTypeExtension);
+        writer.Bool(selection.HasJavaScriptHost);
     }
 
     private static RuntimeImportSelection Runtime(UnitModelReader reader) => new(
         (WasmModuleProfile)reader.Byte(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
-        reader.Bool());
+        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool());
 
     private static void Adapters(UnitModelWriter writer, ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan> adapters)
     {

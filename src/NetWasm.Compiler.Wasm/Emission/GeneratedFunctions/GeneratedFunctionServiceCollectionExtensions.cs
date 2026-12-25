@@ -47,6 +47,10 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<IReferenceComparisonEmitter,
             ReferenceComparisonEmitter>();
         services.AddSingleton<IDelegateArgumentRootEmitter, DelegateArgumentRootEmitter>();
+        services.AddSingleton<UnlistedDelegateTargetThrowEmitter>();
+        services.AddSingleton<IUnlistedDelegateTargetEmitter>(static services =>
+            ActivatorUtilities.CreateInstance<KeptDelegateTargetEmitter>(services, services.GetRequiredService<UnlistedDelegateTargetThrowEmitter>()));
+        services.AddSingleton<IKeptDelegateTargetTypeReader, KeptDelegateTargetTypeReader>();
         services.AddSingleton<IDelegateDispatchEmitter, DelegateDispatchEmitter>();
         services.AddSingleton<IDelegateInvokeFunctionEmitter,
             DelegateInvokeFunctionEmitter>();

@@ -99,6 +99,10 @@ internal sealed class MethodSpecializerFactory(
             new MonitorExitPairingRewriter(calledMethods, types, methods, methodInstances, symbols),
             // Then a synchronized method holds its monitor around its body, an entry the pairing above never sees.
             new SynchronizedMethodRewriter(types, methods, methodInstances, symbols),
+            // An access of a field hot reload added calls what keeps the field beside the object, before a rule reads it as a field.
+            new AddedFields.AddedFieldAccessRewriter(fields,
+                new AddedFields.AddedFieldAccessorResolver(types, methods, methodInstances, symbols),
+                new Allocations.ObjectReplacement.ReplacedInstructionSplicer()),
             // A call to a method that only returns a string constant under the project's switches (an SR member) is
             // that constant, before the rules that read a constant format.
             new ConstantStringCallRewriter(calledMethods, calleeReaders.ConstantStrings),

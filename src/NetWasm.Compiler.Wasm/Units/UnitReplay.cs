@@ -29,6 +29,8 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
     internal ManagedLayoutFork Fork { get; } = new(new ReplayValueLayoutProvider(answers),
         new ReplayInstanceFieldLayoutProvider(answers));
 
+    internal ITypeLayoutProvider Types { get; } = new ReplayTypeLayoutProvider(answers);
+
     // The value layouts, as root-map analysis reads them too.
     internal IValueLayoutProvider Values => Fork.Values;
 
@@ -43,7 +45,7 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
         IRuntimeIntrinsicRegistry intrinsics, ITargetLayout targetLayout,
         Microsoft.Extensions.Logging.ILogger<WasmModuleEmitterFactory> logger, IWasmMethodLowerer? structuring) => new(
         types, typeDefinitions, fields, methods, symbols, typeClassifier, intrinsics, targetLayout,
-        new ReplayTypeLayoutProvider(answers), new ReplayStaticFieldLayoutProvider(answers),
+        Types, new ReplayStaticFieldLayoutProvider(answers),
         new ReplayStaticDataLayout(answers), new ReplayMemberDescriptorLayout(answers),
         plans.RuntimeObjects, new ReplayManagedExceptionObjectProvider(answers),
         new ReplayTypeDescriptorSource(answers), logger)

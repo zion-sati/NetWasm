@@ -20,7 +20,7 @@ public sealed class BarebonesStaticDataBuilderTests
     public void OnlyWhatTheCodeReadsIsLaidOut()
     {
         var initializer = new EntityKey(EmissionFixtures.App, 0x06000011);
-        var state = new ManagedStaticDataBuildState { Cursor = BarebonesMemory.StackSize + 1 };
+        var state = new ManagedStaticDataBuildState { Space = new(BarebonesMemory.StackSize + 1) };
         state.PreinitializedInitializers.Add(initializer);
 
         var data = new BarebonesStaticDataBuilder(WasmTargetLayout.Wasm32, state, _capabilities.Of<IStaticFieldStorageBuilder>(),

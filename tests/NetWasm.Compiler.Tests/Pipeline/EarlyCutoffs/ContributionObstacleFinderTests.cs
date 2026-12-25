@@ -4,12 +4,13 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
-using NetWasm.Compiler.Analysis.ReceiverFlow;
+using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.Analysis.TypeSwitches;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
@@ -17,16 +18,17 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 public sealed class ContributionObstacleFinderTests
 {
     private static readonly MethodInstanceModel Method = EditedMethodFixtures.Method(0x06000001);
-    private static readonly ReachableMethodAnalysis Analysis = EditedMethodFixtures.Analysis(Method) with { Contribution = new(5, 5) };
+    private static readonly ReachableMethodAnalysis Analysis = EditedMethodFixtures.Analysis(Method);
+    private static readonly UnitProgramFacts Program = EditedMethodFixtures.Program(Method);
 
     [Fact]
     public void AMethodThatAddsWhatItAddedIsNoObstacle() =>
-        Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), MethodFlowContributionRecorder.Combine(new(5, 5), new(7, 7))));
+        Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), new(7, 7)));
 
     [Fact]
-    public void AMethodThatGivesTheFlowAnotherContributionIsNamed() =>
+    public void AMethodThatContributesSomethingElseIsNamed() =>
         Assert.Equal($"{Method.CanonicalName} changed what it adds to the program",
-            Find(EditedMethodFixtures.Edited(Analysis), MethodFlowContributionRecorder.Combine(new(5, 5), new(8, 8))));
+            Find(EditedMethodFixtures.Edited(Analysis), new(8, 8)));
 
     [Fact]
     public void AMethodWithoutAnInstanceOfItsOwnIsNamedFirst() =>
@@ -40,16 +42,38 @@ public sealed class ContributionObstacleFinderTests
 
     [Fact]
     public void AMethodThatAddsWhatTheProgramLacksIsNamed() =>
-        Assert.Equal("lacks it", Find(EditedMethodFixtures.Edited(Analysis),
-            MethodFlowContributionRecorder.Combine(new(5, 5), new(7, 7)), "lacks it"));
+        Assert.Equal("lacks it", Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), "lacks it"));
 
     [Fact]
-    public void RejectsAMissingFinder() =>
-        Assert.Equal("missingItems", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(null!)).ParamName);
+    public void RejectsAMissingCollaborator()
+    {
+        Assert.Equal("missingItems", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(null!, new Waits([]))).ParamName);
+        Assert.Equal("suspensions", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(new Missing(null), null!)).ParamName);
+    }
+
+    // Whether a call that waits can go on is a full compile's to tell.
+    [Fact]
+    public void AMethodThatWaitsAtOtherPlacesIsNamed()
+    {
+        var waits = new SuspensionPoint(1, "Call Fetch", "");
+
+        Assert.Equal($"{Method.CanonicalName} waits at other places", Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), before: [waits]));
+        Assert.Equal($"{Method.CanonicalName} waits at other places", Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), now: [waits]));
+        Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), before: [waits], now: [waits]));
+    }
 
     private static ReachableMethodAnalysis Compares() => Analysis with { TypeSwitchGroups = [new(null!, -1, Analysis.Instructions, [], [])] };
 
-    private static string? Find(EditedMethods analyzed, InputFingerprint before, string? missing = null)
+    // A method an edit adds adds something new by being there; what else it needs is held to the program all the same.
+    [Fact]
+    public void AnAppendedMethodIsHeldToWhatTheProgramHas()
+    {
+        Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), new(8, 8), appended: Method));
+        Assert.Equal("lacks it", Find(EditedMethodFixtures.Edited(Analysis), new(8, 8), "lacks it", Method));
+    }
+
+    private static string? Find(EditedMethods analyzed, InputFingerprint contributed, string? missing = null, MethodInstanceModel? appended = null,
+        SuspensionPoint[]? before = null, SuspensionPoint[]? now = null)
     {
         static CompilationInputs Inputs(ulong body) => new([new("App", new(body, body), new(new(1, 1),
             new Dictionary<int, InputFingerprint> { [0x06000001] = new(body, body) }.ToFrozenDictionary()))]);
@@ -57,15 +81,30 @@ public sealed class ContributionObstacleFinderTests
         {
             Contributions = new Dictionary<string, MethodContributionRecord>
             {
-                [Method.CanonicalName] = new("App", 0x06000001, before),
+                [Method.CanonicalName] = new("App", 0x06000001, contributed),
             }.ToFrozenDictionary(),
+            Suspensions = before is null ? FrozenDictionary<string, ImmutableArray<SuspensionPoint>>.Empty
+                : new Dictionary<string, ImmutableArray<SuspensionPoint>> { [Method.CanonicalName] = [.. before] }.ToFrozenDictionary(),
         };
-        return new ContributionObstacleFinder(new Missing(missing)).Find(analyzed,
-            new("units", previous, Inputs(2), new CompilationInputComparer(new AssemblyInputComparer()).Compare(previous, Inputs(2))));
+        // A method an edit adds is no body of the last compile's that changed.
+        var current = Inputs(appended is null ? 2UL : 1UL);
+        return new ContributionObstacleFinder(new Missing(missing), new Waits([.. now ?? []])).Find(
+            EditedMethodFixtures.Written(analyzed, appended is null ? [] : [appended]), Program,
+            new("units", previous, current, new CompilationInputComparer(new AssemblyInputComparer()).Compare(previous, current)), EditedMethodFixtures.Metadata());
+    }
+
+    private sealed class Waits(ImmutableArray<SuspensionPoint> points) : ISuspensionPointReader
+    {
+        public ImmutableArray<SuspensionPoint> Read(CilMethodBody body, IFieldRepository fields) => points;
     }
 
     private sealed class Missing(string? obstacle) : IMissingProgramItemFinder
     {
-        public string? Find(IEnumerable<ReachableMethodAnalysis> edited, IReadOnlySet<InputFingerprint> program) => obstacle;
+        public string? Find(EditedMethods edited, IReadOnlySet<InputFingerprint> items, UnitProgramFacts program,
+            ProgramMetadataServices metadata)
+        {
+            Assert.Same(Program, program);
+            return obstacle;
+        }
     }
 }

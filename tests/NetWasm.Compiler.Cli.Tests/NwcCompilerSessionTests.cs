@@ -32,6 +32,7 @@ public sealed class NwcCompilerSessionTests
             NativeImports = [new("library", "compute", [WasmValueType.F64], WasmValueType.I64)],
             NativeCallbackSupport = callbacks,
             Patch = [5],
+            RestartReason = "gone",
         };
         var compiler = new RecordingCompiler(result);
         var options = Options(target);
@@ -50,6 +51,7 @@ public sealed class NwcCompilerSessionTests
         Assert.Equal(result.NativeImports, actual.NativeImports);
         Assert.Same(callbacks, actual.NativeCallbackSupport);
         Assert.Same(result.Patch, actual.Patch);
+        Assert.Equal("gone", actual.RestartReason);
         Assert.Null(actual.EntryPoint);
         Assert.True(actual.SynchronousEntry);
     }

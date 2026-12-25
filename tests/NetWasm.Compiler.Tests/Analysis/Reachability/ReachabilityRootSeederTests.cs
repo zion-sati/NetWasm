@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Reachability;
@@ -42,6 +43,22 @@ public sealed class ReachabilityRootSeederTests
         // Only the invoked root enters its type as a call does.
         Assert.Contains(Method("Invoked").DeclaringType, _closure.Ledger.Types);
         Assert.Empty(_closure.Ledger.ImplicitExceptions);
+    }
+
+    // A program that runs may hold objects of a type that no method makes any more.
+    [Fact]
+    public void AnAllocatedTypeKeepsItsFinalizer()
+    {
+        var (_, plain) = World.Define("Test.Plain");
+        var (key, finalized) = World.Define("Test.Finalized", 0, "Finalize");
+        var finalizer = new MethodInstanceModel(Method("Finalize", "Test.Finalized"), finalized, [], MethodSignatureModel.Create(CliValueKind.Void));
+        World.Finalizers.Add(finalized, finalizer);
+
+        Seeder().Seed(_closure.Session, null, ReachabilityRoots.Empty with { AllocatedTypes = [plain, finalized] }, []);
+
+        Assert.Equal([KeyValuePair.Create(finalized, finalizer)], _closure.Ledger.Finalizers);
+        Assert.Equal(["Finalize"], _closure.Ledger.Pending.Select(method => method.Definition.Name));
+        Assert.Contains(key, _closure.Ledger.Types);
     }
 
     [Fact]

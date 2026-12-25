@@ -18,6 +18,7 @@ internal interface IRuntimeFunctionAppender
         MethodDefinitionModel? entryPoint,
         RuntimeInitializationPlan initialization,
         WasmEntryPointProfile entryPointProfile,
+        bool runsFinalizers,
         JavaScriptAsyncMethodBinding? asyncBinding,
         IDictionary<string, int> asyncHelperIndices,
         IFunctionIndexResolver functionIndices,

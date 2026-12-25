@@ -1857,7 +1857,7 @@ internal sealed class TypeDispatchReceiverFlows : NetWasm.Compiler.Analysis.Rece
     public NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow Create(ReachabilityLedger ledger,
         MethodDefinitionModel? entryPoint, IEnumerable<ProgramExport> exports, ReachabilityRoots roots) =>
         NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.Replay(
-            new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
+            new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
                 new Dictionary<string, NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.MethodCalls>()),
             static (_, _) => false, ledger,
             NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall,

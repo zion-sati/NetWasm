@@ -3,9 +3,14 @@
 
 namespace NetWasm.Compiler.Analysis;
 
-/// <summary>The kinds of program items beside those a method adds by itself (IMethodContributionItemReader numbers them).</summary>
+/// <summary>The kinds of the program items that calls, named types and runtime exceptions are (IMethodContributionItemReader numbers them all).</summary>
 internal static class ProgramItemKinds
 {
-    // A method the program has whose body the receiver flow never followed.
-    public const int Unfollowed = 23;
+    public const int RuntimeTypes = 1;
+    public const int ConstructedTypes = 2;
+    public const int CalledMethods = 6;
+    public const int NamedEntities = 7;
+    public const int Dispatches = 9;
+    public const int CallSites = 14;
+    public const int RuntimeExceptions = 15;
 }

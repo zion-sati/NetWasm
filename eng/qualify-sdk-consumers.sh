@@ -1444,39 +1444,27 @@ if [[ "$test_collectors" == false ]]; then
   assert_log_contains "$work_root/barebones-run.log" 'add(2, 40) = 42'
   assert_log_contains "$work_root/barebones-run.log" 'sum(1,2,3,4) = 10'
 
-  # A raw program that imports a host function its generated host has no writer for runs in the general host,
-  # by dotnet run and by Node.js.
-  create_consumer GeneralHost
-  cat > "$consumer_root/GeneralHost/Program.cs" <<'EOF'
+  # A raw program gets its arguments and waits for a timer, by dotnet run and by Node.js.
+  create_consumer RawProgram
+  cat > "$consumer_root/RawProgram/Program.cs" <<'EOF'
 using System;
-using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 
-var called = new TaskCompletionSource();
-using var pending = Host.QueueMicrotask(called.SetResult);
-await called.Task;
+await Task.Delay(1);
 Console.WriteLine(string.Join('|', args));
 Console.WriteLine(42);
-
-static partial class Host
-{
-    [JSImport("queue_microtask", "netwasm.host.v1")]
-    public static partial JSSubscription QueueMicrotask([JSMarshalAs<JSType.Function>] Action callback);
-}
 EOF
-  (cd "$consumer_root/GeneralHost" && run_log "$work_root/general-host-publish.log" \
-    dotnet publish GeneralHost.csproj -c Release --disable-build-servers --nologo -v:normal \
-      -p:NetWasmRawWasm=true -o "$consumer_root/publish/general-host")
-  assert_log_contains "$work_root/general-host-publish.log" \
-    'The general JavaScript host is used: the program calls the host function queue_microtask.'
-  assert_run_42 "$work_root/general-host-run.log" \
-    --project "$consumer_root/GeneralHost/GeneralHost.csproj" -c Release --no-build \
+  (cd "$consumer_root/RawProgram" && run_log "$work_root/raw-program-publish.log" \
+    dotnet publish RawProgram.csproj -c Release --disable-build-servers --nologo -v:normal \
+      -p:NetWasmRawWasm=true -o "$consumer_root/publish/raw-program")
+  assert_run_42 "$work_root/raw-program-run.log" \
+    --project "$consumer_root/RawProgram/RawProgram.csproj" -c Release --no-build \
     -p:NetWasmRawWasm=true -- first "two words"
-  assert_log_contains "$work_root/general-host-run.log" 'first|two words'
-  run_log "$work_root/general-host-node.log" \
-    "$node_override" "$consumer_root/publish/general-host/netwasm.host.mjs" first "two words"
-  assert_log_contains "$work_root/general-host-node.log" 'first|two words'
-  assert_log_contains "$work_root/general-host-node.log" 42
+  assert_log_contains "$work_root/raw-program-run.log" 'first|two words'
+  run_log "$work_root/raw-program-node.log" \
+    "$node_override" "$consumer_root/publish/raw-program/netwasm.host.mjs" first "two words"
+  assert_log_contains "$work_root/raw-program-node.log" 'first|two words'
+  assert_log_contains "$work_root/raw-program-node.log" 42
 
   # NetWasmWit items generate bindings during the build, here in a library:
   # a WIT file and a WIT package directory with its deps, both under paths with

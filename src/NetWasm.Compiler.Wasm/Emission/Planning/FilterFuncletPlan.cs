@@ -12,4 +12,8 @@ internal readonly record struct ExceptionClauseKey(StructuredExceptionGroupKey G
 // The module's filter functions, and the number of the one each filter clause calls.
 internal sealed record FilterFuncletPlan(
     ImmutableArray<FilterFunclet> Funclets,
-    IReadOnlyDictionary<ExceptionClauseKey, int> Ids);
+    IReadOnlyDictionary<ExceptionClauseKey, int> Ids)
+{
+    // By the names a later compile finds the filters by.
+    public ImmutableDictionary<string, int> Numbers { get; init; } = ImmutableDictionary<string, int>.Empty;
+}

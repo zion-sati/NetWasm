@@ -10,6 +10,7 @@ using System.IO.Hashing;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Threading.Tasks;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Kickoffs;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
@@ -17,8 +18,9 @@ namespace NetWasm.Compiler.Metadata.Inputs;
 public interface ICompilationInputReader
 {
     // This compile's inputs. An assembly's detail is read when its bytes differ from the
-    // last compile's or the last compile has none for it; otherwise it is carried over.
-    CompilationInputs Read(MetadataCompilationSnapshot snapshot, CompilationInputs previous);
+    // last compile's or the last compile has none for it; otherwise it is carried over. A patchable
+    // assembly's holds its definitions too.
+    CompilationInputs Read(MetadataCompilationSnapshot snapshot, CompilationInputs previous, IReadOnlySet<string> patchable);
 }
 
 /// <summary>
@@ -34,24 +36,28 @@ public sealed class CompilationInputReader : ICompilationInputReader
     private readonly IStateMachineKickoffFinder _kickoffs;
     private readonly IAsyncIteratorMemberFinder _iterators;
 
-    private readonly IEntityFingerprinterFactory _entities;
+    private readonly IAssemblyEntityFingerprinterFactory _entities;
     private readonly IAssemblyShapeFingerprinter _shapes;
     private readonly IMethodBodyContentWriter _bodies;
+    private readonly IKeptDefinitionReader _definitions;
 
     internal CompilationInputReader(IStateMachineKickoffFinder kickoffs, IAsyncIteratorMemberFinder iterators,
-        IEntityFingerprinterFactory entities, IAssemblyShapeFingerprinter shapes, IMethodBodyContentWriter bodies)
+        IAssemblyEntityFingerprinterFactory entities, IAssemblyShapeFingerprinter shapes, IMethodBodyContentWriter bodies,
+        IKeptDefinitionReader definitions)
     {
         _kickoffs = kickoffs ?? throw new ArgumentNullException(nameof(kickoffs));
         _iterators = iterators ?? throw new ArgumentNullException(nameof(iterators));
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
         _shapes = shapes ?? throw new ArgumentNullException(nameof(shapes));
         _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
     }
 
-    public CompilationInputs Read(MetadataCompilationSnapshot snapshot, CompilationInputs previous)
+    public CompilationInputs Read(MetadataCompilationSnapshot snapshot, CompilationInputs previous, IReadOnlySet<string> patchable)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(patchable);
         var assemblies = new AssemblyInputs[snapshot.Assemblies.Length];
         Parallel.For(0, assemblies.Length, index =>
         {
@@ -59,7 +65,9 @@ public sealed class CompilationInputReader : ICompilationInputReader
             var name = assembly.Identity.Name;
             var content = Fingerprint(assembly.Image);
             var before = previous.Find(name);
-            var detail = before is not null && before.Content == content && before.Detail is not null
+            // A patchable assembly's detail holds its tokens, which are another compile's own.
+            var detail = patchable.Contains(name) ? ReadDetail(assembly) with { Definitions = _definitions.Read(assembly, before?.Detail) }
+                : before is not null && before.Content == content && before.Detail is not null
                 ? before.Detail
                 : ReadDetail(assembly);
             assemblies[index] = new(name, content, detail);
@@ -76,7 +84,7 @@ public sealed class CompilationInputReader : ICompilationInputReader
     private AssemblyInputDetail ReadDetail(ManagedAssembly assembly)
     {
         var reader = assembly.Reader;
-        var entities = _entities.Create(reader);
+        var entities = _entities.Create(assembly);
         var bodies = new Dictionary<int, InputFingerprint>(reader.MethodDefinitions.Count);
         var body = new ArrayBufferWriter<byte>();
         // An async method compiled to a state machine compiles from its MoveNext too (StateMachineRewriter), so its
@@ -98,8 +106,9 @@ public sealed class CompilationInputReader : ICompilationInputReader
             {
                 _bodies.Write(body, reader, assembly.PortableExecutableReader.GetMethodBody(moveNext), entities);
             }
-            bodies[MetadataTokens.GetToken(handle)] = Fingerprint(body.WrittenSpan);
+            bodies[assembly.Tokens.Of(handle)] = Fingerprint(body.WrittenSpan);
         }
-        return new(_shapes.Fingerprint(assembly, entities), bodies.ToFrozenDictionary());
+        var shape = _shapes.Fingerprint(assembly, entities);
+        return new(shape.Whole, bodies.ToFrozenDictionary()) { ModuleShape = shape.Module };
     }
 }

@@ -1,0 +1,17 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+namespace NetWasm.Compiler.Metadata.Inputs.Definitions;
+
+/// <summary>
+/// A definition as a compile knew it: its token, its name when the C# compiler made it up, and a fingerprint of everything
+/// about it but its body, its name and what may be added to it.
+/// </summary>
+public readonly record struct KeptDefinition(int Token, string? GeneratedName, InputFingerprint Shape)
+{
+    // Its nullability annotations, which the C# compiler may move without an edit of it.
+    public InputFingerprint Annotations { get; init; }
+
+    // A field whose type had objects before an edit added it (FieldDefinitionModel.IsBesideObject).
+    public bool IsBesideObject { get; init; }
+}

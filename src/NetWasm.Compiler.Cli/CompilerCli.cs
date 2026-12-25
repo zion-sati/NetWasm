@@ -102,6 +102,7 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddSingleton<ILazyPieceWriter, LazyPieceWriter>();
         services.AddSingleton<IManagedCompilerOptimizationOverridesParser, ManagedCompilerOptimizationOverridesParser>();
         services.AddSingleton<ICallReplacementListReader, CallReplacementListReader>();
+        services.AddSingleton<IRestartReporter, RestartReporter>();
         services.AddSingleton<ITextFileReader, SystemTextFileReader>();
         services.AddSingleton<ITextFileWriter, SystemTextFileWriter>();
         services.AddSingleton<IBinaryFileWriter, SystemBinaryFileWriter>();

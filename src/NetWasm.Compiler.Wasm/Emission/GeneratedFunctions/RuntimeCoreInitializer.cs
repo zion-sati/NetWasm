@@ -14,10 +14,9 @@ internal sealed class RuntimeCoreInitializer(
     IRuntimeImportResolver runtimeImports,
     IAddressInstructionEmitter addresses) : IRuntimeCoreInitializer
 {
-    public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, PatchReserve reserve)
+    public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, int? typeCapacity)
     {
-        ArgumentNullException.ThrowIfNull(reserve);
-        var typeCapacity = descriptors.TypeDescriptors
+        var capacity = typeCapacity ?? descriptors.TypeDescriptors
             .Select(descriptor => descriptor.TypeId)
             .Concat(descriptors.ConstructedTypeDescriptors.Select(
                 descriptor => descriptor.TypeId))
@@ -26,11 +25,11 @@ internal sealed class RuntimeCoreInitializer(
             .Concat(descriptors.MetadataTypeDescriptors.Select(
                 descriptor => descriptor.TypeId))
             .DefaultIfEmpty(0)
-            .Max() + 1 + reserve.TypeIds;
+            .Max() + 1;
         addresses.Emit(code.Instructions, staticDataEnd);
         code.Instructions.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(typeCapacity)));
+            WasmInstructionOperand.Signed(capacity)));
         code.Instructions.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(

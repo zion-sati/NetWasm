@@ -61,6 +61,16 @@ internal sealed class ReachabilityRootSeeder(
         {
             session.VisitInvokedRoot(_methodRepository.GetMethod(method), "invoked method root");
         }
+        foreach (var type in roots.RuntimeTypes.Concat(roots.AllocatedTypes))
+        {
+            session.AddRuntimeType(type);
+            session.AddConstructedType(type, retainElementModifierIdentity: true);
+        }
+        foreach (var type in roots.AllocatedTypes)
+        {
+            session.AddAllocatedType(type);
+            session.AddFinalizer(type);
+        }
         if (entryPoint is not null)
         {
             session.Enqueue(entryPoint);

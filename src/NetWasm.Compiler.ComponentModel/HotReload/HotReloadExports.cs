@@ -11,9 +11,15 @@ public static class HotReloadExports
     /// <summary>The module a patch names in its imports, which the running instance's exports are given for.</summary>
     public const string Module = "netwasm.hotreload";
 
-    /// <summary>The function table: slot N holds the application module's function N, and a patch adds slots.</summary>
+    /// <summary>The custom section of a module and of a patch that says which build each is (<see cref="HotReloadBuild"/>), as JSON.</summary>
+    public const string BuildSection = Prefix + "build";
+
+    /// <summary>The function table: slot N holds the application module's function N, and those after its last are a patch's to fill.</summary>
     public const string Table = Prefix + "table";
     public const string Memory = Prefix + "memory";
+
+    /// <summary>Tells the program's update handlers that it has an edit; a program without handlers does not export it.</summary>
+    public const string Updated = Prefix + "updated";
 
     /// <summary>The exported tags and globals, each followed by its index.</summary>
     public const string Tag = Prefix + "tag";

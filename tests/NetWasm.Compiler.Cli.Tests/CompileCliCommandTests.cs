@@ -360,15 +360,17 @@ public sealed class CompileCliCommandTests
         var files = new Files("list.txt", "");
         var lists = new CallReplacementListReader();
         var console = new LinesConsole();
+        var restarts = new RestartReporter(console);
 
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, files, lists, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, files, lists, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, files, lists, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, files, lists, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, files, lists, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!, lists, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, null!, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, null!));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, files, lists, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, files, lists, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, files, lists, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, files, lists, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, files, lists, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!, lists, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, null!, restarts, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, restarts, null!));
+        Assert.Throws<ArgumentNullException>("restarts", () => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, null!, console));
     }
 
     [Fact]
@@ -430,6 +432,17 @@ public sealed class CompileCliCommandTests
         Assert.Null(harness.Sessions.Options!.MetricsObserver);
     }
 
+    // Once the build's files are written.
+    [Fact]
+    public void SaysWhyARunningAppStartsAgain()
+    {
+        var harness = new Harness(entryPoint: null, CliTestData.Compilation() with { RestartReason = "Shape is gone" });
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.Equal(["NetWasm: Hot reload starts the app again: Shape is gone."], harness.Console.Lines);
+    }
+
     internal sealed class LinesConsole : IConsole
     {
         public List<string> Lines { get; } = [];
@@ -445,7 +458,7 @@ public sealed class CompileCliCommandTests
             Sessions = new RecordingSessionFactory(compilation ?? CliTestData.Compilation());
             Command = new CompileCliCommand(
                 Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(),
-                new ManagedOptimizationModeResolver(), files ?? new Files("none", ""), new CallReplacementListReader(), Console);
+                new ManagedOptimizationModeResolver(), files ?? new Files("none", ""), new CallReplacementListReader(), new RestartReporter(Console), Console);
         }
 
         public RecordingEntryPointReader EntryPoints { get; }

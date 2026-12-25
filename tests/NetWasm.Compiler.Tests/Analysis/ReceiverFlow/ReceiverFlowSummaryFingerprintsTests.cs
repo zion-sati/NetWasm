@@ -20,7 +20,7 @@ public sealed class ReceiverFlowSummaryFingerprintsTests
 
         var (name, fingerprint) = Assert.Single(fingerprints.Fingerprints);
         Assert.Equal(body.Method.CanonicalName, name);
-        Assert.Equal(ReceiverFlowFingerprint.OfGraph(name, summary), fingerprint);
+        Assert.Equal(ReceiverFlowFingerprint.Of(name, summary), fingerprint);
     }
 
     [Fact]

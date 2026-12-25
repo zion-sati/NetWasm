@@ -25,12 +25,12 @@ internal sealed class FieldDefinitionReader : IFieldDefinitionReader
         ArgumentNullException.ThrowIfNull(tables);
         var reader = tables.Reader;
         var field = reader.GetFieldDefinition(handle);
-        var key = new EntityKey(tables.Identity, MetadataTokens.GetToken(handle));
+        var key = new EntityKey(tables.Identity, tables.Tokens.Of(handle));
         var type = field.DecodeSignature(tables.Signatures, genericContext: null);
         var access = field.Attributes & FieldAttributes.FieldAccessMask;
         var literal = tables.Constants.TryGetValue(key.MetadataToken, out var constant) ? _literals.Read(reader, constant, key) : null;
         var marshalling = _marshalling.Read(reader, field);
-        return new FieldDefinitionModel(key, declaringType, reader.GetString(field.Name), type,
+        return new FieldDefinitionModel(key, declaringType, tables.Names.Of(handle, reader.GetString(field.Name)), type,
             (field.Attributes & FieldAttributes.Static) != 0)
         {
             LiteralValue = literal,
@@ -43,6 +43,7 @@ internal sealed class FieldDefinitionReader : IFieldDefinitionReader
             MarshalAsArraySubType = marshalling.ArraySubType,
             IsPrivate = access == FieldAttributes.Private,
             IsPublic = access == FieldAttributes.Public,
+            IsBesideObject = tables.FieldsBesideObjects.Contains(key.MetadataToken),
         };
     }
 }

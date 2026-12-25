@@ -6,12 +6,15 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StaticData;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
 internal sealed class StaticInitializerFunctionPlanner(
     ITypeDescriptorSource descriptors,
-    ITypeRepository types) : IStaticInitializerFunctionPlanner
+    ITypeRepository types,
+    IStaticDataAllocatorFactory allocators) : IStaticInitializerFunctionPlanner
 {
     public ModuleDataPlan Build(WasmEmissionRequest request, WasmModulePlan functions, ModuleDataPlan data)
     {
@@ -37,20 +40,22 @@ internal sealed class StaticInitializerFunctionPlanner(
             StaticInitializerGuards = guards.ToImmutable(),
             StaticInitializerFunctions = new(initializers.ToImmutable(), null),
         };
-        return request.Barebones ? planned : WithFailure(planned, next);
+        return request.Barebones ? planned : WithFailure(planned, next, request.Numbers);
     }
 
-    private ModuleDataPlan WithFailure(ModuleDataPlan data, int functionIndex)
+    private ModuleDataPlan WithFailure(ModuleDataPlan data, int functionIndex, ProgramNumbers numbers)
     {
         var exception = descriptors.TypeDescriptors.Single(descriptor =>
             types.GetTypeDefinition(descriptor.Type).FullName == "System.Exception");
         var metadata = new byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(metadata, exception.TypeId);
-        var metadataAddress = checked((data.StaticDataEnd + 3) & ~3);
+        var space = new StaticDataSpace(data.StaticDataEnd) { Kept = numbers.StaticData };
+        var metadataAddress = allocators.Create(space).Allocate(new(StaticDataKind.StaticInitializerFailure, ""), metadata.Length, sizeof(int));
         return data with
         {
             DataSegments = data.DataSegments.Add(new(metadataAddress, [.. metadata])),
-            StaticDataEnd = checked(metadataAddress + metadata.Length),
+            Placements = [.. data.Placements, .. space.Placed],
+            StaticDataEnd = space.Next,
             StaticInitializerFunctions = data.StaticInitializerFunctions! with { Failure = new(metadataAddress, functionIndex) },
         };
     }

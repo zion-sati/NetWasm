@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
@@ -38,7 +39,7 @@ public sealed class SharedArrayTargetDataBuilderTests
             constructed.ToImmutableDictionary(), new(), target, 0, 0, 0, 0);
         var state = new ManagedStaticDataBuildState();
 
-        new SharedArrayTargetDataBuilder(program, new Definitions(), types, target, state).Build();
+        new SharedArrayTargetDataBuilder(program, new Definitions(), types, target, state, new StaticDataAllocator(state.Space)).Build();
 
         var data = Assert.Single(state.Segments).Data;
         int[] words = [.. Enumerable.Range(0, data.Length / sizeof(int)).Select(index =>

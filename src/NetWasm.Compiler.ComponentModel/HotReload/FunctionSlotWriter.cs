@@ -33,7 +33,7 @@ internal sealed class FunctionSlotWriter(
         ArgumentNullException.ThrowIfNull(request.Module);
         var bytes = request.Module;
         var module = WasmMergeModule.Parse(new WasmMergeInput("application", bytes));
-        var plan = _planner.Plan(module, request.SlottedFunctions);
+        var plan = _planner.Plan(module, request.SlottedFunctions, request.ReservedSlots);
         var output = new WasmMergeSink(bytes.Length + bytes.Length / 4);
         output.Write(WasmBinaryFormat.Header);
         // The sections every slotted module has, written before the first that follows them where the module has none.
@@ -90,7 +90,7 @@ internal sealed class FunctionSlotWriter(
         foreach (var table in module.Tables) section.Write(module.Bytes.AsSpan(table.Start, table.Length));
         section.Byte(FunctionReference);
         section.Byte(NoMaximum);
-        section.Unsigned(plan.Functions);
+        section.Unsigned(plan.Slots);
         return section;
     }
 

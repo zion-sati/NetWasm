@@ -22,8 +22,13 @@ internal sealed class CompilationKeeper(
     public void Keep(CompilerOptions options, CompilationInputObservation? inputs, EarlyCutoffEmission? cutoff, CompiledUnitState? units,
         ReachableProgram program, ModuleCompilationResult module, RuntimeTypeSymbolTable typeSymbols)
     {
+        ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(typeSymbols);
-        _inputRecorder.Record(cutoff is null || inputs is null ? inputs : inputs with { Report = inputs.Report + cutoff.Account }, program);
+        _inputRecorder.Record(inputs is null ? null : inputs with
+        {
+            Report = inputs.Report + cutoff?.Account,
+            StartsAgain = module.RestartReason is not null,
+        }, program);
         // The compile is kept for the next to patch once its facts are known.
         if (units is not { Directory: { } directory, Kept: { } kept })
             return;

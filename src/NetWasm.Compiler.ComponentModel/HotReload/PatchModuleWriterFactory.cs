@@ -5,5 +5,5 @@ namespace NetWasm.Compiler.ComponentModel.HotReload;
 
 public static class PatchModuleWriterFactory
 {
-    public static IPatchModuleWriter Create() => new PatchModuleWriter(new SlottedCallRewriter(), new StaticDataWriter());
+    public static IPatchModuleWriter Create() => new PatchModuleWriter(new SlottedCallRewriter(), new StaticDataWriter(), new PatchStartWriter());
 }

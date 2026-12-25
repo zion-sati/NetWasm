@@ -28,8 +28,7 @@ public sealed class NativeRuntimeMaterializationIntegrationTests
         Assert.Collection(finalization.GetProperty("parameters").EnumerateArray(),
             value => Assert.Equal("ptr", value.GetString()),
             value => Assert.Equal("i32", value.GetString()));
-        Assert.Collection(finalization.GetProperty("results").EnumerateArray(),
-            value => Assert.Equal("i32", value.GetString()));
+        Assert.Empty(finalization.GetProperty("results").EnumerateArray());
     }
 
     // The compiler's null-check planner takes an address up to 64 KiB above one an access went through as not 0

@@ -23,6 +23,7 @@ public sealed class LayoutServiceCollectionExtensionsTests
             typeof(IExplicitValueLayoutResolver),
             typeof(IValueLayoutResolverFactory),
             typeof(IValueLayoutProviderFactory),
+            typeof(ITypeIdNumbererFactory),
             typeof(IManagedTypeLayoutCompilerFactory),
             typeof(IManagedObjectLayoutBuilderFactory),
             typeof(IExceptionTypeNameResolver),

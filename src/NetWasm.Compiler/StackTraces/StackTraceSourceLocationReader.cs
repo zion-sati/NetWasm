@@ -74,7 +74,7 @@ internal sealed class StackTraceSourceLocationReader(
                          .Select(method => (
                              Method: method,
                              Row: MetadataTokens.GetRowNumber(
-                                 (MethodDefinitionHandle)MetadataTokens.Handle(
+                                 (MethodDefinitionHandle)assembly.Tokens.Handle(
                                      (method.StateMachineMoveNext ?? method.AsyncIteratorMoveNext ?? method.Key)
                                      .MetadataToken))))
                          .Where(item => HasMethodDebugInformation(

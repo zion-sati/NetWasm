@@ -173,7 +173,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
                 throw new InvalidOperationException($"factory failure {index}");
             var disposable = new TrackedDisposable();
             Disposables.Enqueue(disposable);
-            return new(disposable, null!, null!,
+            return new(disposable, null!, null!, null!,
                 new MethodBufferedLogger(
                     NullLogger<WasmModuleEmitterFactory>.Instance));
         }

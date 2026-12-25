@@ -40,6 +40,14 @@ public sealed class EditedFlowCallPairerTests
         Assert.Empty(calls.Calls);
     }
 
+    // The last compile lists no calls where none waits for the flow.
+    [Fact]
+    public void CallsDispatchedByTheirDeclaringTypePairNothing()
+    {
+        Assert.True(Pair([Site(4, Virtual)], [], ReceiverFlowDispatchPolicy.NoCall).Holds(out var calls, out _));
+        Assert.Empty(calls.Calls);
+    }
+
     [Fact]
     public void AnotherNumberOfCallsDoesNotPair()
     {
@@ -58,11 +66,12 @@ public sealed class EditedFlowCallPairerTests
     private static DispatchCallSiteModel Site(int offset, MethodInstanceModel declaration) =>
         new(Caller.CanonicalName, offset, declaration, []);
 
-    private static CutoffFinding<EditedFlowCalls> Pair(DispatchCallSiteModel[] sites, ImmutableArray<FlowSiteRecord> before) =>
+    private static CutoffFinding<EditedFlowCalls> Pair(DispatchCallSiteModel[] sites, ImmutableArray<FlowSiteRecord> before,
+        ReceiverFlowDispatchPolicy dispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall) =>
         new EditedFlowCallPairer().Pair(EditedMethodFixtures.Edited(sites, EditedMethodFixtures.Analysis(Caller)),
             new Dictionary<string, MethodContributionRecord>
             {
                 [Caller.CanonicalName] = new("App", 0x06000001, default) { FlowSites = before },
             },
-            EditedMethodFixtures.Preparation());
+            EditedMethodFixtures.Preparation(dispatch));
 }

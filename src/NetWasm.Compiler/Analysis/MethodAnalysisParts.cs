@@ -455,11 +455,11 @@ internal sealed class MethodAnalysisParts
 
 /// <summary>A method analyzer, and a planner of the sites of what it analyzed.</summary>
 internal sealed class StandaloneMethodAnalysis(IReachableMethodAnalyzer analyzer, IAnalyzedSitePlanner sites,
-    ReceiverFlow.IReceiverFlowFingerprinter flowFingerprints)
+    IMethodContributionReader contributions)
 {
     public IReachableMethodAnalyzer Analyzer { get; } = analyzer;
     public IAnalyzedSitePlanner Sites { get; } = sites;
-    public ReceiverFlow.IReceiverFlowFingerprinter FlowFingerprints { get; } = flowFingerprints;
+    public IMethodContributionReader Contributions { get; } = contributions;
 }
 
 internal interface IStandaloneMethodAnalyzerFactory
@@ -538,6 +538,9 @@ internal sealed class StandaloneMethodAnalyzerFactory(
             new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys, parts.RememberedRelationships), parts.DispatchTargets,
             new DispatchSiteTargetSelector(parts.Relationships, parts.RelationshipKeys),
             typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys, optimizationSettings.ProgramTypes),
-            optimizationSettings.ProgramTypes), parts.FlowFingerprints);
+            optimizationSettings.ProgramTypes),
+            optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
+                ? new OwnContributionReader()
+                : new ReceiverFlow.FlowContributionReader(parts.FlowFingerprints));
     }
 }

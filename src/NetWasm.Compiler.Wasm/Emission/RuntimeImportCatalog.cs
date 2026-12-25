@@ -127,6 +127,8 @@ internal enum RuntimeImportSymbol
     StartupSnapshotBegin,
     StartupSnapshotResume,
     CheckedAccess,
+    StackTraceRenameSymbol,
+    ExtendTypes,
 }
 
 internal readonly record struct RuntimeImportBinding(
@@ -215,5 +217,7 @@ internal sealed class RuntimeImportCatalog : IRuntimeImportResolver
             IncludeSharedArrays: true,
             IncludeDispatchMissReport: true,
             IncludeStartupSnapshot: true,
-            IncludeCheckedAccess: true);
+            IncludeCheckedAccess: true,
+            IncludeStackTraceRenaming: true,
+            IncludeTypeExtension: true);
 }

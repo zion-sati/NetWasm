@@ -23,9 +23,9 @@ internal sealed class FrameworkMethodContractValidator(IMetadataAssemblyResolver
         var source = binding.OriginalSource ?? _assemblies.Resolve(binding.Original.Key.Assembly);
         var target = _assemblies.Resolve(binding.Target.Key.Assembly);
         var original = source.Reader.GetMethodDefinition(
-            (MethodDefinitionHandle)MetadataTokens.EntityHandle(binding.Original.Key.MetadataToken));
+            (MethodDefinitionHandle)source.Tokens.Handle(binding.Original.Key.MetadataToken));
         var replacement = target.Reader.GetMethodDefinition(
-            (MethodDefinitionHandle)MetadataTokens.EntityHandle(binding.Target.Key.MetadataToken));
+            (MethodDefinitionHandle)target.Tokens.Handle(binding.Target.Key.MetadataToken));
         if (!PreservesAccess(original.Attributes, replacement.Attributes, source.Identity == target.Identity))
             throw Incompatible(binding, "the method does not preserve a public or protected contract");
         var dispatch = MethodAttributes.Static | MethodAttributes.Virtual;
@@ -82,7 +82,7 @@ internal sealed class FrameworkMethodContractValidator(IMetadataAssemblyResolver
     }
 
     private static SignatureTypeProvider Provider(MetadataAssemblySnapshot source) =>
-        SignatureTypeProviderFactory.Create(source.Identity, source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true);
+        SignatureTypeProviderFactory.Create(source.Identity, source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true, names: source.Names);
 
     private static CliTypeIdentity DecodeConstraint(MetadataAssemblySnapshot source,
         SignatureTypeProvider provider, GenericParameterConstraintHandle handle)

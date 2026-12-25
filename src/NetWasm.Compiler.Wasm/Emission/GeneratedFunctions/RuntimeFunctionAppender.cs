@@ -32,6 +32,7 @@ internal sealed class RuntimeFunctionAppender(
         MethodDefinitionModel? entryPoint,
         RuntimeInitializationPlan initialization,
         WasmEntryPointProfile entryPointProfile,
+        bool runsFinalizers,
         JavaScriptAsyncMethodBinding? asyncBinding,
         IDictionary<string, int> asyncHelperIndices,
         IFunctionIndexResolver functionIndices,
@@ -90,10 +91,10 @@ internal sealed class RuntimeFunctionAppender(
         functions.Add(new WasmFunctionDefinition(
             RuntimeAbi.ManagedFinalizerDispatcher,
             WasmFunctionType.Create(
-                CliValueKind.I4,
+                CliValueKind.Void,
                 CliValueKind.ManagedReference,
                 CliValueKind.I4),
-            finalizers.Emit(finalizableTypes, functionIndices)));
+            finalizers.Emit(finalizableTypes, initialization.RuntimeImportSelection, functionIndices)));
         AddBoundary(
             functions,
             importCount,
@@ -105,8 +106,7 @@ internal sealed class RuntimeFunctionAppender(
 
         if (entryPoint is null)
         {
-            return new(filterDispatcherIndex, finalizerDispatcherIndex, null,
-                finalizableTypes.Length != 0);
+            return new(filterDispatcherIndex, finalizerDispatcherIndex, null);
         }
 
         int entryPointIndex;
@@ -131,7 +131,7 @@ internal sealed class RuntimeFunctionAppender(
                 null,
                 null,
                 initialization,
-                finalizableTypes.Length != 0,
+                runsFinalizers,
                 true,
                 ManagedBoundaryKind.ProcessEntryPoint,
                 functionIndices,
@@ -161,7 +161,7 @@ internal sealed class RuntimeFunctionAppender(
                     null,
                     null,
                     initialization,
-                    finalizableTypes.Length != 0,
+                    runsFinalizers,
                     true,
                     ManagedBoundaryKind.ProcessEntryPoint,
                     functionIndices,
@@ -177,7 +177,7 @@ internal sealed class RuntimeFunctionAppender(
                 entryPoints.Emit(
                     entryPoint,
                     initialization,
-                    finalizableTypes.Length != 0,
+                    runsFinalizers,
                     functionIndices,
                     reportTerminalExceptions: false)));
         }
@@ -185,8 +185,7 @@ internal sealed class RuntimeFunctionAppender(
         return new(
             filterDispatcherIndex,
             finalizerDispatcherIndex,
-            entryPointIndex,
-            finalizableTypes.Length != 0);
+            entryPointIndex);
     }
 
     private void AddBoundary(

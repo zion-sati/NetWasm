@@ -71,9 +71,11 @@ public sealed class PageHostChoiceTests
     [Fact]
     public void AListOfFilesChoosesTheGeneratedHostsDescription()
     {
-        var writer = new PageModuleBuildWriter(new Named("manifest"), new Named("listed"));
+        var writer = new PageModuleBuildWriter(new Named("manifest"), new Named("listed"), new Named("latest"), new Named("latest files"));
         Assert.Equal("manifest", writer.Write(Module).Name);
         Assert.Equal("listed", writer.Write(Module with { HostFiles = [] }).Name);
+        Assert.Equal("latest", writer.Write(Module with { OpensLatestBuild = true }).Name);
+        Assert.Equal("latest files", writer.Write(Module with { OpensLatestBuild = true, HostFiles = [] }).Name);
     }
 
     [Fact]
@@ -82,12 +84,19 @@ public sealed class PageHostChoiceTests
         var named = new Named("a writer");
         Assert.Throws<ArgumentNullException>("general", () => new PageHostSourceWriter(null!, named));
         Assert.Throws<ArgumentNullException>("generated", () => new PageHostSourceWriter(named, null!));
-        Assert.Throws<ArgumentNullException>("manifest", () => new PageModuleBuildWriter(null!, named));
-        Assert.Throws<ArgumentNullException>("listed", () => new PageModuleBuildWriter(named, null!));
+        Assert.Throws<ArgumentNullException>("manifest", () => new PageModuleBuildWriter(null!, named, named, named));
+        Assert.Throws<ArgumentNullException>("listed", () => new PageModuleBuildWriter(named, null!, named, named));
+        Assert.Throws<ArgumentNullException>("latest", () => new PageModuleBuildWriter(named, named, null!, named));
+        Assert.Throws<ArgumentNullException>("latestFiles", () => new PageModuleBuildWriter(named, named, named, null!));
+        Assert.Throws<ArgumentException>("name", () => new LatestPageBuildWriter(" "));
         IPageHostSourceWriter[] hosts = [new PageHostSourceWriter(named, named), new GeneralPageHostWriter(), new GeneratedPageHostWriter("host.mjs"),
             new CustomHostSourceWriter(), new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>())];
         Assert.All(hosts, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
-        IPageModuleBuildWriter[] builds = [new PageModuleBuildWriter(named, named), new ManifestPageBuildWriter(), new ListedPageBuildWriter(new HostFileListWriter())];
+        IPageModuleBuildWriter[] builds =
+        [
+            new PageModuleBuildWriter(named, named, named, named), new ManifestPageBuildWriter(), new ListedPageBuildWriter(new HostFileListWriter()),
+            new LatestPageBuildWriter("startup"),
+        ];
         Assert.All(builds, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
         Assert.Throws<ArgumentNullException>(() => new GeneratedPageHostWriter("host.mjs").Write(Host));
         Assert.Throws<ArgumentNullException>(() => new CustomHostSourceWriter().Write(Host));

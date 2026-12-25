@@ -87,7 +87,9 @@ public sealed class LoopInvariantReadHoisterShapeTests
     // return, a try in the body or around the loop, a rethrow and a filter (its type test reads the exception), a
     // struct-typed read, an addressed field, a generic instantiation's field, a static whose initializer runs after a
     // read in the condition or in the body, two reads a division joins, the same read twice, a read only one arm of a
-    // conditional makes, and a condition that can throw, which no loop is. A call or store on a path that leaves the
+    // conditional makes, and a condition that can throw before its read, which may then never run. A foreach over a list, whose
+    // MoveNext is inlined into the test, reads the list's fields once, unless the loop may change the list; such a loop has
+    // two versions, and each keeps its reads. A call or store on a path that leaves the
     // loop (a break, a return, a throw caught outside it) changes nothing the loop reads again; one on a path that goes
     // on (a continue, an exception caught in the loop, a test that may break or go on) keeps every read. An inner loop moves a read through a slot an
     // outer loop's moved read found not null to its own entry, which is in the outer loop, and keeps one through a slot
@@ -129,6 +131,10 @@ public sealed class LoopInvariantReadHoisterShapeTests
     [InlineData("call-then-continue", "Count,Value")]
     [InlineData("call-then-break-test", "Count,Value")]
     [InlineData("throwing-test", "Count")]
+    [InlineData("throw-past-a-read-in-the-test", "")]
+    [InlineData("list", "")]
+    [InlineData("list-counted", "")]
+    [InlineData("list-changed", "_items,_items,_size,_size,_version,_version")]
     [InlineData("claimed-static", "Value")]
     [InlineData("exposed-pointer", "isinst")]
     [InlineData("overwrite-order", "A")]
@@ -183,6 +189,10 @@ public sealed class LoopInvariantReadHoisterShapeTests
         // A test for a value type pushes a box, which the loop keeps.
         ["value-type-test"] = "object o = count > 5 ? count : myClass1; int sum = 0; for (int i = 0; i < count; i++) { if (o is int) sum++; } return sum;",
         ["throwing-test"] = "int sum = 0; for (int i = 0; i < (count > 0 ? holder.Count : throw new System.InvalidOperationException()); i++) sum++; return sum;",
+        ["throw-past-a-read-in-the-test"] = "int sum = 0; for (int i = 0; i < holder.Count && i < (i < 1000000 ? holder.Value : throw null!); i++) sum++; return sum;",
+        ["list"] = "int sum = 0; foreach (var number in numbers) sum += number; return sum;",
+        ["list-counted"] = "int sum = 0; foreach (var number in numbers) { if (number == count) sum++; } return sum;",
+        ["list-changed"] = "int sum = 0; foreach (var number in numbers) { if (number == count) Touch(); sum += number; } return sum;",
     };
 
     // The hoisters run once before the array loop passes as well as after them, so a loop copying one row of a jagged
@@ -312,6 +322,7 @@ public sealed class LoopInvariantReadHoisterShapeTests
             {
                 public static int InnerIterationCount = 100;
                 public static object myClass1 = new MyClass1();
+                public static System.Collections.Generic.List<int> numbers = [1, 2, 3];
 
                 public static int Run(int count)
                 {

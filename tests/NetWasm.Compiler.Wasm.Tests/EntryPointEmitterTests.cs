@@ -435,10 +435,12 @@ public sealed class EntryPointEmitterTests
             layouts,
             imports,
             CreateEntryRuntimeInitializer(),
-            terminal,
-            new ManagedTerminalTrapBoundaryEmitter(
-                layouts,
-                new ExceptionPayloadBlockEmitter(layouts)),
+            new UnhandledExceptionBoundaryEmitter(
+                imports,
+                terminal,
+                new ManagedTerminalTrapBoundaryEmitter(
+                    layouts,
+                    new ExceptionPayloadBlockEmitter(layouts))),
             new GeneratedFunctionWriterFactory());
     }
 }

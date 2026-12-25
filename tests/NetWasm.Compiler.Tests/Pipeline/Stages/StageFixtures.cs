@@ -32,8 +32,8 @@ internal static class StageFixtures
 
     public static CompilationLayouts Layouts { get; } = new(EmissionFixtures.Layouts());
 
-    public static CompilationEmission Emission { get; } = new(new WasmModuleEmissionResult([41, 42], 96, [], []),
-        new([], []), new([], [], []), readsTypeNames: false);
+    public static CompilationEmission Emission { get; } = new(new([], []), new([], [], []), readsTypeNames: false,
+        new(new WasmModuleEmissionResult([41, 42], 96, [], [])), NetWasm.Compiler.Core.Numbering.ProgramNumbers.None);
 
     public static CompilationRun Run(CompilerOptions? options = null) => new(options ?? EmissionFixtures.Options, null);
 

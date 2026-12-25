@@ -142,7 +142,8 @@ IModuleDataPlanner moduleDataPlanner,
 ISymbolBuildIdCalculator buildIds,
 IStructuredMethodEmissionPlanner methodEmissions,
 IStaticInitializerFunctionPlanner staticInitializers,
-IJSImportForwarderPlanner jsImportForwarders) : IWasmModuleTargetFactory
+IJSImportForwarderPlanner jsImportForwarders,
+IFunctionNumberer functionNumbers) : IWasmModuleTargetFactory
 {
     public WasmModuleTarget Create(WasmEmissionRequest request)
     {
@@ -165,11 +166,17 @@ IJSImportForwarderPlanner jsImportForwarders) : IWasmModuleTargetFactory
                     (plan.StackTraceMethods.Symbols.IsEmpty ? 0 : SidecarDescriptor.MethodSymbolsFlag),
                     buildId,
                     sidecars.ProgramFileName)
-                : null));
+                : null,
+            request.Numbers));
+        var running = functionNumbers.Number(plan, moduleData, request.Numbers);
         return new(
             request,
-            plan,
-            moduleData with { StaticDataEnd = checked(moduleData.StaticDataEnd + request.PatchReserve.DataBytes) },
+            running.IsEmpty ? plan : plan with { FunctionIndices = plan.FunctionIndices with { RunningIndices = running } },
+            moduleData with
+            {
+                NextAddress = moduleData.StaticDataEnd,
+                StaticDataEnd = request.Numbers.EndAddress ?? checked(moduleData.StaticDataEnd + request.PatchReserve.DataBytes),
+            },
             request.HostCallbacks.ToImmutableDictionary(
                 callback => (callback.ImportMethod, callback.ParameterIndex)))
         {

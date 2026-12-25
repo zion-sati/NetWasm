@@ -17,6 +17,7 @@ internal static class LayoutServiceCollectionExtensions
             ValueLayoutResolverFactory>();
         services.AddSingleton<IValueLayoutProviderFactory,
             ValueLayoutProviderFactory>();
+        services.AddSingleton<ITypeIdNumbererFactory, TypeIdNumbererFactory>();
         services.AddSingleton<IManagedTypeLayoutCompilerFactory,
             ManagedTypeLayoutCompilerFactory>();
         services.AddSingleton<IManagedObjectLayoutBuilderFactory,

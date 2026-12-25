@@ -5,7 +5,9 @@ using System.Collections.Frozen;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
@@ -28,40 +30,36 @@ public sealed class MissingProgramItemFinderTests
         Assert.Equal($"{Method.CanonicalName} adds B, which the program does not have",
             Find([Adds((1, "A")), Adds((1, "A"), (1, "B"), (2, "C"))], (1, "A")));
 
-    // By a call or by a delegate made to it.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AMethodTheFlowDidNotFollowIsNotCalled(bool call)
-    {
-        var called = EditedMethodFixtures.Method(0x06000002);
-        var edited = Adds((1, "A"));
-        edited = edited with
-        {
-            Instructions = call
-                ? edited.Instructions with { Methods = [new(CilOperation.Call, called)] }
-                : edited.Instructions with { CallableMethods = [called] },
-        };
-
-        Assert.Null(Find([edited], (1, "A")));
-        Assert.Equal($"{Method.CanonicalName} calls {called.CanonicalName}, which the program's receiver flow did not follow",
-            Find([edited], (1, "A"), (ProgramItemKinds.Unfollowed, called.CanonicalName)));
-    }
-
     // A type the program names in one way is not there in another.
     [Fact]
     public void AnItemOfAnotherKindIsMissing() =>
         Assert.Equal($"{Method.CanonicalName} adds A, which the program does not have", Find([Adds((2, "A"))], (1, "A")));
 
+    // One reader tells calls the program has functions for, another types it lays out.
+    [Fact]
+    public void AnItemHeldUnderAnotherNameIsNoObstacle()
+    {
+        IHeldItemReader[] held = [new Held(Hasher.Hash(6, "Callee")), new Held(Hasher.Hash(1, "Type"))];
+
+        Assert.Null(Find(held, [Adds((6, "Callee"), (1, "Type"))]));
+        Assert.Equal($"{Method.CanonicalName} adds Other, which the program does not have", Find(held, [Adds((6, "Callee"), (6, "Other"))]));
+    }
+
     [Fact]
     public void RejectsWhatItNeedsAndIsNotGiven()
     {
-        var finder = new MissingProgramItemFinder(new Items(), Hasher);
+        var finder = new MissingProgramItemFinder(new Items(), Hasher, []);
+        var none = FrozenSet<InputFingerprint>.Empty;
+        var program = EditedMethodFixtures.Program();
+        var metadata = EditedMethodFixtures.Metadata();
 
-        Assert.Equal("edited", Assert.Throws<ArgumentNullException>(() => finder.Find(null!, FrozenSet<InputFingerprint>.Empty)).ParamName);
-        Assert.Equal("program", Assert.Throws<ArgumentNullException>(() => finder.Find([], null!)).ParamName);
-        Assert.Equal("items", Assert.Throws<ArgumentNullException>(() => new MissingProgramItemFinder(null!, Hasher)).ParamName);
-        Assert.Equal("hasher", Assert.Throws<ArgumentNullException>(() => new MissingProgramItemFinder(new Items(), null!)).ParamName);
+        Assert.Throws<ArgumentNullException>("edited", () => finder.Find(null!, none, program, metadata));
+        Assert.Throws<ArgumentNullException>("items", () => finder.Find(EditedMethodFixtures.Edited(), null!, program, metadata));
+        Assert.Throws<ArgumentNullException>("program", () => finder.Find(EditedMethodFixtures.Edited(), none, null!, metadata));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(EditedMethodFixtures.Edited(), none, program, null!));
+        Assert.Throws<ArgumentNullException>("items", () => new MissingProgramItemFinder(null!, Hasher, []));
+        Assert.Throws<ArgumentNullException>("hasher", () => new MissingProgramItemFinder(new Items(), null!, []));
+        Assert.Throws<ArgumentNullException>("held", () => new MissingProgramItemFinder(new Items(), Hasher, null!));
     }
 
     // The strings stand for the kinds and names the reader below gives.
@@ -75,9 +73,16 @@ public sealed class MissingProgramItemFinderTests
         };
     }
 
-    private static string? Find(ReachableMethodAnalysis[] edited, params (int Kind, string Name)[] program) =>
-        new MissingProgramItemFinder(new Items(), Hasher).Find(edited,
-            program.Select(static item => Hasher.Hash(item.Kind, item.Name)).ToFrozenSet());
+    private static string? Find(ReachableMethodAnalysis[] edited, params (int Kind, string Name)[] program) => Find([], edited, program);
+
+    private static string? Find(IHeldItemReader[] held, ReachableMethodAnalysis[] edited, params (int Kind, string Name)[] items) =>
+        new MissingProgramItemFinder(new Items(), Hasher, held).Find(EditedMethodFixtures.Edited(edited), items.Select(static item => Hasher.Hash(item.Kind, item.Name)).ToFrozenSet(),
+            EditedMethodFixtures.Program(), EditedMethodFixtures.Metadata());
+
+    private sealed class Held(InputFingerprint item) : IHeldItemReader
+    {
+        public IEnumerable<InputFingerprint> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, UnitProgramFacts program, ProgramMetadataServices metadata) => [item];
+    }
 
     private sealed class Items : IMethodContributionItemReader
     {

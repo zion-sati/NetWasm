@@ -5,9 +5,12 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -25,6 +28,12 @@ internal sealed record ModuleDataPlan(
     // The sidecar descriptor and the CoreLib word the runtime initializer stores its address in.
     public int? SidecarDescriptorAddress { get; init; }
     public int? SidecarSlotAddress { get; init; }
+    // The first address free after the data, below StaticDataEnd where a hot-reload build has room for edits.
+    public int NextAddress { get; init; }
+    // Each piece of the module's own data and where it is.
+    public ImmutableArray<KeyValuePair<StaticDataKey, StaticDataPlacement>> Placements { get; init; } = [];
+    // The numbers its filters have in the exception tables.
+    public ImmutableDictionary<string, int> Filters { get; init; } = ImmutableDictionary<string, int>.Empty;
 }
 
 internal sealed class ModuleDataPlanner(
@@ -32,36 +41,39 @@ internal sealed class ModuleDataPlanner(
     ITypeLayoutProvider types,
     IExceptionGroupEnumerator exceptionGroups,
     IStructuredExceptionGroupKeyFactory exceptionGroupKeys,
-    IFilterFuncletPlanner filterFuncletPlanner) : IModuleDataPlanner
+    IFilterFuncletPlanner filterFuncletPlanner,
+    IStaticDataAllocatorFactory allocators) : IModuleDataPlanner
 {
     public ModuleDataPlan Build(
         IEnumerable<StructuredMethodEmission> methods,
         IReadOnlyList<EntityKey> directInitializers,
         IReadOnlyList<string> constructedInitializers,
         bool reserveNativeCallbackReadiness,
-        SidecarDescriptor? sidecars = null)
+        SidecarDescriptor? sidecars = null,
+        ProgramNumbers? numbers = null)
     {
         var metadata = new Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>();
         var segments = layouts.DataSegments.ToList();
-        var filterFunclets = filterFuncletPlanner.Plan(methods);
-        var address = Align4(layouts.StaticDataEnd);
+        numbers ??= ProgramNumbers.None;
+        var filterFunclets = filterFuncletPlanner.Plan(methods, numbers.Filters);
+        var space = new StaticDataSpace(Align4(layouts.StaticDataEnd)) { Kept = numbers.StaticData, Rooms = numbers.Rooms };
+        var allocator = allocators.Create(space);
 
         foreach (var emission in methods)
         {
             foreach (var groupId in exceptionGroups.Enumerate(emission.Method))
             {
                 var group = emission.Method.ExceptionGroups[groupId];
-                address = AddExceptionGroup(
+                AddExceptionGroup(
                     emission.Method,
                     group,
-                    address,
+                    allocator,
                     metadata,
                     segments,
                     filterFunclets);
             }
         }
 
-        address = Align4(address);
         var guards = ImmutableDictionary.CreateBuilder<string, StaticInitializerGuard>(
             StringComparer.Ordinal);
         foreach (var initializer in directInitializers
@@ -69,32 +81,24 @@ internal sealed class ModuleDataPlanner(
                      .ThenBy(key => key.MetadataToken))
         {
             var key = StaticInitializerGuard.KeyFor(initializer);
-            guards.Add(key, new(address, initializer, null));
-            segments.Add(new(address, [0, 0, 0, 0]));
-            address += sizeof(int);
+            guards.Add(key, new(ReserveWord(StaticDataKind.StaticInitializerGuard, key, allocator, segments), initializer, null));
         }
         foreach (var initializer in constructedInitializers.Order(StringComparer.Ordinal))
         {
-            guards.Add(initializer, new(address, null, initializer));
-            segments.Add(new(address, [0, 0, 0, 0]));
-            address += sizeof(int);
+            guards.Add(initializer, new(
+                ReserveWord(StaticDataKind.StaticInitializerGuard, initializer, allocator, segments), null, initializer));
         }
 
-        int? nativeCallbackReadinessAddress = null;
-        if (reserveNativeCallbackReadiness)
-        {
-            nativeCallbackReadinessAddress = address;
-            segments.Add(new(address, [0, 0, 0, 0]));
-            address += sizeof(int);
-        }
+        int? nativeCallbackReadinessAddress = reserveNativeCallbackReadiness
+            ? ReserveWord(StaticDataKind.NativeCallbackReadiness, "", allocator, segments)
+            : null;
 
         int? sidecarDescriptorAddress = null;
         if (sidecars is not null)
         {
-            sidecarDescriptorAddress = address;
             var bytes = sidecars.Encode();
-            segments.Add(new(address, [.. bytes]));
-            address = Align4(checked(address + bytes.Length));
+            sidecarDescriptorAddress = allocator.Allocate(new(StaticDataKind.SidecarDescriptor, ""), Align4(bytes.Length), sizeof(int));
+            segments.Add(new(sidecarDescriptorAddress.Value, [.. bytes]));
         }
 
         return new(
@@ -102,18 +106,20 @@ internal sealed class ModuleDataPlanner(
             filterFunclets.Funclets,
             [.. segments],
             guards.ToImmutable(),
-            address)
+            space.Next)
         {
             NativeCallbackReadinessAddress = nativeCallbackReadinessAddress,
             SidecarDescriptorAddress = sidecarDescriptorAddress,
             SidecarSlotAddress = sidecars?.SlotAddress,
+            Placements = [.. space.Placed],
+            Filters = filterFunclets.Numbers,
         };
     }
 
-    private int AddExceptionGroup(
+    private void AddExceptionGroup(
         StructuredMethod method,
         StructuredExceptionGroup group,
-        int address,
+        IStaticDataAllocator allocator,
         Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata> metadata,
         List<DataSegment> segments,
         FilterFuncletPlan filterFunclets)
@@ -121,13 +127,14 @@ internal sealed class ModuleDataPlanner(
         if (group.Clauses.Any(clause =>
                 clause.Kind == CilExceptionRegionKind.Filter))
         {
-            return AddFilteredGroup(
+            AddFilteredGroup(
                 method,
                 group,
-                address,
+                allocator,
                 metadata,
                 segments,
                 filterFunclets);
+            return;
         }
 
         var catches = group.Clauses
@@ -139,7 +146,7 @@ internal sealed class ModuleDataPlanner(
         if (catches.Length == 0)
         {
             metadata.Add(exceptionGroupKeys.Create(method, group.Id), new(0, 0, false));
-            return address;
+            return;
         }
 
         var bytes = new byte[catches.Length * sizeof(int)];
@@ -149,15 +156,14 @@ internal sealed class ModuleDataPlanner(
                 bytes.AsSpan(index * sizeof(int), sizeof(int)),
                 catches[index]);
         }
-        segments.Add(new(address, [.. bytes]));
-        metadata.Add(exceptionGroupKeys.Create(method, group.Id), new(address, catches.Length, false));
-        return checked(address + bytes.Length);
+        metadata.Add(exceptionGroupKeys.Create(method, group.Id),
+            new(PlaceClauses(method, group, bytes, allocator, segments), catches.Length, false));
     }
 
-    private int AddFilteredGroup(
+    private void AddFilteredGroup(
         StructuredMethod method,
         StructuredExceptionGroup group,
-        int address,
+        IStaticDataAllocator allocator,
         Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata> metadata,
         List<DataSegment> segments,
         FilterFuncletPlan filterFunclets)
@@ -191,12 +197,27 @@ internal sealed class ModuleDataPlanner(
             }
         }
 
-        segments.Add(new(address, [.. bytes]));
         metadata.Add(exceptionGroupKeys.Create(method, group.Id), new(
-            address,
+            PlaceClauses(method, group, bytes, allocator, segments),
             unchecked((int)(0x80000000u | (uint)group.Clauses.Length)),
             true));
-        return checked(address + bytes.Length);
+    }
+
+    // A group whose clauses an edit changed gets a table of its own: code that runs may still read the one before.
+    private static int PlaceClauses(StructuredMethod method, StructuredExceptionGroup group, byte[] bytes, IStaticDataAllocator allocator,
+        List<DataSegment> segments)
+    {
+        var address = allocator.Allocate(new(StaticDataKind.ExceptionClauses, string.Create(CultureInfo.InvariantCulture,
+            $"{method.Header.MethodInstance?.CanonicalName ?? method.Header.Method.Key.ToString()}#{group.Id}:{Convert.ToHexString(bytes)}")), bytes.Length, sizeof(int));
+        segments.Add(new(address, [.. bytes]));
+        return address;
+    }
+
+    private static int ReserveWord(StaticDataKind kind, string name, IStaticDataAllocator allocator, List<DataSegment> segments)
+    {
+        var address = allocator.Allocate(new(kind, name), sizeof(int), sizeof(int));
+        segments.Add(new(address, [0, 0, 0, 0]));
+        return address;
     }
 
     private static CompilerException UnsupportedExceptionShape(

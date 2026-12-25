@@ -38,6 +38,8 @@ internal sealed class CompilationAnalysisStage(
         _barebones.Check(run, metadata);
         var program = _analysis.Analyze(metadata.Snapshot, prepared).Program;
         if (run.Options.Barebones) program = program with { Barebones = true };
+        if (!ReferenceEquals(program.Numbers, prepared.Numbers))
+            program = program with { Numbers = prepared.Numbers };
         run.TypeDependencyPaths = program.TypeDependencyPaths;
         _importParity.Check(run, metadata, program);
         var partition = run.Options.CodeSplitting

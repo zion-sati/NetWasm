@@ -68,12 +68,13 @@ public sealed class JavaScriptExportValidatorTests
         var declarations = new JavaScriptAppDeclarationWriter(declarer);
         var hosts = new GeneratedPageHostWriter("host.mjs");
         var builds = new ListedPageBuildWriter(new HostFileListWriter());
+        var startups = new PinnedWorkerStartupWriter();
         Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(null!, _validator, hosts, builds));
         Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarations, null!, hosts, builds));
         Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarations, _validator, null!, builds));
         Assert.Throws<ArgumentNullException>(() => new PageEntryWriter(declarations, _validator, hosts, null!));
         var workerHosts = new GeneratedWorkerHostWriter();
-        var workerClients = new GeneralWorkerClientWriter(names);
+        var workerClients = new GeneralWorkerClientWriter(names, startups);
         Assert.Throws<ArgumentNullException>("exports", () => new WorkerEntryWriter(null!, _validator, workerHosts, workerClients));
         Assert.Throws<ArgumentNullException>("validator", () => new WorkerEntryWriter(declarer, null!, workerHosts, workerClients));
         Assert.Throws<ArgumentNullException>("hosts", () => new WorkerEntryWriter(declarer, _validator, null!, workerClients));

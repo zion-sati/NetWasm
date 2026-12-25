@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Emission;
@@ -159,6 +160,12 @@ public sealed record WasmEmissionRequest(
     public bool OutlineSuspendPaths { get; init; }
     // What the module sets aside for patches of the running program; nothing outside a hot-reload build.
     public PatchReserve PatchReserve { get; init; } = PatchReserve.None;
+
+    // The numbers of the running program the module takes the place of; none for one that starts by itself.
+    public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
+
+    // The type IDs the runtime sets up room for, zero included; none for just those the program registers.
+    public int? TypeCapacity { get; init; }
 
     // The types runtime setup registers, of every kind.
     public int RegisteredTypeCount { get; init; }

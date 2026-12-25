@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
 public sealed class EditedStringPlannerTests
 {
-    private static readonly PatchLedger Ledger = new(101, 200, 7);
+    private static readonly PatchLedger Ledger = new(101, 200, 7, 10, 20);
 
     // "b" is the last compile's, "a" and "c" are laid out from the next aligned address, each once.
     [Fact]

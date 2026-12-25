@@ -27,8 +27,8 @@ public sealed class AsyncExportArgumentEmitterTests
         new AsyncExportArgumentEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target)), steps, arguments).Emit(
             code, Export(parameters: [Text, Date, Number]), frame, Functions());
 
-        Assert.Equal(["get 16", load, "i32 2", "get 2"], Words(code));
-        Assert.Equal(new JavaScriptValueFrameAddress(20, 8), Assert.Single(steps.Steps));
+        Assert.Equal(["get 15", load, "i32 2", "get 2"], Words(code));
+        Assert.Equal(new JavaScriptValueFrameAddress(19, 8), Assert.Single(steps.Steps));
         Assert.Equal(Date, Assert.Single(arguments.Parameters));
     }
 

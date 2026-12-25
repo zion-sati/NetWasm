@@ -31,6 +31,9 @@ internal sealed class TypeSwitchLedger
     // dispatch it is once its group opens.
     internal HashSet<string> GuardedDispatchSites { get; } = new(StringComparer.Ordinal);
 
+    // The methods whose bodies the finished build folded a comparison in, by canonical name (TypeSwitchFolder).
+    internal HashSet<string> Folded { get; } = new(StringComparer.Ordinal);
+
     // Whether the program reaches a scan of the type table, which can make any type's Type object.
     internal bool Scans => _made.Scans;
 

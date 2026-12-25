@@ -21,10 +21,14 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         void Add(string name, object? value) =>
             text.Append(name).Append('=').Append(Convert.ToString(value, CultureInfo.InvariantCulture)).Append('\u001F');
         Add("input", options.EntryAssemblyPath);
-        foreach (var reference in options.ReferencePaths) Add("reference", reference);
+        // A hot-reload build's edit may be the first to use a library; the comparison of the assemblies sees one that is
+        // gone or replaced (RunningProgramReader).
+        foreach (var reference in options.HotReloadAssemblies.IsEmpty ? options.ReferencePaths : []) Add("reference", reference);
         Add("entry-type", options.EntryTypeName);
         Add("entry-method", options.EntryMethodName);
-        Add("entry-token", options.EntryMethodToken);
+        // A hot-reload build's edit may move the entry point's row; the last compile's must still be the entry
+        // (KeptCompilationReader).
+        Add("entry-token", options.HotReloadAssemblies.IsEmpty ? options.EntryMethodToken : null);
         Add("entry-kind", options.EntryPointKind);
         foreach (var export in options.Exports) Add("export", $"{export.Name}:{export.TypeName}:{export.MethodName}");
         Add("target", options.Target);

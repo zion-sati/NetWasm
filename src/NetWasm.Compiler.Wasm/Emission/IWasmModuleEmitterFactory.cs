@@ -69,6 +69,12 @@ public sealed record WasmModuleEmissionResult(
     // Which function each method compiled to, for code splitting to cut the module by method
     // (docs/code-splitting.md).
     internal Planning.FunctionIndexMap? FunctionIndices { get; init; }
+
+    // What the module of a hot-reload build is made of; none in another.
+    internal Results.ModuleParts? Parts { get; init; }
+
+    // The functions the module has, imported ones included.
+    internal int FunctionCount { get; init; }
 }
 
 internal interface IWasmModuleEmitter

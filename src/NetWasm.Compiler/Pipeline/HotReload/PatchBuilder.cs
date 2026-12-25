@@ -17,7 +17,11 @@ internal sealed class PatchBuilder(IPatchModuleWriter patches) : IPatchBuilder
     {
         ArgumentNullException.ThrowIfNull(module);
         return module.PatchContent is { } content && !content.Functions.Except(module.SlottedFunctions).Any()
-            ? _patches.Write(new(module.ApplicationModule, content.Functions, content.Data))
+            ? _patches.Write(new(module.ApplicationModule, content.Functions, content.Data)
+            {
+                StartCalls = [.. content.Registrations, .. content.Names?.Calls ?? []],
+                StartData = content.Names?.Texts ?? [],
+            })
             : null;
     }
 }

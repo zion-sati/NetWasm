@@ -98,7 +98,8 @@ public sealed class ManagedLayoutCompilerCompositionTests
                 build,
                 resolve,
                 new NoopRemovedPhase(),
-                new NoopDelegateOffsetPhase());
+                new NoopDelegateOffsetPhase(),
+                new PreorderTypeIdNumberer());
         }
     }
 

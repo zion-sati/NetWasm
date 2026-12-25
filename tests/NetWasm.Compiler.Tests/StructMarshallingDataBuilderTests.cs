@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core.StaticData;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
@@ -28,7 +29,7 @@ public sealed class StructMarshallingDataBuilderTests
     {
         var fixture = new Fixture(WasmTargetLayout.For(target));
         var point = fixture.Struct("Point", 8, 4, ("X", Int32, 0), ("Y", Int32, 4));
-        var state = new ManagedStaticDataBuildState { Cursor = 21 };
+        var state = new ManagedStaticDataBuildState { Space = new(21) };
         state.Strings.Add("X", new StringLayout(400, 1, 8));
         state.Strings.Add("Y", new StringLayout(440, 1, 8));
         fixture.Collector([point], fieldNames, state).Collect();
@@ -55,12 +56,12 @@ public sealed class StructMarshallingDataBuilderTests
         if (!fieldNames)
         {
             Assert.Equal(0, names);
-            Assert.Equal(offsets + 8, state.Cursor);
+            Assert.Equal(offsets + 8, state.Space.Next);
             return;
         }
         Assert.Equal(400, Address(bytes, names - 24, addressSize));
         Assert.Equal(440, Address(bytes, names - 24 + addressSize, addressSize));
-        Assert.Equal(names + (2 * addressSize), state.Cursor);
+        Assert.Equal(names + (2 * addressSize), state.Space.Next);
     }
 
     [Fact]
@@ -118,7 +119,7 @@ public sealed class StructMarshallingDataBuilderTests
         var fixture = new Fixture(WasmTargetLayout.For(target));
         var pair = fixture.Struct("Pair", 4, 2, ("X", CliTypeIdentity.Primitive("u1", CliValueKind.I4), 0),
             ("C", CliTypeIdentity.Primitive("char", CliValueKind.I4), 2));
-        var state = new ManagedStaticDataBuildState { Cursor = 16 };
+        var state = new ManagedStaticDataBuildState { Space = new(16) };
         fixture.Collector([pair], false, state).Collect();
         fixture.Builder([pair], false, state).Build();
 
@@ -136,7 +137,7 @@ public sealed class StructMarshallingDataBuilderTests
         for (var index = 0; index < steps.Length; index++)
             steps[index] = Int(bytes, offsets + 8 + (index * 4));
         Assert.Equal([(int)NativeConversionKind.Copy, 0, 0, 1, 0, 0, (int)NativeConversionKind.Ansi, 2, 1, 1, 0, 0], steps);
-        Assert.Equal(16 + offsets + 8 + 48, state.Cursor);
+        Assert.Equal(16 + offsets + 8 + 48, state.Space.Next);
     }
 
     // An embedded formatted class converts through its own descriptor, which its step names by the class's type ID
@@ -147,7 +148,7 @@ public sealed class StructMarshallingDataBuilderTests
         var fixture = new Fixture(WasmTargetLayout.Wasm32);
         var inner = fixture.FormattedClass("Inner", ("X", Int32, 8));
         var outer = fixture.FormattedClass("Outer", ("A", Int32, 8), ("Inner", inner, 12));
-        var state = new ManagedStaticDataBuildState { Cursor = 16 };
+        var state = new ManagedStaticDataBuildState { Space = new(16) };
         fixture.Collector([outer], false, state).Collect();
         fixture.Builder([outer], false, state).Build();
 
@@ -585,7 +586,7 @@ public sealed class StructMarshallingDataBuilderTests
 
         internal StructMarshallingDataBuilder Builder(
             ImmutableArray<CliTypeIdentity> types, bool fieldNames, ManagedStaticDataBuildState state) =>
-            new(Program(types, fieldNames), Layouts(), state);
+            new(Program(types, fieldNames), Layouts(), state, new StaticDataAllocator(state.Space));
 
         internal static ReachableProgram Program(ImmutableArray<CliTypeIdentity> types, bool fieldNames) =>
             ValidationTestData.Program() with { StructMarshallingTypes = types, StructMarshallingFieldNames = fieldNames };

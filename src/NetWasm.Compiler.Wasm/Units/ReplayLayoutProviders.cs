@@ -39,8 +39,11 @@ internal sealed class ReplayValueLayoutProvider(UnitAnswers answers) : IValueLay
 
 internal sealed class ReplayInstanceFieldLayoutProvider(UnitAnswers answers) : IInstanceFieldLayoutProvider
 {
+    // A field of a type that is no instantiation has its definition's layout, which is what a compile keeps of it.
     public FieldLayout GetFieldLayout(FieldInstanceModel field) =>
-        answers.Get<FieldLayout>(UnitQueryKind.InstanceField, field.CanonicalName);
+        field.IsConstructed || answers.Holds(UnitQueryKind.InstanceField, field.CanonicalName)
+            ? answers.Get<FieldLayout>(UnitQueryKind.InstanceField, field.CanonicalName)
+            : GetFieldLayout(field.Definition.Key);
 
     public FieldLayout GetFieldLayout(EntityKey field) =>
         answers.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(field));
@@ -52,7 +55,9 @@ internal sealed class ReplayStaticFieldLayoutProvider(UnitAnswers answers) : ISt
         answers.Get<StaticFieldLayout>(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field));
 
     public StaticFieldLayout GetStaticFieldLayout(FieldInstanceModel field) =>
-        answers.Get<StaticFieldLayout>(UnitQueryKind.StaticField, field.CanonicalName);
+        field.IsConstructed || answers.Holds(UnitQueryKind.StaticField, field.CanonicalName)
+            ? answers.Get<StaticFieldLayout>(UnitQueryKind.StaticField, field.CanonicalName)
+            : GetStaticFieldLayout(field.Definition.Key);
 }
 
 internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataLayout
@@ -75,13 +80,7 @@ internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataL
 
     public int StringLiteralsEnd => answers.Get<int>(UnitQueryKind.StringLiterals, "end");
 
-    public int TypeObjectTableAddress => answers.Get<int>(UnitQueryKind.TypeObjectTable, "address");
-
-    public int TypeObjectCacheAddress => answers.Get<int>(UnitQueryKind.TypeObjectTable, "cache");
-
-    public int TypeObjectCount => answers.Get<int>(UnitQueryKind.TypeObjectTable, "count");
-
-    public int TypeObjectSize => answers.Get<int>(UnitQueryKind.TypeObjectTable, "size");
+    public int TypeObjectCacheAddress => answers.Get<int>(UnitQueryKind.TypeObjectCache, "");
 }
 
 internal sealed class ReplayMemberDescriptorLayout(UnitAnswers answers) : IMemberDescriptorLayout

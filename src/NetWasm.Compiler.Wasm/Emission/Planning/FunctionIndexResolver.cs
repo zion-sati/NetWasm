@@ -58,6 +58,8 @@ internal sealed class FunctionIndexResolver(
             ? Resolve(method.CanonicalName)
             : Resolve(method.Definition.Key);
 
+    public int Resolve(FunctionAddress address) => indices.GetAddress(new(Resolve(address.Method)));
+
     public int Resolve(InteropImportKey import)
     {
         if (indices.TryGetInteropImport(import.Method, out var index))

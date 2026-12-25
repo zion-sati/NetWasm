@@ -87,6 +87,7 @@
     <Compile Include="Runtime/CompilerServices/RuntimeAsync.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeCustomAttributes.cs" />
     <Compile Include="Runtime/CompilerServices/ConditionalWeakTableRuntime.cs" />
+    <Compile Include="Runtime/CompilerServices/AddedFields.cs" />
     <Compile Include="Runtime/CompilerServices/ConditionalWeakTable.cs" />
     <Compile Include="Reflection/CustomAttributeFormatException.cs" />
     <Compile Include="Reflection/InvokeUtils.cs" />
@@ -171,6 +172,7 @@
     <Compile Include="Reflection/ParameterModifier.cs" />
     <Compile Include="Reflection/Metadata/AssemblyExtensions.cs" />
     <Compile Include="Reflection/Metadata/MetadataUpdateHandlerAttribute.cs" />
+    <Compile Include="Reflection/Metadata/MetadataUpdateNotification.cs" />
     <Compile Include="Reflection/Metadata/MetadataUpdater.cs" />
     <Compile Include="Obsoletions.cs" />
     <Compile Include="MarshalByRefObject.cs" />

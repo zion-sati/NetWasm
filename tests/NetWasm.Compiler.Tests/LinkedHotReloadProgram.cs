@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Correctness;
@@ -13,6 +14,7 @@ namespace NetWasm.Compiler.Tests;
 internal static class LinkedHotReloadProgram
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private static readonly JsonSerializerOptions Layout = new(Json) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     // Runs the program, then again after each patch; returns every run's value.
     public static int[] Run(string directory, WasmTarget target, ModuleCompilationResult program, IReadOnlyList<byte[]> patches, int input)
@@ -24,30 +26,39 @@ internal static class LinkedHotReloadProgram
         var targetName = target == WasmTarget.Wasm64 ? "wasm64" : "wasm32";
         var application = Write("reload.wasm", program.ApplicationModule);
         var manifest = Write("reload.manifest.json", JsonSerializer.SerializeToUtf8Bytes(program.InteropManifest, Json));
-        var layout = Write("reload.layout.json", JsonSerializer.SerializeToUtf8Bytes(new
+        var layout = JsonSerializer.SerializeToNode(new
         {
-            schemaVersion = 3,
+            schemaVersion = program.NativeCallbackSupport is null ? 3 : 4,
             target = targetName,
             applicationStaticDataEnd = program.StaticDataEnd,
             managedExecutableEntryPoint = (object?)null,
             runtimeFeatures = program.RuntimeFeatures.Order(StringComparer.Ordinal).ToArray(),
             importModules = Array.Empty<string>(),
-            nativeImports = program.NativeImports.Select(static import => new
+            nativeImports = program.NativeImports,
+        }, Layout)!;
+        if (program.NativeCallbackSupport is { } callbacks)
+        {
+            layout["nativeCallbackSupport"] = JsonSerializer.SerializeToNode(new
             {
-                libraryName = import.LibraryName,
-                entryPoint = import.EntryPoint,
-                parameters = import.Parameters.Select(static type => JsonNamingPolicy.CamelCase.ConvertName(type.ToString())).ToArray(),
-                returnType = import.ReturnType is { } type ? JsonNamingPolicy.CamelCase.ConvertName(type.ToString()) : null,
-            }).ToArray(),
-        }, Json));
+                fileName = Path.GetFileName(Write("reload.callbacks.o", callbacks.ObjectBytes)),
+                callbacks.Sha256,
+                callbacks.Callbacks,
+                callbacks.TemporaryApplicationExports,
+                callbacks.TemporaryRuntimeExports,
+                callbacks.Trampolines,
+                callbacks.AskingTrampolines,
+            }, Layout);
+        }
         var plan = services.GetRequiredService<ILinkedCorpusBuildPlanFactory>().Create(new(environment.RepositoryRoot, directory, application,
-            layout, target, CorpusWasmForm.Direct, tools, environment.ProcessTimeout, CollectsAtEveryAllocation: true));
+            Write("reload.layout.json", JsonSerializer.SerializeToUtf8Bytes(layout)), target, CorpusWasmForm.Direct, tools, environment.ProcessTimeout, CollectsAtEveryAllocation: true));
         services.GetRequiredService<ILinkedCorpusBuildExecutor>().Execute(plan, TestContext.Current.CancellationToken);
 
         var run = services.GetRequiredService<IQualifiedProcessRunner>().Run(new(tools.Node,
             [
                 Path.Combine(environment.RepositoryRoot, "tests", "NetWasm.Compiler.Tests", "Correctness", "hot-reload-runner.mjs"),
-                targetName, plan.OutputModulePath, manifest, input.ToString(CultureInfo.InvariantCulture),
+                targetName, plan.OutputModulePath, manifest,
+                program.MethodSymbols is { } symbols ? Write("reload.wasm.method-symbols", symbols.Bytes) : "",
+                input.ToString(CultureInfo.InvariantCulture),
                 .. patches.Select((patch, number) => Write($"reload.patch{number}.wasm", patch)),
             ], environment.ProcessTimeout), TestContext.Current.CancellationToken);
         Assert.True(run.Succeeded, run.StandardError);

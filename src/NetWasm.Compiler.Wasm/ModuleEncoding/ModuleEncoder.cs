@@ -84,7 +84,7 @@ public sealed class ModuleEncoder : IModuleEncoder
         ArgumentNullException.ThrowIfNull(request.Exports);
         ArgumentNullException.ThrowIfNull(request.DataSegments);
 
-        List<WasmFunctionType> types = [.. request.Table?.CallTypes ?? []];
+        List<WasmFunctionType> types = [.. request.Table?.CallTypes ?? request.CallTypes];
         int InternType(WasmFunctionType type)
         {
             ArgumentNullException.ThrowIfNull(type);
@@ -177,27 +177,7 @@ public sealed class ModuleEncoder : IModuleEncoder
         _unsigned.Encode(payload, (uint)types.Count);
         foreach (var type in types)
         {
-            payload.Write([0x60]);
-            _unsigned.Encode(payload, (uint)type.Parameters.Length);
-            foreach (var parameter in type.Parameters)
-            {
-                if (parameter == CliValueKind.Void)
-                {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(types),
-                        parameter,
-                        "Void is not a Wasm value type.");
-                }
-                payload.Write([(byte)WasmValueTypes.FromCli(parameter, target)]);
-            }
-            if (type.Result == CliValueKind.Void && !type.MoreResults.IsEmpty ||
-                type.MoreResults.Contains(CliValueKind.Void))
-            {
-                throw new ArgumentOutOfRangeException(nameof(types), type, "A function's results are Wasm value types.");
-            }
-            var results = type.Results;
-            _unsigned.Encode(payload, (uint)results.Length);
-            foreach (var result in results) payload.Write([(byte)WasmValueTypes.FromCli(result, target)]);
+            payload.Write(WasmFunctionTypeBytes.Encode(type, target));
         }
         _sections.Write(module, 1, _snapshotReaderFactory(payloadBuffer).Read());
     }

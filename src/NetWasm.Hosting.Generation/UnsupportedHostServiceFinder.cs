@@ -15,6 +15,6 @@ public sealed class UnsupportedHostServiceFinder : IUnsupportedHostFeatureFinder
     {
         ArgumentNullException.ThrowIfNull(request);
         var missing = request.Interop.Imports.FirstOrDefault(import => _callees.Write(import) is null);
-        return missing is null ? null : $"the program calls the host function {missing.Name}";
+        return missing is null ? null : $"it calls the host function {missing.Name}, which NetWasm does not have";
     }
 }

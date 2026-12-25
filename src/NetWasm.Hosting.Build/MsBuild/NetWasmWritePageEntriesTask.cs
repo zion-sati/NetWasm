@@ -127,6 +127,8 @@ public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
     public ITaskItem[] DeploymentArtifacts { get; set; } = [];
     // The published files (RelativePath, Role and Sha256), for a generated host, which the module lists its files for.
     public ITaskItem[] PublishedFiles { get; set; } = [];
+    // Of a hot-reload build, whose edits replace the site's files under the page.
+    public bool OpensLatestBuild { get; set; }
     // Whether the program of a generated host uses files, which the module then mounts.
     public bool FileMounts { get; set; }
 
@@ -150,6 +152,7 @@ public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
                 StartupLoad = DeploymentArtifacts.Length == 0 ? null : new(
                     [.. RuntimeModules.Select(item => item.ItemSpec)],
                     PageStartupArtifacts.Select(DeploymentArtifacts)),
+                OpensLatestBuild = OpensLatestBuild,
                 HostFiles = PublishedFiles.Length == 0 ? null : _files.Select(PublishedFiles),
             });
             return true;

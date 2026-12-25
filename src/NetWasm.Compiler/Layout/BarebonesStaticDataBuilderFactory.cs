@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
@@ -32,12 +33,13 @@ internal sealed class BarebonesStaticDataBuilderFactory(IManagedStaticDataBuilde
             return _builders.Create(metadata, typeRepository, fields, typeFinder, typeDefinitions, identities, identityBaseTypes,
                 program, types);
         }
-        var state = new ManagedStaticDataBuildState { Cursor = BarebonesMemory.StackSize };
+        var state = new ManagedStaticDataBuildState { Space = new(BarebonesMemory.StackSize) };
+        var allocator = new StaticDataAllocator(state.Space);
         return new BarebonesStaticDataBuilder(
             types.Target,
             state,
-            new StaticFieldStorageBuilder(typeRepository, fields, program, types, state),
-            new StringDataBuilder(typeFinder, program, types, types.Target, state, new StringObjectEncoder()),
+            new StaticFieldStorageBuilder(typeRepository, fields, program, types, state, allocator),
+            new StringDataBuilder(typeFinder, program, types, types.Target, state, allocator, new StringObjectEncoder()),
             new PreinitializedStaticDataBuilder(fields, program, types, state));
     }
 }

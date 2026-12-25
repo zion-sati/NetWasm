@@ -57,10 +57,10 @@ internal sealed class ReceiverFlowEngine
     // builder selects one list per slot use and bound; a closure has one per slot use), and grown as the list grows.
     private sealed class TargetIndex(int number, Func<CliTypeIdentity, FlowBound, bool> within)
     {
-        public Dictionary<CliTypeIdentity, List<DispatchTargetModel>> ByReceiver { get; } = [];
-
-        // The receiver types in the order the list gained them, and each one's place there: its number.
+        // The receiver types in the order the list gained them, each one's targets, and its place there: its number,
+        // which is its number in Calls too.
         private readonly List<CliTypeIdentity> _receivers = [];
+        private readonly List<List<DispatchTargetModel>> _targets = [];
         private readonly Dictionary<CliTypeIdentity, int> _numbers = [];
 
         // The calls by what reached their receivers, numbered by their place in Sites.
@@ -83,9 +83,11 @@ internal sealed class ReceiverFlowEngine
         // finds the target here without reading its name. An instance seen once has its name in Connected.
         public HashSet<MethodInstanceModel> ConnectedInstances { get; } = new(ReferenceEqualityComparer.Instance);
 
+        public int ReceiverCount => _receivers.Count;
+
         // A list with this many receiver types shares its calls' arguments and results through hub nodes, as the
         // emitter shares their dispatch (SharedDispatchPolicy): each target connects once, not once per call.
-        public bool Shared => ByReceiver.Count >= SharedDispatchPolicy.MinimumTargets;
+        public bool Shared => ReceiverCount >= SharedDispatchPolicy.MinimumTargets;
 
         public bool HubsMade { get; set; }
 
@@ -99,21 +101,42 @@ internal sealed class ReceiverFlowEngine
             foreach (var target in targets)
             {
                 if (!_known.Add((target.ReceiverType, target.Method.CanonicalName))) continue;
-                if (!ByReceiver.TryGetValue(target.ReceiverType, out var list))
+                if (!_numbers.TryGetValue(target.ReceiverType, out var number))
                 {
-                    ByReceiver.Add(target.ReceiverType, list = []);
-                    _numbers.Add(target.ReceiverType, _receivers.Count);
+                    _numbers.Add(target.ReceiverType, number = _receivers.Count);
+                    _targets.Add([]);
                     _receivers.Add(target.ReceiverType);
                     Calls.AddReceiver(target.ReceiverType);
                 }
-                list.Add(target);
+                _targets[number].Add(target);
                 Methods.Add(target.Method.CanonicalName);
                 added.Add(target);
             }
             return added;
         }
 
+        // How many targets of each receiver, by its number, a call that shares the hubs has dispatched to.
+        private readonly List<int> _servedThroughHubs = [];
+
         internal int Number(CliTypeIdentity receiver) => _numbers[receiver];
+
+        internal bool TryNumber(CliTypeIdentity receiver, out int number) => _numbers.TryGetValue(receiver, out number);
+
+        internal CliTypeIdentity Receiver(int number) => _receivers[number];
+
+        // The targets the list has for the receiver of the number.
+        internal List<DispatchTargetModel> Targets(int number) => _targets[number];
+
+        // Serves the receiver with its targets, all the list has for it, for the calls that share the hubs; false when
+        // an earlier call did. What a dispatch through the hubs does is the program's and the hubs', none of it the
+        // call's own, so another call has nothing to add until the receiver gains a target.
+        internal bool ServeThroughHubs(int receiver, int targets)
+        {
+            while (_servedThroughHubs.Count <= receiver) _servedThroughHubs.Add(0);
+            if (_servedThroughHubs[receiver] == targets) return false;
+            _servedThroughHubs[receiver] = targets;
+            return true;
+        }
 
         internal IEnumerable<CliTypeIdentity> Receivers(ReceiverNumberSet numbers) =>
             numbers.Numbers().Select(number => _receivers[number]);
@@ -322,7 +345,7 @@ internal sealed class ReceiverFlowEngine
             }
             var index = state.Index!;
             var totals = state.IsGenericVirtual ? genericVirtual : virtualCalls;
-            totals.Add(state.TopCause is null, index.ByReceiver.Count, state.Dispatched.Count, index.Methods.Count,
+            totals.Add(state.TopCause is null, index.ReceiverCount, state.Dispatched.Count, index.Methods.Count,
                 TargetsOf(state).Count);
             if (!state.IsGenericVirtual) continue;
             targetsToday.UnionWith(index.Methods);
@@ -773,17 +796,15 @@ internal sealed class ReceiverFlowEngine
                         (state.NewlyArrived ??= []).Add(item.Type);
                         Grew(state);
                     }
-                    if (index.ByReceiver.TryGetValue(item.Type, out var targets)) Dispatch(state, item.Type, targets);
+                    if (index.TryNumber(item.Type, out var arrived)) Dispatch(state, arrived, index.Targets(arrived));
                 }
                 if (bound is null) return;
                 state.TopCause ??= bound.Cause;
                 state.Bounds.Add(bound);
                 Grew(state);
-                // The list's receivers within the bound, in the order the list gained them.
-                foreach (var type in index.Calls.Bounded(state.Position, bound))
-                {
-                    if (!state.Dispatched.Contains(index.Number(type))) Dispatch(state, type, index.ByReceiver[type]);
-                }
+                // The list's other receivers within the bound, in the order the list gained them.
+                foreach (var number in index.Calls.Bounded(state.Position, bound, state.Dispatched))
+                    Dispatch(state, number, index.Targets(number));
             });
             return;
         }
@@ -897,8 +918,9 @@ internal sealed class ReceiverFlowEngine
             foreach (var target in added)
             {
                 DispatchTargetModel[] one = [target];
+                var number = index.Number(target.ReceiverType);
                 foreach (var site in index.Calls.Sites(target.ReceiverType))
-                    Dispatch(index.Sites[site], target.ReceiverType, one, again: true);
+                    Dispatch(index.Sites[site], number, one, again: true);
             }
         }
     }
@@ -922,10 +944,13 @@ internal sealed class ReceiverFlowEngine
 
     // A dispatched call reaches a target for a receiver: the target's this is that receiver, its parameters take
     // the call's arguments, and its returns are the call's result.
-    private void Dispatch(SiteState state, CliTypeIdentity receiver, IReadOnlyCollection<DispatchTargetModel> targets,
-        bool again = false)
+    private void Dispatch(SiteState state, int number, IReadOnlyCollection<DispatchTargetModel> targets, bool again = false)
     {
-        if (!state.Dispatched.Add(state.Index!.Number(receiver)) && !again) return;
+        var index = state.Index!;
+        if (!state.Dispatched.Add(number) && !again) return;
+        var throughHubs = index.Shared && state.SharesHub;
+        if (throughHubs && !again && state.Targets is null && !index.ServeThroughHubs(number, targets.Count)) return;
+        var receiver = index.Receiver(number);
         Constructed(receiver);
         foreach (var target in targets)
         {
@@ -933,7 +958,7 @@ internal sealed class ReceiverFlowEngine
             state.Targets?.Add(method.CanonicalName);
             if (!method.Definition.IsStatic && !method.DeclaringType.IsValueType)
                 Graph.AddObject(ReceiverParameter(method), new FlowObject.Exact(receiver));
-            if (state.Index is { Shared: true } index && state.SharesHub)
+            if (throughHubs)
             {
                 if (index.ConnectedInstances.Add(method) && index.Connected.Add(method.CanonicalName))
                     ConnectHub(index, state.Site, method);

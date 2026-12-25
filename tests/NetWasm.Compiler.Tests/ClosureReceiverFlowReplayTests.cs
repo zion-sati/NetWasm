@@ -33,7 +33,7 @@ public sealed class ClosureReceiverFlowReplayTests
     // The first build: Caller maps to text at 20 (array receivers) and to numbers at 31 (list receivers). Its slot uses
     // hold what their calls admitted, as a first build's do.
     private static ClosureReceiverFlow.Admissions FirstBuild() => new(
-        new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+        new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
         {
             [new(CilOperation.CallVirtual, MapToString.CanonicalName)] = ([ArraySeq, Sequence], []),
             [new(CilOperation.CallVirtual, MapToNumber.CanonicalName)] = ([ListSeq], []),
@@ -129,7 +129,7 @@ public sealed class ClosureReceiverFlowReplayTests
     public void ARenumberedBodysCallsKeepTheirOwnAdmissionsByCallSite(string keys)
     {
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -218,7 +218,7 @@ public sealed class ClosureReceiverFlowReplayTests
             },
         };
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -262,7 +262,7 @@ public sealed class ClosureReceiverFlowReplayTests
     public void ABoundedAdmissionWithoutRecordedBoundsIsReplayedAsRecorded()
     {
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -301,7 +301,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var bound = FlowBound.Of(Sequence, "exception handler entry");
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -465,7 +465,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var dispose = Map(CliTypeIdentity.Named(new("Test"), "Test", "Dispose", false));
         var ownStream = CliTypeIdentity.Named(new("Test"), "Test", "OwnStream", false);
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 [finalizer] = new(
@@ -512,7 +512,7 @@ public sealed class ClosureReceiverFlowReplayTests
                 definition.Signature),
         };
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 [original.CanonicalName] = new(
@@ -558,7 +558,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var twin = LoopTwins.Of(original);
         var key = inlined ? Inlined : CallSites.Decoded(7);
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 [original.CanonicalName] = new(
@@ -602,7 +602,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var bound = FlowBound.Of(Sequence, "exception handler entry");
         var admissions = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -642,7 +642,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var known = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var unknown = new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName);
         var admissions = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
             {
                 [known] = ([ArraySeq], []),
             },
@@ -668,7 +668,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var sealedMap = Map(sealedText);
         var overrideSlot = new DispatchSlot(CilOperation.CallVirtual, sealedMap.CanonicalName);
         var first = FirstBuild();
-        var slots = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(first.Slots)
+        var slots = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(first.Slots)
         {
             [overrideSlot] = ([], []),
         };
@@ -705,7 +705,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var known = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var admissions = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
             {
                 [known] = ([ArraySeq], []),
             },
@@ -761,6 +761,19 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.True(ReceiverFlowDispatchGate.Gates(policy, CilOperation.CallVirtual, MapToString, null));
         Assert.Equal(gatesPlainCalls, ReceiverFlowDispatchGate.Gates(policy, CilOperation.CallVirtual, plain, null));
         Assert.False(ReceiverFlowDispatchGate.Gates(policy, CilOperation.Call, MapToString, null));
+    }
+
+    // Under NoCall not even one with method arguments does, and there is no flow to run.
+    [Fact]
+    public void AProgramWhoseCallsAllGoByTypeHasNothingToSettleOrAdmit()
+    {
+        var flow = new NoReceiverFlowFactory().Create(null!, null, [], ReachabilityRoots.Empty);
+
+        Assert.False(ReceiverFlowDispatchGate.Gates(ReceiverFlowDispatchPolicy.NoCall, CilOperation.CallVirtual, MapToString, null));
+        Assert.False(flow.Gate.Holds(new(new(CilOperation.CallVirtual, MapToString.CanonicalName), Call("Caller", 31, MapToString), ListSeq)));
+        Assert.Equal(0, flow.Settle());
+        Assert.Empty(flow.SiteAdmissions());
+        Assert.Empty(flow.Admitted().Methods);
     }
 
     // The gate delays a slot use's candidates and must not reorder them: it releases them in the order the closure
@@ -932,7 +945,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var (admissions, passed) = PassedOn();
         var mapToString = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var other = FlowBound.Of(ArraySeq, "another bound");
-        var bound = passed[mapToString].Bounds[0];
+        var bound = Assert.Single(passed[mapToString].Bounds);
         switch (differs)
         {
             case "receiver":
@@ -975,9 +988,29 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.Contains($"holds a candidate it admits: {ArraySeq.CanonicalName}", error.Message, StringComparison.Ordinal);
     }
 
+    // Each call that nothing followed gains a bound of its own; at one slot use those of the same types admit the same
+    // receivers, so the gate asks once for them all, however many calls gained them.
+    [Fact]
+    public void TheGateAsksOnceForTheBoundsOfTheSameTypes()
+    {
+        var slot = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var asked = 0;
+        var gate = new ReceiverFlowDispatchGate((_, _) =>
+        {
+            asked++;
+            return false;
+        }, ReceiverFlowDispatchPolicy.EveryVirtualCall);
+        gate.Admit(slot, [], [FlowBound.Of(Sequence, "one call"), FlowBound.Of(Sequence, "another")]);
+        gate.Admit(slot, [], [FlowBound.Of(Sequence, "a third")]);
+
+        Assert.True(gate.Holds(new(slot, Call("Caller", 20, MapToString), ArraySeq)));
+
+        Assert.Equal(1, asked);
+    }
+
     // Two slot uses: one whose calls admitted receivers and a bound, one whose call admitted nothing yet.
     private static ((string Site, DispatchSlot Slot, IReadOnlySet<CliTypeIdentity> Receivers, IReadOnlyList<FlowBound> Bounds)[] Admissions,
-        Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> Passed) PassedOn()
+        Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)> Passed) PassedOn()
     {
         var mapToString = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var mapToNumber = new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName);
@@ -988,7 +1021,7 @@ public sealed class ClosureReceiverFlowReplayTests
                 ("Caller@31", mapToString, new HashSet<CliTypeIdentity> { ListSeq }, [bound]),
                 ("Caller@40", mapToNumber, new HashSet<CliTypeIdentity>(), []),
             ],
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
             {
                 [mapToString] = ([ListSeq, ArraySeq], [bound]),
                 [mapToNumber] = ([], []),

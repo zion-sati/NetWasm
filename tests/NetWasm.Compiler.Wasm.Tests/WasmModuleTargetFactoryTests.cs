@@ -8,6 +8,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -16,6 +18,7 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
+using NetWasm.Compiler.Wasm.Units;
 
 public sealed class WasmModuleTargetFactoryTests
 {
@@ -39,11 +42,12 @@ public sealed class WasmModuleTargetFactoryTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program),
-            new JSImportForwarderPlanner(program));
+            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new JSImportForwarderPlanner(program),
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
 
         var target = factory.Create(request);
 
@@ -93,11 +97,12 @@ public sealed class WasmModuleTargetFactoryTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program),
-            new JSImportForwarderPlanner(program));
+            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new JSImportForwarderPlanner(program),
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
 
         var target = factory.Create(request);
 
@@ -216,11 +221,12 @@ public sealed class WasmModuleTargetFactoryTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program),
-            new JSImportForwarderPlanner(program));
+            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new JSImportForwarderPlanner(program),
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
     }
 
     private static WasmEmissionRequest WithEntryPointCallable(WasmEmissionRequest request)
@@ -248,6 +254,6 @@ public sealed class WasmModuleTargetFactoryTests
             bool enabled,
             ImmutableArray<EntityKey> directMethods,
             ImmutableArray<StackTraceConstructedMethod> constructedMethods,
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations) => plan;
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations, StackTraceNumbers? running) => plan;
     }
 }

@@ -42,13 +42,13 @@ internal sealed class RuntimeAsyncDeclarationReader : IRuntimeAsyncDeclarationRe
         if ((method.ImplAttributes & RuntimeAsyncImplementation) != 0)
         {
             return new(true, method.RelativeVirtualAddress != 0
-                ? new EntityKey(tables.Identity, RuntimeAsyncBodies.Token(MetadataTokens.GetToken(handle)))
+                ? new EntityKey(tables.Identity, RuntimeAsyncBodies.Token(tables.Tokens.Of(handle)))
                 : null, null, null);
         }
         var moveNext = !declaresValueType && tables.StateMachines.TryGetValue(handle, out var stateMachine) &&
             _builders.Read(tables.Reader, stateMachine.Machine, tables.Signatures) is { } builder &&
             AsyncMethodBuilders.MakesTask(builder, returned)
-                ? new EntityKey(tables.Identity, MetadataTokens.GetToken(stateMachine.MoveNext))
+                ? new EntityKey(tables.Identity, tables.Tokens.Of(stateMachine.MoveNext))
                 : (EntityKey?)null;
         var member = tables.Iterators.TryGetValue(handle, out var iterator) &&
             _builders.Read(tables.Reader, iterator.Machine, tables.Signatures) is { } iteratorBuilder &&

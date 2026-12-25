@@ -21,6 +21,7 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     private readonly IValueTypeLayoutResolver _valueTypes;
     private readonly IRemovedObjectLayoutBuilder _removedObjects;
     private readonly IDelegateFieldOffsetResolver _delegateOffsets;
+    private readonly ITypeIdNumberer _typeIds;
 
     internal ManagedTypeLayoutCompiler(
         ManagedTypeLayoutBuildState state,
@@ -31,7 +32,8 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         IImplicitObjectLayoutBuilder implicitObjects,
         IValueTypeLayoutResolver valueTypes,
         IRemovedObjectLayoutBuilder removedObjects,
-        IDelegateFieldOffsetResolver delegateOffsets)
+        IDelegateFieldOffsetResolver delegateOffsets,
+        ITypeIdNumberer typeIds)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _target = target ?? throw new ArgumentNullException(nameof(target));
@@ -47,6 +49,7 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         _removedObjects = removedObjects ?? throw new ArgumentNullException(nameof(removedObjects));
         _delegateOffsets = delegateOffsets ??
             throw new ArgumentNullException(nameof(delegateOffsets));
+        _typeIds = typeIds ?? throw new ArgumentNullException(nameof(typeIds));
     }
 
     public ManagedTypeLayouts Compile()
@@ -59,7 +62,7 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         _implicitObjects.Build();
         _valueTypes.Resolve();
         var offsets = _delegateOffsets.Resolve();
-        NumberInPreorder();
+        NumberTypes();
         return new ManagedTypeLayouts(
             _state.Objects.ToImmutableDictionary(),
             _state.ObjectIdentities.ToImmutableDictionary(),
@@ -74,15 +77,11 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     }
 
     // Every layout exists now and nothing has read an id yet, so the ids the
-    // builders handed out in discovery order become preorder numbers.
-    private void NumberInPreorder()
+    // builders handed out in discovery order become the program's numbers.
+    private void NumberTypes()
     {
-        var numbers = TypeIdPreorder.Number(_state.Objects.Values
-            .Concat(_state.ConstructedObjects.Values)
-            .Select(layout => layout.TypeId)
-            .Concat(_state.BaseTypeIds.Keys)
-            .Distinct()
-            .Select(typeId => (typeId, _state.BaseTypeIds.GetValueOrDefault(typeId))));
+        var numbers = _typeIds.Number([.. _state.ObjectIdentities.Concat(_state.ConstructedObjects)
+            .Select(type => new NumberedType(type.Value.TypeId, _state.BaseTypeIds.GetValueOrDefault(type.Value.TypeId), type.Key.CanonicalName))]);
         ObjectLayout Renumber(ObjectLayout layout) =>
             layout with { TypeId = numbers[layout.TypeId].TypeId, LastSubtypeId = numbers[layout.TypeId].LastSubtypeId };
         RenumberAll(_state.Objects, Renumber);

@@ -36,7 +36,8 @@ Browser publish starts from `browser.mjs`; local publish starts from
 entry graph independently, so an unused local transport cannot enter a browser
 deployment and an unused browser transport cannot enter a local deployment.
 
-The public execution call is always:
+A page starts a program with raw output through its generated `run()` only.
+The execution call of a component's page and of a local host is always:
 
 ```js
 const result = await executeNetWasm({ request, stdout, stderr, signal });

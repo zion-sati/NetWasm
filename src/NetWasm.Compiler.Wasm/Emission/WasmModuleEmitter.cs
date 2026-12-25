@@ -31,6 +31,7 @@ internal sealed class WasmModuleEmitter(
     IManagedThrowFunctionAppender managedThrowFunctions,
     IRuledOutThrowFunctionAppender ruledOutThrowFunctions,
     IDelegateFunctionAppender delegateFunctions,
+    IKeptDelegateTargetTypeReader keptDelegateTargets,
     ISharedVirtualDispatchFunctionAppender sharedVirtualDispatches,
     IJSImportForwarderFunctionAppender jsImportForwarders,
     INativeCallbackFunctionAppender nativeCallbacks,
@@ -58,7 +59,8 @@ internal sealed class WasmModuleEmitter(
     Outlining.IWasmOutlineRegionSelectorProvider outlineSelectors,
     IRequestedExportMethodSelector exportMethods,
     CheckedAccesses.IMemoryAccessInstrumenter checkedAccesses,
-    IRuntimeImportResolver runtimeImports) : IWasmModuleEmitter
+    IRuntimeImportResolver runtimeImports,
+    IModulePartsReader parts) : IWasmModuleEmitter
 {
     private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
     private readonly Outlining.IWasmFunctionOutliner _outliner = outliner;
@@ -80,9 +82,11 @@ internal sealed class WasmModuleEmitter(
         constructedMethods;
     private readonly IRuledOutThrowFunctionAppender _ruledOutThrowFunctions = ruledOutThrowFunctions ??
         throw new ArgumentNullException(nameof(ruledOutThrowFunctions));
+    private readonly IModulePartsReader _parts = parts ?? throw new ArgumentNullException(nameof(parts));
     private readonly IManagedThrowFunctionAppender _managedThrowFunctions =
         managedThrowFunctions;
     private readonly IDelegateFunctionAppender _delegateFunctions = delegateFunctions;
+    private readonly IKeptDelegateTargetTypeReader _keptDelegateTargets = keptDelegateTargets;
     private readonly INativeCallbackFunctionAppender _nativeCallbacks = nativeCallbacks;
     private readonly IHostCallbackSetAppender _hostCallbacks = hostCallbacks;
     private readonly IAsyncJSImportSetAppender _asyncJSImportFunctions =
@@ -135,7 +139,10 @@ internal sealed class WasmModuleEmitter(
         var delegateInvokes = plan.DelegateInvokes;
         var delegateInvokeTarget = new DelegateInvokeTarget(
             request.DelegateBindings, target.Instructions.StaticInitializerGuards, request.InlineArrayData,
-            request.InlineMulticastDispatch);
+            request.InlineMulticastDispatch)
+        {
+            KeptTargetTypes = _keptDelegateTargets.Read(delegateInvokes, request.PatchReserve),
+        };
         var imports = _moduleImports.Collect(new(
             request,
             plan.RuntimeImports,
@@ -204,7 +211,7 @@ internal sealed class WasmModuleEmitter(
             plan.StackTraceMethods,
             plan.RuntimeImportSelection)
         {
-            PatchReserve = request.PatchReserve,
+            TypeCapacity = request.TypeCapacity,
             NativeCallbackReadinessAddress =
                 moduleData.NativeCallbackReadinessAddress,
             SidecarDescriptorAddress = moduleData.SidecarDescriptorAddress,
@@ -252,6 +259,7 @@ internal sealed class WasmModuleEmitter(
             entryPoint,
             initialization,
             request.EntryPointProfile,
+            plan.RuntimeImportSelection.IncludeFinalization,
             entryPointAsyncBinding,
             asyncExportHelperIndices,
             functionIndices,
@@ -266,7 +274,7 @@ internal sealed class WasmModuleEmitter(
         _requestedExports.Append(functions, imports.Length, requestedExportIndices,
             asyncExportHelperIndices, selectedRequestedExports,
             request.JavaScriptAsyncBindings, initialization,
-            runtimeFunctions.HasFinalizers, request.ModuleProfile, functionIndices,
+            plan.RuntimeImportSelection.IncludeFinalization, request.ModuleProfile, functionIndices,
             plan.InteropImports, boundaryEntries);
         var exports = _moduleExports.Collect(
             request.EntryPointProfile,
@@ -380,6 +388,20 @@ internal sealed class WasmModuleEmitter(
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)];
         }
+        if (plan.RuntimeImportSelection.IncludeTypeExtension)
+        {
+            runtimeFeatures = [.. runtimeFeatures
+                .Append(NetWasmRuntimeFeatureIds.TypeExtension)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
+        }
+        if (plan.RuntimeImportSelection.IncludeStackTraceRenaming)
+        {
+            runtimeFeatures = [.. runtimeFeatures
+                .Append(NetWasmRuntimeFeatureIds.StackTraceRenaming)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
+        }
         if (request.StructuredDiagnostics)
         {
             runtimeFeatures = [.. runtimeFeatures
@@ -419,7 +441,10 @@ internal sealed class WasmModuleEmitter(
                 moduleData.DataSegments,
                 true,
                 _layouts.Target.Target,
-                !request.EmitStackTrace),
+                !request.EmitStackTrace)
+            {
+                CallTypes = delegateInvokeTarget.KeptTargetTypes,
+            },
             moduleData.StaticDataEnd,
             managedMethodEmissions,
             plan.StackTraceMethods.Symbols,
@@ -429,6 +454,7 @@ internal sealed class WasmModuleEmitter(
             NativeCallbacks = plan.NativeCallbacks,
             BuildId = target.BuildId,
             FunctionIndices = plan.FunctionIndices,
+            Parts = request.PatchReserve == PatchReserve.None ? null : _parts.Read(plan, moduleData, imports, functions),
         });
     }
 

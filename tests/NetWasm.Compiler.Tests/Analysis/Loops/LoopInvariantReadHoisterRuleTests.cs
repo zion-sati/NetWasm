@@ -225,10 +225,10 @@ public sealed class LoopInvariantReadHoisterRuleTests
     {
         var facts = new Facts();
         return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
-            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()),
             new LoopReadEffectSummarizer(new LoopExitFinder()),
             new InvariantReadRunFinder(new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts),
                 new BlockEndStackEffectResolver(new StackEffectResolver(new NoCalls()))),
-            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), true);
+            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), NoEntryObjects.Instance, true);
     }
 }

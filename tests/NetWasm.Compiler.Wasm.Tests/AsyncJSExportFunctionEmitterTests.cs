@@ -209,14 +209,13 @@ public sealed class AsyncJSExportFunctionEmitterTests
         Assert.Equal([(jsObject, 4)], objects.Parameters);
         var calls = Calls(body);
         // One argument frame plus the existing task frame. The normal path leaves
-        // the argument frame; the rethrowing path unwinds it with every frame the
+        // the argument frame; the throwing path unwinds it with every frame the
         // failed call left behind.
         Assert.Equal(2, calls.Count(call => call == Call(imports.Resolve(RuntimeImportSymbol.RootFrameEnter))));
         Assert.Equal(2, calls.Count(call => call == Call(imports.Resolve(RuntimeImportSymbol.RootFrameLeave))));
         Assert.Equal(1, calls.Count(call => call == Call(imports.Resolve(RuntimeImportSymbol.ExceptionFrameEnter))));
         Assert.Equal(1, calls.Count(call => call == Call(imports.Resolve(RuntimeImportSymbol.ExceptionFrameLeave))));
         Assert.Equal(1, calls.Count(call => call == Call(imports.Resolve(RuntimeImportSymbol.ExceptionFrameUnwind))));
-        Assert.Contains(WasmOpcodes.ThrowRef, body);
     }
 
     // A date parameter becomes a struct in a value frame that lives until the
@@ -510,7 +509,7 @@ public sealed class AsyncJSExportFunctionEmitterTests
             new GeneratedFunctionWriterFactory(),
             CreateEntryRuntimeInitializer(),
             new AsyncExportFramePlanner(ValueFramePlanner(layouts), results),
-            new AsyncExportUnwindEmitter(layouts, runtime),
+            new AsyncExportUnwindEmitter(layouts, runtime, new ExceptionPayloadBlockEmitter(layouts)),
             new AsyncExportParameterEmitter(layouts, runtime,
                 new JavaScriptReferenceArgumentEmitter(
                     strings ?? new RecordingStringArguments(),
@@ -521,7 +520,7 @@ public sealed class AsyncJSExportFunctionEmitterTests
                 new AsyncExportArgumentEmitter(layouts, valueFrames, new StackArgumentConventionFactory()), results),
             valueFrames,
             new AsyncExportHandleEmitter(layouts, runtime, comparisons, new ConditionalExceptionEmitter(new ImplicitExceptionEmitter(layouts))),
-            new AsyncExportFinalizerEmitter(runtime, comparisons));
+            runtime);
     }
 
     private static FunctionIndexResolver CreateFunctionIndices(FakeProgram methods)

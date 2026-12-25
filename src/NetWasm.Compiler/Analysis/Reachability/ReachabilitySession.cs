@@ -550,17 +550,15 @@ internal sealed class ReachabilitySession : IDisposable
             AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Property);
             AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Method);
         }
-        if (operation != CilOperation.NewObject)
-        {
-            return;
-        }
+        if (operation == CilOperation.NewObject) AddFinalizer(target.DeclaringType);
+    }
 
-        var finalizer = _finalizerResolver.Resolve(target.DeclaringType);
-        if (finalizer is not null)
-        {
-            _state.Finalizers[target.DeclaringType] = finalizer;
-            EnqueueInstance(finalizer);
-        }
+    // The runtime calls the finalizer of the objects of a type that has one.
+    internal void AddFinalizer(CliTypeIdentity type)
+    {
+        if (_finalizerResolver.Resolve(type) is not { } finalizer) return;
+        _state.Finalizers[type] = finalizer;
+        EnqueueInstance(finalizer);
     }
 
     internal void VisitField(FieldInstanceModel field)

@@ -17,7 +17,7 @@ public sealed class RuntimeAsyncBodyBuilderTests
     private readonly Parts _parts = new();
 
     private RuntimeAsyncBodyBuilder Builder() =>
-        new(_parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts);
+        new(_parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts);
 
     // One frame is typed for every suspension, and keeps the parameters only where the method resumes as itself.
     [Theory]
@@ -35,7 +35,9 @@ public sealed class RuntimeAsyncBodyBuilderTests
 
         var laid = Builder().Build(method, body);
 
-        Assert.Same(_parts.Laid, laid);
+        Assert.Equal(suspends ? [_parts.Point] : [], laid.SuspensionPoints);
+        Assert.Same(suspends ? body : null, _parts.Described);
+        if (!suspends) Assert.Same(_parts.Laid, laid);
         Assert.Same(method, _parts.ReadMethod);
         Assert.Equal(suspends ? 1 : 0, _parts.Framed);
         if (suspends) Assert.Equal(resumesThroughAStub ? [] : [Integer], _parts.Parameters);
@@ -55,20 +57,21 @@ public sealed class RuntimeAsyncBodyBuilderTests
     {
         Assert.Throws<ArgumentNullException>(() => Builder().Build(null!, Body()));
         Assert.Throws<ArgumentNullException>(() => Builder().Build(Method("Run"), null!));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(null!, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, null!, _parts, _parts, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, null!, _parts, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, null!, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, null!, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, null!, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(null!, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, null!, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, null!, _parts, _parts, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, null!, _parts, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, null!, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, null!, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, null!, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, _parts, null!, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeAsyncBodyBuilder(_parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, _parts, null!));
     }
 
     private sealed class Parts : IRuntimeAsyncMethodReader, IRuntimeAsyncSitePlanner, IRuntimeAsyncLocalBuilder,
         IRuntimeAsyncFrameSlotBuilder, IRuntimeAsyncDispatchPlanner, IRuntimeAsyncCallOffsetFinder,
-        IRuntimeAsyncBodyComposer, IRuntimeAsyncDraftAssembler, ICilBodyLayout
+        IRuntimeAsyncBodyComposer, IRuntimeAsyncDraftAssembler, ICilBodyLayout, IRuntimeAsyncSuspensionDescriber
     {
         public RuntimeAsyncMethod Method { get; set; } = null!;
 
@@ -95,6 +98,17 @@ public sealed class RuntimeAsyncBodyBuilderTests
         public CilBodyDraft? LaidDraft { get; private set; }
 
         public int MaxStack { get; private set; }
+
+        public SuspensionPoint Point { get; } = new(1, "place", "kept");
+
+        public CilMethodBody? Described { get; private set; }
+
+        public ImmutableArray<SuspensionPoint> Describe(CilMethodBody body, RuntimeAsyncSitePlan plan, RuntimeAsyncFrameSlots frames)
+        {
+            Assert.Same(Slots, frames);
+            Described = body;
+            return [Point];
+        }
 
         RuntimeAsyncMethod IRuntimeAsyncMethodReader.Read(MethodInstanceModel method)
         {

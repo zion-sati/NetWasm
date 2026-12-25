@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Interop;
@@ -42,8 +43,10 @@ internal sealed class CompilationResultStage(
                 RuntimeFeatures = emission.Result.RuntimeFeatures,
                 NativeCallbackSupport = emission.Result.NativeCallbackSupport,
                 Pieces = emitted.Pieces,
-                SlottedFunctions = _slottedFunctions.Select(run.Options, program, emission.Result.FunctionIndices),
-                PatchLedger = _patchLedgers.Open(run.Options, layouts.Snapshot.StringTypeId, emission.Result.StaticDataEnd),
+                SlottedFunctions = [.. _slottedFunctions.Select(run.Options, program, emission.Result.FunctionIndices, emission.Result.Parts)
+                    .Union(emission.Placement.SlottedFunctions).Order()],
+                PatchLedger = _patchLedgers.Open(run.Options, layouts.Snapshot.StringTypeId, emission.Numbers),
+                PatchContent = emission.Placement.Content,
             },
             emission.TypeSymbols,
             emission.Result.BuildId,

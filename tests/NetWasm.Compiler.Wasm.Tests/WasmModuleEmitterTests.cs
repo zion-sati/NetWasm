@@ -204,7 +204,9 @@ public sealed class WasmModuleEmitterTests
             null!,
             null!,
             null!,
+            null!,
             exportMethods,
+            null!,
             null!,
             null!);
 }

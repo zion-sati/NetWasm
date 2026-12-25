@@ -1882,6 +1882,39 @@ public sealed class SdkRoutingTests
         Assert.Equal(expected, project.Property("UseSizeOptimizedLinq"));
     }
 
+    // dotnet watch would wait for the program to connect to it as a .NET process does, and ask before each restart. No other
+    // build says anything of either, and a project's own setting wins.
+    [Theory]
+    [InlineData("", "/sdk/DotnetTools/dotnet-watch/11.0.101/tools/net11.0/any/../../../../../../MSBuild.dll", "false", "true")]
+    [InlineData("<HotReloadAutoRestart>false</HotReloadAutoRestart><StartupHookSupport>true</StartupHookSupport>", "/sdk/dotnet-watch/MSBuild.dll", "true", "false")]
+    [InlineData("", "/sdk/MSBuild.dll", "", "")]
+    [InlineData("", "", "", "")]
+    public void AWatchedProjectIsBuiltAndRunAgainAfterEachEdit(string properties, string msbuild, string startupHooks, string restarts)
+    {
+        using var project = EvaluationProject.Create(
+            "<TargetFramework>net10.0-netwasm</TargetFramework>" + properties, "net10.0-netwasm",
+            globalProperty: "_NetWasmMSBuildPath=" + msbuild);
+
+        Assert.Equal(startupHooks, project.Property("StartupHookSupport"));
+        Assert.Equal(restarts, project.Property("HotReloadAutoRestart"));
+    }
+
+    // Such a build imports the clocks and random numbers for later edits, which a host the project denies them could not start.
+    [Theory]
+    [InlineData("", "", "true")]
+    [InlineData("", "<NetWasmClockGrant Include=\"monotonic;wall\" />", "true")]
+    [InlineData("", "<NetWasmClockGrant Include=\"wall\" />", "false")]
+    [InlineData("", "<NetWasmClockGrant Include=\"monotonic\" />", "false")]
+    [InlineData("<NetWasmRandomness>false</NetWasmRandomness>", "", "false")]
+    public void AProjectWithoutAllGrantsHasNoHotReload(string properties, string items, string hotReload)
+    {
+        using var project = EvaluationProject.Create(
+            "<TargetFramework>net10.0-netwasm</TargetFramework>" + properties, "net10.0-netwasm", includeCompilerTargets: true,
+            projectItems: items, probeTargets: "_NetWasmDenyHotReload", globalProperty: "NetWasmHotReload=true");
+
+        Assert.Equal(hotReload, project.Property("NetWasmHotReload"));
+    }
+
     // The wasi:http service bridge is the SDK's, for a netwasm0.1 build with NetWasm.App (it compiles against
     // System.Net.Http), after the toolchain targets that give the service world's WIT path; the serverless
     // template therefore needs no package.
@@ -2067,7 +2100,8 @@ public sealed class SdkRoutingTests
             bool compilerTargetsBeforeSdk = false,
             string projectItems = "",
             IReadOnlyDictionary<string, string>? files = null,
-            string probeTargets = "")
+            string probeTargets = "",
+            string? globalProperty = null)
         {
             var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "netwasm-sdk-evaluation", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -2265,6 +2299,9 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmAppRefPackageVersion=$(NetWasmAppRefPackageVersion)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmAppRuntimePackageVersion=$(NetWasmAppRuntimePackageVersion)" />
                     <Message Importance="High" Text="__NETWASM_PROP__RestoreEnablePackagePruning=$(RestoreEnablePackagePruning)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__StartupHookSupport=$(StartupHookSupport)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__HotReloadAutoRestart=$(HotReloadAutoRestart)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmHotReload=$(NetWasmHotReload)" />
                     <Message Importance="High" Text="__NETWASM_PROP__UseSizeOptimizedLinq=$(UseSizeOptimizedLinq)" />
                     <Message Importance="High" Text="__NETWASM_ITEM__PrunePackageReference=@(PrunePackageReference->'%(Identity)|%(Version)', '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_PROP__NoWarn=$(NoWarn)" />
@@ -2296,6 +2333,10 @@ public sealed class SdkRoutingTests
             process.StartInfo.ArgumentList.Add("/v:minimal");
             process.StartInfo.ArgumentList.Add("/m:1");
             process.StartInfo.ArgumentList.Add("/nr:false");
+            if (globalProperty is not null)
+            {
+                process.StartInfo.ArgumentList.Add("/p:" + globalProperty);
+            }
             if (innerTargetFramework is not null)
             {
                 process.StartInfo.ArgumentList.Add($"/p:TargetFramework={innerTargetFramework}");

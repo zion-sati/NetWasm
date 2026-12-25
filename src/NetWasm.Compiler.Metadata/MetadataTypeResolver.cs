@@ -16,7 +16,7 @@ internal sealed class MetadataTypeResolver(
     {
         if (handle.Kind == HandleKind.TypeDefinition)
         {
-            var definition = source.Types[MetadataTokens.GetToken(handle)];
+            var definition = source.Types[source.Tokens.Of(handle)];
             var canonicalAssembly = source.AssemblyIdentityAliases.Canonicalize(
                 definition.Key.Assembly, definition.FullName);
             return canonicalAssembly == definition.Key.Assembly
@@ -27,7 +27,7 @@ internal sealed class MetadataTypeResolver(
         var provider = SignatureTypeProviderFactory.Create(
             source.Identity,
             source.Reader,
-            source.AssemblyIdentityAliases);
+            source.AssemblyIdentityAliases, names: source.Names);
         var identity = handle.Kind switch
         {
             HandleKind.TypeReference => provider.GetTypeFromReference(

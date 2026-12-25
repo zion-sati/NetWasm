@@ -8,6 +8,7 @@ using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -52,8 +53,9 @@ internal static class BatchFixtures
     internal static ManagedBodyWorker Worker(UnitDependencyLog? dependencies = null, ICompiledUnitRestorer? restorer = null,
         bool verifies = false, ManagedBodyReplay? replay = null, ILogger<WasmModuleEmitterFactory>? logger = null,
         IDisposable? owner = null, IManagedDefinitionFunctionAppender? ordinary = null,
-        IConstructedMethodFunctionAppender? constructed = null) =>
-        new(owner ?? new Owner(), ordinary!, constructed!,
+        IConstructedMethodFunctionAppender? constructed = null,
+        ISharedVirtualDispatchFunctionAppender? sharedDispatches = null) =>
+        new(owner ?? new Owner(), ordinary!, constructed!, sharedDispatches!,
             new MethodBufferedLogger(logger ?? NullLogger<WasmModuleEmitterFactory>.Instance))
         {
             Dependencies = dependencies,

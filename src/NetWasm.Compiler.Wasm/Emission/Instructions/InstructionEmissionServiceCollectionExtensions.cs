@@ -50,6 +50,7 @@ internal static class InstructionEmissionServiceCollectionExtensions
             ManagedTerminalExceptionBoundaryEmitter>();
         services.AddSingleton<IManagedTerminalTrapBoundaryEmitter,
             ManagedTerminalTrapBoundaryEmitter>();
+        services.AddSingleton<IUnhandledExceptionBoundaryEmitter, UnhandledExceptionBoundaryEmitter>();
         services.AddSingleton<IInstructionCommandFactory,
             InstructionCommandFactory>();
         services.AddSingleton<ICheckedBinaryEmitter, CheckedBinaryEmitter>();

@@ -23,7 +23,7 @@ internal sealed class ProgramMetadataOpener(
     private readonly ICallReplacementApplier _callReplacements =
         callReplacements ?? throw new ArgumentNullException(nameof(callReplacements));
 
-    public IMetadataCompilationLease Open(CompilerOptions options)
+    public IMetadataCompilationLease Open(CompilerOptions options, IDefinitionAssigner? definitions)
     {
         ArgumentNullException.ThrowIfNull(options);
         return _callReplacements.Apply(_metadata.Load(
@@ -39,6 +39,7 @@ internal sealed class ProgramMetadataOpener(
             // PlatformWorldCapabilities.JavaScriptHost decides; otherwise calling one throws.
             options.UseJavaScriptExportBoundary || options.WitPath is null
                 ? JavaScriptImportBinding.HostInterop
-                : JavaScriptImportBinding.NoHost), options.CallReplacements);
+                : JavaScriptImportBinding.NoHost,
+            definitions), options.CallReplacements);
     }
 }

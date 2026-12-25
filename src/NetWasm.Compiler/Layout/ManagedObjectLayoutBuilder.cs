@@ -126,7 +126,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
         }
         else foreach (var field in type.Fields
                      .Select(_fieldsRepository.GetField)
-                     .Where(field => !field.IsStatic)
+                     .Where(field => !field.IsStatic && !field.IsBesideObject)
                      .OrderBy(field => field.Key.MetadataToken))
         {
             var storage = ResolveFieldStorage(field, field.SignatureType, _identities.GetTypeIdentity(typeKey));
@@ -229,7 +229,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
             ImmutableArray.CreateBuilder<int>();
         foreach (var field in definition.Fields
                      .Select(_fieldsRepository.GetField)
-                     .Where(field => !field.IsStatic)
+                     .Where(field => !field.IsStatic && !field.IsBesideObject)
                      .OrderBy(field => field.Key.MetadataToken))
         {
             var fieldType = field.SignatureType.Substitute(type.TypeArguments);

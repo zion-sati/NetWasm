@@ -24,14 +24,6 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 /// </summary>
 internal static class ReceiverFlowFingerprint
 {
-    // Without the methods it calls: those the contribution names (MethodContributionItemReader), and one that the flow
-    // follows already gives it nothing more by being called again.
-    public static InputFingerprint OfGraph(string caller, ReceiverFlowSummary summary)
-    {
-        ArgumentNullException.ThrowIfNull(summary);
-        return Of(caller, summary with { Reached = [] });
-    }
-
     public static InputFingerprint Of(string caller, ReceiverFlowSummary summary)
     {
         ArgumentNullException.ThrowIfNull(caller);

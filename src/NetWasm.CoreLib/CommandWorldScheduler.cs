@@ -352,7 +352,7 @@ namespace System.Runtime.InteropServices
                 if (++_workSinceFinalizers == WorkBetweenFinalizers)
                 {
                     _workSinceFinalizers = 0;
-                    GCFinalizerRuntime.RunQueuedBetweenWork();
+                    GCFinalizerRuntime.RunQueued();
                 }
             }
         }

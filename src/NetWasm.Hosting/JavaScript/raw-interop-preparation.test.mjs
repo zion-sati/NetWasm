@@ -511,6 +511,35 @@ test("a crash or the program's exit fails the session, and closing doesn't enter
   }
 });
 
+test("an unhandled exception that ends the program fails the session and the call it stopped", async () => {
+  const observed = [];
+  const reported = [];
+  const preparation = prepareRawNetWasmInterop({
+    manifest: manifest({ exports: [exportDescriptor("run", "void"), { ...exportDescriptor("later", "i32"), asyncReturn: "task",
+      statusExport: "status", completeExport: "complete", completionResult: "exception-handle-v1", resultExport: "result" }] }),
+    runtimeModules: {},
+    consumerModules: {},
+    observeAsyncFailure: cause => observed.push(cause),
+    managedExceptionReporting: { reportImmediate: event => reported.push(event.typeId), reportEnriched() {} },
+  });
+  const host = preparation.imports[builtinModule];
+  const boundary = preparation.bindInstance({ exports: {
+    memory: new WebAssembly.Memory({ initial: 1 }),
+    run() {
+      host.report_terminal_exception_v2(31, 0, 0, 0, 0);
+      host.raise_terminal_exception();
+    },
+    exception_get_active: () => 0,
+    later: () => 5, status: () => 0, result: () => 0, complete: () => assert.fail("entered"),
+  } });
+  const waiting = boundary.exports.later().then(() => null, error => error);
+  let thrown;
+  assert.throws(() => boundary.exports.run(), error => (thrown = error) instanceof NetWasmManagedError && error.managedType === 31);
+  assert.deepEqual([observed, reported], [[thrown], [31]]);
+  preparation.close();
+  assert.equal((await waiting).cause, thrown);
+});
+
 test("routes session availability and asynchronous completion failures", async () => {
   const failure = new Error("session failed");
   const completionFailure = new Error("completion failed");

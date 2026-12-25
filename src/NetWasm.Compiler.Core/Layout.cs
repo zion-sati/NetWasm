@@ -124,6 +124,9 @@ public interface IStaticFieldLayoutProvider
     StaticFieldLayout GetStaticFieldLayout(FieldInstanceModel field);
 }
 
+/// <summary>Static Type objects that lie Size bytes apart.</summary>
+public readonly record struct TypeObjectRun(int Address, int Count, int Size);
+
 public interface IStaticDataLayout
 {
     StringLayout GetStringLayout(string value);
@@ -141,13 +144,11 @@ public interface IStaticDataLayout
     // instead of asking the runtime.
     IEntryLookup<string, int> TypeObjectAddresses => Lookups.NoEntries<string, int>();
 
-    // The static Type objects, contiguous and TypeObjectSize bytes apart.
-    int TypeObjectTableAddress => 0;
+    // The static Type objects, which the runtime initializer registers a run at a time.
+    ImmutableArray<TypeObjectRun> TypeObjectRuns => [];
     // A word the runtime initializer fills with the address of the runtime's
     // Type object cache, indexed by type id; zero when no GetType needs it.
     int TypeObjectCacheAddress => 0;
-    int TypeObjectCount => 0;
-    int TypeObjectSize => 0;
     // The shared arrays' cast table, which the runtime initializer registers (SharedArrayShapes): the shared type ids
     // by shape, then SharedArrayTargetCount entries; 0 in a program that allocates no shared array.
     int SharedArrayTargetsAddress => 0;
@@ -261,6 +262,8 @@ public static class RuntimeAbi
     public const string RuntimeStackTraceFrameLeave = "stack_trace_frame_leave";
     public const string RuntimeStackTraceInitialize = "stack_trace_initialize";
     public const string RuntimeStackTraceRegisterSymbol = "stack_trace_register_symbol";
+    // Names a stack-trace symbol anew: a hot-reload patch's, for the lines an edit moved or added.
+    public const string RuntimeStackTraceRenameSymbol = "stack_trace_rename_symbol";
     public const string RuntimeExceptionFrameEnter = "exception_frame_enter";
     public const string RuntimeExceptionFrameLeave = "exception_frame_leave";
     public const string RuntimeExceptionFrameUnwind = "exception_frame_unwind";
@@ -319,6 +322,8 @@ public static class RuntimeAbi
     public const string RuntimeArrayClone = "array_clone";
     public const string RuntimeAllocateString = "allocate_string";
     public const string RuntimeGetTypeObject = "get_type_object";
+    // Registers the types an edit of a running program added, and the interfaces it gave those it had.
+    public const string RuntimeExtendTypes = "extend_types";
     public const string RuntimeRegisterTypeObjects = "register_type_objects";
     public const string RuntimeRegisterSharedArrays = "register_shared_arrays";
     public const string RuntimeIsAssignableShared = "is_assignable_shared";

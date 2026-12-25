@@ -43,13 +43,14 @@ public sealed class AnalyzedSitePlannerTests
             new EmptyTypeTestPlanner(),
             programTypes);
 
-        var sites = planner.Plan(
+        var analyzed = planner.Plan(
             [
                 Analysis(Site("a", CilOperation.CallVirtual, null), Site("bb", CilOperation.CallVirtual, Bound),
                     Site("ccc", CilOperation.LoadVirtualFunction, null)),
                 Analysis(Site("dddd", CilOperation.CallVirtual, Bound)),
             ],
-            [Other, Abstract, Admitted]).DispatchCallSites;
+            [Other, Abstract, Admitted]);
+        var sites = analyzed.DispatchCallSites;
 
         Assert.Equal([Admitted, Other], sites["a"].Targets.Select(target => target.ReceiverType));
         Assert.Equal([Admitted], sites["bb"].Targets.Select(target => target.ReceiverType));
@@ -57,8 +58,44 @@ public sealed class AnalyzedSitePlannerTests
         Assert.Equal(sites["bb"].Targets, sites["dddd"].Targets);
         // A patch may add receivers to every site of a program open to more types.
         Assert.All(sites.Values, site => Assert.Equal(open, site.OpenReceivers));
+        // The dispatch function of a program open to more types serves every receiver, whatever a site's bound.
+        if (open)
+        {
+            var (declaration, targets) = Assert.Single(analyzed.DeclarationTargets);
+            Assert.Equal(method.CanonicalName, declaration);
+            Assert.Equal([Admitted, Other], targets.Select(target => target.ReceiverType));
+        }
+        else
+        {
+            Assert.Empty(analyzed.DeclarationTargets);
+        }
         // Each slot use resolves each receiver once: three receivers for each of the two operations.
         Assert.Equal(6, resolver.Calls);
+    }
+
+    [Fact]
+    public void AVirtualMethodWithoutAReceiverHasNoTargetsForItsDispatchFunction()
+    {
+        var definition = new MethodDefinitionModel(
+            new EntityKey(Assembly, 1), new EntityKey(Assembly, 2), "Run", false,
+            MethodSignatureModel.Create(CliValueKind.Void), 0)
+        {
+            IsVirtual = true,
+        };
+        var method = new MethodInstanceModel(definition, Contract, [], definition.Signature);
+        var planner = new AnalyzedSitePlanner(
+            new DispatchCandidateIndexFactory(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
+            new CountingResolver(),
+            new DispatchSiteTargetSelector(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
+            new EmptyTypeTestPlanner(),
+            ProgramTypesPolicy.Open);
+
+        var sites = planner.Plan(
+            [Analysis(new ReachabilityDispatch("a", new DispatchDeclaration("Tests.Caller::Run", 1, method, CilOperation.CallVirtual, null)))],
+            [Abstract]);
+
+        Assert.Empty(sites.DispatchCallSites["a"].Targets);
+        Assert.Empty(sites.DeclarationTargets[method.CanonicalName]);
     }
 
     private static ReachableMethodAnalysis Analysis(params ReachabilityDispatch[] dispatches)

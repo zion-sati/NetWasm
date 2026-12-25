@@ -216,7 +216,8 @@ public sealed class CompilationMetricsIntegrationTests
             IEnumerable<string>? originalContractReferencePaths,
             NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding,
             NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics,
-            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding) =>
+            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding,
+            IDefinitionAssigner? definitions) =>
             throw new OperationCanceledException();
     }
 }

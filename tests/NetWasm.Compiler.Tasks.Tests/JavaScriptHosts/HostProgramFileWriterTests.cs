@@ -58,17 +58,15 @@ public sealed class HostProgramFileWriterTests
     public void MissingPartsAreRejected()
     {
         var parts = new Parts();
-        Assert.Throws<ArgumentNullException>("manifests", () => new HostProgramFileWriter(null!, parts, parts, parts, parts));
-        Assert.Throws<ArgumentNullException>("modules", () => new HostProgramFileWriter(parts, null!, parts, parts, parts));
-        Assert.Throws<ArgumentNullException>("unsupported", () => new HostProgramFileWriter(parts, parts, null!, parts, parts));
-        Assert.Throws<ArgumentNullException>("programs", () => new HostProgramFileWriter(parts, parts, parts, null!, parts));
-        Assert.Throws<ArgumentNullException>("files", () => new HostProgramFileWriter(parts, parts, parts, parts, null!));
+        Assert.Throws<ArgumentNullException>("manifests", () => new HostProgramFileWriter(null!, parts, parts, parts));
+        Assert.Throws<ArgumentNullException>("modules", () => new HostProgramFileWriter(parts, null!, parts, parts));
+        Assert.Throws<ArgumentNullException>("programs", () => new HostProgramFileWriter(parts, parts, null!, parts));
+        Assert.Throws<ArgumentNullException>("files", () => new HostProgramFileWriter(parts, parts, parts, null!));
         Assert.Throws<ArgumentNullException>("request", () => parts.Writer().Write(null!));
     }
 
     // Every collaborator of the writer, and what each was given.
-    private sealed class Parts : IHostInteropManifestReader, IHostModuleReader, IUnsupportedHostFeatureFinder,
-        IHostProgramWriterFactory, IHostProgramWriter, IByteArtifactWriter
+    private sealed class Parts : IHostInteropManifestReader, IHostModuleReader, IHostProgramGenerator, IByteArtifactWriter
     {
         public HostInteropManifest Interop { get; } =
             new(2, "wasm32", new(0, 1, 0), new(4, 4, 8, 4, 8, 0, 4), [], []);
@@ -81,7 +79,7 @@ public sealed class HostProgramFileWriterTests
         public JavaScriptHostRequest? Written { get; private set; }
         public (string Path, string Text)? File { get; private set; }
 
-        public HostProgramFileWriter Writer() => new(this, this, this, this, this);
+        public HostProgramFileWriter Writer() => new(this, this, this, this);
 
         HostInteropManifest IHostInteropManifestReader.Read(string path, string target)
         {
@@ -95,18 +93,10 @@ public sealed class HostProgramFileWriterTests
             return Module;
         }
 
-        string? IUnsupportedHostFeatureFinder.Find(JavaScriptHostRequest request) => Unsupported;
-
-        IHostProgramWriter IHostProgramWriterFactory.Create(HostInteropManifest interop, string helperFolder)
+        GeneratedHostProgram IHostProgramGenerator.Generate(JavaScriptHostRequest request, string helperFolder)
         {
-            HelperFolder = helperFolder;
-            return this;
-        }
-
-        string IHostProgramWriter.Write(JavaScriptHostRequest request)
-        {
-            Written = request;
-            return "the program";
+            (Written, HelperFolder) = (request, helperFolder);
+            return Unsupported is null ? new("the program", null) : new(null, Unsupported);
         }
 
         void IByteArtifactWriter.Write(string path, byte[] bytes) => File = (path, Encoding.UTF8.GetString(bytes));

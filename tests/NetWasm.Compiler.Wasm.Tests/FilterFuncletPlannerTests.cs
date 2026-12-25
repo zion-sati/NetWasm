@@ -13,12 +13,14 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class FilterFuncletPlannerTests
 {
+    private static readonly ImmutableDictionary<string, int> NoNumbers = ImmutableDictionary<string, int>.Empty;
+
     [Fact]
     public void EachFilterClauseNamesItsFunctionByGroupAndPlace()
     {
         var method = Method(Group(0, Catch(), Filter(4)), Group(1, Filter(9)));
 
-        var plan = Planner().Plan([Emission(method)]);
+        var plan = Planner().Plan([Emission(method)], NoNumbers);
 
         Assert.Equal([(1, (int?)4), (2, 9)], plan.Funclets.Select(funclet => (funclet.Id, funclet.Clause.FilterOffset)));
         Assert.All(plan.Funclets, funclet => Assert.Same(method, funclet.Method));
@@ -34,7 +36,7 @@ public sealed class FilterFuncletPlannerTests
         var first = Filter(4);
         var method = Method(Group(0, first), Group(1, Filter(9)), Group(2, Filter(4)));
 
-        var plan = Planner().Plan([Emission(method)]);
+        var plan = Planner().Plan([Emission(method)], NoNumbers);
 
         Assert.Equal(2, plan.Funclets.Length);
         Assert.Same(first, plan.Funclets[0].Clause);
@@ -47,17 +49,32 @@ public sealed class FilterFuncletPlannerTests
         var first = Method(Group(0, Filter(4)));
         var second = Method(Group(1, Filter(4)));
 
-        var plan = Planner().Plan([Emission(first), Emission(second)]);
+        var plan = Planner().Plan([Emission(first), Emission(second)], NoNumbers);
 
         Assert.Equal([first, second], plan.Funclets.Select(funclet => funclet.Method), ReferenceEqualityComparer.Instance);
         Assert.Equal([1, 2], plan.Funclets.Select(funclet => funclet.Id));
     }
 
+    // Another's number, also that of one an edit took away, is never given again.
+    [Fact]
+    public void AFilterTheRunningProgramHasKeepsItsNumber()
+    {
+        var method = Method(Group(0, Filter(4)), Group(1, Filter(9)));
+        var name = new ByOffset().Name(Emission(method), 9);
+
+        var plan = Planner().Plan([Emission(method)], NoNumbers.Add(name, 2).Add("gone", 5));
+
+        Assert.Equal([(2, (int?)9), (6, 4)], plan.Funclets.Select(funclet => (funclet.Id, funclet.Clause.FilterOffset)));
+        Assert.Equal(6, plan.Ids[Key(method, 0, 0)]);
+        Assert.Equal(2, plan.Ids[Key(method, 1, 0)]);
+        Assert.Equal(NoNumbers.Add(name, 2).Add(new ByOffset().Name(Emission(method), 4), 6), plan.Numbers);
+    }
+
     [Fact]
     public void AMethodWithoutAFilterIsNotWalked()
     {
-        var plan = new FilterFuncletPlanner(new NoWalk(), new StructuredExceptionGroupKeyFactory())
-            .Plan([Emission(Method(Group(0, Catch())))]);
+        var plan = new FilterFuncletPlanner(new NoWalk(), new StructuredExceptionGroupKeyFactory(), new ByOffset())
+            .Plan([Emission(Method(Group(0, Catch())))], NoNumbers);
 
         Assert.Empty(plan.Funclets);
         Assert.Empty(plan.Ids);
@@ -68,12 +85,14 @@ public sealed class FilterFuncletPlannerTests
     {
         var keys = new StructuredExceptionGroupKeyFactory();
 
-        Assert.Throws<ArgumentNullException>(() => new FilterFuncletPlanner(null!, keys));
-        Assert.Throws<ArgumentNullException>(() => new FilterFuncletPlanner(new NoWalk(), null!));
-        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
+        Assert.Throws<ArgumentNullException>(() => new FilterFuncletPlanner(null!, keys, new ByOffset()));
+        Assert.Throws<ArgumentNullException>(() => new FilterFuncletPlanner(new NoWalk(), null!, new ByOffset()));
+        Assert.Throws<ArgumentNullException>("names", () => new FilterFuncletPlanner(new NoWalk(), keys, null!));
+        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, NoNumbers));
+        Assert.Throws<ArgumentNullException>("running", () => Planner().Plan([], null!));
     }
 
-    private static FilterFuncletPlanner Planner() => new(new ByNumber(), new StructuredExceptionGroupKeyFactory());
+    private static FilterFuncletPlanner Planner() => new(new ByNumber(), new StructuredExceptionGroupKeyFactory(), new ByOffset());
 
     private static StructuredMethodEmission Emission(StructuredMethod method) => new(default!, method);
 
@@ -105,5 +124,11 @@ public sealed class FilterFuncletPlannerTests
     {
         public IEnumerable<StructuredExceptionGroupId> Enumerate(StructuredMethod method) =>
             throw new InvalidOperationException("The method was walked.");
+    }
+
+    private sealed class ByOffset : IFilterNamer
+    {
+        public string Name(StructuredMethodEmission method, int filterOffset) =>
+            $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(method.Method)}@{filterOffset}";
     }
 }

@@ -28,17 +28,14 @@ internal sealed class NoMethodFlowContributions : IMethodFlowContributionRecorde
 /// dispatched call's targets through what it gives the flow, so each analyzed method's contribution also covers its flow
 /// fingerprint, and lists the settled program's dispatched calls in offset order, by which the cutoff pairs an edited
 /// method's calls with this compile's. The fingerprint is the one the flow engine took as it applied the method's body
-/// (summaries); a method the engine never applied is summarized against the settled program's dispatched calls. A program
-/// that keeps its items also lists such a method among them, since an edit that calls it would start its flow.
+/// (summaries); a method the engine never applied is summarized against the settled program's dispatched calls.
 /// </summary>
 internal sealed class MethodFlowContributionRecorder(
     IReceiverFlowFingerprintSource summaries,
-    IReceiverFlowFingerprinter fingerprints,
-    IProgramItemHasher hasher) : IMethodFlowContributionRecorder
+    IReceiverFlowFingerprinter fingerprints) : IMethodFlowContributionRecorder
 {
     private readonly IReceiverFlowFingerprintSource _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
     private readonly IReceiverFlowFingerprinter _fingerprints = fingerprints ?? throw new ArgumentNullException(nameof(fingerprints));
-    private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
 
     public ReachableProgram Record(ReachableProgram program)
     {
@@ -56,26 +53,17 @@ internal sealed class MethodFlowContributionRecorder(
                 StringComparer.Ordinal);
         bool IsDispatchSite(string key) => program.DispatchCallSites.ContainsKey(key);
         var contributions = new Dictionary<string, MethodContribution>(program.MethodContributions, StringComparer.Ordinal);
-        var unfollowed = new List<InputFingerprint>();
         foreach (var (name, contribution) in program.MethodContributions)
         {
             if (!bodies.TryGetValue(name, out var body)) continue;
-            if (!_summaries.Fingerprints.TryGetValue(name, out var flow))
-            {
-                flow = _fingerprints.Fingerprint(body, IsDispatchSite);
-                unfollowed.Add(_hasher.Hash(ProgramItemKinds.Unfollowed, name));
-            }
+            if (!_summaries.Fingerprints.TryGetValue(name, out var flow)) flow = _fingerprints.Fingerprint(body, IsDispatchSite);
             contributions[name] = contribution with
             {
                 Fingerprint = Combine(contribution.Fingerprint, flow),
                 FlowSites = sitesByCaller.GetValueOrDefault(name, []),
             };
         }
-        return program with
-        {
-            MethodContributions = contributions,
-            Items = program.Items.Count == 0 ? program.Items : program.Items.Concat(unfollowed).ToHashSet(),
-        };
+        return program with { MethodContributions = contributions };
     }
 
     // The contribution and the flow fingerprint as one: either changing changes it.

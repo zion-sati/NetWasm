@@ -339,7 +339,8 @@ public sealed class CompilerHostApplicationTests
             IEnumerable<string>? originalContractReferencePaths = null,
             NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding = null,
             NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics = null,
-            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null)
+            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null,
+            IDefinitionAssigner? definitions = null)
         {
             Calls++;
             ReceivedAliases = aliases;

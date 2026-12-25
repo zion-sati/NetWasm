@@ -19,11 +19,10 @@ static void mark_word(uintptr_t *bitmap, size_t bit)
 {
     *bitmap |= (uintptr_t)1 << bit;
 }
-u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type_id)
+void netwasm_managed_finalize(netwasm_reference_t object, u32 type_id)
 {
     assert(object != 0 && type_id == 3);
     finalized_clones++;
-    return 0;
 }
 
 int main(void)

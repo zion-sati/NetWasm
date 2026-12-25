@@ -30,8 +30,8 @@ public sealed class EditedMethodAnalysisTests
             .Where(pair => !pair.Value.Method.IsConstructed && pair.Value.Method.Definition.GenericArity == 0)
             .Select(pair => pair.Key)
             .ToArray();
-        var edited = services.GetRequiredService<IEditedMethodAnalyzer>()
-            .Analyze(lease.Snapshot, preparation, definitions, program.AllocatedTypes);
+        var edited = services.GetRequiredService<IEditedMethodAnalyzerFactory>()
+            .Create(lease.Snapshot, preparation).Analyze([.. definitions.Select(static key => new NetWasm.Compiler.Pipeline.EarlyCutoffs.WrittenMethod(key))], program.AllocatedTypes);
         var alone = edited.Methods;
 
         Assert.True(definitions.Length > 50, $"only {definitions.Length} methods were compared");

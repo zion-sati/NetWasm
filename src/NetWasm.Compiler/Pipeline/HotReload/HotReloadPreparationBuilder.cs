@@ -2,26 +2,36 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Wasm.Emission;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
 // A hot-reload build is prepared like any other, but leaves the program's types open to the ones a patch adds, and
-// lets an edit add what it needs; and no caller relies on what the bodies of the patchable methods do now.
+// lets an edit add what it needs; and no caller relies on what the bodies of the patchable methods do now. Nor does a
+// load of a field that no code writes read its default: the running program may have written it, with code an edit took away.
 internal sealed class HotReloadPreparationBuilder(
     ICompilationPreparationBuilder inner,
-    IHotReloadRequestValidator requests) : ICompilationPreparationBuilder
+    IHotReloadRequestValidator requests,
+    IEditHostImportFinder hostImports) : ICompilationPreparationBuilder
 {
+    // The table of a running program's types is written again where it is with those an edit adds.
+    private static readonly ImmutableDictionary<StaticDataKind, int> TypeTableRoom =
+        ImmutableDictionary<StaticDataKind, int>.Empty.Add(StaticDataKind.TypeTable, 128 * 1024);
+
     private readonly ICompilationPreparationBuilder _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IHotReloadRequestValidator _requests = requests ?? throw new ArgumentNullException(nameof(requests));
+    private readonly IEditHostImportFinder _hostImports = hostImports ?? throw new ArgumentNullException(nameof(hostImports));
 
     public CompilationPreparation Prepare(MetadataCompilationSnapshot metadata, CompilerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.HotReloadAssemblies.IsEmpty) return _inner.Prepare(metadata, options);
         _requests.Validate(metadata, options);
-        return _inner.Prepare(metadata, options with
+        var prepared = _inner.Prepare(metadata, options with
         {
             OptimizationOverrides = (options.OptimizationOverrides ?? new()) with
             {
@@ -29,7 +39,21 @@ internal sealed class HotReloadPreparationBuilder(
                 // Verification compares a served compile's module with a full compile's, which what a patch adds would fail.
                 PatchAppends = options.VerifyCompiledUnits ? PatchAppendPolicy.Nothing : PatchAppendPolicy.Missing,
                 PatchableAssemblies = new([.. options.HotReloadAssemblies]),
+                UnwrittenStaticFieldFolding = ManagedUnwrittenStaticFieldFolding.Disabled,
             },
         });
+        return prepared with
+        {
+            ReachabilityRoots = prepared.ReachabilityRoots with
+            {
+                Methods = [.. prepared.ReachabilityRoots.Methods, .. _hostImports.Find(metadata, prepared.ComponentContract)],
+            },
+            Numbers = new()
+            {
+                SpareTypeIds = PatchReserve.HotReload.TypeIds,
+                SpareStaticRoots = PatchReserve.HotReload.StaticRoots,
+                Rooms = TypeTableRoom,
+            },
+        };
     }
 }

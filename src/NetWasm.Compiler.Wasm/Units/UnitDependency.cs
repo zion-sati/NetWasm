@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO.Hashing;
 using System.Runtime.InteropServices;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -28,7 +29,7 @@ internal enum UnitQueryKind
     DataSegments,
     TypeTable,
     TypeObjectAddress,
-    TypeObjectTable,
+    TypeObjectCache,
     MethodDescriptorAddress,
     FieldDescriptorAddress,
     MemberDescriptorOffsets,

@@ -124,6 +124,15 @@ public sealed class MetadataMethodBodyReaderTests
     }
 
     [Fact]
+    public void TheCallOfTheUpdateHandlersUsesTheCompilerProvidedBodyWithoutDecoding()
+    {
+        using var fixture = new Fixture(physical: false, annotated: false) { MetadataUpdateNotification = true };
+
+        Assert.Same(fixture.Body, fixture.CreateReader().ReadMethodBody(fixture.Method));
+        Assert.Equal(0, fixture.InstanceDecodes);
+    }
+
+    [Fact]
     public void ADelegateTypesCallbackUsesTheCompilerProvidedBodyWithoutDecoding()
     {
         using var fixture = new Fixture(physical: false, annotated: false, delegateCallback: true);
@@ -296,7 +305,7 @@ public sealed class MetadataMethodBodyReaderTests
         IUnsafeAccessorTargetResolverFactory, IUnsafeAccessorTargetResolver, IUnsafeAccessorBodyBuilder,
         IDelegateAsynchronousCallBodyBuilder, IUnsafeIntrinsicBodyBuilder, INativeDelegateBodyBuilder, INativeDelegateCallbackBodyBuilder,
         IUnboundNativeImportBodyBuilder,
-        IHostlessJavaScriptImportBodyBuilder,
+        IHostlessJavaScriptImportBodyBuilder, IMetadataUpdateNotificationBodyBuilder,
         INativeMarshallingStubBodyBuilder, IMissingMemberBodyBuilder, IMissingTypeFinder, IRuntimeAsyncBodyBuilder,
         IRuntimeAsyncResumerBodyBuilder, IRuntimeAsyncSourceReader, IRuntimeAsyncEntryBuilder, IMethodRepository,
         IRuntimeAsyncBodyPlacement
@@ -316,6 +325,7 @@ public sealed class MetadataMethodBodyReaderTests
         // Whether the method is an Unsafe intrinsic, whose body the compiler builds.
         internal bool IntrinsicBody { get; init; }
         internal bool NativeDelegateBody { get; init; }
+        internal bool MetadataUpdateNotification { get; init; }
         // Whether a runtime-async method's separate body is read: the method is found by its key, and the body's instance
         // and its source's are made afresh, so they are compared by key.
         internal bool SeparateBody { get; init; }
@@ -353,7 +363,7 @@ public sealed class MetadataMethodBodyReaderTests
             new MetadataMethodBodyReader(this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
                 this, this, this, this, new RuntimeAsyncOwnerResolver(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder(this),
-                new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this)));
+                new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this), this));
         public void Dispose() => _assembly.Dispose();
 
         ICilDecoder ICilDecoderFactory.Create() { DecoderCreations++; return this; }
@@ -443,6 +453,11 @@ public sealed class MetadataMethodBodyReaderTests
         {
             Assert.Same(Method, method);
             return NativeDelegateBody ? Body : null;
+        }
+        CilMethodBody? IMetadataUpdateNotificationBodyBuilder.Build(MethodInstanceModel method)
+        {
+            Assert.Same(Method, method);
+            return MetadataUpdateNotification ? Body : null;
         }
         CilMethodBody IUnboundNativeImportBodyBuilder.Build(MethodInstanceModel method)
         {

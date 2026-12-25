@@ -68,5 +68,6 @@ public sealed class PatchedCompilationKeeperTests
 
     private ModuleCompilationResult? Keep(EarlyCutoffEmission served) => new PatchedCompilationKeeper(
         StageFixtures.Recording<IUnitKeptCompileCommitter>(_kept),
-        StageFixtures.Recording<ICompilationInputRecorder>(_recorded), _written).Keep(EmissionFixtures.Options, StageFixtures.Inputs, served);
+        StageFixtures.Recording<ICompilationInputRecorder>(_recorded), _written).Keep(EmissionFixtures.Options, EmissionFixtures.Snapshot,
+        StageFixtures.Inputs, served);
 }

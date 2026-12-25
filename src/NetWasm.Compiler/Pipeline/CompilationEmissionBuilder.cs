@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Validation;
 using NetWasm.Compiler.Wasm.Units;
@@ -18,6 +19,8 @@ internal sealed class CompilationEmissionBuilder(
     IEmissionRequestBuilder requests,
     ISidecarPlanner sidecars,
     IWasmEmissionInvariantValidator invariants,
+    IModulePlacerFactory placers,
+    IProgramNumbersReader numbers,
     IEmittedUnitCommitter unitCommitter,
     IAnalysisStepRecorder steps) : ICompilationEmissionBuilder
 {
@@ -29,6 +32,8 @@ internal sealed class CompilationEmissionBuilder(
     private readonly ISidecarPlanner _sidecars = sidecars ?? throw new ArgumentNullException(nameof(sidecars));
     private readonly IWasmEmissionInvariantValidator _invariants =
         invariants ?? throw new ArgumentNullException(nameof(invariants));
+    private readonly IModulePlacerFactory _placers = placers ?? throw new ArgumentNullException(nameof(placers));
+    private readonly IProgramNumbersReader _numbers = numbers ?? throw new ArgumentNullException(nameof(numbers));
     private readonly IEmittedUnitCommitter _unitCommitter =
         unitCommitter ?? throw new ArgumentNullException(nameof(unitCommitter));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
@@ -54,7 +59,9 @@ internal sealed class CompilationEmissionBuilder(
         var planned = _sidecars.Plan(metadata, services, program, layouts.Snapshot, options);
         var emission = _steps.Record("emission module", () => emitter.Emit(request with { Sidecars = planned.Request }));
         _steps.Record("emission invariants", () => _invariants.Validate(emission.Module, options.Target));
-        _unitCommitter.Commit(units, emission.Module, layouts.Snapshot, program);
-        return new CompilationEmission(emission, lowering, planned.TypeSymbols, planned.Request.LoadTypeSymbols);
+        var placed = _steps.Record("emission placement", () => _placers.Create(preparation.Running).Place(emission, layouts.Snapshot, units));
+        var numbers = _numbers.Read(placed.Emission, layouts.Snapshot, program.Numbers);
+        _unitCommitter.Commit(units, placed.Emission.Module, layouts.Snapshot, program, numbers);
+        return new CompilationEmission(lowering, planned.TypeSymbols, planned.Request.LoadTypeSymbols, placed, numbers);
     }
 }

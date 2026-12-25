@@ -15,6 +15,11 @@ public sealed class HostWasiTableWriterTests
     [InlineData("$root", "[thread-yield]", "() => 0", null)]
     [InlineData("cm32p2|wasi:cli/environment@0.3", "get-environment", "getEnvironment(canonical, wasi.environment)", null)]
     [InlineData("cm32p2|wasi:cli/environment@0.3", "get-initial-cwd", "getNoDirectory(canonical)", null)]
+    [InlineData("cm32p2|wasi:cli/terminal-stdin@0.3", "get-terminal-stdin", "getNoTerminal(canonical)", null)]
+    [InlineData("cm32p2|wasi:cli/terminal-stdout@0.3", "get-terminal-stdout", "getNoTerminal(canonical)", null)]
+    [InlineData("cm64p2|wasi:cli/terminal-stderr@0.3", "get-terminal-stderr", "getNoTerminal(canonical)", null)]
+    [InlineData("cm32p2|wasi:cli/terminal-input@0.3", "terminal-input_drop", "() => {}", null)]
+    [InlineData("cm32p2|wasi:cli/terminal-output@0.3", "terminal-output_drop", "() => {}", null)]
     [InlineData("wasi:cli/stdin@0.3.2", "read-via-stream", "stdin.open", "stdin")]
     [InlineData("wasi:cli/stdin@0.3.2", "[async-lower][future-read-1]read-via-stream", "stdin.readResult", "stdin")]
     [InlineData("cm64p2|wasi:cli/exit@0.3", "exit-with-code", "exitWithCode(host.halt)", null)]
@@ -78,10 +83,10 @@ public sealed class HostWasiTableWriterTests
         Assert.Null(finder.Find(Request([new("app", "f"), new("netwasm.host.v1", "raise_terminal_exception"), new("netwasm.host.v1", "interop_release_subscription"), new("$root", "[thread-yield]")])));
         foreach (var (module, name) in new[] { ("app", "g"), ("netwasm.host.v1", "subscribe"), ("wasi:clocks/monotonic-clock@0.3.2", "[async-lower]wait-for") })
         {
-            Assert.Equal($"the program imports {name} from {module}", finder.Find(Request([new("app", "f"), new(module, name)])));
+            Assert.Equal($"it imports {name} from {module}, which the host does not supply", finder.Find(Request([new("app", "f"), new(module, name)])));
         }
         var request = Request([new("app", "g"), new("other", "h")]);
-        Assert.Equal("the program imports h from other", finder.Find(request with { Interop = request.Interop with { ImportModules = ["app"] } }));
+        Assert.Equal("it imports h from other, which the host does not supply", finder.Find(request with { Interop = request.Interop with { ImportModules = ["app"] } }));
     }
 
     [Fact]

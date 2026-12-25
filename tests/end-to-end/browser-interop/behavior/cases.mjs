@@ -57,6 +57,10 @@ export const cases = {
     tools.equal(await app.failure, error.cause, "what failure says");
     tools.equal(await tools.thrown(() => app.twice(1)), error.cause, "a call after it");
   },
+  "Environment.Exit in an async export's try ends the session": async (app, tools) => {
+    await exits(app, tools, () => app.exitBeforeAwait(6), 6);
+    tools.check(!tools.host.errors.includes("went on"), "The finally block ran.");
+  },
   "Environment.Exit in a callback ends the session": async (app, tools) => {
     await tools.thrownOrReturned(() => app.callbackExit(5));
     tools.equal(tools.host.callbackError?.exitCode, 5, "what the callback threw");
@@ -64,7 +68,29 @@ export const cases = {
     tools.equal(await tools.thrown(() => app.twice(1)), tools.host.callbackError, "a call after it");
   },
 
-  // C# exceptions leave the session usable.
+  // An exception that leaves a finalizer ends the program, as it ends the process on desktop .NET.
+  "a finalizer's exception ends the session": (app, tools) => finalizerThrows(app, tools, () => app.finalizerThrow()),
+  "a finalizer's exception as an export returns ends the session": (app, tools) =>
+    finalizerThrows(app, tools, () => app.finalizerThrowAtReturn()),
+  "a finalizer's exception before an await ends the session": (app, tools) =>
+    finalizerThrows(app, tools, () => app.finalizerThrowBeforeAwait()),
+  "a finalizer's exception after an await ends the session": async (app, tools) => {
+    const error = await tools.thrown(() => app.finalizerThrowLater());
+    tools.equal(error.message, closedMessage, "the call that ended the program");
+    await endedByAnException(app, tools, error.cause, "from a finalizer");
+  },
+  "a finalizer's exception in a callback ends the session": async (app, tools) => {
+    await tools.thrownOrReturned(() => app.callbackFinalizerThrow());
+    await endedByAnException(app, tools, tools.host.callbackError, "from a finalizer");
+  },
+
+  // So does one that leaves a method native code calls.
+  "an exception in a native callback ends the session": async (app, tools) => {
+    const error = await tools.thrown(() => app.nativeCallbackThrow());
+    await endedByAnException(app, tools, error, "from a native callback");
+  },
+
+  // Other C# exceptions leave the session usable.
   "a C# exception leaves the session usable": async (app, tools) => {
     const error = await tools.thrown(() => app.throwing(7));
     tools.equal(error.name, "NetWasmManagedError", "the error's name");
@@ -236,6 +262,17 @@ export const cases = {
     tools.host.input = new Blob(["later\n"]).stream();
     tools.equal(app.inputLine(), "refused", "Console.ReadLine()");
     tools.equal(app.twice(4), 8, "a call after it");
+  },
+
+  "only the call that needs a socket fails": async (app, tools) => {
+    if (app.refusedSockets === undefined) return withoutSockets;
+    tools.equal(await app.refusedSockets(), "OperationNotSupported OperationNotSupported NoRecovery WebSocketException",
+      "TCP, UDP, a name lookup and a web socket");
+    tools.equal(app.twice(4), 8, "a call after it");
+  },
+  "the standard streams are no terminals": (app, tools) => {
+    if (app.redirected === undefined) return withoutSockets;
+    tools.equal(app.redirected(), "True True True", "Console.IsInputRedirected and the others");
   },
 
   // HTTP, with the server of http-server.mjs.
@@ -570,6 +607,7 @@ function same(actual, expected, what) {
 }
 
 const withoutOwnFunctions = "the app was built without WASI functions of its own";
+const withoutSockets = "only a generated host runs a program that can reach a socket";
 
 // C# stopped in the middle of its call: every later call gets the same error, which has the cause.
 async function failsInTheClock(app, tools, cause) {
@@ -609,6 +647,25 @@ async function exits(app, tools, end, code) {
   tools.equal((await waiting).cause, error, "why it failed");
   await app.close();
   tools.equal(await tools.thrown(() => app.twice(1)), error, "a call after closing");
+}
+
+async function finalizerThrows(app, tools, end) {
+  const waiting = tools.thrown(() => app.waitForever(1));
+  const error = await tools.thrown(end);
+  await endedByAnException(app, tools, error, "from a finalizer");
+  await app.close();
+  tools.equal((await waiting).cause, error, "why the waiting call failed");
+}
+
+// The error has the exception's message, it was reported once, and no C# ran after it.
+async function endedByAnException(app, tools, error, message) {
+  tools.equal(error?.name, "NetWasmManagedError", "the error's name");
+  tools.equal(error.message, message, "its message");
+  tools.equal(await tools.settled(app.failure), true, "failure settled");
+  tools.equal((await app.failure).cause, error, "what failure says");
+  tools.equal((await tools.thrown(() => app.twice(1))).cause, error, "a call after it");
+  tools.equal(tools.host.errors.filter(line => line.includes(message)).length, 1, "the times it was reported");
+  tools.check(!tools.host.errors.some(line => /^(caught|went on)/u.test(line)), `C# went on: ${tools.host.errors.join(" | ")}`);
 }
 
 // What a call that waited is told: the session closed, and the crash that closed it. That is the first one: a stack that

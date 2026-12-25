@@ -26,6 +26,20 @@ public sealed class PatchBuilderTests
         Assert.Equal([data], request.Data);
     }
 
+    // The runtime registers what the edit added before it names symbols of it.
+    [Fact]
+    public void WhatTheRuntimeIsToldIsInThePatchsStart()
+    {
+        var (registration, naming, name) = (new PatchStartCall(1, []), new PatchStartCall(2, []), new DataSegment(32, [5]));
+
+        Builder().Build(_module with { PatchContent = new([5], []) { Registrations = [registration], Names = new([naming], [name]) } });
+
+        var request = Assert.IsType<PatchModuleRequest>(Assert.Single(Assert.Single(_written)));
+        Assert.Equal([registration, naming], request.StartCalls);
+        Assert.Equal([name], request.StartData);
+        Assert.Empty(request.Data);
+    }
+
     // A full compile has no content, and the running program calls function 4 directly.
     [Fact]
     public void WhatARunningProgramCannotTakeHasNoPatch()

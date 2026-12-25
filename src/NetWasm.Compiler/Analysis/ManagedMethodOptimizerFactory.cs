@@ -105,11 +105,11 @@ internal sealed class ManagedMethodOptimizerFactory(
         var comparisons = new IntegerComparisonOperationDecider();
         var slotTypes = new SlotDeclaredTypeReader(new ArgumentTypeReader());
         var marks = new VersionMarkReader(intrinsics);
-        var fieldLoadEffects = new FieldLoadEffectsFactory(calledMethods, pureCalls, marks, fields, new OverwrittenContainerFinder(),
+        var fieldLoadEffects = new FieldLoadEffectsFactory(calledMethods, new PureAddressCallClassifier(pureCalls, intrinsics), marks, fields, new OverwrittenContainerFinder(),
             staticInitializers, slotTypes, new AddressTakenVariableFinder());
         var handlerInstructions = new HandlerInstructionFinder();
         var writtenSlots = new WrittenSlotFinder();
-        var skippableInstructions = new SkippableLoopInstructionFinder();
+        var skippableInstructions = new SkippableLoopInstructionFinder(new LoopExitFinder());
         var slotAccesses = new SlotAccessReader();
         var loopWrites = new LoopWriteSummarizer(slotAccesses);
         var integerConstants = new IntegerConstantReader();
@@ -212,6 +212,10 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new Allocations.PureConstructorClassifier(calleeBodies, calledMethods, initializationTriggers, constantGetters))),
             new NonFallthroughEntryFinder(),
             settings.AllocationElimination == AllocationEliminationPolicy.Unused);
+        var deadValues = new DeadValueEliminator(graphBuilder, stackValidator, new StackValueOriginAnalysis(),
+            new LiveInstructionMarker(effectClassifiers, slotAccesses, new CilSlotLivenessAnalyzer(new SlotAccessReader())),
+            settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues);
+        var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder());
         var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers);
         return new ManagedMethodOptimizationPipeline(
             Fusion.FusionRoundsFactory.Create(
@@ -279,7 +283,13 @@ internal sealed class ManagedMethodOptimizerFactory(
                 arrayBounds,
                 settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),
             _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, fieldLoadEffects, marks, settings),
-            unusedValues,
+            new MethodSpecializer(
+            [
+                unusedValues,
+                new PoppedValueRule(deadValues),
+                new DelegateTargets.DelegateTargetHoister(delegateTargets, new CilSlotLivenessAnalyzer(slotAccesses),
+                    settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
+            ]),
             new RvaSpanLocalEliminator(
                 new ControlTargetFinder(),
                 new RvaSpans.RvaSpanDefinitionFinder(),
@@ -334,12 +344,14 @@ internal sealed class ManagedMethodOptimizerFactory(
             new WalkLoopUnroller(new CountedWalkFinder(calledMethods), vectorLoopMethods, new IntegerFoldFinder(new AddressTakenVariableFinder()), settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new ConstantTripLoopUnroller(settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new LoopInvariantHoisters(
+                new LoopSlotCopyRewriter(new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
+                    new AddressTakenVariableFinder(), new LoopSlotCopyFinder(slotTypes), settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
                 new LoopInvariantReadHoister(fieldLoadEffects, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
                     handlerInstructions, skippableInstructions, new LoopReadEffectSummarizer(new LoopExitFinder()),
                     new InvariantReadRunFinder(new InvariantRunReader(new FieldContainers(types, fields, slotTypes), fields, types),
                         new BlockEndStackEffectResolver(new StackEffectResolver(calledMethods))),
                     new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(comparisons, slotTypes), fields),
-                    slotTypes, new AddressTakenVariableFinder(), settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
+                    slotTypes, new AddressTakenVariableFinder(), new DelegateTargets.EntryDelegateTargetReader(delegateTargets), settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
                 LoopInvariantExpressionHoisterFactory.Create(calledMethods, intrinsics, pureCalls, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()),
                     new RoslynLoopFinder(), handlerInstructions, skippableInstructions, writtenSlots,
                     settings.LoopInvariantExpressionHoisting == LoopInvariantExpressionHoistingPolicy.BranchingExpressions)),
@@ -399,9 +411,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
                 new UnchangedTailArgumentFinder(new StackEffectResolver(calledMethods)), intrinsics,
                 settings.TailRecursionElimination == TailRecursionEliminationPolicy.SelfTailCalls),
-            new DeadValueEliminator(graphBuilder, stackValidator, new StackValueOriginAnalysis(),
-                new LiveInstructionMarker(effectClassifiers, slotAccesses, new CilSlotLivenessAnalyzer(new SlotAccessReader())),
-                settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues));
+            deadValues);
     }
 
     // Matching (the body parser, the lane selector), then rewriting (the prefixes).

@@ -132,6 +132,8 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeStartupSnapshotBegin,
             RuntimeAbi.RuntimeStartupSnapshotResume,
             RuntimeAbi.RuntimeCheckedAccess,
+            RuntimeAbi.RuntimeStackTraceRenameSymbol,
+            RuntimeAbi.RuntimeExtendTypes,
         };
 
         Assert.Equal(expectedNames, catalog.Imports.Select(import => import.Name));
@@ -219,6 +221,38 @@ public sealed class RuntimeImportCatalogTests
         Assert.Equal(
             RuntimeAbi.RuntimeCheckedAccess,
             catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.CheckedAccess, enabled)].Name);
+    }
+
+    // Only a hot-reload build with stack traces has patches that name lines again.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void StackTraceRenamingImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false, IncludeStackTrace: true);
+        var enabled = disabled with { IncludeStackTraceRenaming = true };
+
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == RuntimeAbi.RuntimeStackTraceRenameSymbol);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve(RuntimeImportSymbol.StackTraceRenameSymbol, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeStackTraceRenameSymbol,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.StackTraceRenameSymbol, enabled)].Name);
+    }
+
+    // Only a hot-reload build has patches that add types.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void TypeExtensionImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false, IncludeStackTrace: true);
+        var enabled = disabled with { IncludeTypeExtension = true };
+
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == RuntimeAbi.RuntimeExtendTypes);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve(RuntimeImportSymbol.ExtendTypes, disabled));
+        Assert.Equal(RuntimeAbi.RuntimeExtendTypes, catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ExtendTypes, enabled)].Name);
     }
 
     // A program that cannot reach a dispatch miss imports no report for one.

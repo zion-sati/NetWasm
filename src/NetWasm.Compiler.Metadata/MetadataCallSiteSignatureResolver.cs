@@ -41,7 +41,7 @@ internal sealed class MetadataCallSiteSignatureResolver(IMetadataStackTypeResolv
                 SignatureTypeProviderFactory.Create(
                     source.Identity,
                     source.Reader,
-                    source.AssemblyIdentityAliases),
+                    source.AssemblyIdentityAliases, names: source.Names),
                 genericContext);
         // A managed pointer keeps its signature, modifiers and all (a ref readonly return's modreq).
         var convention = signature.Header.CallingConvention;

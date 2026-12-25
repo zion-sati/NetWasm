@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Wasm.Emission.Planning.ModulePlans;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -44,11 +45,17 @@ internal static class PlanningServiceCollectionExtensions
         services.AddTransient<ManagedBoundaryPlanBuilder>();
         services.AddTransient<IManagedBoundaryPlanBuilder>(provider =>
             provider.GetRequiredService<ManagedBoundaryPlanBuilder>());
+        services.AddSingleton<IFilterNamer, FilterNamer>();
         services.AddSingleton<IFilterFuncletPlanner, FilterFuncletPlanner>();
+        services.AddSingleton<IStaticDataAllocatorFactory, StaticDataAllocatorFactory>();
         services.AddSingleton<ModuleDataPlanner>();
         services.AddSingleton<IStaticInitializerFunctionPlanner, StaticInitializerFunctionPlanner>();
         services.AddSingleton<IJSImportForwarderPlanner, JSImportForwarderPlanner>();
         services.AddSingleton<IStructuredExceptionGroupKeyFactory, StructuredExceptionGroupKeyFactory>();
+        services.AddSingleton<IStackTraceMethodClassifier, StackTraceMethodClassifier>();
+        services.AddSingleton<IEditedSymbolPlanner, EditedSymbolPlanner>();
+        services.AddSingleton<IMovedLineNamer, MovedLineNamer>();
+        services.AddSingleton<IStackTraceTableBuilderFactory, StackTraceTableBuilderFactory>();
         services.AddSingleton<IStackTraceMethodPlanBuilder,
             StackTraceMethodPlanBuilder>();
         services.AddSingleton<IStackTraceMethodIdProvider,
@@ -56,6 +63,7 @@ internal static class PlanningServiceCollectionExtensions
         services.AddSingleton<IStructuredMethodEmissionPlanner, StructuredMethodEmissionPlanner>();
         services.AddSingleton<IModuleDataPlanner>(provider =>
             provider.GetRequiredService<ModuleDataPlanner>());
+        services.AddSingleton<IFunctionNumberer, FunctionNumberer>();
         services.AddSingleton<IFunctionIndexResolverFactory,
             FunctionIndexResolverFactory>();
         services.AddSingleton<IModuleExportCollector, ModuleExportCollector>();

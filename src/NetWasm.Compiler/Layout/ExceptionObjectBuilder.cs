@@ -4,6 +4,7 @@
 using System;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
@@ -15,6 +16,7 @@ internal sealed class ExceptionObjectBuilder(
     ManagedTypeLayouts types,
     WasmTargetLayout target,
     ManagedStaticDataBuildState state,
+    IStaticDataAllocator allocator,
     IExceptionTypeNameResolver exceptionTypeNames) : IExceptionObjectBuilder
 {
     private readonly ITypeFinder _typeFinder = typeFinder ??
@@ -29,6 +31,7 @@ internal sealed class ExceptionObjectBuilder(
         throw new ArgumentNullException(nameof(target));
     private readonly ManagedStaticDataBuildState _state = state ??
         throw new ArgumentNullException(nameof(state));
+    private readonly IStaticDataAllocator _allocator = allocator ?? throw new ArgumentNullException(nameof(allocator));
     private readonly IExceptionTypeNameResolver _exceptionTypeNames = exceptionTypeNames ??
         throw new ArgumentNullException(nameof(exceptionTypeNames));
 
@@ -40,9 +43,6 @@ internal sealed class ExceptionObjectBuilder(
     public void Build()
     {
         if (!_program.ImplicitExceptions.Contains(ManagedExceptionKind.OutOfMemory)) return;
-        _state.Cursor = ManagedTypeLayoutCompiler.Align(
-            _state.Cursor,
-            _target.ObjectReferenceAlignment);
         var layout = GetObjectLayout(
             _typeFinder.FindType(_exceptionTypeNames.Resolve(ManagedExceptionKind.OutOfMemory),
                 RuntimeExceptionGetters.Feature(ManagedExceptionKind.OutOfMemory)).Key);
@@ -56,11 +56,12 @@ internal sealed class ExceptionObjectBuilder(
                 bytes.AsSpan(hResult),
                 RuntimeExceptionGetters.OutOfMemoryHResult);
         }
-        _state.ExceptionObjects.Add(ManagedExceptionKind.OutOfMemory, _state.Cursor);
-        _state.Segments.Add(new DataSegment(_state.Cursor, [.. bytes]));
+        var address = _allocator.Allocate(new(StaticDataKind.ExceptionObject, nameof(ManagedExceptionKind.OutOfMemory)), bytes.Length,
+            _target.ObjectReferenceAlignment);
+        _state.ExceptionObjects.Add(ManagedExceptionKind.OutOfMemory, address);
+        _state.Segments.Add(new DataSegment(address, [.. bytes]));
         foreach (var referenceOffset in layout.ReferenceOffsets)
-            _state.StaticRoots.Add(_state.Cursor + referenceOffset);
-        _state.Cursor += bytes.Length;
+            _state.StaticRoots.Add(address + referenceOffset);
     }
 
     // System.Exception._hResult, unless no layout keeps it.

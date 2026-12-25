@@ -24,7 +24,7 @@ internal sealed class AssemblyStructSource : IAssemblyStructSource
             .Where(pair => pair.Value.IsValueType || pair.Value.IsDelegate)
             .ToDictionary(
                 pair => definitions.Signatures.GetTypeFromDefinition(definitions.Reader,
-                    (TypeDefinitionHandle)MetadataTokens.Handle(pair.Key),
+                    (TypeDefinitionHandle)definitions.Tokens.Handle(pair.Key),
                     (byte)(pair.Value.IsValueType ? SignatureTypeKind.ValueType : SignatureTypeKind.Class)).CanonicalName,
                 pair => pair.Key,
                 StringComparer.Ordinal));

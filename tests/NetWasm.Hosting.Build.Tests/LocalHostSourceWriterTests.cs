@@ -10,7 +10,6 @@ public sealed class LocalHostSourceWriterTests
     [Fact]
     public void TheLauncherRunsTheProgramItWasGeneratedFor()
     {
-        static string Url(string path) => $"\"{new Uri(Path.GetFullPath(path)).AbsoluteUri}\"";
         var source = new LocalHostSourceWriter().Write(Request("App.local-program.mjs"));
         Assert.Equal($$"""
             #!/usr/bin/env node
@@ -25,11 +24,28 @@ public sealed class LocalHostSourceWriterTests
     }
 
     [Fact]
+    public void TheLauncherImportsTheProjectsModulesAsItRuns()
+    {
+        var source = new LocalHostSourceWriter().Write(
+            Request("App.local-program.mjs") with { Modules = [new("b", "/modules/b.mjs"), new("a", "/modules/a.mjs")] });
+        Assert.Contains($$"""
+            await runLocalNetWasmLauncher(createLocalModulesNetWasmExecution(program, {
+              "a": () => import({{Url("/modules/a.mjs")}}),
+              "b": () => import({{Url("/modules/b.mjs")}}),
+            }), fileURLToPath(import.meta.url));
+
+            """.ReplaceLineEndings("\n"), source.ReplaceLineEndings("\n"));
+        Assert.Contains($"{{ createLocalModulesNetWasmExecution }} from {Url("hosting/local-modules-execution-root.mjs")}", source);
+    }
+
+    [Fact]
     public void NeedsAProgram()
     {
         Assert.Throws<ArgumentNullException>("request", () => new LocalHostSourceWriter().Write(null!));
         Assert.Throws<ArgumentNullException>(() => new LocalHostSourceWriter().Write(Request(null)));
     }
+
+    private static string Url(string path) => $"\"{new Uri(Path.GetFullPath(path)).AbsoluteUri}\"";
 
     private static PageHostEntryRequest Request(string? program) =>
         new("hosting", "entry.mjs", [], [], [], [], "denyAll", false, [], false, PageHostPlatform.Local) { ProgramPath = program };

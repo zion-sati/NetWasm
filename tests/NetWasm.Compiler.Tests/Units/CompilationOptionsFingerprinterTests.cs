@@ -19,7 +19,7 @@ public sealed class CompilationOptionsFingerprinterTests
     public static TheoryData<string> Changes => new()
     {
         "export", "entry token", "diagnostic trace", "world", "source", "alias", "import module", "stack trace",
-        "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly",
+        "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly", "reference",
     };
 
     [Fact]
@@ -47,11 +47,30 @@ public sealed class CompilationOptionsFingerprinterTests
             "collector with generations" => Base with { Collector = RuntimeCollector.NetWasmGen },
             "call replacement" => Base with { CallReplacements = [Replacement] },
             "hot-reload assembly" => Base with { HotReloadAssemblies = ["app"] },
+            "reference" => Base with { ReferencePaths = ["corelib.dll", "library.dll"] },
             "native library" => Base with { LinkedNativeLibraries = ["libz"] },
             _ => Base with { EmitStackTrace = true },
         };
 
         Assert.NotEqual(Of(Base), Of(changed));
+    }
+
+    // An edit may move the entry point's row, which KeptCompilationReader compares by what the last compile knew it as.
+    [Fact]
+    public void AHotReloadBuildsEntryRowIsNoOption()
+    {
+        var reloading = Base with { HotReloadAssemblies = ["app"] };
+
+        Assert.Equal(Of(reloading with { EntryMethodToken = 0x06000001 }), Of(reloading with { EntryMethodToken = 0x06000002 }));
+    }
+
+    // An edit may be the first to use a library; the comparison of the assemblies sees the rest (RunningProgramReader).
+    [Fact]
+    public void AHotReloadBuildsReferencesAreNoOption()
+    {
+        var reloading = Base with { HotReloadAssemblies = ["app"] };
+
+        Assert.Equal(Of(reloading), Of(reloading with { ReferencePaths = ["corelib.dll", "library.dll"] }));
     }
 
     // A replaced call is taken by its place and the exact builds of both assemblies.

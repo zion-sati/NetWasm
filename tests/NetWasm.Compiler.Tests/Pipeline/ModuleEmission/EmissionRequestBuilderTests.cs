@@ -184,6 +184,19 @@ public sealed class EmissionRequestBuilderTests
         Assert.Equal(filters, request.ReachesFilters);
     }
 
+    // An edit may bring the first one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHotReloadBuildCountsOnFilters(bool hotReload)
+    {
+        var program = ValidationTestData.Program();
+
+        var request = Build(program, EmissionFixtures.Options with { HotReloadAssemblies = hotReload ? ["App"] : [] });
+
+        Assert.Equal(hotReload, request.ReachesFilters);
+    }
+
     private static readonly ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> Locations =
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty.Add(First, []);
 

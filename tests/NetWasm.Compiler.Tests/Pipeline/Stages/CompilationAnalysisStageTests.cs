@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.Barebones;
@@ -61,6 +62,26 @@ public sealed class CompilationAnalysisStageTests
             StageFixtures.Metadata, StageFixtures.Prepared);
 
         Assert.Equal(barebones, analyzed.Program.Barebones);
+    }
+
+    // An edit's program gets the numbers the running one has, which its layout and emission keep.
+    [Fact]
+    public void AProgramHasThePreparationsNumbers()
+    {
+        var numbers = new ProgramNumbers { NextFunction = 3 };
+
+        var analyzed = new CompilationAnalysisStage(
+            StageFixtures.Silent<IBarebonesProgramChecker>(),
+            EmissionFixtures.Fake<ICompilationAnalysisBuilder>((_, _) => new CompilationAnalysis(StageFixtures.Program)),
+            StageFixtures.Silent<IImportParityChecker>(),
+            StageFixtures.Silent<ICodeSplittingPartitioner>(),
+            StageFixtures.Silent<ICompilerProgramDiagnosticArtifactWriter>(),
+            StageFixtures.Progress(),
+            new CompilationStageStarter(),
+            new CompilationRunCounter()).Analyze(StageFixtures.Run(), StageFixtures.Metadata,
+            StageFixtures.Prepared with { Numbers = numbers });
+
+        Assert.Same(numbers, analyzed.Program.Numbers);
     }
 
     // A program that may not be compiled fails before its own analysis, which could fail first at one of its sites.

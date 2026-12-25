@@ -9,6 +9,7 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -161,14 +162,8 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.TypeObjectAddress:
                 _ = data.TypeObjectAddresses.TryGetValue(key, out _);
                 return true;
-            case UnitQueryKind.TypeObjectTable:
-                _ = key switch
-                {
-                    "address" => data.TypeObjectTableAddress,
-                    "cache" => data.TypeObjectCacheAddress,
-                    "count" => data.TypeObjectCount,
-                    _ => data.TypeObjectSize,
-                };
+            case UnitQueryKind.TypeObjectCache:
+                _ = data.TypeObjectCacheAddress;
                 return true;
             case UnitQueryKind.MethodDescriptorAddress:
                 if (!arguments.Methods.TryGetValue(key, out var method)) return false;
@@ -238,7 +233,7 @@ internal sealed class UnitQueryReplayer(
                         ? view.FunctionIndices.TryGetConstructedMethod(key[2..], out var index)
                         : TryParse(key[2..], out var function) & view.FunctionIndices.TryGetMethod(function, out index);
                     recorder.Record(UnitQueryKind.FunctionAddress, key,
-                        UnitTargetAnswers.FunctionAddress(found, found ? index.Value : -1));
+                        UnitTargetAnswers.FunctionAddress(found, found ? view.FunctionIndices.GetAddress(index) : -1));
                     return true;
                 }
             case UnitQueryKind.Finalizable:

@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Metadata;
 internal static class SignatureTypeProviderFactory
 {
     internal static SignatureTypeProvider Create(AssemblyIdentity sourceAssembly, MetadataReader? owningReader = null,
-        AssemblyIdentityAliases? assemblyIdentityAliases = null, bool preserveCustomModifiers = false) =>
+        AssemblyIdentityAliases? assemblyIdentityAliases = null, bool preserveCustomModifiers = false, DefinitionNames? names = null) =>
         new(sourceAssembly, owningReader, assemblyIdentityAliases ?? AssemblyIdentityAliases.Empty, preserveCustomModifiers,
-            new TypeDefinitionNameReader(), new TypeReferenceIdentityReader(), new EnumBaseChecker());
+            names ?? DefinitionNames.Image, new TypeDefinitionNameReader(), new TypeReferenceIdentityReader(), new EnumBaseChecker());
 }

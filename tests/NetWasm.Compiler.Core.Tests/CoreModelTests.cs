@@ -929,10 +929,8 @@ public sealed class CoreModelTests
         Assert.Equal(0, staticDataLayout.TypeTableAddress);
         // A layout without static Type objects has none to name.
         Assert.False(staticDataLayout.TypeObjectAddresses.TryGetValue("Program::Point", out _));
-        Assert.Equal(0, staticDataLayout.TypeObjectTableAddress);
+        Assert.Empty(staticDataLayout.TypeObjectRuns);
         Assert.Equal(0, staticDataLayout.TypeObjectCacheAddress);
-        Assert.Equal(0, staticDataLayout.TypeObjectCount);
-        Assert.Equal(0, staticDataLayout.TypeObjectSize);
         // Nor a shared arrays' cast table.
         Assert.Equal(0, staticDataLayout.SharedArrayTargetsAddress);
         Assert.Equal(0, staticDataLayout.SharedArrayTargetCount);

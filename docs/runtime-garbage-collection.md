@@ -274,6 +274,12 @@ that collected returns, or for an asynchronous program when its event loop's
 turn ends, and at once in `GC.WaitForPendingFinalizers()`. Those an idle
 collection queues run when the next call into the module returns.
 
+An exception that leaves a finalizer is unhandled and ends the program there, as
+on desktop .NET: no `catch`, filter or `finally` around the wait or the
+collection runs, and no other finalizer. [JavaScript
+interop](javascript-interop.md#call-c-from-a-page) says what the JavaScript that
+called the program gets.
+
 Bump starts with a 256 KiB allocation chunk, acquired lazily. Subsequent normal
 chunks grow geometrically up to 4 MiB; individual large requests can require
 larger backing allocations. Memory grows until the instance is discarded or

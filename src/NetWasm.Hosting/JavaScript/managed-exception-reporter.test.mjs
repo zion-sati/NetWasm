@@ -464,7 +464,7 @@ test("enriches an unknown valid exception type by its ID", async () => {
   assert.equal(outcome.buildId, buildId);
 });
 
-test("returns from the raw raise hook so the emitter produces the terminal trap", async () => {
+test("a reported exception is consumed once", async () => {
   const reporter = createManagedExceptionReporter({
     getMemory: () => new WebAssembly.Memory({ initial: 1 }),
     stringDataOffset: 8,
@@ -473,7 +473,6 @@ test("returns from the raw raise hook so the emitter produces the terminal trap"
     loadArtifacts: async () => { throw new Error("no artifacts"); },
   });
   reporter.importObject.report_terminal_exception_v2(7, 0, 0, 0, 0);
-  assert.equal(reporter.importObject.raise_terminal_exception(), undefined);
   assert.equal(reporter.consumeTerminalEvent().typeId, 7);
   assert.equal(reporter.consumeTerminalEvent(), undefined);
   await reporter.drain();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
@@ -35,6 +36,16 @@ internal sealed record DelegateInvokeSignature(bool ReturnsValue, bool ReturnsSc
         {
             StructResults = shape?.Results ?? [],
         };
+    }
+
+    // The type of a function that takes and returns what the Invoke of the type does, and no target.
+    public WasmFunctionType WithoutDelegate(WasmFunctionType invoke) => invoke with { Parameters = invoke.Parameters.RemoveAt(Receiver) };
+
+    // Pushes the Invoke's arguments: every Wasm parameter after the delegate, so a struct passed by its fields passes each field.
+    public void EmitArguments(IWasmInstructionWriter code, MethodInstanceModel invoke, IStructResultClassifier? structResults = null)
+    {
+        var end = FirstArgument + invoke.Signature.ParameterSignatureTypes.Sum(type => StructParameters.Shape(structResults, type)?.Results.Length ?? 1);
+        for (var local = FirstArgument; local < end; local++) Write(code, WasmOpcodes.LocalGet, local);
     }
 
     // Takes a target's results off the stack into the result locals that start at the first.

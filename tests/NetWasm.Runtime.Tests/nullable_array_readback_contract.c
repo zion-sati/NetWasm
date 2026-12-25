@@ -11,7 +11,7 @@
 #include "../../src/NetWasm.Runtime/collector/netwasm/runtime_state.h"
 void runtime_initialize_libc(void) { }
 void runtime_initialize_system(void) { }
-u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type) { (void)object; (void)type; return 0; }
+void netwasm_managed_finalize(netwasm_reference_t object, u32 type) { (void)object; (void)type; }
 static void mark_word(uintptr_t *bitmap, size_t bit)
 {
     *bitmap |= (uintptr_t)1 << bit;

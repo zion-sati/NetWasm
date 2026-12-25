@@ -15,6 +15,7 @@ using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Wasm;
@@ -169,9 +170,12 @@ public sealed class CompilationPipelineExecutorTests
         Assert.Empty(fixture.Calls);
     }
 
-    private static CompilationInputObservation Observation() => new("units", NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty,
-        NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty, new NetWasm.Compiler.Metadata.Inputs.CompilationInputComparer(new NetWasm.Compiler.Metadata.Inputs.AssemblyInputComparer()).Compare(
-            NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty, NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty));
+    // The same program as the last compile's, or the first compile of it.
+    private static CompilationInputObservation Observation(bool first = false)
+    {
+        var program = new NetWasm.Compiler.Metadata.Inputs.CompilationInputs([new("App", new(1, 1), null)]);
+        return new("units", first ? NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty : program, program, new([], 0));
+    }
 
     // The last compile's module patched, with the facts it kept.
     private static EarlyCutoffEmission Served(Fixture fixture, byte[]? typeSymbols) =>
@@ -212,6 +216,87 @@ public sealed class CompilationPipelineExecutorTests
         Assert.False(outcome.Module.PatchedLastCompile);
         Assert.Same(fixture.Emission.Result.Module, outcome.Module.ApplicationModule);
     }
+
+    // An edit the last compile's units cannot serve is compiled as the running program, whose place its module takes.
+    [Fact]
+    public void AnEditTheCutoffDeclinesCompilesAsTheRunningProgram()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), Declined);
+
+        var outcome = fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true);
+
+        Assert.Same(fixture.Emission.Result.Module, outcome.Module.ApplicationModule);
+        Assert.Same(fixture.RunningPreparation, Preparation(Assert.Single(fixture.Calls, call => call.Capability == "analysis")));
+        Assert.Null(outcome.Module.RestartReason);
+        Assert.DoesNotContain("starts again", Account(fixture), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnEditTheRunningProgramCannotTakeStartsItAgain()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), Declined, unread: "a class is gone");
+
+        var outcome = fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true);
+
+        Assert.Same(fixture.Emission.Result.Module, outcome.Module.ApplicationModule);
+        Assert.Same(fixture.Prepared, Preparation(Assert.Single(fixture.Calls, call => call.Capability == "analysis")));
+        Assert.Equal("a class is gone", outcome.Module.RestartReason);
+        Assert.Contains("early cutoff: declined (an edit)\nrunning program: starts again (a class is gone)\n", Account(fixture), StringComparison.Ordinal);
+    }
+
+    // Nothing runs yet, so nothing starts again.
+    [Fact]
+    public void TheFirstCompileSaysNothingAboutARunningProgram()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(first: true), Declined, unread: "a class is gone");
+
+        var outcome = fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true);
+
+        Assert.Same(fixture.Emission.Result.Module, outcome.Module.ApplicationModule);
+        Assert.Null(outcome.Module.RestartReason);
+        Assert.Contains("early cutoff: declined (an edit)\n", Account(fixture), StringComparison.Ordinal);
+        Assert.DoesNotContain("running program", Account(fixture), StringComparison.Ordinal);
+    }
+
+    // Found once the program is compiled: it is compiled again as a program that starts.
+    [Fact]
+    public void AProgramThatDoesNotFitTheRunningOneIsCompiledAgain()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), Declined);
+        fixture.Obstacles.Enqueue(new NetWasm.Compiler.Pipeline.HotReload.RunningProgramObstacleException("a table is full"));
+
+        var outcome = fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true);
+
+        Assert.Same(fixture.Emission.Result.Module, outcome.Module.ApplicationModule);
+        Assert.Equal([fixture.RunningPreparation, fixture.Prepared],
+            fixture.Calls.Where(static call => call.Capability == "analysis").Select(Preparation), ReferenceEqualityComparer.Instance);
+        Assert.Contains("running program: starts again (a table is full)\n", Account(fixture), StringComparison.Ordinal);
+    }
+
+    // Any other failure is the program's own.
+    [Fact]
+    public void ACompileOfTheRunningProgramReportsItsOwnFailure()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), Declined);
+        fixture.Obstacles.Enqueue(new InvalidOperationException("emission failed"));
+
+        var failure = Assert.ThrowsAny<Exception>(() => fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true));
+
+        Assert.Contains("emission failed", failure.ToString(), StringComparison.Ordinal);
+        Assert.Single(fixture.Calls, call => call.Capability == "analysis");
+    }
+
+    private static EarlyCutoffEmission Declined => new(null, 0, "early cutoff: declined (an edit)\n");
+
+    private static CompilerOptions HotReload(Fixture fixture) =>
+        fixture.Options(false, 0) with { HotReloadAssemblies = [fixture.Program.EntryPoint!.Key.Assembly.Name] };
+
+    private static CompilationPreparation Preparation((string Capability, object?[] Arguments) call) =>
+        Assert.Single(call.Arguments.OfType<CompilationPreparation>());
+
+    // What the build says about how it was served.
+    private static string Account(Fixture fixture) =>
+        Assert.Single(fixture.Arguments("inputs-record").OfType<CompilationInputObservation>()).Report;
 
     // Without detected inputs there is no cutoff to verify: the compile runs in full.
     [Fact]
@@ -259,7 +344,7 @@ public sealed class CompilationPipelineExecutorTests
     private sealed class Fixture
     {
         // With inputs and a cutoff, the compile is one the last compile's units may serve.
-        public Fixture(WasmTarget width, CompilationInputObservation? inputs = null, EarlyCutoffEmission? cutoff = null)
+        public Fixture(WasmTarget width, CompilationInputObservation? inputs = null, EarlyCutoffEmission? cutoff = null, string? unread = null)
         {
             var assembly = new AssemblyIdentity("PipelineUnitTests");
             var entry = new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001),
@@ -281,19 +366,22 @@ public sealed class CompilationPipelineExecutorTests
                     WasmInlineAnnotationSelection.SizeAware,
                     WasmInlineAnnotationSelection.SizeAware),
                 PlatformWorldCapabilities.Of(false, false, false));
+            RunningPreparation = Prepared with { };
             var target = width == WasmTarget.Wasm32 ? WasmTargetLayout.Wasm32 : WasmTargetLayout.Wasm64;
             var types = new ManagedTypeLayouts([], [], [], [], new(), target, 0, 0, 0, 0);
             var data = new ManagedStaticData(96, [], [], [], [], [], [], [], [], []);
             Layouts = new(new ManagedLayoutSnapshot(types, data));
             Manifest = new(1, width == WasmTarget.Wasm32 ? "wasm32" : "wasm64", new(0, 1, 8),
                 new(target.ObjectReferenceSize, 0, 0, 0, 0, 0, 0), [], []);
-            Emission = new(new WasmModuleEmissionResult([41, 42], 96, [], [new(1, "entry")])
+            Emission = new(new([], []), new([], [], []), readsTypeNames: false, new(new WasmModuleEmissionResult([41, 42], 96, [], [new(1, "entry")])
             {
                 NativeImports = [new("library", "entry", [width == WasmTarget.Wasm32 ? WasmValueType.I32 : WasmValueType.I64], WasmValueType.F64)],
                 FunctionImports = [new("host", "read", WasmFunctionType.Create(CliValueKind.I4))],
                 RuntimeFeatures = [NetWasmRuntimeFeatureIds.LocalTime],
                 BuildId = new string('b', 32),
-            }, new([], []), new([], [], []), readsTypeNames: false);
+                FunctionIndices = new([], [], [], []),
+                Parts = new([], [], [], 96),
+            }), new() { NextAddress = 96, EndAddress = 200, NextFunction = 2, EndFunction = 20 });
             var lease = Capability<IMetadataCompilationLease>("lease", invoke: (method, _) =>
             {
                 Calls.Add((method.Name == "Dispose" ? "lease-dispose" : "lease-snapshot", []));
@@ -312,6 +400,9 @@ public sealed class CompilationPipelineExecutorTests
                 Capability<ICompilationMetricsRequestFactory>("metrics-create", metrics),
                 progress,
                 Capability<ICompilerInitialDiagnosticArtifactWriter>("initial-artifact"),
+                Capability<ILastCompilationInputReader>("inputs-last", invoke: (_, _) =>
+                    inputs is null ? null : new LastCompilationInputs("units", NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty)),
+                new NetWasm.Compiler.Pipeline.HotReload.KeptDefinitionSelector(),
                 new ProgramMetadataOpener(
                     Capability<IMetadataCompilationLoader>("metadata-load", lease),
                     new NativeImportBinderFactory(),
@@ -331,6 +422,9 @@ public sealed class CompilationPipelineExecutorTests
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
                 cutoff is null ? new NoEarlyCutoff() : new FixedEarlyCutoff(cutoff),
+                Capability<NetWasm.Compiler.Pipeline.HotReload.IRunningProgramPreparer>("running", unread is null
+                    ? (CutoffFinding<CompilationPreparation>)RunningPreparation
+                    : CutoffFinding<CompilationPreparation>.Blocked(unread)),
                 new PatchedCompilationKeeper(keptCompiles, inputRecorder, emissionArtifacts),
                 new CompilationAnalysisStage(
                     Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesProgramChecker>("barebones"),
@@ -354,7 +448,8 @@ public sealed class CompilationPipelineExecutorTests
                     progress,
                     new CompilationRunCounter()),
                 new CompilationEmissionStage(
-                    Capability<ICompilationEmissionBuilder>("emission", Emission),
+                    Capability<ICompilationEmissionBuilder>("emission", invoke: (_, _) =>
+                        Obstacles.TryDequeue(out var obstacle) ? throw obstacle : Emission),
                     new EarlyCutoffVerifier(),
                     Capability<NetWasm.Compiler.Splitting.ICodeSplittingModuleCutter>("split-cut"),
                     Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesLibraryLinker>("barebones-link"),
@@ -376,7 +471,7 @@ public sealed class CompilationPipelineExecutorTests
                 new CompilationResultStage(
                     Capability<NetWasm.Compiler.Symbols.ICompilationSymbolSidecarBinder>("symbol-binding", invoke: (_, args) =>
                         SymbolBoundResult = Assert.IsType<CompilationResult>(args[0]) with { }),
-                    new NetWasm.Compiler.Pipeline.HotReload.SlottedFunctionSelector(),
+                    new NetWasm.Compiler.Pipeline.HotReload.SlottedFunctionSelector(new NetWasm.Compiler.Pipeline.HotReload.InlineDispatchCallerFinder()),
                     new NetWasm.Compiler.Pipeline.HotReload.PatchLedgerOpener(),
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
@@ -394,11 +489,15 @@ public sealed class CompilationPipelineExecutorTests
         public ReachableProgram Program { get; }
         public MetadataCompilationSnapshot Metadata { get; }
         public CompilationPreparation Prepared { get; }
+        // What an edit's compile of the running program starts from.
+        public CompilationPreparation RunningPreparation { get; }
         public CompilationLayouts Layouts { get; }
         public CompilationEmission Emission { get; }
         public HostInteropManifest Manifest { get; }
         public CompilationResult? SymbolBoundResult { get; private set; }
         public List<(string Capability, object?[] Arguments)> Calls { get; } = [];
+        // Each stops one emission, in this order.
+        public Queue<Exception> Obstacles { get; } = [];
         public string? FailureAt { get; init; }
         public Exception Failure { get; init; } = new InvalidOperationException("capability failure");
         public bool FailureWriterThrows { get; init; }
@@ -420,11 +519,11 @@ public sealed class CompilationPipelineExecutorTests
             if (metrics)
                 yield return "metrics-create";
             yield return "initial-artifact";
+            yield return "inputs-last";
             yield return "metadata-load";
             yield return "lease";
             yield return "lease-snapshot";
             yield return "metadata-stage";
-            yield return "inputs-detect";
             yield return "symbols";
             yield return "prepare";
             yield return "entry-artifact";

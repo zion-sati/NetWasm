@@ -28,7 +28,7 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
   // Undefined until the instance exists: the program may import a function that needs it only once it runs.
   const getMemory = () => host.memory;
   let closed = false;
-  // What stopped the module midway: an engine crash, the program's own exit or a failed function of the app that serves
+  // What stopped the module midway: an engine crash, the program's own end or a failed function of the app that serves
   // WASI. Nothing enters it again.
   let crash;
   let turning = false;

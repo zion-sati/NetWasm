@@ -25,6 +25,7 @@ public sealed class InputChangeReportWriterTests
     [InlineData(AssemblyInputChange.BodiesChanged, 0, true)]
     [InlineData(AssemblyInputChange.ShapeChanged, 0, false)]
     [InlineData(AssemblyInputChange.Unknown, 0, false)]
+    [InlineData(AssemblyInputChange.Joined, 0, false)]
     [InlineData(AssemblyInputChange.Unchanged, 1, false)]
     public void OnlyUnchangedAndEditedAssembliesAreBodiesOnly(AssemblyInputChange change, int removed, bool bodiesOnly)
     {
@@ -33,6 +34,13 @@ public sealed class InputChangeReportWriterTests
         Assert.Equal(bodiesOnly, changes.IsBodiesOnly);
         Assert.EndsWith(bodiesOnly ? "; bodies only\n" : "; shape changed\n", _writer.Write(changes), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(AssemblyInputChange.Extended)]
+    [InlineData(AssemblyInputChange.Reannotated)]
+    public void WhatAnAssemblyGainedIsListed(AssemblyInputChange change) =>
+        Assert.Equal($"App: {change} 1 (0x06000001), added 1 (0x06000002)\n0 unchanged, 0 removed; extended\n",
+            _writer.Write(new([new("App", change, [0x06000001]) { Added = [0x06000002] }], 0)));
 
     [Fact]
     public void ChangesAreRequired() => Assert.Throws<ArgumentNullException>("changes", () => _writer.Write(null!));

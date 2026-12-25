@@ -50,8 +50,8 @@ internal sealed class TypeDefinitionReader : ITypeDefinitionReader
         ArgumentNullException.ThrowIfNull(tables);
         var reader = tables.Reader;
         var definition = reader.GetTypeDefinition(handle);
-        var key = new EntityKey(tables.Identity, MetadataTokens.GetToken(handle));
-        var (typeNamespace, typeName) = _names.Read(reader, handle);
+        var key = new EntityKey(tables.Identity, tables.Tokens.Of(handle));
+        var (typeNamespace, typeName) = _names.Read(reader, tables.Names, handle);
         var layout = definition.GetLayout();
         var isEnum = _enums.Check(reader, definition.BaseType);
         var enumUnderlyingType = isEnum
@@ -92,7 +92,7 @@ internal sealed class TypeDefinitionReader : ITypeDefinitionReader
             EnumUnderlyingType = enumUnderlyingType,
             IsFlagsEnum = isEnum && _attributes.Find(reader, definition.GetCustomAttributes(), "System.FlagsAttribute") is not null,
             DeclaringType = definition.GetDeclaringType() is { IsNil: false } declaring
-                ? new EntityKey(tables.Identity, MetadataTokens.GetToken(declaring))
+                ? new EntityKey(tables.Identity, tables.Tokens.Of(declaring))
                 : null,
         };
     }

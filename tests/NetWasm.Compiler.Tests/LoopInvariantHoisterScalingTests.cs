@@ -5,6 +5,7 @@ using System.Diagnostics;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Loops;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -97,13 +98,13 @@ public sealed class LoopInvariantHoisterScalingTests(ITestOutputHelper output)
     {
         var fields = new Fields();
         var read = new LoopInvariantReadHoister(new FieldLoadEffectsFactory(new Calls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
-            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()),
             new LoopReadEffectSummarizer(new LoopExitFinder()),
             new InvariantReadRunFinder(new InvariantRunReader(new FieldContainers(new NoTypes(), fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())), fields, new NoTypes()),
                 new BlockEndStackEffectResolver(new StackEffectResolver(new Calls()))),
-            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader())), fields), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), true);
+            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader())), fields), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), NoEntryObjects.Instance, true);
         var expression = LoopInvariantExpressionHoisterFactory.Create(new Calls(), new NoIntrinsics(), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()),
-            new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(), new WrittenSlotFinder(), true);
+            new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), new WrittenSlotFinder(), true);
         var call = LoopInvariantCallHoisterFactory.Create(new Calls(), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new WrittenSlotFinder(), true);
         return new() { ["read"] = read.Rewrite, ["expression"] = expression.Rewrite, ["call"] = call.Rewrite };
     }

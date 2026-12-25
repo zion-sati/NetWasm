@@ -15,6 +15,8 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 public sealed class EditedMethodFactsDeriverTests
 {
     private static readonly EditedMethods Analyzed = EditedMethodFixtures.Edited();
+    private static readonly WrittenMethods Written = EditedMethodFixtures.Written(Analyzed);
+    private static readonly UnitProgramFacts Program = EditedMethodFixtures.Program();
     private static readonly EditedFlowCalls Calls = new([]);
     private static readonly EditedByRefEffects Effects = new(ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty);
 
@@ -41,22 +43,15 @@ public sealed class EditedMethodFactsDeriverTests
 
     private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, string? evaluation, CutoffFinding<EditedFlowCalls> flow,
         CutoffFinding<EditedByRefEffects> effects) =>
-        new EditedMethodFactsDeriver(new Analyzer(), new Contributions(contribution), new Reads(read), new Evaluations(evaluation), new Pairer(flow),
-                new Reader(effects))
+        new EditedMethodFactsDeriver(new Contributions(contribution), new Reads(read), new Evaluations(evaluation), new Pairer(flow), new Reader(effects))
             .Derive(new(null!, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
                     new CompilationInputComparer(new AssemblyInputComparer()).Compare(CompilationInputs.Empty, CompilationInputs.Empty))),
-                new([], new Dictionary<EntityKey, string>(), [], new Dictionary<string, ManagedByRefMethodEffects>(),
-                    new Dictionary<string, ImmutableArray<string>>()), [], EditedMethodFixtures.Metadata());
-
-    private sealed class Analyzer : IEditedMethodAnalyzer
-    {
-        public EditedMethods Analyze(MetadataCompilationSnapshot metadata, CompilationPreparation preparation,
-            IReadOnlyCollection<EntityKey> definitions, IReadOnlyCollection<CliTypeIdentity> allocatedTypes) => Analyzed;
-    }
+                Program, Written, EditedMethodFixtures.Metadata());
 
     private sealed class Contributions(string? obstacle) : IContributionObstacleFinder
     {
-        public string? Find(EditedMethods analyzed, CompilationInputObservation inputs) => obstacle;
+        public string? Find(WrittenMethods written, UnitProgramFacts program, CompilationInputObservation inputs,
+            ProgramMetadataServices metadata) => written == Written && program == Program ? obstacle : "given others";
     }
 
     private sealed class Reads(string? obstacle) : IFoldedReadObstacleFinder
@@ -77,7 +72,7 @@ public sealed class EditedMethodFactsDeriverTests
 
     private sealed class Reader(CutoffFinding<EditedByRefEffects> finding) : IEditedByRefEffectsReader
     {
-        public CutoffFinding<EditedByRefEffects> Read(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata,
+        public CutoffFinding<EditedByRefEffects> Read(WrittenMethods written, UnitProgramFacts program, ProgramMetadataServices metadata,
             IReplaceableMethodClassifier replaceable) =>
             finding;
     }

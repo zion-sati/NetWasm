@@ -1,0 +1,138 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Tests.Pipeline.Stages;
+using NetWasm.Compiler.Wasm.Units;
+
+namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
+
+public sealed class RunningProgramReaderTests
+{
+    private static readonly CliTypeIdentity Shape = CliTypeIdentity.Named(EmissionFixtures.App, "", "Shape", isValueType: false);
+    private static readonly CliTypeIdentity Name = CliTypeIdentity.Named(EmissionFixtures.App, "", "Name", isValueType: false);
+    private static readonly ProgramNumbers Numbers = new() { NextFunction = 40 };
+    private static readonly MethodInstanceModel Call = EditedMethodFixtures.Method(0x06000002);
+
+    [Theory]
+    [InlineData(AssemblyInputChange.Unchanged)]
+    [InlineData(AssemblyInputChange.BodiesChanged)]
+    [InlineData(AssemblyInputChange.Extended)]
+    [InlineData(AssemblyInputChange.Reannotated)]
+    [InlineData(AssemblyInputChange.Joined)]
+    public void TheLastCompilesProgramIsTheOneThatRuns(AssemblyInputChange change)
+    {
+        Assert.True(Read(Request(change), Kept()).Holds(out var running, out _));
+
+        Assert.Equal([7, 7], running.Module);
+        Assert.Same(Numbers, running.Numbers);
+        Assert.Equal([3, 4], running.SlottedFunctions);
+        Assert.Equal(["feature"], running.RuntimeFeatures);
+        Assert.Equal([Shape], running.AllocatedTypes);
+        Assert.Equal([Name], running.RuntimeTypes);
+        Assert.Equal([Call], running.CallableMethods);
+    }
+
+    [Fact]
+    public void AnotherSetOfAssembliesStartsAgain()
+    {
+        Assert.Equal("App changed a type or member it had, an attribute, a reference or a resource", Blocked(Request(AssemblyInputChange.ShapeChanged), Kept()));
+        Assert.Equal("App was replaced", Blocked(Request(AssemblyInputChange.Unknown), Kept()));
+        Assert.Equal("the app no longer has an assembly it had", Blocked(Request(AssemblyInputChange.Unchanged, removed: 1), Kept()));
+    }
+
+    [Fact]
+    public void WithoutAnEarlierCompileNothingRuns() =>
+        Assert.Equal("no earlier compile", Blocked(new(EmissionFixtures.Options, EmissionFixtures.Snapshot, StageFixtures.Prepared, StageFixtures.Inputs), Kept()));
+
+    [Fact]
+    public void AKeptCompileMustBeReadable() =>
+        Assert.Equal("unread", Blocked(Request(AssemblyInputChange.BodiesChanged), CutoffFinding<KeptCompilation>.Blocked("unread")));
+
+    [Fact]
+    public void AProgramWithoutRoomTakesNoEdit()
+    {
+        var kept = SymbolNumberingFixtures.Kept(null);
+        Assert.Equal("the last compile left no room for edits", Blocked(Request(AssemblyInputChange.BodiesChanged), kept));
+    }
+
+    // Of an object, or of a Type object alone.
+    [Fact]
+    public void ATypeThatIsGoneStartsAgain()
+    {
+        var request = Request(AssemblyInputChange.BodiesChanged);
+        Assert.Equal("Shape is gone", Blocked(request, Kept(), gone: Shape));
+        Assert.Equal("Name is gone", Blocked(request, Kept(), gone: Name));
+    }
+
+    [Fact]
+    public void AMethodOfADelegateThatIsGoneStartsAgain() =>
+        Assert.Equal("a call is gone", Blocked(Request(AssemblyInputChange.BodiesChanged), Kept(), uncallable: "a call is gone"));
+
+    [Fact]
+    public void NeedsItsCollaboratorsAndRequest()
+    {
+        var metadata = Fake<IProgramMetadataServicesFactory>(null);
+        var kept = Fake<IKeptCompilationReader>(null);
+        var identities = Fake<ITypeIdentityResolverFactory>(null);
+        var types = Fake<IRunningTypeReader>(null);
+        var numbers = Fake<IRunningNumbersReader>(null);
+        var callables = Fake<IRunningCallableReader>(null);
+        Assert.Throws<ArgumentNullException>("metadataServices", () => new RunningProgramReader(null!, kept, identities, types, callables, numbers));
+        Assert.Throws<ArgumentNullException>("keptCompilations", () => new RunningProgramReader(metadata, null!, identities, types, callables, numbers));
+        Assert.Throws<ArgumentNullException>("identities", () => new RunningProgramReader(metadata, kept, null!, types, callables, numbers));
+        Assert.Throws<ArgumentNullException>("types", () => new RunningProgramReader(metadata, kept, identities, null!, callables, numbers));
+        Assert.Throws<ArgumentNullException>("callables", () => new RunningProgramReader(metadata, kept, identities, types, null!, numbers));
+        Assert.Throws<ArgumentNullException>("numbers", () => new RunningProgramReader(metadata, kept, identities, types, callables, null!));
+        Assert.Throws<ArgumentNullException>("request", () => new RunningProgramReader(metadata, kept, identities, types, callables, numbers).Read(null!));
+    }
+
+    private static T Fake<T>(object? result) where T : class => EmissionFixtures.Fake<T>((_, _) => result);
+
+    private static KeptCompilation Kept()
+    {
+        var kept = SymbolNumberingFixtures.Kept(null, new(500, 900, 12, 40, 90));
+        return kept with
+        {
+            Compile = new([7, 7], [], [], []),
+            Facts = kept.Facts with { SlottedFunctions = [3, 4], RuntimeFeatures = ["feature"] },
+            Plans = new(null!, null!, new UnitProgramFacts([Shape], new Dictionary<EntityKey, string>(), new HashSet<string>(),
+                new Dictionary<string, ManagedByRefMethodEffects>(), new Dictionary<string, ImmutableArray<string>>())
+            { RuntimeTypes = [Name] }),
+        };
+    }
+
+    private static EarlyCutoffRequest Request(AssemblyInputChange change, int removed = 0)
+    {
+        var last = new CompilationInputs([new("App", default, null)]);
+        return new(EmissionFixtures.Options, EmissionFixtures.Snapshot, StageFixtures.Prepared,
+            StageFixtures.Inputs with { Previous = last, Changes = new([new("App", change, [])], removed) });
+    }
+
+    private static string? Blocked(EarlyCutoffRequest request, CutoffFinding<KeptCompilation> kept, CliTypeIdentity? gone = null, string? uncallable = null)
+    {
+        Assert.False(Read(request, kept, gone, uncallable).Holds(out _, out var obstacle));
+        return obstacle;
+    }
+
+    private static CutoffFinding<RunningProgram> Read(EarlyCutoffRequest request, CutoffFinding<KeptCompilation> kept, CliTypeIdentity? gone = null,
+        string? uncallable = null) =>
+        new RunningProgramReader(Fake<IProgramMetadataServicesFactory>(EmissionFixtures.Services()), Fake<IKeptCompilationReader>(kept),
+            Fake<ITypeIdentityResolverFactory>(Fake<ITypeIdentityResolver>(null)),
+            EmissionFixtures.Fake<IRunningTypeReader>((_, arguments) => ((UnitProgramFacts)arguments[0]!).AllocatedTypes is var types && gone is not null && types.Contains(gone)
+                ? CutoffFinding<IReadOnlyCollection<CliTypeIdentity>>.Blocked($"{gone.FullName} is gone")
+                : new List<CliTypeIdentity>(types)),
+            Fake<IRunningCallableReader>(uncallable is null
+                ? (CutoffFinding<MethodInstanceModel[]>)new[] { Call }
+                : CutoffFinding<MethodInstanceModel[]>.Blocked(uncallable)),
+            Fake<IRunningNumbersReader>(Numbers)).Read(request);
+}

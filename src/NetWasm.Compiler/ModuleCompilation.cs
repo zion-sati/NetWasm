@@ -48,6 +48,10 @@ public sealed record ModuleCompilationResult(
     // what changed (PatchModuleWriter); null where the program has to start again.
     public byte[]? Patch { get; init; }
 
+    // In a hot-reload build, why a program running the last compile's module has to start again; null where it takes the
+    // patch, and where there is no last compile.
+    public string? RestartReason { get; init; }
+
     internal PatchLedger? PatchLedger { get; init; }
 
     internal PatchContent? PatchContent { get; init; }
@@ -71,6 +75,7 @@ public sealed record ModuleCompilationResult(
             Pieces = result.Pieces,
             SlottedFunctions = result.SlottedFunctions,
             PatchLedger = result.PatchLedger,
+            PatchContent = result.PatchContent,
             EntryPointToken = entry?.Key.MetadataToken,
             // An asynchronous Main is a callback-lifted wasi:cli/run.
             SynchronousEntry = entry is null ||

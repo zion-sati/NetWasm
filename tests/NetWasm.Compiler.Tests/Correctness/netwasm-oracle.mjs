@@ -509,6 +509,22 @@ var nativeAlignedRealloc = (oldAddress, size, alignment) => {
   return pointer;
 };
 const cloneArrayTypes = new Set();
+// The runtime type table (RuntimeTypeTableEncoder), decoded as it is registered, as the runtime does.
+function registerTypes(table) {
+  for (const entry of readRuntimeTypeTable(new Uint8Array(memory.buffer), asNumber(table))) {
+    typeBases.set(entry.type, entry.base);
+    typeSizes.set(entry.type, entry.size);
+    typeAssignable.set(entry.type, entry.assignable);
+    if (entry.isInterface) typeInterfaces.add(entry.type);
+    typeReferences.set(entry.type, entry.references);
+    if (entry.value) {
+      valueTypeSizes.set(entry.type, entry.value.size);
+      valueTypePayloadOffsets.set(entry.type, entry.value.payload);
+      valueTypeReferences.set(entry.type, entry.value.references);
+    }
+  }
+}
+
 const cloneStringTypes = new Set();
 // Zero when memory cannot grow to hold the object, as the runtime's allocators return it and compiled code turns it
 // into OutOfMemoryException. Memory.grow from JavaScript throws where the memory.grow instruction returns -1.
@@ -877,6 +893,16 @@ var captureStackTrace = exception => {
   if (memory64) view.setBigUint64(asNumber(slot), traceAddress, true);
   else view.setUint32(asNumber(slot), traceAddress, true);
 };
+function nameStackTraceSymbol(methodId, characters, length) {
+  var view = createRefreshableDataView(memory);
+  var name = "";
+  for (var index = 0; index < length; index++) {
+    name += String.fromCharCode(view.getUint16(
+      asNumber(plus(characters, index * 2)), true));
+  }
+  stackTraceSymbols.set(methodId, name);
+}
+
 var captureStackTraceIfMissing = exception => {
   if (stackTraceExceptionFieldOffset === null || !exception) return;
   var slot = plus(exception, stackTraceExceptionFieldOffset);
@@ -958,21 +984,8 @@ var runtimeValues = {
   native_aligned_alloc: nativeAlignedAlloc,
   native_aligned_realloc: nativeAlignedRealloc,
   native_aligned_free(address) { nativeSizes.delete(address); },
-  // The runtime type table (RuntimeTypeTableEncoder): decoded once, as the runtime does.
-  register_types(table) {
-    for (const entry of readRuntimeTypeTable(new Uint8Array(memory.buffer), asNumber(table))) {
-      typeBases.set(entry.type, entry.base);
-      typeSizes.set(entry.type, entry.size);
-      typeAssignable.set(entry.type, entry.assignable);
-      if (entry.isInterface) typeInterfaces.add(entry.type);
-      typeReferences.set(entry.type, entry.references);
-      if (entry.value) {
-        valueTypeSizes.set(entry.type, entry.value.size);
-        valueTypePayloadOffsets.set(entry.type, entry.value.payload);
-        valueTypeReferences.set(entry.type, entry.value.references);
-      }
-    }
-  },
+  register_types: registerTypes,
+  extend_types: registerTypes,
   type_base_id(type) { return typeBases.get(type) || 0; },
   type_is_assignable: isTypeAssignable,
   register_static_roots: zero,
@@ -1006,15 +1019,9 @@ var runtimeValues = {
     stackTraceStringTypeId = stringTypeId;
   },
   stack_trace_register_symbol(methodId, characters, length) {
-    if (stackTraceSymbols.has(methodId)) return;
-    var view = createRefreshableDataView(memory);
-    var name = "";
-    for (var index = 0; index < length; index++) {
-      name += String.fromCharCode(view.getUint16(
-        asNumber(plus(characters, index * 2)), true));
-    }
-    stackTraceSymbols.set(methodId, name);
+    if (!stackTraceSymbols.has(methodId)) nameStackTraceSymbol(methodId, characters, length);
   },
+  stack_trace_rename_symbol: nameStackTraceSymbol,
   stack_trace_frame_enter(methodId) {
     stackTraceFrames.push({ methodId, symbolId: methodId });
   },

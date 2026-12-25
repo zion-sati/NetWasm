@@ -15,7 +15,6 @@ internal static class AsyncExportServiceCollectionExtensions
         services.AddSingleton<IAsyncExportCallEmitter, AsyncExportCallEmitter>();
         services.AddSingleton<IAsyncExportUnwindEmitter, AsyncExportUnwindEmitter>();
         services.AddSingleton<IAsyncExportHandleEmitter, AsyncExportHandleEmitter>();
-        services.AddSingleton<IAsyncExportFinalizerEmitter, AsyncExportFinalizerEmitter>();
         return services;
     }
 }

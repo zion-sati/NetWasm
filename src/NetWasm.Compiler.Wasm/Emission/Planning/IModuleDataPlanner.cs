@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -14,5 +15,6 @@ internal interface IModuleDataPlanner
         IReadOnlyList<EntityKey> directInitializers,
         IReadOnlyList<string> constructedInitializers,
         bool reserveNativeCallbackReadiness,
-        SidecarDescriptor? sidecars = null);
+        SidecarDescriptor? sidecars = null,
+        ProgramNumbers? numbers = null);
 }

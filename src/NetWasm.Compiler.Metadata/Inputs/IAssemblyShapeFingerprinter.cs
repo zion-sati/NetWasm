@@ -6,5 +6,5 @@ namespace NetWasm.Compiler.Metadata.Inputs;
 /// <summary>Fingerprints everything of an assembly but its method bodies and the references they use.</summary>
 internal interface IAssemblyShapeFingerprinter
 {
-    InputFingerprint Fingerprint(ManagedAssembly assembly, IEntityFingerprinter entities);
+    AssemblyShape Fingerprint(ManagedAssembly assembly, IEntityFingerprinter entities);
 }

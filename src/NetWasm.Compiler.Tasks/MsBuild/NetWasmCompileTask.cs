@@ -94,6 +94,8 @@ public sealed class NetWasmCompileTask : ToolTask
     // NetWasmReceiverFlowAudit: a qualification build whose precise dispatch sites fail fast on a receiver outside
     // the receiver flow analysis's set.
     public bool ReceiverFlowAudit { get; set; }
+    // NetWasmHotReload: the assemblies the solution builds, whose methods a patch may replace in the running program.
+    public ITaskItem[] HotReloadAssemblies { get; set; } = [];
     // The project's RuntimeHostConfigurationOption items; those marked Trim="true" with a Boolean value are folded,
     // as ILLink folds them.
     public ITaskItem[] RuntimeHostConfigurationOptions { get; set; } = [];
@@ -332,6 +334,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (ReceiverFlowAudit)
         {
             builder.AppendSwitch("-receiverflowaudit+");
+        }
+        foreach (var assembly in HotReloadAssemblies)
+        {
+            builder.AppendSwitchIfNotNull("-hotreloadassembly:", assembly.ItemSpec);
         }
         if (LinkedNativeOnly)
         {

@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -17,7 +18,7 @@ public sealed class StaticInitializerFunctionPlannerTests
     public void EmptyGuardSetIsPayAsUsedAndInvalidRequestsFailBeforeMetadataAccess()
     {
         var metadata = new Metadata();
-        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(metadata, metadata));
+        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(metadata, metadata, new StaticDataAllocatorFactory()));
         var request = CreateEmissionRequest();
         var functions = Functions(new([], [], [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Build(null!, functions, ModuleDataPlan.Empty));
@@ -31,7 +32,7 @@ public sealed class StaticInitializerFunctionPlannerTests
     public void DirectAndClosedInitializersKeepFourByteGuardsAndShareCatchMetadataAndFailureConstruction()
     {
         var metadata = new Metadata();
-        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(metadata, metadata));
+        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(metadata, metadata, new StaticDataAllocatorFactory()));
         var request = CreateEmissionRequest();
         var structured = request.Methods[EntryKey];
         var direct = new MethodInstanceModel(metadata.GetMethod(EntryKey),
@@ -87,7 +88,7 @@ public sealed class StaticInitializerFunctionPlannerTests
             StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add(key, new(240, EntryKey, null)),
         };
 
-        var result = new StaticInitializerFunctionPlanner(new NoDescriptors(), new Metadata())
+        var result = new StaticInitializerFunctionPlanner(new NoDescriptors(), new Metadata(), new StaticDataAllocatorFactory())
             .Build(CreateEmissionRequest() with { Barebones = true }, functions, data);
 
         var plan = Assert.IsType<StaticInitializerFunctionPlan>(result.StaticInitializerFunctions);

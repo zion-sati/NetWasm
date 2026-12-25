@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
@@ -31,7 +32,7 @@ public sealed class EnumMetadataComposedTests
         var key = new EntityKey(assembly, 1);
         var definition = EnumDefinition(key, "Value", Primitive("u8", CliValueKind.I8),
             [new("High", 1UL << 63), new("Low", 1)]);
-        var state = new ManagedStaticDataBuildState { Cursor = 19 };
+        var state = new ManagedStaticDataBuildState { Space = new(19) };
         if ((payload & EnumMetadataPayload.Names) != 0)
         {
             AddNames(state, definition.EnumMembers, 100);
@@ -51,7 +52,7 @@ public sealed class EnumMetadataComposedTests
         Assert.Equal(definition.EnumUnderlyingType, metadata.UnderlyingType);
         Assert.Equal(0, metadata.Address);
         Assert.Empty(state.Segments);
-        Assert.Equal(19, state.Cursor);
+        Assert.Equal(19, state.Space.Next);
         if (payload == EnumMetadataPayload.None)
         {
             Assert.Empty(metadata.Members);
@@ -98,7 +99,7 @@ public sealed class EnumMetadataComposedTests
                 [stringEnum] = new(8, 8, []),
             }.ToImmutableDictionary(),
         };
-        var state = new ManagedStaticDataBuildState { Cursor = 19 };
+        var state = new ManagedStaticDataBuildState { Space = new(19) };
         var collector = CreateCollector(repository, types, [new(key, payload)], state);
         var builder = As<IEnumMetadataBuilder>(
             Builder(state, WasmTargetLayout.For(target)));
@@ -125,7 +126,7 @@ public sealed class EnumMetadataComposedTests
         {
             Assert.All(state.EnumMetadata, metadata => Assert.Equal(0, metadata.Address));
             Assert.Empty(state.Segments);
-            Assert.Equal(19, state.Cursor);
+            Assert.Equal(19, state.Space.Next);
         }
         else
         {
@@ -191,7 +192,7 @@ public sealed class EnumMetadataComposedTests
             (plainKey, 20),
             (laterKey, 11),
             (earlierKey, 7));
-        var state = new ManagedStaticDataBuildState { Cursor = 17 };
+        var state = new ManagedStaticDataBuildState { Space = new(17) };
         AddNames(state, later.EnumMembers, 100);
         AddNames(state, earlier.EnumMembers, 200);
 
@@ -323,7 +324,7 @@ public sealed class EnumMetadataComposedTests
             Primitive("u4", CliValueKind.I4),
             [new("None", 0), new("Read", 1)],
             flags: true);
-        var state = new ManagedStaticDataBuildState { Cursor = 19 };
+        var state = new ManagedStaticDataBuildState { Space = new(19) };
         AddNames(state, definition.EnumMembers, 100);
         var layout = WasmTargetLayout.For(target);
 
@@ -371,7 +372,7 @@ public sealed class EnumMetadataComposedTests
             Primitive("u4", CliValueKind.I4),
             [new("None", 0), new("Read", 1)],
             flags: true);
-        var state = new ManagedStaticDataBuildState { Cursor = 19 };
+        var state = new ManagedStaticDataBuildState { Space = new(19) };
         if ((payload & EnumMetadataPayload.Names) != 0)
             AddNames(state, definition.EnumMembers, 100);
         var layout = WasmTargetLayout.For(target);
@@ -404,7 +405,7 @@ public sealed class EnumMetadataComposedTests
     {
         var assembly = new AssemblyIdentity("EnumMetadataEmptyTests");
         var key = new EntityKey(assembly, 1);
-        var state = new ManagedStaticDataBuildState { Cursor = 23 };
+        var state = new ManagedStaticDataBuildState { Space = new(23) };
 
         CollectAndBuild(
             new Repository([
@@ -417,7 +418,7 @@ public sealed class EnumMetadataComposedTests
         Assert.Empty(state.PendingEnumMetadata);
         Assert.Empty(state.EnumMetadata);
         Assert.Empty(state.Segments);
-        Assert.Equal(23, state.Cursor);
+        Assert.Equal(23, state.Space.Next);
     }
 
     [Fact]
@@ -492,7 +493,7 @@ public sealed class EnumMetadataComposedTests
 
     // The builder over the real actors.
     private static EnumMetadataBuilder Builder(ManagedStaticDataBuildState state, WasmTargetLayout target) => new(
-        state, new EnumUnderlyingTypeCodeReader(), new EnumMemberLayouter(state), new EnumRuntimeDescriptorWriter(state, target));
+        state, new EnumUnderlyingTypeCodeReader(), new EnumMemberLayouter(state), new EnumRuntimeDescriptorWriter(state, new StaticDataAllocator(state.Space), target));
 
     private static TypeDefinitionModel EnumDefinition(
         EntityKey key,

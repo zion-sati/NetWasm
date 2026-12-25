@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Wasm.Tests.AsyncExports;
 public sealed class AsyncExportFramePlannerTests
 {
     private static readonly CliValueKind[] Always =
-        [CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ManagedAddress, CliValueKind.ManagedAddress, CliValueKind.ManagedReference, CliValueKind.I4];
+        [CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ManagedAddress, CliValueKind.ManagedAddress, CliValueKind.I4];
 
     private static readonly CliValueKind[] ForReferences =
         [CliValueKind.ManagedAddress, CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference];
@@ -78,6 +78,14 @@ public sealed class AsyncExportFramePlannerTests
 
     [Fact]
     public void NeedsAnExport() => Assert.Throws<ArgumentNullException>(() => Plan(null!));
+
+    [Fact]
+    public void EveryPartIsRequired()
+    {
+        var valueFrames = new JavaScriptValueFramePlanner(new RecordingLayoutProvider());
+        Assert.Throws<ArgumentNullException>("valueFrames", () => new AsyncExportFramePlanner(null!, new TwoFields()));
+        Assert.Throws<ArgumentNullException>("resultConventions", () => new AsyncExportFramePlanner(valueFrames, null!));
+    }
 
     private static AsyncExportFrame Plan(AsyncExport export) =>
         new AsyncExportFramePlanner(new JavaScriptValueFramePlanner(new RecordingLayoutProvider()), new TwoFields()).Plan(export);

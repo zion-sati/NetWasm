@@ -6,8 +6,8 @@ using System.Collections.Frozen;
 namespace NetWasm.Hosting.Generation;
 
 /// <summary>
-/// Serves the WASI functions whose calls complete at once: the environment, output, clocks, random numbers, exit, and
-/// reading the files beside the program.
+/// Serves the WASI functions whose calls complete at once: the environment, output, terminals, clocks, random numbers, exit,
+/// and reading the files beside the program.
 /// </summary>
 public sealed class HostWasiFunctionWriter : IHostWasiFunctionWriter
 {
@@ -18,6 +18,8 @@ public sealed class HostWasiFunctionWriter : IHostWasiFunctionWriter
 
     private static readonly HostWasiState Input = new("stdin",
         new("createEmptyInput(canonical)", [new("host-wasi-input.mjs", "createEmptyInput")]));
+
+    private static readonly HostWasiFunction NoTerminal = Call("getNoTerminal(canonical)", "host-wasi-terminal.mjs", "getNoTerminal");
 
     private static readonly FrozenDictionary<string, HostWasiFunction> Functions = new Dictionary<string, HostWasiFunction>(StringComparer.Ordinal)
     {
@@ -43,6 +45,12 @@ public sealed class HostWasiFunctionWriter : IHostWasiFunctionWriter
         ["wasi:filesystem/types#[stream-drop-readable-0][method]descriptor.read-via-stream"] = new(new("files.dropStream"), Files),
         ["wasi:filesystem/types#[async-lower][future-read-1][method]descriptor.read-via-stream"] = new(new("files.readResult"), Files),
         ["wasi:filesystem/types#[future-drop-readable-1][method]descriptor.read-via-stream"] = new(new("files.dropResult"), Files),
+        ["wasi:cli/terminal-stdin#get-terminal-stdin"] = NoTerminal,
+        ["wasi:cli/terminal-stdout#get-terminal-stdout"] = NoTerminal,
+        ["wasi:cli/terminal-stderr#get-terminal-stderr"] = NoTerminal,
+        // The program never has a terminal to drop.
+        ["wasi:cli/terminal-input#terminal-input_drop"] = new(new("() => {}"), null),
+        ["wasi:cli/terminal-output#terminal-output_drop"] = new(new("() => {}"), null),
     }.Concat(Output("stdout")).Concat(Output("stderr")).ToFrozenDictionary(StringComparer.Ordinal);
 
     public HostWasiFunction? Write(JavaScriptHostRequest request, WasmFunctionImport import)

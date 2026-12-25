@@ -23,6 +23,9 @@ internal interface IWasmFunctionSymbolBuilder
 
 internal sealed class WasmFunctionSymbolBuilder : IWasmFunctionSymbolBuilder
 {
+    // The symbol of the method's own function.
+    internal static string MethodSymbol(string canonicalName) => "method:" + canonicalName;
+
     public WasmFunctionSymbols Build(
         WasmModulePlan plan,
         ModuleDataPlan data,
@@ -52,10 +55,10 @@ internal sealed class WasmFunctionSymbolBuilder : IWasmFunctionSymbolBuilder
         {
             canonicalByKey[method.MethodKey] = method.Identity.CanonicalName;
             if (indices.DirectMethods.TryGetValue(method.MethodKey, out var index))
-                Add((uint)index.Value, "method:" + method.Identity.CanonicalName);
+                Add((uint)index.Value, MethodSymbol(method.Identity.CanonicalName));
         }
         foreach (var (name, index) in indices.ConstructedMethods)
-            Add((uint)index.Value, "method:" + name);
+            Add((uint)index.Value, MethodSymbol(name));
         foreach (var (delegateType, index) in indices.DelegateInvokeHelpers)
             Add((uint)index.Value, "delegate-invoke:" + delegateType);
         foreach (var (delegateType, index) in indices.DelegateMulticastHelpers)

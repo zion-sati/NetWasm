@@ -76,6 +76,9 @@ internal static class UnitTargetFingerprint
         answer.Add(runtime.IncludeDispatchMissReport);
         answer.Add(runtime.IncludeStartupSnapshot);
         answer.Add(runtime.IncludeCheckedAccess);
+        answer.Add(runtime.IncludeStackTraceRenaming);
+        answer.Add(runtime.IncludeTypeExtension);
+        answer.Add(runtime.HasJavaScriptHost);
         answer.Add(target.FunctionIndices.ManagedThrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.ManagedRethrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.FirstRuledOutThrow.IsPresent);

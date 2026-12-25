@@ -23,15 +23,17 @@ internal sealed class UnitAnswers
     private readonly ConcurrentDictionary<(UnitQueryKind Kind, string Key), object> _values = new();
     private readonly IReadOnlyDictionary<(UnitQueryKind Kind, string Key), object> _overlay;
     private readonly IReadOnlySet<string> _owners;
+    private readonly UnitKeptLayouts _layouts;
 
     private UnitAnswers(UnitStore store, IMethodRepository methods, IFieldRepository fields,
-        Dictionary<(UnitQueryKind Kind, string Key), (int Segment, int Id)> index,
+        Dictionary<(UnitQueryKind Kind, string Key), (int Segment, int Id)> index, UnitKeptLayouts layouts,
         IReadOnlyDictionary<(UnitQueryKind Kind, string Key), object>? overlay = null, IReadOnlySet<string>? owners = null)
     {
         _store = store;
         _methods = methods;
         _fields = fields;
         _index = index;
+        _layouts = layouts;
         _overlay = overlay ?? new Dictionary<(UnitQueryKind Kind, string Key), object>();
         _owners = owners ?? new HashSet<string>(StringComparer.Ordinal);
     }
@@ -40,11 +42,12 @@ internal sealed class UnitAnswers
     // of an owner (a method edited since) is answered by them alone, found or not; the last
     // compile's answers for its sites belong to its old body.
     internal UnitAnswers Overlaid(IReadOnlyDictionary<(UnitQueryKind Kind, string Key), object> overlay,
-        IReadOnlySet<string> owners) => new(_store, _methods, _fields, _index, overlay, owners);
+        IReadOnlySet<string> owners) => new(_store, _methods, _fields, _index, _layouts, overlay, owners);
 
     internal int Count => _index.Count;
 
-    internal static UnitAnswers Over(UnitStore store, IMethodRepository methods, IFieldRepository fields)
+    internal static UnitAnswers Over(UnitStore store, IMethodRepository methods, IFieldRepository fields,
+        UnitKeptLayouts? layouts = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(methods);
@@ -65,12 +68,13 @@ internal sealed class UnitAnswers
             for (var query = 0; query < record.RootMapQueryCount; query++)
                 Add(unit.Segment, segment, record.RootMapQueryId(query));
         }
-        return new(store, methods, fields, index);
+        return new(store, methods, fields, index, layouts ?? UnitKeptLayouts.None);
     }
 
     // Whether the last compile kept an answer to a query.
     internal bool Holds(UnitQueryKind kind, string key) => _overlay.ContainsKey((kind, key)) ||
-        _index.TryGetValue((kind, key), out var at) && !_store.Segments[at.Segment]!.Query(at.Id).Value.IsEmpty;
+        _index.TryGetValue((kind, key), out var at) && !_store.Segments[at.Segment]!.Query(at.Id).Value.IsEmpty ||
+        _layouts.Answers.ContainsKey((kind, key));
 
     // The answer to a query, as its provider returned it.
     internal T Get<T>(UnitQueryKind kind, string key)
@@ -97,6 +101,8 @@ internal sealed class UnitAnswers
 
     private object Decode(UnitQueryKind kind, string key)
     {
+        // What no method asked about, a hot-reload build's compile kept with the rest of its layouts.
+        if (_layouts.Answers.TryGetValue((kind, key), out var laidOut)) return UnitAnswerCodec.Decode(kind, key, laidOut.Span, _methods, _fields);
         if (!_index.TryGetValue((kind, key), out var at))
             throw new UnitReplayMissException($"No unit of the last compile asked {kind} '{key}'.");
         var query = _store.Segments[at.Segment]!.Query(at.Id);

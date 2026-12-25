@@ -28,7 +28,7 @@ internal sealed class BarebonesStaticDataBuilder(
         // After the strings, whose addresses a preinitialized field may hold.
         _preinitializedStatics.Build();
         return new ManagedStaticData(
-            ManagedTypeLayoutCompiler.Align(_state.Cursor, _target.ObjectReferenceAlignment),
+            ManagedTypeLayoutCompiler.Align(_state.Space.Next, _target.ObjectReferenceAlignment),
             _state.StaticFields.ToImmutableDictionary(),
             _state.ConstructedStaticFields.ToImmutableDictionary(StringComparer.Ordinal),
             _state.Strings.ToImmutableDictionary(StringComparer.Ordinal),

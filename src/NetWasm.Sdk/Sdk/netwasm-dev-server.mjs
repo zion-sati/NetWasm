@@ -7,8 +7,10 @@
 // at, served from where it is. The run command is a launcher. The first one starts the server,
 // detached from itself, so dotnet watch, which restarts the run command after every rebuild,
 // never stops it; later ones join the session. The server exits when every process that joined
-// it has exited, and reloads the pages it served whenever the build writes the map again. A
-// development server only: files are read on every request and never cached.
+// it has exited. Whenever the build writes the map again, it gives the pages it served the edit's
+// patches, when the build has one for everything that changed, and reloads them otherwise
+// (netwasm-hot-reload.js). A development server only: files are read on every request and never
+// cached.
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -18,8 +20,11 @@ import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { findPatchedPrograms, patchFile, readContents } from "./netwasm-site-changes.mjs";
+
 const defaultPort = 5080;
 const command = fileURLToPath(new URL("./netwasm-serve.mjs", import.meta.url));
+const pageScript = new URL("./netwasm-hot-reload.js", import.meta.url);
 const types = new Map(Object.entries({
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -49,10 +54,6 @@ export class DevServerError extends Error {
   }
 }
 
-// A page the session serves listens for the server's reloads.
-const reloadScript =
-  "<script type=\"module\">new EventSource(\"/_netwasm/events\").addEventListener(\"reload\", () => location.reload());</script>";
-
 // Where a session over a site keeps its state: beside the site's map.
 export const sessionStatePath = site => resolve(site) + ".server.json";
 
@@ -67,13 +68,21 @@ export async function readSite(path) {
   return new Map(Object.entries(files));
 }
 
-// A session: its token, the processes that joined it, and the pages listening for reloads.
-export function createSession(token) {
-  return { token, owners: new Set(), pages: new Set() };
+// A session: its token, the processes that joined it, the pages listening for changes, and the
+// site's version, which the last change gave it.
+export function createSession(token, version = 0) {
+  return { token, version, owners: new Set(), pages: new Set() };
 }
 
+const reloadEvent = "event: reload\ndata: \n\n";
+
 export function reloadPages(session) {
-  for (const page of session.pages) page.write("event: reload\ndata: \n\n");
+  for (const page of session.pages) page.write(reloadEvent);
+}
+
+export function patchPages(session, programs) {
+  const patches = programs.map(program => `/_netwasm/patch?version=${session.version}&program=${encodeURIComponent(program)}`);
+  for (const page of session.pages) page.write(`id: ${session.version}\nevent: patch\ndata: ${JSON.stringify(patches)}\n\n`);
 }
 
 // Serves the files a site's map names; `site.files` is the map, which the session replaces when
@@ -110,9 +119,15 @@ export function createSiteServer(site, session = null) {
       if (!info.isFile()) throw new Error("not a file");
       const type = types.get(extname(file).toLowerCase()) ?? "application/octet-stream";
       if (session !== null && type.startsWith("text/html")) {
-        const page = withReload(await readFile(file, "utf8"));
+        const page = withPageScript(await readFile(file, "utf8"), session);
         response.writeHead(200, { "cache-control": "no-store", "content-length": Buffer.byteLength(page), "content-type": type });
         response.end(request.method === "HEAD" ? undefined : page);
+        return;
+      }
+      if (session !== null && request.headers["sec-fetch-dest"] === "worker" && file.endsWith(".mjs")) {
+        const worker = "import \"/_netwasm/hot-reload.js\"; " + await readFile(file, "utf8");
+        response.writeHead(200, { "cache-control": "no-store", "content-length": Buffer.byteLength(worker), "content-type": type });
+        response.end(worker);
         return;
       }
       response.writeHead(200, { "cache-control": "no-store", "content-length": info.size, "content-type": type });
@@ -124,14 +139,19 @@ export function createSiteServer(site, session = null) {
   });
 }
 
-function withReload(page) {
-  const head = page.search(/<\/head>/iu);
-  return head < 0 ? page + reloadScript : page.slice(0, head) + reloadScript + page.slice(head);
+// First in the page, so it sees every program the page starts.
+function withPageScript(page, session) {
+  const script = `<script src="/_netwasm/hot-reload.js?version=${session.version}"></script>`;
+  const start = /<head(?:\s[^>]*)?>/iu.exec(page) ?? /<!doctype[^>]*>/iu.exec(page);
+  const at = start === null ? 0 : start.index + start[0].length;
+  return page.slice(0, at) + script + page.slice(at);
 }
 
-// The session's own requests: who it is, a process joining it, and a page's reloads.
+// The session's own requests: who it is, a process joining it, the page's script, the changes it
+// listens for, and an edit's patches.
 async function answerSession(request, response, session, site) {
-  const route = `${request.method} ${request.url}`;
+  const { pathname, searchParams } = new URL(request.url, "http://localhost");
+  const route = `${request.method} ${pathname}`;
   if (route === "GET /_netwasm/session") {
     response.writeHead(200, { "cache-control": "no-store", "content-type": "application/json" })
       .end(JSON.stringify({ token: session.token, site: site.path }));
@@ -149,6 +169,16 @@ async function answerSession(request, response, session, site) {
     response.write(": connected\n\n");
     session.pages.add(response);
     request.once("close", () => session.pages.delete(response));
+    // The site changed since the page was served, or while it was not connected.
+    const has = request.headers["last-event-id"] ?? searchParams.get("version");
+    if (has !== null && has !== String(session.version)) response.write(reloadEvent);
+  } else if (route === "GET /_netwasm/hot-reload.js") {
+    response.writeHead(200, { "cache-control": "no-store", "content-type": types.get(".js") }).end(await readFile(pageScript));
+  } else if (route === "GET /_netwasm/patch") {
+    const program = site.files.get(searchParams.get("program"));
+    const patch = program === undefined ? null : await readFile(patchFile(program)).catch(() => null);
+    if (patch === null) notFound(response);
+    else response.writeHead(200, { "cache-control": "no-store", "content-type": types.get(".wasm") }).end(patch);
   } else {
     notFound(response);
   }
@@ -277,12 +307,14 @@ async function startSession(options, owner, host) {
 }
 
 // The server: serves the site until every process that joined the session has exited, and
-// reloads its pages whenever the build writes the site's map again. It returns the session and
+// changes its pages whenever the build writes the site's map again. It returns the session and
 // how to stop it.
 export async function serveSession(options, host) {
-  const session = createSession(options.token);
+  const path = resolve(options.site);
+  const session = createSession(options.token, versionOf(await stat(path)));
   session.owners.add(options.owner);
-  const site = { path: resolve(options.site), files: await readSite(options.site) };
+  const site = { path, files: await readSite(path) };
+  let contents = await readContents(site.files);
   const server = createSiteServer(site, session);
   let port;
   try {
@@ -297,9 +329,15 @@ export async function serveSession(options, host) {
   // A map that does not read yet is being written; the next change reads it.
   watchFile(site.path, { interval: 100 }, (current, previous) => {
     if (current.mtimeMs === 0 || current.mtimeMs === previous.mtimeMs) return;
-    readSite(site.path).then(files => {
+    readSite(site.path).then(async files => {
+      const before = contents;
+      contents = await readContents(files, before);
+      const programs = await findPatchedPrograms(before, contents);
       site.files = files;
-      reloadPages(session);
+      if (programs?.length === 0) return;
+      session.version = versionOf(current);
+      if (programs === null) reloadPages(session);
+      else patchPages(session, programs);
     }, () => {});
   });
   let stopped;
@@ -322,6 +360,9 @@ export async function serveSession(options, host) {
   await writeState(options.site, { token: options.token, port, pid: process.pid });
   return { session, server, port, stop, done };
 }
+
+// When the build wrote the map, which a server that starts again over the same site also reads.
+const versionOf = map => Math.trunc(map.mtimeMs);
 
 async function writeState(site, state) {
   const path = sessionStatePath(site);

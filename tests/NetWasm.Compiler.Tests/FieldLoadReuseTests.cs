@@ -83,7 +83,9 @@ public sealed class FieldLoadReuseTests
     [InlineData("if (c) Holder.S = 1; else Holder.S = 2; return 0;", 1)]
     [InlineData("if (c) a.X = 1; else a.Y = 2; return 0;", 2)]
     [InlineData("if (c) a.X = 1; else b.X = 2; return 0;", 2)]
-    [InlineData("if (c) a.X = Next(); else a.X = 2; return 0;", 2)]
+    [InlineData("if (c) a.X = Step(); else a.X = 2; return 0;", 2)]
+    // Next always gives 7 and does nothing else, so its call goes ahead of this rule.
+    [InlineData("if (c) a.X = Next(); else a.X = 2; return 0;", 1)]
     public void ArmsStoringOneFieldStoreOnce(string statement, int stores)
     {
         var body = Probe(statement, new());
@@ -199,6 +201,9 @@ public sealed class FieldLoadReuseTests
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static int Next() => 7;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Step() => ++Holder.S;
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static int Id(Node node) => 5;

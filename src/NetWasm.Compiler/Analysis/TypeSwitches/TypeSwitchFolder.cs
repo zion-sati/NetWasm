@@ -59,6 +59,7 @@ internal sealed class TypeSwitchFolder(
             folds.Add(name, [.. found.Closed.Select(static group => group.Type).Distinct()]);
         }
         _lastFolds = folds;
+        switches.Folded.UnionWith(folds.Keys);
         kept.ExceptWith(folded.Keys);
         _observer.Observe(new(_builds, comparisons, switches.Methods.Count, folded.Count, kept.Count, switches.Scans,
             folds.Count)

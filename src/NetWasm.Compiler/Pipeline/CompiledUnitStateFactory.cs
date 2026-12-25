@@ -64,6 +64,7 @@ internal sealed class CompiledUnitStateFactory(
         var state = new CompiledUnitState(inputs.Directory)
         {
             Verifies = options.VerifyCompiledUnits,
+            PatchableAssemblies = options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal),
             // Every unit's input holds what emission reads from the compile itself rather than
             // through a recorded query: the target's width and how methods are structured.
             // and which native libraries bind, which decides whether a P/Invoke is an import or a throwing body.

@@ -777,6 +777,9 @@ public sealed record FieldDefinitionModel(
     public bool IsPrivate { get; init; }
     // A public field, which Type.GetField finds with BindingFlags.Public rather than NonPublic.
     public bool IsPublic { get; init; }
+    // An instance field an edit added to a class the running program already had. The class's objects have no room for it:
+    // each one's value lives beside it (System.Runtime.CompilerServices.AddedFields), and no layout holds the field.
+    public bool IsBesideObject { get; init; }
     public CliTypeIdentity SignatureType { get; init; } =
         CliTypeIdentity.FromStackKind(FieldType);
 

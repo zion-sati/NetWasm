@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -83,7 +84,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             IncludeTerminalExceptionReporter: true);
 
         new InitializerHarness(
-            new FixedStaticDataLayout(0) { TypeObjectTableAddress = 640, TypeObjectCount = count, TypeObjectSize = 8 },
+            new FixedStaticDataLayout(0) { TypeObjectRuns = count == 0 ? [] : [new(640, count, 8)] },
             imports,
             new RecordingAddressEmitter(),
             new RecordingRuntimeCoreInitializer()).Initialize(
@@ -105,6 +106,33 @@ public sealed class RuntimeInitializerFunctionEmitterTests
                 WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(8)),
             ],
             instructions[(call - 2)..call]);
+    }
+
+    // Objects an edit of a running program added lie apart from the first ones.
+    [Fact]
+    public void RegistersEachRunOfStaticTypeObjects()
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+        var addresses = new RecordingAddressEmitter();
+        var code = new GeneratedFunctionWriterFactory().Create();
+        var selection = new RuntimeImportSelection(
+            WasmModuleProfile.CoreApplication,
+            IncludeTerminalExceptionReporter: true);
+
+        new InitializerHarness(
+            new FixedStaticDataLayout(0) { TypeObjectRuns = [new(640, 3, 8), new(4096, 1, 8)] },
+            imports,
+            addresses,
+            new RecordingRuntimeCoreInitializer()).Initialize(
+                new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer),
+                TestRuntimeInitialization.Create(512, selection));
+
+        var register = WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(
+            (uint)imports.Resolve(RuntimeImportSymbol.RegisterTypeObjects, selection)));
+        Assert.Equal(2, writer.ToInstructions().Count(instruction => instruction == register));
+        Assert.Contains(640, addresses.Constants);
+        Assert.Contains(4096, addresses.Constants);
     }
 
     // The shared arrays' cast table: its address, then its entry count.
@@ -316,7 +344,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         var plan = TestRuntimeInitialization.Create(512) with
         {
             ModuleInitializers = [new ModuleInitializerCall(256, 37)],
-            PatchReserve = PatchReserve.HotReload,
+            TypeCapacity = 4099,
         };
         var core = new RecordingRuntimeCoreInitializer();
 
@@ -327,7 +355,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             core).Initialize(recordingCode, plan);
         var instructions = instructionWriter.ToInstructions();
 
-        Assert.Same(PatchReserve.HotReload, core.Reserve);
+        Assert.Equal(4099, core.TypeCapacity);
         Assert.DoesNotContain(256, addresses.Constants);
         Assert.DoesNotContain(instructions, instruction =>
             instruction.Opcode == WasmOpcodes.Call &&
@@ -463,9 +491,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         public int StaticRootTableAddress => rootTable;
         public ImmutableArray<DataSegment> DataSegments => [];
         public int TypeTableAddress { get; init; }
-        public int TypeObjectTableAddress { get; init; }
-        public int TypeObjectCount { get; init; }
-        public int TypeObjectSize { get; init; }
+        public ImmutableArray<TypeObjectRun> TypeObjectRuns { get; init; } = [];
         public int TypeObjectCacheAddress { get; init; }
         public int SharedArrayTargetsAddress { get; init; }
         public int SharedArrayTargetCount { get; init; }
@@ -505,9 +531,9 @@ public sealed class RuntimeInitializerFunctionEmitterTests
     {
         public int? StaticDataEnd { get; private set; }
 
-        public PatchReserve? Reserve { get; private set; }
+        public int? TypeCapacity { get; private set; }
 
-        public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, PatchReserve reserve) =>
-            (StaticDataEnd, Reserve) = (staticDataEnd, reserve);
+        public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, int? typeCapacity) =>
+            (StaticDataEnd, TypeCapacity) = (staticDataEnd, typeCapacity);
     }
 }

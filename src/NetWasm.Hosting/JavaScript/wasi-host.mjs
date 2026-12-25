@@ -52,7 +52,11 @@ export function createNetWasmWasiHost({
   const imports = Object.freeze({
     ...additionalImports,
     ...wasiImports,
-    "netwasm.host.v1": reporter.importObject,
+    "netwasm.host.v1": Object.freeze({
+      ...reporter.importObject,
+      // The module traps next, and the trap ends the program.
+      raise_terminal_exception() {},
+    }),
   });
 
   return Object.freeze({

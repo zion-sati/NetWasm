@@ -74,7 +74,7 @@ internal sealed class PlatformFalseCallFinder : IPlatformFalseCallFinder
         {
             var reference = source.Reader.GetMemberReference(MetadataTokens.MemberReferenceHandle(token & 0xffffff));
             if (reference.Parent.Kind != HandleKind.TypeReference) return null;
-            var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader, source.AssemblyIdentityAliases);
+            var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader, source.AssemblyIdentityAliases, names: source.Names);
             // A referenced type is named, so it always has its assembly.
             var owner = provider.GetTypeFromReference(source.Reader, (TypeReferenceHandle)reference.Parent, 0x12);
             if (owner.Assembly.GetValueOrDefault().Name != CoreLibrary.Name) return null;

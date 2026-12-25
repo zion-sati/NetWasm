@@ -124,10 +124,10 @@ public sealed class ReadHoistingMethodTests
     {
         public int Calls { get; private set; }
 
-        public bool[] Find(int[] targets, bool[] handlers, int jump, int end)
+        public bool[] Find(MethodBranchLayout layout, bool[] handlers, RoslynLoop loop)
         {
             Calls++;
-            return [true, .. new bool[end - jump - 1]];
+            return [true, .. new bool[loop.End - loop.Jump - 1]];
         }
     }
 }

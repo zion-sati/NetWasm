@@ -9,15 +9,12 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 // Traps before the runtime is initialized, and reports an exception that leaves the callback to the runtime.
 internal sealed class NativeCallbackBoundaryEmitter(
-    IRuntimeImportResolver runtimeImports,
     IAddressInstructionEmitter addresses,
-    IManagedTerminalExceptionBoundaryEmitter terminalExceptions) : INativeCallbackBoundaryEmitter
+    IUnhandledExceptionBoundaryEmitter unhandledExceptions) : INativeCallbackBoundaryEmitter
 {
-    private readonly IRuntimeImportResolver _runtimeImports =
-        runtimeImports ?? throw new ArgumentNullException(nameof(runtimeImports));
     private readonly IAddressInstructionEmitter _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
-    private readonly IManagedTerminalExceptionBoundaryEmitter _terminalExceptions =
-        terminalExceptions ?? throw new ArgumentNullException(nameof(terminalExceptions));
+    private readonly IUnhandledExceptionBoundaryEmitter _unhandledExceptions =
+        unhandledExceptions ?? throw new ArgumentNullException(nameof(unhandledExceptions));
 
     public void Emit(IWasmInstructionWriter code, NativeCallbackBoundary boundary, Action emitBody)
     {
@@ -35,20 +32,9 @@ internal sealed class NativeCallbackBoundaryEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
 
-        var first = boundary.FirstLocal;
-        _terminalExceptions.Emit(
+        _unhandledExceptions.Emit(
             code,
-            exceptionLocal: first,
-            rootFrameLocal: first + 1,
-            typeIdLocal: first + 2,
-            messageLocal: first + 3,
-            messageLengthLocal: first + 4,
-            stackTraceLocal: first + 5,
-            stackTraceLengthLocal: first + 6,
-            boundary.ResultType,
-            boundary.ResultLocal,
-            _runtimeImports.Resolve(RuntimeImportSymbol.ManagedTerminalExceptionReport, boundary.RuntimeImports),
-            _runtimeImports.Resolve(RuntimeImportSymbol.ManagedTerminalExceptionRaise, boundary.RuntimeImports),
+            new(boundary.RuntimeImports, boundary.FirstLocal, boundary.ResultType, boundary.ResultLocal, WithinProgram: true),
             emitBody);
     }
 }

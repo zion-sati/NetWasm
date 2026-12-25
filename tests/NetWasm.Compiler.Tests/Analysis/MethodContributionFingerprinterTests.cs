@@ -158,7 +158,7 @@ public sealed class MethodContributionFingerprinterTests
         new MethodContributionFingerprinter(
             new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder())),
             _chains, new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
-            new TypeSwitchGroupFactNamer(), _callerViews).Fingerprint(analysis);
+            new ContributedExceptionRegionReader(), new TypeSwitchGroupFactNamer(), _callerViews).Fingerprint(analysis);
 
     private static CilOperand? Operand(string kind) => kind switch
     {

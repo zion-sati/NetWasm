@@ -6,6 +6,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 using NetWasm.Compiler.Metadata.Tests.Assemblies;
 
 namespace NetWasm.Compiler.Metadata.Tests.Inputs;
@@ -95,7 +96,7 @@ public sealed class CompiledAssemblyInputsTests
         var signatures = new SignatureContentWriter();
         var writer = new MethodBodyContentWriter(signatures, new IlContentWriter());
         var content = new System.Buffers.ArrayBufferWriter<byte>();
-        var entities = new EntityFingerprinterFactory(signatures).Create(compiled.Reader);
+        var entities = new EntityFingerprinterFactory(signatures).Create(compiled.Reader, new TokenDefinitionNamer(DefinitionTokens.Image), DefinitionNames.Image);
         var body = compiled.Image.GetMethodBody(compiled.Reader.GetMethodDefinition(compiled.Method("Plain")).RelativeVirtualAddress);
 
         Assert.Throws<ArgumentNullException>(() => writer.Write(null!, compiled.Reader, body, entities));
@@ -110,6 +111,6 @@ public sealed class CompiledAssemblyInputsTests
         using var compiled = CompiledAssembly.Of(source);
         var assembly = compiled.Parse();
         var snapshot = new MetadataCompilationSnapshot([assembly], assembly.Identity, [], [], []);
-        return CompilationInputReaderFactory.Create().Read(snapshot, CompilationInputs.Empty).Assemblies.Single().Detail!;
+        return CompilationInputReaderFactory.Create().Read(snapshot, CompilationInputs.Empty, ImmutableHashSet<string>.Empty).Assemblies.Single().Detail!;
     }
 }

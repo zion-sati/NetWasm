@@ -34,11 +34,6 @@ export function createManagedExceptionReporter(options) {
     importObject: Object.freeze({
       report_terminal_exception_v1: reportTerminalExceptionV1,
       report_terminal_exception_v2: reportTerminalException,
-      raise_terminal_exception() {
-        // Raw modules execute the emitter's immediately following `unreachable`.
-        // Throwing from JavaScript here would create a catchable foreign
-        // exception instead of preserving the terminal Wasm trap contract.
-      },
     }),
     reportTerminalException,
     reportTerminalEvent: reporter.reportTerminalEvent,

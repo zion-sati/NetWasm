@@ -21,6 +21,7 @@ import { isEngineCrash } from "./engine-crash.mjs";
 import { NetWasmExitError, NetWasmHostError } from "./managed-errors.mjs";
 import { createManagedExceptionReporter } from "./managed-exception-reporter.mjs";
 import { parseStackTraceSymbols } from "./stack-trace-symbol-reader.mjs";
+import { endProgram } from "./host-program-end.mjs";
 import { registerStackTraceSymbols } from "./stack-trace-symbol-registrar.mjs";
 import { createTargetAdapter } from "./target-adapter.mjs";
 import { resolveInteropMemory } from "./interop-memory-resolver.mjs";
@@ -118,7 +119,7 @@ export function prepareParsedNetWasmInterop({
   const pendingAsyncExports = new Set();
   const enterExport = createExportDepthGuard();
   let closed = false;
-  // What the engine threw when it stopped the module midway, or the program's own exit: nothing enters the module again.
+  // What the engine threw when it stopped the module midway, or how the program ended: nothing enters the module again.
   let crash;
   const observeFailure = cause => {
     if (isEngineCrash(cause)) crash ??= cause;
@@ -176,7 +177,14 @@ export function prepareParsedNetWasmInterop({
         }),
       });
       const builtins = createInteropBuiltinServiceModule({
-        builtinServices: { ...builtinServices, capture_managed_exception_v1: captureException },
+        builtinServices: {
+          ...builtinServices,
+          capture_managed_exception_v1: captureException,
+          raise_terminal_exception: endProgram(exceptionReporter, cause => {
+            crash ??= cause;
+            observeAsyncFailure(cause);
+          }),
+        },
         consumerModules,
         contract,
         createStatusService: (descriptor, service) => createStatusService(

@@ -25,6 +25,8 @@ public sealed class RawModuleLinkingServiceCollectionExtensionsTests
 
         Assert.Collection(services,
             descriptor => AssertRegistration<IRawModuleLinkInputValidator, RawModuleLinkInputValidator>(descriptor),
+            descriptor => AssertRegistration<IInteropManifestContentReader, InteropManifestContentReader>(descriptor),
+            descriptor => AssertRegistration<IModuleInterfaceIdWriter, ModuleInterfaceIdWriter>(descriptor),
             descriptor => AssertRegistration<IModuleInterfaceSectionWriter, ModuleInterfaceSectionWriter>(descriptor),
             descriptor => AssertRegistration<IModuleBuildSectionWriter, ModuleBuildSectionWriter>(descriptor),
             descriptor => AssertRegistration<IRawModuleLinkExecution, RawModuleLinkExecution>(descriptor),

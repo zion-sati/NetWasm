@@ -52,5 +52,6 @@ public sealed class EmittedUnitCommitterTests
         {
             _commits.Add(arguments);
             return null;
-        }), new NamedSteps(_steps)).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program());
+        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
+        NetWasm.Compiler.Core.Numbering.ProgramNumbers.None);
 }

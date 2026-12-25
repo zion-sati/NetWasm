@@ -190,6 +190,7 @@ public sealed class RuntimeTypeTableEncoderTests
         Assert.Throws<ArgumentNullException>(() => encoder.Encode(null!));
         Assert.Throws<ArgumentException>(() => encoder.Encode(new(default, 8, false, false, false)));
         Assert.Throws<ArgumentException>(() => encoder.Encode(new([valid], 2, false, false, false)));
+        Assert.Throws<ArgumentException>(() => encoder.Encode(new([valid], 8, false, false, false) { Capacity = 1 }));
         Assert.Throws<ArgumentException>(() => encoder.Encode(new([valid, valid], 8, false, false, false)));
         Assert.Throws<ArgumentException>(() => encoder.Encode(new([valid with { TypeId = 0 }], 8, false, false, false)));
         Assert.Throws<ArgumentException>(() => encoder.Encode(new([valid with { Flags = RuntimeTypeTableEncoder.FinalizerFlag }], 8, false, false, false)));

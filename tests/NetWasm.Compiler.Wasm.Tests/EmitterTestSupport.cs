@@ -1078,13 +1078,10 @@ internal sealed class RecordingLayoutProvider(
     public int RequiresDeclaringTypeOffset => 28;
     public int TypeTableAddress { get; init; } = 160;
     public IEntryLookup<string, int> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, int>();
-    public int TypeObjectTableAddress { get; init; }
     public int TypeObjectCacheAddress { get; init; }
 
     // Types the program lays out no object for.
     public ImmutableHashSet<string> TypesWithoutObjectLayout { get; init; } = [];
-    public int TypeObjectCount { get; init; }
-    public int TypeObjectSize { get; init; }
 
     public ImmutableArray<int> ObjectReferenceOffsets { get; init; } = [];
 

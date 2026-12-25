@@ -12,6 +12,7 @@ internal static class ResultServiceCollectionExtensions
     {
         services.AddSingleton<IWasmModuleEmissionResultBuilder,
             WasmModuleEmissionResultBuilder>();
+        services.AddSingleton<IModulePartsReader, ModulePartsReader>();
         return services;
     }
 }

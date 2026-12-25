@@ -572,7 +572,10 @@ internal sealed class WholeProgramAnalyzerFactory(
                 typeRepository,
                 parts.TypeInitializers,
                 world.Barebones),
-            new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder),
+            optimizationSettings.PatchAppends == PatchAppendPolicy.Missing
+                ? new RuntimeExceptionRootSeeder(new RunningDelegateRootSeeder(
+                    new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder), new DelegateMethodClassifier(delegateTypeRecognizer)))
+                : new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder),
             ReachabilityQueueDrainerFactory.Create(
                 new ReachableMethodApplier(instructionApplier,
                     new JavaScriptErrorConstructorRecorder(typeFinder, methodRepository, exportFailureRooter),
@@ -639,7 +642,9 @@ internal sealed class WholeProgramAnalyzerFactory(
             new ModuleInitializerOrderer(BuildModuleDependencies(metadata)),
             steps,
             memory,
-            new ReceiverFlow.ClosureReceiverFlowFactory(receiverFlowServices,
+            optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
+                ? new ReceiverFlow.NoReceiverFlowFactory()
+                : new ReceiverFlow.ClosureReceiverFlowFactory(receiverFlowServices,
                 optimizationSettings.ReceiverFlowDispatch, failOnUnreachedBodies: receiverFlowAuditFailure is not null,
                 flowSummaries is null ? ReceiverFlow.IgnoredReceiverFlowSummaries.Instance : flowSummaries,
                 // A check's graph has a memo of its own, or a check would read the pairs it checks.
@@ -680,7 +685,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         reduced = new ReceiverFlow.FlowContributionRecordingClosureBuilder(reduced,
             flowSummaries is null
                 ? new ReceiverFlow.NoMethodFlowContributions()
-                : new ReceiverFlow.MethodFlowContributionRecorder(flowSummaries, parts.FlowFingerprints, new ProgramItemHasher()),
+                : new ReceiverFlow.MethodFlowContributionRecorder(flowSummaries, parts.FlowFingerprints),
             steps);
         if (optimizationSettings.UnwrittenStaticFieldFolding == UnwrittenStaticFieldFoldingPolicy.WholeProgram)
             reduced = new WrittenFieldRecordingClosureBuilder(reduced, new FieldWriteCollector(fieldRepository, new FieldWriteFinder(new ControlTargetFinder())),

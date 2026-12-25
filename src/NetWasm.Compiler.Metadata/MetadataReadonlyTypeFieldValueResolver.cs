@@ -47,7 +47,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
         }
         var assembly = assemblies[field.Definition.Key.Assembly];
         var metadataField = assembly.Reader.GetFieldDefinition(
-            (FieldDefinitionHandle)MetadataTokens.EntityHandle(field.Definition.Key.MetadataToken));
+            (FieldDefinitionHandle)assembly.Tokens.Handle(field.Definition.Key.MetadataToken));
         if ((metadataField.Attributes & FieldAttributes.FieldAccessMask) != FieldAttributes.Private)
         {
             return null;
@@ -62,7 +62,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
         CliTypeIdentity? result = null;
         foreach (var token in tokens.Value)
         {
-            var handle = MetadataTokens.EntityHandle(token);
+            var handle = assembly.Tokens.Handle(token);
             if (handle.Kind is not (HandleKind.TypeDefinition or HandleKind.TypeReference or HandleKind.TypeSpecification))
             {
                 return null;
@@ -91,7 +91,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
         }
         var tokens = ImmutableArray.CreateBuilder<int>();
         var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader,
-            assembly.Metadata.AssemblyIdentityAliases);
+            assembly.Metadata.AssemblyIdentityAliases, names: assembly.Names);
         foreach (var method in assembly.Methods.Values)
         {
             if (!method.HasBody)
@@ -121,7 +121,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
                 var prefix = body.Where(instruction => instruction.OpCode != OpCodes.Nop).Take(4).ToArray();
                 if (prefix.Length != 4 || prefix[0].OpCode != OpCodes.Ldarg_0 ||
                     prefix[1].OpCode != OpCodes.Ldtoken || prefix[2].OpCode != OpCodes.Call ||
-                    prefix[3].OpCode != OpCodes.Stfld || !ReferencesField(prefix[3].Token!.Value))
+                    prefix[3].OpCode != OpCodes.Stfld || !ReferencesField(assembly.Tokens.OfImage(prefix[3].Token!.Value)))
                 {
                     return null;
                 }
@@ -139,7 +139,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
                 {
                     return null;
                 }
-                var materializer = methods.ResolveMethodInstance(assembly.Identity, prefix[2].Token!.Value,
+                var materializer = methods.ResolveMethodInstance(assembly.Identity, assembly.Tokens.OfImage(prefix[2].Token!.Value),
                     method.Name, prefix[2].Offset);
                 if (materializer.Definition.DeclaringType != typeDefinition ||
                     materializer.Definition.Name != "GetTypeFromHandle" || !materializer.Definition.IsStatic ||
@@ -147,11 +147,12 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
                 {
                     return null;
                 }
-                tokens.Add(prefix[1].Token!.Value);
+                tokens.Add(assembly.Tokens.OfImage(prefix[1].Token!.Value));
             }
             foreach (var instruction in body)
             {
-                if (instruction.OpCode.OperandType != OperandType.InlineField || !ReferencesField(instruction.Token!.Value))
+                if (instruction.OpCode.OperandType != OperandType.InlineField ||
+                    !ReferencesField(assembly.Tokens.OfImage(instruction.Token!.Value)))
                 {
                     continue;
                 }
@@ -167,7 +168,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
 
         bool ReferencesField(int token)
         {
-            var handle = MetadataTokens.EntityHandle(token);
+            var handle = assembly.Tokens.Handle(token);
             if (handle.Kind == HandleKind.FieldDefinition)
             {
                 return token == field.Definition.Key.MetadataToken;
@@ -177,7 +178,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
                 return false;
             }
             var member = assembly.Reader.GetMemberReference((MemberReferenceHandle)handle);
-            if (assembly.Reader.GetString(member.Name) != field.Definition.Name)
+            if (assembly.Names.Of(handle, assembly.Reader.GetString(member.Name)) != field.Definition.Name)
             {
                 return false;
             }

@@ -23,6 +23,7 @@ internal sealed class CompileCliCommand(
     IManagedOptimizationModeResolver optimizationModes,
     ITextFileReader files,
     ICallReplacementListReader callReplacements,
+    IRestartReporter restarts,
     IConsole console) : ICompilerCliCommand
 {
     // What each target compiles its entry point as.
@@ -48,6 +49,7 @@ internal sealed class CompileCliCommand(
     private readonly ITextFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly ICallReplacementListReader _callReplacements = callReplacements ??
         throw new ArgumentNullException(nameof(callReplacements));
+    private readonly IRestartReporter _restarts = restarts ?? throw new ArgumentNullException(nameof(restarts));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public string Name => string.Empty;
@@ -183,6 +185,7 @@ internal sealed class CompileCliCommand(
             TypeSymbolsPath = options.TypeSymbols,
             MethodSymbolsPath = options.MethodSymbols,
         });
+        _restarts.Report(compilation);
         return 0;
     }
 

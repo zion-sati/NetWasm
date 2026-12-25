@@ -19,6 +19,7 @@ internal static class ConstantBranchFoldingFactory
             new FloatConstantBranchRewriter(graphs, new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
                 new FloatingConstantReader(), new FloatingComparisonOperationDecider()),
             new ConstantSwitchRewriter(new BranchOperandCounter(), new LoweredSwitchTestReader()),
+            new UnreachedRegionRemover(graphs),
             new UnreachableInstructionRewriter(graphs, new UnreachableInstructionEraser()),
             new DeadJumpRewriter(graphs),
         ]);

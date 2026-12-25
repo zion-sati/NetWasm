@@ -11,20 +11,17 @@ internal sealed class HostProgramFileWriter : IHostProgramFileWriter
 {
     private readonly IHostInteropManifestReader _manifests;
     private readonly IHostModuleReader _modules;
-    private readonly IUnsupportedHostFeatureFinder _unsupported;
-    private readonly IHostProgramWriterFactory _programs;
+    private readonly IHostProgramGenerator _programs;
     private readonly IByteArtifactWriter _files;
 
     public HostProgramFileWriter(
         IHostInteropManifestReader manifests,
         IHostModuleReader modules,
-        IUnsupportedHostFeatureFinder unsupported,
-        IHostProgramWriterFactory programs,
+        IHostProgramGenerator programs,
         IByteArtifactWriter files)
     {
         _manifests = manifests ?? throw new ArgumentNullException(nameof(manifests));
         _modules = modules ?? throw new ArgumentNullException(nameof(modules));
-        _unsupported = unsupported ?? throw new ArgumentNullException(nameof(unsupported));
         _programs = programs ?? throw new ArgumentNullException(nameof(programs));
         _files = files ?? throw new ArgumentNullException(nameof(files));
     }
@@ -41,8 +38,9 @@ internal sealed class HostProgramFileWriter : IHostProgramFileWriter
             ServedInterfaces = request.ServedInterfaces,
             UsesAdapter = request.UsesAdapter,
         };
-        if (_unsupported.Find(host) is { } unsupported) return new(unsupported, false);
-        _files.Write(request.OutputPath, Encoding.UTF8.GetBytes(_programs.Create(interop, request.HelperFolder).Write(host)));
+        var program = _programs.Generate(host, request.HelperFolder);
+        if (program.Source is null) return new(program.Unsupported, false);
+        _files.Write(request.OutputPath, Encoding.UTF8.GetBytes(program.Source));
         return new(null, host.MountsFiles);
     }
 }

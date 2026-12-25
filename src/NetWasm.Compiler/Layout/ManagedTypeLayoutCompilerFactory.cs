@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Layout;
 internal sealed class ManagedTypeLayoutCompilerFactory(
     IValueLayoutResolverFactory valueLayoutResolvers,
     IManagedObjectLayoutBuilderFactory objectLayoutBuilders,
-    IExceptionTypeNameResolver exceptionTypeNames) :
+    IExceptionTypeNameResolver exceptionTypeNames,
+    ITypeIdNumbererFactory typeIds) :
     IManagedTypeLayoutCompilerFactory
 {
     private readonly IValueLayoutResolverFactory _valueLayoutResolvers =
@@ -19,6 +20,7 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
         objectLayoutBuilders ?? throw new ArgumentNullException(nameof(objectLayoutBuilders));
     private readonly IExceptionTypeNameResolver _exceptionTypeNames = exceptionTypeNames ??
         throw new ArgumentNullException(nameof(exceptionTypeNames));
+    private readonly ITypeIdNumbererFactory _typeIds = typeIds ?? throw new ArgumentNullException(nameof(typeIds));
 
     public IManagedTypeLayoutCompiler Create(
         MetadataCompilationSnapshot metadata,
@@ -108,6 +110,7 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
             implicitObjects,
             valueTypes,
             removedObjects,
-            delegateOffsets);
+            delegateOffsets,
+            _typeIds.Create(program.Numbers));
     }
 }

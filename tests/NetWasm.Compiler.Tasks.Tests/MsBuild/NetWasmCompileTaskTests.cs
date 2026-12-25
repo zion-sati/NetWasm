@@ -211,6 +211,18 @@ public sealed class NetWasmCompileTaskTests
     }
 
     [Fact]
+    public void PassesEachAssemblyAPatchMayEdit()
+    {
+        var task = CreateTask();
+        Assert.DoesNotContain(Lines(task.ResponseFileCommands), static line => line.StartsWith("-hotreloadassembly:", StringComparison.Ordinal));
+
+        task.HotReloadAssemblies = [new TaskItem("App"), new TaskItem("Shared.Parts")];
+
+        Assert.Equal(["-hotreloadassembly:App", "-hotreloadassembly:Shared.Parts"], Lines(task.ResponseFileCommands).Where(
+            static line => line.StartsWith("-hotreloadassembly:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void PassesFoldedFeatureSwitchesAndTheTargetsLinkedLibraries()
     {
         var task = CreateTask();

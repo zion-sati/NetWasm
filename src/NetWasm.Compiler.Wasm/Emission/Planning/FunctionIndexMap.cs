@@ -66,6 +66,13 @@ internal sealed record FunctionIndexMap(
     public ImmutableDictionary<string, WasmFunctionIndex> SharedVirtualDispatches { get; init; } =
         ImmutableDictionary<string, WasmFunctionIndex>.Empty;
 
+    // The index each function has in the running program the module takes the place of, by its index here; empty where it
+    // starts by itself (IFunctionNumberer).
+    public ImmutableDictionary<int, int> RunningIndices { get; init; } = ImmutableDictionary<int, int>.Empty;
+
+    // What a function pointer to the function holds.
+    public int GetAddress(WasmFunctionIndex function) => RunningIndices.GetValueOrDefault(function.Value, function.Value);
+
     public bool TryGetMethod(EntityKey method, out WasmFunctionIndex index) =>
         DirectMethods.TryGetValue(method, out index) ||
         JSImportForwarders.TryGetValue(method, out index) ||

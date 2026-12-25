@@ -23,7 +23,7 @@ public sealed class ProgramMetadataOpenerTests
         new ProgramMetadataOpener(StageFixtures.Silent<IMetadataCompilationLoader>(),
             StageFixtures.Recording<INativeImportBinderFactory>(bound),
             StageFixtures.Silent<INativeVariadicCallPlannerFactory>(),
-            StageFixtures.Silent<ICallReplacementApplier>()).Open(options);
+            StageFixtures.Silent<ICallReplacementApplier>()).Open(options, null);
 
         Assert.Equal(barebones ? null : (object?)options.LinkedNativeLibraries, Assert.Single(Assert.Single(bound)));
     }

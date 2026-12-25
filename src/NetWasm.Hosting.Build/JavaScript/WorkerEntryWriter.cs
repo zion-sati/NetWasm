@@ -74,6 +74,11 @@ public sealed record WorkerClientEntryRequest(
     public bool FileMounts { get; init; }
 
     /// <summary>
+    /// Whether it opens the build its site has then, as <c>startup.json</c> says, and not the one it was written with.
+    /// </summary>
+    public bool OpensLatestBuild { get; init; }
+
+    /// <summary>
     /// The files of a generated host, which the client lists for it; null for the host that reads them from
     /// <c>deployment.json</c>.
     /// </summary>
@@ -101,8 +106,10 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
                 new WorkerUnsupportedJavaScriptExportDescriber()),
             new WorkerHostSourceWriter(new GeneralWorkerHostWriter(), new GeneratedWorkerHostWriter()),
             new WorkerClientSourceWriter(
-                new GeneralWorkerClientWriter(new WorkerJavaScriptExportParameterNamer()),
-                new GeneratedWorkerClientWriter(new HostFileListWriter())))
+                new GeneralWorkerClientWriter(new WorkerJavaScriptExportParameterNamer(),
+                    new WorkerStartupWriter(new PinnedWorkerStartupWriter(), new LatestWorkerStartupWriter())),
+                new GeneratedWorkerClientWriter(
+                    new WorkerFactoryWriter(new ListedWorkerFactoryWriter(new HostFileListWriter()), new LatestWorkerFactoryWriter()))))
     {
     }
 

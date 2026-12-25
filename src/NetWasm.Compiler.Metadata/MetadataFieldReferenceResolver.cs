@@ -33,7 +33,7 @@ internal sealed class MetadataFieldReferenceResolver(
     {
         var context = (genericContext ?? CliGenericContext.Empty).Normalize();
         var handle = entityHandles.Read(
-            metadataToken, "field", methodDisplayName, ilOffset);
+            source.Tokens.InImage(metadataToken), "field", methodDisplayName, ilOffset);
         if (handle.Kind == HandleKind.FieldDefinition)
         {
             var definition = source.Fields[metadataToken];
@@ -86,9 +86,9 @@ internal sealed class MetadataFieldReferenceResolver(
             SignatureTypeProviderFactory.Create(
                 source.Identity,
                 source.Reader,
-                source.AssemblyIdentityAliases),
+                source.AssemblyIdentityAliases, names: source.Names),
             signatureContexts.Resolve(declaringIdentity));
-        var name = source.Reader.GetString(reference.Name);
+        var name = source.Names.Of(handle, source.Reader.GetString(reference.Name));
         var definitionMatch = MatchDefinition(declaringDefinitionMatch, declaringIdentity,
             name, null, expected, typeArguments, methodDisplayName, ilOffset);
         privateAccess.Validate(new(source.Identity, definitionMatch.Key, methodDisplayName, ilOffset));
@@ -129,7 +129,7 @@ internal sealed class MetadataFieldReferenceResolver(
     {
         // Decode identity only: a metadata-only facade need not have executable types.
         // The parent already resolved as a type, so it is a definition, reference or specification.
-        var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader);
+        var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader, names: source.Names);
         return handle.Kind switch
         {
             HandleKind.TypeDefinition => provider.GetTypeFromDefinition(source.Reader, (TypeDefinitionHandle)handle, 0x12),

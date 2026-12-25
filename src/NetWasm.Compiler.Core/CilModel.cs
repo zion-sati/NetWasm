@@ -254,6 +254,9 @@ public sealed record CilMethodBody(
     // the body's size wherever a bound weighs it.
     public int NonNopInstructionCount => Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
 
+    // Where a call of an async method lowered onto a frame (RuntimeAsyncBodyBuilder) can wait, in the order of the code.
+    public ImmutableArray<SuspensionPoint> SuspensionPoints { get; init; } = [];
+
     public ArrayBoundsProof? ArrayBoundsProof { get; init; }
 
     public IntegerCheckProof? IntegerCheckProof { get; init; }

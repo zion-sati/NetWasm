@@ -19,9 +19,9 @@ public sealed class UnsupportedHostFeatureFinderTests
         Assert.Equal(name, new WasmFunctionImport(module, "f").WasiInterface);
 
     [Theory]
-    [InlineData("cm32p2|wasi:clocks/system-clock@0.3", false, true, true, "NetWasmClockGrant does not grant wasi:clocks/system-clock")]
-    [InlineData("cm32p2|wasi:clocks/monotonic-clock@0.3", true, false, true, "NetWasmClockGrant does not grant wasi:clocks/monotonic-clock")]
-    [InlineData("cm64p2|wasi:random/random@0.3", true, true, false, "NetWasmRandomness does not grant wasi:random/random")]
+    [InlineData("cm32p2|wasi:clocks/system-clock@0.3", false, true, true, "it uses wasi:clocks/system-clock, and no NetWasmClockGrant item grants it. Add <NetWasmClockGrant Include=\"wall\" /> to the project")]
+    [InlineData("cm32p2|wasi:clocks/monotonic-clock@0.3", true, false, true, "it uses wasi:clocks/monotonic-clock, and no NetWasmClockGrant item grants it. Add <NetWasmClockGrant Include=\"monotonic\" /> to the project")]
+    [InlineData("cm64p2|wasi:random/random@0.3", true, true, false, "it uses wasi:random/random, and NetWasmRandomness is false. Remove the property to grant random numbers")]
     [InlineData("cm32p2|wasi:clocks/system-clock@0.3", true, false, false, null)]
     [InlineData("cm32p2|wasi:clocks/monotonic-clock@0.3", false, true, false, null)]
     [InlineData("cm32p2|wasi:random/random@0.3", false, false, true, null)]
@@ -30,19 +30,17 @@ public sealed class UnsupportedHostFeatureFinderTests
     public void AClockOrRandomSourceNeedsItsGrant(string module, bool wall, bool monotonic, bool random, string? denial)
     {
         var request = Request(new WasmFunctionImport(module, "now")) with { Grants = new(wall, monotonic, random, Network: false) };
-        Assert.Equal(denial is null ? null : $"{denial}, which the program imports",
-            new UngrantedCapabilityFinder().Find(request));
+        Assert.Equal(denial, new UngrantedCapabilityFinder().Find(request));
     }
 
     [Theory]
-    [InlineData("wasi:http/client@0.3.2", false, "NetWasmNetworkPolicy does not grant wasi:http/client")]
-    [InlineData("cm32p2|wasi:http/types@0.3", false, "NetWasmNetworkPolicy does not grant wasi:http/types")]
+    [InlineData("wasi:http/client@0.3.2", false, "it uses wasi:http/client, and NetWasmNetworkPolicy is denyAll. Remove the property to grant the network")]
+    [InlineData("cm32p2|wasi:http/types@0.3", false, "it uses wasi:http/types, and NetWasmNetworkPolicy is denyAll. Remove the property to grant the network")]
     [InlineData("wasi:http/client@0.3.2", true, null)]
     public void HttpNeedsTheNetwork(string module, bool network, string? denial)
     {
         var request = Request(new WasmFunctionImport(module, "f")) with { Grants = new(false, false, false, network) };
-        Assert.Equal(denial is null ? null : $"{denial}, which the program imports",
-            new UngrantedCapabilityFinder().Find(request));
+        Assert.Equal(denial, new UngrantedCapabilityFinder().Find(request));
     }
 
     [Fact]
@@ -53,7 +51,7 @@ public sealed class UnsupportedHostFeatureFinderTests
             Grants = HostGrants.All with { Randomness = false },
             ServedInterfaces = [new("wasi:random/random", null)],
         };
-        Assert.Equal("NetWasmRandomness does not grant wasi:random/random, which the program imports",
+        Assert.Equal("it uses wasi:random/random, and NetWasmRandomness is false. Remove the property to grant random numbers",
             new UngrantedCapabilityFinder().Find(request));
     }
 

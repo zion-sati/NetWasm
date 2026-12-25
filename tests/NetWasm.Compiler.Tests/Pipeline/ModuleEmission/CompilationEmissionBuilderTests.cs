@@ -5,6 +5,8 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Validation;
@@ -28,6 +30,8 @@ public sealed class CompilationEmissionBuilderTests
             new Dictionary<string, EntityKey>());
         var planned = new PlannedSidecars(new("app", true, [1], 8), new([], [], [1]));
         var emission = new WasmModuleEmissionResult([41, 42], 96, [], []);
+        var placed = new PlacedModule(new([43], 96, [], []));
+        var numbers = new ProgramNumbers();
         using var units = new CompiledUnitState(null);
         T Step<T>(string name, object? result) where T : class => EmissionFixtures.Fake<T>((_, _) =>
         {
@@ -47,6 +51,8 @@ public sealed class CompilationEmissionBuilderTests
             Step<IEmissionRequestBuilder>("request", request),
             Step<ISidecarPlanner>("sidecars", planned),
             new Invariants(calls),
+            Step<IModulePlacerFactory>("placer", Step<IModulePlacer>("place", placed)),
+            Step<IProgramNumbersReader>("numbers", numbers),
             Step<IEmittedUnitCommitter>("commit", null),
             new NamedSteps(calls));
 
@@ -54,8 +60,10 @@ public sealed class CompilationEmissionBuilderTests
             new(EmissionFixtures.Layouts()), EmissionFixtures.Options, units);
 
         Assert.Equal(["services", "lower", "emitter", "request", "sidecars", "emission module", "emit", "emission invariants",
-            "invariants 2 Wasm32", "commit"], calls);
-        Assert.Same(emission, built.Result);
+            "invariants 2 Wasm32", "emission placement", "placer", "place", "numbers", "commit"], calls);
+        Assert.Same(placed, built.Placement);
+        Assert.Same(placed.Emission, built.Result);
+        Assert.Same(numbers, built.Numbers);
         Assert.Same(lowering, built.Lowering);
         Assert.Same(planned.TypeSymbols, built.TypeSymbols);
         Assert.True(built.ReadsTypeNames);

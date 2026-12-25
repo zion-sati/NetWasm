@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createHostInstance } from "../../src/NetWasm.Hosting/JavaScript/host-instance.mjs";
+import { endProgram } from "../../src/NetWasm.Hosting/JavaScript/host-program-end.mjs";
 
 const hostModule = "netwasm.host.v1";
 
@@ -13,7 +14,9 @@ export function createProgramWithoutInterop(manifest) {
   return Object.freeze({
     stringLengthOffset: manifest.targetLayout.stringLengthOffset,
     stringDataOffset: manifest.targetLayout.stringDataOffset,
-    createImports: (host, { services }) => ({ [hostModule]: services }),
+    createImports: (host, { services }) => ({
+      [hostModule]: { ...services, raise_terminal_exception: endProgram(host.reporter, host.halt) },
+    }),
     createWasiImports: (host, wasi) => wasi.createImports(host),
     createExports: () => ({}),
   });

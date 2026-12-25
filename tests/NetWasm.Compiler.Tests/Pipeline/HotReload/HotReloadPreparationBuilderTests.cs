@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
+using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -13,6 +17,8 @@ public sealed class HotReloadPreparationBuilderTests
 {
     private readonly List<object?[]> _prepared = [];
     private readonly List<object?[]> _validated = [];
+    private readonly List<object?[]> _found = [];
+    private static readonly EntityKey HostImport = new(new("NetWasm.CoreLib"), 0x06000777);
 
     [Fact]
     public void AnotherBuildIsPreparedAsItWas()
@@ -41,10 +47,17 @@ public sealed class HotReloadPreparationBuilderTests
         var prepared = Builder().Prepare(EmissionFixtures.Snapshot, options);
 
         Assert.Equal([EmissionFixtures.Snapshot, options], Assert.Single(_validated));
-        Assert.Same(StageFixtures.Prepared, prepared);
+        Assert.Equal(StageFixtures.Prepared, prepared with { Numbers = StageFixtures.Prepared.Numbers, ReachabilityRoots = StageFixtures.Prepared.ReachabilityRoots });
+        // What the program itself roots stays, and what an edit may import of the host joins it.
+        Assert.Equal([.. StageFixtures.Prepared.ReachabilityRoots.Methods, HostImport], prepared.ReachabilityRoots.Methods);
+        Assert.Equal([EmissionFixtures.Snapshot, StageFixtures.Prepared.ComponentContract], Assert.Single(_found));
+        // Edits add types and static fields where the program has its own, whose tables cannot move.
+        Assert.Equal((PatchReserve.HotReload.TypeIds, PatchReserve.HotReload.StaticRoots, 128 * 1024),
+            (prepared.Numbers.SpareTypeIds, prepared.Numbers.SpareStaticRoots, prepared.Numbers.Rooms[StaticDataKind.TypeTable]));
         var given = Assert.IsType<CompilerOptions>(Assert.Single(_prepared)[1]).OptimizationOverrides!;
         Assert.Equal(["App"], given.PatchableAssemblies!.Names);
-        Assert.Equal(new WasmOptimizationOverrides(LowMemoryUnused: overrides ? true : null, ProgramTypes: ProgramTypesPolicy.Open,
+        Assert.Equal(new WasmOptimizationOverrides(LowMemoryUnused: overrides ? true : null,
+                UnwrittenStaticFieldFolding: ManagedUnwrittenStaticFieldFolding.Disabled, ProgramTypes: ProgramTypesPolicy.Open,
                 PatchAppends: verifies ? PatchAppendPolicy.Nothing : PatchAppendPolicy.Missing),
             given with { PatchableAssemblies = null });
     }
@@ -55,7 +68,7 @@ public sealed class HotReloadPreparationBuilderTests
     {
         var builder = new HotReloadPreparationBuilder(
             StageFixtures.Recording<ICompilationPreparationBuilder>(_prepared, StageFixtures.Prepared),
-            EmissionFixtures.Fake<IHotReloadRequestValidator>((_, _) => throw new InvalidOperationException("refused")));
+            EmissionFixtures.Fake<IHotReloadRequestValidator>((_, _) => throw new InvalidOperationException("refused")), StageFixtures.Silent<IEditHostImportFinder>());
 
         Assert.Throws<InvalidOperationException>(() =>
             builder.Prepare(EmissionFixtures.Snapshot, EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }));
@@ -65,12 +78,14 @@ public sealed class HotReloadPreparationBuilderTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("inner", () => new HotReloadPreparationBuilder(null!, StageFixtures.Silent<IHotReloadRequestValidator>()));
-        Assert.Throws<ArgumentNullException>("requests", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), null!));
+        Assert.Throws<ArgumentNullException>("inner", () => new HotReloadPreparationBuilder(null!, StageFixtures.Silent<IHotReloadRequestValidator>(), StageFixtures.Silent<IEditHostImportFinder>()));
+        Assert.Throws<ArgumentNullException>("requests", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), null!, StageFixtures.Silent<IEditHostImportFinder>()));
+        Assert.Throws<ArgumentNullException>("hostImports", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), StageFixtures.Silent<IHotReloadRequestValidator>(), null!));
         Assert.Throws<ArgumentNullException>("options", () => Builder().Prepare(EmissionFixtures.Snapshot, null!));
     }
 
     private HotReloadPreparationBuilder Builder() => new(
         StageFixtures.Recording<ICompilationPreparationBuilder>(_prepared, StageFixtures.Prepared),
-        StageFixtures.Recording<IHotReloadRequestValidator>(_validated));
+        StageFixtures.Recording<IHotReloadRequestValidator>(_validated),
+        StageFixtures.Recording<IEditHostImportFinder>(_found, ImmutableArray.Create(HostImport)));
 }

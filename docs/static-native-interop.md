@@ -128,7 +128,7 @@ constructors must not re-enter managed code.
 | Custom marshallers | With `LibraryImport`, types with a `[CustomMarshaller]`, stateless or stateful, named by `[MarshalUsing]` or `[NativeMarshalling]` |
 | Errors | `SetLastError = true` on `LibraryImport` and `DllImport`, read with `Marshal.GetLastPInvokeError()` ([errno](#errno)) |
 | Raw `DllImport` arrays | Arrays of blittable elements, pinned for the call as desktop .NET pins them, and [converted copies](#arrays-and-stringbuilder) of arrays of `bool`, `char`, `string` and structs that hold any of them |
-| Callbacks | Static `UnmanagedCallersOnly` callbacks, named or address-taken, with explicit registration lifetime, taking and returning scalars, pointers and structs the C ABI lays out by value, as imports do |
+| Callbacks | Static `UnmanagedCallersOnly` callbacks, named or address-taken, with explicit registration lifetime, taking and returning scalars, pointers and structs the C ABI lays out by value, as imports do. An exception that leaves a callback ends the program: catch it in the callback |
 | Function pointers | Calls through `delegate* unmanaged`, to a native function or an `UnmanagedCallersOnly` method, with the shapes above; and [delegates over a native function](#delegates-over-a-native-function) |
 | Delegates | Raw `DllImport` parameters and results, and `Marshal.GetFunctionPointerForDelegate<TDelegate>`: [native pointers to a delegate](#native-pointers-to-a-delegate) |
 | Calling conventions | Those .NET accepts on its 64-bit platforms, each the C ABI: the default, `Cdecl`, `Stdcall` and `Thiscall`, with `SuppressGCTransition` or `MemberFunction`, on imports, callbacks and function pointers |

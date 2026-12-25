@@ -82,7 +82,7 @@ public sealed class RuntimeAsyncDeclarationReaderTests
         }, methodBodies: 0x2000);
         var reader = metadata.GetMetadataReader();
         var type = MetadataTokens.TypeDefinitionHandle(1);
-        var tables = new AssemblyDefinitionTables(reader, Assembly, SignatureTypeProviderFactory.Create(Assembly, reader),
+        var tables = new AssemblyDefinitionTables(reader, Assembly, DefinitionTokens.Image, DefinitionNames.Image, SignatureTypeProviderFactory.Create(Assembly, reader),
             new Dictionary<int, Constant>(), new Dictionary<int, NativeImportDeclaration>(), new Dictionary<int, NativeVariadicCall>(),
             machine ? new Dictionary<MethodDefinitionHandle, AsyncStateMachineKickoff> { [Method] = new(type, MoveNext) } : new Dictionary<MethodDefinitionHandle, AsyncStateMachineKickoff>(),
             iterator ? new Dictionary<MethodDefinitionHandle, AsyncIteratorMember> { [Method] = new(type, MoveNext, Method, false) } : new Dictionary<MethodDefinitionHandle, AsyncIteratorMember>(),

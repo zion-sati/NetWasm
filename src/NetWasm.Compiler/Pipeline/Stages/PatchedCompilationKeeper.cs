@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -20,9 +21,10 @@ internal sealed class PatchedCompilationKeeper(
     private readonly ICompilerEmissionDiagnosticArtifactWriter _emissionArtifacts =
         emissionArtifacts ?? throw new ArgumentNullException(nameof(emissionArtifacts));
 
-    public ModuleCompilationResult? Keep(CompilerOptions options, CompilationInputObservation inputs, EarlyCutoffEmission served)
+    public ModuleCompilationResult? Keep(CompilerOptions options, MetadataCompilationSnapshot metadata, CompilationInputObservation inputs, EarlyCutoffEmission served)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(inputs);
         // The patched module names its types and methods as the last compile did, or as its sources name its methods'
         // lines now, with the sidecars and build ID the cutoff took again over them (its facts).
@@ -37,7 +39,8 @@ internal sealed class PatchedCompilationKeeper(
             NativeImports = facts.NativeImports,
             NativeCallbackSupport = facts.NativeCallbackSupport,
             RuntimeFeatures = facts.RuntimeFeatures,
-            EntryPointToken = facts.EntryPointToken,
+            // Its row in the image the build has now.
+            EntryPointToken = facts.EntryPointToken is { } entry ? metadata.EntryAssemblyTokens.InImage(entry) : null,
             SynchronousEntry = facts.SynchronousEntry,
             TypeSymbols = new(SymbolSidecarKind.Type, typeSymbols),
             // A sidecar is never empty (its header alone is 80 bytes); kept facts may read a missing one as empty.

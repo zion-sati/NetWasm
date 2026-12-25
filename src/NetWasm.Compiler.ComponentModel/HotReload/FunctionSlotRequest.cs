@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 namespace NetWasm.Compiler.ComponentModel.HotReload;
 
 /// <summary>
-/// A compiled application module and the functions a patch may replace, as indices of the module's function space.
+/// A compiled application module and the functions a patch may replace, as indices of the module's function space, and the
+/// slots left empty for the functions patches add.
 /// </summary>
-public sealed record FunctionSlotRequest(byte[] Module, ImmutableArray<int> SlottedFunctions);
+public sealed record FunctionSlotRequest(byte[] Module, ImmutableArray<int> SlottedFunctions, int ReservedSlots);

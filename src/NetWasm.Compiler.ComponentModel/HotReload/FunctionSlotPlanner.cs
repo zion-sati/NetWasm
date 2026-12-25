@@ -13,7 +13,7 @@ internal sealed class FunctionSlotPlanner : IFunctionSlotPlanner
 {
     private const byte FunctionKind = 0, TableKind = 1;
 
-    public FunctionSlotPlan Plan(WasmMergeModule module, ImmutableArray<int> slotted)
+    public FunctionSlotPlan Plan(WasmMergeModule module, ImmutableArray<int> slotted, int reservedSlots)
     {
         ArgumentNullException.ThrowIfNull(module);
         if (module.UsesTypedReferences) throw WasmMergeRead.TypedReferences();
@@ -34,6 +34,6 @@ internal sealed class FunctionSlotPlanner : IFunctionSlotPlanner
             .Where(types.ContainsKey).Distinct().Order();
         var forwarders = new SortedDictionary<uint, uint>();
         foreach (var function in entered) forwarders.Add(function, (uint)(functions + forwarders.Count));
-        return new(new(types, (uint)(module.ImportsOfKind[TableKind].Count + module.Tables.Count)), forwarders, (uint)functions);
+        return new(new(types, (uint)(module.ImportsOfKind[TableKind].Count + module.Tables.Count)), forwarders, (uint)functions, (uint)(functions + reservedSlots));
     }
 }

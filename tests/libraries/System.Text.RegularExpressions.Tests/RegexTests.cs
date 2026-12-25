@@ -484,6 +484,36 @@ public sealed partial class RegexTests
     }
 
     [Test]
+    public async Task NonBacktrackingKeepsItsOwnLimits()
+    {
+        const RegexOptions options = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant;
+        // Backtracking takes time exponential in the length of this input.
+        var ambiguous = new RegexType("^(a|aa)*b$", options);
+        await Assert.That(ambiguous.IsMatch(new string('a', 20_000))).IsFalse();
+
+        // A repeated group has only its last capture.
+        var repeated = RegexType.Match("ababx", "(?<pair>ab)+(?<tail>x)", options);
+        await Assert.That(repeated.Groups["pair"].Captures.Count).IsEqualTo(1);
+        await Assert.That(repeated.Groups["pair"].Index).IsEqualTo(2);
+        await Assert.That(repeated.Groups["tail"].Index).IsEqualTo(4);
+
+        await Assert.That(RegexType.Replace("ab12cd345", "(?<n>[0-9]+)", "[${n}]", options)).IsEqualTo("ab[12]cd[345]");
+        await Assert.That(string.Join('|', RegexType.Split("a, bb;ccc", "(, *|;)", options))).IsEqualTo("a|, |bb|;|ccc");
+
+        var refused = false;
+        try
+        {
+            _ = new RegexType("(?=a)", options);
+        }
+        catch (NotSupportedException)
+        {
+            refused = true;
+        }
+
+        await Assert.That(refused).IsTrue();
+    }
+
+    [Test]
     public async Task NonBacktrackingUnicodeAnchorsAndBoundariesRemainPortable()
     {
         var uppercase = new RegexType(@"\A\p{Lu}+\z", RegexOptions.NonBacktracking);

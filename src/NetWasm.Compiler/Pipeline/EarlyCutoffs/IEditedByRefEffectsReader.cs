@@ -9,6 +9,6 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IEditedByRefEffectsReader
 {
     // The edited methods' by-ref effects, or why they may differ from the last compile's.
-    CutoffFinding<EditedByRefEffects> Read(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata,
+    CutoffFinding<EditedByRefEffects> Read(WrittenMethods written, UnitProgramFacts program, ProgramMetadataServices metadata,
         IReplaceableMethodClassifier replaceable);
 }

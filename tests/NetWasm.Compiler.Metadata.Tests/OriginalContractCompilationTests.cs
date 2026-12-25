@@ -81,13 +81,13 @@ public sealed class OriginalContractCompilationTests
             ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>? forwarders = null,
             INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        JavaScriptImportBinding? javaScriptBinding = null)
+        JavaScriptImportBinding? javaScriptBinding = null, IDefinitionAssigner? definitions = null)
         {
             if (path == FailingPath) throw new InvalidOperationException();
             var image = new ManagedAssemblyLoader(new ManagedAssemblyImageReader(),
                 new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create(),
                 new NativeCallbackDeclarationReader()).Load(path, aliases, forwarders, nativeBinding, nativeVariadics,
-                    javaScriptBinding);
+                    javaScriptBinding, definitions);
             Loaded.Add(image);
             return image;
         }

@@ -9,5 +9,5 @@ namespace NetWasm.Compiler.ComponentModel.HotReload;
 internal interface IFunctionSlotPlanner
 {
     // Fails a module that cannot be given a table for these functions.
-    FunctionSlotPlan Plan(WasmMergeModule module, ImmutableArray<int> slotted);
+    FunctionSlotPlan Plan(WasmMergeModule module, ImmutableArray<int> slotted, int reservedSlots);
 }

@@ -20,7 +20,6 @@ public sealed class NetWasmWriteHostProgramTaskTests
         Assert.True(task.Execute());
         var output = Path.GetFullPath("program.mjs");
         Assert.Equal(output, task.ProgramPath);
-        Assert.Empty(task.UnsupportedFeature);
         Assert.True(task.MountsFiles);
         Assert.Equal(new HostProgramRequest("interop.json", "wasm64", "App.wasm",
             new Uri(Path.GetFullPath("hosting")).AbsoluteUri, output, new(false, true, true, false)), writer.Request! with { ServedInterfaces = [] });
@@ -70,17 +69,16 @@ public sealed class NetWasmWriteHostProgramTaskTests
     }
 
     [Fact]
-    public void TheLogSaysWhyTheGeneralHostIsUsed()
+    public void AProgramNoHostCanStartIsABuildError()
     {
-        var writer = new RecordingWriter("the program imports the module 'other'");
+        var writer = new RecordingWriter("it imports the module 'other'");
         var (task, engine) = Create(writer);
         task.Clocks = [new TaskItem("wall")];
-        Assert.True(task.Execute());
+        Assert.False(task.Execute());
         Assert.Empty(task.ProgramPath);
         Assert.False(task.MountsFiles);
-        Assert.Equal("the program imports the module 'other'", task.UnsupportedFeature);
         Assert.Equal(new(true, false, false, false), writer.Request!.Grants);
-        Assert.Contains(engine.Messages, message => message.EndsWith("the program imports the module 'other'.", StringComparison.Ordinal));
+        Assert.Equal("NWSDK133: No JavaScript host can run this app: it imports the module 'other'.", Assert.Single(engine.Errors));
     }
 
     [Fact]

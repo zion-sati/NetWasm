@@ -36,7 +36,8 @@ internal sealed class MetadataMethodBodyReader(
     IRuntimeAsyncBodyPlacement runtimeAsyncBodies,
     IRuntimeAsyncOwnerResolver runtimeAsyncOwners,
     INativeImportForwarderBodyBuilder nativeImportForwarders,
-    INativeImportAddressRedirector nativeImportAddresses) : IMethodBodyReader
+    INativeImportAddressRedirector nativeImportAddresses,
+    IMetadataUpdateNotificationBodyBuilder metadataUpdates) : IMethodBodyReader
 {
     private readonly Lazy<IUnsafeAccessorTargetResolver> _accessors = new(accessors.Create);
 
@@ -71,6 +72,7 @@ internal sealed class MetadataMethodBodyReader(
             ReadMethodBody(LoopTwins.Original(methods, method)) with { Method = method.Definition, MethodInstance = method },
         _ when unsafeIntrinsics.Build(method) is { } intrinsic => intrinsic,
         _ when nativeDelegates.Build(method) is { } provided => provided,
+        _ when metadataUpdates.Build(method) is { } notification => notification,
         _ => Decode(method),
     };
 

@@ -3,6 +3,7 @@
 
 using System;
 using System.Reflection.Metadata;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
 
@@ -15,5 +16,6 @@ internal sealed class EntityFingerprinterFactory : IEntityFingerprinterFactory
         _signatures = signatures ?? throw new ArgumentNullException(nameof(signatures));
     }
 
-    public IEntityFingerprinter Create(MetadataReader reader) => new EntityFingerprinter(reader, _signatures);
+    public IEntityFingerprinter Create(MetadataReader reader, IDefinitionNamer definitions, DefinitionNames names) =>
+        new EntityFingerprinter(reader, definitions, names, _signatures);
 }

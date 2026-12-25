@@ -6,37 +6,39 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 /// <summary>
 /// The program is the union of what its methods add, so an edited method that adds only what the last full compile's
 /// program holds changes nothing outside itself, whichever method added it then. An analysis carries its items only in a
-/// hot-reload build (IMethodItemFingerprinter), so no other build is held to this. A method it calls must also be one the
-/// receiver flow followed: calling one that it did not would give the flow all that method does.
+/// hot-reload build (IMethodItemFingerprinter), so no other build is held to this.
 /// </summary>
 internal sealed class MissingProgramItemFinder(
     IMethodContributionItemReader items,
-    IProgramItemHasher hasher) : IMissingProgramItemFinder
+    IProgramItemHasher hasher,
+    IEnumerable<IHeldItemReader> held) : IMissingProgramItemFinder
 {
     private readonly IMethodContributionItemReader _items = items ?? throw new ArgumentNullException(nameof(items));
     private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
+    private readonly IHeldItemReader[] _held = [.. held ?? throw new ArgumentNullException(nameof(held))];
 
-    public string? Find(IEnumerable<ReachableMethodAnalysis> edited, IReadOnlySet<InputFingerprint> program)
+    public string? Find(EditedMethods edited, IReadOnlySet<InputFingerprint> items, UnitProgramFacts program,
+        ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(edited);
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(program);
-        foreach (var method in edited)
+        ArgumentNullException.ThrowIfNull(metadata);
+        foreach (var method in edited.Methods)
         {
-            var facts = method.Instructions;
-            if (facts.Methods.Select(static called => called.Method).Concat(facts.CallableMethods)
-                .FirstOrDefault(called => program.Contains(_hasher.Hash(ProgramItemKinds.Unfollowed, called.CanonicalName))) is { } unfollowed)
-                return $"{method.Method.CanonicalName} calls {unfollowed.CanonicalName}, which the program's receiver flow did not follow";
-            if (method.Items.All(program.Contains)) continue;
+            if (method.Items.All(items.Contains)) continue;
+            var held = _held.SelectMany(reader => reader.Read(method, edited.Sites, program, metadata)).ToHashSet();
             string? missing = null;
-            _items.Read(method, (kind, added) =>
-                missing ??= added.FirstOrDefault(name => !program.Contains(_hasher.Hash(kind, name))));
-            return $"{method.Method.CanonicalName} adds {missing}, which the program does not have";
+            _items.Read(method, (kind, added) => missing ??= added.FirstOrDefault(name =>
+                _hasher.Hash(kind, name) is var item && !items.Contains(item) && !held.Contains(item)));
+            if (missing is not null) return $"{method.Method.CanonicalName} adds {missing}, which the program does not have";
         }
         return null;
     }

@@ -35,7 +35,7 @@ internal sealed class RuntimeInitializerFunctionEmitter(
     {
         // Several entries reach this function: a component's instantiation and then its entry point, or each call of an
         // export. All of the state lasts for the instance, so only the first of them readies it.
-        runtimeCore.Initialize(code, plan.StaticDataEnd, plan.PatchReserve);
+        runtimeCore.Initialize(code, plan.StaticDataEnd, plan.TypeCapacity);
         code.Instructions.Write(WasmInstruction.WithOperand(
             WasmOpcodes.If,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
@@ -109,15 +109,15 @@ internal sealed class RuntimeInitializerFunctionEmitter(
         }
         // The static Type objects become the objects of the types they name,
         // which are registered above.
-        if (staticData.TypeObjectCount != 0)
+        foreach (var run in staticData.TypeObjectRuns)
         {
-            addresses.Emit(code.Instructions, staticData.TypeObjectTableAddress);
+            addresses.Emit(code.Instructions, run.Address);
             code.Instructions.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(staticData.TypeObjectCount)));
+                WasmInstructionOperand.Signed(run.Count)));
             code.Instructions.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(staticData.TypeObjectSize)));
+                WasmInstructionOperand.Signed(run.Size)));
             code.Instructions.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(

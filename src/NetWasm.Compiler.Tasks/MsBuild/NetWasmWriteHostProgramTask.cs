@@ -8,10 +8,7 @@ using NetWasm.Hosting.Generation;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
-/// <summary>
-/// Writes the program's own part of its JavaScript host. <see cref="ProgramPath"/> stays empty for a program that uses
-/// something a generated host does not serve yet, and the build log says what.
-/// </summary>
+/// <summary>Writes the program's own part of its JavaScript host, and fails for a program that no host can start.</summary>
 public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
 {
     private readonly IHostProgramFileWriter _programs;
@@ -41,16 +38,12 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
     public bool UsesAdapter { get; set; }
 
     [Output] public string ProgramPath { get; private set; } = string.Empty;
-    // What a generated host does not serve yet, or empty when it was written.
-    [Output] public string UnsupportedFeature { get; private set; } = string.Empty;
-
     // Whether the generated host has a file system, which its module then lets JavaScript mount files into.
     [Output] public bool MountsFiles { get; private set; }
 
     public override bool Execute()
     {
         ProgramPath = string.Empty;
-        UnsupportedFeature = string.Empty;
         MountsFiles = false;
         try
         {
@@ -70,17 +63,14 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                     item.ItemSpec,
                     item.GetMetadata("Path") is { Length: > 0 } path ? new Uri(Path.GetFullPath(path)).AbsoluteUri : null))],
             });
-            if (written.Unsupported is not { } unsupported)
+            if (written.Unsupported is { } unsupported)
             {
-                ProgramPath = output;
-                MountsFiles = written.MountsFiles;
-                Log.LogMessage(MessageImportance.Normal, "The JavaScript host is generated for this program.");
+                Log.LogError($"NWSDK133: No JavaScript host can run this app: {unsupported}.");
+                return false;
             }
-            else
-            {
-                UnsupportedFeature = unsupported;
-                Log.LogMessage(MessageImportance.Normal, $"The general JavaScript host is used: {unsupported}.");
-            }
+            ProgramPath = output;
+            MountsFiles = written.MountsFiles;
+            Log.LogMessage(MessageImportance.Normal, "The JavaScript host is generated for this program.");
             return true;
         }
         catch (Exception exception)

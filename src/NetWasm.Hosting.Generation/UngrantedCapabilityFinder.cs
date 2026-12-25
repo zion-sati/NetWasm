@@ -13,19 +13,22 @@ public sealed class UngrantedCapabilityFinder : IUnsupportedHostFeatureFinder
     {
         ArgumentNullException.ThrowIfNull(request);
         return request.Imports.Select(import => import.WasiInterface).OfType<string>()
-            .Select(name => Denying(name, request.Grants) is { } setting
-                ? $"{setting} does not grant {name}, which the program imports"
-                : null)
+            .Select(name => Denial(name, request.Grants) is { } denial ? $"it uses {name}, and {denial}" : null)
             .FirstOrDefault(static denial => denial is not null);
     }
 
-    // The project's setting that denies the interface, or null for one it grants.
-    private static string? Denying(string name, HostGrants grants) => name switch
+    // How the project denies the interface and what grants it, or null for one it grants.
+    private static string? Denial(string name, HostGrants grants) => name switch
     {
-        "wasi:clocks/system-clock" => grants.WallClock ? null : "NetWasmClockGrant",
-        "wasi:clocks/monotonic-clock" => grants.MonotonicClock ? null : "NetWasmClockGrant",
-        _ when name.StartsWith(RandomPackage, StringComparison.Ordinal) => grants.Randomness ? null : "NetWasmRandomness",
-        _ when name.StartsWith(HttpPackage, StringComparison.Ordinal) => grants.Network ? null : "NetWasmNetworkPolicy",
+        "wasi:clocks/system-clock" => grants.WallClock ? null : MissingClock("wall"),
+        "wasi:clocks/monotonic-clock" => grants.MonotonicClock ? null : MissingClock("monotonic"),
+        _ when name.StartsWith(RandomPackage, StringComparison.Ordinal) =>
+            grants.Randomness ? null : "NetWasmRandomness is false. Remove the property to grant random numbers",
+        _ when name.StartsWith(HttpPackage, StringComparison.Ordinal) =>
+            grants.Network ? null : "NetWasmNetworkPolicy is denyAll. Remove the property to grant the network",
         _ => null,
     };
+
+    private static string MissingClock(string clock) =>
+        $"no NetWasmClockGrant item grants it. Add <NetWasmClockGrant Include=\"{clock}\" /> to the project";
 }

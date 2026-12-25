@@ -44,7 +44,9 @@ public sealed class HostImportTableWriter : IHostTableWriter
         }
         foreach (var import in request.Imports.Where(import => import.Module == HostModuleName.Host))
         {
-            if (HostRuntimeFunctions.OnDemand.TryGetValue(import.Name, out var function)) Add(import.Module, import.Name, function);
+            if (!HostRuntimeFunctions.OnDemand.TryGetValue(import.Name, out var function)) continue;
+            Add(import.Module, import.Name, function.Code);
+            helpers.AddRange(function.Helpers);
         }
         // The engine names one its module does not have.
         foreach (var import in request.UnchangedImports)

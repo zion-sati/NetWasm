@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Loader;
@@ -125,8 +126,84 @@ public static class Crashes
     [JSExport("exitLater")]
     public static async Task ExitLater(int code) => Environment.Exit(await Host.Resolve(code) - 10);
 
+    // The program ends while the async export's own try is open.
+    [JSExport("exitBeforeAwait")]
+    public static async Task ExitBeforeAwait(int code)
+    {
+        try
+        {
+            Environment.Exit(code);
+            await Host.Resolve(1);
+        }
+        finally
+        {
+            Console.Error.WriteLine("went on");
+        }
+    }
+
     [JSExport("callbackExit")]
     public static void CallbackExit(int code) => Host.Call(() => Environment.Exit(code));
+
+    [JSExport("finalizerThrow")]
+    public static void FinalizerThrow()
+    {
+        ThrowingFinalizer.Drop();
+        try
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        catch (InvalidOperationException)
+        {
+            Console.Error.WriteLine("caught");
+        }
+        Console.Error.WriteLine("went on");
+    }
+
+    // Its finalizer runs as the export returns.
+    [JSExport("finalizerThrowAtReturn")]
+    public static int FinalizerThrowAtReturn()
+    {
+        ThrowingFinalizer.Drop();
+        GC.Collect();
+        return 1;
+    }
+
+    [JSExport("finalizerThrowLater")]
+    public static async Task FinalizerThrowLater()
+    {
+        await Host.Resolve(1);
+        FinalizerThrow();
+    }
+
+    [JSExport("finalizerThrowBeforeAwait")]
+    public static async Task FinalizerThrowBeforeAwait()
+    {
+        FinalizerThrow();
+        await Host.Resolve(1);
+    }
+
+    [JSExport("callbackFinalizerThrow")]
+    public static void CallbackFinalizerThrow() => Host.Call(FinalizerThrow);
+
+    // The callback is called through its native address, as C code calls it.
+    [JSExport("nativeCallbackThrow")]
+    public static unsafe void NativeCallbackThrow()
+    {
+        delegate* unmanaged<int, int> callback = &NativeCallback;
+        try
+        {
+            callback(1);
+        }
+        catch (InvalidOperationException)
+        {
+            Console.Error.WriteLine("caught");
+        }
+        Console.Error.WriteLine("went on");
+    }
+
+    [UnmanagedCallersOnly]
+    private static int NativeCallback(int value) => throw new InvalidOperationException("from a native callback");
 
     [JSExport("overflowLater")]
     public static async Task<int> OverflowLater(int value) => Overflow(await Host.Resolve(value));
@@ -264,6 +341,15 @@ public static class Asynchronous
 
     [JSExport("holdForever")]
     public static async Task<int> HoldForever(JSObject value) => await Host.Never(1) + Host.ValueOf(value);
+}
+
+// An object whose finalizer lets an exception escape.
+internal sealed class ThrowingFinalizer
+{
+    ~ThrowingFinalizer() => throw new InvalidOperationException("from a finalizer");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Drop() => _ = new ThrowingFinalizer();
 }
 
 public static class Objects

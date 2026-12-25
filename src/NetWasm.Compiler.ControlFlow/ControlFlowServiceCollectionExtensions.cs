@@ -21,8 +21,10 @@ public static class ControlFlowServiceCollectionExtensions
             ReachableSetOverlapClassifier>();
         services.AddSingleton<IDispatcherBoundaryClipper,
             DispatcherBoundaryClipper>();
-        services.AddSingleton<ITypedStackValidatorFactory, TypedStackValidatorFactory>();
-        services.AddSingleton<IControlFlowGraphBuilderFactory, ControlFlowGraphBuilderFactory>();
+        services.AddSingleton<ITypedStackValidatorFactory>(static provider => new RememberingTypedStackValidatorFactory(
+            new TypedStackValidatorFactory(provider.GetRequiredService<IStackTypeCompatibilityValidator>())));
+        services.AddSingleton<IControlFlowGraphBuilderFactory>(static _ => new RememberingControlFlowGraphBuilderFactory(
+            new ControlFlowGraphBuilderFactory()));
         services.AddSingleton<IControlFlowGraphAnalyzerFactory, ControlFlowGraphAnalyzerFactory>();
         services.AddSingleton<IValidatedStructuredMethodBuilderFactory,
             ValidatedStructuredMethodBuilderFactory>();

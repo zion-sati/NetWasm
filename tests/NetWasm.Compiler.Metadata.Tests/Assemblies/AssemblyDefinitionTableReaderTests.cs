@@ -36,7 +36,7 @@ public sealed class AssemblyDefinitionTableReaderTests
         Assert.Empty(tables.VariadicCalls);
         Assert.Throws<ArgumentNullException>("reader", () => new AssemblyDefinitionTableReader(CompiledAssembly.Attributes,
 
-            new NativeVariadicDeclarationReader(NativeImportReaders.Create(), NativeLibraryBinding.All, NoNativeVariadicCalls.Instance, new NativeMarshallingStubPlanner()), StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers()).Read(null!, assembly.Identity, AssemblyIdentityAliases.Empty));
+            new NativeVariadicDeclarationReader(NativeImportReaders.Create(), NativeLibraryBinding.All, NoNativeVariadicCalls.Instance, new NativeMarshallingStubPlanner()), StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers()).Read(null!, assembly.Identity, AssignedDefinitions.Image, AssemblyIdentityAliases.Empty));
     }
 
     [Fact]

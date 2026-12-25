@@ -86,6 +86,10 @@ public sealed record WasmModuleBuildRequest(
     // The table the module defines or shares; null for a module without one.
     public WasmModuleTable? Table { get; init; }
 
+    // The types the code calls through a table by, where the module gets its table once it is written (FunctionSlotWriter): the
+    // module's first types, as a table's CallTypes are.
+    public ImmutableArray<WasmFunctionType> CallTypes { get; init; } = [];
+
     // Where the module's stack pointer and table come from when it shares the memory it imports with a module that defines
     // them; null for a module that defines what it has.
     public WasmSharedStorage? SharedStorage { get; init; }

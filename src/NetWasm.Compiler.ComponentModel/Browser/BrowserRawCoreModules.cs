@@ -40,7 +40,9 @@ public static class BrowserRawCoreModules
                 new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
                 new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip()),
             new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()),
-            new ModuleInterfaceSectionWriter(new WasmFunctionImportReader()), new ModuleBuildSectionWriter());
+            new ModuleInterfaceSectionWriter(
+                new WasmFunctionImportReader(), new InteropManifestContentReader(), new ModuleInterfaceIdWriter()),
+            new ModuleBuildSectionWriter());
         execution.Run(request, new ComponentPackageWorkspace(new BrowserLinkDirectoryCleanupCapture(workspace.TemporaryDirectory),
             workspace.TemporaryDirectory, workspace.LinkedModulePath,
             Path.Combine(workspace.TemporaryDirectory, "unused-embedded.wasm"),

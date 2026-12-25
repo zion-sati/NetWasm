@@ -108,7 +108,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
         _steps.Record("static data: type objects", () => _typeObjects.Build());
         _steps.Record("static data: shared array targets", () => _sharedArrayTargets.Build());
         _steps.Record("static data: static roots", () => _staticRootTable.Build());
-        if (_state.StaticRootAddresses.Length != _state.StaticRoots.Count)
+        if (_state.StaticRootAddresses.Length < _state.StaticRoots.Count)
         {
             throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.RuntimeContract,
@@ -117,7 +117,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
 
         return new ManagedStaticData(
             ManagedTypeLayoutCompiler.Align(
-                _state.Cursor,
+                _state.Space.Next,
                 _target.ObjectReferenceAlignment),
             _state.StaticFields.ToImmutableDictionary(),
             _state.ConstructedStaticFields.ToImmutableDictionary(StringComparer.Ordinal),
@@ -144,14 +144,15 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
                 _state.MemberDescriptorDeclaringTypeIdOffset ?? 0,
             MemberDescriptorRequiresDeclaringTypeOffset =
                 _state.MemberDescriptorRequiresDeclaringTypeOffset ?? 0,
+            Placements = [.. _state.Space.Placed],
             TypeTableAddress = _state.TypeTableAddress,
+            TypeCapacity = _state.TypeCapacity,
+            StaticRootCapacity = _state.StaticRootCapacity,
             SetupOnlyData = _state.SetupOnlyData,
             RuntimeAssemblies = _state.RuntimeAssemblies,
             TypeObjects = _state.TypeObjects.ToImmutableDictionary(StringComparer.Ordinal),
-            TypeObjectTableAddress = _state.TypeObjectTableAddress,
+            TypeObjectRuns = _state.TypeObjectRuns,
             TypeObjectCacheAddress = _state.TypeObjectCacheAddress,
-            TypeObjectCount = _state.TypeObjectCount,
-            TypeObjectSize = _state.TypeObjectSize,
             StringLiteralsStart = _state.StringLiteralsStart,
             StringLiteralsEnd = _state.StringLiteralsEnd,
             SharedArrayTargetsAddress = _state.SharedArrayTargetsAddress,

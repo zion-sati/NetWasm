@@ -22,6 +22,6 @@ public sealed class UnsupportedModuleImportFinder : IUnsupportedHostFeatureFinde
                 && !HostRuntimeFunctions.Shared.Contains(import.Name)
                 && !HostRuntimeFunctions.OnDemand.ContainsKey(import.Name))
             ?? request.CanonicalImports.FirstOrDefault(import => _wasi.Write(request, import) is null);
-        return missing is null ? null : $"the program imports {missing.Name} from {missing.Module}";
+        return missing is null ? null : $"it imports {missing.Name} from {missing.Module}, which the host does not supply";
     }
 }

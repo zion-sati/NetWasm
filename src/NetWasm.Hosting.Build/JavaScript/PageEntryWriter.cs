@@ -70,6 +70,11 @@ public sealed record PageModuleRequest(
     /// <c>deployment.json</c>.
     /// </summary>
     public ImmutableArray<PageHostFile>? HostFiles { get; init; }
+
+    /// <summary>
+    /// Whether it opens the build its site has then, as <c>startup.json</c> says, and not the one it was written with.
+    /// </summary>
+    public bool OpensLatestBuild { get; init; }
 }
 
 /// <summary>
@@ -94,7 +99,7 @@ public interface IPageEntryWriter
     /// <summary>Writes the page host entry that is bundled into the deployment.</summary>
     void WriteHost(PageHostEntryRequest request);
 
-    /// <summary>Writes the typed <c>open()</c> module that pins one published deployment.</summary>
+    /// <summary>Writes the typed <c>open()</c> module that opens one published deployment.</summary>
     void WriteModule(PageModuleRequest request);
 }
 
@@ -121,7 +126,8 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
                     [PageHostPlatform.Command] = new CommandHostSourceWriter(),
                     [PageHostPlatform.Local] = new LocalHostSourceWriter(),
                 })),
-            new PageModuleBuildWriter(new ManifestPageBuildWriter(), new ListedPageBuildWriter(new HostFileListWriter())))
+            new PageModuleBuildWriter(new ManifestPageBuildWriter(), new ListedPageBuildWriter(new HostFileListWriter()),
+                new LatestPageBuildWriter("startup"), new LatestPageBuildWriter("files")))
     {
     }
 
@@ -165,7 +171,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         if (request.StartupLoad is null)
         {
             source.AppendLine("export function open(options) {");
-            source.Append("  return openPage(Object.freeze({ exports, options, ").Append(build.Name).AppendLine(" }));");
+            source.Append("  return ").Append(Read(build, $"openPage(Object.freeze({{ exports, options, {build.Name} }}))")).AppendLine(";");
             source.AppendLine("}");
         }
         else
@@ -221,10 +227,13 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             source.AppendLine("}");
         }
         source.AppendLine("export function open(options) {");
-        source.Append("  return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, ").Append(build.Name)
-            .AppendLine(" })));");
+        source.Append("  return page.then(({ openPage }) => ")
+            .Append(Read(build, $"openPage(Object.freeze({{ exports, options, prefetched, {build.Name} }}))")).AppendLine(");");
         source.AppendLine("}");
     }
+
+    private static string Read(PageModuleBuild build, string open) =>
+        build.Reading is null ? open : $"{build.Reading}.then({build.Name} => {open})";
 
     private string Declaration(IEnumerable<WorkerJavaScriptExport> exports, bool fileMounts)
     {

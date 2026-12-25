@@ -135,17 +135,8 @@ internal sealed class RecordingStaticDataLayout(
     public int StringLiteralsEnd =>
         UnitRecording.Scalar(recorder, UnitQueryKind.StringLiterals, "end", inner.StringLiteralsEnd);
 
-    public int TypeObjectTableAddress =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "address", inner.TypeObjectTableAddress);
-
     public int TypeObjectCacheAddress =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "cache", inner.TypeObjectCacheAddress);
-
-    public int TypeObjectCount =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "count", inner.TypeObjectCount);
-
-    public int TypeObjectSize =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "size", inner.TypeObjectSize);
+        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectCache, "", inner.TypeObjectCacheAddress);
 }
 
 internal sealed class RecordingMemberDescriptorLayout(

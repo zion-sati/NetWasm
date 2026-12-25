@@ -48,6 +48,7 @@ internal sealed class RuntimeAsyncBodyBuilder : IRuntimeAsyncBodyBuilder
     private readonly IRuntimeAsyncBodyComposer _composer;
     private readonly IRuntimeAsyncDraftAssembler _drafts;
     private readonly ICilBodyLayout _layout;
+    private readonly IRuntimeAsyncSuspensionDescriber _suspensions;
 
     public RuntimeAsyncBodyBuilder(
         IRuntimeAsyncMethodReader methods,
@@ -58,7 +59,8 @@ internal sealed class RuntimeAsyncBodyBuilder : IRuntimeAsyncBodyBuilder
         IRuntimeAsyncCallOffsetFinder calls,
         IRuntimeAsyncBodyComposer composer,
         IRuntimeAsyncDraftAssembler drafts,
-        ICilBodyLayout layout)
+        ICilBodyLayout layout,
+        IRuntimeAsyncSuspensionDescriber suspensions)
     {
         _methods = methods ?? throw new ArgumentNullException(nameof(methods));
         _sites = sites ?? throw new ArgumentNullException(nameof(sites));
@@ -69,6 +71,7 @@ internal sealed class RuntimeAsyncBodyBuilder : IRuntimeAsyncBodyBuilder
         _composer = composer ?? throw new ArgumentNullException(nameof(composer));
         _drafts = drafts ?? throw new ArgumentNullException(nameof(drafts));
         _layout = layout ?? throw new ArgumentNullException(nameof(layout));
+        _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
     }
 
     public CilMethodBody Build(MethodInstanceModel method, CilMethodBody body)
@@ -98,6 +101,7 @@ internal sealed class RuntimeAsyncBodyBuilder : IRuntimeAsyncBodyBuilder
             _calls.Find(body, plan.Split),
             dispatch));
         var draft = _drafts.Assemble(plan.Reading.Draft, locals, plan.Locals, composed, dispatch.Entries.RunStarts);
-        return _layout.Lay(draft, method, body.MaxStack + 6);
+        var laid = _layout.Lay(draft, method, body.MaxStack + 6);
+        return frames is null ? laid : laid with { SuspensionPoints = _suspensions.Describe(body, plan, frames) };
     }
 }

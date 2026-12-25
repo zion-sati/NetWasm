@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Reflection.Metadata;
 using NetWasm.Compiler.Core;
@@ -14,10 +15,16 @@ namespace NetWasm.Compiler.Metadata.Assemblies;
 internal sealed record AssemblyDefinitionTables(
     MetadataReader Reader,
     AssemblyIdentity Identity,
+    DefinitionTokens Tokens,
+    DefinitionNames Names,
     SignatureTypeProvider Signatures,
     IReadOnlyDictionary<int, Constant> Constants,
     IReadOnlyDictionary<int, NativeImportDeclaration> NativeImports,
     IReadOnlyDictionary<int, NativeVariadicCall> VariadicCalls,
     IReadOnlyDictionary<MethodDefinitionHandle, AsyncStateMachineKickoff> StateMachines,
     IReadOnlyDictionary<MethodDefinitionHandle, AsyncIteratorMember> Iterators,
-    bool DisablesRuntimeMarshalling);
+    bool DisablesRuntimeMarshalling)
+{
+    // The tokens of the fields an edit added to classes a running program has.
+    public FrozenSet<int> FieldsBesideObjects { get; init; } = FrozenSet<int>.Empty;
+}

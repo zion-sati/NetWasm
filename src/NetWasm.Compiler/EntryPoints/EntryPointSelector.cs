@@ -33,7 +33,7 @@ internal sealed class EntryPointSelector(
         ArgumentNullException.ThrowIfNull(symbols);
         ArgumentNullException.ThrowIfNull(options);
         var entryPoint = options.EntryMethodToken is { } metadataToken
-            ? methods.FindMethod(metadata.EntryAssemblyIdentity, metadataToken)
+            ? methods.FindMethod(metadata.EntryAssemblyIdentity, metadata.EntryAssemblyTokens.OfImage(metadataToken))
             : methods.FindMethod(
                 metadata.EntryAssemblyIdentity,
                 options.EntryTypeName,

@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer as createHttpServer } from "node:http";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer, get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,14 +12,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  createSession, createSiteServer, DevServerError, launch, liveSession, parentOf, processHost, readSite, reloadPages, run, serveSession,
+  createSession, createSiteServer, DevServerError, launch, liveSession, parentOf, patchPages, processHost, readSite, reloadPages, run, serveSession,
   sessionOwner, sessionStatePath,
 } from "./netwasm-dev-server.mjs";
 
 const command = fileURLToPath(new URL("./netwasm-serve.mjs", import.meta.url));
 const token = "0123456789abcdef0123456789abcdef";
-const reloadScript =
-  "<script type=\"module\">new EventSource(\"/_netwasm/events\").addEventListener(\"reload\", () => location.reload());</script>";
+const pageScript = version => `<script src="/_netwasm/hot-reload.js?version=${version}"></script>`;
 
 // A site: its files where the build left them, and the map that names them.
 async function withSite(action) {
@@ -92,6 +91,17 @@ const reloads = page => page.text.split("event: reload").length - 1;
 
 const state = site => readFile(sessionStatePath(site), "utf8").then(JSON.parse, () => null);
 
+const mapVersion = async site => Math.trunc((await stat(site)).mtimeMs);
+
+// A response's text for a request with headers that fetch does not send.
+const requested = (url, headers) => new Promise((resolve, reject) => {
+  get(url, { headers }, async response => {
+    let text = "";
+    for await (const chunk of response) text += chunk;
+    resolve(text);
+  }).on("error", reject);
+});
+
 const siteOf = async site => ({ path: path.resolve(site), files: await readSite(site) });
 
 // Issue #140: dotnet run on a page project serves what it publishes.
@@ -160,21 +170,37 @@ test("reads a site's map", async () => {
 test("a session's pages listen for reloads and processes join it", async () => {
   await withSite(async (site, root) => {
     await writeFile(path.join(root, "head.html"), "<html><HEAD><title>t</title></HEAD><body></body></html>");
+    await writeFile(path.join(root, "bare.html"), "<header>bare</header>");
     await writeMap(site, { "index.html": path.join(root, "page.html"), "head.html": path.join(root, "head.html"),
+      "bare.html": path.join(root, "bare.html"), "app.wasm": path.join(root, "obj", "app.wasm"),
       "browser/Calc.mjs": path.join(root, "obj", "Calc.mjs") });
     const session = createSession(token);
     const served = await siteOf(site);
     const server = createSiteServer(served, session);
     const origin = await started(server);
     try {
-      assert.equal(await (await fetch(origin + "/")).text(), "<!doctype html><p>page</p>" + reloadScript);
+      assert.equal(await (await fetch(origin + "/")).text(), `<!doctype html>${pageScript(0)}<p>page</p>`);
       assert.equal(await (await fetch(origin + "/head.html")).text(),
-        `<html><HEAD><title>t</title>${reloadScript}</HEAD><body></body></html>`);
+        `<html><HEAD>${pageScript(0)}<title>t</title></HEAD><body></body></html>`);
+      assert.equal(await (await fetch(origin + "/bare.html")).text(), pageScript(0) + "<header>bare</header>");
       const head = await fetch(origin + "/", { method: "HEAD" });
-      assert.equal(head.headers.get("content-length"), String(Buffer.byteLength("<!doctype html><p>page</p>" + reloadScript)));
+      assert.equal(head.headers.get("content-length"), String(Buffer.byteLength(`<!doctype html>${pageScript(0)}<p>page</p>`)));
       assert.equal(head.headers.get("cache-control"), "no-store");
       assert.equal(await head.text(), "");
       assert.equal(await (await fetch(origin + "/browser/Calc.mjs")).text(), "export const value = 42;");
+      const worker = await requested(origin + "/browser/Calc.mjs", { "sec-fetch-dest": "worker" });
+      assert.equal(worker, "import \"/_netwasm/hot-reload.js\"; export const value = 42;");
+      const script = await fetch(origin + "/_netwasm/hot-reload.js?version=0");
+      assert.equal(script.headers.get("content-type"), "text/javascript; charset=utf-8");
+      assert.match(await script.text(), /new EventSource/u);
+
+      // An edit's patch lies beside the program it is for.
+      assert.equal((await fetch(origin + "/_netwasm/patch?program=app.wasm")).status, 404);
+      await writeFile(path.join(root, "obj", "app.wasm.patch.wasm"), "patch");
+      const patch = await fetch(origin + "/_netwasm/patch?version=1&program=app.wasm");
+      assert.equal(patch.headers.get("content-type"), "application/wasm");
+      assert.equal(await patch.text(), "patch");
+      assert.equal((await fetch(origin + "/_netwasm/patch?program=other.wasm")).status, 404);
 
       assert.deepEqual(await (await fetch(origin + "/_netwasm/session")).json(), { token, site: served.path });
       assert.equal((await fetch(origin + "/_netwasm/owners", { method: "POST", body: "123" })).status, 204);
@@ -193,11 +219,62 @@ test("a session's pages listen for reloads and processes join it", async () => {
       await until(() => page.text.includes(": connected"), "the page to connect");
       reloadPages(session);
       await until(() => reloads(page) === 1, "a reload");
+      session.version = 7;
+      patchPages(session, ["app.wasm", "a b/c.wasm"]);
+      await until(() => page.text.includes("event: patch"), "a patch");
+      assert.ok(page.text.endsWith("id: 7\nevent: patch\ndata: [\"/_netwasm/patch?version=7&program=app.wasm\","
+        + "\"/_netwasm/patch?version=7&program=a%20b%2Fc.wasm\"]\n\n"));
       leave.abort();
       await until(() => session.pages.size === 0, "the page to leave");
+      // A page of another version of the site loads again; what it had last counts over what it was served with.
+      for (const [url, headers, stale] of [["?version=7", {}, false], ["?version=6", {}, true], ["?version=6", { "last-event-id": "7" }, false],
+        ["?version=7", { "last-event-id": "6" }, true]]) {
+        const leaving = new AbortController();
+        const again = listen(await fetch(origin + "/_netwasm/events" + url, { headers, signal: leaving.signal }));
+        await until(() => again.text.includes(": connected"), "the page to connect again");
+        await delay(50);
+        assert.equal(reloads(again), stale ? 1 : 0, `${url} ${JSON.stringify(headers)}`);
+        leaving.abort();
+      }
     } finally {
       server.closeAllConnections();
       await closed(server);
+    }
+  });
+});
+
+test("a session gives its pages the patches of an edit, and reloads them for anything else", async () => {
+  await withSite(async (site, root) => {
+    const process_ = owner();
+    try {
+      const wasm = path.join(root, "obj", "app.wasm");
+      const files = { "index.html": path.join(root, "page.html"), "app.wasm": wasm };
+      await writeMap(site, files);
+      const handle = await serveSession({ site, port: 0, owner: process_.pid, token }, processHost);
+      const page = listen(await fetch(`http://127.0.0.1:${handle.port}/_netwasm/events`));
+      await until(() => page.text.includes(": connected"), "the page to connect");
+      const served = handle.session.version;
+
+      // A build that changes nothing leaves the pages alone.
+      await delay(20);
+      await writeMap(site, files);
+      await delay(400);
+      assert.equal(handle.session.version, served);
+
+      await writeFile(wasm, "edited");
+      await writeFile(wasm + ".patch.wasm", "patch");
+      await writeMap(site, files);
+      await until(() => page.text.includes("event: patch"), "the patch");
+      assert.notEqual(handle.session.version, served);
+      assert.ok(page.text.includes(`id: ${handle.session.version}\nevent: patch`));
+      assert.equal(reloads(page), 0);
+
+      await writeFile(path.join(root, "page.html"), "<p>other</p>");
+      await writeMap(site, files);
+      await until(() => reloads(page) === 1, "the reload");
+      await handle.stop();
+    } finally {
+      await killed(process_);
     }
   });
 });
@@ -317,7 +394,7 @@ test("a launcher starts a session over the site, or joins the live one", async (
       assert.deepEqual(host.started, ["--detach", "--server"]);
       const launched = await state(site);
       assert.deepEqual(lines, [`Now listening on: http://localhost:${launched.port}/`, `Serving ${site}. Press Ctrl+C to stop.`]);
-      assert.equal(await (await fetch(`http://127.0.0.1:${launched.port}/`)).text(), "<!doctype html><p>page</p>" + reloadScript);
+      assert.equal(await (await fetch(`http://127.0.0.1:${launched.port}/`)).text(), `<!doctype html>${pageScript(await mapVersion(site))}<p>page</p>`);
 
       // The live session: the launcher joins it.
       const joining = inProcessHost(second.pid);
@@ -453,7 +530,7 @@ test("runs as a command and its session ends with the process that ran it", asyn
         parent.once("exit", code => reject(new Error(`exited with ${code}`)));
       });
       const url = /^Now listening on: (http:\/\/localhost:\d+\/)$/u.exec(line)[1];
-      assert.equal(await (await fetch(url.replace("localhost", "127.0.0.1"))).text(), "<!doctype html><p>page</p>" + reloadScript);
+      assert.equal(await (await fetch(url.replace("localhost", "127.0.0.1"))).text(), `<!doctype html>${pageScript(await mapVersion(site))}<p>page</p>`);
     } finally {
       process.kill(-parent.pid, "SIGKILL");
     }

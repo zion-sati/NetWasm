@@ -86,7 +86,7 @@ internal sealed class CodeSplittingRootFinder(
             int? trailing = null;
             if (methods.TryGetValue(key, out var method) && assemblies.TryGetValue(key.Assembly, out var assembly))
             {
-                switch (forwarderAttributes.Read(assembly.Reader, key.MetadataToken, method.Signature.ParameterTypes.Length))
+                switch (forwarderAttributes.Read(assembly.Reader, assembly.Tokens.InImage(key.MetadataToken), method.Signature.ParameterTypes.Length))
                 {
                     case (int arguments, null):
                         trailing = arguments;

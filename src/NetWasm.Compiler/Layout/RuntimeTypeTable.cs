@@ -53,6 +53,9 @@ internal sealed record RuntimeTypeTableRequest(
     bool IncludeRelatedTypes,
     bool IncludeGenericDefinitions)
 {
+    // The type IDs the table has room for, zero included; none for just those it describes.
+    public int? Capacity { get; init; }
+
     // Whether the table holds the assembly runs.
     public bool IncludeAssemblies { get; init; }
 

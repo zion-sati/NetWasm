@@ -34,7 +34,13 @@ internal readonly record struct RuntimeImportSelection(
     // The module ships with runtime setup evaluated, which each instance resumes.
     bool IncludeStartupSnapshot = false,
     // The program's accesses to memory are checked by the runtime (MemoryAccessInstrumenter).
-    bool IncludeCheckedAccess = false)
+    bool IncludeCheckedAccess = false,
+    // The program is a hot-reload build whose patches name the lines they move and add in its stack traces.
+    bool IncludeStackTraceRenaming = false,
+    // The program is a hot-reload build, whose patches register the types they add.
+    bool IncludeTypeExtension = false,
+    // JavaScript calls the module, and learns from the call it made that a C# exception was not handled.
+    bool HasJavaScriptHost = false)
 {
     // The runtime's cast of an object: the form that also reads a shared array's element where the program has them.
     public RuntimeImportSymbol IsAssignable =>
@@ -88,6 +94,8 @@ internal readonly record struct RuntimeImportSelection(
             (RuntimeImportSymbol.StartupSnapshotBegin or RuntimeImportSymbol.StartupSnapshotResume)) &&
         (IncludeDispatchMissReport || symbol != RuntimeImportSymbol.ReportDispatchMiss) &&
         (IncludeCheckedAccess || symbol != RuntimeImportSymbol.CheckedAccess) &&
+        (IncludeTypeExtension || symbol != RuntimeImportSymbol.ExtendTypes) &&
+        (IncludeStackTraceRenaming || symbol != RuntimeImportSymbol.StackTraceRenameSymbol) &&
         (IncludeTerminalExceptionRaise ||
             symbol != RuntimeImportSymbol.ManagedTerminalExceptionRaise) &&
         (ModuleProfile == WasmModuleProfile.ComponentCoreModule

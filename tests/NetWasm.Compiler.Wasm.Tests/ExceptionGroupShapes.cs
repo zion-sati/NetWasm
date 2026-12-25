@@ -14,7 +14,7 @@ internal static class ExceptionGroupShapes
 {
     public static ExceptionGroupEnumerator Enumerator() => new(new ExceptionGroupCodeReader(), new SequenceRegionReader());
 
-    public static FilterFuncletPlanner Funclets() => new(Enumerator(), new StructuredExceptionGroupKeyFactory());
+    public static FilterFuncletPlanner Funclets() => new(Enumerator(), new StructuredExceptionGroupKeyFactory(), new FilterNamer());
 
     public static FilterCaptureFinder Captures() => new(Enumerator(), new FilterBodyReader());
 

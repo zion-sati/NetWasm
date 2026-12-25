@@ -191,6 +191,11 @@ public sealed class NetWasmWritePageEntriesTaskTests
         Assert.True(Assert.IsType<PageModuleRequest>(writer.Module).FileMounts);
         // Without deployment artifacts (Node.js code) the module imports the bundle statically.
         Assert.Null(Assert.IsType<PageModuleRequest>(writer.Module).StartupLoad);
+        Assert.False(Assert.IsType<PageModuleRequest>(writer.Module).OpensLatestBuild);
+
+        task.OpensLatestBuild = true;
+        Assert.True(task.Execute());
+        Assert.True(Assert.IsType<PageModuleRequest>(writer.Module).OpensLatestBuild);
     }
 
     // A browser page prefetches the artifacts its runtime fetches at every startup, and preloads the runtime modules.
@@ -373,11 +378,41 @@ public sealed class NetWasmWritePageEntriesTaskTests
         Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCommandRunModuleTask(null!));
     }
 
+    [Fact]
+    public void BootstrapEntryTaskPassesTheModulesAndTheExport()
+    {
+        var writer = new RecordingBootstrapWriter();
+        var task = new NetWasmWriteBrowserBootstrapEntryTask(writer)
+        {
+            HostingBrowserModulePath = "browser.mjs",
+            OutputPath = "entry.mjs",
+            Modules = [Item("host.mjs", ("Module", "app.host"))],
+        };
+
+        Assert.True(Assert.IsAssignableFrom<ITask>(task).Execute());
+
+        var request = Assert.IsType<BrowserBootstrapEntryRequest>(writer.Request);
+        Assert.Equal(Path.GetFullPath("browser.mjs"), request.HostingBrowserModulePath);
+        Assert.Equal(Path.GetFullPath("entry.mjs"), request.OutputPath);
+        Assert.Equal(new BrowserJavaScriptModule("app.host", Path.GetFullPath("host.mjs")), Assert.Single(request.Modules));
+        Assert.True(request.ExportsExecution);
+
+        task.ExportsExecution = false;
+        Assert.True(task.Execute());
+        Assert.False(writer.Request!.ExportsExecution);
+    }
+
     private static TaskItem Item(string include, params (string Name, string Value)[] metadata)
     {
         var item = new TaskItem(include);
         foreach (var (name, value) in metadata) item.SetMetadata(name, value);
         return item;
+    }
+
+    private sealed class RecordingBootstrapWriter : IBrowserBootstrapEntryWriter
+    {
+        public BrowserBootstrapEntryRequest? Request { get; private set; }
+        public void Write(BrowserBootstrapEntryRequest request) => Request = request;
     }
 
     private sealed class RecordingWriter : IPageEntryWriter

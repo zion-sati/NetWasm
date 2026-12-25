@@ -187,13 +187,14 @@ test("a call stack that ran out in a callback reaches the caller as the engine's
   assert.equal(handles.count, 0);
 });
 
-test("the program's exit in a callback reaches the caller as it is", () => {
-  const exit = new NetWasmExitError(3);
-  const invoke = createManagedInteropCallback(request({
-    callbacks: [callback({ parameters: ["string"] })],
-    getInstance: () => ({ exports: { callback_1() { throw exit; } } }),
-  }));
-  assert.throws(() => invoke("temporary"), error => error === exit);
+test("the program's end in a callback reaches the caller as it is", () => {
+  for (const end of [new NetWasmExitError(3), new NetWasmManagedError(undefined, { managedType: 31 })]) {
+    const invoke = createManagedInteropCallback(request({
+      callbacks: [callback({ parameters: ["string"] })],
+      getInstance: () => ({ exports: { callback_1() { throw end; } } }),
+    }));
+    assert.throws(() => invoke("temporary"), error => error === end);
+  }
 });
 
 test("maps callback traps and continues transient cleanup", () => {

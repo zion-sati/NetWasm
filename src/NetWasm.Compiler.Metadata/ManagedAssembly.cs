@@ -58,6 +58,8 @@ public sealed class ManagedAssembly : IDisposable
     public IReadOnlyDictionary<int, MethodDefinitionModel> Methods => _definitions.Methods;
     public IReadOnlyDictionary<int, PropertyDefinitionModel> Properties => _definitions.Properties;
     internal MetadataAssemblySnapshot Metadata => _metadata;
+    internal DefinitionTokens Tokens => _definitions.Tokens;
+    internal DefinitionNames Names => _definitions.Names;
     // The assembly file's bytes, as loaded.
     internal ReadOnlySpan<byte> Image => _image;
     internal PEReader PortableExecutableReader

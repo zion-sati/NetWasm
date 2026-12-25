@@ -37,10 +37,9 @@ public sealed class CallbackBoundaryTests
     public void ARuntimeBoundaryTrapsBeforeTheRuntimeIsReadyAndReportsWhatEscapes()
     {
         var layouts = new RecordingLayoutProvider();
-        var imports = WasmRuntimeImports.CreateCatalog();
-        var terminal = new RecordingTerminalBoundary();
+        var terminal = new RecordingUnhandledExceptionBoundary();
         var code = new RecordingInstructionWriter();
-        var boundary = new NativeCallbackBoundaryEmitter(imports, new AddressInstructionEmitter(layouts), terminal);
+        var boundary = new NativeCallbackBoundaryEmitter(new AddressInstructionEmitter(layouts), terminal);
 
         boundary.Emit(code, new(ModuleDataPlan.Empty with { NativeCallbackReadinessAddress = 256 }, Selection, 3, CliValueKind.I4, 2),
             () => Body(code));
@@ -52,38 +51,31 @@ public sealed class CallbackBoundaryTests
             WasmOpcodes.End, WasmOpcodes.Drop,
         ], instructions.Select(static instruction => instruction.Opcode));
         Assert.Equal(256, instructions[0].Operand.SignedValue);
-        Assert.Equal([3, 4, 5, 6, 7, 8, 9], terminal.Locals);
-        Assert.Equal((CliValueKind.I4, 2), terminal.Result);
-        Assert.Equal(
-            (imports.Resolve(RuntimeImportSymbol.ManagedTerminalExceptionReport, Selection),
-                (int?)imports.Resolve(RuntimeImportSymbol.ManagedTerminalExceptionRaise, Selection)),
-            terminal.Functions);
+        Assert.Equal(new UnhandledExceptionBoundary(Selection, FirstLocal: 3, CliValueKind.I4, ResultLocal: 2, WithinProgram: true), terminal.Boundary);
     }
 
     [Fact]
     public void ARuntimeBoundaryNeedsAPlannedReadinessWord()
     {
-        var terminal = new RecordingTerminalBoundary();
+        var terminal = new RecordingUnhandledExceptionBoundary();
         var boundary = new NativeCallbackBoundaryEmitter(
-            WasmRuntimeImports.CreateCatalog(), new AddressInstructionEmitter(new RecordingLayoutProvider()), terminal);
+            new AddressInstructionEmitter(new RecordingLayoutProvider()), terminal);
 
         Assert.Throws<InvalidOperationException>(() => boundary.Emit(
             new RecordingInstructionWriter(), new(ModuleDataPlan.Empty, Selection, 3, CliValueKind.I4, 2), static () => { }));
-        Assert.Empty(terminal.Locals);
+        Assert.Null(terminal.Boundary);
     }
 
     [Fact]
     public void EveryPartIsRequired()
     {
-        var imports = WasmRuntimeImports.CreateCatalog();
         var addresses = new AddressInstructionEmitter(new RecordingLayoutProvider());
-        var terminal = new RecordingTerminalBoundary();
-        Assert.Throws<ArgumentNullException>("runtimeImports", () => new NativeCallbackBoundaryEmitter(null!, addresses, terminal));
-        Assert.Throws<ArgumentNullException>("addresses", () => new NativeCallbackBoundaryEmitter(imports, null!, terminal));
-        Assert.Throws<ArgumentNullException>("terminalExceptions", () => new NativeCallbackBoundaryEmitter(imports, addresses, null!));
+        var terminal = new RecordingUnhandledExceptionBoundary();
+        Assert.Throws<ArgumentNullException>("addresses", () => new NativeCallbackBoundaryEmitter(null!, terminal));
+        Assert.Throws<ArgumentNullException>("unhandledExceptions", () => new NativeCallbackBoundaryEmitter(addresses, null!));
         var boundary = new NativeCallbackBoundary(ModuleDataPlan.Empty, Selection, 3, CliValueKind.I4, 2);
         foreach (INativeCallbackBoundaryEmitter emitter in new INativeCallbackBoundaryEmitter[]
-            { new NativeCallbackBoundaryEmitter(imports, addresses, terminal), new BarebonesCallbackBoundaryEmitter() })
+            { new NativeCallbackBoundaryEmitter(addresses, terminal), new BarebonesCallbackBoundaryEmitter() })
         {
             Assert.Throws<ArgumentNullException>("code", () => emitter.Emit(null!, boundary, static () => { }));
             Assert.Throws<ArgumentNullException>("boundary", () => emitter.Emit(new RecordingInstructionWriter(), null!, static () => { }));
@@ -92,21 +84,4 @@ public sealed class CallbackBoundaryTests
     }
 
     private static void Body(RecordingInstructionWriter code) => code.Write(WasmInstruction.NoOperand(WasmOpcodes.Drop));
-
-    private sealed class RecordingTerminalBoundary : IManagedTerminalExceptionBoundaryEmitter
-    {
-        public int[] Locals { get; private set; } = [];
-        public (CliValueKind Type, int Local) Result { get; private set; }
-        public (int Report, int? Raise) Functions { get; private set; }
-
-        public void Emit(IWasmInstructionWriter code, int exceptionLocal, int rootFrameLocal, int typeIdLocal, int messageLocal,
-            int messageLengthLocal, int stackTraceLocal, int stackTraceLengthLocal, CliValueKind resultType, int resultLocal,
-            int reportFunctionIndex, int? raiseFunctionIndex, Action emitBody, int? exceptionObserverFunctionIndex = null)
-        {
-            Locals = [exceptionLocal, rootFrameLocal, typeIdLocal, messageLocal, messageLengthLocal, stackTraceLocal, stackTraceLengthLocal];
-            Result = (resultType, resultLocal);
-            Functions = (reportFunctionIndex, raiseFunctionIndex);
-            emitBody();
-        }
-    }
 }

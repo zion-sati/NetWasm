@@ -95,10 +95,13 @@ internal sealed class EmissionRequestBuilder(
             StructuredDiagnostics = options.StructuredDiagnostics,
             Barebones = preparation.World.Barebones,
             ReferenceWriteBarrier = !preparation.World.Barebones && options.Collector?.HasGenerations == true,
-            ReachesFilters = program.Methods.Values.Concat(program.ConstructedMethods.Values)
+            // An edit may bring the program its first filter.
+            ReachesFilters = !options.HotReloadAssemblies.IsEmpty || program.Methods.Values.Concat(program.ConstructedMethods.Values)
                 .Any(body => body.Body.ExceptionRegions.Any(region => region.Kind == CilExceptionRegionKind.Filter)),
             SourceLocations = _sourceLocations.Read(metadata, options),
             RegisteredTypeCount = layouts.RegisteredTypeCount,
+            Numbers = program.Numbers,
+            TypeCapacity = layouts.TypeCapacity,
         }, preparation.OptimizationSettings);
     }
 }

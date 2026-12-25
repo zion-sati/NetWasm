@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using NetWasm.Hosting.Build.JavaScript;
@@ -230,6 +231,32 @@ public sealed partial class PageEntryWriterTests
         Assert.Contains("stdout?: (line: string) => void;", types, StringComparison.Ordinal);
         Assert.Contains("export declare function open(options?: NetWasmPageOpenOptions): Promise<NetWasmPageModule>;", types,
             StringComparison.Ordinal);
+    }
+
+    // An edit replaces a hot-reload build's files under a page that stays, which reads what it opens each time it does.
+    [Theory]
+    [InlineData(false, "startup", "  return {0}openPage(Object.freeze({{ exports, options, startup }})));")]
+    [InlineData(true, "startup", "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, prefetched, startup }}))));")]
+    [InlineData(true, "files", "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, prefetched, files }}))));")]
+    public void AHotReloadBuildsModuleOpensTheLatestBuild(bool browser, string build, string opening)
+    {
+        using var directory = TemporaryDirectory.Create();
+        var output = Path.Combine(directory.Path, "Calculator.mjs");
+
+        new PageEntryWriter().WriteModule(new(
+            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output, Path.Combine(directory.Path, "Calculator.d.mts"), Exports)
+        {
+            OpensLatestBuild = true,
+            HostFiles = build == "files" ? [new("Calculator.wasm", "program", "aa", 1)] : null,
+            StartupLoad = browser ? new([], ["Calculator.wasm"]) : null,
+        });
+
+        var source = File.ReadAllText(output);
+        Assert.Contains(string.Format(CultureInfo.InvariantCulture, opening,
+            $"fetch(new URL(\"./startup.json\", import.meta.url), {{ cache: \"no-store\" }}).then(response => response.json()).then({build} => "),
+            source, StringComparison.Ordinal);
+        Assert.DoesNotContain("1111", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Calculator.wasm", source, StringComparison.Ordinal);
     }
 
     // A browser page's module imports the bundle when it loads, so the bundle, the runtime modules and the startup

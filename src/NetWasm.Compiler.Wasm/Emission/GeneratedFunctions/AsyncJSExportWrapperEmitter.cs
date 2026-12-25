@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.AsyncExports;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -21,7 +22,7 @@ internal sealed class AsyncJSExportWrapperEmitter(
     IAsyncExportCallEmitter calls,
     IJavaScriptValueFrameEmitter valueFrames,
     IAsyncExportHandleEmitter handles,
-    IAsyncExportFinalizerEmitter finalizers) : IAsyncJSExportWrapperEmitter
+    IRuntimeImportCallEmitter runtime) : IAsyncJSExportWrapperEmitter
 {
     private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IGeneratedFunctionWriterFactory _writers = writers ?? throw new ArgumentNullException(nameof(writers));
@@ -33,7 +34,7 @@ internal sealed class AsyncJSExportWrapperEmitter(
     private readonly IAsyncExportCallEmitter _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly IJavaScriptValueFrameEmitter _valueFrames = valueFrames ?? throw new ArgumentNullException(nameof(valueFrames));
     private readonly IAsyncExportHandleEmitter _handles = handles ?? throw new ArgumentNullException(nameof(handles));
-    private readonly IAsyncExportFinalizerEmitter _finalizers = finalizers ?? throw new ArgumentNullException(nameof(finalizers));
+    private readonly IRuntimeImportCallEmitter _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
 
     public byte[] Emit(
         MethodDefinitionModel method,
@@ -64,7 +65,7 @@ internal sealed class AsyncJSExportWrapperEmitter(
         });
         _handles.Emit(code, frame, runtimeImports, functionIndices.ManagedThrowFunction);
         if (hasFinalizers)
-            _finalizers.Emit(code, frame, runtimeImports);
+            _runtime.Emit(code, RuntimeImportSymbol.FinalizerSafepoint, runtimeImports);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)frame.HandleLocal)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return lease.Snapshots.Read();

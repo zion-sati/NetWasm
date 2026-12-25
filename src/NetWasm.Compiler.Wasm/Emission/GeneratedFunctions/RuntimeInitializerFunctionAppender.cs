@@ -13,10 +13,16 @@ internal sealed class RuntimeInitializerFunctionAppender(
     IStartupSnapshotFunctionEmitter snapshots,
     IRuntimeImportResolver runtimeImports) : IRuntimeInitializerFunctionAppender
 {
+    // The function that readies the runtime, whichever entry runs first, and the one that runs the module initializers too.
+    private const string StateInitializer = "runtime.initialize", EntryInitializer = "runtime.initialize-entry";
+
     private readonly IRuntimeInitializerFunctionEmitter _initializer = initializer ?? throw new ArgumentNullException(nameof(initializer));
     private readonly IEntryInitializerFunctionEmitter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IStartupSnapshotFunctionEmitter _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
     private readonly IRuntimeImportResolver _runtimeImports = runtimeImports ?? throw new ArgumentNullException(nameof(runtimeImports));
+
+    // Whether the function of that name only runs as a program starts.
+    internal static bool IsStartFunction(string name) => name is StateInitializer or EntryInitializer;
 
     public RuntimeInitializationPlan Append(IList<WasmFunctionDefinition> functions, int importCount, RuntimeInitializationPlan plan)
     {
@@ -24,7 +30,7 @@ internal sealed class RuntimeInitializerFunctionAppender(
         ArgumentOutOfRangeException.ThrowIfNegative(importCount);
         ArgumentNullException.ThrowIfNull(plan);
         // Initialization runs once per entry and is cold; inlining would copy it into every entry.
-        var state = Add("runtime.initialize", _initializer.Emit(plan));
+        var state = Add(StateInitializer, _initializer.Emit(plan));
         int? snapshot = null;
         if (plan.RuntimeImportSelection.IncludeStartupSnapshot)
         {
@@ -35,7 +41,7 @@ internal sealed class RuntimeInitializerFunctionAppender(
         // Without module initializers an entry needs only the state, so one function serves both.
         var entry = plan.ModuleInitializers.IsEmpty
             ? state
-            : Add("runtime.initialize-entry", _entries.Emit(state, plan.ModuleInitializers));
+            : Add(EntryInitializer, _entries.Emit(state, plan.ModuleInitializers));
         return plan with
         {
             InitializerFunctionIndex = entry,

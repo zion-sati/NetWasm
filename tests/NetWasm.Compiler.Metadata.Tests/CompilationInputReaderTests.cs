@@ -10,6 +10,7 @@ using System.Reflection.PortableExecutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 namespace NetWasm.Compiler.Metadata.Tests;
 
@@ -66,7 +67,7 @@ public sealed class CompilationInputReaderTests
         var assembly = ManagedAssemblyTestFactory.Parse("memory/Shapes.dll", image, AssemblyIdentityAliases.Empty,
             new StackKinds(), new NoNativeImports());
         var snapshot = new MetadataCompilationSnapshot([assembly], assembly.Identity, [], [], []);
-        return CompilationInputReaderFactory.Create().Read(snapshot, previous).Assemblies.Single();
+        return CompilationInputReaderFactory.Create().Read(snapshot, previous, ImmutableHashSet<string>.Empty).Assemblies.Single();
     }
 
     private static byte[] Image(string change = "")
@@ -182,6 +183,11 @@ public sealed class CompilationInputsTests
                 ["App::Helper"] = new("App", 0x06000002, new(9, 10)),
             }.ToFrozenDictionary(StringComparer.Ordinal),
             Items = new InputFingerprint[] { new(3, 4), new(3, 5) }.ToFrozenSet(),
+            Suspensions = new Dictionary<string, ImmutableArray<SuspensionPoint>>
+            {
+                ["App::Load"] = [new(1, "Call Fetch", "Frame: 0 local 1"), new(2, "Call Store", "Frame: ")],
+                ["App::Items"] = [new(-1, "", "")],
+            }.ToFrozenDictionary(StringComparer.Ordinal),
         };
 
         var read = CompilationInputsFormat.Read(CompilationInputsFormat.Write(inputs));
@@ -195,6 +201,26 @@ public sealed class CompilationInputsTests
             Assert.Equal(written.FlowSites, kept.FlowSites);
         }
         Assert.True(inputs.Items.SetEquals(read.Items));
+        Assert.Equal(["App::Items", "App::Load"], read.Suspensions.Keys.Order(StringComparer.Ordinal));
+        Assert.All(inputs.Suspensions, method => Assert.Equal(method.Value, read.Suspensions[method.Key]));
+    }
+
+    [Fact]
+    public void KeptDefinitionsReadBackAsTheyWereWritten()
+    {
+        var definitions = new Dictionary<DefinitionIdentity, KeptDefinition>
+        {
+            [new(new(1, 2), 0)] = new(0x06000001, null, new(3, 4)) { Annotations = new(5, 6) },
+            [new(new(1, 2), 1)] = new(0x06000007, "<Run>b__4_0", new(7, 8)),
+            [new(new(1, 2), 2)] = new(0x04000003, null, new(9, 8)) { IsBesideObject = true },
+        };
+        var app = Assembly("App", 1, (0x06000001, 5));
+        var inputs = new CompilationInputs([app with { Detail = app.Detail! with { Definitions = definitions.ToFrozenDictionary(), ModuleShape = new(9, 9) } }]);
+
+        var read = Assert.Single(CompilationInputsFormat.Read(CompilationInputsFormat.Write(inputs)).Assemblies).Detail!;
+
+        Assert.Equal(new(9, 9), read.ModuleShape);
+        Assert.Equal(definitions.OrderBy(static definition => definition.Key.Alike), read.Definitions.OrderBy(static definition => definition.Key.Alike));
     }
 
     // Bodies are written by token and contributions by name, whatever order their maps enumerate in, so the same inputs
@@ -210,6 +236,8 @@ public sealed class CompilationInputsTests
             {
                 Contributions = names.ToDictionary(name => name, Contribution).ToFrozenDictionary(StringComparer.Ordinal),
                 Items = tokens.Select(token => new InputFingerprint((ulong)token / 3, (ulong)token)).ToFrozenSet(),
+                Suspensions = names.ToDictionary(name => name, name => ImmutableArray.Create(new SuspensionPoint(1, name, "")))
+                    .ToFrozenDictionary(StringComparer.Ordinal),
             };
         var forward = Inputs(names, Enumerable.Range(0x06000001, 12));
         var backward = Inputs(names.Reverse(), Enumerable.Range(0x06000001, 12).Reverse());
@@ -226,9 +254,12 @@ public sealed class CompilationInputsTests
     [InlineData("version")]
     [InlineData("assemblies")]
     [InlineData("bodies")]
+    [InlineData("definitions")]
     [InlineData("contributions")]
     [InlineData("sites")]
     [InlineData("items")]
+    [InlineData("waiting")]
+    [InlineData("places")]
     [InlineData("truncated")]
     public void InputsThatAreNotTheseReadAsNone(string damage)
     {
@@ -236,10 +267,13 @@ public sealed class CompilationInputsTests
         {
             Contributions = new Dictionary<string, MethodContributionRecord> { ["A"] = new("A", 1, new(1, 1)) }
                 .ToFrozenDictionary(StringComparer.Ordinal),
+            Suspensions = new Dictionary<string, ImmutableArray<SuspensionPoint>> { ["A"] = [new(1, "", "")] }.ToFrozenDictionary(StringComparer.Ordinal),
         });
         // Magic, version and count; the name "App" (length-prefixed), content (16), detail flag,
         // shape (16), then the body count.
         var bodies = 12 + 4 + 16 + 1 + 16;
+        // Their count (4), the name "A" (2), its place count (4), and the place: its state (4) and two empty texts.
+        const int Waiting = 4 + 2 + 4 + 4 + 1 + 1;
         bytes = damage switch
         {
             "short" => bytes[..8],
@@ -247,12 +281,16 @@ public sealed class CompilationInputsTests
             "version" => Patched(bytes, 4, 99),
             "assemblies" => Patched(bytes, 8, -1),
             "bodies" => Patched(bytes, bodies, -1),
+            // After the body count, the one body's token (4) and fingerprint (16), and the module's shape (16).
+            "definitions" => Patched(bytes, bodies + 4 + 4 + 16 + 16, -1),
             // The contribution count, before the one contribution: its name "A" and assembly "A" (2 bytes each),
-            // token (4), fingerprint (16) and site count (4), and the item count (4).
-            "contributions" => Patched(bytes, bytes.Length - 4 - 2 - 2 - 4 - 16 - 4 - 4, -1),
+            // token (4), fingerprint (16) and site count (4), the item count (4) and the methods that wait.
+            "contributions" => Patched(bytes, bytes.Length - Waiting - 4 - 2 - 2 - 4 - 16 - 4 - 4, -1),
             // The site count of that contribution.
-            "sites" => Patched(bytes, bytes.Length - 8, -1),
-            "items" => Patched(bytes, bytes.Length - 4, -1),
+            "sites" => Patched(bytes, bytes.Length - Waiting - 8, -1),
+            "items" => Patched(bytes, bytes.Length - Waiting - 4, -1),
+            "waiting" => Patched(bytes, bytes.Length - Waiting, -1),
+            "places" => Patched(bytes, bytes.Length - Waiting + 4 + 2, -1),
             _ => bytes[..^5],
         };
 

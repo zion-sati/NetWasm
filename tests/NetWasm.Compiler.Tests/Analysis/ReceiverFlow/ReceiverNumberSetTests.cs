@@ -84,4 +84,32 @@ public sealed class ReceiverNumberSetTests
         Assert.False(set.Contains(0));
         Assert.False(set.Contains(40_000));
     }
+
+    // The numbers one set has and another lacks, ascending, whichever of the two are listed or bits and however far
+    // each reaches; the other may gain each number as it is given.
+    [Theory]
+    [InlineData(new[] { 39_999, 64, 7 }, new[] { 64 })]
+    [InlineData(new[] { 39_999, 64, 7 }, new int[0])]
+    [InlineData(new int[0], new[] { 3 })]
+    [InlineData(new[] { 0, 1, 2, 63, 64, 65, 130 }, new[] { 1, 64 })]
+    [InlineData(new[] { 0, 1, 2, 63, 64, 65, 130 }, new[] { 2, 20_000 })]
+    [InlineData(new[] { 39_999, 7 }, new[] { 0, 1, 2, 7 })]
+    public void GivesTheNumbersAnotherSetLacksInOrder(int[] held, int[] known)
+    {
+        var set = new ReceiverNumberSet();
+        foreach (var number in held) set.Add(number);
+        var other = new ReceiverNumberSet();
+        foreach (var number in known) other.Add(number);
+
+        var given = new List<int>();
+        foreach (var number in set.Beyond(other))
+        {
+            given.Add(number);
+            Assert.True(other.Add(number));
+        }
+
+        Assert.Equal(held.Except(known).Order(), given);
+        Assert.Empty(set.Beyond(other));
+        Assert.Throws<ArgumentNullException>(() => set.Beyond(null!));
+    }
 }

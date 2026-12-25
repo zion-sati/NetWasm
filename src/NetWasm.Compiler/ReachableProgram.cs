@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Generic;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
@@ -10,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler;
 
@@ -41,6 +43,9 @@ public sealed record ReachableProgram(
     // The writes the unwritten-field folds read every other field's loads as their defaults by, where they ran. A later
     // compile's early cutoff declines an edited method that reads a field they folded. Null where the folds did not run.
     internal Analysis.Constants.ProgramFieldWrites? FieldWrites { get; init; }
+
+    // The numbers of the running program this one takes the place of.
+    public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
 
     // The methods whose bodies the compile ran to compute a call of constants.
     internal ImmutableHashSet<EntityKey> EvaluatedMethods { get; init; } = [];
@@ -90,6 +95,10 @@ public sealed record ReachableProgram(
     // The items any analyzed method adds to the program, in a hot-reload build; empty in any other.
     internal IReadOnlySet<Metadata.Inputs.InputFingerprint> Items { get; init; } =
         ImmutableHashSet<Metadata.Inputs.InputFingerprint>.Empty;
+
+    // Where calls of the methods an edit may change can wait (ISuspensionCollector), in a hot-reload build; empty in any other.
+    internal FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Suspensions { get; init; } =
+        FrozenDictionary<string, ImmutableArray<SuspensionPoint>>.Empty;
 
     public IReadOnlyDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; init; } =
         ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite>.Empty;
@@ -189,6 +198,10 @@ public sealed record ReachableProgram(
     // Methods generated code calls rather than IL (an expander's, an import binding's, managed.throw's getters), by
     // canonical name: their arguments come from code no method body shows.
     public ImmutableHashSet<string> GeneratedCallees { get; init; } = [];
+
+    // The methods whose bodies the analysis rewrote on what the whole program does or never does, by canonical name. An edit
+    // may change that.
+    public ImmutableHashSet<string> ReducedMethods { get; init; } = [];
 
     // What the analysis answered to the questions its fact reducers fold (IProgramFactRecorder).
     internal ProgramFactAnswers? Facts { get; init; }
