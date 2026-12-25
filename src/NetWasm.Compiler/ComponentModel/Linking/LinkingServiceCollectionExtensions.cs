@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel.Debugging;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Optimization;
@@ -13,6 +11,8 @@ using NetWasm.Compiler.ComponentModel.Merging;
 using NetWasm.Compiler.ComponentModel.NativeLibraries;
 using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.ComponentModel.Linking;
 
@@ -58,7 +58,7 @@ internal static class LinkingServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IComponentCoreModuleOptimizer>(provider => new ReportingComponentCoreModuleOptimizer(
             provider.GetRequiredService<ComponentCoreModuleOptimizer>(),
-            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ReportingComponentCoreModuleOptimizer>>(),
+            provider.GetRequiredService<NetWasm.Extensions.Logging.ILogger<ReportingComponentCoreModuleOptimizer>>(),
             provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<INetWasmHostComponentShimWriter, PortableCommandHostComponentShimWriter>();
         services.AddSingleton<IManagedExecutableComponentAdapterWriter>(provider =>

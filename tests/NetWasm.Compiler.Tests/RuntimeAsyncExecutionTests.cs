@@ -6,11 +6,11 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;

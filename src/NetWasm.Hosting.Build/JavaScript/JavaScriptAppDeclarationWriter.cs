@@ -16,15 +16,10 @@ internal sealed class JavaScriptAppDeclarationWriter : IJavaScriptAppDeclaration
     {
         ArgumentNullException.ThrowIfNull(exports);
         var source = new StringBuilder();
-        source.AppendLine("export interface NetWasmPagePlatformHooks {");
-        source.AppendLine("  now?: () => number;");
-        source.AppendLine("  random?: (bytes: Uint8Array) => void;");
-        source.AppendLine("}");
         source.AppendLine("export interface NetWasmPageOpenOptions {");
         source.AppendLine("  environment?: Record<string, string>;");
         source.AppendLine("  modules?: Record<string, object>;");
         source.AppendLine("  onNotification?: (value: { operation: string; arguments: unknown[] }) => void | Promise<void>;");
-        source.AppendLine("  platform?: NetWasmPagePlatformHooks;");
         source.AppendLine("  stderr?: (line: string) => void;");
         source.AppendLine("  stdout?: (line: string) => void;");
         source.AppendLine("}");

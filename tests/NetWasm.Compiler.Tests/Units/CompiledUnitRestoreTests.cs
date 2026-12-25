@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Globalization;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Units;

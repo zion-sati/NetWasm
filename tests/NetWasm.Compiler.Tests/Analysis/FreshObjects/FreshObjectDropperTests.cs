@@ -33,6 +33,10 @@ public sealed class FreshObjectDropperTests
     }
 
     [Fact]
+    public void NoSlotMayHoldADroppedObject() =>
+        Assert.Equal("l1?o2 o2{}", _dropper.Drop(State().MaybeIn(1, (false, 0), (false, 1)).MaybeIn(2, (false, 1)).With(1).With(2), Object(1)).Text());
+
+    [Fact]
     public void AnythingElseChangesNothing()
     {
         var state = State(Object(1)).With(1);

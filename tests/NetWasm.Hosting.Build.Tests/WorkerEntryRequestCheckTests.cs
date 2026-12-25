@@ -12,33 +12,25 @@ public sealed class WorkerEntryRequestCheckTests
     private static readonly string Module = Path.Combine(Root, "module.mjs");
 
     private static WorkerHostEntryRequest Host => new(
-        Root, Path.Combine(Root, "worker.mjs"), [], ["app"], [], ["wall"], "allowAll", true, [], false);
+        Root, Path.Combine(Root, "worker.mjs"), [], ["app"], [], Path.Combine(Root, "program.mjs"));
 
     private static WorkerClientEntryRequest Client => new(
-        Root, "worker.mjs", new string('a', 64), new string('b', 64), Path.Combine(Root, "client.mjs"),
-        Path.Combine(Root, "client.d.mts"), [new("run", ["i4"], "i4", null)]);
+        Root, "worker.mjs", Path.Combine(Root, "client.mjs"), Path.Combine(Root, "client.d.mts"),
+        [new("run", ["i4"], "i4", null)], [new("App.wasm", "program", "aa", 1)]);
 
     public static TheoryData<string, WorkerHostEntryRequest> InvalidHosts => new()
     {
-        { "no imports", Host with { Imports = default } },
+        { "no modules", Host with { Modules = default } },
         { "no arguments", Host with { Arguments = default } },
         { "no environment", Host with { Environment = default } },
-        { "no required modules", Host with { RequiredImportModules = default } },
-        { "no clocks", Host with { Clocks = default } },
-        { "network", Host with { Network = "some" } },
         { "argument with a null character", Host with { Arguments = ["a\0"] } },
         { "variable without a name", Host with { Environment = [new(" ", "")] } },
         { "name with a null character", Host with { Environment = [new("a\0", "")] } },
         { "value with a null character", Host with { Environment = [new("a", "\0")] } },
         { "variable twice", Host with { Environment = [new("a", "1"), new("a", "2")] } },
-        { "clock", Host with { Clocks = ["sundial"] } },
-        { "clock twice", Host with { Clocks = ["wall", "wall"] } },
-        { "module twice", Host with { Imports = [new("app", Module, ["f"]), new("app", Module, ["f"])] } },
-        { "no function list", Host with { Imports = [new("app", Module, default)] } },
-        { "no functions", Host with { Imports = [new("app", Module, [])] } },
-        { "function without a name", Host with { Imports = [new("app", Module, [" "])] } },
-        { "function twice", Host with { Imports = [new("app", Module, ["f", "f"])] } },
-        { "relative module", Host with { Imports = [new("app", "module.mjs", ["f"])] } },
+        { "module twice", Host with { Modules = [new("app", Module), new("app", Module)] } },
+        { "relative module", Host with { Modules = [new("app", "module.mjs")] } },
+        { "relative program", Host with { ProgramPath = "program.mjs" } },
         { "no root", Host with { HostingJavaScriptRoot = " " } },
     };
 
@@ -46,10 +38,9 @@ public sealed class WorkerEntryRequestCheckTests
     {
         { "worker in a folder", Client with { WorkerFileName = "a/worker.mjs" } },
         { "no worker", Client with { WorkerFileName = " " } },
-        { "fingerprint", Client with { BuildFingerprint = "a" } },
-        { "digest", Client with { ManifestSha256 = "b" } },
         { "no export list", Client with { Exports = default } },
         { "no exports", Client with { Exports = [] } },
+        { "no file list", Client with { HostFiles = default } },
         { "no program", Client with { HostFiles = [] } },
         { "relative declarations", Client with { DeclarationPath = "client.d.mts" } },
     };
@@ -87,6 +78,6 @@ public sealed class WorkerEntryRequestCheckTests
         var writer = new WorkerEntryWriter();
 
         Assert.Throws<InvalidTaskInputException>(
-            () => writer.WriteHost(Host with { Imports = [new(module, Module, ["f"])] }));
+            () => writer.WriteHost(Host with { Modules = [new(module, Module)] }));
     }
 }

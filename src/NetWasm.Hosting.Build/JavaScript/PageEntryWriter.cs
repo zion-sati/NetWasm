@@ -4,7 +4,6 @@
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using NetWasm.Hosting.Build;
 
 namespace NetWasm.Hosting.Build.JavaScript;
@@ -15,19 +14,9 @@ public sealed record PageHostEntryRequest(
     ImmutableArray<BrowserJavaScriptModule> Modules,
     ImmutableArray<string> Arguments,
     ImmutableArray<WorkerEnvironmentVariable> Environment,
-    ImmutableArray<string> Clocks,
-    string Network,
-    bool Randomness,
-    ImmutableArray<string> RequiredImportModules,
-    bool ValidateDeploymentManifest,
+    string ProgramPath,
     PageHostPlatform Platform = PageHostPlatform.Browser)
 {
-    /// <summary>
-    /// The JavaScript module generated for this program, which its host is then built around; null for the host that
-    /// serves any program.
-    /// </summary>
-    public string? ProgramPath { get; init; }
-
     /// <summary>Whether the program of a generated host uses files, which JavaScript may then mount.</summary>
     public bool FileMounts { get; init; }
 
@@ -50,26 +39,19 @@ public enum PageHostPlatform
 
 public sealed record PageModuleRequest(
     string PageFileName,
-    string BuildFingerprint,
-    string ManifestSha256,
     string OutputPath,
     string DeclarationPath,
-    ImmutableArray<WorkerJavaScriptExport> Exports)
+    ImmutableArray<WorkerJavaScriptExport> Exports,
+    ImmutableArray<PageHostFile> HostFiles)
 {
     /// <summary>Whether the page host has file mounts (#142) to re-export: it links wasi:filesystem.</summary>
     public bool FileMounts { get; init; }
 
     /// <summary>
-    /// The files a browser page starts downloading as soon as the module loads, or null for Node.js code, which
-    /// imports the page bundle statically.
+    /// Whether the module starts downloading the page bundle and the program's files as soon as it loads, as a browser
+    /// page's does; Node.js code imports the bundle statically.
     /// </summary>
-    public PageStartupLoad? StartupLoad { get; init; }
-
-    /// <summary>
-    /// The files of a generated host, which the module lists for it; null for the host that reads them from
-    /// <c>deployment.json</c>.
-    /// </summary>
-    public ImmutableArray<PageHostFile>? HostFiles { get; init; }
+    public bool StartsDownloads { get; init; }
 
     /// <summary>
     /// Whether it opens the build its site has then, as <c>startup.json</c> says, and not the one it was written with.
@@ -87,13 +69,6 @@ public sealed record PageHostFile(string Name, string Kind, string Sha256, long 
     public const string LazyPiece = "lazy-piece";
 }
 
-/// <summary>
-/// What a browser page's module downloads in one round trip before the runtime starts: the runtime's module files
-/// (preloaded beside the page bundle) and the deployment files the runtime fetches at every startup (prefetched,
-/// beside <c>deployment.json</c>), each a URL relative to the module.
-/// </summary>
-public sealed record PageStartupLoad(ImmutableArray<string> RuntimeModules, ImmutableArray<string> DeploymentFiles);
-
 public interface IPageEntryWriter
 {
     /// <summary>Writes the page host entry that is bundled into the deployment.</summary>
@@ -103,7 +78,7 @@ public interface IPageEntryWriter
     void WriteModule(PageModuleRequest request);
 }
 
-public sealed partial class PageEntryWriter : IPageEntryWriter
+public sealed class PageEntryWriter : IPageEntryWriter
 {
     private readonly IJavaScriptAppDeclarationWriter _declarations;
     private readonly IJavaScriptExportValidator _validator;
@@ -116,18 +91,15 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             new JavaScriptExportValidator(
                 JavaScriptExportReservedNames.Page,
                 new PageUnsupportedJavaScriptExportDescriber()),
-            new PageHostSourceWriter(
-                new GeneralPageHostWriter(),
-                new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>
-                {
-                    [PageHostPlatform.Browser] = new GeneratedPageHostWriter("host-page-browser.mjs"),
-                    [PageHostPlatform.Node] = new GeneratedPageHostWriter("host-page-node.mjs"),
-                    [PageHostPlatform.Custom] = new CustomHostSourceWriter(),
-                    [PageHostPlatform.Command] = new CommandHostSourceWriter(),
-                    [PageHostPlatform.Local] = new LocalHostSourceWriter(),
-                })),
-            new PageModuleBuildWriter(new ManifestPageBuildWriter(), new ListedPageBuildWriter(new HostFileListWriter()),
-                new LatestPageBuildWriter("startup"), new LatestPageBuildWriter("files")))
+            new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>
+            {
+                [PageHostPlatform.Browser] = new GeneratedPageHostWriter("host-page-browser.mjs"),
+                [PageHostPlatform.Node] = new GeneratedPageHostWriter("host-page-node.mjs"),
+                [PageHostPlatform.Custom] = new CustomHostSourceWriter(),
+                [PageHostPlatform.Command] = new CommandHostSourceWriter(),
+                [PageHostPlatform.Local] = new LocalHostSourceWriter(),
+            }),
+            new PageModuleBuildWriter(new ListedPageBuildWriter(new HostFileListWriter()), new LatestPageBuildWriter()))
     {
     }
 
@@ -155,7 +127,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         var exports = request.Exports.OrderBy(export => export.Name, StringComparer.Ordinal).ToArray();
         var page = Json("./" + request.PageFileName);
         var source = new StringBuilder();
-        if (request.StartupLoad is null)
+        if (!request.StartsDownloads)
         {
             source.Append("import { openPage } from ").Append(page).AppendLine(";");
             if (request.FileMounts)
@@ -168,7 +140,7 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         source.Append(build.Source);
         source.Append("const exports = Object.freeze(")
             .Append(JsonSerializer.Serialize([.. exports.Select(export => export.Name)], HostingBuildJsonContext.Default.StringArray)).AppendLine(");");
-        if (request.StartupLoad is null)
+        if (!request.StartsDownloads)
         {
             source.AppendLine("export function open(options) {");
             source.Append("  return ").Append(Read(build, $"openPage(Object.freeze({{ exports, options, {build.Name} }}))")).AppendLine(";");
@@ -176,32 +148,28 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         }
         else
         {
-            AppendStartupLoad(source, "./" + request.PageFileName, request.StartupLoad.RuntimeModules, build, request.FileMounts);
+            AppendDownloads(source, "./" + request.PageFileName, build, request.FileMounts);
         }
         Write(request.OutputPath, source.ToString());
         Write(request.DeclarationPath, Declaration(exports, request.FileMounts));
     }
 
     // The module imports the page bundle when it loads instead of statically, so its own code runs at once and
-    // starts every startup download together: the bundle and the runtime modules it imports (modulepreload links,
-    // which a static import chain would discover one level at a time), and the deployment files the runtime fetches
-    // next, which open() hands to the runtime to verify and use.
-    private static void AppendStartupLoad(
+    // starts every startup download together: the bundle (a modulepreload link), and the files the host reads next,
+    // which open() hands to it to verify and use.
+    private static void AppendDownloads(
         StringBuilder source,
         string page,
-        ImmutableArray<string> runtimeModules,
         PageModuleBuild build,
         bool fileMounts)
     {
         source.Append("const page = import(").Append(Json(page)).AppendLine(");");
         source.AppendLine("page.catch(() => {});");
         source.AppendLine("if (typeof document !== \"undefined\" && document.head !== null) {");
-        source.Append("  for (const path of ").Append(JsonArray([page, .. runtimeModules])).AppendLine(") {");
-        source.AppendLine("    const link = document.createElement(\"link\");");
-        source.AppendLine("    link.rel = \"modulepreload\";");
-        source.AppendLine("    link.href = new URL(path, import.meta.url).href;");
-        source.AppendLine("    document.head.append(link);");
-        source.AppendLine("  }");
+        source.AppendLine("  const link = document.createElement(\"link\");");
+        source.AppendLine("  link.rel = \"modulepreload\";");
+        source.Append("  link.href = new URL(").Append(Json(page)).AppendLine(", import.meta.url).href;");
+        source.AppendLine("  document.head.append(link);");
         source.AppendLine("}");
         source.AppendLine("const prefetched = new Map();");
         source.Append("for (const path of ").Append(JsonArray([.. build.Downloads])).AppendLine(") {");
@@ -247,17 +215,13 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
     private static void ValidateHost(PageHostEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ValidateAbsolutePaths(request.HostingJavaScriptRoot, request.OutputPath);
+        ValidateAbsolutePaths(request.HostingJavaScriptRoot, request.OutputPath, request.ProgramPath);
         if (request.Modules.IsDefault || request.Arguments.IsDefault || request.Environment.IsDefault
-            || request.RequiredImportModules.IsDefault
-            || request.Clocks.IsDefault || request.Network is not ("allowAll" or "denyAll")
             || request.Arguments.Any(argument => argument.Contains('\0'))
             || request.Environment.Any(variable => string.IsNullOrWhiteSpace(variable.Name)
                 || variable.Name.Contains('\0') || variable.Value.Contains('\0'))
             || request.Environment.Select(variable => variable.Name).Distinct(StringComparer.Ordinal).Count()
-                != request.Environment.Length
-            || request.Clocks.Any(clock => clock is not ("wall" or "monotonic"))
-            || request.Clocks.Distinct(StringComparer.Ordinal).Count() != request.Clocks.Length)
+                != request.Environment.Length)
         {
             throw new ArgumentException("Page host configuration is invalid.", nameof(request));
         }
@@ -282,24 +246,13 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
         ValidateAbsolutePaths(request.OutputPath, request.DeclarationPath);
         if (string.IsNullOrWhiteSpace(request.PageFileName)
             || Path.GetFileName(request.PageFileName) != request.PageFileName
-            || !DigestPattern().IsMatch(request.BuildFingerprint)
-            || !DigestPattern().IsMatch(request.ManifestSha256)
             || request.Exports.IsDefaultOrEmpty
-            || request.HostFiles is { } files && files.Count(file => file.Kind == "program") != 1
-            || request.StartupLoad is { } load && (!IsRelativeUrlList(load.RuntimeModules)
-                || !IsRelativeUrlList(load.DeploymentFiles)
-                || load.DeploymentFiles.Contains(DeploymentFileNames.Manifest, StringComparer.Ordinal)))
+            || request.HostFiles.IsDefault || request.HostFiles.Count(file => file.Kind == "program") != 1)
         {
             throw new ArgumentException("Page module publication contract is invalid.", nameof(request));
         }
         _validator.Validate(request.Exports);
     }
-
-    // Distinct URLs relative to the module: a file name, or ./ or ../ segments and a path.
-    private static bool IsRelativeUrlList(ImmutableArray<string> values) =>
-        !values.IsDefault
-        && values.All(value => RelativeUrlPattern().IsMatch(value))
-        && values.Distinct(StringComparer.Ordinal).Count() == values.Length;
 
     private static void ValidateAbsolutePaths(params string[] paths)
     {
@@ -322,10 +275,4 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
             source.ReplaceLineEndings("\n"),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
-
-    [GeneratedRegex("^[0-9a-f]{64}$", RegexOptions.CultureInvariant)]
-    private static partial Regex DigestPattern();
-
-    [GeneratedRegex("^(\\./|(\\.\\./)+)?[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$", RegexOptions.CultureInvariant)]
-    private static partial Regex RelativeUrlPattern();
 }

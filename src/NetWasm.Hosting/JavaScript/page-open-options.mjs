@@ -3,7 +3,7 @@
 
 import { assertPlainDataObject } from "./plain-data-object.mjs";
 
-const optionNames = new Set(["environment", "modules", "onNotification", "platform", "stderr", "stdout"]);
+const optionNames = new Set(["environment", "modules", "onNotification", "stderr", "stdout"]);
 const platformHookNames = new Set(["now", "random"]);
 
 // The options a program passed to open(), checked.

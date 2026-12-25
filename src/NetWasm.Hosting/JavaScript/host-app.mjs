@@ -3,7 +3,7 @@
 
 // Starts the app of one generated host from its compiled module and files, wherever those came from.
 
-import { selectClock, selectRandom } from "./host-platform-hooks.mjs";
+import { fillWithRandom, readSystemTime } from "./host-system-values.mjs";
 import { assertSameInterface } from "./host-interface-check.mjs";
 import { openHostSession } from "./host-session.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
@@ -52,8 +52,8 @@ export function createHostAppFactory({ quietTimer, requestIdle }) {
             files: files.byName,
             hostFiles,
             modules: consumerModules,
-            now: selectClock(options.platform?.now),
-            random: selectRandom(options.platform?.random),
+            now: readSystemTime,
+            random: fillWithRandom,
             stderr: stderr.sink.write,
             stdout: stdout.sink.write,
           },

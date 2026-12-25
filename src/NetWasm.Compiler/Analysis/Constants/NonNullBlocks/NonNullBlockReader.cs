@@ -71,6 +71,9 @@ internal sealed class NonNullBlockReader(
                     stack[^1] = new([], identities++);
                     break;
                 case CilOperation.NewObject when target is not null:
+                    // The object a new delegate is made over, below the method's address.
+                    if (target.Signature.ParameterTypes is [CliValueKind.ManagedReference, CliValueKind.NativeInt] &&
+                        stack[^2].Needs is { IsEmpty: true }) (receivers ??= []).Add(instruction.Offset);
                     stack.RemoveRange(stack.Count - target.Signature.ParameterTypes.Length, target.Signature.ParameterTypes.Length);
                     stack.Add(new(target.DeclaringType.IsValueType ? null : [], identities++));
                     break;

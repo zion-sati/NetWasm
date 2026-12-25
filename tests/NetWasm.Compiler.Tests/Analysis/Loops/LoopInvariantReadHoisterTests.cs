@@ -157,7 +157,7 @@ public sealed class LoopInvariantReadHoisterTests
     private static LoopInvariantReadHoister Hoister(Script script, RoslynLoop[] loops, bool enabled = true, IEntryObjectSlotReader? entry = null)
     {
         var facts = new Facts();
-        return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
+        return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new FieldStorageClassifier(), FieldStoreFixtures.Places(facts, facts), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
             new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new Loops(loops), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), script,
             script, script, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), entry ?? NoEntryObjects.Instance, enabled);
     }

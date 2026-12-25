@@ -3,8 +3,8 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
-using Microsoft.Extensions.Logging;
-using ILogger = Microsoft.Extensions.Logging.ILogger;
+using NetWasm.Extensions.Logging;
+using ILogger = NetWasm.Extensions.Logging.ILogger;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 

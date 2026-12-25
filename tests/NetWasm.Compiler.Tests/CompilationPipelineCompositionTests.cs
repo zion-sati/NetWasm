@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using System;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
@@ -12,6 +11,7 @@ using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 using NetWasm.Compiler.Validation;

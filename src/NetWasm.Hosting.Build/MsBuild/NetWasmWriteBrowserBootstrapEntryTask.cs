@@ -23,8 +23,6 @@ public sealed class NetWasmWriteBrowserBootstrapEntryTask : Microsoft.Build.Util
     [Required] public string HostingBrowserModulePath { get; set; } = string.Empty;
     [Required] public string OutputPath { get; set; } = string.Empty;
     public ITaskItem[] Modules { get; set; } = [];
-    // Whether a page may call executeNetWasm with a request of its own.
-    public bool ExportsExecution { get; set; } = true;
 
     public override bool Execute()
     {
@@ -34,10 +32,7 @@ public sealed class NetWasmWriteBrowserBootstrapEntryTask : Microsoft.Build.Util
                 Path.GetFullPath(HostingBrowserModulePath),
                 Path.GetFullPath(OutputPath),
                 [.. Modules.Select(module => new BrowserJavaScriptModule(
-                    module.GetMetadata("Module"), Path.GetFullPath(module.ItemSpec)))])
-            {
-                ExportsExecution = ExportsExecution,
-            });
+                    module.GetMetadata("Module"), Path.GetFullPath(module.ItemSpec)))]));
             return true;
         }
         catch (Exception exception)

@@ -307,6 +307,22 @@ public sealed class SdkRoutingTests
         Assert.Equal(0, project.RunTarget("NetWasmSdkValidateJavaScriptHosts").ExitCode);
     }
 
+    // The host reads no deployment manifest, so the property that had it checked does nothing.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("<NetWasmValidateDeploymentManifest>false</NetWasmValidateDeploymentManifest>", true)]
+    public void AskingForTheManifestCheckWarns(string property, bool warns)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>JsModule</OutputType>
+            {property}
+            """);
+        var (exitCode, output) = project.RunTarget("NetWasmSdkValidateJavaScriptHosts");
+        Assert.Equal(0, exitCode);
+        Assert.Equal(warns, output.Contains("warning NWSDK134", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(";")]
     [InlineData("tab")]
@@ -995,15 +1011,7 @@ public sealed class SdkRoutingTests
             toolchainTargets,
             StringComparison.Ordinal);
         Assert.Contains(
-            "'$(NetWasmRawWasm)' == 'true'\">$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'launcher-raw.mjs'))",
-            toolchainTargets,
-            StringComparison.Ordinal);
-        Assert.Contains(
             "'launcher-component.mjs'",
-            toolchainTargets,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "'browser-raw-bootstrap.mjs'",
             toolchainTargets,
             StringComparison.Ordinal);
         Assert.Contains(
@@ -1367,25 +1375,6 @@ public sealed class SdkRoutingTests
         Assert.Equal("false", release.Property("NetWasmManagedStackTrace"));
         Assert.Equal("false", debugOptOut.Property("NetWasmManagedStackTrace"));
         Assert.Equal("true", releaseOptIn.Property("NetWasmManagedStackTrace"));
-    }
-
-    [Fact]
-    public void ReleaseHostsTrustTheirDigestPinnedDeploymentManifestUnlessAsked()
-    {
-        using var debug = EvaluationProject.Create(
-            "<TargetFramework>netwasm0.1</TargetFramework>",
-            configuration: "Debug",
-            includeCompilerTargets: true);
-        using var release = EvaluationProject.Create(
-            "<TargetFramework>netwasm0.1</TargetFramework>",
-            includeCompilerTargets: true);
-        using var releaseOptIn = EvaluationProject.Create(
-            "<TargetFramework>netwasm0.1</TargetFramework><NetWasmValidateDeploymentManifest>true</NetWasmValidateDeploymentManifest>",
-            includeCompilerTargets: true);
-
-        Assert.Equal("true", debug.Property("NetWasmValidateDeploymentManifest"));
-        Assert.Equal("false", release.Property("NetWasmValidateDeploymentManifest"));
-        Assert.Equal("true", releaseOptIn.Property("NetWasmValidateDeploymentManifest"));
     }
 
     [Fact]
@@ -2236,7 +2225,6 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmRandomness=$(NetWasmRandomness)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmGrantWorkingDirectory=$(NetWasmGrantWorkingDirectory)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmGrantTemporaryDirectory=$(NetWasmGrantTemporaryDirectory)" />
-                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmValidateDeploymentManifest=$(NetWasmValidateDeploymentManifest)" />
                     <Message Importance="High" Text="__NETWASM_PROP__RunWorkingDirectory=$(RunWorkingDirectory)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStackTrace=$(NetWasmManagedStackTrace)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmStructuredDiagnostics=$(NetWasmStructuredDiagnostics)" />

@@ -4,8 +4,6 @@
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using System;
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
@@ -28,6 +26,8 @@ using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.ExactArrayStores;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 

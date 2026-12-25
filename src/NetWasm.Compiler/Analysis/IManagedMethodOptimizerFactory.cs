@@ -39,5 +39,7 @@ internal interface IManagedMethodOptimizerFactory
         // What a fused method does with the delegates it holds (HeldDelegateRulesFactory); needed where objects fuse.
         IMethodRewriteRule[]? heldDelegates = null,
         // Whether a counted loop that only adds up becomes the values it leaves.
-        bool computesLoopFinalValues = false);
+        bool computesLoopFinalValues = false,
+        // Tells a delegate's constructor, so that a delegate nothing uses is not made.
+        IDelegateMethodClassifier? delegateMethods = null);
 }

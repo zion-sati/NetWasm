@@ -146,9 +146,10 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // run once per value in a row, again values a loop (branching computations among them)
         // does not change, which the unrolled values leave, loops copied without null checks where a test finds none of
         // their reads of a reference plus their counter at address 0, those reads of a reference plus
-        // a loop's counter, loop reloads of an element the loop itself stores, stores to one field on both arms of an if,
+        // a loop's counter, span reads that RVA data answers, before a loop keeps the span's fields in locals, loop reloads of
+        // an element or a field the loop itself stores, stores to one field on both arms of an if,
         // field reads of values an earlier read found, remainders of values a
-        // division divided, span reads that RVA data answers, vectors, shuffle indices and copy lengths inlining left
+        // division divided, vectors, shuffle indices and copy lengths inlining left
         // constant, and loops copied behind a test of the locals and arguments they never change, whose accesses of
         // those then need no null check. A static method's tail calls of itself loop just before that copying, after the
         // loop rules, which follow the loops a compiler writes, and before the proofs, which then see the loop. The entry
@@ -161,7 +162,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // bounds proof and then proves the new body again. Last, the proof that an earlier access of the same type
         // initialized a static field's type.
         return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_arrayInduction.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_deadLoops.Rewrite(_deadValues.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(_selfTailCalls.Rewrite(
-            _constantVectors.Rewrite(_rvaSpans.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_invariantExpressions.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
+            _constantVectors.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_rvaSpans.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_invariantExpressions.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
                 _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized))))))))))))))))))))))))))))))))))))))));
     }
 }

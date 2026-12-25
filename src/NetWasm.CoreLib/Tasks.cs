@@ -1671,7 +1671,7 @@ namespace System.Threading.Tasks
                 return TaskResultCache<TResult>.DefaultTask;
             }
 
-            return TaskCache.CreateCacheableTask(result);
+            return new Task<TResult>(result);
         }
 
         private static bool IsDefaultResult<TResult>(TResult result)

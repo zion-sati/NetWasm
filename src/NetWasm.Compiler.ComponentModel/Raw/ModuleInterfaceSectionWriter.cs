@@ -42,7 +42,7 @@ public sealed class ModuleInterfaceSectionWriter : IModuleInterfaceSectionWriter
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Append(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
         Append(host.HostVersion);
-        // A module whose types this reader does not know has the general host, which reads the manifest itself.
+        // No host is generated for a module whose types this reader does not know, so only its manifest tells it from another.
         foreach (var import in _imports.Read(module) ?? [])
         {
             Append(import.Identity.Module);

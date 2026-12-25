@@ -2,20 +2,11 @@
   <PropertyGroup>
     <TargetFramework>netwasm0.1</TargetFramework>
     <OutputType>JsModule</OutputType>
-    <NetWasmJavaScriptHosts>page;node</NetWasmJavaScriptHosts>
-    <NetWasmJavaScriptHosts Condition="'$(HostBehaviorGenerated)' == 'true'">page;node;custom</NetWasmJavaScriptHosts>
-    <!-- How app.mjs opens the module. -->
-    <HostBehaviorOpeners>open-page.mjs</HostBehaviorOpeners>
-    <HostBehaviorOpeners Condition="'$(HostBehaviorGenerated)' == 'true'">open-page-and-custom.mjs</HostBehaviorOpeners>
-    <!-- What the cases give open() with modules. -->
-    <HostBehaviorSupplied>supplied.mjs</HostBehaviorSupplied>
-    <HostBehaviorSupplied Condition="'$(HostBehaviorGenerated)' == 'true'">supplied-generated.mjs</HostBehaviorSupplied>
+    <NetWasmJavaScriptHosts>page;node;custom</NetWasmJavaScriptHosts>
     <AssemblyName>HostBehavior</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <!-- The app that serves its own WASI functions, which only a generated host can. -->
-    <DefineConstants Condition="'$(HostBehaviorGenerated)' == 'true'">$(DefineConstants);HOST_BEHAVIOR_GENERATED</DefineConstants>
     <!-- The app that reads and writes files, sends HTTP requests and loads a part of itself later. The other opens only the files
          of its names. -->
     <DefineConstants Condition="'$(HostBehaviorServices)' == 'true'">$(DefineConstants);HOST_BEHAVIOR_SERVICES</DefineConstants>
@@ -23,17 +14,15 @@
   </PropertyGroup>
   <ItemGroup>
     <NetWasmJavaScriptModule Include="host.mjs" Module="behavior.host" />
-    <NetWasmJavaScriptModule Condition="'$(HostBehaviorGenerated)' == 'true'" Include="clock.mjs" Module="wasi:clocks/system-clock" />
-    <NetWasmJavaScriptModule Condition="'$(HostBehaviorGenerated)' == 'true'" Include="wasi:random/random" HostSupplied="true" />
-    <NetWasmJavaScriptModule Condition="'$(HostBehaviorGenerated)$(HostBehaviorServices)' == 'truetrue'" Include="monotonic-clock.mjs" Module="wasi:clocks/monotonic-clock" />
-    <NetWasmJavaScriptModule Condition="'$(HostBehaviorGenerated)$(HostBehaviorServices)' == 'truetrue'" Include="stderr.mjs" Module="wasi:cli/stderr" />
-    <NetWasmJavaScriptModule Condition="'$(HostBehaviorGenerated)$(HostBehaviorServices)' == 'truetrue'" Include="wasi:cli/stdin" HostSupplied="true" />
+    <NetWasmJavaScriptModule Include="clock.mjs" Module="wasi:clocks/system-clock" />
+    <NetWasmJavaScriptModule Include="wasi:random/random" HostSupplied="true" />
+    <NetWasmJavaScriptModule Condition="'$(HostBehaviorServices)' == 'true'" Include="monotonic-clock.mjs" Module="wasi:clocks/monotonic-clock" />
+    <NetWasmJavaScriptModule Condition="'$(HostBehaviorServices)' == 'true'" Include="stderr.mjs" Module="wasi:cli/stderr" />
+    <NetWasmJavaScriptModule Condition="'$(HostBehaviorServices)' == 'true'" Include="wasi:cli/stdin" HostSupplied="true" />
     <NetWasmJavaScriptModule Condition="'$(HostBehaviorOwn)' == 'true'" Include="store.mjs" Module="wasi:filesystem/preopens" />
     <NetWasmJavaScriptModule Condition="'$(HostBehaviorOwn)' == 'true'" Include="client.mjs" Module="wasi:http/client" />
     <Compile Remove="library/**" />
     <ProjectReference Include="library/HostLibrary.csproj" />
-    <Content Include="index.html;app.mjs;cases.mjs;load.mjs" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(HostBehaviorOpeners)" Link="openers.mjs" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(HostBehaviorSupplied)" Link="given-modules.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="index.html;app.mjs;cases.mjs;given-modules.mjs;load.mjs;openers.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

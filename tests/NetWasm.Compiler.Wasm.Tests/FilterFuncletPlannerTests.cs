@@ -27,6 +27,7 @@ public sealed class FilterFuncletPlannerTests
         Assert.Equal(2, plan.Ids.Count);
         Assert.Equal(1, plan.Ids[Key(method, 0, 1)]);
         Assert.Equal(2, plan.Ids[Key(method, 1, 0)]);
+        Assert.Equal([Key(method, 0, 1).Group, Key(method, 1, 0).Group], plan.Ids.OrderBy(id => id.Value).Select(id => id.Key.Group));
     }
 
     // A protected block laid out twice is two groups with the same filter.

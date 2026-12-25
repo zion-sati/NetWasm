@@ -3,7 +3,7 @@
 
 import { createContractError } from "./contract-error.mjs";
 import { createRawArtifactPlan } from "./raw-artifact-plan.mjs";
-import { registerLazyPieceSource, selectLazyPieceArtifacts } from "./lazy-piece-loader.mjs";
+import { selectLazyPieceArtifacts } from "./lazy-piece-artifacts.mjs";
 import { runtimeFeatureIds } from "./runtime-feature-ids.mjs";
 import { readOptionalStackTraceSymbols, readOptionalSymbolSidecar } from "./optional-symbol-sidecars.mjs";
 
@@ -128,8 +128,6 @@ export async function loadRawArtifacts(request = {}) {
   ]);
   throwIfAborted(signal);
   const [module, adapter] = loadedValues;
-  // Pieces are read when the program asks for them, through the same reader, hasher and compiler.
-  registerLazyPieceSource(module, { pieces: lazyPieces, readArtifact, hashBytes, compileModule });
   const inventory = inspectModule(module);
   const contract = supplyImportedModulesOnly(interopManifest, inventory.imports);
   validateAdapterNamespace(adapter);
@@ -148,7 +146,7 @@ export async function loadRawArtifacts(request = {}) {
     adapter,
     diagnosticArtifacts,
     interopManifest: contract,
-    // The program's pieces, for a host that loads them itself.
+    // The program's pieces, which the host loads when the program asks for them.
     loadPiece: async ({ artifact }) => compileModule((await verify(artifact)).bytes, artifact),
     module,
     pieces: Object.freeze(lazyPieces.map(({ artifact }) => Object.freeze({ artifact, name: artifact.relativePath }))),

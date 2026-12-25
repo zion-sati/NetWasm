@@ -58,34 +58,35 @@ python3 eng/package-contents.py check --contents netwasm-0.19.0.contents.json ne
 
 ## What startup checks
 
-A browser deployment's manifest, `deployment.json`, records the SHA-256 digest
-of every file the program loads, and the page module carries the manifest's own
-digest. Startup checks each file against its digest before using it, so a
-modified or mismatched file stops startup instead of running. In a secure
-context (HTTPS, or `localhost`) it hashes with `crypto.subtle`; on a page served
-over plain HTTP it hashes in JavaScript, with the same result.
+The page module carries the SHA-256 digest of every file the program loads.
+Startup checks each file against its digest before using it, so a modified or
+mismatched file stops startup instead of running. In a secure context (HTTPS, or
+`localhost`) it hashes with `crypto.subtle`; on a page served over plain HTTP it
+hashes in JavaScript, with the same result.
 
-JavaScript modules are imported from the bytes that were checked: startup
-fetches each module, checks it, and imports it from a `blob:` URL that holds
-those bytes. Release builds trust the manifest's shape, which the build
-validated; set `NetWasmValidateDeploymentManifest` to `true` to check it again
-at startup, as Debug builds do.
+The page of a component reads the digests from the deployment's manifest,
+`deployment.json`, whose own digest the page module carries. It also imports the
+component's JavaScript modules from the bytes that were checked: startup fetches
+each module, checks it, and imports it from a `blob:` URL that holds those bytes.
 
 ## Content Security Policy
 
-A page with a Content Security Policy must allow module scripts from the site,
-modules from `blob:` URLs (the checked modules above) and WebAssembly
-compilation:
+A page with a Content Security Policy must allow module scripts from the site
+and WebAssembly compilation:
 
 ```text
-Content-Security-Policy: default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'
 ```
 
-With this policy a page starts in Chrome, Firefox and Safari; without `blob:`
-or `'wasm-unsafe-eval'` it stops at startup with a policy violation in each.
+With this policy a page starts in Chrome, Firefox and Safari; without
+`'wasm-unsafe-eval'` it stops at startup with a policy violation in each. The page
+of a component also imports the checked modules above, so it needs `blob:` in
+`script-src` too. So does a page that compiles programs with
+`NetWasm.Compiler.Browser` and imports the host it writes from a `blob:` URL.
+
 The runtime uses no `eval`, `new Function` or `innerHTML`. If the policy also
 restricts `connect-src` (or `default-src`), allow the site itself, from which
-startup fetches the program and its manifest, and every origin the program's
+startup fetches the program's files, and every origin the program's
 `HttpClient` calls.
 
 ## Cross-origin isolation

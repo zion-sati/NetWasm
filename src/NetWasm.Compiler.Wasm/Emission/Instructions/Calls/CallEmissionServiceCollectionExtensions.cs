@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Extensions.DependencyInjection;
 
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ManagedCallSites;

@@ -203,6 +203,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         var renamedCalls = new ReceiverFlow.RenamedCalls();
         // The queries a fact reducer answers, whose as-written returns no return analysis reads.
         var factQueries = new ProgramFactQueries(typeFinder, methodRepository);
+        var suspendPaths = new SuspendPathMarkerClassifier(typeRepository);
         var nativeDelegates = new NativeDelegateTypeFinder(typeDefinitions, methodRepository);
         // A reducing closure builds the program again after each reduction, so the analyzers
         // share a memo and analyze again only the bodies a reduction rewrote.
@@ -264,7 +265,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                         new ConstantDataSpanReader(),
                     ]),
                     new NewObjectTypeReader(new TypeFacts.CreatedTypeReader(calls, new NullableTypeResolver()), new NullableTypeResolver())),
-                new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries)),
+                new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries, suspendPaths)),
                 new MethodSpecializer(
                 [
                     ConstantCalls(),
@@ -302,7 +303,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                         new ClassConstructorStep(fieldRepository, constructorAccesses, constructorEscapes, constructorCalls)),
                     chains),
                 new NonNullStoredFieldFinder(nonNullValues,
-                    new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries))))));
+                    new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries, suspendPaths))))));
         }
         if (constantCallFolding is not null)
         {
@@ -374,7 +375,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 reducers.Add(new ConstantReturnProgramReducer(
                     new ConstantReturnFinder(graphBuilders.Create(),
                         new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
-                        new RunningBodyClassifier(intrinsics, factQueries),
+                        new RunningBodyClassifier(intrinsics, factQueries, suspendPaths),
                         new ReachedInstructionFinder()),
                     new MethodSpecializer(
                     [
@@ -460,7 +461,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new DeadValues.EffectFreeBodyReader(
                     new InstructionEffectClassifier(intrinsics, new PureMathCallClassifier(), new VersionMarkReader(intrinsics),
                         new IntegerConstantReader()),
-                    new RunningBodyClassifier(intrinsics, factQueries),
+                    new RunningBodyClassifier(intrinsics, factQueries, suspendPaths),
                     new MethodInitializationTriggerClassifier(typeRepository, new PreciseStaticConstructorClassifier(methodRepository)),
                     new Loops.FiniteBodyProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new Loops.LoopNestForestBuilder(),
                         new Loops.LoopFinishReaderFactory().Create(calls), new Loops.LoopMethodBuilder()),

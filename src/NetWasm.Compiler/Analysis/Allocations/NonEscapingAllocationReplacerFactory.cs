@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.Inlining.Initialization;
 using NetWasm.Compiler.Analysis.Loops;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -17,6 +18,7 @@ internal static class NonEscapingAllocationReplacerFactory
         IControlFlowGraphBuilder graphs,
         ITypedStackValidator stacks,
         ICalleeMethodBodyReader methodBodies,
+        ICalleeKeptAddressReader keptAddresses,
         ICalledMethodResolver calledMethods,
         ITypeRepository types,
         IFieldRepository fieldRepository,
@@ -41,7 +43,7 @@ internal static class NonEscapingAllocationReplacerFactory
                 new ObjectLocalFinder(copies),
                 copies,
                 new ObjectUseReader(consumers, fields,
-                    new FieldAddressUseReader(consumers, fields, calledMethods, new ReceiverAddressEscapeDetector(typeDefinitions), typeDefinitions)),
+                    new FieldAddressUseReader(consumers, fields, calledMethods, keptAddresses, typeDefinitions)),
                 fields,
                 replaceable,
                 new ObjectUseInterruptionDetector(),

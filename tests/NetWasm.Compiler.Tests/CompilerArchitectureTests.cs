@@ -5,13 +5,13 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
 using NetWasm.Compiler.Analysis;

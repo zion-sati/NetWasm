@@ -3,11 +3,11 @@
 
 using System;
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Wasm.Emission;
 

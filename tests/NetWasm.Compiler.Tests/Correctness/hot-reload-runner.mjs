@@ -5,7 +5,7 @@
 // runs the entry again.
 // Prints every run's value. Usage: node hot-reload-runner.mjs <target> <module> <manifest> <method symbols, or nothing> <input> <patch>...
 import { parseStackTraceSymbols } from "../../../src/NetWasm.Hosting/JavaScript/stack-trace-symbol-reader.mjs";
-import { registerStackTraceSymbols } from "../../../src/NetWasm.Hosting/JavaScript/stack-trace-symbol-registrar.mjs";
+import { registerStackTraceSymbols } from "../../NetWasm.Runtime.Tests/stack-trace-symbol-registrar.mjs";
 import { addUnprovidedWasiImports } from "./unprovided-wasi-imports.mjs";
 import { linkedCorpusProgramDependencies as host } from "./linked-corpus-runner.mjs";
 
@@ -19,7 +19,7 @@ program = await host.instantiate({
     target, () => program.instance.exports.memory, () => program.instance.exports, null), "the hot reload host"),
   reportImmediate: event => { throw new Error(`the program failed: ${JSON.stringify(event)}`); },
 });
-// As a page's host does: the program has no event loop to read its symbols by itself.
+// The program has no event loop to read its symbols by itself.
 if (symbolsPath !== "")
   registerStackTraceSymbols(program.instance.exports, program.instance.exports.memory, parseStackTraceSymbols(await host.readBinary(symbolsPath)), { target });
 const values = [program.instance.exports.run(Number(input))];

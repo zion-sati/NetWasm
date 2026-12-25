@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tasks.Tests.ComponentModel;
 
@@ -87,13 +87,13 @@ public sealed class RawModuleLinkSessionTests
         public void Link(RawModuleLinkRequest request) => Request = request;
     }
 
-    private sealed class DisposableProbe : IDisposable
+    internal sealed class DisposableProbe : IDisposable
     {
         public bool IsDisposed { get; private set; }
 
         public void Dispose() => IsDisposed = true;
     }
 
-    private static readonly Microsoft.Extensions.Logging.ILoggerProvider Progress =
-        Microsoft.Extensions.Logging.Abstractions.NullLoggerProvider.Instance;
+    private static readonly NetWasm.Extensions.Logging.ILoggerProvider Progress =
+        NetWasm.Extensions.Logging.Abstractions.NullLoggerProvider.Instance;
 }

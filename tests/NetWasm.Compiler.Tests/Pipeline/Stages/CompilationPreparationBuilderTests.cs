@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.PlatformServices;
 using NetWasm.Compiler.ComponentModel;
@@ -16,6 +15,7 @@ using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Validation;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 

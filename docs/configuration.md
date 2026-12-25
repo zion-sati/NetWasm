@@ -62,7 +62,6 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmStructuredDiagnostics` | `true` in Debug, `false` otherwise | Rich failure reports from the host: the exception's type, message and stack trace as structured data. See [diagnostics](diagnostics.md#managed-exceptions-and-diagnostic-profiles). |
 | `NetWasmMissingApiAsError` | `false` | A call to a member NetWasm lacks compiles to code that throws `MissingMethodException` or `MissingFieldException`, with warning `NW1016`. `true` makes `NW1016` an error. |
 | `NetWasmJavaScriptInteropAsError` | `false` | JavaScript interop that a WASI component reaches, which has no JavaScript host, compiles to code that throws `PlatformNotSupportedException`, with warning `NW1023`. `true` makes `NW1023` an error. |
-| `NetWasmValidateDeploymentManifest` | `false` in Release, `true` otherwise | Whether the JavaScript host checks the deployment manifest's schema when it loads. A Release deployment is checked by the build instead. |
 | `NetWasmMinifyJavaScript` | `true` in Release, `false` otherwise | Whether the generated JavaScript is minified. |
 
 ## Host capabilities

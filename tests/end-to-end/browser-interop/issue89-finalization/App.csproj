@@ -10,5 +10,7 @@
   <ItemGroup>
     <NetWasmJavaScriptModule Include="host.mjs" Module="repro.host" />
     <Content Include="index.html;app.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <!-- What the compiler says the program needs of the runtime, which the page checks. -->
+    <Content Include="$(NetWasmRuntimeLayoutPath)" Link="runtime-layout.json" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

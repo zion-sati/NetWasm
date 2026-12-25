@@ -116,6 +116,48 @@ public sealed class ObjectFusionCompilationTests
         Assert.True(MakesQuery(program, "Unknown"));
     }
 
+    // The second Where joins both conditions in a closure over their delegates. The loop calls the conditions themselves, so
+    // neither the closure nor the delegate over it is made. The size levels leave the call that makes both, which is in no
+    // loop, so there the loop calls the delegate.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void AQueryOfTwoConditionsKeepsNoClosure(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Linq;
+
+            public static class EntryPoint
+            {
+                public static int Print(int argument)
+                {
+                    Console.WriteLine(TwoConditions(new[] { argument, 4, 9, 12 }));
+                    return 0;
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int TwoConditions(int[] source) =>
+                    source.Where(static item => item > 3).Where(static item => item % 2 == 0).Sum();
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        Assert.False(MakesQuery(program, "TwoConditions"));
+        Assert.Equal([], Bodies(program, "TwoConditions").SelectMany(static body => body.Body.Instructions)
+            .Select(static instruction => instruction.Operand).OfType<CilOperand.MethodInstance>().Select(static called => called.Value)
+            .Where(static called => called.Definition.Name == "Invoke" ||
+                called.DeclaringType.CanonicalName.Contains("DisplayClass", StringComparison.Ordinal))
+            .Select(static called => called.CanonicalName));
+    }
+
     private const string FinalizerSource = """
         using System;
 

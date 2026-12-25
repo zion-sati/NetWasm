@@ -41,20 +41,6 @@ public sealed class BrowserBootstrapEntryWriterTests
     }
 
     [Fact]
-    public void ARawProgramsPageOnlyHasTheGeneratedRun()
-    {
-        using var directory = TemporaryDirectory.Create();
-        var output = Path.Combine(directory.Path, "browser-entry.mjs");
-
-        new BrowserBootstrapEntryWriter().Write(
-            new(Path.Combine(directory.Path, "browser.mjs"), output) { ExportsExecution = false });
-
-        var source = File.ReadAllText(output);
-        Assert.Contains("\nconst executeNetWasm = createBrowserNetWasmBootstrap({", source, StringComparison.Ordinal);
-        Assert.Contains("export const runNetWasm = createCommandRun(executeNetWasm);", source, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void RejectsRelativePathsBeforeWriting()
     {
         Assert.Throws<ArgumentException>(() => new BrowserBootstrapEntryWriter().Write(new(

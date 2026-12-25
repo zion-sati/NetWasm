@@ -324,9 +324,10 @@ internal sealed class MethodAnalysisParts
             ]
             : [];
         // An inlined method tests what the object it is called on holds, which the object's constructor may just have set.
-        var runningBodies = new RunningBodyClassifier(intrinsics, new ProgramFactQueries(typeFinder, methodRepository));
+        var runningBodies = new RunningBodyClassifier(intrinsics, new ProgramFactQueries(typeFinder, methodRepository),
+            new SuspendPathMarkerClassifier(typeRepository));
         parts.FreshFieldFolding = optimizationSettings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects
-            ? new ConstantCallFoldingRule(parts.FreshFields(runningBodies),
+            ? new ConstantCallFoldingRule(parts.FreshFields(runningBodies, typeFinder, delegateMethodClassifier),
                 new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))
             : null;
         parts.DispatchTargets = factories.DispatchTargets.Create(
@@ -394,7 +395,8 @@ internal sealed class MethodAnalysisParts
                     symbols,
                     optimizationSettings.KnownArgumentSpecialization == KnownArgumentSpecializationPolicy.Copies),
             // A small barebones module's loops can be most of its bytes.
-            computesLoopFinalValues: world.Barebones);
+            computesLoopFinalValues: world.Barebones,
+            delegateMethods: delegateMethodClassifier);
         return parts;
     }
 
@@ -421,13 +423,13 @@ internal sealed class MethodAnalysisParts
             : folder;
     }
 
-    private IMethodRewriteRule FreshFields(IRunningBodyClassifier runningBodies)
+    private IMethodRewriteRule FreshFields(IRunningBodyClassifier runningBodies, ITypeFinder typeFinder, IDelegateMethodClassifier delegateMethods)
     {
         var methodBodies = new CalleeMethodBodyReader(_methodBodies);
         var initializationTriggers = new MethodInitializationTriggerClassifier(_typeRepository,
             new PreciseStaticConstructorClassifier(_methodRepository));
         return FreshObjects.FreshFieldRuleFactory.Create(_factories.GraphBuilders.Create(), methodBodies, Calls, _typeRepository,
-            _fieldRepository, _typeDefinitions, Relationships,
+            _fieldRepository, typeFinder, delegateMethods, _typeDefinitions, Relationships,
             new CachingFinalizerResolver(new FinalizerResolver(_typeDefinitions, _methodRepository, BaseTypes)), initializationTriggers,
             new Allocations.ConstantGetterReader(methodBodies, runningBodies, initializationTriggers));
     }

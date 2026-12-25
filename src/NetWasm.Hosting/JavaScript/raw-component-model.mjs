@@ -11,7 +11,6 @@
 // runs without JavaScript Promise Integration.
 
 import { readByteChunk } from "./byte-chunk.mjs";
-import { createHostTurn } from "./host-turn.mjs";
 import { guestUnsigned } from "./guest-unsigned.mjs";
 import { readSource } from "./stream-source.mjs";
 import { readSyncFuture, syncDrainKey } from "./sync-values.mjs";
@@ -27,10 +26,6 @@ const copyCompleted = 0;
 const copyDropped = 1;
 const copyCancelled = 2;
 const blocked = 0xffffffff;
-const callbackExit = 0;
-const callbackYield = 1;
-const callbackWait = 2;
-const callbackPoll = 3;
 const codecKeys = ["align", "bytes", "lift", "lower", "size"];
 
 export function createRawComponentModel(options) {
@@ -41,8 +36,6 @@ export function createRawComponentModel(options) {
   let nextHandle = 1;
   let failure = null;
   let closed = false;
-  let woken = false;
-  const hostTurn = createHostTurn();
   const waiters = new Set();
   const contexts = [0, 0];
 
@@ -483,48 +476,6 @@ export function createRawComponentModel(options) {
     }, fail);
   }
 
-  // Runs a callback-lifted export to completion: each WAIT hands the callback the next
-  // event of the set the export waits on. A YIELD waits for a turn of the host's own event
-  // loop, then hands the callback an event of the set it names, if one is ready, or none.
-  async function drive(code, callback) {
-    for (;;) {
-      throwIfFailed();
-      const kind = code & 0xf;
-      const set = code >>> 4;
-      if (kind === callbackExit) return;
-      let event;
-      if (kind === callbackWait) event = await nextEvent(set);
-      else if (kind === callbackPoll) event = takeEvent(set) ?? { code: eventNone, index: 0, payload: 0 };
-      else if (kind === callbackYield) {
-        await hostTurn();
-        event = (set === 0 ? null : takeEvent(set)) ?? { code: eventNone, index: 0, payload: 0 };
-      } else {
-        throw new WebAssembly.RuntimeError(`invalid callback code ${code}`);
-      }
-      code = callback(event.code, event.index, event.payload);
-    }
-  }
-
-  function nextEvent(set) {
-    return new Promise((resolve, reject) => {
-      const attempt = () => {
-        if (failure !== null || closed) {
-          waiters.delete(attempt);
-          reject(failure ?? new Error("the raw Component Model instance is closed"));
-          return;
-        }
-        const event = takeEvent(set) ?? (woken ? { code: eventNone, index: 0, payload: 0 } : null);
-        if (event !== null) {
-          woken = false;
-          waiters.delete(attempt);
-          resolve(event);
-        }
-      };
-      waiters.add(attempt);
-      attempt();
-    });
-  }
-
   return Object.freeze({
     root,
     callAsync,
@@ -534,7 +485,6 @@ export function createRawComponentModel(options) {
     lowerStream,
     liftFuture,
     lowerFuture,
-    drive,
     // For a host whose own loop runs the program: an event of a set, or undefined, and being told when there may be one
     // or that a call of the instance failed.
     take(set) {
@@ -544,13 +494,7 @@ export function createRawComponentModel(options) {
     observe(deliver, onFailure) {
       waiters.add(() => failure === null ? deliver() : onFailure(failure));
     },
-    // Gives a waiting callback a turn without an event, such as after the host ran guest
-    // code that queued work.
-    wake() {
-      woken = true;
-      notify();
-    },
-    // Ends what the guest left open: host reads of its streams finish, its calls stop and waits reject.
+    // Ends what the guest left open: host reads of its streams finish, and its calls stop.
     close() {
       if (closed) return;
       closed = true;

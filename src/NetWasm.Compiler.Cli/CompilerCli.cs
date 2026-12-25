@@ -5,13 +5,13 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Wasm.Emission.NativeInterop;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 

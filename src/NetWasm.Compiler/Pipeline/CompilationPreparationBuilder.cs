@@ -232,7 +232,7 @@ internal sealed class CompilationPreparationBuilder(
             JavaScriptInteropAsError = options.JavaScriptInteropAsError,
             CollectorHasGenerations = options.Collector?.HasGenerations == true,
             ReportsReceiverFlow = options.ReceiverFlowAudit || options.DiagnosticTracePath is not null ||
-                options.DiagnosticLogLevel <= Microsoft.Extensions.Logging.LogLevel.Trace,
+                options.DiagnosticLogLevel <= NetWasm.Extensions.Logging.LogLevel.Trace,
             ReceiverFlowAuditFailure = auditFailure,
             VerifiesRoundReuse = options.VerifyRoundReuse,
             ClosureOrderSeed = options.ClosureOrderSeed,

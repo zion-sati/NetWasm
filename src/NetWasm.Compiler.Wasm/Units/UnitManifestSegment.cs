@@ -3,5 +3,5 @@
 
 namespace NetWasm.Compiler.Wasm.Units;
 
-/// <summary>A segment's place in a manifest being written.</summary>
-internal readonly record struct UnitManifestSegment(int Sequence, int UnitsAtWrite, long Length);
+/// <summary>A segment's place in a manifest being written, with the queries its listed units ask (<see cref="UnitQueryBits"/>).</summary>
+internal readonly record struct UnitManifestSegment(int Sequence, int UnitsAtWrite, long Length, int QueryCount, byte[] AskedQueries);

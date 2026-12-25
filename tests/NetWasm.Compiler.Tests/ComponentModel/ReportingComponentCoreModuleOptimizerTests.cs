@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Linking;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 using OptimizerCall = (string Input, string Output, NetWasm.Compiler.ComponentModel.FinalWasmOptimization Optimization,
     bool Converge, bool LowMemoryUnused, bool MergeSimilarFunctions,
     NetWasm.Compiler.ComponentModel.Optimization.LoopBranchLayoutPolicy LoopBranchLayout,

@@ -49,6 +49,14 @@ test("loads and executes a command before closing the outer caller scope", async
   assert.deepEqual(calls, ["load", "instantiate", "run", "caller-release"]);
 });
 
+test("hands the reads a run shares to the loader", async () => {
+  const sharedReads = {};
+  const seen = [];
+  const execute = createComponentExecutionStrategy(async request => { seen.push(request.sharedReads); throw new Error("stop"); });
+  await execute({ artifacts: [], contractKey: commandExecutionContract, imports: {}, sharedReads });
+  assert.deepEqual(seen, [sharedReads]);
+});
+
 test("maps load failure with its cause and closes caller resources", async () => {
   const calls = [];
   const execute = createComponentExecutionStrategy(() => {

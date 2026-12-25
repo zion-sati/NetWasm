@@ -1,7 +1,6 @@
 {
-  "wasm32": { "_NetWasmJavaScriptGeneratedHost": "false", "HostBehaviorServices": "true" },
-  "wasm64": { "_NetWasmJavaScriptGeneratedHost": "false", "HostBehaviorServices": "true", "NetWasmTarget": "wasm64" },
-  "generated": { "HostBehaviorGenerated": "true" },
-  "generated-services": { "HostBehaviorGenerated": "true", "HostBehaviorServices": "true" },
-  "generated-own": { "HostBehaviorGenerated": "true", "HostBehaviorServices": "true", "HostBehaviorOwn": "true" }
+  "wasm32": { "HostBehaviorServices": "true" },
+  "wasm64": { "HostBehaviorServices": "true", "NetWasmTarget": "wasm64" },
+  "plain": {},
+  "own": { "HostBehaviorServices": "true", "HostBehaviorOwn": "true" }
 }

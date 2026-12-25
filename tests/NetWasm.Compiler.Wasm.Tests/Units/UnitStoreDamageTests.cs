@@ -24,7 +24,7 @@ public sealed class UnitStoreDamageTests
         foreach (var identity in identities) Assert.True(writer.Add(Unit(identity)));
         var entries = writer.Entries.Select(entry => new UnitManifestEntry(entry.Hash, 0, entry.Offset)).ToArray();
         var change = new UnitStoreChange([UnitStoreSegment.Of(1, writer)],
-            UnitManifestFormat.Write([new(1, writer.Count, writer.Length)], entries, 2), new HashSet<int> { 1 }, "summary");
+            UnitManifestFormat.Write([UnitActorFixture.Listed(1, writer)], entries, 2), new HashSet<int> { 1 }, "summary");
         var memory = new UnitStoreMemory();
         new MemoryUnitStoreCommitter(memory).Commit("app", change);
         return (memory.Segment("app", 1)!, change);
@@ -187,7 +187,7 @@ public sealed class UnitStoreDamageTests
         var entries = writer.Entries.Select(entry => new UnitManifestEntry(entry.Hash, 0, entry.Offset)).ToArray();
         var memory = new UnitStoreMemory();
         new MemoryUnitStoreCommitter(memory).Commit("app", new([UnitStoreSegment.Of(1, writer)],
-            UnitManifestFormat.Write([new(1, writer.Count, writer.Length)], entries, 2), new HashSet<int> { 1 }, ""));
+            UnitManifestFormat.Write([UnitActorFixture.Listed(1, writer)], entries, 2), new HashSet<int> { 1 }, ""));
         var bytes = Pinned(memory.Segment("app", 1)!);
         var offset = entries[0].Offset;
         var record = (int)BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(56)) + offset;
@@ -391,7 +391,7 @@ public sealed class UnitStoreMediaTests
         var writer = new UnitSegmentWriter();
         writer.Add(new CompiledUnit("Program::Run", new(1, 2), [], [0x00, 0x0B], [], 1) { FunctionName = "run" });
         var entries = writer.Entries.Select(entry => new UnitManifestEntry(entry.Hash, 0, entry.Offset)).ToArray();
-        return new([UnitStoreSegment.Of(sequence, writer)], UnitManifestFormat.Write([new(sequence, writer.Count, writer.Length)], entries, sequence + 1),
+        return new([UnitStoreSegment.Of(sequence, writer)], UnitManifestFormat.Write([UnitActorFixture.Listed(sequence, writer)], entries, sequence + 1),
             new HashSet<int> { sequence }, "summary");
     }
 }

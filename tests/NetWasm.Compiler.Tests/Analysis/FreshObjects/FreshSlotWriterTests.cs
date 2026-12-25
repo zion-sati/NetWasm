@@ -24,6 +24,15 @@ public sealed class FreshSlotWriterTests
         Assert.Equal("l0=o1 o1{}", Write(State(Object(1)).In(1, (false, 0)).With(1)));
     }
 
+    [Fact]
+    public void ASlotWrittenToHoldsWhatIsStoredOnly()
+    {
+        var state = State(Zero).MaybeIn(1, (false, 0), (false, 1), (true, 0)).MaybeIn(2, (false, 0)).With(1).With(2);
+
+        Assert.Equal("l1?o1 a0?o1 o1{} o2{}", Write(state));
+        Assert.Equal("l0=o2 l1?o1 a0?o1 o1{} o2{}", Write(state with { Stack = State(Object(2)).Stack }));
+    }
+
     // Its former value is not what it holds now, wherever that was kept.
     [Fact]
     public void ACopyOfTheSlotIsNotKnownAnyMore()

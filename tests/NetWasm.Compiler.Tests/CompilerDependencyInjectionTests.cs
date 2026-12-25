@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.DependencyInjection;
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Diagnostics;
@@ -151,7 +151,7 @@ public sealed class CompilerDependencyInjectionTests
         Assert.Throws<ArgumentNullException>(() => NetWasmCompiler.Compile(null!));
     }
 
-    private sealed class RecordingMetadataLoader : IMetadataCompilationLoader
+    internal sealed class RecordingMetadataLoader : IMetadataCompilationLoader
     {
         IMetadataCompilationLease IMetadataCompilationLoader.Load(
             string entryAssemblyPath,

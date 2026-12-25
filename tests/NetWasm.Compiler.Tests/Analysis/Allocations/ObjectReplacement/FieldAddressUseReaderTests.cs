@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
@@ -15,13 +16,13 @@ public sealed class FieldAddressUseReaderTests
     private static readonly FieldInstanceModel X = Of(Point, PointKey, 5, Int32);
     private static readonly FieldInstanceModel Nested = Of(Point, PointKey, 6, Inner);
     private static readonly FieldInstanceModel Deep = Of(Inner, new(Assembly, 0x02000003), 7, Int64);
-    private readonly Escapes _escapes = new();
+    private readonly KeptAddresses _kept = new();
 
     private static FieldInstanceModel Of(CliTypeIdentity owner, EntityKey key, int token, CliTypeIdentity type) =>
         new(new FieldDefinitionModel(new(Assembly, 0x04000000 + token), key, "F" + token, type.StackKind, false) { SignatureType = type }, owner, type);
 
     private FieldAddressUseReader Reader() => new(new StackValueConsumerFinder(new StackEffectResolver(new OperandMethodResolver())),
-        new AccessedFieldReader(new Fields()), new OperandMethodResolver(), _escapes, new FakeTypes());
+        new AccessedFieldReader(new Fields()), new OperandMethodResolver(), _kept, new FakeTypes());
 
     // What takes the address of a Point field pushed at 1.
     private int? Read(Func<CilBuilder, CilBuilder> use) =>
@@ -68,7 +69,7 @@ public sealed class FieldAddressUseReaderTests
 
         Assert.Equal(3, Read(Call));
 
-        _escapes.Escaping = true;
+        _kept.Receiver = true;
         Assert.Null(Read(Call));
     }
 
@@ -102,11 +103,11 @@ public sealed class FieldAddressUseReaderTests
         Assert.Throws<ArgumentNullException>(() => Reader().Read(Facts(Body(new CilBuilder().Return())), 0, null!));
     }
 
-    private sealed class Escapes : IReceiverAddressEscapeDetector
+    private sealed class KeptAddresses : ICalleeKeptAddressReader
     {
-        public bool Escaping { get; set; }
+        public bool Receiver { get; set; }
 
-        public bool Detect(MethodInstanceModel method) => Escaping;
+        public bool Keeps(MethodInstanceModel callee, int argument) => argument == 0 ? Receiver : throw new InvalidOperationException();
     }
 
     private sealed class Fields : IFieldRepository

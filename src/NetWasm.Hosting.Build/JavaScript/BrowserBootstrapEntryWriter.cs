@@ -13,11 +13,7 @@ public sealed record BrowserJavaScriptModule(string Module, string SourcePath);
 public sealed record BrowserBootstrapEntryRequest(
     string HostingBrowserModulePath,
     string OutputPath,
-    ImmutableArray<BrowserJavaScriptModule> Modules = default)
-{
-    /// <summary>Whether a page may call <c>executeNetWasm</c> with a request of its own, besides the generated run().</summary>
-    public bool ExportsExecution { get; init; } = true;
-}
+    ImmutableArray<BrowserJavaScriptModule> Modules = default);
 
 public interface IBrowserBootstrapEntryWriter
 {
@@ -54,8 +50,7 @@ public sealed class BrowserBootstrapEntryWriter : IBrowserBootstrapEntryWriter
         builder.AppendLine();
         var moduleBindings = string.Join(", ", modules.Select((module, index) =>
             $"[{JsonSerializer.Serialize(module.Module, HostingBuildJsonContext.Default.String)}]: consumerModule{index}"));
-        if (request.ExportsExecution) builder.Append("export ");
-        builder.AppendLine("const executeNetWasm = createBrowserNetWasmBootstrap({");
+        builder.AppendLine("export const executeNetWasm = createBrowserNetWasmBootstrap({");
         builder.AppendLine("  manifestUrl,");
         builder.AppendLine("  wasi,");
         builder.AppendLine("  web,");

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.NullChecks;
@@ -9,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Tests.Analysis;
 
@@ -91,6 +91,6 @@ public sealed class ProofPassFactoryTests
         new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new MethodFacts(), new MethodFacts(), new MethodFacts());
 
     private static FieldLoadEffectsFactory Effects(MethodFacts calls) =>
-        new(calls, new PureMathCallClassifier(), NoVersionMarks.Instance, calls, new OverwrittenContainerFinder(),
+        new(calls, new PureMathCallClassifier(), NoVersionMarks.Instance, calls, new FieldStorageClassifier(), FieldStoreFixtures.Places(calls, calls),
             FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 }

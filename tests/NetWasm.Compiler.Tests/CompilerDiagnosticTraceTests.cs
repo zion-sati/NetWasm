@@ -305,6 +305,7 @@ public sealed class CompilerDiagnosticTraceTests
             new New.StructuredDispatcherContinue(block.Id),
             new New.StructuredLabeledBlock(block.Id, leaf),
             new New.StructuredLabeledLoop(block.Id, new([new New.StructuredLabelBranch(block.Id)])),
+            new New.StructuredSwitch(owner, [], [block.Id, block.Id], block.Id),
         ]);
 
         var formatter = new CompilerStructuredMethodFormatter();
@@ -317,12 +318,14 @@ public sealed class CompilerDiagnosticTraceTests
                 .Add(inner.Id, inner),
         });
 
+        var start = $"IL_{block.StartOffset:x4}";
         string[] contracts =
         [
             "if ", "loop ", "loop unconditional", "post-loop ", "exception-region ", "protected code",
             "nested try=", "handler Catch", "filter ", "continuation ",
             "group already described", "dispatcher entry=", "exit block=", "break",
             "continue", "dispatcher-continue", "labeled-block next=", "labeled-loop header=", "label-branch block=",
+            $"switch {start} to {start}, {start}, {start}\n",
         ];
         Assert.All(contracts, contract => Assert.Contains(contract, text));
         Assert.DoesNotContain('\r', text);

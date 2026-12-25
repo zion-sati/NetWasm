@@ -14,12 +14,14 @@ using static CompilerTestSupport;
 // follows each foreach's enumerator from the GetEnumerator call that made it:
 // iterating ints never dispatches to a string enumerator, and its dispatch code
 // does not test for one. (The enumerator local's declared type bounds nothing:
-// code that re-types memory can put another type's object behind it.)
+// code that re-types memory can put another type's object behind it.) The loops are
+// in methods that aren't inlined, as each would be one with its iterator there.
 public sealed class DispatchReceiverBoundCompilationTests
 {
     private const string Source = """
         public static class EntryPoint
         {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             private static int Sum(System.Collections.Generic.IEnumerable<int> values)
             {
                 var sum = 0;
@@ -27,6 +29,7 @@ public sealed class DispatchReceiverBoundCompilationTests
                 return sum;
             }
 
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             private static int Length(System.Collections.Generic.IEnumerable<string> values)
             {
                 var length = 0;

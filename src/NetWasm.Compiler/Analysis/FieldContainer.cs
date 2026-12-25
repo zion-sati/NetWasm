@@ -7,38 +7,35 @@ using Slot = (bool IsArgument, int Index);
 
 namespace NetWasm.Compiler.Analysis;
 
-// The kind of value a field lives in. A store of a whole value of a value type (an array element, a field, a static or
-// an address-taken slot holding one) writes memory a managed pointer may point into, so it may change a field read
-// through a slot holding the pointer: a struct's store any field of a value type, and a primitive's store only the
-// field of a primitive's own value (a `ref int` read as Int32's m_value). The kinds are ordered so that a store changes
-// the fields of the kind it overwrites and of every later one; an object's fields live on the heap, where no value is
-// stored whole.
+// Where a field a method reads lives, as a store elsewhere may change it: in a value the slot itself holds, which only a
+// store to the slot changes; in an object or a static, which a store naming another field or place leaves alone and one
+// through a managed pointer may change, as the pointer may be one to that field seen as another type
+// (Unsafe.As, MemoryMarshal.Cast); or behind a pointer, which any store may change. The kinds are ordered so that a
+// store changes the fields of one kind and of every later one.
 internal enum FieldContainer
 {
+    Slot,
     Object,
-    Struct,
-    Primitive,
-    Unknown,
+    Pointed,
 }
 
 internal interface IFieldContainers
 {
-    // The kind of value a field read through the slot lives in, as a store of a whole value elsewhere may change it:
-    // Object when the slot holds a value or an object, which only a store to the slot changes, and the kind of the
-    // field's declaring type when it may hold a pointer.
+    // Where a field read through the slot lives.
     FieldContainer Of(CilMethodBody body, Slot owner, CilOperand operand);
 }
 
-// The kind from the definition of the field's declaring type: an enum's value lives in a primitive's storage, and an
-// element store of its underlying type may overwrite it, as an int[] may be an enum's array.
-internal sealed class FieldContainers(ITypeRepository types, IFieldRepository fields, ISlotDeclaredTypeReader slots) : IFieldContainers
+// A class's field lives in an object. A value type's lives in the slot where it holds a value, and behind a pointer where
+// it may hold one.
+internal sealed class FieldContainers(IFieldDeclaringTypeReader declaringTypes, ISlotDeclaredTypeReader slots) : IFieldContainers
 {
-    private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IFieldDeclaringTypeReader _declaringTypes = declaringTypes ?? throw new ArgumentNullException(nameof(declaringTypes));
     private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
 
     public FieldContainer Of(CilMethodBody body, Slot owner, CilOperand operand) =>
-        MayPoint(_slots.Read(body, owner)) ? Of(operand) : FieldContainer.Object;
+        _declaringTypes.Read(operand) is { IsValueType: false } ? FieldContainer.Object
+        : MayPoint(_slots.Read(body, owner)) ? FieldContainer.Pointed
+        : FieldContainer.Slot;
 
     // A managed or unmanaged pointer, a modified type (an `in` parameter's byref), a native integer, which ldfld takes
     // as an address, or a type the body does not give (a struct method's `this`); not a value or an object.
@@ -46,17 +43,4 @@ internal sealed class FieldContainers(ITypeRepository types, IFieldRepository fi
         type.Shape is not (CliTypeShape.Primitive or CliTypeShape.Named or CliTypeShape.GenericInstantiation or
             CliTypeShape.SzArray or CliTypeShape.Array or CliTypeShape.GenericTypeParameter or
             CliTypeShape.GenericMethodParameter);
-
-    private FieldContainer Of(CilOperand operand) => operand switch
-    {
-        CilOperand.FieldInstance { Value.Definition.DeclaringType: var declaring } => Of(_types.GetTypeDefinition(declaring)),
-        CilOperand.Entity { Key: var key } => Of(_types.GetTypeDefinition(_fields.GetField(key).DeclaringType)),
-        _ => FieldContainer.Unknown,
-    };
-
-    private static FieldContainer Of(TypeDefinitionModel type) =>
-        !type.IsValueType ? FieldContainer.Object
-        : type.IsEnum || CliTypeIdentity.Named(type.Key.Assembly, type.Namespace, type.Name, true).Shape == CliTypeShape.Primitive
-            ? FieldContainer.Primitive
-            : FieldContainer.Struct;
 }

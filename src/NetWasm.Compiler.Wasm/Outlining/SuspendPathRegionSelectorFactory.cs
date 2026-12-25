@@ -13,16 +13,13 @@ namespace NetWasm.Compiler.Wasm.Outlining;
 // when suspension paths move, and reachability then keeps the marker's function, so a module without it has no paths.
 internal sealed class SuspendPathRegionSelectorFactory(
     IMethodRepository methods,
-    ITypeRepository types,
+    ISuspendPathMarkerClassifier markers,
     IUnsignedLeb128Encoder indices) : IWasmOutlineRegionSelectorProvider
 {
     private const byte Call = 0x10;
 
-    private const string MarkerType = "System.Runtime.CompilerServices.RuntimeAsync";
-    private const string MarkerName = "SuspendPath";
-
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
-    private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly ISuspendPathMarkerClassifier _markers = markers ?? throw new ArgumentNullException(nameof(markers));
     private readonly IUnsignedLeb128Encoder _indices = indices ?? throw new ArgumentNullException(nameof(indices));
 
     public IWasmOutlineRegionSelector? Create(IReadOnlyList<WasmFunctionDefinition> functions, int importedFunctionCount)
@@ -30,7 +27,7 @@ internal sealed class SuspendPathRegionSelectorFactory(
         ArgumentNullException.ThrowIfNull(functions);
         for (var index = 0; index < functions.Count; index++)
         {
-            if (functions[index].Method is { } key && IsMarker(_methods.GetMethod(key)))
+            if (functions[index].Method is { } key && _markers.IsMarker(_methods.GetMethod(key)))
             {
                 var marker = (uint)(importedFunctionCount + index);
                 return new SuspendPathRegionSelector(marker, CallOf(marker));
@@ -48,10 +45,4 @@ internal sealed class SuspendPathRegionSelectorFactory(
         _indices.Encode(writer, function);
         return bytes.Snapshot();
     }
-
-    private bool IsMarker(MethodDefinitionModel method) =>
-        method.Name == MarkerName &&
-        method.IsStatic &&
-        method.Signature.ParameterTypes.IsEmpty &&
-        _types.GetTypeDefinition(method.DeclaringType).FullName == MarkerType;
 }

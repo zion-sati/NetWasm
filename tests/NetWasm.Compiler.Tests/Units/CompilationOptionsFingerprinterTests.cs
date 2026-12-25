@@ -18,7 +18,7 @@ public sealed class CompilationOptionsFingerprinterTests
 
     public static TheoryData<string> Changes => new()
     {
-        "export", "entry token", "diagnostic trace", "world", "source", "alias", "import module", "stack trace",
+        "export", "entry token", "diagnostic trace", "world", "alias", "import module", "stack trace",
         "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly", "reference",
     };
 
@@ -39,7 +39,6 @@ public sealed class CompilationOptionsFingerprinterTests
             "entry token" => Base with { EntryMethodToken = 0x06000001 },
             "diagnostic trace" => Base with { DiagnosticTracePath = "trace.json" },
             "world" => Base with { WitWorld = "app" },
-            "source" => Base with { SourcePaths = ["Program.cs"] },
             "alias" => Base with { ReferenceAssemblyAliases = ImmutableDictionary<string, string>.Empty.Add("System.Runtime", "NetWasm.CoreLib") },
             "import module" => Base with { ImportModules = ["host"] },
             "feature switch" => Base with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("Feature", true) },
@@ -53,6 +52,14 @@ public sealed class CompilationOptionsFingerprinterTests
         };
 
         Assert.NotEqual(Of(Base), Of(changed));
+    }
+
+    // A new class usually comes in a new file: the module shows the class, and nothing in it reads the list.
+    [Fact]
+    public void TheListOfSourceFilesIsNoOption()
+    {
+        Assert.Equal(Of(Base), Of(Base with { SourcePaths = ["Program.cs"] }));
+        Assert.Equal(Of(Base with { SourcePaths = ["Program.cs"] }), Of(Base with { SourcePaths = ["Program.cs", "Added.cs"] }));
     }
 
     // An edit may move the entry point's row, which KeptCompilationReader compares by what the last compile knew it as.

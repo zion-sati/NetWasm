@@ -12,7 +12,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
-using Microsoft.Extensions.Logging;
+using NetWasm.Extensions.Logging;
 namespace NetWasm.Compiler.Diagnostics;
 
 internal sealed class CompilerComplexityMetricsCollector(

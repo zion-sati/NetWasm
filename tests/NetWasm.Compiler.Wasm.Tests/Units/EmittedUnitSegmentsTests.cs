@@ -97,7 +97,7 @@ public sealed class SealedUnitSegmentsTests
         Assert.Equal(1, Assert.Single(state.EmittedSegments.Writers).Count);
 
         state.Store = new UnitStoreForSequence(5).Store;
-        new CompiledUnitPublisher(state).Publish();
+        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
 
         var change = state.Change!.Value;
         Assert.Equal([5, 6, 7], change.Segments.Select(segment => segment.Sequence));

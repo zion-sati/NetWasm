@@ -12,6 +12,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Pipeline;
 
+// The list of source files is no option here: only the diagnostic artifacts read it, and a compile that writes them keeps
+// no units. What a stack trace calls a file comes from the program's symbols.
 internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFingerprinter
 {
     public string Fingerprint(CompilerOptions options)
@@ -38,7 +40,6 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
             ? Convert.ToHexString(XxHash128.Hash(File.ReadAllBytes(wit)))
             : null);
         Add("world", options.WitWorld);
-        foreach (var source in options.SourcePaths.IsDefault ? [] : options.SourcePaths) Add("source", source);
         foreach (var (alias, target) in (options.ReferenceAssemblyAliases ?? ImmutableDictionary<string, string>.Empty)
                      .OrderBy(pair => pair.Key, StringComparer.Ordinal))
             Add("alias", $"{alias}:{target}");

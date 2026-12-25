@@ -14,7 +14,6 @@ internal sealed class LocalHostSourceWriter : IPageHostSourceWriter
     public string Write(PageHostEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.ProgramPath);
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var (execution, root) = modules.Length == 0
             ? ("createLocalGeneratedNetWasmExecution", "local-generated-execution-root.mjs")

@@ -316,7 +316,8 @@ public sealed class RequestCancellationCompilationTests
         Assert.Equal(Expected, output);
     }
 
-    // Answers every request with the start of a body and leaves the connection open.
+    // Answers every request with the start of a body and leaves the connection open. An answer that came before the
+    // request would be a protocol error to the client, so the request is read first.
     private sealed class StallingServer : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -339,11 +340,30 @@ public sealed class RequestCancellationCompilationTests
                 {
                     var connection = await _listener.AcceptTcpClientAsync();
                     _connections.Add(connection);
-                    await connection.GetStream().WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabcd"u8.ToArray());
+                    try
+                    {
+                        await ReadHeader(connection.GetStream());
+                        await connection.GetStream().WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabcd"u8.ToArray());
+                    }
+                    catch (IOException)
+                    {
+                        // The client gave up first.
+                    }
                 }
             }
             catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
             {
+            }
+        }
+
+        private static async Task ReadHeader(NetworkStream stream)
+        {
+            var last = 0;
+            var one = new byte[1];
+            while (last != 0x0d0a0d0a)
+            {
+                await stream.ReadExactlyAsync(one);
+                last = last << 8 | one[0];
             }
         }
 

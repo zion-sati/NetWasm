@@ -3,8 +3,8 @@
 
 using System;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Pipeline;
 

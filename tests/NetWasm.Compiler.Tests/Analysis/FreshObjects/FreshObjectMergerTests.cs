@@ -45,15 +45,36 @@ public sealed class FreshObjectMergerTests
     }
 
     [Fact]
-    public void AnObjectASlotMayHoldGoes()
+    public void ASlotTheSidesDisagreeOnMayHoldEithersObject()
     {
-        // Either object may be the slot's.
         Merges("l0=o1 l1=o2 o1{} o2{}", State().In(1, (false, 0)).In(2, (false, 1)).With(1).With(2),
             State().In(1, (false, 0)).In(2, (false, 1)).With(1).With(2));
-        Merges("", State().In(1, (false, 0), (false, 2)).In(2, (false, 1)).With(1).With(2),
+        Merges("l0=o1 l1=o2 l2?o1 l2?o2 o1{} o2{}", State().In(1, (false, 0), (false, 2)).In(2, (false, 1)).With(1).With(2),
             State().In(1, (false, 0)).In(2, (false, 1), (false, 2)).With(1).With(2));
         // A slot only one side has it in.
-        Merges("", State().In(1, (false, 0)).With(1), State().With(1));
+        Merges("l0?o1 o1{}", State().In(1, (false, 0)).With(1), State().With(1));
+    }
+
+    [Fact]
+    public void ASlotThatMayHoldAnObjectOnOneSideStillMay()
+    {
+        Merges("l0?o1 l1?o1 o1{}", State().MaybeIn(1, (false, 0)).With(1), State().MaybeIn(1, (false, 1)).With(1));
+        Merges("l0?o1 l0?o2 o1{} o2{}", State().MaybeIn(1, (false, 0)).With(1).With(2), State().In(2, (false, 0)).With(1).With(2));
+        // An object that goes takes its slots with it.
+        Merges("? l0?o2 o2{}", State(Object(1)).MaybeIn(1, (false, 1)).MaybeIn(2, (false, 0)).With(1).With(2), State(Zero).With(1).With(2));
+        // Nothing the first side did not know.
+        var left = State().MaybeIn(1, (false, 0)).With(1);
+        Assert.Same(left, _merger.Merge(left, State().In(1, (false, 0)).With(1)));
+    }
+
+    [Fact]
+    public void TheFirstObjectGoesOnceMoreSlotsMayHoldObjectsThanAStateKeeps()
+    {
+        var slots = Enumerable.Range(1, FreshObjectMerger.MaximumPossibleSlots - 1).Select(static index => (false, index)).ToArray();
+        var left = State().MaybeIn(1, slots).With(1).With(2);
+
+        Assert.Equal(FreshObjectMerger.MaximumPossibleSlots, _merger.Merge(left, State().In(2, (true, 0)).With(1).With(2)).PossibleSlots.Count);
+        Merges("a0?o2 a1?o2 o2{}", left, State().In(2, (true, 0), (true, 1)).With(1).With(2));
     }
 
     [Fact]

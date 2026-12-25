@@ -1727,23 +1727,23 @@ PY
   # The page's host is generated for its program and carries only what the
   # program uses (issue #121): this page links no filesystem, network or clock
   # interface. A ceiling, not a pin (about 39,000 bytes when set), so hosting
-  # changes need not update it; the host that serves any program, its provider
-  # catalog or a file system crosses it.
+  # changes need not update it; a WASI provider catalog or a file system crosses it.
   page_host_bytes="$(wc -c < "$page_publish/netwasm.page.mjs" | tr -d ' ')"
   if (( page_host_bytes > 45000 )); then
     echo "The page host is $page_host_bytes bytes, over the 45000-byte ceiling" >&2
     exit 1
   fi
-  # A Release page trusts its digest-pinned deployment manifest, which the
-  # build validated, so it carries no manifest validator (issue #121).
-  if grep -Fq 'deployment manifest schema is unsupported' "$page_publish/netwasm.page.mjs"; then
-    echo "The Release page host still carries the deployment manifest validator" >&2
+  if grep -q '^  ' "$page_publish/netwasm.page.mjs"; then
+    echo "The Release page host is not minified" >&2
     exit 1
   fi
-  if grep -q '^  ' "$page_publish/PageModule.raw-adapter.mjs"; then
-    echo "The Release raw adapter is not minified" >&2
-    exit 1
-  fi
+  # The host has what the program uses, so nothing that describes the program to a host is published beside it.
+  for unread in PageModule.raw-adapter.mjs interop.json runtime-layout.json; do
+    if [[ -e "$page_publish/$unread" ]]; then
+      echo "The page publishes $unread, which its host does not read" >&2
+      exit 1
+    fi
+  done
 
   create_consumer ZoneApp
   cat > "$consumer_root/ZoneApp/Program.cs" <<'EOF'

@@ -26,11 +26,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
             Modules = [Item("host.mjs", ("Module", "app.host"))],
             Arguments = [new TaskItem("argument")],
             EnvironmentVariables = [Item("MODE", ("Value", "test"))],
-            Clocks = [new TaskItem("wall")],
-            Network = "denyAll",
-            Randomness = true,
             ProgramPath = "App.host-program.mjs",
-            RequiredImportModules = [new TaskItem("wasi:cli/run@0.3.2")],
         };
 
         Assert.True(Assert.IsAssignableFrom<ITask>(task).Execute());
@@ -39,12 +35,8 @@ public sealed class NetWasmWritePageEntriesTaskTests
         Assert.Equal(new BrowserJavaScriptModule("app.host", Path.GetFullPath("host.mjs")), Assert.Single(request.Modules));
         Assert.Equal(["argument"], request.Arguments.ToArray());
         Assert.Equal(new WorkerEnvironmentVariable("MODE", "test"), Assert.Single(request.Environment));
-        Assert.Equal(["wall"], request.Clocks.ToArray());
-        Assert.Equal("denyAll", request.Network);
-        Assert.True(request.Randomness);
         Assert.Equal(PageHostPlatform.Browser, request.Platform);
         Assert.Equal(Path.GetFullPath("App.host-program.mjs"), request.ProgramPath);
-        Assert.Equal(["wasi:cli/run@0.3.2"], request.RequiredImportModules.ToArray());
     }
 
     // Issue #178: the same host, for Node.js code to import.
@@ -62,14 +54,13 @@ public sealed class NetWasmWritePageEntriesTaskTests
             BuildEngine = new RecordingBuildEngine(),
             HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             OutputPath = Path.GetFullPath("node-entry.mjs"),
-            Network = "allowAll",
+            ProgramPath = "App.host-program.mjs",
             Platform = platform,
         };
 
         Assert.Equal(expected is not null, task.Execute());
 
         Assert.Equal(expected, writer.Host?.Platform);
-        Assert.Null(writer.Host?.ProgramPath);
     }
 
     // The final module calls an import module's functions, so bundling it is a use.
@@ -83,7 +74,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
             OutputPath = Path.GetFullPath("page-entry.mjs"),
             ImportModules = [new TaskItem("host_ui")],
             Modules = [Item("host-ui.mjs", ("Module", "host_ui"))],
-            Network = "denyAll",
+            ProgramPath = "App.host-program.mjs",
         };
 
         Assert.True(task.Execute());
@@ -103,7 +94,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
             OutputPath = Path.GetFullPath("page-entry.mjs"),
             ModuleImports = [new TaskItem("gauges.extra")],
             Modules = [Item("extra.js", ("Module", "gauges.extra")), Item("unused.js", ("Module", "unused"))],
-            Network = "denyAll",
+            ProgramPath = "App.host-program.mjs",
         };
 
         Assert.True(task.Execute());
@@ -129,7 +120,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
                 Item("host.mjs", ("Module", "app.host")),
                 Item("client.mjs", ("Module", "netwasm:worker/Unused"), ("NetWasmGeneratedWorkerClient", "true")),
             ],
-            Network = "denyAll",
+            ProgramPath = "App.host-program.mjs",
         };
 
         Assert.True(task.Execute());
@@ -149,7 +140,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
             OutputPath = Path.GetFullPath("page-entry.mjs"),
             Imports = [Item("report", ("Module", "app.host"), ("Name", "report"))],
             Modules = [new TaskItem("unnamed.mjs")],
-            Network = "denyAll",
+            ProgramPath = "App.host-program.mjs",
         };
 
         Assert.False(task.Execute());
@@ -157,14 +148,12 @@ public sealed class NetWasmWritePageEntriesTaskTests
     }
 
     [Fact]
-    public void ModuleTaskPassesTheDeploymentIdentityAndExports()
+    public void ModuleTaskPassesTheExportsAndWhatTheModuleDoes()
     {
         var writer = new RecordingWriter();
         var task = new NetWasmWritePageModuleTask(writer, new PageHostFileSelector())
         {
             PageFileName = "netwasm.page.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.GetFullPath("App.mjs"),
             DeclarationPath = Path.GetFullPath("App.d.mts"),
             Exports =
@@ -185,52 +174,14 @@ public sealed class NetWasmWritePageEntriesTaskTests
         Assert.Equal("task", request.Exports[1].AsyncReturn);
         Assert.False(request.FileMounts);
 
-        // A page that links wasi:filesystem re-exports its file mounts.
-        task.RequiredImportModules = [Item("wasi:cli/stdout@0.3.2"), Item("wasi:filesystem/types@0.3.2")];
-        Assert.True(task.Execute());
-        Assert.True(Assert.IsType<PageModuleRequest>(writer.Module).FileMounts);
-        // Without deployment artifacts (Node.js code) the module imports the bundle statically.
-        Assert.Null(Assert.IsType<PageModuleRequest>(writer.Module).StartupLoad);
-        Assert.False(Assert.IsType<PageModuleRequest>(writer.Module).OpensLatestBuild);
+        Assert.False(request.StartsDownloads);
+        Assert.False(request.OpensLatestBuild);
 
+        task.StartsDownloads = true;
         task.OpensLatestBuild = true;
         Assert.True(task.Execute());
         Assert.True(Assert.IsType<PageModuleRequest>(writer.Module).OpensLatestBuild);
-    }
-
-    // A browser page prefetches the artifacts its runtime fetches at every startup, and preloads the runtime modules.
-    [Fact]
-    public void ModuleTaskPassesThePageStartupDownloads()
-    {
-        var writer = new RecordingWriter();
-        var task = new NetWasmWritePageModuleTask(writer, new PageHostFileSelector())
-        {
-            PageFileName = "netwasm.page.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
-            OutputPath = Path.GetFullPath("App.mjs"),
-            DeclarationPath = Path.GetFullPath("App.d.mts"),
-            Exports = [Item("Add", ("Name", "Add"), ("Parameters", "[]"), ("Result", "i32"))],
-            RuntimeModules = [Item("./netwasm.runtime.page.a.mjs"), Item("./netwasm.runtime.b.mjs")],
-            DeploymentArtifacts =
-            [
-                Item("/obj/App.wasm", ("RelativePath", "App.wasm"), ("Role", "application")),
-                Item("/obj/zones", ("RelativePath", "tz\\zones.bin"), ("Role", "timezone-data")),
-                Item("/obj/netwasm.page.mjs", ("RelativePath", "netwasm.page.mjs"), ("Role", "hosting-javascript")),
-                Item("/obj/App.raw-adapter.mjs", ("RelativePath", "App.raw-adapter.mjs"), ("Role", "raw-adapter")),
-                Item("/obj/runtime-layout.json", ("RelativePath", "runtime-layout.json"), ("Role", "runtime-layout")),
-                Item("/obj/interop.json", ("RelativePath", "interop.json"), ("Role", "interop-manifest")),
-                Item("/obj/App.wasm.type-symbols", ("RelativePath", "App.wasm.type-symbols"), ("Role", "type-symbols")),
-                Item("/obj/m", ("RelativePath", "sym\\App.wasm.method-symbols"), ("Role", "method-symbols")),
-            ],
-        };
-
-        Assert.True(task.Execute());
-
-        var load = Assert.IsType<PageStartupLoad>(Assert.IsType<PageModuleRequest>(writer.Module).StartupLoad);
-        Assert.Equal(["./netwasm.runtime.page.a.mjs", "./netwasm.runtime.b.mjs"], load.RuntimeModules.ToArray());
-        Assert.Equal(["App.wasm", "tz/zones.bin", "App.raw-adapter.mjs", "runtime-layout.json", "interop.json",
-            "App.wasm.type-symbols", "sym/App.wasm.method-symbols"], load.DeploymentFiles.ToArray());
+        Assert.True(Assert.IsType<PageModuleRequest>(writer.Module).StartsDownloads);
     }
 
     // A generated host starts only from the files it reads, and mounts others only for a program that uses files.
@@ -241,12 +192,9 @@ public sealed class NetWasmWritePageEntriesTaskTests
         var task = new NetWasmWritePageModuleTask(writer, new PageHostFileSelector())
         {
             PageFileName = "netwasm.page.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.GetFullPath("App.mjs"),
             DeclarationPath = Path.GetFullPath("App.d.mts"),
             Exports = [Item("Add", ("Name", "Add"), ("Parameters", "[]"), ("Result", "i32"))],
-            RequiredImportModules = [Item("wasi:filesystem/types@0.3.2")],
             PublishedFiles =
             [
                 Published("App.wasm", "application"), Published("interop.json", "interop-manifest"),
@@ -269,34 +217,10 @@ public sealed class NetWasmWritePageEntriesTaskTests
             new("App.wasm.method-symbols", "stack-trace-names", "digest of App.wasm.method-symbols", 23),
             new("zones.bin", "time-zones", "digest of zones.bin", 9),
         ];
-        Assert.Equal(expected, request.HostFiles!.Value.ToArray());
+        Assert.Equal(expected, request.HostFiles.ToArray());
 
         static TaskItem Published(string path, string role) =>
             Item(path, ("RelativePath", path), ("Role", role), ("Sha256", "digest of " + path), ("Size", path.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-    }
-
-    [Theory]
-    [InlineData("Role")]
-    [InlineData("RelativePath")]
-    public void ModuleTaskRejectsDeploymentArtifactsWithoutTheirMetadata(string missing)
-    {
-        var build = new RecordingBuildEngine();
-        var metadata = new[] { ("RelativePath", "App.wasm"), ("Role", "application") }
-            .Where(pair => pair.Item1 != missing).ToArray();
-        var task = new NetWasmWritePageModuleTask(new RecordingWriter(), new PageHostFileSelector())
-        {
-            BuildEngine = build,
-            PageFileName = "netwasm.page.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
-            OutputPath = Path.GetFullPath("App.mjs"),
-            DeclarationPath = Path.GetFullPath("App.d.mts"),
-            Exports = [Item("Add", ("Name", "Add"), ("Parameters", "[]"), ("Result", "i32"))],
-            DeploymentArtifacts = [Item("/obj/App.wasm", metadata)],
-        };
-
-        Assert.False(task.Execute());
-        Assert.Contains("NWSDK078", Assert.Single(build.Errors), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -311,8 +235,6 @@ public sealed class NetWasmWritePageEntriesTaskTests
         {
             BuildEngine = build,
             PageFileName = "netwasm.page.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.GetFullPath("App.mjs"),
             DeclarationPath = Path.GetFullPath("App.d.mts"),
             Exports = [Item("Add", ("Name", "Add"), ("Parameters", parameters), ("Result", "i32"), ("NonNullableParameters", nonNullable))],
@@ -379,7 +301,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
     }
 
     [Fact]
-    public void BootstrapEntryTaskPassesTheModulesAndTheExport()
+    public void BootstrapEntryTaskPassesTheModules()
     {
         var writer = new RecordingBootstrapWriter();
         var task = new NetWasmWriteBrowserBootstrapEntryTask(writer)
@@ -395,11 +317,6 @@ public sealed class NetWasmWritePageEntriesTaskTests
         Assert.Equal(Path.GetFullPath("browser.mjs"), request.HostingBrowserModulePath);
         Assert.Equal(Path.GetFullPath("entry.mjs"), request.OutputPath);
         Assert.Equal(new BrowserJavaScriptModule("app.host", Path.GetFullPath("host.mjs")), Assert.Single(request.Modules));
-        Assert.True(request.ExportsExecution);
-
-        task.ExportsExecution = false;
-        Assert.True(task.Execute());
-        Assert.False(writer.Request!.ExportsExecution);
     }
 
     private static TaskItem Item(string include, params (string Name, string Value)[] metadata)

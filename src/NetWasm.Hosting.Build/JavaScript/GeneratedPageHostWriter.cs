@@ -13,7 +13,6 @@ internal sealed class GeneratedPageHostWriter(string root) : IPageHostSourceWrit
     public string Write(PageHostEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.ProgramPath);
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createHostPage", _root,

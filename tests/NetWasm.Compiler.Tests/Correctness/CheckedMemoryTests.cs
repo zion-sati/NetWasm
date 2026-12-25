@@ -3,7 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 

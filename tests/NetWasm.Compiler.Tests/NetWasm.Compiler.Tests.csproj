@@ -7,6 +7,7 @@
     <PackageReference Include="coverlet.msbuild" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3" />
     <!-- The build tasks' own, which they leave to the build that runs them. -->
     <PackageReference Include="Microsoft.Build.Utilities.Core" />

@@ -692,6 +692,27 @@ public sealed partial class SdkToolchainContractTests
             (string?)item.Attribute("Remove") == "@(_NetWasmDisplacedProgramAssembly)");
     }
 
+    // A running app holds objects of an assembly after the edit that removes its last use, so hot-reload builds select what
+    // the build before selected as well.
+    [Fact]
+    public void HotReloadBuildsKeepTheFrameworkAssembliesOfTheBuildBefore()
+    {
+        var targetNamespace = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
+        var selection = Assert.Single(XDocument.Load(Path.Combine(
+            FindRepositoryRoot(), "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"))
+            .Descendants(targetNamespace + "Target"), target => (string?)target.Attribute("Name") == "NetWasmSelectFrameworkAssemblies");
+        var steps = selection.Elements().ToList();
+        XElement Step(string name) => Assert.Single(steps, step => step.Name.LocalName == name);
+        var (read, select, write) = (Step("ReadLinesFromFile"), Step("NetWasmSelectFrameworkAssembliesTask"), Step("WriteLinesToFile"));
+
+        Assert.Equal((string?)read.Attribute("File"), (string?)write.Attribute("File"));
+        Assert.Equal("@(_NetWasmKeptFrameworkAssembly)", (string?)select.Attribute("KeptAssemblies"));
+        Assert.Equal("_NetWasmKeptFrameworkAssembly", (string?)Assert.Single(read.Elements()).Attribute("ItemName"));
+        Assert.Equal("@(_NetWasmFrameworkLinkReference->'%(Filename)')", (string?)write.Attribute("Lines"));
+        Assert.All(new[] { read, write }, step => Assert.Equal("'$(NetWasmHotReload)' == 'true'", (string?)step.Attribute("Condition")));
+        Assert.True(steps.IndexOf(read) < steps.IndexOf(select) && steps.IndexOf(select) < steps.IndexOf(write));
+    }
+
     // Constant regex patterns become an assembly of generated code and a list of calls that use it, at O1 to Oz and unless
     // the project says NetWasmBuildTimeRegex=false. Both reach the compile and its up-to-date check, and the compilation's
     // identity says so; a program without such a pattern builds as it does without the step.

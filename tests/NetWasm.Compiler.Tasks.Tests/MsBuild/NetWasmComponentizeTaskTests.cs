@@ -437,12 +437,12 @@ public sealed class NetWasmComponentizeTaskTests
         public BinaryenToolRunnerConfiguration? BinaryenConfiguration { get; private set; }
         public RecordingSession Session { get; private set; } = new();
 
-        public Microsoft.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
+        public NetWasm.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
 
         public IComponentBuildSession Create(
             ExternalToolCommand wasmToolsCommand,
             BinaryenToolRunnerConfiguration binaryenConfiguration,
-            Microsoft.Extensions.Logging.ILoggerProvider progress)
+            NetWasm.Extensions.Logging.ILoggerProvider progress)
         {
             Progress = progress;
             WasmToolsCommand = wasmToolsCommand;

@@ -62,7 +62,7 @@ internal sealed class GeneratedCilRegressionPromoter(
             reduction.Reduced.Inputs.Select(input => input.ToString(
                 System.Globalization.CultureInfo.InvariantCulture)));
         return ($$"""
-            using Microsoft.Extensions.DependencyInjection;
+            using NetWasm.Extensions.DependencyInjection;
 
             namespace NetWasm.Compiler.Tests.Correctness;
 

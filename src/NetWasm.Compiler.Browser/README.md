@@ -27,6 +27,10 @@ const app = await createHost(await WebAssembly.compile(module), { modules: { pag
 `modules` holds the modules the program's `[JSImport]` methods name. The app has
 the program's exports as its methods, and `close()`.
 
+A page with a Content Security Policy needs `blob:` in `script-src` for this
+import, beside `'wasm-unsafe-eval'` and the origin of the hosting folder. The
+pages that `dotnet publish` writes for JavaScript module apps don't need `blob:`.
+
 An `O0` compilation can reuse each method's compiled code from the session's last
 compilation: set `CompilerOptions.CompiledUnits` and give
 `CompilerOptions.IntermediateOutputPath` a name for the units (the session keeps

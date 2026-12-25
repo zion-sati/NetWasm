@@ -8,16 +8,19 @@
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- The NetWasm.Libraries release that the compiler's own container and logging come from. -->
+    <NetWasmLibrariesPackageVersion Condition="'$(NetWasmLibrariesPackageVersion)' == ''">0.18.1</NetWasmLibrariesPackageVersion>
   </PropertyGroup>
   <ItemGroup Label="Compiler and tools">
     <PackageVersion Include="Microsoft.Build" Version="18.0.2" />
     <PackageVersion Include="Microsoft.Build.Framework" Version="18.0.2" />
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="18.0.2" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Primitives" Version="11.0.1" />
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
+    <PackageVersion Include="NetWasm.Extensions.DependencyInjection" Version="$(NetWasmLibrariesPackageVersion)" />
+    <PackageVersion Include="NetWasm.Extensions.Logging" Version="$(NetWasmLibrariesPackageVersion)" />
+    <PackageVersion Include="NetWasm.Extensions.Logging.Abstractions" Version="$(NetWasmLibrariesPackageVersion)" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageVersion Include="NuGet.Frameworks" Version="7.0.0" />
     <PackageVersion Include="NuGet.Packaging" Version="7.0.0" />

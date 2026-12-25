@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using StructuredMethod = global::NetWasm.Compiler.ControlFlow.Structured.StructuredMethod;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Validation;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests;
 

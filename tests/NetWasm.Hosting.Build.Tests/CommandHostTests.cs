@@ -17,8 +17,7 @@ public sealed class CommandHostTests
     public void TheEntryRunsTheProgramWithTheBuildsValues()
     {
         var source = new CommandHostSourceWriter().Write(new("/hosting", "/entry.mjs", [new("b", "/b.mjs"), new("a", "/a.mjs")],
-            ["App", "one"], [new("MODE", "test")], ["wall"], "denyAll", true, [], true)
-        { ProgramPath = "/program.mjs" });
+            ["App", "one"], [new("MODE", "test")], "/program.mjs"));
         Assert.Contains("import { createHostCommand } from ", source, StringComparison.Ordinal);
         Assert.Contains("/host-command-browser.mjs\";", source, StringComparison.Ordinal);
         Assert.Contains("export const run = createHostCommand({", source, StringComparison.Ordinal);

@@ -1,89 +1,393 @@
 {
   "schemaVersion": 3,
   "methods": {
-    "NetWasm.Compiler.Tests.Correctness.CapturingQueryCorpusTests.QueriesThatCaptureMatchDesktop": {
+    "NetWasm.Compiler.Tests.Correctness.ObjectFieldNeighborCorpusTests.MethodsThatReachTheNextFieldMatchDesktop": {
       "cases": 4,
-      "durationSeconds": 261.0
+      "durationSeconds": 66.0
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.EveryLoadOfTheLocalGoes": {
+    "NetWasm.Compiler.Tests.Correctness.OverlappingFieldLoopCorpusTests.FieldsOverTheSameBytesMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 55.0
+    },
+    "NetWasm.Compiler.Tests.WideFieldAccessCompilationTests.AccessesOverTwoFieldsMatchDesktop": {
+      "cases": 5,
+      "durationSeconds": 6.0
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructFieldLoopNeighborCorpusTests.WritesOverSeveralFieldsMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 70.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PartAccessDeciderTests.ACallWhoseArgumentHasNoKnownTypeReachesPastThePart": {
       "cases": 1,
       "durationSeconds": 0.0005
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.OnlyTheUnreachedOfTwoRegionsGoes": {
-      "cases": 1,
-      "durationSeconds": 0.004
-    },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.RejectsMissingInputs": {
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.WholeSpanFieldFinderTests.RejectsMissingInputs": {
       "cases": 1,
       "durationSeconds": 0.0005
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.OnlyTheLoopsLocalMoves": {
-      "cases": 1,
-      "durationSeconds": 0.0005
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.WholeSpanFieldFinderTests.ASpansFieldsGoToLocalsTogether": {
+      "cases": 11,
+      "durationSeconds": 0.011
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.ALoopsLoadMovesToTheEntry": {
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.StructFieldUseReaderTests.AnAccessThatReachesPastItsPartKeepsTheAddress": {
       "cases": 1,
       "durationSeconds": 0.002
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.RejectsMissingInputs": {
+    "NetWasm.Compiler.Tests.Correctness.StructLoopFuzzTests.RandomStructLoopsMatchDesktopDotNet": {
+      "cases": 4,
+      "durationSeconds": 130.0
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructFieldLoopAliasCorpusTests.FieldsThatChangeUnnamedMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 89.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CaughtInstructionFinderTests.RejectsAMissingBody": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CaughtInstructionFinderTests.AnInstructionIsCaughtByABlockThatDoesNotHoldTheLoop": {
+      "cases": 11,
+      "durationSeconds": 0.031
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopMethodWriterTests.AMethodHasTheNameTheStructAndTheBodyItWasGiven": {
+      "cases": 1,
+      "durationSeconds": 0.013
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopMethodWriterTests.ItNeedsABodyWriterNumbersAShapeAndAName": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopMethodWriterTests.EveryFormComesUp": {
+      "cases": 9,
+      "durationSeconds": 0.018
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopFuzzGeneratorTests.EveryMethodIsRunByOneInput": {
+      "cases": 1,
+      "durationSeconds": 0.183
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldFinderTests.AFieldAThrowMayChangeUnseenStaysInMemory": {
+      "cases": 2,
+      "durationSeconds": 0.0015
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AMethodTheCompilerAnswersForKeepsTheAddress": {
       "cases": 1,
       "durationSeconds": 0.0005
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.ABodyWithoutRegionsIsNotLookedAt": {
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AMethodWithoutABodyKeepsTheAddress": {
       "cases": 1,
       "durationSeconds": 0.0005
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.AFinallyThatIsNeverEnteredGoes": {
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AnAnswerIsFoundOnce": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AnArgumentThatIsNoTypedAddressIsKept": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.MethodsThatCallOneAnotherAnswerTheSameInAnyOrder": {
+      "cases": 2,
+      "durationSeconds": 0.0045
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AMethodKeepsAnAddressThatItOrItsCalleesStoreAway": {
+      "cases": 10,
+      "durationSeconds": 0.072
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PartAccessDeciderTests.ACallNobodyKnowsReachesPastThePart": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PartAccessDeciderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PartAccessDeciderTests.AnAccessStaysWithinAPartOfItsOwnType": {
+      "cases": 21,
+      "durationSeconds": 0.011
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptAddressFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptAddressFinderTests.KeptAddressesAreTheUsesOwnAndTheirCallees": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopFuzzGeneratorTests.ASeedAlwaysGivesTheSameProgram": {
+      "cases": 1,
+      "durationSeconds": 0.034
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopFuzzGeneratorTests.ItNeedsAMethodWriter": {
+      "cases": 1,
+      "durationSeconds": 0.009
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopBodyWriterTests.EveryLoopReadsTheStruct": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopBodyWriterTests.AStructWithoutValuesIsNeverAskedForThem": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopBodyWriterTests.EveryFormComesUp": {
+      "cases": 14,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructLoopBodyWriterTests.ItNeedsNumbersAndAShape": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOfTwoConditionsKeepsNoClosure": {
+      "cases": 2,
+      "durationSeconds": 4.0
+    },
+    "NetWasm.Compiler.Tests.Correctness.HeldClosureCorpusTests.DelegatesOverNewObjectsMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 247.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectCreatorTests.AnObjectWithAFinalizerIsNotFollowed": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.NonNullBlocks.NonNullBlockReaderTests.ANewDelegatesTargetIsRecordedWhereItIsNotNull": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshFieldLoadFinderTests.AnObjectASlotHoldsFromTheSecondIterationOnIsKnownUntilThatSlotIsRead": {
+      "cases": 1,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Analysis.Delegates.UnusedDelegateRuleTests.ADelegateOverAnInstanceMethodGoesOnlyWhenItsTargetIsNotNull": {
+      "cases": 1,
+      "durationSeconds": 0.011
+    },
+    "NetWasm.Compiler.Tests.Analysis.Delegates.UnusedDelegateRuleTests.ABodyOfNoInstanceStays": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Delegates.UnusedDelegateRuleTests.ABranchToTheFirstOfThemIsNoMatter": {
+      "cases": 1,
+      "durationSeconds": 0.009
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshFieldRuleFactoryTests.ADelegatesTargetIsRead": {
+      "cases": 1,
+      "durationSeconds": 0.009
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.ConstantsAndDuplicatesArePushed": {
       "cases": 1,
       "durationSeconds": 0.005
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.TurnedOffItLooksForNothing": {
-      "cases": 1,
-      "durationSeconds": 0.0005
-    },
-    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.AnEnteredFinallyStays": {
-      "cases": 1,
-      "durationSeconds": 0.252
-    },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.EntryDelegateTargetReaderTests.ReadsTheLoadsTheMethodStartsWith": {
-      "cases": 6,
-      "durationSeconds": 0.1575
-    },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetLoadFinderTests.RejectsMissingInputs": {
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.ASlotTheSidesDisagreeOnMayHoldEithersObject": {
       "cases": 1,
       "durationSeconds": 0.001
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetLoadFinderTests.FindsTheLoadsOfKnownTargets": {
-      "cases": 23,
-      "durationSeconds": 0.2185
-    },
-    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.WhatTheOtherClassifierCallsPureIsPure": {
+    "NetWasm.Compiler.Tests.Analysis.Delegates.UnusedDelegateRuleTests.MissingArgumentsAreRefused": {
       "cases": 1,
       "durationSeconds": 0.0005
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.OtherwiseTheBodyStays": {
-      "cases": 5,
-      "durationSeconds": 0.2585
-    },
-    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.RejectsMissingInputs": {
+    "NetWasm.Compiler.Tests.Analysis.Delegates.UnusedDelegateRuleTests.ADelegateOverAStaticMethodLeavesItsTargetToBePopped": {
       "cases": 1,
-      "durationSeconds": 0.008
+      "durationSeconds": 0.014
     },
-    "NetWasm.Compiler.Tests.Analysis.DeadValues.PoppedValueRuleTests.OnlyABodyThatPopsAValueIsRewritten": {
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.AComparedObjectAndTheOneBelowItAreKept": {
       "cases": 2,
       "durationSeconds": 0.001
     },
-    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.EntryDelegateTargetReaderTests.RejectsMissingInputs": {
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.ASlotThatMayHoldAnObjectOnOneSideStillMay": {
       "cases": 1,
-      "durationSeconds": 0.016
+      "durationSeconds": 0.03
     },
-    "NetWasm.Compiler.Tests.Analysis.DeadValues.PoppedValueRuleTests.RejectsMissingInputs": {
+    "NetWasm.Compiler.Tests.Analysis.Constants.NonNullBlocks.NonNullBlockReaderTests.ACallAndATypeReadOnAReferenceNotNullAreRecorded": {
       "cases": 1,
-      "durationSeconds": 0.07
+      "durationSeconds": 0.14
     },
-    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.OnlyAddressArithmeticIsPure": {
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.ABranchTakesOnlyItsOperands": {
+      "cases": 5,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.TheFirstObjectGoesOnceMoreSlotsMayHoldObjectsThanAStateKeeps": {
+      "cases": 1,
+      "durationSeconds": 0.132
+    },
+    "NetWasm.Compiler.Tests.Analysis.Delegates.UnusedDelegateRuleTests.AnythingElseStays": {
+      "cases": 6,
+      "durationSeconds": 0.0225
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshSlotWriterTests.ASlotWrittenToHoldsWhatIsStoredOnly": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshSlotReaderTests.MissingArgumentsAreRefused": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshSlotReaderTests.EveryObjectTheSlotMayHoldGoes": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshSlotReaderTests.ASlotGivesItsObjectOrACopy": {
+      "cases": 1,
+      "durationSeconds": 0.098
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectDropperTests.NoSlotMayHoldADroppedObject": {
+      "cases": 1,
+      "durationSeconds": 0.047
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.DelegateConstructorStoreReaderTests.AnyOtherConstructorIsReadAsBefore": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.DelegateConstructorStoreReaderTests.MissingArgumentsAreRefused": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.FreshObjects.DelegateConstructorStoreReaderTests.ADelegateHoldsTheTargetAndTheMethodGiven": {
+      "cases": 1,
+      "durationSeconds": 0.045
+    },
+    "NetWasm.Compiler.Tests.Correctness.StructFieldLoopCorpusTests.LoopsOverStructFieldsMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 379.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldFinderTests.AFieldCarriesTheWriteBacksFoundForIt": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldLocalizerTests.ABodyWithNoSuchLoopStaysAsItIs": {
+      "cases": 4,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldLocalizerTests.NothingChangesWhenDisabled": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldLocalizerTests.TheStackGrowsForTheStoreAheadOfACall": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldLocalizerTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldFinderTests.ALoopKeepsAFewFieldsOnly": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.FieldWriteBackFinderTests.AMethodWithAHandlerWritesEveryStore": {
+      "cases": 1,
+      "durationSeconds": 0.005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldLocalizerTests.TheLoopReadsTheFieldFromALocal": {
+      "cases": 8,
+      "durationSeconds": 0.0775
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.RepeatedTestRewriterTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.FieldWriteBackFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.RepeatedTestRewriterTests.ATestIsLookedForAFewBlocksBack": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldMethodReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldMethodReaderTests.ReadsTheStructLocalsTheLoopsAddress": {
+      "cases": 1,
+      "durationSeconds": 0.03
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.StructFieldUseReaderTests.AnArgumentsAddressIsReadTheSameWay": {
+      "cases": 1,
+      "durationSeconds": 0.012
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldFinderTests.FindsTheFieldsALoopCanKeepInLocals": {
+      "cases": 23,
+      "durationSeconds": 0.074
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.RepeatedTestRewriterTests.AnEarlierTestDecidesTheLaterOne": {
+      "cases": 15,
+      "durationSeconds": 0.072
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.FieldWriteBackFinderTests.FindsWhereTheFieldIsNeededInMemory": {
+      "cases": 10,
+      "durationSeconds": 0.0685
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.BlockTestReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.StructFieldUseReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.BlockTestReaderTests.ReadsTheTestTheFirstBlockEndsIn": {
+      "cases": 9,
+      "durationSeconds": 0.056
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.StructFieldUseReaderTests.EachUseOfAnAddressIsRead": {
+      "cases": 14,
+      "durationSeconds": 0.054
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.EarliestReturnFinderTests.AFilterRunsBeforeItsHandler": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldMethodReaderTests.AMethodWhoseLoopsAddressNoStructIsNotRead": {
+      "cases": 3,
+      "durationSeconds": 0.035
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.EarliestReturnFinderTests.RejectsAMissingLayout": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.EarliestReturnFinderTests.AProtectedBlockGoesToItsHandler": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.EarliestReturnFinderTests.BranchesAheadCountForWhatComesBeforeThem": {
+      "cases": 1,
+      "durationSeconds": 0.034
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.FieldPathComparerTests.RejectsAMissingRepository": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.FieldPathComparerTests.PathsAreComparedByTheirFields": {
+      "cases": 9,
+      "durationSeconds": 0.0315
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.LoopStoreForwardersTests.EachForwarderTakesWhatTheOneBeforeLeaves": {
+      "cases": 1,
+      "durationSeconds": 0.032
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.BranchOrderReaderTests.NoOtherInstructionIsATest": {
+      "cases": 3,
+      "durationSeconds": 0.0015
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.LoopStoreForwardersTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.011
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.TestImplicationTests.TheLaterBranchGoesTheOnlyWayTheValuesAllow": {
+      "cases": 24,
+      "durationSeconds": 0.0285
+    },
+    "NetWasm.Compiler.Tests.Analysis.RepeatedTests.BranchOrderReaderTests.ABranchIsTakenInTheOrdersRead": {
       "cases": 12,
-      "durationSeconds": 0.0515
+      "durationSeconds": 0.0195
     },
     "NetWasm.Compiler.Tests.Analysis.KnownArguments.HeldDelegateArgumentRewriterTests.AnInstanceMethodCalledDirectlyIsTooWhileAVirtualCallIsKept": {
       "cases": 1,
@@ -1924,22 +2228,6 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ObjectUseReplacementBuilderTests.MissingInputsAreRefused": {
       "cases": 1,
       "durationSeconds": 0.0002963
-    },
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.AMethodThatLeavesNoAddressKeepsNone": {
-      "cases": 1,
-      "durationSeconds": 0.0005683
-    },
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.AReferenceToARefStructMayTakeTheAddress": {
-      "cases": 1,
-      "durationSeconds": 0.0001189
-    },
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.AReturnedReferenceOrRefStructMayHoldTheAddress": {
-      "cases": 1,
-      "durationSeconds": 0.0010042
-    },
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.MissingInputsAreRefused": {
-      "cases": 1,
-      "durationSeconds": 0.0178725
     },
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReplaceableAllocationFinderTests.AClassWithAFinalizerIsNone": {
       "cases": 1,
@@ -8813,10 +9101,6 @@
       "cases": 1,
       "durationSeconds": 0.0006579
     },
-    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AnObjectASlotMayHoldGoes": {
-      "cases": 1,
-      "durationSeconds": 0.0305411
-    },
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AnObjectAStackPlaceMayHoldGoes": {
       "cases": 1,
       "durationSeconds": 0.0011563
@@ -8848,10 +9132,6 @@
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.AUseThatOnlyLooksKeepsIt": {
       "cases": 7,
       "durationSeconds": 0.3076071
-    },
-    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.ConstantsSlotsAndDuplicatesArePushed": {
-      "cases": 1,
-      "durationSeconds": 0.0008845
     },
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.MissingArgumentsAreRefused": {
       "cases": 1,
@@ -42936,6 +43216,90 @@
     "NetWasm.Compiler.Tests.ZeroStaticFieldCompilationTests.ZeroStoresReadAsDesktopReadsThem": {
       "cases": 2,
       "durationSeconds": 12.1465434
+    },
+    "NetWasm.Compiler.Tests.Correctness.CapturingQueryCorpusTests.QueriesThatCaptureMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 261.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.EveryLoadOfTheLocalGoes": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.OnlyTheUnreachedOfTwoRegionsGoes": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.OnlyTheLoopsLocalMoves": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.ALoopsLoadMovesToTheEntry": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.ABodyWithoutRegionsIsNotLookedAt": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.AFinallyThatIsNeverEnteredGoes": {
+      "cases": 1,
+      "durationSeconds": 0.005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.TurnedOffItLooksForNothing": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.UnreachedRegionRemoverTests.AnEnteredFinallyStays": {
+      "cases": 1,
+      "durationSeconds": 0.252
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.EntryDelegateTargetReaderTests.ReadsTheLoadsTheMethodStartsWith": {
+      "cases": 6,
+      "durationSeconds": 0.1575
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetLoadFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetLoadFinderTests.FindsTheLoadsOfKnownTargets": {
+      "cases": 23,
+      "durationSeconds": 0.2185
+    },
+    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.WhatTheOtherClassifierCallsPureIsPure": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.DelegateTargetHoisterTests.OtherwiseTheBodyStays": {
+      "cases": 5,
+      "durationSeconds": 0.2585
+    },
+    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.008
+    },
+    "NetWasm.Compiler.Tests.Analysis.DeadValues.PoppedValueRuleTests.OnlyABodyThatPopsAValueIsRewritten": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.DelegateTargets.EntryDelegateTargetReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.016
+    },
+    "NetWasm.Compiler.Tests.Analysis.DeadValues.PoppedValueRuleTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.07
+    },
+    "NetWasm.Compiler.Tests.Analysis.PureAddressCallClassifierTests.OnlyAddressArithmeticIsPure": {
+      "cases": 12,
+      "durationSeconds": 0.0515
     }
   },
   "cases": {
@@ -43635,10 +43999,6 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ObjectUseReplacementBuilderTests.ANarrowFieldsStoreTruncates": 0.0277517,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ObjectUseReplacementBuilderTests.ANullTestIsDecided": 0.0195529,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ObjectUseReplacementBuilderTests.MissingInputsAreRefused": 0.0002963,
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.AMethodThatLeavesNoAddressKeepsNone": 0.0005683,
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.AReferenceToARefStructMayTakeTheAddress": 0.0001189,
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.AReturnedReferenceOrRefStructMayHoldTheAddress": 0.0010042,
-    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetectorTests.MissingInputsAreRefused": 0.0178725,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReplaceableAllocationFinderTests.AClassWithAFinalizerIsNone": 0.0001539,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReplaceableAllocationFinderTests.AConstructorThatDoesMoreThanStoreIsNone": 0.0212545,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.ReplaceableAllocationFinderTests.AllocationsStoredIntoALocalAreFoundInOrder": 0.0084636,
@@ -47546,7 +47906,6 @@
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectDropperTests.TheObjectsItsFieldsHoldGoWithIt": 0.6889208,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AFieldOneSideStoredToIsNotKnown": 0.02598,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AnObjectAFieldMayHoldGoes": 0.0006579,
-    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AnObjectASlotMayHoldGoes": 0.0305411,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AnObjectAStackPlaceMayHoldGoes": 0.0011563,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.AnObjectOnlyOneSideKnowsGoes": 0.0007119,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectMergerTests.MissingArgumentsAreRefused": 0.1337471,
@@ -47565,7 +47924,6 @@
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.AUseThatOnlyLooksKeepsIt(operation: CompareEqual, expected: \"? l0=o1 o1{}\")": 3.94e-05,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.AUseThatOnlyLooksKeepsIt(operation: CompareGreaterThanUnsigned, expected: \"? l0=o1 o1{}\")": 0.0133397,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.AUseThatOnlyLooksKeepsIt(operation: Pop, expected: \"0 l0=o1 o1{}\")": 0.2672089,
-    "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.ConstantsSlotsAndDuplicatesArePushed": 0.0008845,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.MissingArgumentsAreRefused": 0.4167584,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshObjectTransferTests.ObjectsFieldsAndSlotsAreTheirActors": 0.1085764,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshSlotWriterTests.ACopyOfTheSlotIsNotKnownAnyMore": 0.0229042,

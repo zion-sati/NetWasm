@@ -9,7 +9,7 @@ function finish(state, text) {
 }
 
 try {
-  const layout = await (await fetch("./browser/runtime-layout.json")).json();
+  const layout = await (await fetch("./runtime-layout.json")).json();
   if (!layout.runtimeFeatures.includes("finalization")) {
     throw new Error(`The fixture no longer reaches finalization: ${layout.runtimeFeatures}`);
   }

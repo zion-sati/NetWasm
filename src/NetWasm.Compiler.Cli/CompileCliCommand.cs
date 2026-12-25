@@ -5,11 +5,11 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.IO;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
 using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 

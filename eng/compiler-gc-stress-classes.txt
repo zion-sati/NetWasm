@@ -53,6 +53,7 @@ NetWasm.Compiler.Tests.Correctness.ByRefNullDereferenceTests
 NetWasm.Compiler.Tests.Correctness.ByRefTargetRootsGcTests
 NetWasm.Compiler.Tests.Correctness.CallArgumentRootingTests
 NetWasm.Compiler.Tests.Correctness.CapturingQueryCorpusTests
+NetWasm.Compiler.Tests.Correctness.HeldClosureCorpusTests
 NetWasm.Compiler.Tests.Correctness.CatchOfNothingCorpusTests
 NetWasm.Compiler.Tests.Correctness.CfgPropertyTests
 NetWasm.Compiler.Tests.Correctness.CharPredicateCorpusTests
@@ -430,4 +431,12 @@ NetWasm.Compiler.Tests.Correctness.ElementRangeOffsetGuardCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructCursorCompilationTests
 NetWasm.Compiler.Tests.Correctness.LoopRootCorpusTests
 NetWasm.Compiler.Tests.Correctness.YieldFusionCorpusTests
+NetWasm.Compiler.Tests.Correctness.StructFieldLoopAliasCorpusTests
+NetWasm.Compiler.Tests.Correctness.StructFieldLoopCorpusTests
+NetWasm.Compiler.Tests.Correctness.ReinterpretedFieldCorpusTests
+NetWasm.Compiler.Tests.Correctness.LoopEntryReadCorpusTests
+NetWasm.Compiler.Tests.Correctness.StructFieldLoopNeighborCorpusTests
+NetWasm.Compiler.Tests.Correctness.ObjectFieldNeighborCorpusTests
+NetWasm.Compiler.Tests.Correctness.OverlappingFieldLoopCorpusTests
+NetWasm.Compiler.Tests.Correctness.StructLoopFuzzTests
 NetWasm.Compiler.Tests.Correctness.UnrolledLoopEdgeCorpusTests

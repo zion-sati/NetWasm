@@ -18,7 +18,6 @@ internal sealed class CommandHostSourceWriter : IPageHostSourceWriter
     public string Write(PageHostEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.ProgramPath);
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createHostCommand", "host-command-browser.mjs",

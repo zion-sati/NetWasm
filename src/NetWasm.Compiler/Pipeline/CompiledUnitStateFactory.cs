@@ -93,22 +93,14 @@ internal sealed class CompiledUnitStateFactory(
     }
 
     // The compile the cutoff served this one from, to replay against: the cutoff read its
-    // plans to serve it, so they read again. A cutoff with nothing changed reads no units, so
-    // the store may be damaged; that costs the replay, never the compile.
-    private UnitReplay? Replay(UnitKeptCompile kept, MetadataCompilationSnapshot metadata, UnitStore store)
+    // plans to serve it, so they read again.
+    private UnitReplay Replay(UnitKeptCompile kept, MetadataCompilationSnapshot metadata, UnitStore store)
     {
         var methods = methodRepositories.Create(metadata);
         var fields = fieldRepositories.Create(metadata);
         var plans = UnitPlanCodec.Decode(kept.Plans, methods, fields)!;
-        try
-        {
-            return new UnitReplay(UnitAnswers.Over(store, methods, fields), plans,
-                functionIndexResolvers.Create(methods, symbolFormatters.Create(metadata), plans.Target.FunctionIndices));
-        }
-        catch (System.IO.InvalidDataException)
-        {
-            return null;
-        }
+        return new UnitReplay(UnitAnswers.Over(store, methods, fields), plans,
+            functionIndexResolvers.Create(methods, symbolFormatters.Create(metadata), plans.Target.FunctionIndices));
     }
 
     // Folded feature switches change the bodies that call their getters.

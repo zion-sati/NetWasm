@@ -4,10 +4,12 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -185,7 +187,10 @@ public sealed class NonEscapingAllocationReplacerTests
     private static INonEscapingAllocationReplacer Replacer()
     {
         var program = new Program();
-        return NonEscapingAllocationReplacerFactory.Create(new ControlFlowGraphBuilderFactory().Create(), Validator(), program, program, program,
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var kept = new CalleeKeptAddressReader(program, new FieldLocalsKit.Intrinsics(),
+            StructFieldUseReaderFactory.Create(graphs, program, program, program), new ArgumentTypeReader());
+        return NonEscapingAllocationReplacerFactory.Create(graphs, Validator(), program, kept, program, program,
             program, program, program, program, program, enabled: true);
     }
 

@@ -3,8 +3,8 @@
 
 using System;
 using System.IO;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.ComponentModel.Linking;
 

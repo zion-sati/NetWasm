@@ -195,7 +195,7 @@ listed after the table.
 | `NetWasmManagedLoopInvariantExpressionHoisting` | Moves an expression that does not change inside a loop to before the loop. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopInvariantFieldHoisting` | Reads a field a loop never writes once, before the loop; `NullChecks` also moves its null check. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopRotation` | Tests a loop's condition at its end, with one test before entry. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedLoopStoreForwarding` | Keeps an array element a loop updates in place in a local until the loop ends. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedLoopStoreForwarding` | Keeps an array element a loop updates in place, or a field of a struct local the loop reads, in a local while the loop runs. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopStrengthReduction` | Steps an address through a loop instead of recomputing it from the counter. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopUnrolling` | Unrolls small loops with a known trip count. | `O1`, `O2`, `O3` |
 | `NetWasmManagedLoopVectorization` | Runs element-wise array loops, and sums, minimums and maximums, with 128-bit SIMD. | `O1`, `O2`, `O3` |

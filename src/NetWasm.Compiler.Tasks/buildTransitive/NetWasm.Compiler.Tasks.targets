@@ -230,6 +230,7 @@
     <NetWasmIntermediateOutputPath Condition="'$(NetWasmIntermediateOutputPath)' == ''">$(IntermediateOutputPath)netwasm\$(NetWasmTarget)\</NetWasmIntermediateOutputPath>
     <_NetWasmCompileAsLibrary Condition="'$(_NetWasmCompileAsLibrary)' == ''">false</_NetWasmCompileAsLibrary>
     <NetWasmCompilationIdentityPath Condition="'$(NetWasmCompilationIdentityPath)' == ''">$(NetWasmIntermediateOutputPath)compilation.identity</NetWasmCompilationIdentityPath>
+    <_NetWasmKeptFrameworkAssemblies>$(NetWasmIntermediateOutputPath)hot-reload.assemblies.txt</_NetWasmKeptFrameworkAssemblies>
     <NetWasmPackagingIdentityPath Condition="'$(NetWasmPackagingIdentityPath)' == ''">$(NetWasmIntermediateOutputPath)packaging.identity</NetWasmPackagingIdentityPath>
     <NetWasmCoreModuleOutputPath Condition="'$(NetWasmCoreModuleOutputPath)' == ''">$(OutputPath)$(AssemblyName).core.wasm</NetWasmCoreModuleOutputPath>
     <NetWasmRuntimeLayoutPath Condition="'$(NetWasmRuntimeLayoutPath)' == ''">$(OutputPath)runtime-layout.json</NetWasmRuntimeLayoutPath>
@@ -593,7 +594,9 @@
   <!-- A design-time build (an IDE's, or dotnet watch's, which reads the compiler's command
        line) compiles no module: it resolves no build environment. -->
   <!-- NetWasm.App's implementations (NetWasmFrameworkAssembly, from NetWasm.App.Runtime) that the program's
-       assemblies reach, transitively: the compiler gets those, as an application's framework references. -->
+       assemblies reach, transitively: the compiler gets those, as an application's framework references. A hot-reload
+       build also gives it those of the builds before: the running app may hold objects of an assembly whose last use an
+       edit removed. The list is the intermediate folder's, so it starts again with a clean build. -->
   <Target Name="NetWasmSelectFrameworkAssemblies"
           DependsOnTargets="NetWasmWriteCompilationIdentity;NetWasmCollectProgramAssemblies"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
@@ -601,14 +604,21 @@
       <_NetWasmProgramAssembly Include="$(_NetWasmRegexAssembly)" />
       <_NetWasmFrameworkLinkReference Remove="@(_NetWasmFrameworkLinkReference)" />
       <_NetWasmDisplacedProgramAssembly Remove="@(_NetWasmDisplacedProgramAssembly)" />
+      <_NetWasmKeptFrameworkAssembly Remove="@(_NetWasmKeptFrameworkAssembly)" />
     </ItemGroup>
+    <ReadLinesFromFile File="$(_NetWasmKeptFrameworkAssemblies)" Condition="'$(NetWasmHotReload)' == 'true'">
+      <Output TaskParameter="Lines" ItemName="_NetWasmKeptFrameworkAssembly" />
+    </ReadLinesFromFile>
     <NetWasmSelectFrameworkAssembliesTask ProgramAssemblies="@(_NetWasmProgramAssembly)"
                                           FrameworkAssemblies="@(NetWasmFrameworkAssembly)"
                                           Facades="@(_NetWasmMetadataFacadeReference)"
+                                          KeptAssemblies="@(_NetWasmKeptFrameworkAssembly)"
                                           Condition="'@(NetWasmFrameworkAssembly)' != ''">
       <Output TaskParameter="SelectedAssemblies" ItemName="_NetWasmFrameworkLinkReference" />
       <Output TaskParameter="DisplacedAssemblies" ItemName="_NetWasmDisplacedProgramAssembly" />
     </NetWasmSelectFrameworkAssembliesTask>
+    <WriteLinesToFile File="$(_NetWasmKeptFrameworkAssemblies)" Lines="@(_NetWasmFrameworkLinkReference->'%(Filename)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(NetWasmHotReload)' == 'true'" />
   </Target>
 
   <Target Name="NetWasmWriteRegexCallReplacements"

@@ -5,10 +5,10 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -420,7 +420,7 @@ internal sealed record CompileCliOptions(
         _ => throw CliOptionException.Create("-platform must be 'wasm32' or 'wasm64'"),
     };
 
-    // The levels by Microsoft.Extensions.Logging's names, exactly as spelled there.
+    // The levels by NetWasm.Extensions.Logging's names, exactly as spelled there.
     private static readonly ImmutableArray<LogLevel> LogLevels =
         [LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
 

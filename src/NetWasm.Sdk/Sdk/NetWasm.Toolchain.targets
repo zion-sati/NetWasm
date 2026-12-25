@@ -40,9 +40,7 @@
     <_NetWasmRuntimeWitPath Condition="'$(_NetWasmRuntimeWitPath)' == ''">$(NetWasmWitPath)</_NetWasmRuntimeWitPath>
     <_NetWasmRuntimeWitWorld Condition="'$(_NetWasmRuntimeWitWorld)' == ''">$(NetWasmWorld)</_NetWasmRuntimeWitWorld>
     <NetWasmHostingJavaScriptRoot Condition="'$(NetWasmHostingJavaScriptRoot)' == '' AND '$(NetWasmHostingPackageRoot)' != ''">$([System.IO.Path]::Combine('$(NetWasmHostingPackageRoot)', 'tools', 'netwasm', 'hosting'))</NetWasmHostingJavaScriptRoot>
-    <NetWasmHostingLocalEntryPath Condition="'$(NetWasmHostingLocalEntryPath)' == '' AND '$(NetWasmHostingJavaScriptRoot)' != '' AND '$(NetWasmRawWasm)' == 'true'">$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'launcher-raw.mjs'))</NetWasmHostingLocalEntryPath>
     <NetWasmHostingLocalEntryPath Condition="'$(NetWasmHostingLocalEntryPath)' == '' AND '$(NetWasmHostingJavaScriptRoot)' != ''">$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'launcher-component.mjs'))</NetWasmHostingLocalEntryPath>
-    <NetWasmHostingBrowserModulePath Condition="'$(NetWasmHostingBrowserModulePath)' == '' AND '$(NetWasmHostingJavaScriptRoot)' != '' AND '$(NetWasmRawWasm)' == 'true'">$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'browser-raw-bootstrap.mjs'))</NetWasmHostingBrowserModulePath>
     <NetWasmHostingBrowserModulePath Condition="'$(NetWasmHostingBrowserModulePath)' == '' AND '$(NetWasmHostingJavaScriptRoot)' != ''">$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'browser-component-bootstrap.mjs'))</NetWasmHostingBrowserModulePath>
     <NetWasmBrowserPublishDir Condition="'$(NetWasmBrowserPublishDir)' == '' AND '$(PublishDir)' != ''">$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(PublishDir)', 'browser'))))</NetWasmBrowserPublishDir>
     <NetWasmJavaScriptHosts Condition="'$(NetWasmJavaScriptHosts)' == '' AND '$(_NetWasmWorkerKind)' == 'jsexport'">page</NetWasmJavaScriptHosts>
@@ -92,8 +90,6 @@
     <NetWasmWitWorkerResolvedPackagePath Condition="'$(NetWasmWitWorkerResolvedPackagePath)' == '' AND '$(NetWasmIntermediateOutputPath)' != ''">$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(NetWasmIntermediateOutputPath)', 'wit-worker-source'))))</NetWasmWitWorkerResolvedPackagePath>
     <NetWasmMinifyJavaScript Condition="'$(NetWasmMinifyJavaScript)' == '' AND '$(Configuration)' == 'Release'">true</NetWasmMinifyJavaScript>
     <NetWasmMinifyJavaScript Condition="'$(NetWasmMinifyJavaScript)' == ''">false</NetWasmMinifyJavaScript>
-    <NetWasmValidateDeploymentManifest Condition="'$(NetWasmValidateDeploymentManifest)' == '' AND '$(Configuration)' == 'Release'">false</NetWasmValidateDeploymentManifest>
-    <NetWasmValidateDeploymentManifest Condition="'$(NetWasmValidateDeploymentManifest)' == ''">true</NetWasmValidateDeploymentManifest>
     <NetWasmNetworkPolicy Condition="'$(NetWasmNetworkPolicy)' == ''">allowAll</NetWasmNetworkPolicy>
     <NetWasmRandomness Condition="'$(NetWasmRandomness)' == ''">true</NetWasmRandomness>
     <!-- dotnet run and dotnet test mount the working directory and a private /tmp; published runs grant nothing. -->
@@ -709,11 +705,11 @@
            Text="Publish a worker caller for the browser using NetWasmPublishTarget=browser." />
     <MSBuild Projects="@(_NetWasmWorkerReference)"
              Targets="Build"
-             Properties="Configuration=$(Configuration);_NetWasmPlacedWorker=true;_NetWasmSiteBrowserPath=$(_NetWasmSiteBrowserPath)workers/%(_NetWasmWorkerReference.Filename)/;_NetWasmCallerRuntimeSitePath=$(_NetWasmSiteBrowserPath)"
+             Properties="Configuration=$(Configuration);_NetWasmPlacedWorker=true;_NetWasmSiteBrowserPath=$(_NetWasmSiteBrowserPath)workers/%(_NetWasmWorkerReference.Filename)/"
              RemoveProperties="PublishDir;OutputType;NetWasmRawWasm;NetWasmWorkerClientNamespace;NetWasmWorkerClientClass" />
     <MSBuild Projects="@(_NetWasmWorkerReference)"
              Targets="NetWasmCollectSiteFiles"
-             Properties="Configuration=$(Configuration);_NetWasmPlacedWorker=true;_NetWasmSiteBrowserPath=$(_NetWasmSiteBrowserPath)workers/%(_NetWasmWorkerReference.Filename)/;_NetWasmCallerRuntimeSitePath=$(_NetWasmSiteBrowserPath)"
+             Properties="Configuration=$(Configuration);_NetWasmPlacedWorker=true;_NetWasmSiteBrowserPath=$(_NetWasmSiteBrowserPath)workers/%(_NetWasmWorkerReference.Filename)/"
              RemoveProperties="PublishDir;OutputType;NetWasmRawWasm;NetWasmWorkerClientNamespace;NetWasmWorkerClientClass">
       <Output TaskParameter="TargetOutputs" ItemName="NetWasmSiteFile" />
     </MSBuild>
@@ -1028,9 +1024,8 @@
     </NetWasmReadRawBindingManifestTask>
 
     <!-- A raw program's launcher is generated for it, as a page's host is. It calls WASI through the program's raw adapter,
-         and each run's request has the grants. A program that uses something this does not serve yet gets the launcher
-         that serves any program; the build log says why. It loads the project's own JavaScript modules, except for a
-         program published for a page, which dotnet run serves instead: its modules may not bundle for Node.js. -->
+         and each run's request has the grants. It loads the project's own JavaScript modules, except for a program
+         published for a page, which dotnet run serves instead: its modules may not bundle for Node.js. -->
     <ItemGroup Condition="'$(NetWasmRawWasm)' == 'true' AND '$(NetWasmPublishTargetNormalized)' != 'browser'">
       <_NetWasmLocalJavaScriptModule Include="@(_NetWasmBundledJavaScriptModule)" />
     </ItemGroup>
@@ -1068,8 +1063,7 @@
                                    Imports="@(_NetWasmLocalJavaScriptImport)"
                                    ImportModules="@(_NetWasmLocalImportModule)"
                                    ModuleImports="@(_NetWasmLocalModuleImport)"
-                                   Modules="@(_NetWasmLocalJavaScriptModule)"
-                                   Network="$(NetWasmNetworkPolicy)" />
+                                   Modules="@(_NetWasmLocalJavaScriptModule)" />
 
     <NetWasmBundleJavaScriptTask NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
@@ -1232,8 +1226,8 @@
            Condition="'$(NetWasmRawWasm)' == 'true' AND ('$(NetWasmRawBindingManifestPath)' == '' OR !Exists('$(NetWasmRawBindingManifestPath)'))"
            Text="No-build NetWasm execution of a raw module requires the raw binding manifest from the matching build." />
     <Error Code="NWSDK047"
-           Condition="'$(_NetWasmWorkerKind)' == 'jsexport' AND (!Exists('$(NetWasmRawAdapterPath)') OR !Exists('$(NetWasmRawBindingManifestPath)') OR !Exists('$(NetWasmInteropManifestPath)') OR !Exists('$(NetWasmRuntimeLayoutPath)'))"
-           Text="No-build JSExport worker publish requires matching raw adapter, raw binding manifest, interop manifest, and runtime layout artifacts." />
+           Condition="'$(_NetWasmWorkerKind)' == 'jsexport' AND (!Exists('$(NetWasmRawBindingManifestPath)') OR !Exists('$(NetWasmInteropManifestPath)'))"
+           Text="No-build JSExport worker publish requires the raw binding manifest and the interop manifest of the matching build." />
   </Target>
 
   <!-- NetWasmSdkValidateFinalArtifactForNoBuild before Publish only for a project that publishes: MSBuild runs a
@@ -1278,8 +1272,7 @@
       <_NetWasmCommandHostBundlePath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-bundle.mjs'))</_NetWasmCommandHostBundlePath>
       <_NetWasmCommandProgramPath />
     </PropertyGroup>
-    <!-- A raw program's run() is generated for it, as a page's host is. A program that uses something this does not
-         serve yet gets the host that serves any program; the build log says why. -->
+    <!-- A raw program's run() is generated for it, as a page's host is. -->
     <NetWasmReadHostInteropManifestTask Condition="'$(_NetWasmBrowserCommand)' == 'true'"
                                         ManifestPath="$(NetWasmInteropManifestPath)"
                                         Target="$(NetWasmTarget)">
@@ -1315,10 +1308,7 @@
                                    ModuleImports="@(_NetWasmCommandModuleImport)"
                                    Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
-                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)"
-                                   Clocks="@(NetWasmClockGrant)"
-                                   Network="$(NetWasmNetworkPolicy)"
-                                   Randomness="$(NetWasmRandomness)" />
+                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmCommandProgramPath)' != ''"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
@@ -1326,17 +1316,11 @@
                                 OutputPath="$(_NetWasmCommandHostBundlePath)"
                                 Platform="browser"
                                 Minify="$(NetWasmMinifyJavaScript)" />
-    <!-- The host for any program: a component's, whose page may also call executeNetWasm, or that of a raw program the
-         generated host does not serve. -->
-    <PropertyGroup>
-      <_NetWasmBrowserExportsExecution>true</_NetWasmBrowserExportsExecution>
-      <_NetWasmBrowserExportsExecution Condition="'$(_NetWasmBrowserCommand)' == 'true'">false</_NetWasmBrowserExportsExecution>
-    </PropertyGroup>
+    <!-- A component's host, whose page may also call executeNetWasm. -->
     <NetWasmWriteBrowserBootstrapEntryTask Condition="'$(_NetWasmCommandProgramPath)' == ''"
                                            HostingBrowserModulePath="$(NetWasmHostingBrowserModulePath)"
                                            OutputPath="$(_NetWasmBrowserEntryPath)"
-                                           Modules="@(_NetWasmBundledJavaScriptModule)"
-                                           ExportsExecution="$(_NetWasmBrowserExportsExecution)" />
+                                           Modules="@(_NetWasmBundledJavaScriptModule)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmCommandProgramPath)' == ''"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
@@ -1361,24 +1345,6 @@
         <RelativePath>netwasm.browser.mjs</RelativePath>
         <Role>hosting-javascript</Role>
         <MediaType>text/javascript</MediaType>
-      </_NetWasmBrowserDeploymentArtifact>
-      <_NetWasmBrowserDeploymentArtifact Include="$(_NetWasmRawAdapterArtifactPath)"
-          Condition="'$(NetWasmRawWasm)' == 'true' AND '$(_NetWasmCommandProgramPath)' == ''">
-        <RelativePath>$(AssemblyName).raw-adapter.mjs</RelativePath>
-        <Role>raw-adapter</Role>
-        <MediaType>text/javascript</MediaType>
-      </_NetWasmBrowserDeploymentArtifact>
-      <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmRuntimeLayoutPath)" Condition="'$(NetWasmRawWasm)' == 'true'">
-        <RelativePath>runtime-layout.json</RelativePath>
-        <Role>runtime-layout</Role>
-        <MediaType>application/json</MediaType>
-        <SchemaVersion>1</SchemaVersion>
-      </_NetWasmBrowserDeploymentArtifact>
-      <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmInteropManifestPath)" Condition="'$(NetWasmRawWasm)' == 'true'">
-        <RelativePath>interop.json</RelativePath>
-        <Role>interop-manifest</Role>
-        <MediaType>application/json</MediaType>
-        <SchemaVersion>1</SchemaVersion>
       </_NetWasmBrowserDeploymentArtifact>
       <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
@@ -1450,6 +1416,9 @@
   <Target Name="NetWasmSdkValidateJavaScriptHosts"
           BeforeTargets="CoreCompile;Publish"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmWorkerKind)' == 'jsexport'">
+    <Warning Code="NWSDK134"
+             Condition="'$(NetWasmValidateDeploymentManifest)' != ''"
+             Text="NetWasmValidateDeploymentManifest has no effect. Remove it: the host no longer reads deployment.json." />
     <ItemGroup>
       <_NetWasmJavaScriptHostEntry Include="$(NetWasmJavaScriptHosts)" />
       <_NetWasmJavaScriptHost Include="@(_NetWasmJavaScriptHostEntry->Trim()->ToLowerInvariant())" />
@@ -1467,7 +1436,7 @@
   <!-- A JsModule's deployment: its files, and the manifest, modules and JavaScript runtime generated for them
        under obj. -->
   <Target Name="NetWasmSdkJsModuleSite"
-          DependsOnTargets="_NetWasmResolveSiteLayout;NetWasmSdkComponentize;_NetWasmResolveLazyPieces;NetWasmValidateCompilerArtifacts;NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
+          DependsOnTargets="_NetWasmResolveSiteLayout;NetWasmSdkComponentize;_NetWasmResolveLazyPieces;NetWasmValidateCompilerArtifacts;NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmValidateJavaScriptItems"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmWorkerKind)' == 'jsexport' AND '$(DesignTimeBuild)' != 'true'">
     <Error Code="NWSDK048"
            Condition="'$(NetWasmWorkerPublishDir)' == '' OR !$([System.IO.Path]::IsPathFullyQualified('$(NetWasmWorkerPublishDir)'))"
@@ -1497,10 +1466,6 @@
       <_NetWasmCustomHostBundlePath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', 'netwasm.host.mjs'))</_NetWasmCustomHostBundlePath>
       <_NetWasmCustomHostModulePath>$([System.IO.Path]::Combine('$(_NetWasmSiteOutputDirectory)', '$(AssemblyName).host.mjs'))</_NetWasmCustomHostModulePath>
       <_NetWasmCustomHostDeclarationPath>$([System.IO.Path]::Combine('$(_NetWasmSiteOutputDirectory)', '$(AssemblyName).host.d.mts'))</_NetWasmCustomHostDeclarationPath>
-      <!-- The shared runtime's files are served at _NetWasmSiteRuntimePath; the entries name them relative to
-           their own place. -->
-      <_NetWasmJavaScriptRuntimeUrlPrefix>$([MSBuild]::MakeRelative('$(_NetWasmSiteDirectory)$(_NetWasmSiteBrowserPath)', '$(_NetWasmSiteDirectory)$(_NetWasmSiteRuntimePath)').Replace('\', '/'))</_NetWasmJavaScriptRuntimeUrlPrefix>
-      <_NetWasmJavaScriptRuntimeUrlPrefix Condition="'$(_NetWasmJavaScriptRuntimeUrlPrefix)' == '' OR '$(_NetWasmJavaScriptRuntimeUrlPrefix)' == '.'">./</_NetWasmJavaScriptRuntimeUrlPrefix>
     </PropertyGroup>
 
     <NetWasmReadCompilerBuildMetadataTask MetadataPath="$(NetWasmCompilerMetadataPath)">
@@ -1534,13 +1499,6 @@
       <Output TaskParameter="ImportModules" ItemName="_NetWasmJavaScriptImportModule" />
     </NetWasmReadRawBindingManifestTask>
 
-    <NetWasmBuildJavaScriptRuntimeTask NodePath="$(NetWasmNodePath)"
-                                       CommandPath="$(NetWasmHostingBundleCommandPath)"
-                                       HostingJavaScriptRoot="$(NetWasmHostingJavaScriptRoot)"
-                                       OutputDirectory="$(NetWasmIntermediateOutputPath)javascript-runtime"
-                                       Minify="$(NetWasmMinifyJavaScript)">
-      <Output TaskParameter="ManifestPath" PropertyName="_NetWasmJavaScriptRuntimeManifestPath" />
-    </NetWasmBuildJavaScriptRuntimeTask>
     <!-- A page's, a worker's, Node.js code's and a custom host is generated for the program: its own import and export lines, and the hosting
          helpers they use.
          The task fails for a program that no host can start. -->
@@ -1567,26 +1525,15 @@
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
                                    Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
-                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)"
-                                   Clocks="@(NetWasmClockGrant)"
-                                   Network="$(NetWasmNetworkPolicy)"
-                                   Randomness="$(NetWasmRandomness)"
-                                   RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
-                                   ValidateDeploymentManifest="$(NetWasmValidateDeploymentManifest)" />
+                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptPageHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
                                 EntryPath="$(_NetWasmPageHostEntryPath)"
                                 OutputPath="$(_NetWasmPageHostBundlePath)"
                                 Platform="browser"
-                                Minify="$(NetWasmMinifyJavaScript)"
-                                RuntimeManifestPath="$(_NetWasmJavaScriptRuntimeManifestPath)"
-                                RuntimeUrlPrefix="$(_NetWasmJavaScriptRuntimeUrlPrefix)">
-      <Output TaskParameter="RuntimeFiles" ItemName="_NetWasmJavaScriptRuntimeFile" />
-      <Output TaskParameter="LazyRuntimeFiles" ItemName="_NetWasmJavaScriptRuntimeFile" />
-      <Output TaskParameter="RuntimeFiles" ItemName="_NetWasmPageRuntimeFile" />
-    </NetWasmBundleJavaScriptTask>
-    <!-- Node.js code imports one self-contained bundle: it shares no runtime with a page. -->
+                                Minify="$(NetWasmMinifyJavaScript)" />
+    <!-- Node.js code imports a bundle of its own. -->
     <NetWasmWritePageHostEntryTask Condition="'$(_NetWasmJavaScriptNodeHost)' == 'true'"
                                    Platform="node"
                                    HostingJavaScriptRoot="$(NetWasmHostingJavaScriptRoot)"
@@ -1598,12 +1545,7 @@
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
                                    Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
-                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)"
-                                   Clocks="@(NetWasmClockGrant)"
-                                   Network="$(NetWasmNetworkPolicy)"
-                                   Randomness="$(NetWasmRandomness)"
-                                   RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
-                                   ValidateDeploymentManifest="$(NetWasmValidateDeploymentManifest)" />
+                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptNodeHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
@@ -1625,11 +1567,7 @@
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
                                    Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
-                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)"
-                                   Clocks="@(NetWasmClockGrant)"
-                                   Network="$(NetWasmNetworkPolicy)"
-                                   Randomness="$(NetWasmRandomness)"
-                                   RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)" />
+                                   EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptCustomHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
@@ -1647,24 +1585,14 @@
                                      ModuleImports="@(_NetWasmJavaScriptModuleImport)"
                                      Modules="@(_NetWasmBundledJavaScriptModule)"
                                      Arguments="@(_NetWasmExecutionArgument)"
-                                     EnvironmentVariables="@(NetWasmEnvironmentVariable)"
-                                     Clocks="@(NetWasmClockGrant)"
-                                     Network="$(NetWasmNetworkPolicy)"
-                                     Randomness="$(NetWasmRandomness)"
-                                     RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
-                                     ValidateDeploymentManifest="$(NetWasmValidateDeploymentManifest)" />
+                                     EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptWorkerHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
                                 EntryPath="$(_NetWasmWorkerHostEntryPath)"
                                 OutputPath="$(_NetWasmWorkerHostBundlePath)"
                                 Platform="browser"
-                                Minify="$(NetWasmMinifyJavaScript)"
-                                RuntimeManifestPath="$(_NetWasmJavaScriptRuntimeManifestPath)"
-                                RuntimeUrlPrefix="$(_NetWasmJavaScriptRuntimeUrlPrefix)">
-      <Output TaskParameter="RuntimeFiles" ItemName="_NetWasmJavaScriptRuntimeFile" />
-      <Output TaskParameter="LazyRuntimeFiles" ItemName="_NetWasmJavaScriptRuntimeFile" />
-    </NetWasmBundleJavaScriptTask>
+                                Minify="$(NetWasmMinifyJavaScript)" />
     <ItemGroup>
       <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmOutputPath)">
         <RelativePath>$(AssemblyName).wasm</RelativePath>
@@ -1694,23 +1622,6 @@
         <RelativePath>$(_NetWasmWorkerFileName)</RelativePath>
         <Role>worker-javascript</Role>
         <MediaType>text/javascript</MediaType>
-      </_NetWasmWorkerDeploymentArtifact>
-      <_NetWasmWorkerDeploymentArtifact Include="$(_NetWasmRawAdapterArtifactPath)">
-        <RelativePath>$(AssemblyName).raw-adapter.mjs</RelativePath>
-        <Role>raw-adapter</Role>
-        <MediaType>text/javascript</MediaType>
-      </_NetWasmWorkerDeploymentArtifact>
-      <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmRuntimeLayoutPath)">
-        <RelativePath>runtime-layout.json</RelativePath>
-        <Role>runtime-layout</Role>
-        <MediaType>application/json</MediaType>
-        <SchemaVersion>1</SchemaVersion>
-      </_NetWasmWorkerDeploymentArtifact>
-      <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmInteropManifestPath)">
-        <RelativePath>interop.json</RelativePath>
-        <Role>interop-manifest</Role>
-        <MediaType>application/json</MediaType>
-        <SchemaVersion>1</SchemaVersion>
       </_NetWasmWorkerDeploymentArtifact>
       <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
@@ -1749,47 +1660,31 @@
       <Output TaskParameter="ManifestSha256" PropertyName="_NetWasmWorkerManifestSha256" />
       <Output TaskParameter="PublishedFiles" ItemName="_NetWasmJsModulePublishedFile" />
     </NetWasmWriteDeploymentTask>
-    <!-- Only a generated host is given its files by the module that opens it. -->
-    <ItemGroup Condition="'$(_NetWasmHostProgramPath)' == ''">
-      <_NetWasmJsModulePublishedFile Remove="@(_NetWasmJsModulePublishedFile)" />
-    </ItemGroup>
 
     <PropertyGroup>
       <_NetWasmStartupPath Condition="'$(NetWasmHotReload)' == 'true'">$([System.IO.Path]::Combine('$(_NetWasmSiteOutputDirectory)', 'startup.json'))</_NetWasmStartupPath>
     </PropertyGroup>
-    <NetWasmWriteStartupFilesTask Condition="'$(_NetWasmStartupPath)' != '' AND '$(_NetWasmHostProgramPath)' != ''"
+    <NetWasmWriteStartupFilesTask Condition="'$(_NetWasmStartupPath)' != ''"
                                   PublishedFiles="@(_NetWasmJsModulePublishedFile)"
                                   OutputPath="$(_NetWasmStartupPath)" />
-    <WriteLinesToFile Condition="'$(_NetWasmStartupPath)' != '' AND '$(_NetWasmHostProgramPath)' == ''"
-                      File="$(_NetWasmStartupPath)"
-                      Lines="{&quot;buildFingerprint&quot;:&quot;$(_NetWasmWorkerBuildFingerprint)&quot;,&quot;manifestSha256&quot;:&quot;$(_NetWasmWorkerManifestSha256)&quot;}"
-                      Overwrite="true" />
 
-    <!-- A page's module starts its startup downloads together: the runtime modules the page bundle imports, and the
-         deployment files the runtime fetches. -->
+    <!-- A page's module starts its startup downloads together: the page bundle and the program's files. -->
     <NetWasmWritePageModuleTask Condition="'$(_NetWasmJavaScriptPageHost)' == 'true'"
                                 PageFileName="netwasm.page.mjs"
-                                BuildFingerprint="$(_NetWasmWorkerBuildFingerprint)"
-                                ManifestSha256="$(_NetWasmWorkerManifestSha256)"
                                 OutputPath="$(_NetWasmPageModulePath)"
                                 DeclarationPath="$(_NetWasmPageDeclarationPath)"
                                 OpensLatestBuild="$(NetWasmHotReload)"
                                 PublishedFiles="@(_NetWasmJsModulePublishedFile)"
                                 FileMounts="$(_NetWasmHostMountsFiles)"
                                 Exports="@(_NetWasmWorkerJavaScriptExport)"
-                                RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
-                                RuntimeModules="@(_NetWasmPageRuntimeFile->'$(_NetWasmJavaScriptRuntimeUrlPrefix)%(RelativePath)')"
-                                DeploymentArtifacts="@(_NetWasmWorkerDeploymentArtifact)" />
+                                StartsDownloads="true" />
     <NetWasmWritePageModuleTask Condition="'$(_NetWasmJavaScriptNodeHost)' == 'true'"
                                 PageFileName="netwasm.node.mjs"
-                                BuildFingerprint="$(_NetWasmWorkerBuildFingerprint)"
-                                ManifestSha256="$(_NetWasmWorkerManifestSha256)"
                                 OutputPath="$(_NetWasmNodeModulePath)"
                                 DeclarationPath="$(_NetWasmNodeDeclarationPath)"
                                 PublishedFiles="@(_NetWasmJsModulePublishedFile)"
                                 FileMounts="$(_NetWasmHostMountsFiles)"
-                                Exports="@(_NetWasmWorkerJavaScriptExport)"
-                                RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)" />
+                                Exports="@(_NetWasmWorkerJavaScriptExport)" />
     <NetWasmWriteCustomHostTask Condition="'$(_NetWasmJavaScriptCustomHost)' == 'true'"
                                 BundlePath="$(_NetWasmCustomHostBundlePath)"
                                 OutputPath="$(_NetWasmCustomHostModulePath)"
@@ -1800,31 +1695,19 @@
     <NetWasmWriteWorkerClientEntryTask Condition="'$(_NetWasmJavaScriptWorkerHost)' == 'true'"
                                        HostingJavaScriptRoot="$(NetWasmHostingJavaScriptRoot)"
                                        WorkerFileName="$(_NetWasmWorkerFileName)"
-                                       BuildFingerprint="$(_NetWasmWorkerBuildFingerprint)"
-                                       ManifestSha256="$(_NetWasmWorkerManifestSha256)"
                                        OpensLatestBuild="$(NetWasmHotReload)"
                                        OutputPath="$(_NetWasmWorkerClientEntryPath)"
                                        DeclarationPath="$(_NetWasmWorkerDeclarationPath)"
                                        PublishedFiles="@(_NetWasmJsModulePublishedFile)"
                                        FileMounts="$(_NetWasmHostMountsFiles)"
-                                       Exports="@(_NetWasmWorkerJavaScriptExport)"
-                                       RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)" />
+                                       Exports="@(_NetWasmWorkerJavaScriptExport)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptWorkerHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
                                 EntryPath="$(_NetWasmWorkerClientEntryPath)"
                                 OutputPath="$(_NetWasmWorkerClientPath)"
                                 Platform="browser"
-                                Minify="$(NetWasmMinifyJavaScript)"
-                                RuntimeManifestPath="$(_NetWasmJavaScriptRuntimeManifestPath)"
-                                RuntimeUrlPrefix="$(_NetWasmJavaScriptRuntimeUrlPrefix)">
-      <Output TaskParameter="RuntimeFiles" ItemName="_NetWasmJavaScriptRuntimeFile" />
-      <Output TaskParameter="LazyRuntimeFiles" ItemName="_NetWasmJavaScriptRuntimeFile" />
-    </NetWasmBundleJavaScriptTask>
-    <ItemGroup>
-      <_NetWasmJavaScriptRuntimeFileDistinct Remove="@(_NetWasmJavaScriptRuntimeFileDistinct)" />
-      <_NetWasmJavaScriptRuntimeFileDistinct Include="@(_NetWasmJavaScriptRuntimeFile->Distinct())" />
-    </ItemGroup>
+                                Minify="$(NetWasmMinifyJavaScript)" />
     <ItemGroup>
       <NetWasmSiteFile Include="@(_NetWasmWorkerDeploymentArtifact->'%(FullPath)')">
         <SitePath>$(_NetWasmSiteBrowserPath)%(_NetWasmWorkerDeploymentArtifact.RelativePath)</SitePath>
@@ -1840,9 +1723,6 @@
                                          Condition="'$(_NetWasmJavaScriptCustomHost)' == 'true'" />
       <NetWasmSiteFile Include="@(_NetWasmJsModuleGeneratedSiteFile->'%(FullPath)')">
         <SitePath>$(_NetWasmSiteBrowserPath)%(_NetWasmJsModuleGeneratedSiteFile.Filename)%(_NetWasmJsModuleGeneratedSiteFile.Extension)</SitePath>
-      </NetWasmSiteFile>
-      <NetWasmSiteFile Include="@(_NetWasmJavaScriptRuntimeFileDistinct->'%(FullPath)')">
-        <SitePath>$(_NetWasmSiteRuntimePath)%(_NetWasmJavaScriptRuntimeFileDistinct.RelativePath)</SitePath>
       </NetWasmSiteFile>
     </ItemGroup>
   </Target>
@@ -2041,10 +1921,6 @@
            names it, under its own browser files. -->
       <_NetWasmSiteBrowserPath Condition="'$(_NetWasmSiteBrowserPath)' == ''">$([MSBuild]::MakeRelative('$(_NetWasmSitePublishDir)', '$([MSBuild]::EnsureTrailingSlash('$(_NetWasmSiteBrowserDirectory)'))').Replace('\', '/'))</_NetWasmSiteBrowserPath>
       <_NetWasmSiteBrowserPath Condition="'$(_NetWasmSiteBrowserPath)' == './' OR '$(_NetWasmSiteBrowserPath)' == '.'"></_NetWasmSiteBrowserPath>
-      <!-- The shared JavaScript runtime's files go beside the browser files, or beside the page's for a worker the
-           page publishes, so the page and its workers load one copy. -->
-      <_NetWasmSiteRuntimePath>$(_NetWasmSiteBrowserPath)</_NetWasmSiteRuntimePath>
-      <_NetWasmSiteRuntimePath Condition="'$(_NetWasmCallerRuntimeSitePath)' != ''">$(_NetWasmCallerRuntimeSitePath)</_NetWasmSiteRuntimePath>
       <_NetWasmSiteDirectory>$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netwasm', 'site'))))))</_NetWasmSiteDirectory>
       <!-- Generated files keep their site path under obj; browser files published outside the publish directory
            are generated under obj's browser folder. -->
@@ -2059,7 +1935,7 @@
        build's own instances. -->
   <ItemDefinitionGroup Condition="'$(_NetWasmPlacedWorker)' == 'true'">
     <ProjectReference>
-      <UndefineProperties>%(ProjectReference.UndefineProperties);_NetWasmPlacedWorker;_NetWasmSiteBrowserPath;_NetWasmCallerRuntimeSitePath</UndefineProperties>
+      <UndefineProperties>%(ProjectReference.UndefineProperties);_NetWasmPlacedWorker;_NetWasmSiteBrowserPath</UndefineProperties>
     </ProjectReference>
   </ItemDefinitionGroup>
 

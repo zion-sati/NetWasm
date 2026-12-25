@@ -55,17 +55,15 @@ public sealed class NetWasmWriteHostProgramTaskTests
         Assert.Equal((command, !command), (writer.Request!.IsCommand, writer.Request.UsesAdapter));
     }
 
-    [Theory]
-    [InlineData("allowAll", true)]
-    [InlineData("denyAll", false)]
-    [InlineData("", false)]
-    public void OnlyAnOpenNetworkIsGranted(string policy, bool granted)
+    [Fact]
+    public void AGrantThatDoesNotExistIsABuildError()
     {
         var writer = new RecordingWriter(null);
-        var (task, _) = Create(writer);
-        task.Network = policy;
-        Assert.True(task.Execute());
-        Assert.Equal(granted, writer.Request!.Grants.Network);
+        var (task, engine) = Create(writer);
+        task.Network = "some";
+        Assert.False(task.Execute());
+        Assert.Null(writer.Request);
+        Assert.Equal("NWSDK128: NetWasmNetworkPolicy 'some' must be allowAll or denyAll.", Assert.Single(engine.Errors));
     }
 
     [Fact]
@@ -102,16 +100,18 @@ public sealed class NetWasmWriteHostProgramTaskTests
             ModulePath = "missing.wasm",
             HostingJavaScriptRoot = "hosting",
             OutputPath = "program.mjs",
+            Network = "denyAll",
         };
         Assert.False(task.Execute());
         Assert.Contains("missing.wasm", Assert.Single(engine.Errors), StringComparison.Ordinal);
-        Assert.Throws<ArgumentNullException>("programs", () => new NetWasmWriteHostProgramTask(null!));
+        Assert.Throws<ArgumentNullException>("programs", () => new NetWasmWriteHostProgramTask(null!, new HostGrantReader()));
+        Assert.Throws<ArgumentNullException>("grants", () => new NetWasmWriteHostProgramTask(new FailingWriter(), null!));
     }
 
     private static (NetWasmWriteHostProgramTask Task, RecordingEngine Engine) Create(IHostProgramFileWriter writer)
     {
         var engine = new RecordingEngine();
-        return (new(writer)
+        return (new(writer, new HostGrantReader())
         {
             BuildEngine = engine,
             InteropManifestPath = "interop.json",
@@ -119,6 +119,7 @@ public sealed class NetWasmWriteHostProgramTaskTests
             ModulePath = "App.wasm",
             HostingJavaScriptRoot = "hosting",
             OutputPath = "program.mjs",
+            Network = "denyAll",
         }, engine);
     }
 

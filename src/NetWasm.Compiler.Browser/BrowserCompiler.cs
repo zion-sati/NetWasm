@@ -3,7 +3,6 @@
 
 using System;
 using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Browser.Inputs;
 using NetWasm.Compiler.Browser.Results;
 using NetWasm.Compiler.Browser.Wit;
@@ -13,6 +12,7 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Browser;
 

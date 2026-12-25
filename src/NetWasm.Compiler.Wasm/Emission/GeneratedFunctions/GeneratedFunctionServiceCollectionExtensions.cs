@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.AsyncExports;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
@@ -43,6 +44,7 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<Outlining.IWasmOutlineFunctionWriter, Outlining.WasmOutlineFunctionWriter>();
         services.AddSingleton<Outlining.IWasmOutlinedBodyWriter, Outlining.WasmOutlinedBodyWriter>();
         services.AddSingleton<Outlining.IWasmFunctionOutliner, Outlining.WasmFunctionOutliner>();
+        services.AddSingleton<ISuspendPathMarkerClassifier, SuspendPathMarkerClassifier>();
         services.AddSingleton<Outlining.IWasmOutlineRegionSelectorProvider, Outlining.SuspendPathRegionSelectorFactory>();
         services.AddSingleton<IReferenceComparisonEmitter,
             ReferenceComparisonEmitter>();

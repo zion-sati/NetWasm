@@ -96,7 +96,7 @@ public interface INetWasmModuleCompiler
 
 internal sealed class NetWasmModuleCompilationPipeline(
     ICompilationPipelineExecutor executor,
-    Microsoft.Extensions.Logging.ILogger<CompilerDiagnosticCompilationDecorator> logger,
+    NetWasm.Extensions.Logging.ILogger<CompilerDiagnosticCompilationDecorator> logger,
     ICompilerDiagnosticLogPathResolver logPaths,
     ICompilerMemoryWatch memory) : INetWasmModuleCompiler
 {

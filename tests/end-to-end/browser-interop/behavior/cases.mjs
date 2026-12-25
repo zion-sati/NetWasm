@@ -266,8 +266,9 @@ export const cases = {
 
   "only the call that needs a socket fails": async (app, tools) => {
     if (app.refusedSockets === undefined) return withoutSockets;
-    tools.equal(await app.refusedSockets(), "OperationNotSupported OperationNotSupported NoRecovery WebSocketException",
-      "TCP, UDP, a name lookup and a web socket");
+    tools.equal(await app.refusedSockets(), "OperationNotSupported OperationNotSupported NoRecovery WebSocketException " +
+      "PlatformNotSupportedException",
+      "TCP, UDP, a name lookup, a web socket and TLS");
     tools.equal(app.twice(4), 8, "a call after it");
   },
   "the standard streams are no terminals": (app, tools) => {
@@ -607,7 +608,7 @@ function same(actual, expected, what) {
 }
 
 const withoutOwnFunctions = "the app was built without WASI functions of its own";
-const withoutSockets = "only a generated host runs a program that can reach a socket";
+const withoutSockets = "the app reaches no socket";
 
 // C# stopped in the middle of its call: every later call gets the same error, which has the cause.
 async function failsInTheClock(app, tools, cause) {

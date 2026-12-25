@@ -48,10 +48,17 @@ internal static class FreshObjectFixtures
             Slots = state.Slots.SetItems(slots.Select(slot => new KeyValuePair<Slot, int>(slot, site))),
         };
 
+        // The slots hold the object on some of the paths.
+        internal FreshObjectState MaybeIn(int site, params Slot[] slots) => state with
+        {
+            PossibleSlots = state.PossibleSlots.Union(slots.Select(slot => (slot, site))),
+        };
+
         // Everything the state holds, in one order.
         internal string Text() => string.Join(" ",
             state.Stack.Values.Reverse().Select(Text)
                 .Concat(state.Slots.OrderBy(static slot => slot.Key).Select(static slot => $"{Name(slot.Key)}=o{slot.Value}"))
+                .Concat(state.PossibleSlots.Order().Select(static slot => $"{Name(slot.Slot)}?o{slot.Site}"))
                 .Concat(state.Objects.OrderBy(static known => known.Key).Select(static known => $"o{known.Key}{{" + string.Join(",",
                     known.Value.OrderBy(static field => field.Key.MetadataToken)
                         .Select(static field => $"{field.Key.MetadataToken & 0xFF}:{Text(field.Value)}")) + "}")));

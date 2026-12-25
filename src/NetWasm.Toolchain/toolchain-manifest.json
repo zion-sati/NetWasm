@@ -361,7 +361,7 @@
       "id": "hosting-bundle.command",
       "version": "3",
       "relativePath": "tools/bundler/netwasm-bundle.mjs",
-      "sha256": "e93a3045e43e5c0d20bfd0439d075c9f786d8bad984839d3a98cd25e8ce0337c"
+      "sha256": "3b75db48881a9e816e881bdd5690d3c36158893bc5fbc1320dfc2472204916cc"
     },
     {
       "id": "rolldown.package",
@@ -397,7 +397,7 @@
       "id": "hosting-bundle.closure-policy",
       "version": "2",
       "relativePath": "tools/bundler/closure-policy.json",
-      "sha256": "84a2f01b58241f9dca742f58cf808ebdc8f419957b2e8c7237442117c70592fc"
+      "sha256": "2527a7623b3ffd0032495de28feb0b0b3a6acaa47dba48ec5711273376a42485"
     },
     {
       "id": "timezones.closure-integrity",

@@ -30,6 +30,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     private readonly Dictionary<(UnitQueryKind Kind, long Key), byte[]?> _pendingAnswers = [];
     // Each shared answer tail the segment holds, by its bytes, and where it is.
     private readonly Dictionary<byte[], long> _tails = new(UnitTailComparer.Instance);
+    private readonly List<ulong> _queryHashes = [];
     private readonly UnitChunkedBuffer<byte> _records = new(1 << 20);
     private readonly HashSet<string> _identities = new(StringComparer.Ordinal);
     private readonly List<(ulong Hash, int Offset)> _entries = [];
@@ -47,12 +48,14 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
 
     internal int Count => _entries.Count;
 
+    internal int QueryCount => _queryHashes.Count;
+
     // The units in the segment by identity hash and record offset.
     internal IReadOnlyList<(ulong Hash, int Offset)> Entries => _entries;
 
     // The segment's length once written.
     internal long Length => Align8(Align8(UnitStoreFormat.SegmentHeaderSize + _strings.WrittenCount * 2L) +
-        _blob.WrittenCount) + _queries.WrittenCount + _records.WrittenCount;
+        _blob.WrittenCount) + _queries.WrittenCount + UnitQueryIndexFormat.Length(QueryCount) + _records.WrittenCount;
 
     internal bool Add(CompiledUnit unit) => Add(unit, out _);
 
@@ -82,7 +85,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         if (_records.WrittenCount + size > sectionLimit ||
             _blob.WrittenCount + (long)unit.Body.Length + rootMap.Length + answerBytes + rootMapAnswerBytes > sectionLimit ||
             _strings.WrittenCount + StringChars(unit) > sectionLimit ||
-            _queries.WrittenCount / UnitStoreFormat.QuerySize + answerCount + rootMapAnswerCount > sectionLimit)
+            (long)QueryCount + answerCount + rootMapAnswerCount > sectionLimit)
         {
             _pendingAnswers.Clear();
             full = true;
@@ -184,12 +187,12 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         var strings = (long)UnitStoreFormat.SegmentHeaderSize;
         var blob = Align8(strings + _strings.WrittenCount * 2L);
         var queries = Align8(blob + _blob.WrittenCount);
-        var records = queries + _queries.WrittenCount;
+        var records = queries + _queries.WrittenCount + UnitQueryIndexFormat.Length(QueryCount);
         Span<byte> header = stackalloc byte[UnitStoreFormat.SegmentHeaderSize];
         BinaryPrimitives.WriteUInt32LittleEndian(header, UnitStoreFormat.Magic);
         BinaryPrimitives.WriteInt32LittleEndian(header[4..], UnitStoreFormat.Version);
         BinaryPrimitives.WriteUInt32LittleEndian(header[8..], UnitStoreFormat.SegmentKind);
-        BinaryPrimitives.WriteInt32LittleEndian(header[12..], (int)(_queries.WrittenCount / UnitStoreFormat.QuerySize));
+        BinaryPrimitives.WriteInt32LittleEndian(header[12..], QueryCount);
         BinaryPrimitives.WriteInt64LittleEndian(header[16..], strings);
         BinaryPrimitives.WriteInt64LittleEndian(header[24..], _strings.WrittenCount);
         BinaryPrimitives.WriteInt64LittleEndian(header[32..], blob);
@@ -204,6 +207,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         _blob.WriteTo(destination);
         destination.Write(padding[..(int)(queries - blob - _blob.WrittenCount)]);
         _queries.WriteTo(destination);
+        destination.Write(UnitQueryIndexFormat.Write(_queryHashes));
         _records.WriteTo(destination);
     }
 
@@ -379,7 +383,8 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
                 _blob.Write(encoded);
             }
         }
-        var id = (int)(_queries.WrittenCount / UnitStoreFormat.QuerySize);
+        var id = QueryCount;
+        _queryHashes.Add(UnitStoreFormat.HashOf(kind, dependency.Key));
         var query = _queries.GetSpan(UnitStoreFormat.QuerySize)[..UnitStoreFormat.QuerySize];
         query.Clear();
         BinaryPrimitives.WriteUInt16LittleEndian(query, (ushort)kind);

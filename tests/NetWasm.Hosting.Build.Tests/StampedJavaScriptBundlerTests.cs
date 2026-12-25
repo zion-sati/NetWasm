@@ -30,6 +30,7 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
 
     [Theory]
     [InlineData("module")]
+    [InlineData("removed")]
     [InlineData("entry")]
     [InlineData("output")]
     [InlineData("request")]
@@ -47,6 +48,7 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
         switch (change)
         {
             case "module": Write("module.mjs", "export const a = 2;"); break;
+            case "removed": File.Delete(module); break;
             case "entry": Write("entry.mjs", "import './module.mjs'; // changed"); break;
             case "output": File.Delete(request.OutputPath); break;
             case "request": request = request with { Minify = true }; break;
@@ -60,16 +62,10 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
     }
 
     [Fact]
-    public void BuildsTheRuntimeEveryTimeAndRequiresABundler()
+    public void RequiresABundlerAndARequest()
     {
-        var bundler = new ListingBundler(Write("module.mjs", ""));
-        var stamped = new StampedJavaScriptBundler(bundler);
-
-        stamped.BundleRuntime(new("node", "bundle.mjs", "facades", "out", Minify: false));
-
-        Assert.Equal(1, bundler.Runtimes);
         Assert.Throws<ArgumentNullException>(() => new StampedJavaScriptBundler(null!));
-        Assert.Throws<ArgumentNullException>(() => stamped.Bundle(null!));
+        Assert.Throws<ArgumentNullException>(() => new StampedJavaScriptBundler(new ListingBundler("module.mjs")).Bundle(null!));
     }
 
     [Fact]
@@ -115,8 +111,6 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
 
         public int Bundles { get; private set; }
 
-        public int Runtimes { get; private set; }
-
         public void Bundle(JavaScriptBundleRequest request)
         {
             Bundles++;
@@ -128,7 +122,5 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
                     "[" + string.Join(",", List.Select(path => "\"" + path.Replace("\\", "\\\\") + "\"")) + "]");
             }
         }
-
-        public void BundleRuntime(JavaScriptRuntimeBundleRequest request) => Runtimes++;
     }
 }

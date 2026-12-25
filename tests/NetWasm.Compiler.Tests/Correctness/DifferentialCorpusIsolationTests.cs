@@ -77,6 +77,84 @@ public sealed class DifferentialCorpusIsolationTests
         Assert.Equal(failingStep == 0 ? null : "run-1", actual.Data["CorpusRunDirectory"]);
     }
 
+    // Each profile's CIL is another program, so a fixture that reports every mismatch runs both.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void AMismatchLetsTheOtherProfileRunOnlyWhereEveryMismatchIsReported(bool reportsAll, int inputs)
+    {
+        var execution = new MismatchingExecution(CilProfile.Debug, inputs, CilProfile.Release);
+        var cleanup = new RecordingCorpusCleanup();
+        var subject = Assert.IsAssignableFrom<IDifferentialCorpusRunner>(new DifferentialCorpusRunner(
+            new RecordingDirectories(), new RecordingCompiler(), execution, new CorpusMatrixExpander(), cleanup));
+
+        var actual = Assert.ThrowsAny<Exception>(() => subject.Run(
+            CorrectnessTestAssets.CreateFixture("WrongInBothProfiles") with { ReportAllMismatches = reportsAll }));
+
+        if (reportsAll)
+        {
+            var messages = Assert.IsType<AggregateException>(actual).InnerExceptions.Select(item => item.Message);
+            Assert.Equal([.. Enumerable.Repeat("Debug", inputs), .. Enumerable.Repeat("Release", inputs)], messages);
+        }
+        else
+        {
+            Assert.Equal("Debug", Assert.IsType<CorpusOracleMismatchException>(actual).Message);
+        }
+        Assert.Equal(reportsAll ? [CilProfile.Debug, CilProfile.Release] : [CilProfile.Debug], execution.Profiles);
+        Assert.Empty(cleanup.Directories);
+        Assert.Equal("run-1", actual.Data["CorpusRunDirectory"]);
+    }
+
+    [Theory]
+    [InlineData(nameof(CilProfile.Debug))]
+    [InlineData(nameof(CilProfile.Release))]
+    public void AMismatchInOneProfileIsReportedAsItWasThrown(string wrong)
+    {
+        var execution = new MismatchingExecution(Enum.Parse<CilProfile>(wrong), 1);
+        var subject = Assert.IsAssignableFrom<IDifferentialCorpusRunner>(new DifferentialCorpusRunner(
+            new RecordingDirectories(), new RecordingCompiler(), execution, new CorpusMatrixExpander(), new RecordingCorpusCleanup()));
+
+        var actual = Assert.Throws<CorpusOracleMismatchException>(() => subject.Run(
+            CorrectnessTestAssets.CreateFixture("WrongInOneProfile") with { ReportAllMismatches = true }));
+
+        Assert.Same(execution.Failures[0], actual);
+        Assert.Equal([CilProfile.Debug, CilProfile.Release], execution.Profiles);
+    }
+
+    [Fact]
+    public void AnotherFailureStopsTheRunWhereEveryMismatchIsReported()
+    {
+        var cause = new InvalidOperationException("no engine");
+        var execution = new RecordingExecution(cause);
+        var subject = Assert.IsAssignableFrom<IDifferentialCorpusRunner>(new DifferentialCorpusRunner(
+            new RecordingDirectories(), new RecordingCompiler(), execution, new CorpusMatrixExpander(), new RecordingCorpusCleanup()));
+
+        Assert.Same(cause, Assert.Throws<InvalidOperationException>(() => subject.Run(
+            CorrectnessTestAssets.CreateFixture("FailedCase") with { ReportAllMismatches = true })));
+
+        Assert.Single(execution.Compilations);
+    }
+
+    private sealed class MismatchingExecution(CilProfile wrong, int inputs, CilProfile? alsoWrong = null) : ICompiledCorpusRunner
+    {
+        public List<CilProfile> Profiles { get; } = [];
+        public List<Exception> Failures { get; } = [];
+
+        public void Run(CorpusCompilation compilation, CancellationToken cancellationToken = default)
+        {
+            Profiles.Add(compilation.Profile);
+            if (compilation.Profile != wrong && compilation.Profile != alsoWrong)
+            {
+                return;
+            }
+            var mismatches = Enumerable.Range(0, inputs)
+                .Select(input => new CorpusOracleMismatchException(input, compilation.Profile.ToString())).ToArray();
+            Failures.Add(inputs == 1 ? mismatches[0] : new AggregateException(mismatches));
+            throw Failures[^1];
+        }
+    }
+
     private sealed class RecordingDirectories(Exception? failure = null) : ICorpusRunDirectoryFactory
     {
         public int Calls { get; private set; }

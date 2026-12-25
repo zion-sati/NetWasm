@@ -102,7 +102,6 @@ try {
   first = await open({
     environment: { MODE: "page" },
     modules: { "app.host": host },
-    platform: { now: () => 86_400_000 },
     stdout: line => lines.push(line),
     stderr: line => errors.push(line),
   });
@@ -274,7 +273,7 @@ try {
   document.body.dataset.testCase = "options";
   check(first.variable("MODE") === "page", "Environment override was lost.");
   // A long crosses as a bigint.
-  check(first.now() === 86_400_000n, "Platform clock hook was ignored.");
+  check(Math.abs(Number(first.now()) - Date.now()) < 60_000, "C# does not read the system's time.");
   first.print("first line");
   first.print("second line");
   // Output crosses a WASI 0.3 stream, which the page reads once the export has returned.

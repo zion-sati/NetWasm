@@ -155,7 +155,7 @@ public sealed class InvariantReadRunFinderTests
     public void RequiresItsCollaborators()
     {
         var facts = new Facts();
-        var runs = new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts);
+        var runs = new InvariantRunReader(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), facts, facts);
         Assert.Throws<ArgumentNullException>(() => new InvariantReadRunFinder(null!, new BlockEndStackEffectResolver(new StackEffectResolver(new NoCalls()))));
         Assert.Throws<ArgumentNullException>(() => new InvariantReadRunFinder(runs, null!));
     }
@@ -186,7 +186,7 @@ public sealed class InvariantReadRunFinderTests
     private static InvariantReadRunFinder Finder()
     {
         var facts = new Facts();
-        return new(new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts),
+        return new(new InvariantRunReader(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), facts, facts),
             new BlockEndStackEffectResolver(new StackEffectResolver(new NoCalls())));
     }
 

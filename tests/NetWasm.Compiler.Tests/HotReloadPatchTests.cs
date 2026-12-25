@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Globalization;
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
+using System.Globalization;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.CompilerTestSupport;
 
@@ -747,11 +747,12 @@ public sealed class HotReloadPatchTests
             [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3));
     }
 
-    // The program refers to a library only once its code uses it, as with a first LINQ query.
+    // The program refers to a library only while its code uses it, as with a LINQ query. The build still passes the library
+    // after its last use, as the running program holds its objects.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void AnEditMayBeTheFirstToUseALibrary(WasmTarget target)
+    public void AnEditMayBeTheFirstOrTheLastToUseALibrary(WasmTarget target)
     {
         using var assets = TestAssets.Create();
         var library = assets.CompileSourceWithPortablePdb("Library", """
@@ -763,16 +764,17 @@ public sealed class HotReloadPatchTests
             }
             """);
         var memory = new UnitStoreMemory();
-        string[] bodies = [" => value;", " => Tally.Add(value * 1000);", " => Tally.Add(\"text\") + Tally.Add(value);"];
-        var compiles = bodies.Select(body => CompileProgram(
+        string[] bodies = [" => value;", " => Tally.Add(value * 1000);", " => Tally.Add(\"text\") + Tally.Add(value);",
+            " => value + 1;", " => Tally.Add(value);"];
+        var compiles = bodies.Select((body, edit) => CompileProgram(
             assets.CompileSourceWithPortablePdb(Program, Edited(OrdinarySource, "Edit(int value)", Ordinary, body), references: [library]),
-            assets, memory, target, references: body.Contains("Tally", StringComparison.Ordinal) ? [library] : [])).ToArray();
+            assets, memory, target, references: edit != 0 ? [library] : [])).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
 
         var patched = LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0].Module, [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3);
 
-        // The library's list stays between the last two edits.
-        Assert.Equal([34, 2044, (304 + 401) * 10 + 4], patched);
+        // The library's list stays from edit to edit, also while the program does not use the library.
+        Assert.Equal([34, 2044, (304 + 401) * 10 + 4, 44, 5014], patched);
         Assert.Equal(patched[..2], compiles[..2].Select(compile => Execute(assets, target, compile.Module)));
     }
 

@@ -6,7 +6,6 @@ namespace NetWasm.Hosting.Build.JavaScript;
 internal static class DeploymentFileNames
 {
     public const string Manifest = "deployment.json";
-    // What a page or worker of a hot-reload build opens: the newest build's files, or for the general host
-    // its fingerprint and its manifest's digest.
+    // The files a page or worker of a hot-reload build opens: the newest build's.
     public const string Startup = "startup.json";
 }

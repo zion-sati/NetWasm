@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tests;
 

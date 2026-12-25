@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
@@ -12,6 +11,7 @@ using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests;
 

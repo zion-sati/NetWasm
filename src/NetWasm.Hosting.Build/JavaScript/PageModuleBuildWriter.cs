@@ -3,28 +3,21 @@
 
 namespace NetWasm.Hosting.Build.JavaScript;
 
-/// <summary>Leaves the build's description to the writer for the host the module opens.</summary>
+/// <summary>Leaves the build's description to the writer for the build the module opens.</summary>
 internal sealed class PageModuleBuildWriter : IPageModuleBuildWriter
 {
-    private readonly IPageModuleBuildWriter _manifest;
     private readonly IPageModuleBuildWriter _listed;
     private readonly IPageModuleBuildWriter _latest;
-    private readonly IPageModuleBuildWriter _latestFiles;
 
-    public PageModuleBuildWriter(
-        IPageModuleBuildWriter manifest, IPageModuleBuildWriter listed, IPageModuleBuildWriter latest, IPageModuleBuildWriter latestFiles)
+    public PageModuleBuildWriter(IPageModuleBuildWriter listed, IPageModuleBuildWriter latest)
     {
-        _manifest = manifest ?? throw new ArgumentNullException(nameof(manifest));
         _listed = listed ?? throw new ArgumentNullException(nameof(listed));
         _latest = latest ?? throw new ArgumentNullException(nameof(latest));
-        _latestFiles = latestFiles ?? throw new ArgumentNullException(nameof(latestFiles));
     }
 
     public PageModuleBuild Write(PageModuleRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        // A generated host is given its files, and the general one finds them in the deployment manifest.
-        var (given, latest) = request.HostFiles is not null ? (_listed, _latestFiles) : (_manifest, _latest);
-        return (request.OpensLatestBuild ? latest : given).Write(request);
+        return (request.OpensLatestBuild ? _latest : _listed).Write(request);
     }
 }

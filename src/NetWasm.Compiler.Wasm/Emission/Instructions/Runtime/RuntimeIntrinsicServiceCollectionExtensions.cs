@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Wasm.Emission;
@@ -11,6 +9,8 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DivRem;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.PackedSimd;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 

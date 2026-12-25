@@ -8,7 +8,7 @@ import { readCommandRunOptions } from "./command-run-options.mjs";
 import { runHostCommand } from "./host-command-session.mjs";
 import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.mjs";
 import { assertSameInterface } from "./host-interface-check.mjs";
-import { selectClock, selectRandom } from "./host-platform-hooks.mjs";
+import { fillWithRandom, readSystemTime } from "./host-system-values.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
 import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
@@ -60,8 +60,8 @@ export function createHostCommandFactory({ compile, digest, fetch }) {
             files: loaded.files.byName,
             hostFiles,
             modules: bound,
-            now: selectClock(),
-            random: selectRandom(),
+            now: readSystemTime,
+            random: fillWithRandom,
             stderr: stderr.sink.write,
             stdout: stdout.sink.write,
           },

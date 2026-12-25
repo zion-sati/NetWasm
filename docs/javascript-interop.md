@@ -77,7 +77,6 @@ Every option is optional:
 | `environment` | Adds or replaces environment variables over the project's `NetWasmEnvironmentVariable` items. |
 | `modules` | Supplies import modules at runtime, keyed by module name, beside the bundled `NetWasmJavaScriptModule` items (the program's, its project references' and its packages'). The project declares each module passed here with `HostSupplied="true"`. A module may not be both. |
 | `onNotification` | Receives notifications an import module sends, after the import returns. |
-| `platform` | Test hooks: `now()` returns epoch milliseconds for the wall clock, and `random(bytes)` fills random bytes. |
 
 A synchronous export runs on the page's thread and blocks it until it returns.
 Return `Task` or `ValueTask` from an export for long work, or host the module
@@ -558,11 +557,9 @@ program anew, and two calls can run at the same time.
 
 With `NetWasmRawWasm`, `<AssemblyName>.mjs` is the program's whole JavaScript: it
 is written for the program, has only what the program uses, and is the only
-script the page loads. A program that uses something it does not serve, or a
-clock, random numbers or the network without the project's grant, gets a small
-module that loads `netwasm.browser.mjs`, the host for any program, which is
-published only then. The build log says which one it is, and why, at normal
-verbosity.
+script the page loads. A program that uses what no JavaScript host serves, or a
+clock, random numbers or the network without the project's grant, fails the
+build with `NWSDK133`, which names it and what to change.
 
 A command application ends when `Main` returns, and its exports and callbacks
 end with it. A page that needs C# to keep answering JavaScript, for example

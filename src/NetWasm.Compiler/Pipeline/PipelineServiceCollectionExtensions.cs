@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.ComponentModel.HotReload;
@@ -13,10 +11,12 @@ using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
-using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Pipeline.Stages;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Pipeline;
 

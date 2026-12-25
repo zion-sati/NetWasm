@@ -120,6 +120,16 @@ public sealed class TestAssets : IDisposable
             sourceLinkJson: null,
             references);
 
+    // Compiles the files under their own names, as a project's.
+    public string CompileFilesWithPortablePdb(string assemblyName, bool optimize, params (string Name, string Source)[] files)
+    {
+        var output = Path.Combine(Directory, assemblyName + ".dll");
+        string[] paths = [.. files.Select(file => Path.Combine(Directory, file.Name))];
+        foreach (var (path, file) in paths.Zip(files)) File.WriteAllText(path, file.Source);
+        Compile(Root, CoreLib, output, paths, allowUnsafe: false, optimize, [], emitPortablePdb: true);
+        return output;
+    }
+
     public string CompileSourceWithPortablePdbAndSourceLink(
         string assemblyName,
         string source,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
@@ -90,20 +90,20 @@ public sealed class RandomCilCampaignOwnershipTests
         }
     }
 
-    private sealed class Tokens : IRandomCilMetadataTokenResolver
+    internal sealed class Tokens : IRandomCilMetadataTokenResolver
     {
         public RandomCilMetadataTokens Resolve(string assemblyPath) =>
             new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
-    private sealed class Planner : IRandomCilInteractionShardPlanner
+    internal sealed class Planner : IRandomCilInteractionShardPlanner
     {
         public int CasesPerShard => 1;
         public ImmutableArray<RandomCilInteractionShard> CreateShards() =>
             [new(0, [new("owned-case", 1, ImmutableDictionary<string, string>.Empty)])];
     }
 
-    private sealed class Scheduler : IRandomCilCampaignScheduler
+    internal sealed class Scheduler : IRandomCilCampaignScheduler
     {
         public Task<ImmutableArray<RandomCilCampaignResult>> RunAsync(
             ImmutableArray<RandomCilCampaignCase> cases, CancellationToken cancellationToken = default) =>

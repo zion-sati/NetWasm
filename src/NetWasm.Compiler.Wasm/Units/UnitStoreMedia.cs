@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -28,7 +28,7 @@ internal readonly record struct UnitStoreChange(
     string Summary);
 
 /// <summary>
-/// A segment a compile adds, under its sequence: its unit count, length and entries, and its writer while its bytes
+/// A segment a compile adds, under its sequence: its unit count, length, query count and entries, and its writer while its bytes
 /// are still to be written. A segment sealed while the compile ran (it filled before emission ended) is already in the
 /// store's medium under its sequence, unlisted until the manifest names it, and has no writer.
 /// </summary>
@@ -36,11 +36,12 @@ internal sealed record UnitStoreSegment(
     int Sequence,
     int Count,
     long Length,
+    int QueryCount,
     IReadOnlyList<(ulong Hash, int Offset)> Entries,
     UnitSegmentWriter? Writer)
 {
     internal static UnitStoreSegment Of(int sequence, UnitSegmentWriter writer) =>
-        new(sequence, writer.Count, writer.Length, writer.Entries, writer);
+        new(sequence, writer.Count, writer.Length, writer.QueryCount, writer.Entries, writer);
 }
 
 internal interface IUnitSegmentSealer

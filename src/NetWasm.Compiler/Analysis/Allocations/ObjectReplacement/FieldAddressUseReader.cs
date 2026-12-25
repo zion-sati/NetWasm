@@ -2,24 +2,26 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
 // A field's address is also its local's address as long as it is only used for the object it was taken from: to read,
-// write or clear the value, or a field of it, or to call one of the value's own methods on it. The address of a field of
-// the value is followed the same way. An access as another type, which reinterprets the field's memory, is refused.
+// write or clear the value, or a field of it, or to call one of the value's own methods that does not keep it: from an
+// address it keeps, a method can reach the object's next field. The address of a field of the value is followed the same
+// way. An access as another type, which reinterprets the field's memory, is refused.
 internal sealed class FieldAddressUseReader(
     IStackValueConsumerFinder consumers,
     IAccessedFieldReader fields,
     ICalledMethodResolver calledMethods,
-    IReceiverAddressEscapeDetector escapes,
+    ICalleeKeptAddressReader keptAddresses,
     ITypeDefinitionResolver typeDefinitions) : IFieldAddressUseReader
 {
     private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
     private readonly IAccessedFieldReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IReceiverAddressEscapeDetector _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
+    private readonly ICalleeKeptAddressReader _keptAddresses = keptAddresses ?? throw new ArgumentNullException(nameof(keptAddresses));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
         throw new ArgumentNullException(nameof(typeDefinitions));
 
@@ -46,7 +48,7 @@ internal sealed class FieldAddressUseReader(
                     when CilOperands.Type(taker.Operand) == type:
                 // The call takes the address below its other arguments, as its receiver.
                 case CilOperation.Call when _calledMethods.Resolve(taker) is { Definition.IsStatic: false } called &&
-                    called.DeclaringType == type && !_escapes.Detect(called):
+                    called.DeclaringType == type && !_keptAddresses.Keeps(called, 0):
                     return consumer;
                 default:
                     return null;

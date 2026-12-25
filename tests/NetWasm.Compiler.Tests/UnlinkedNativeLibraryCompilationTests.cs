@@ -3,9 +3,9 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;

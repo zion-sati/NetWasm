@@ -327,9 +327,11 @@ public sealed class SwitchTableStructuringTests
 
     // In a loop, a case that continues branches past the code after the switch to the loop's increment, which the
     // others reach through that code: two labels, the join's inside the increment's. A case may also leave the loop
-    // through code of its own. Code after the switch entered from before it keeps the chain.
+    // through code of its own. Code after the switch entered from before it keeps the chain. The code after the switch may
+    // also be reached only through the cases' own code, no case branching straight to it.
     [Theory]
     [InlineData(null, true)]
+    [InlineData("cases", true)]
     [InlineData("after", false)]
     [InlineData("away", true)]
     public void ASwitchInALoopTakesCasesThatContinueOrBreak(string? elsewhere, bool tables)
@@ -350,14 +352,14 @@ public sealed class SwitchTableStructuringTests
         {
             2 => "increment",
             5 => "exit",
-            8 => "after",
+            8 when elsewhere != "cases" => "after",
             11 when elsewhere == "away" => "away",
             _ => $"t{index}",
         })]);
         Assign(il, -1, "after");
         for (var index = 0; index < 20; index++)
         {
-            if (index is 2 or 5 or 8 || index == 11 && elsewhere == "away")
+            if (index is 2 or 5 || index == 8 && elsewhere != "cases" || index == 11 && elsewhere == "away")
             {
                 // Those cases branch elsewhere; an unreachable block here would enter the code after the switch.
                 continue;

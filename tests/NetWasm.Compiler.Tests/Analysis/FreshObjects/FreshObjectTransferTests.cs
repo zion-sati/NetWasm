@@ -15,7 +15,7 @@ using static ObjectReplacementFixtures;
 public sealed class FreshObjectTransferTests
 {
     // Records the step it is asked for, and leaves a mark on the stack.
-    private sealed class Steps : IFreshObjectCreator, IFreshFieldStateReader, IFreshFieldWriter, IFreshSlotWriter
+    private sealed class Steps : IFreshObjectCreator, IFreshFieldStateReader, IFreshFieldWriter, IFreshSlotReader, IFreshSlotWriter
     {
         public List<string> Asked { get; } = [];
 
@@ -29,6 +29,8 @@ public sealed class FreshObjectTransferTests
 
         public FreshObjectState Write(FreshObjectMethod method, FreshObjectState state, CilInstruction store) => Marked("field", state);
 
+        public FreshObjectState Read(FreshObjectMethod method, FreshObjectState state, Slot slot) => Marked($"read {slot}", state);
+
         public FreshObjectState Write(FreshObjectMethod method, FreshObjectState state, Slot slot) => Marked($"slot {slot}", state);
 
         private FreshObjectState Marked(string step, FreshObjectState state)
@@ -40,22 +42,18 @@ public sealed class FreshObjectTransferTests
 
     private readonly Steps _steps = new();
 
-    private FreshObjectTransfer Transfer() => new(new SlotAccessReader(), new StackEffectResolver(new OperandMethodResolver()), _steps, _steps, _steps, _steps,
+    private FreshObjectTransfer Transfer() => new(new SlotAccessReader(), new StackEffectResolver(new OperandMethodResolver()), _steps, _steps, _steps, _steps, _steps,
         new FreshObjectDropper());
 
-    private string Step(FreshObjectState state, CilOperation operation, CilOperand? operand = null, params Slot[] exposed) =>
-        Transfer().Step(Method(exposed), state, new(5, 6, operation, operand ?? new CilOperand.None())).Text();
+    private string Step(FreshObjectState state, CilOperation operation, CilOperand? operand = null) =>
+        Transfer().Step(Method(), state, new(5, 6, operation, operand ?? new CilOperand.None())).Text();
 
     [Fact]
-    public void ConstantsSlotsAndDuplicatesArePushed()
+    public void ConstantsAndDuplicatesArePushed()
     {
         Assert.Equal("7", Step(State(), CilOperation.LoadInt32, new CilOperand.ConstantI4(7)));
         Assert.Equal("7L", Step(State(), CilOperation.LoadInt64, new CilOperand.ConstantI8(7)));
         Assert.Equal("null", Step(State(), CilOperation.LoadNull));
-        Assert.Equal("l3", Step(State(), CilOperation.LoadLocal, new CilOperand.Index(3)));
-        Assert.Equal("a3", Step(State(), CilOperation.LoadArgument, new CilOperand.Index(3), (false, 3)));
-        Assert.Equal("?", Step(State(), CilOperation.LoadLocal, new CilOperand.Index(3), (false, 3)));
-        Assert.Equal("o1 l3=o1 o1{}", Step(State().In(1, (false, 3)).With(1), CilOperation.LoadLocal, new CilOperand.Index(3)));
         Assert.Equal("o1 o1 o1{}", Step(State(Object(1)).With(1), CilOperation.Duplicate));
         Assert.Empty(_steps.Asked);
     }
@@ -68,7 +66,9 @@ public sealed class FreshObjectTransferTests
         Assert.Equal("0 99", Step(State(Zero), CilOperation.StoreField));
         Assert.Equal("0 99", Step(State(Zero), CilOperation.StoreLocal, new CilOperand.Index(2)));
         Assert.Equal("0 99", Step(State(Zero), CilOperation.StoreArgument, new CilOperand.Index(2)));
-        Assert.Equal(["create", "read", "field", "slot (False, 2)", "slot (True, 2)"], _steps.Asked);
+        Assert.Equal("0 99", Step(State(Zero), CilOperation.LoadLocal, new CilOperand.Index(2)));
+        Assert.Equal("0 99", Step(State(Zero), CilOperation.LoadArgument, new CilOperand.Index(2)));
+        Assert.Equal(["create", "read", "field", "slot (False, 2)", "slot (True, 2)", "read (False, 2)", "read (True, 2)"], _steps.Asked);
     }
 
     // What takes an object's reference may keep it.
@@ -127,13 +127,14 @@ public sealed class FreshObjectTransferTests
     public void MissingArgumentsAreRefused()
     {
         var (slots, effects, dropper) = (new SlotAccessReader(), new StackEffectResolver(new OperandMethodResolver()), new FreshObjectDropper());
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(null!, effects, _steps, _steps, _steps, _steps, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, null!, _steps, _steps, _steps, _steps, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, null!, _steps, _steps, _steps, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, null!, _steps, _steps, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, null!, _steps, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, _steps, null!, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, _steps, _steps, null!));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(null!, effects, _steps, _steps, _steps, _steps, _steps, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, null!, _steps, _steps, _steps, _steps, _steps, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, null!, _steps, _steps, _steps, _steps, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, null!, _steps, _steps, _steps, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, null!, _steps, _steps, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, _steps, null!, _steps, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, _steps, _steps, null!, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectTransfer(slots, effects, _steps, _steps, _steps, _steps, _steps, null!));
         var nop = new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.None());
         Assert.Throws<ArgumentNullException>(() => Transfer().Step(null!, State(), nop));
         Assert.Throws<ArgumentNullException>(() => Transfer().Step(Method(), null!, nop));

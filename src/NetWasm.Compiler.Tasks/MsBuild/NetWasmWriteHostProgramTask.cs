@@ -12,12 +12,14 @@ namespace NetWasm.Compiler.Tasks.MsBuild;
 public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
 {
     private readonly IHostProgramFileWriter _programs;
+    private readonly IHostGrantReader _grants;
 
-    public NetWasmWriteHostProgramTask() : this(CompilerTaskComposition.CreateHostProgramFileWriter()) { }
+    public NetWasmWriteHostProgramTask() : this(CompilerTaskComposition.CreateHostProgramFileWriter(), new HostGrantReader()) { }
 
-    internal NetWasmWriteHostProgramTask(IHostProgramFileWriter programs)
+    internal NetWasmWriteHostProgramTask(IHostProgramFileWriter programs, IHostGrantReader grants)
     {
         _programs = programs ?? throw new ArgumentNullException(nameof(programs));
+        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
     }
 
     [Required] public string InteropManifestPath { get; set; } = string.Empty;
@@ -48,14 +50,13 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
         try
         {
             var output = Path.GetFullPath(OutputPath);
-            var clocks = Clocks.Select(item => item.ItemSpec).ToHashSet(StringComparer.Ordinal);
             var written = _programs.Write(new(
                 InteropManifestPath,
                 Target,
                 ModulePath,
                 new Uri(Path.GetFullPath(HostingJavaScriptRoot)).AbsoluteUri.TrimEnd('/'),
                 output,
-                new(clocks.Contains("wall"), clocks.Contains("monotonic"), Randomness, Network == "allowAll"))
+                _grants.Read(Clocks.Select(item => item.ItemSpec), Randomness, Network))
             {
                 IsCommand = IsCommand,
                 UsesAdapter = UsesAdapter,

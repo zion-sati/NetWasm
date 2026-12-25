@@ -1200,7 +1200,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 new NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser(hasProcess: false,
                     new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0,
                     growth: 0,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
+                NetWasm.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
                 new TypeDispatchReceiverFlows(),
                 FoldedTypes is { } folded ? new FixedTypeSwitchFolds(folded) : new NoTypeSwitchFolds(),
                 TypeSwitchCheck ?? new NetWasm.Compiler.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzer(typeFacts));

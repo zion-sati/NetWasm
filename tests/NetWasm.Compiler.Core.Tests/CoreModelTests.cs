@@ -937,6 +937,8 @@ public sealed class CoreModelTests
         // Nor static strings.
         Assert.Equal(0, staticDataLayout.StringLiteralsStart);
         Assert.Equal(0, staticDataLayout.StringLiteralsEnd);
+        // Nor memory that only the runtime's setup reads.
+        Assert.Empty(staticDataLayout.SetupOnlyMemory);
         Assert.Empty(layout.ConstructedTypeDescriptors);
         Assert.Empty(layout.ValueTypeDescriptors);
 

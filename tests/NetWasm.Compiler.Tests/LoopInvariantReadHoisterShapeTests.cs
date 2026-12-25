@@ -13,11 +13,11 @@ namespace NetWasm.Compiler.Tests;
 
 // Loops as C# compiles them, at every level that reuses field reads: a static bound, a type test of a static and a
 // field read the test proves safe leave the loop, while a read a call in the loop may change stays in it. At O3, each
-// rule that keeps a read in its loop: a store to the field, a store of a whole struct over memory a ref reads, a read
-// only some iterations make (its object known not null too), a receiver nothing ahead found not null, a receiver
-// declared as another type than the field's, a static whose initializer has not run; and the reads those rules leave
-// free: a bound read through a ref across a primitive's store, a class's field across a struct's store. Those rows
-// compile without loop unrolling, which would copy the read the loop keeps.
+// rule that keeps a read in its loop: a store to the field, a store of a struct or a number over memory a ref reads as
+// a number, a read only some iterations make (its object known not null too), a receiver nothing ahead found not null,
+// a receiver declared as another type than the field's, a static whose initializer has not run; and the reads those
+// rules leave free: a bound read through a ref across a reference's store, a class's field across a struct's store.
+// Those rows compile without loop unrolling, which would copy the read the loop keeps.
 public sealed class LoopInvariantReadHoisterShapeTests
 {
     public static TheoryData<FinalWasmOptimization> Levels() => [FinalWasmOptimization.O1, FinalWasmOptimization.O3, FinalWasmOptimization.Oz];
@@ -52,6 +52,7 @@ public sealed class LoopInvariantReadHoisterShapeTests
     [Theory]
     [InlineData("int sum = 0; for (int i = 0; i < holder.Count; i++) { sum += holder.Value; holder.Value = i; } return sum;")]
     [InlineData("int n = 0; for (int i = 0; i < r.A; i++) { pairs[0] = p; n++; } return n;")]
+    [InlineData("int n = 0; for (int i = 0; i < r.A; i++) { ints[0] = i; n++; } return n;")]
     [InlineData("int sum = 0; for (int i = 0; i < holder.Count; i++) { if (i == count) sum += other.Value; } return sum;")]
     [InlineData("int sum = 0; for (int i = 0; i < count; i++) sum += other.Value; return sum;")]
     [InlineData("int sum = 0; for (int i = 0; i < holder.Count; i++) { if (i == count) sum += holder.Value; } return sum;")]
@@ -77,7 +78,7 @@ public sealed class LoopInvariantReadHoisterShapeTests
             unroll: false)));
 
     [Theory]
-    [InlineData("int n = 0; for (int i = 0; i < r.A; i++) { ints[0] = i; n++; } return n;")]
+    [InlineData("int n = 0; for (int i = 0; i < r.A; i++) { rows[0] = ints; n++; } return n;")]
     [InlineData("int n = 0; for (int i = 0; i < holder.Count; i++) { pairs[0] = p; n++; } return n;")]
     public void ReadsNoStoreInTheLoopReachesLeaveIt(string statement) =>
         Assert.DoesNotContain(CilOperation.LoadField, ReadsInLoops(Probe(statement, FinalWasmOptimization.O3, unroll: false)));

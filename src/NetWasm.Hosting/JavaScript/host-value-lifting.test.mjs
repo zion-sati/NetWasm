@@ -16,6 +16,17 @@ test("a string is read at its layout's offsets, and null is null", () => {
   assert.equal(liftString({ memory }, 0, 4, 8), null);
 });
 
+test("a string is read whole at any length and address", () => {
+  const memory = new WebAssembly.Memory({ initial: 2 });
+  const view = new DataView(memory.buffer);
+  const text = "ab\u20ac".repeat(6_000);
+  for (const address of [32, 33]) {
+    view.setInt32(address + 4, text.length, true);
+    for (let index = 0; index < text.length; index++) view.setUint16(address + 8 + index * 2, text.charCodeAt(index), true);
+    assert.equal(liftString({ memory }, address, 4, 8), text);
+  }
+});
+
 test("a string that runs past the end of memory is refused", () => {
   const memory = new WebAssembly.Memory({ initial: 1 });
   new DataView(memory.buffer).setInt32(36, 0x7fff_ffff, true);

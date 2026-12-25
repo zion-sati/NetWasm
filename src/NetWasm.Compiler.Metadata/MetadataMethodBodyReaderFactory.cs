@@ -132,7 +132,7 @@ public sealed class MetadataMethodBodyReaderFactory(
         // Bodies are separated where the whole-program facts fold the context question, as the suspension facts are, and
         // only in a program that refers to no API changing an ambient context, where the question folds to false.
         IRuntimeAsyncBodyPlacement bodyPlacement = lowering.WholeProgramSuspension &&
-            !new AmbientContextWriterFinder().Finds(snapshot)
+            !AmbientContextWriterFinderFactory.Create().Finds(snapshot)
                 ? new SeparateRuntimeAsyncBodies()
                 : new NoSeparateRuntimeAsyncBodies();
         var marshallingMethods =

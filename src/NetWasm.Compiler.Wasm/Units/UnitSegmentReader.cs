@@ -31,13 +31,14 @@ internal static class UnitSegmentReader
         var blobLength = BinaryPrimitives.ReadInt64LittleEndian(header[40..]);
         var queries = BinaryPrimitives.ReadInt64LittleEndian(header[48..]);
         var records = BinaryPrimitives.ReadInt64LittleEndian(header[56..]);
+        var queryIndex = queries + (long)queryCount * UnitStoreFormat.QuerySize;
         return BinaryPrimitives.ReadUInt32LittleEndian(header) != UnitStoreFormat.Magic ||
             BinaryPrimitives.ReadInt32LittleEndian(header[4..]) != UnitStoreFormat.Version ||
             BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) != UnitStoreFormat.SegmentKind ||
             queryCount < 0 || strings < UnitStoreFormat.SegmentHeaderSize || stringChars < 0 ||
             blob < strings + stringChars * 2 || blobLength < 0 || queries < blob + blobLength ||
-            records < queries + (long)queryCount * UnitStoreFormat.QuerySize || records > length
+            records < queryIndex + UnitQueryIndexFormat.Length(queryCount) || records > length
             ? null
-            : new(queryCount, strings, stringChars, blob, blobLength, queries, records);
+            : new(queryCount, strings, stringChars, blob, blobLength, queries, queryIndex, records);
     }
 }

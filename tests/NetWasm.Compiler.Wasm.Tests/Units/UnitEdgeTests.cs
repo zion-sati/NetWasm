@@ -366,7 +366,7 @@ public sealed class UnitTargetViewEdgeTests
     {
         var memory = new UnitStoreMemory();
         new MemoryUnitStoreCommitter(memory).Commit("app", new([],
-            UnitManifestFormat.Write([new(1, 1, 64)], [new(UnitStoreFormat.HashOf("Program::Run"), 0, 64)], 2),
+            UnitManifestFormat.Write([new(1, 1, 64, 0, [])], [new(UnitStoreFormat.HashOf("Program::Run"), 0, 64)], 2),
             new HashSet<int> { 1 }, ""));
 
         using var store = new MemoryUnitStoreLoader(memory).Load("app");

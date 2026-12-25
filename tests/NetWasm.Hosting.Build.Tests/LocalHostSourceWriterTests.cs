@@ -39,14 +39,11 @@ public sealed class LocalHostSourceWriterTests
     }
 
     [Fact]
-    public void NeedsAProgram()
-    {
+    public void NeedsARequest() =>
         Assert.Throws<ArgumentNullException>("request", () => new LocalHostSourceWriter().Write(null!));
-        Assert.Throws<ArgumentNullException>(() => new LocalHostSourceWriter().Write(Request(null)));
-    }
 
     private static string Url(string path) => $"\"{new Uri(Path.GetFullPath(path)).AbsoluteUri}\"";
 
-    private static PageHostEntryRequest Request(string? program) =>
-        new("hosting", "entry.mjs", [], [], [], [], "denyAll", false, [], false, PageHostPlatform.Local) { ProgramPath = program };
+    private static PageHostEntryRequest Request(string program) =>
+        new("hosting", "entry.mjs", [], [], [], program, PageHostPlatform.Local);
 }

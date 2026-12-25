@@ -91,14 +91,8 @@ public static class Files
     [JSExport("inputLine")]
     public static string InputLine()
     {
-#if HOST_BEHAVIOR_GENERATED
         try { return Console.ReadLine() ?? "no input"; }
         catch (PlatformNotSupportedException) { return "refused"; }
-#else
-        // The general host cannot wait for input, and says so.
-        try { return Console.ReadLine() ?? "an end the general host cannot know"; }
-        catch (PlatformNotSupportedException) { return "no input"; }
-#endif
     }
 }
 #endif

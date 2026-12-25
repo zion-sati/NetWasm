@@ -17,7 +17,6 @@ internal sealed class ListedWorkerFactoryWriter : IWorkerFactoryWriter
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(factory);
-        if (request.HostFiles is not { } files) throw new ArgumentException("The host's files are required.", nameof(request));
-        return $"{_files.Write("files", files)}export const createWorker = {factory};{System.Environment.NewLine}";
+        return $"{_files.Write("files", request.HostFiles)}export const createWorker = {factory};{System.Environment.NewLine}";
     }
 }

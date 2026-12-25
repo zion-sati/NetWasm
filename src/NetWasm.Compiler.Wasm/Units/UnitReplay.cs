@@ -43,7 +43,7 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
     internal ManagedBodySharedCapabilities Capabilities(ITypeRepository types, ITypeDefinitionResolver typeDefinitions,
         IFieldRepository fields, IMethodRepository methods, ISymbolFormatter symbols, ITypeClassifier typeClassifier,
         IRuntimeIntrinsicRegistry intrinsics, ITargetLayout targetLayout,
-        Microsoft.Extensions.Logging.ILogger<WasmModuleEmitterFactory> logger, IWasmMethodLowerer? structuring) => new(
+        NetWasm.Extensions.Logging.ILogger<WasmModuleEmitterFactory> logger, IWasmMethodLowerer? structuring) => new(
         types, typeDefinitions, fields, methods, symbols, typeClassifier, intrinsics, targetLayout,
         Types, new ReplayStaticFieldLayoutProvider(answers),
         new ReplayStaticDataLayout(answers), new ReplayMemberDescriptorLayout(answers),

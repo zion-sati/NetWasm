@@ -3,8 +3,8 @@
 
 using System.Collections.Immutable;
 using System.Text;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.Correctness.TimeZoneInfoFacadeQualification;
 

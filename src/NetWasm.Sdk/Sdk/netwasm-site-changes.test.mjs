@@ -51,25 +51,6 @@ test("anything else needs a page that loads again", async () => {
   assert.equal(await edited({}, files => new Map([...files, ["new.css", files.get("index.html")]])), null);
 });
 
-test("what a build says of null in the exports' types is no change", async () => {
-  const describe = (result, nonNullable) => JSON.stringify({ exports: [{ name: "Text", parameters: [result], result,
-    nonNullableParameters: [nonNullable], nonNullableResult: nonNullable }] });
-  const changed = async (first, second) => {
-    const root = await mkdtemp(path.join(tmpdir(), "netwasm-site-"));
-    try {
-      const files = new Map([["browser/interop.json", path.join(root, "interop.json")]]);
-      await writeFile(files.get("browser/interop.json"), first);
-      const before = await readContents(files);
-      await writeFile(files.get("browser/interop.json"), second);
-      return await findPatchedPrograms(before, await readContents(files)) === null;
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  };
-  assert.equal(await changed(describe("string", false), describe("string", true)), false);
-  assert.equal(await changed(describe("string", true), describe("object", true)), true);
-});
-
 test("a file is read again only when its place, time or size changed", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "netwasm-site-"));
   try {

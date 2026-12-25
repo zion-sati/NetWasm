@@ -35,6 +35,9 @@ internal sealed class FreshObjectDropper : IFreshObjectDropper
         return new(
             state.Stack.Top(state.Stack.Depth, (_, value) => dropped.Equals(value) ? null : value),
             state.Slots.RemoveRange(state.Slots.Where(slot => slot.Value == dropped.Site).Select(static slot => slot.Key)),
-            objects);
+            objects)
+        {
+            PossibleSlots = state.PossibleSlots.Except(state.PossibleSlots.Where(slot => slot.Site == dropped.Site)),
+        };
     }
 }

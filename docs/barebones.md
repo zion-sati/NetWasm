@@ -40,7 +40,7 @@ difference.
 | `Value` of a null `int?` | Throws `InvalidOperationException` | Traps |
 | Integer division by zero, and the smallest integer divided by -1 | Throws `DivideByZeroException` or `OverflowException` | Traps |
 | A cast to a class the object is not | Throws `InvalidCastException` | Traps |
-| A static constructor that fails | Throws `TypeInitializationException`, now and at every later use | Traps at the first use |
+| A static constructor that fails | Throws the constructor's own exception, now and at every later use | Traps at the first use |
 | `new` of a class or an array, a `params` array | Makes an object on the heap | Does not compile (`NW1028`) |
 | A lambda, local function or method group used as a delegate, and the variables it captures | Makes an object | Does not compile |
 | A value type converted to `object` or an interface | Boxes it | Does not compile, unless the box is only the receiver of one call, which takes the value itself |

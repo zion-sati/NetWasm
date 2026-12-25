@@ -32,7 +32,7 @@ public sealed class FreshFieldLoadFinderTests
         var calls = new OperandMethodResolver();
         return new(new ControlFlowGraphBuilderFactory().Create(), new ExceptionalFlowFinder(), new AddressTakenVariableFinder(),
             new FreshObjectTransfer(new SlotAccessReader(), new StackEffectResolver(calls), new FreshObjectCreator(calls, new Constructors(), new FakeFinalizers(), values, dropper),
-                reader, new FreshFieldWriter(fields, followed, values, dropper), new FreshSlotWriter(dropper), dropper),
+                reader, new FreshFieldWriter(fields, followed, values, dropper), new FreshSlotReader(dropper), new FreshSlotWriter(dropper), dropper),
             new FreshObjectMerger(dropper), reader, new FreshValueLoadReader(fields, new ReferenceSlots(0, 1, 2)));
     }
 
@@ -118,6 +118,16 @@ public sealed class FreshFieldLoadFinderTests
         Assert.Equal("? 6 ?", Reads(Read(Make(Code, 0, 5).Loop(3, static code => Read(Store(Read(code, 0), 0, 6), 0)), 0)));
         Assert.Equal("l4 ?", Reads(Read(Set(Code, 4, 2).Loop(3, static code =>
             Set(Read(code.Local(CilOperation.LoadLocal, 4).New(0, Subject), 0), 4, 8)), 0)));
+    }
+
+    // A slot the loop gives the object to holds it from the second iteration on.
+    [Fact]
+    public void AnObjectASlotHoldsFromTheSecondIterationOnIsKnownUntilThatSlotIsRead()
+    {
+        Assert.Equal("5", Reads(Make(Code, 0, 5).Loop(3, static code => Read(code, 0).Copy(0, 1))));
+        Assert.Equal("5 5", Reads(Make(Code, 0, 5).Loop(3, static code => Read(Read(code, 0).Copy(0, 1), 1))));
+        Assert.Equal("? ?", Reads(Make(Code, 0, 5).Loop(3, static code => Read(Read(code, 1), 0).Copy(0, 1))));
+        Assert.Equal("?", Reads(Make(Make(Code, 0, 5), 1, 6).Loop(3, static code => Read(Store(code, 1, 9), 0).Copy(0, 1))));
     }
 
     // The slot still holds the object the iteration before made, whose field is not the new one's.

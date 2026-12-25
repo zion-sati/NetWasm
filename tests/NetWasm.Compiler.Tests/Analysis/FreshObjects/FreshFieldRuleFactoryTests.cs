@@ -18,8 +18,12 @@ using static ObjectReplacementFixtures;
 
 public sealed class FreshFieldRuleFactoryTests
 {
+    private static readonly FieldInstanceModel Target = Field(8, "_target", Pair);
+    private static readonly FieldInstanceModel MethodId = Field(9, "MethodId", Int32);
+
     // One constructor, which stores its argument to a field, of a class whose fields' definitions are found by key.
-    private sealed class Program(FieldInstanceModel stored) : ICalleeMethodBodyReader, IMethodInitializationTriggerClassifier, IConstantGetterReader, IFieldRepository
+    private sealed class Program(FieldInstanceModel stored) : ICalleeMethodBodyReader, IMethodInitializationTriggerClassifier, IConstantGetterReader, IFieldRepository,
+        ITypeFinder, IDelegateMethodClassifier
     {
         public bool TryReadMethodBody(MethodInstanceModel method, [NotNullWhen(true)] out CilMethodBody? body)
         {
@@ -35,7 +39,15 @@ public sealed class FreshFieldRuleFactoryTests
 
         public CilInstruction? Read(MethodInstanceModel getter) => null;
 
-        public FieldDefinitionModel GetField(EntityKey key) => stored.Definition;
+        public FieldDefinitionModel GetField(EntityKey key) =>
+            key == Target.Definition.Key ? Target.Definition : key == MethodId.Definition.Key ? MethodId.Definition : stored.Definition;
+
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
+            new(PairKey, "System", "Delegate", false, [Target.Definition.Key, MethodId.Definition.Key], []);
+
+        // The one delegate class.
+        public DelegateMethodKind Classify(MethodInstanceModel method) =>
+            method.DeclaringType == Other ? DelegateMethodKind.Constructor : DelegateMethodKind.None;
     }
 
     private sealed class Exact : ITypeRelationshipClassifier
@@ -49,7 +61,7 @@ public sealed class FreshFieldRuleFactoryTests
         var program = new Program(stored);
         var types = new FakeTypes();
         return FreshFieldRuleFactory.Create(new ControlFlowGraphBuilderFactory().Create(), program, new OperandMethodResolver(), types, program,
-            types, new Exact(), new FakeFinalizers(), program, program);
+            program, program, types, new Exact(), new FakeFinalizers(), program, program);
     }
 
     // Locals 0 to 2 hold one object. A read of the field it is stored to is a load of the one declared as the field is.
@@ -78,6 +90,22 @@ public sealed class FreshFieldRuleFactoryTests
 
         Assert.Equal(expected, read);
         Assert.Equal(expected is null, rewritten.Any(static instruction => instruction.Operation == CilOperation.LoadField));
+    }
+
+    // A delegate's target is the object it was made over.
+    [Fact]
+    public void ADelegatesTargetIsRead()
+    {
+        var address = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
+        var body = Body(new CilBuilder().Op(CilOperation.LoadInt32, 5).New(0, Constructor(1, Int32))
+            .Load(0).Op(CilOperation.LoadFunction, new CilOperand.MethodInstance(Method(2, "Run", isStatic: false, Pair)))
+            .New(1, Method(3, ".ctor", isStatic: false, Other, Pair, address))
+            .Load(1).Access(CilOperation.LoadField, Target).Access(CilOperation.LoadField, First).Op(CilOperation.Pop).Return());
+
+        var rewritten = Rule(First).Rewrite(Rule(First).Rewrite(body)).Instructions;
+
+        Assert.DoesNotContain(rewritten, static instruction => instruction.Operation == CilOperation.LoadField);
+        Assert.Equal(2, rewritten.Count(static instruction => instruction.Operand is CilOperand.ConstantI4 { Value: 5 }));
     }
 
     [Fact]

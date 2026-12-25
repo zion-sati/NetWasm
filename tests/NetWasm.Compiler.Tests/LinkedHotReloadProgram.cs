@@ -4,9 +4,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Correctness;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests;
 

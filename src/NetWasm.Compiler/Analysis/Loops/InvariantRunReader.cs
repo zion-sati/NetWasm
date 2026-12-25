@@ -18,10 +18,12 @@ internal interface IInvariantRunReader
     InvariantRun? Read(ReadHoistingMethod method, int index, List<InvariantRun?> stack, int pops, LoopReadEffects effects);
 }
 
-internal sealed class InvariantRunReader(IFieldContainers containers, IFieldRepository fields, ITypeRepository types)
+internal sealed class InvariantRunReader(
+    IFieldContainers containers, IFieldStorageClassifier storage, IFieldRepository fields, ITypeRepository types)
     : IInvariantRunReader
 {
     private readonly IFieldContainers _containers = containers ?? throw new ArgumentNullException(nameof(containers));
+    private readonly IFieldStorageClassifier _storage = storage ?? throw new ArgumentNullException(nameof(storage));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
 
@@ -31,6 +33,12 @@ internal sealed class InvariantRunReader(IFieldContainers containers, IFieldRepo
         ? declaring.CanonicalName
         : CliTypeIdentity.FromDefinition(_types.GetTypeDefinition(_fields.GetField(((CilOperand.Entity)operand).Key).DeclaringType))
             .CanonicalName;
+
+    private bool MayOverwrite(LoopReadEffects effects, FieldContainer container, CliTypeIdentity type, FieldOwner? owner)
+    {
+        var held = _storage.Classify(type);
+        return effects.Overwrites.Values.Any(overwrite => overwrite.MayChange(container, held, owner));
+    }
 
     public InvariantRun? Read(ReadHoistingMethod method, int index, List<InvariantRun?> stack, int pops, LoopReadEffects effects)
     {
@@ -57,6 +65,7 @@ internal sealed class InvariantRunReader(IFieldContainers containers, IFieldRepo
                 if (effects.ChangesEveryField || method.Volatile(index) ||
                     FieldOperand.Describe(instruction.Operand, _fields) is not { } statics ||
                     effects.StoredFields.Contains(statics.Definition) || method.Addressed.Contains(statics.Definition) ||
+                    MayOverwrite(effects, FieldContainer.Object, statics.Type, null) ||
                     Stored(statics.Type) is not { } staticType)
                 {
                     return null;
@@ -77,7 +86,8 @@ internal sealed class InvariantRunReader(IFieldContainers containers, IFieldRepo
                 }
                 Slot ownerSlot = (method.Instructions[receiver].Operation == CilOperation.LoadArgument,
                     ((CilOperand.Index)method.Instructions[receiver].Operand).Value);
-                if (effects.Overwritten is { } overwritten && _containers.Of(method.Body, ownerSlot, instruction.Operand) >= overwritten)
+                if (MayOverwrite(effects, _containers.Of(method.Body, ownerSlot, instruction.Operand), field.Type,
+                        new FieldOwner(ownerSlot, field.DeclaringDefinition)))
                 {
                     return null;
                 }

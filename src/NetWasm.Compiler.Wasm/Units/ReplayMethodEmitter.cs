@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
@@ -13,6 +12,7 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Wasm.Units;
 

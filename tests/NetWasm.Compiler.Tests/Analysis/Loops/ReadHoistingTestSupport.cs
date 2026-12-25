@@ -66,7 +66,7 @@ internal static class ReadHoistingTestSupport
     internal static ReadHoistingMethod Method(CilMethodBody body, IFieldLoadEffects? effects = null,
         ISkippableLoopInstructionFinder? skippable = null) =>
         new(body, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body),
-            effects ?? new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
+            effects ?? new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new FieldStorageClassifier(), FieldStoreFixtures.Places(new Facts(), new Facts()), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
                 .Create(body),
             new HandlerInstructionFinder().Find(body), new AddressTakenVariableFinder().Find(body.Instructions), skippable ?? new SkippableLoopInstructionFinder(new LoopExitFinder()), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
 

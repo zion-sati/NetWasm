@@ -28,7 +28,7 @@ public sealed class CompiledUnitStoreTests
     {
         var entries = writer.Entries.Select(entry => new UnitManifestEntry(entry.Hash, 0, entry.Offset)).ToArray();
         return new([UnitStoreSegment.Of(sequence, writer)],
-            UnitManifestFormat.Write([new(sequence, writer.Count, writer.Length)], entries, sequence + 1),
+            UnitManifestFormat.Write([UnitActorFixture.Listed(sequence, writer)], entries, sequence + 1),
             new HashSet<int> { sequence }, "summary");
     }
 

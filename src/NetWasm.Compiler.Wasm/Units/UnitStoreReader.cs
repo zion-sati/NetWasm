@@ -30,10 +30,21 @@ internal static class UnitStoreReader
         var nextSequence = BinaryPrimitives.ReadInt32LittleEndian(span[24..]);
         var index = UnitStoreFormat.ManifestHeaderSize + (long)segmentCount * UnitStoreFormat.ManifestSegmentSize;
         if (segmentCount is < 0 or >= UnitStoreFormat.EmptySlot || count < 0 || slots < 0 ||
-            (slots & (slots - 1)) != 0 || index + (long)slots * UnitStoreFormat.SlotSize != span.Length)
+            (slots & (slots - 1)) != 0 || index + (long)slots * UnitStoreFormat.SlotSize > span.Length)
         {
             return UnitStore.Empty;
         }
+        var asked = new int[segmentCount];
+        var end = index + (long)slots * UnitStoreFormat.SlotSize;
+        for (var ordinal = 0; ordinal < segmentCount; ordinal++)
+        {
+            var queries = BinaryPrimitives.ReadInt32LittleEndian(span[(UnitStoreFormat.ManifestHeaderSize +
+                ordinal * UnitStoreFormat.ManifestSegmentSize + 16)..]);
+            if (queries < 0 || end + UnitQueryBits.Length(queries) > span.Length) return UnitStore.Empty;
+            asked[ordinal] = (int)end;
+            end += UnitQueryBits.Length(queries);
+        }
+        if (end != span.Length) return UnitStore.Empty;
         var segments = new UnitSegment?[segmentCount];
         var unitsAtWrite = new int[segmentCount];
         for (var ordinal = 0; ordinal < segmentCount; ordinal++)
@@ -60,8 +71,14 @@ internal static class UnitStoreReader
                 memory.Dispose();
                 continue;
             }
-            segments[ordinal] = UnitSegmentReader.Read(sequence, memory);
+            var segment = UnitSegmentReader.Read(sequence, memory);
+            if (segment is not null && segment.QueryCount != BinaryPrimitives.ReadInt32LittleEndian(entry[16..]))
+            {
+                segment.Dispose();
+                continue;
+            }
+            segments[ordinal] = segment;
         }
-        return new(manifest, slots, (int)index, segments, unitsAtWrite, count, nextSequence);
+        return new(manifest, slots, (int)index, segments, unitsAtWrite, asked, count, nextSequence);
     }
 }

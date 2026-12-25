@@ -4,7 +4,7 @@
 using System;
 using System.Text.Json;
 
-using Microsoft.Extensions.Logging;
+using NetWasm.Extensions.Logging;
 
 using NetWasm.Compiler.Diagnostics;
 

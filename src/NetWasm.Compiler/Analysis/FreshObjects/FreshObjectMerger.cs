@@ -9,12 +9,15 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.FreshObjects;
 
-// Where the states disagree on what a slot, a stack place or a field holds, it holds a value not known, which may be the
-// object either names: a write through it could then reach that object, so the object goes. So does one only one state
-// knows, as the other's slots may hold it. Dropping an object can leave a new disagreement, so they are looked for until
-// there is none; each time an object goes.
+// Where the states disagree on what a stack place or a field holds, it holds a value not known, which may be the object
+// either names: a write through it could then reach that object, so the object goes. So does one only one state knows, as
+// the other's slots may hold it. Dropping an object can leave a new disagreement, so they are looked for until there is
+// none; each time an object goes. A slot they disagree on may hold the object, which goes only if the slot is read.
 internal sealed class FreshObjectMerger(IFreshObjectDropper dropper) : IFreshObjectMerger
 {
+    // The bound keeps a state's size from growing with the body.
+    internal const int MaximumPossibleSlots = 256;
+
     private readonly IFreshObjectDropper _dropper = dropper ?? throw new ArgumentNullException(nameof(dropper));
 
     public FreshObjectState Merge(FreshObjectState left, FreshObjectState right)
@@ -31,6 +34,11 @@ internal sealed class FreshObjectMerger(IFreshObjectDropper dropper) : IFreshObj
                 right = _dropper.Drop(right, value);
             }
         }
+        var differing = ReferenceEquals(merged.Slots, right.Slots) ? []
+            : merged.Slots.Except(right.Slots).Concat(right.Slots.Except(merged.Slots)).ToArray();
+        var slots = merged.Slots.RemoveRange(differing.Select(static slot => slot.Key));
+        var possible = right.PossibleSlots.Concat(differing.Select(static slot => (Slot: slot.Key, Site: slot.Value)))
+            .Aggregate(merged.PossibleSlots, static (known, slot) => known.Add(slot));
         var others = right.Stack.Values.ToArray();
         var stack = merged.Stack.Top(Math.Min(merged.Stack.Depth, right.Stack.Depth),
             (place, value) => Equals(value, others[place]) ? value : null);
@@ -39,9 +47,20 @@ internal sealed class FreshObjectMerger(IFreshObjectDropper dropper) : IFreshObj
         {
             objects = objects.SetItem(site, Common(fields, right.Objects[site]));
         }
-        return ReferenceEquals(stack, left.Stack) && ReferenceEquals(merged.Slots, left.Slots) && ReferenceEquals(objects, left.Objects)
+        return ReferenceEquals(stack, left.Stack) && ReferenceEquals(slots, left.Slots) && ReferenceEquals(objects, left.Objects) &&
+            ReferenceEquals(possible, left.PossibleSlots)
             ? left
-            : new(stack, merged.Slots, objects);
+            : Bounded(new(stack, slots, objects) { PossibleSlots = possible });
+    }
+
+    // The oldest objects go first.
+    private FreshObjectState Bounded(FreshObjectState state)
+    {
+        while (state.PossibleSlots.Count > MaximumPossibleSlots)
+        {
+            state = _dropper.Drop(state, new FreshValue.Object(state.PossibleSlots.Min(static slot => slot.Site)));
+        }
+        return state;
     }
 
     private static ImmutableDictionary<EntityKey, FreshValue?> Common(
@@ -66,8 +85,6 @@ internal sealed class FreshObjectMerger(IFreshObjectDropper dropper) : IFreshObj
         var values = left.Objects.Keys.Where(site => !right.Objects.ContainsKey(site))
             .Concat(right.Objects.Keys.Where(site => !left.Objects.ContainsKey(site)))
             .Select(static site => (FreshValue?)new FreshValue.Object(site))
-            .Concat(ReferenceEquals(left.Slots, right.Slots) ? [] : left.Slots.Except(right.Slots).Concat(right.Slots.Except(left.Slots))
-                .Select(static slot => new FreshValue.Object(slot.Value)))
             .Concat(StackDisagreements(left.Stack, right.Stack))
             .Concat(left.Objects.Where(known => right.Objects.ContainsKey(known.Key))
                 .SelectMany(known => Differing(known.Value, right.Objects[known.Key])

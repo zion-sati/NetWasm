@@ -126,7 +126,7 @@ public sealed class CompileCliOptionsTests
         Assert.Equal(["host_ui", "host_gl"], options.ImportModules);
         Assert.Equal("trace.json", options.DiagnosticTrace);
         Assert.Equal("compiler.jsonl", options.DiagnosticLog);
-        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, options.DiagnosticLogLevel);
+        Assert.Equal(NetWasm.Extensions.Logging.LogLevel.Information, options.DiagnosticLogLevel);
         Assert.True(options.UseJavaScriptExportBoundary);
         Assert.True(options.StructuredDiagnostics);
         Assert.False(options.CompiledUnits);

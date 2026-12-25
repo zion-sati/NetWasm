@@ -15,6 +15,7 @@ internal sealed class FreshObjectTransfer(
     IFreshObjectCreator creator,
     IFreshFieldStateReader fieldReader,
     IFreshFieldWriter fieldWriter,
+    IFreshSlotReader slotReader,
     IFreshSlotWriter slotWriter,
     IFreshObjectDropper dropper) : IFreshObjectTransfer
 {
@@ -23,6 +24,7 @@ internal sealed class FreshObjectTransfer(
     private readonly IFreshObjectCreator _creator = creator ?? throw new ArgumentNullException(nameof(creator));
     private readonly IFreshFieldStateReader _fieldReader = fieldReader ?? throw new ArgumentNullException(nameof(fieldReader));
     private readonly IFreshFieldWriter _fieldWriter = fieldWriter ?? throw new ArgumentNullException(nameof(fieldWriter));
+    private readonly IFreshSlotReader _slotReader = slotReader ?? throw new ArgumentNullException(nameof(slotReader));
     private readonly IFreshSlotWriter _slotWriter = slotWriter ?? throw new ArgumentNullException(nameof(slotWriter));
     private readonly IFreshObjectDropper _dropper = dropper ?? throw new ArgumentNullException(nameof(dropper));
 
@@ -36,9 +38,7 @@ internal sealed class FreshObjectTransfer(
             case CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadNull:
                 return Push(state, new FreshValue.Constant(instruction.Operation, instruction.Operand));
             case CilOperation.LoadLocal or CilOperation.LoadArgument when _slots.Read(instruction) is { Slot: var slot }:
-                return Push(state, state.Slots.TryGetValue(slot, out var site) ? new FreshValue.Object(site)
-                    : method.Exposed.Contains(slot) ? null
-                    : new FreshValue.Copy(slot));
+                return _slotReader.Read(method, state, slot);
             case CilOperation.StoreLocal or CilOperation.StoreArgument when _slots.Read(instruction) is { Slot: var slot }:
                 return _slotWriter.Write(method, state, slot);
             case CilOperation.Duplicate:

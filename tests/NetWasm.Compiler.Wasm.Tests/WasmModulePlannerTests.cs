@@ -344,7 +344,7 @@ public sealed class WasmModulePlannerTests
         var expectedMethodEmissions = new StructuredMethodEmissionPlanner(
             new ManagedMethodIdentityFactory(),
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
         var expectedConstructedIdentities = expectedMethodEmissions
             .Where(method => request.ConstructedMethods.ContainsKey(method.Identity.CanonicalName))
             .Select(method => method.Identity);
@@ -812,7 +812,7 @@ public sealed class WasmModulePlannerTests
             var methodEmissions = new StructuredMethodEmissionPlanner(
             new ManagedMethodIdentityFactory(),
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
             return planner.Build(request, methodEmissions);
         };
 

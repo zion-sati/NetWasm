@@ -15,26 +15,16 @@ const describesModule = [".type-symbols", ".method-symbols"];
 // What a build says about its site, which a page reads as it opens a program.
 const describesSite = ["deployment.json", "startup.json"];
 
-// What a build says about the program's exports and imports, and in it what only their TypeScript types are made of. The C#
-// compiler states what may be null for a type or for its members, so an edit that adds a method can change that of the others.
-const describesExports = "interop.json";
-const describesNull = ["nonNullableParameters", "nonNullableResult"];
-
 export const patchFile = program => program + patchSuffix;
 
-const whatPagesUse = (path, content) => posix.basename(path) === describesExports
-  ? JSON.stringify(JSON.parse(content), (name, value) => describesNull.includes(name) ? undefined : value)
-  : content;
-
-// The contents of a site's files, as far as a page uses them: for each path its file, and a digest, null for one that cannot be
-// read. A file whose time and size are those of `before` is not read again.
+// The contents of a site's files: for each path its file, and a digest, null for one that cannot be read. A file whose time and size are those of `before` is not read again.
 export async function readContents(files, before = new Map()) {
   return new Map(await Promise.all([...files].map(async ([path, file]) => {
     try {
       const { mtimeMs, size } = await stat(file);
       const known = before.get(path);
       if (known?.file === file && known.mtimeMs === mtimeMs && known.size === size) return [path, known];
-      return [path, { file, mtimeMs, size, digest: createHash("sha256").update(whatPagesUse(path, await readFile(file))).digest("hex") }];
+      return [path, { file, mtimeMs, size, digest: createHash("sha256").update(await readFile(file)).digest("hex") }];
     } catch {
       return [path, { file, digest: null }];
     }

@@ -9,18 +9,9 @@ namespace NetWasm.Hosting.Build.JavaScript;
 // downloads nothing before.
 internal sealed class LatestPageBuildWriter : IPageModuleBuildWriter
 {
-    private readonly string _name;
-
-    /// <param name="name">What the page's host calls the build.</param>
-    public LatestPageBuildWriter(string name)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        _name = name;
-    }
-
     public PageModuleBuild Write(PageModuleRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new("", _name, [], BrowserHostSource.ReadLatestStartup);
+        return new("", "files", [], BrowserHostSource.ReadLatestStartup);
     }
 }

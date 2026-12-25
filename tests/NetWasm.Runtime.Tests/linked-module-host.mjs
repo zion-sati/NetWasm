@@ -24,13 +24,15 @@ export function createProgramWithoutInterop(manifest) {
 
 // Opens a module the compiler and the linker made, with no SDK build, in the instance every generated host has. The test
 // gives the imports WASI would answer and calls the module's functions itself, so no session runs. `turn` is what runs
-// after each call into the module, such as its event loop.
+// after each call into the module, such as its event loop. `wasi` replaces those imports with a link that also takes the
+// instance, as a raw adapter's does.
 // `program` is the generated host of a program with JavaScript interop, written to take its WASI imports from its caller.
 export async function openLinkedModule({
   module,
   manifest,
   program = createProgramWithoutInterop(manifest),
   runtimeModules,
+  wasi = { createImports: () => runtimeModules, bindInstance() {} },
   consumerModules = {},
   reportImmediate = event => console.error("Managed exception:", event),
   turn = () => {},
@@ -38,15 +40,15 @@ export async function openLinkedModule({
   let host;
   const instance = createHostInstance({
     ...program,
-    // The runtime's own export: a test links without the names a component has.
-    memoryExport: "memory",
+    // Its name depends on what linked the module: a component's has another.
+    memoryExport: WebAssembly.Module.exports(module).find(({ kind }) => kind === "memory")?.name,
     createImports(created, services) {
       host = created;
       return program.createImports(created, services);
     },
   }, {
     modules: consumerModules,
-    wasi: { createImports: () => runtimeModules },
+    wasi,
     lifetime: {
       assertAvailable() {},
       assertAsyncDeliveryAvailable() {},
@@ -62,6 +64,7 @@ export async function openLinkedModule({
     stackTraceSymbols: [],
   });
   const running = await WebAssembly.instantiate(module, instance.imports);
+  wasi.bindInstance(running);
   const { exports } = instance.bindInstance(running);
   return Object.freeze({ instance: running, exports, handles: host.handles, dispose: () => instance.close() });
 }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.Analysis.Ranges;
+using NetWasm.Compiler.Analysis.RepeatedTests;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -18,6 +19,7 @@ using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.DeadValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -67,7 +69,8 @@ internal sealed class ManagedMethodOptimizerFactory(
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         IMembership<(string Caller, string Callee)>? programInlining = null,
         IMethodRewriteRule[]? heldDelegates = null,
-        bool computesLoopFinalValues = false)
+        bool computesLoopFinalValues = false,
+        IDelegateMethodClassifier? delegateMethods = null)
     {
         ArgumentNullException.ThrowIfNull(methodBodies);
         ArgumentNullException.ThrowIfNull(types);
@@ -105,7 +108,12 @@ internal sealed class ManagedMethodOptimizerFactory(
         var comparisons = new IntegerComparisonOperationDecider();
         var slotTypes = new SlotDeclaredTypeReader(new ArgumentTypeReader());
         var marks = new VersionMarkReader(intrinsics);
-        var fieldLoadEffects = new FieldLoadEffectsFactory(calledMethods, new PureAddressCallClassifier(pureCalls, intrinsics), marks, fields, new OverwrittenContainerFinder(),
+        var fieldStorage = new FieldStorageClassifier();
+        var declaringTypes = new FieldDeclaringTypeReader(types, fields);
+        var fieldContainers = new FieldContainers(declaringTypes, slotTypes);
+        var fieldLoadEffects = new FieldLoadEffectsFactory(calledMethods, new PureAddressCallClassifier(pureCalls, intrinsics), marks, fields, fieldStorage,
+            new FieldStorePlaceFinder(declaringTypes, new AddressedTypeReader(fields, slotTypes), new NonFallthroughEntryFinder(),
+                new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
             staticInitializers, slotTypes, new AddressTakenVariableFinder());
         var handlerInstructions = new HandlerInstructionFinder();
         var writtenSlots = new WrittenSlotFinder();
@@ -173,8 +181,10 @@ internal sealed class ManagedMethodOptimizerFactory(
         // A call the fusion planned is worth taking with its callee's protected regions, as a foreach's.
         var plannedResolver = new Inlining.ProtectedCallees.PlannedCallInliningResolver(
             Resolver(ProtectedMethodInliningPolicy.Enabled), inliningResolver);
-        var objects = Allocations.NonEscapingAllocationReplacerFactory.Create(graphBuilder, stackValidator, calleeBodies, calledMethods, types, fields, typeDefinitions,
-            finalizers, initializationTriggers, constantGetters,
+        var structFieldUses = StructFieldUseReaderFactory.Create(graphBuilder, calledMethods, fields, typeDefinitions);
+        var keptAddresses = new CalleeKeptAddressReader(calleeBodies, intrinsics, structFieldUses, new ArgumentTypeReader());
+        var objects = Allocations.NonEscapingAllocationReplacerFactory.Create(graphBuilder, stackValidator, calleeBodies, keptAddresses,
+            calledMethods, types, fields, typeDefinitions, finalizers, initializationTriggers, constantGetters,
             settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects);
         var loopConditions = new ByRefLoopConditionReaders(
             new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()), new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()),
@@ -206,12 +216,18 @@ internal sealed class ManagedMethodOptimizerFactory(
                     new Loops.FinalValues.LoopEntryConstantReader(slotAccesses)),
                 new Loops.FinalValues.LoopFinalValueWriter());
         }
-        var unusedValues = new Allocations.UnusedAllocationEliminator(
+        IMethodSpecializer unusedValues = new Allocations.UnusedAllocationEliminator(
             new Allocations.UnreadStoreRewriter(),
             new Allocations.UnusedPushRewriter(new Allocations.DroppedValueClassifier(calledMethods, finalizers,
                 new Allocations.PureConstructorClassifier(calleeBodies, calledMethods, initializationTriggers, constantGetters))),
             new NonFallthroughEntryFinder(),
             settings.AllocationElimination == AllocationEliminationPolicy.Unused);
+        if (delegateMethods is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
+        {
+            // A delegate dropped leaves its target unused.
+            unusedValues = new MethodSpecializer([unusedValues, new Delegates.UnusedDelegateRule(calledMethods, delegateMethods, new NonFallthroughEntryFinder(),
+                new NonNullBodyFlow(graphBuilder, stackValidator, NonNullValueFlowFactory.Create(calledMethods, new StackEffectResolver(calledMethods)))), unusedValues]);
+        }
         var deadValues = new DeadValueEliminator(graphBuilder, stackValidator, new StackValueOriginAnalysis(),
             new LiveInstructionMarker(effectClassifiers, slotAccesses, new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues);
@@ -240,6 +256,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 stackValidator,
                 dominance,
                 calleeBodies,
+                keptAddresses,
                 inlinedBodies,
                 calledMethods,
                 dispatchTargets,
@@ -313,10 +330,14 @@ internal sealed class ManagedMethodOptimizerFactory(
                         settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
                     Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls,
                         settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.OneCondition))),
-            new LoopStoreForwarder(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance), intrinsics,
-                depths, settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Elements),
+            new LoopStoreForwarders(
+                LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, keptAddresses, types, fields,
+                    new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), handlerInstructions, skippableInstructions,
+                    depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled),
+                new LoopStoreForwarder(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance), intrinsics,
+                    depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled)),
             new ConditionalStoreMerger(fields, settings.ConditionalStoreMerging == ConditionalStoreMergingPolicy.SameFieldArms),
-            FieldLoadReuserFactory.Create(graphBuilder, fieldLoadEffects, new FieldContainers(types, fields, slotTypes), fields,
+            FieldLoadReuserFactory.Create(graphBuilder, fieldLoadEffects, new FieldLoadKeyReader(fieldContainers, fieldStorage), fields,
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
                 new ExceptionalFlowFinder(),
                 settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
@@ -348,7 +369,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     new AddressTakenVariableFinder(), new LoopSlotCopyFinder(slotTypes), settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
                 new LoopInvariantReadHoister(fieldLoadEffects, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
                     handlerInstructions, skippableInstructions, new LoopReadEffectSummarizer(new LoopExitFinder()),
-                    new InvariantReadRunFinder(new InvariantRunReader(new FieldContainers(types, fields, slotTypes), fields, types),
+                    new InvariantReadRunFinder(new InvariantRunReader(fieldContainers, fieldStorage, fields, types),
                         new BlockEndStackEffectResolver(new StackEffectResolver(calledMethods))),
                     new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(comparisons, slotTypes), fields),
                     slotTypes, new AddressTakenVariableFinder(), new DelegateTargets.EntryDelegateTargetReader(delegateTargets), settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
@@ -379,6 +400,8 @@ internal sealed class ManagedMethodOptimizerFactory(
                         : Array.Empty<IMethodRewriteRule>(),
                     new BranchValueThreader(graphBuilder, stackValidator, dominance,
                         new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
+                    new RepeatedTestRewriter(graphBuilder, stackValidator, new BlockTestReader(new BranchOrderReader()), new TestImplication(),
+                        writtenSlots, new AddressTakenVariableFinder()),
                 ]),
                 Constants.ConstantBranchFoldingFactory.Create(graphBuilder),
                 settings.RangeBranchFolding == RangeBranchFoldingPolicy.ProvenRanges),

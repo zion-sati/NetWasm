@@ -64,9 +64,7 @@ internal sealed unsafe class UnitSegment : IDisposable
 
     internal UnitQuery Query(int id)
     {
-        if ((uint)id >= (uint)Marks.Count)
-            throw new InvalidDataException("A unit refers to a query its segment does not hold.");
-        var bytes = Bytes(_layout.Queries + (long)id * UnitStoreFormat.QuerySize, UnitStoreFormat.QuerySize);
+        var bytes = QueryBytes(id);
         var value = BinaryPrimitives.ReadInt64LittleEndian(bytes[32..]);
         return new((UnitQueryKind)BinaryPrimitives.ReadUInt16LittleEndian(bytes),
             String(BinaryPrimitives.ReadInt64LittleEndian(bytes[8..])),
@@ -75,6 +73,34 @@ internal sealed unsafe class UnitSegment : IDisposable
             value == 0 ? default
                 : (bytes[2] & UnitStoreFormat.SharedTailFlag) != 0 ? Joined(Blob(value)) : Blob(value));
     }
+
+    // The query of a kind and key, or none.
+    internal int? FindQuery(UnitQueryKind kind, ReadOnlySpan<char> key)
+    {
+        var slots = UnitQueryIndexFormat.Slots(QueryCount);
+        var hash = UnitStoreFormat.HashOf(kind, key);
+        var slot = (long)hash & (slots - 1);
+        for (var probe = 0L; probe < slots; probe++, slot = (slot + 1) & (slots - 1))
+        {
+            var entry = Bytes(_layout.QueryIndex + slot * UnitStoreFormat.QuerySlotSize, UnitStoreFormat.QuerySlotSize);
+            var id = BinaryPrimitives.ReadInt32LittleEndian(entry) - 1;
+            if (id < 0) return null;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]) != (uint)(hash >> 32)) continue;
+            if (Asks(id, kind, key)) return id;
+        }
+        return null;
+    }
+
+    private bool Asks(int id, UnitQueryKind kind, ReadOnlySpan<char> key)
+    {
+        var query = QueryBytes(id);
+        return (UnitQueryKind)BinaryPrimitives.ReadUInt16LittleEndian(query) == kind &&
+            String(BinaryPrimitives.ReadInt64LittleEndian(query[8..])).SequenceEqual(key);
+    }
+
+    private ReadOnlySpan<byte> QueryBytes(int id) => (uint)id < (uint)QueryCount
+        ? Bytes(_layout.Queries + (long)id * UnitStoreFormat.QuerySize, UnitStoreFormat.QuerySize)
+        : throw new InvalidDataException("A unit refers to a query its segment does not hold.");
 
     // A value stored as a head and a shared tail, as one answer again.
     private byte[] Joined(ReadOnlySpan<byte> head)

@@ -9,6 +9,7 @@ using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -28,6 +29,7 @@ internal static class FusionRoundsFactory
         ITypedStackValidator stacks,
         IControlFlowDominanceAnalyzer dominance,
         ICalleeMethodBodyReader methodBodies,
+        ICalleeKeptAddressReader keptAddresses,
         IMethodSpecializer specializer,
         ICalledMethodResolver calledMethods,
         IDispatchTargetResolver dispatchTargets,
@@ -50,8 +52,7 @@ internal static class FusionRoundsFactory
         var merger = new ObjectFreshnessMerger();
         var entries = new NonFallthroughEntryFinder();
         var consumers = new StackValueConsumerFinder(new StackEffectResolver(calledMethods));
-        var addresses = new FieldAddressUseReader(consumers, fields, calledMethods, new ReceiverAddressEscapeDetector(typeDefinitions),
-            typeDefinitions);
+        var addresses = new FieldAddressUseReader(consumers, fields, calledMethods, keptAddresses, typeDefinitions);
         var methods = new ObjectReplacementMethodReader(graphs, stacks, new HandlerInstructionFinder());
         var uses = new LocalUseReader();
         IMethodRewriteRule[] arrangements =

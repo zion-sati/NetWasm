@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 
 // One harness for the whole assembly: each correctness class is its own
 // collection, so the classes run in parallel and share the harness's caches.
@@ -63,6 +63,9 @@ public sealed class CorrectnessTestRunner : IDisposable
 
     internal GeneratedCorpusCase GenerateProtectedRegions(int seed) =>
         _services.GetRequiredService<IProtectedRegionFuzzGenerator>().Generate(seed);
+
+    internal GeneratedCorpusCase GenerateStructLoops(int seed) =>
+        _services.GetRequiredService<IStructLoopFuzzGenerator>().Generate(seed);
 
     internal IReadOnlyList<CfgPropertyCase> GenerateCfgProperties(
         params int[] seeds) => _services

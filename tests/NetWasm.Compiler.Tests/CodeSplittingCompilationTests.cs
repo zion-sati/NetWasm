@@ -3,14 +3,14 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Splitting;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Splitting;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;

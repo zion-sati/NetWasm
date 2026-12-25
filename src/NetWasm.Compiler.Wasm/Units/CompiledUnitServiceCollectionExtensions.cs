@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -19,6 +19,7 @@ internal static class CompiledUnitServiceCollectionExtensions
         services.AddSingleton<ICompiledUnitPreparer, CompiledUnitPreparer>();
         services.AddSingleton<IUnitExceptionGroupDescriber, UnitExceptionGroupDescriber>();
         services.AddSingleton<ICompiledUnitCapturer, CompiledUnitCapturer>();
+        services.AddSingleton<IUnitAskedQueryReader, UnitAskedQueryReader>();
         services.AddSingleton<ICompiledUnitPublisher, CompiledUnitPublisher>();
         return services;
     }

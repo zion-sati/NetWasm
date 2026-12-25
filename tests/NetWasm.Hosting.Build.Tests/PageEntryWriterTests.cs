@@ -22,122 +22,13 @@ public sealed partial class PageEntryWriterTests
         new("Widen", ["i64[]", "u64[]", "f32[]"], "f64[]", "task"),
     ];
 
+    private static readonly ImmutableArray<PageHostFile> Files = [new("App.wasm", "program", "aa", 1)];
+
     // A JSObject stays in the page realm, so only the page host can publish it.
     private static readonly WorkerJavaScriptExport PageOnlyExport = new("Wrap", ["object"], "object", null)
     {
         ParameterNames = ["element"],
     };
-
-    [Fact]
-    public void WritesThePageHostEntryWithBundledModulesAndConfiguration()
-    {
-        using var directory = TemporaryDirectory.Create();
-        var output = Path.Combine(directory.Path, "generated", "page-entry.mjs");
-        HostingCatalogFixture.Write(Path.Combine(directory.Path, "hosting"));
-        var writer = Assert.IsAssignableFrom<IPageEntryWriter>(new PageEntryWriter());
-
-        writer.WriteHost(HostRequest(directory.Path, output));
-
-        var bytes = File.ReadAllBytes(output);
-        Assert.False(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble));
-        var source = Encoding.UTF8.GetString(bytes);
-        Assert.DoesNotContain("\r", source, StringComparison.Ordinal);
-        // Issue #128: the page imports the shared runtime its workers load too.
-        Assert.Contains("import { createPageSession } from \"netwasm:runtime/page\";", source, StringComparison.Ordinal);
-        Assert.Contains("import { createWasiPlatform, webPlatform } from \"netwasm:runtime/page\";", source,
-            StringComparison.Ordinal);
-        Assert.DoesNotContain("file://", source.Split("consumer0")[0], StringComparison.Ordinal);
-        Assert.Contains("export const openPage = createPageSession({", source, StringComparison.Ordinal);
-        Assert.Contains("manifestUrl: new URL(\"./deployment.json\", import.meta.url).href,", source,
-            StringComparison.Ordinal);
-        Assert.True(source.IndexOf("\"app.analytics\": consumer0,", StringComparison.Ordinal)
-            < source.IndexOf("\"app.host\": consumer1,", StringComparison.Ordinal));
-        Assert.Contains("arguments: Object.freeze([\"argument\"])", source, StringComparison.Ordinal);
-        Assert.Contains("Object.freeze({ name: \"MODE\", value: \"test\" })", source, StringComparison.Ordinal);
-        Assert.Contains("clocks: Object.freeze([\"wall\",\"monotonic\"])", source, StringComparison.Ordinal);
-        Assert.Contains("randomness: true,", source, StringComparison.Ordinal);
-        Assert.Contains("temporaryDirectory: false,", source, StringComparison.Ordinal);
-        Assert.Contains("workingDirectory: false,", source, StringComparison.Ordinal);
-        Assert.Contains("    ...webPlatform,\n", source, StringComparison.Ordinal);
-        BrowserApiBindings.AssertNoneAtImport(source);
-        // Issue #121: only the providers the application links.
-        Assert.Contains("createImports: createWasiPlatform(Object.freeze({ initialDirectory: null, network: null })),",
-            source, StringComparison.Ordinal);
-        Assert.Contains("createFilesystemScope: null,", source, StringComparison.Ordinal);
-        Assert.Contains("createSidecarMaterializer: null,", source, StringComparison.Ordinal);
-        Assert.Contains("platformProviderCatalog: deepFreeze(", source, StringComparison.Ordinal);
-        Assert.Contains("\"module\":\"wasi:cli/environment@0.3.2\"", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("wasi:http/client", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("wasi:filesystem/types", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("preview2", source, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("import { validateDeploymentManifest } from \"netwasm:runtime/manifest-validator\";", source,
-            StringComparison.Ordinal);
-        Assert.Contains("snapshotDeploymentManifest: validateDeploymentManifest,", source, StringComparison.Ordinal);
-        Assert.EndsWith("});\n", source, StringComparison.Ordinal);
-    }
-
-    // Issue #121: a Release page trusts its digest-pinned manifest, so it
-    // ships no manifest validator and only freezes the manifest.
-    [Fact]
-    public void WritesAPageHostEntryThatOnlyFreezesItsManifestWithoutValidation()
-    {
-        using var directory = TemporaryDirectory.Create();
-        var output = Path.Combine(directory.Path, "generated", "page-entry.mjs");
-        HostingCatalogFixture.Write(Path.Combine(directory.Path, "hosting"));
-
-        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output, validate: false));
-
-        var source = File.ReadAllText(output);
-        Assert.DoesNotContain("manifest-validator", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("validateDeploymentManifest", source, StringComparison.Ordinal);
-        Assert.Contains("snapshotDeploymentManifest: deepFreeze,", source, StringComparison.Ordinal);
-        Assert.Contains("function deepFreeze(value) {", source, StringComparison.Ordinal);
-    }
-
-    // Issue #178: Node.js code imports a host bundled from the hosting sources, which takes
-    // Node.js's web actions in place of a browser's.
-    [Fact]
-    public void WritesANodeHostEntryOverTheHostingSources()
-    {
-        using var directory = TemporaryDirectory.Create();
-        var output = Path.Combine(directory.Path, "generated", "node-entry.mjs");
-        var hosting = Path.Combine(directory.Path, "hosting");
-        HostingCatalogFixture.Write(hosting);
-        string Import(string names, string file) =>
-            $"import {{ {names} }} from \"{new Uri(Path.Combine(hosting, file)).AbsoluteUri}\";";
-
-        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output) with
-        {
-            RequiredImportModules = ["wasi:cli/environment@0.3.2", "wasi:cli/stdout@0.3.2",
-                "wasi:random/random@0.3.2", "wasi:http/client@0.3.2", "wasi:filesystem/types@0.3.2",
-                "app.host"],
-            Platform = PageHostPlatform.Node,
-        });
-
-        var source = File.ReadAllText(output);
-        Assert.DoesNotContain("netwasm:runtime/", source, StringComparison.Ordinal);
-        Assert.Contains(Import("createPageSession", "page-session-root.mjs"), source, StringComparison.Ordinal);
-        Assert.Contains(Import("createWasiPlatform", "wasi-platform.mjs"), source, StringComparison.Ordinal);
-        Assert.Contains(Import("nodePlatform as webPlatform", "node-web-platform.mjs"), source,
-            StringComparison.Ordinal);
-        Assert.Contains(Import("createWasiFilesystem", "wasi-filesystem.mjs"), source, StringComparison.Ordinal);
-        Assert.Contains(Import("createWasiHttpFetch", "wasi-http-fetch.mjs"), source, StringComparison.Ordinal);
-        Assert.Contains(Import("validateDeploymentManifest", "deployment-manifest-validator.mjs"), source,
-            StringComparison.Ordinal);
-        Assert.Contains("manifestUrl: new URL(\"./deployment.json\", import.meta.url).href,", source,
-            StringComparison.Ordinal);
-        Assert.Contains("fetch: webPlatform.fetch", source, StringComparison.Ordinal);
-        Assert.Contains("    ...webPlatform,\n", source, StringComparison.Ordinal);
-
-        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output, validate: false) with
-        {
-            Platform = PageHostPlatform.Node,
-        });
-        var plain = File.ReadAllText(output);
-        Assert.DoesNotContain("createWasiFilesystem", plain, StringComparison.Ordinal);
-        Assert.DoesNotContain("createWasiHttpFetch", plain, StringComparison.Ordinal);
-        Assert.DoesNotContain("validateDeploymentManifest", plain, StringComparison.Ordinal);
-    }
 
     // DateTime and DateTimeOffset cross as a JavaScript Date, and nullables as T | null.
     [Fact]
@@ -147,10 +38,10 @@ public sealed partial class PageEntryWriterTests
         var declaration = Path.Combine(directory.Path, "Dates.d.mts");
 
         new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), Path.Combine(directory.Path, "Dates.mjs"),
+            "netwasm.page.mjs", Path.Combine(directory.Path, "Dates.mjs"),
             declaration, [new("Shift", ["date", "i32"], "date", null), new("Later", ["date"], "date", "task"),
                 new("Maybe", ["i32?", "date?"], "i64?", null),
-                new("Values", ["any", "error", "string[]", "object[]"], "any[]", null)]));
+                new("Values", ["any", "error", "string[]", "object[]"], "any[]", null)], Files));
 
         var types = File.ReadAllText(declaration);
         Assert.Contains("  \"Shift\"(argument0: Date, argument1: number): Date;", types, StringComparison.Ordinal);
@@ -175,8 +66,8 @@ public sealed partial class PageEntryWriterTests
         var declaration = Path.Combine(directory.Path, "Files.d.mts");
 
         new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output, declaration,
-            [new("Run", [], "i32", null)])
+            "netwasm.page.mjs", output, declaration,
+            [new("Run", [], "i32", null)], Files)
         {
             FileMounts = fileMounts,
         });
@@ -189,23 +80,21 @@ public sealed partial class PageEntryWriterTests
     }
 
     [Fact]
-    public void WritesATypedOpenModulePinnedToOneDeployment()
+    public void WritesATypedOpenModuleForOneBuild()
     {
         using var directory = TemporaryDirectory.Create();
         var output = Path.Combine(directory.Path, "Calculator.mjs");
         var declaration = Path.Combine(directory.Path, "Calculator.d.mts");
 
         new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output, declaration,
-            [.. Exports, PageOnlyExport]));
+            "netwasm.page.mjs", output, declaration,
+            [.. Exports, PageOnlyExport], Files));
 
         var source = File.ReadAllText(output);
         Assert.StartsWith("import { openPage } from \"./netwasm.page.mjs\";\n", source, StringComparison.Ordinal);
-        Assert.Contains($"buildFingerprint: \"{new string('1', 64)}\",", source, StringComparison.Ordinal);
-        Assert.Contains($"manifestSha256: \"{new string('2', 64)}\",", source, StringComparison.Ordinal);
         Assert.Contains("const exports = Object.freeze([\"Add\",\"Echo\",\"FetchTitle\",\"Read\",\"Reset\",\"Scale\",\"Widen\",\"Wrap\"]);", source,
             StringComparison.Ordinal);
-        Assert.Contains("return openPage(Object.freeze({ exports, options, startup }));", source, StringComparison.Ordinal);
+        Assert.Contains("return openPage(Object.freeze({ exports, options, files }));", source, StringComparison.Ordinal);
         var types = File.ReadAllText(declaration);
         Assert.Contains("  \"Add\"(argument0: number, argument1: number): number;", types, StringComparison.Ordinal);
         // An asynchronous export takes { signal }, as a worker call does.
@@ -225,9 +114,7 @@ public sealed partial class PageEntryWriterTests
         Assert.Contains("  readonly failure: Promise<unknown>;", types, StringComparison.Ordinal);
         Assert.Contains("modules?: Record<string, object>;", types, StringComparison.Ordinal);
         Assert.Contains("environment?: Record<string, string>;", types, StringComparison.Ordinal);
-        Assert.Contains("platform?: NetWasmPagePlatformHooks;", types, StringComparison.Ordinal);
-        Assert.Contains("now?: () => number;", types, StringComparison.Ordinal);
-        Assert.Contains("random?: (bytes: Uint8Array) => void;", types, StringComparison.Ordinal);
+        Assert.DoesNotContain("platform", types, StringComparison.Ordinal);
         Assert.Contains("stdout?: (line: string) => void;", types, StringComparison.Ordinal);
         Assert.Contains("export declare function open(options?: NetWasmPageOpenOptions): Promise<NetWasmPageModule>;", types,
             StringComparison.Ordinal);
@@ -235,78 +122,41 @@ public sealed partial class PageEntryWriterTests
 
     // An edit replaces a hot-reload build's files under a page that stays, which reads what it opens each time it does.
     [Theory]
-    [InlineData(false, "startup", "  return {0}openPage(Object.freeze({{ exports, options, startup }})));")]
-    [InlineData(true, "startup", "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, prefetched, startup }}))));")]
-    [InlineData(true, "files", "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, prefetched, files }}))));")]
-    public void AHotReloadBuildsModuleOpensTheLatestBuild(bool browser, string build, string opening)
+    [InlineData(false, "  return {0}openPage(Object.freeze({{ exports, options, files }})));")]
+    [InlineData(true, "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, prefetched, files }}))));")]
+    public void AHotReloadBuildsModuleOpensTheLatestBuild(bool browser, string opening)
     {
         using var directory = TemporaryDirectory.Create();
         var output = Path.Combine(directory.Path, "Calculator.mjs");
 
         new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output, Path.Combine(directory.Path, "Calculator.d.mts"), Exports)
+            "netwasm.page.mjs", output, Path.Combine(directory.Path, "Calculator.d.mts"), Exports, Files)
         {
             OpensLatestBuild = true,
-            HostFiles = build == "files" ? [new("Calculator.wasm", "program", "aa", 1)] : null,
-            StartupLoad = browser ? new([], ["Calculator.wasm"]) : null,
+            StartsDownloads = browser,
         });
 
         var source = File.ReadAllText(output);
         Assert.Contains(string.Format(CultureInfo.InvariantCulture, opening,
-            $"fetch(new URL(\"./startup.json\", import.meta.url), {{ cache: \"no-store\" }}).then(response => response.json()).then({build} => "),
+            "fetch(new URL(\"./startup.json\", import.meta.url), { cache: \"no-store\" }).then(response => response.json()).then(files => "),
             source, StringComparison.Ordinal);
-        Assert.DoesNotContain("1111", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("Calculator.wasm", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("App.wasm", source, StringComparison.Ordinal);
     }
 
-    // A browser page's module imports the bundle when it loads, so the bundle, the runtime modules and the startup
-    // files download together, and open() hands the runtime the responses.
-    [Fact]
-    public void WritesAPageModuleThatStartsItsStartupDownloadsTogether()
-    {
-        using var directory = TemporaryDirectory.Create();
-        var output = Path.Combine(directory.Path, "App.mjs");
-        var declaration = Path.Combine(directory.Path, "App.d.mts");
-
-        new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output, declaration, Exports)
-        {
-            StartupLoad = new(["./netwasm.runtime.page.abc.mjs", "../runtime/netwasm.runtime.x_Y-1.mjs"],
-                ["App.wasm", "App.raw-adapter.mjs", "symbols/App.wasm.type-symbols"]),
-        });
-
-        var source = File.ReadAllText(output);
-        Assert.DoesNotContain("import {", source, StringComparison.Ordinal);
-        Assert.Contains("const page = import(\"./netwasm.page.mjs\");\npage.catch(() => {});\n", source,
-            StringComparison.Ordinal);
-        Assert.Contains("for (const path of [\"./netwasm.page.mjs\",\"./netwasm.runtime.page.abc.mjs\","
-            + "\"../runtime/netwasm.runtime.x_Y-1.mjs\"]) {", source, StringComparison.Ordinal);
-        Assert.Contains("    link.rel = \"modulepreload\";", source, StringComparison.Ordinal);
-        Assert.Contains("for (const path of [\"deployment.json\",\"App.wasm\",\"App.raw-adapter.mjs\","
-            + "\"symbols/App.wasm.type-symbols\"]) {", source, StringComparison.Ordinal);
-        Assert.Contains("  prefetched.set(url, response);", source, StringComparison.Ordinal);
-        Assert.Contains("return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, startup })));",
-            source, StringComparison.Ordinal);
-        Assert.DoesNotContain("mount", source, StringComparison.Ordinal);
-        Assert.Contains("export declare function open(options?: NetWasmPageOpenOptions): Promise<NetWasmPageModule>;",
-            File.ReadAllText(declaration), StringComparison.Ordinal);
-    }
-
-    // A generated host is told its files by the module that opens it, so nothing reads the deployment manifest.
+    // The module gives the host its files, so nothing reads the deployment manifest. A browser page's module imports the bundle
+    // when it loads, so the bundle and the files the host reads at the start download together.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void WritesAModuleThatListsAGeneratedHostsFiles(bool startsDownloads)
+    public void WritesAModuleThatListsItsHostsFiles(bool startsDownloads)
     {
         using var directory = TemporaryDirectory.Create();
         var output = Path.Combine(directory.Path, "App.mjs");
 
-        new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output,
-            Path.Combine(directory.Path, "App.d.mts"), Exports)
+        new PageEntryWriter().WriteModule(new("netwasm.page.mjs", output, Path.Combine(directory.Path, "App.d.mts"), Exports,
+            [new("App.wasm", "program", new string('3', 64), 1), new("tz/zones.bin", "time-zones", new string('4', 64), 2)])
         {
-            HostFiles = [new("App.wasm", "program", new string('3', 64), 1), new("tz/zones.bin", "time-zones", new string('4', 64), 2)],
-            StartupLoad = startsDownloads ? new([], ["App.wasm", "interop.json"]) : null,
+            StartsDownloads = startsDownloads,
         });
 
         var source = File.ReadAllText(output);
@@ -318,10 +168,14 @@ public sealed partial class PageEntryWriterTests
 
             """, source, StringComparison.Ordinal);
         Assert.Contains(startsDownloads
-            ? "openPage(Object.freeze({ exports, options, prefetched, files }))"
-            : "openPage(Object.freeze({ exports, options, files }))", source, StringComparison.Ordinal);
-        Assert.Equal(startsDownloads, source.Contains("for (const path of [\"App.wasm\",\"tz/zones.bin\"]) {", StringComparison.Ordinal));
-        Assert.DoesNotContain("startup", source, StringComparison.Ordinal);
+            ? "return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, files })));"
+            : "return openPage(Object.freeze({ exports, options, files }));", source, StringComparison.Ordinal);
+        string[] downloads = ["const page = import(\"./netwasm.page.mjs\");\npage.catch(() => {});\n", "  link.rel = \"modulepreload\";",
+            "  link.href = new URL(\"./netwasm.page.mjs\", import.meta.url).href;", "for (const path of [\"App.wasm\",\"tz/zones.bin\"]) {",
+            "  prefetched.set(url, response);"];
+        Assert.All(downloads, line => Assert.Equal(startsDownloads, source.Contains(line, StringComparison.Ordinal)));
+        Assert.NotEqual(startsDownloads, source.StartsWith("import { openPage } from ", StringComparison.Ordinal));
+        Assert.DoesNotContain("mount", source, StringComparison.Ordinal);
         Assert.DoesNotContain("deployment.json", source, StringComparison.Ordinal);
     }
 
@@ -332,10 +186,9 @@ public sealed partial class PageEntryWriterTests
     {
         using var directory = TemporaryDirectory.Create();
         var output = Path.Combine(directory.Path, "page-entry.mjs");
-        var program = Path.Combine(directory.Path, "App.host-program.mjs");
         string Url(string name) => new Uri(Path.Combine(directory.Path, name)).AbsoluteUri;
 
-        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output) with { ProgramPath = program, Platform = platform });
+        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output) with { Platform = platform });
 
         Assert.Equal($$"""
             import { createHostPage } from "{{Url("hosting/" + root)}}";
@@ -364,11 +217,10 @@ public sealed partial class PageEntryWriterTests
     {
         using var directory = TemporaryDirectory.Create();
         var output = Path.Combine(directory.Path, "host-entry.mjs");
-        var program = Path.Combine(directory.Path, "App.host-program.mjs");
         string Url(string name) => new Uri(Path.Combine(directory.Path, name)).AbsoluteUri;
 
         new PageEntryWriter().WriteHost(
-            HostRequest(directory.Path, output) with { ProgramPath = program, Platform = PageHostPlatform.Custom });
+            HostRequest(directory.Path, output) with { Platform = PageHostPlatform.Custom });
 
         Assert.Equal($$"""
             import { createCustomHost } from "{{Url("hosting/host-custom.mjs")}}";
@@ -404,16 +256,15 @@ public sealed partial class PageEntryWriterTests
         var output = Path.Combine(directory.Path, "Files.mjs");
 
         new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64), output,
-            Path.Combine(directory.Path, "Files.d.mts"), [new("Run", [], "i32", null)])
+            "netwasm.page.mjs", output,
+            Path.Combine(directory.Path, "Files.d.mts"), [new("Run", [], "i32", null)], Files)
         {
             FileMounts = true,
-            StartupLoad = new([], []),
+            StartsDownloads = true,
         });
 
         var source = File.ReadAllText(output);
         Assert.DoesNotContain("export { mount, sync, unmount }", source, StringComparison.Ordinal);
-        Assert.Contains("for (const path of [\"deployment.json\"]) {", source, StringComparison.Ordinal);
         Assert.Contains("export async function mount(guestPath, source) {\n  return (await page).mount(guestPath, source);\n}",
             source, StringComparison.Ordinal);
         Assert.Contains("export async function sync(guestPath) {\n  return (await page).sync(guestPath);\n}", source,
@@ -429,11 +280,9 @@ public sealed partial class PageEntryWriterTests
         var page = Path.Combine(directory.Path, "App.d.mts");
         var worker = Path.Combine(directory.Path, "App.worker-client.d.mts");
         new PageEntryWriter().WriteModule(new(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64),
-            Path.Combine(directory.Path, "App.mjs"), page, Exports));
+            "netwasm.page.mjs", Path.Combine(directory.Path, "App.mjs"), page, Exports, Files));
         new WorkerEntryWriter().WriteClient(new(
-            directory.Path, "App.worker.mjs", new string('1', 64), new string('2', 64),
-            Path.Combine(directory.Path, "App.worker-client.mjs"), worker, Exports));
+            directory.Path, "App.worker.mjs", Path.Combine(directory.Path, "App.worker-client.mjs"), worker, Exports, Files));
 
         static string[] Members(string path) =>
             [.. ExportMember().Matches(File.ReadAllText(path)).Select(match => match.Groups[1].Value)];
@@ -449,9 +298,8 @@ public sealed partial class PageEntryWriterTests
     {
         using var directory = TemporaryDirectory.Create();
         var request = new PageModuleRequest(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64),
-            Path.Combine(directory.Path, "App.mjs"), Path.Combine(directory.Path, "App.d.mts"),
-            [new(name, [], "void", null)]);
+            "netwasm.page.mjs", Path.Combine(directory.Path, "App.mjs"), Path.Combine(directory.Path, "App.d.mts"),
+            [new(name, [], "void", null)], Files);
 
         Assert.Throws<InvalidTaskInputException>(() => new PageEntryWriter().WriteModule(request));
         Assert.False(File.Exists(request.OutputPath));
@@ -462,27 +310,16 @@ public sealed partial class PageEntryWriterTests
     {
         using var directory = TemporaryDirectory.Create();
         var valid = new PageModuleRequest(
-            "netwasm.page.mjs", new string('1', 64), new string('2', 64),
-            Path.Combine(directory.Path, "App.mjs"), Path.Combine(directory.Path, "App.d.mts"), Exports);
+            "netwasm.page.mjs", Path.Combine(directory.Path, "App.mjs"), Path.Combine(directory.Path, "App.d.mts"), Exports, Files);
         var writer = new PageEntryWriter();
         foreach (var request in new[]
                  {
                      valid with { PageFileName = "" },
                      valid with { PageFileName = "nested/netwasm.page.mjs" },
-                     valid with { BuildFingerprint = "not-a-digest" },
-                     valid with { ManifestSha256 = new string('A', 64) },
                      valid with { Exports = [] },
                      valid with { OutputPath = "App.mjs" },
-                     valid with { StartupLoad = new(default, []) },
-                     valid with { StartupLoad = new([], default) },
-                     valid with { StartupLoad = new(["https://example.test/netwasm.runtime.a.mjs"], []) },
-                     valid with { StartupLoad = new(["/netwasm.runtime.a.mjs"], []) },
-                     valid with { StartupLoad = new(["./a/../b.mjs"], []) },
-                     valid with { StartupLoad = new(["./a.mjs", "./a.mjs"], []) },
-                     valid with { StartupLoad = new([], ["App.wasm", "App.wasm"]) },
-                     valid with { StartupLoad = new([], ["deployment.json"]) },
-                     valid with { StartupLoad = new([], ["App wasm"]) },
                      valid with { HostFiles = [] },
+                     valid with { HostFiles = default },
                      valid with { HostFiles = [new("a", "program", "", 1), new("b", "program", "", 1)] },
                  })
         {
@@ -512,9 +349,6 @@ public sealed partial class PageEntryWriterTests
         foreach (var request in new[]
                  {
                      valid with { Modules = default },
-                     valid with { Network = "maybe" },
-                     valid with { Clocks = ["sundial"] },
-                     valid with { Clocks = ["wall", "wall"] },
                      valid with { Arguments = ["bad\0argument"] },
                      valid with { Environment = [new(" ", "value")] },
                      valid with { Environment = [new("MODE", "a"), new("MODE", "b")] },
@@ -524,6 +358,7 @@ public sealed partial class PageEntryWriterTests
                      valid with { Modules = [new("app.host", module), new("app.host", module)] },
                      valid with { Modules = [new("app.host", "host.mjs")] },
                      valid with { HostingJavaScriptRoot = "hosting" },
+                     valid with { ProgramPath = "App.host-program.mjs" },
                  })
         {
             Assert.Throws<ArgumentException>(() => writer.WriteHost(request));
@@ -532,17 +367,13 @@ public sealed partial class PageEntryWriterTests
         Assert.Throws<ArgumentNullException>(() => writer.WriteHost(valid with { Modules = [null!] }));
     }
 
-    private static PageHostEntryRequest HostRequest(string root, string output, bool validate = true) => new(
+    private static PageHostEntryRequest HostRequest(string root, string output) => new(
         Path.Combine(root, "hosting"),
         output,
         [new("app.host", Path.Combine(root, "host.mjs")), new("app.analytics", Path.Combine(root, "analytics.mjs"))],
         ["argument"],
         [new("MODE", "test")],
-        ["wall", "monotonic"],
-        "denyAll",
-        true,
-        ["wasi:cli/environment@0.3.2", "wasi:cli/stdout@0.3.2", "wasi:random/random@0.3.2", "app.host"],
-        validate);
+        Path.Combine(root, "App.host-program.mjs"));
 
     [GeneratedRegex("^  \"([^\"]+)\"\\(", RegexOptions.Multiline)]
     private static partial Regex ExportMember();

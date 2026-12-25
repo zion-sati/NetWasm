@@ -51,12 +51,9 @@ test("open()'s options reach the program", async () => {
   const { seen, open } = page();
   const app = await open({
     environment: { A: "page", B: "2" }, modules: { later: { f: () => 7 } },
-    platform: { now: () => 5, random: values => values.fill(3) },
   });
   assert.deepEqual(seen.wasi.environment, [{ name: "A", value: "page" }, { name: "B", value: "2" }]);
   assert.equal(seen.context.modules.later.f(), 7);
-  assert.equal(seen.wasi.now(), 5);
-  assert.deepEqual(seen.wasi.random(new Uint8Array(2)), Uint8Array.of(3, 3));
   await app.close();
 });
 
@@ -137,6 +134,22 @@ test("the type names are the reporter's and the program's own file", async () =>
   seen.context.services.report_terminal_exception_v2(5, 0, 0, 0, 0);
   await app.close();
   assert.deepEqual(lines, ["Managed exception #5: <no stored message>", "Managed exception #5 type: App.Broken"]);
+});
+
+test("stack traces have the names of a good file, and an app runs without those of a bad one", async () => {
+  const good = symbolSidecar(2, [{ id: 7, strings: ["App.Work()"] }]);
+  for (const [names, frame] of [[good, "at App.Work()"], [good.subarray(0, 40), "at method#7"]]) {
+    const file = { name: "App.wasm.method-symbols", kind: "stack-trace-names", sha256: createHash("sha256").update(names).digest("hex") };
+    const { seen, open } = page({ factory: { fetch: async url => new Response(url.endsWith(".wasm") ? bytes : names) } });
+    const lines = [];
+    const app = await open({ stderr: line => lines.push(line) }, { files: [wasm, file] });
+    const trace = "at method#7";
+    new Uint16Array(seen.host.memory.buffer, 64 + 8, trace.length).set([...trace].map(letter => letter.charCodeAt(0)));
+    seen.context.services.report_terminal_exception_v2(5, 0, 0, 64, trace.length);
+    assert.equal(app.call(1), 1);
+    await app.close();
+    assert.ok(lines.includes(frame), lines.join("\n"));
+  }
 });
 
 test("a piece is downloaded and checked when the program asks for it", async () => {

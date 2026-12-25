@@ -212,7 +212,6 @@ public static class Crashes
     public static int Twice(int value) => value * 2;
 }
 
-#if HOST_BEHAVIOR_GENERATED
 // What C# gets from the WASI functions of the app's own.
 public static class OwnFunctions
 {
@@ -230,7 +229,6 @@ public static class OwnFunctions
         return $"{DateTime.UtcNow:O} {Guid.NewGuid()} {random.Next()} {random.NextDouble():R}";
     }
 }
-#endif
 
 public static class Timers
 {

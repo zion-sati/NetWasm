@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -57,7 +57,6 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ObjectReplacementWriter",
         "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ObjectUseReader",
         "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ObjectUseReplacementBuilder",
-        "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ReceiverAddressEscapeDetector",
         "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ReplaceableAllocationFinder",
         "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ReplaceableFieldClassifier",
         "NetWasm.Compiler.Analysis.Allocations.ObjectReplacement.ReplaceableObjectPlanner",
@@ -95,6 +94,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.EntryInitialization.TypeInitializationReader",
         "NetWasm.Compiler.Analysis.ClosedEnumUnderlyingTypeRewriter",
         "NetWasm.Compiler.Analysis.ClosedGenericConstraintValidator",
+        "NetWasm.Compiler.Analysis.CollectionFactsClosureBuilder",
         "NetWasm.Compiler.Analysis.ConditionalStoreMerger",
         "NetWasm.Compiler.Analysis.Constants.ArgumentPropagation.ConstantArgumentSpecializer",
         "NetWasm.Compiler.Analysis.Constants.ArgumentPropagation.SpanLengthReadFinder",
@@ -345,6 +345,11 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.FieldLoadEffects",
         "NetWasm.Compiler.Analysis.FieldLoadEffectsFactory",
         "NetWasm.Compiler.Analysis.FieldLoadReuser",
+        "NetWasm.Compiler.Analysis.FieldLoadReuse.FieldLoadPlanner",
+        "NetWasm.Compiler.Analysis.FieldLoadReuse.LoopEntryReadAdder",
+        "NetWasm.Compiler.Analysis.FieldLoadReuse.LoopEntryReadFinder",
+        "NetWasm.Compiler.Analysis.FieldDeclaringTypeReader",
+        "NetWasm.Compiler.Analysis.FieldStorePlaceFinder",
         "NetWasm.Compiler.Analysis.FieldStoreOwnerFinder",
         "NetWasm.Compiler.Analysis.FinallyCloner",
         "NetWasm.Compiler.Analysis.FirstArgumentReadDetector",
@@ -411,6 +416,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Loops.LoopInvariantHoisters",
         "NetWasm.Compiler.Analysis.Loops.LoopInvariantReadHoister",
         "NetWasm.Compiler.Analysis.Loops.LoopReadEffectSummarizer",
+        "NetWasm.Compiler.Analysis.Loops.InvariantRunReader",
         "NetWasm.Compiler.Analysis.Loops.LoopStoreForwarder",
         "NetWasm.Compiler.Analysis.Loops.LoopTwinVersionFallback",
         "NetWasm.Compiler.Analysis.Loops.LoopVectorizerSequence",
@@ -837,7 +843,10 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.FreshObjects.FreshFieldStateReader",
         "NetWasm.Compiler.Analysis.InliningRounds",
         "NetWasm.Compiler.Analysis.FreshObjects.FreshFieldWriter",
+        "NetWasm.Compiler.Analysis.FreshObjects.FreshSlotReader",
         "NetWasm.Compiler.Analysis.FreshObjects.FreshSlotWriter",
+        "NetWasm.Compiler.Analysis.FreshObjects.DelegateConstructorStoreReader",
+        "NetWasm.Compiler.Analysis.Delegates.UnusedDelegateRule",
         "NetWasm.Compiler.Analysis.FreshObjects.FreshObjectTransfer",
         "NetWasm.Compiler.Analysis.FreshObjects.FreshFieldLoadFinder",
         "NetWasm.Compiler.Analysis.FreshObjects.FreshFieldLoadRewriter",
@@ -944,6 +953,20 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.TypeEqualityOperatorRewriter",
         "NetWasm.Compiler.Analysis.UnreadLocalStoreRewriter",
         "NetWasm.Compiler.Analysis.Loops.BlockEndStackEffectResolver",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.CalleeKeptAddressReader",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.FieldPathComparer",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.FieldWriteBackFinder",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.KeptAddressFinder",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.LoopFieldFinder",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.LoopFieldLocalizer",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.LoopFieldMethodReader",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.LoopFieldWriter",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.PartAccessDecider",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.StructFieldUseReader",
+        "NetWasm.Compiler.Analysis.Loops.FieldLocals.WholeSpanFieldFinder",
+        "NetWasm.Compiler.Analysis.RepeatedTests.BlockTestReader",
+        "NetWasm.Compiler.Analysis.RepeatedTests.RepeatedTestRewriter",
+        "NetWasm.Compiler.Analysis.Loops.LoopStoreForwarders",
         "NetWasm.Compiler.Analysis.Loops.LoopSlotCopyFinder",
         "NetWasm.Compiler.Analysis.Loops.LoopSlotCopyRewriter",
         "NetWasm.Compiler.Analysis.Loops.SkippableLoopInstructionFinder",
@@ -959,6 +982,8 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.ArrayCreationRootPlanner",
         "NetWasm.Compiler.Analysis.FeatureSwitchBodyStubRewriter",
         "NetWasm.Compiler.Analysis.Constants.ReachabilityRoundReporter",
+        "NetWasm.Compiler.Analysis.TypeNames.PrintedReceiverProgramReducer",
+        "NetWasm.Compiler.Analysis.TypeNames.PrintedReceiverTypeReader",
     ];
 
     public static TheoryData<string, int> MissingDependencies()

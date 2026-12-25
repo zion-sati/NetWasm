@@ -7,8 +7,8 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -124,7 +124,11 @@ internal sealed class ReachableMethodAnalyzerFactory(
                 new Arrays.ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
             _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods,
                 new FieldLoadEffectsFactory(calledMethods, new PureAddressCallClassifier(new PureMathCallClassifier(), intrinsics), marks, fields,
-                    new OverwrittenContainerFinder(), staticInitializers, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), marks, settings),
+                    new FieldStorageClassifier(),
+                    new FieldStorePlaceFinder(new FieldDeclaringTypeReader(types, fields),
+                        new AddressedTypeReader(fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())), new NonFallthroughEntryFinder(),
+                        new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
+                    staticInitializers, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), marks, settings),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),
             _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings),

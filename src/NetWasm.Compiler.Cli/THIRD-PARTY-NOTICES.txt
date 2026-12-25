@@ -1,7 +1,7 @@
 nwc, the NetWasm compiler, is published with .NET Native AOT, which links the
-.NET runtime and libraries, Microsoft.Extensions.DependencyInjection and
-Microsoft.Extensions.Logging into its executable. Its runtime is built with the
-Satori garbage collector.
+.NET runtime and libraries, and NetWasm's ports of
+Microsoft.Extensions.DependencyInjection and Microsoft.Extensions.Logging, into
+its executable. Its runtime is built with the Satori garbage collector.
 
 .NET
 Copyright (c) .NET Foundation and Contributors

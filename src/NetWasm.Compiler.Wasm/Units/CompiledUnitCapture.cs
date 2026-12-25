@@ -179,9 +179,11 @@ internal sealed class CompiledUnitCapturer(
 /// so the store's size follows the program and each compile writes what it changed. The
 /// change is left on the state for the pipeline to commit through its storage.
 /// </summary>
-internal sealed class CompiledUnitPublisher(CompiledUnitState state) : ICompiledUnitPublisher
+internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQueryReader askedQueries) : ICompiledUnitPublisher
 {
     private const int SegmentBudget = 16;
+
+    private readonly IUnitAskedQueryReader _askedQueries = askedQueries ?? throw new ArgumentNullException(nameof(askedQueries));
 
     public void Publish()
     {
@@ -240,25 +242,20 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state) : ICompiled
         }
         var added = emittedSegments.Segments(store.NextSequence);
         var manifestSegments = new List<UnitManifestSegment>();
-        var ordinals = new int[segments.Count];
-        Array.Fill(ordinals, -1);
         var entries = new List<UnitManifestEntry>(kept.Count + added.Sum(segment => segment.Count));
-        foreach (var unit in kept)
+        foreach (var units in kept.Where(unit => !merge[unit.Segment]).GroupBy(static unit => unit.Segment, static unit => unit.Offset))
         {
-            if (merge[unit.Segment]) continue;
-            var segment = segments[unit.Segment]!;
-            if (ordinals[unit.Segment] < 0)
-            {
-                ordinals[unit.Segment] = manifestSegments.Count;
-                manifestSegments.Add(new(segment.Sequence, store.UnitsAtWrite(unit.Segment), segment.Length));
-            }
-            entries.Add(new(UnitStoreFormat.HashOf(segment.Record(unit.Offset).Identity),
-                ordinals[unit.Segment], unit.Offset));
+            var segment = segments[units.Key]!;
+            int[] offsets = [.. units];
+            foreach (var offset in offsets)
+                entries.Add(new(UnitStoreFormat.HashOf(segment.Record(offset).Identity), manifestSegments.Count, offset));
+            manifestSegments.Add(new(segment.Sequence, store.UnitsAtWrite(units.Key), segment.Length, segment.QueryCount,
+                _askedQueries.Read(segment, offsets)));
         }
         foreach (var segment in added)
         {
             var ordinal = manifestSegments.Count;
-            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length));
+            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length, segment.QueryCount, UnitQueryBits.All(segment.QueryCount)));
             foreach (var (hash, offset) in segment.Entries) entries.Add(new(hash, ordinal, offset));
         }
         return new(added,
@@ -380,7 +377,7 @@ internal sealed class EmittedUnitSegments(
             var full = _writers[^1];
             var sequence = firstSequence + _sealed.Count;
             sealer.Seal(location, sequence, full);
-            _sealed.Add(new(sequence, full.Count, full.Length, [.. full.Entries], Writer: null));
+            _sealed.Add(new(sequence, full.Count, full.Length, full.QueryCount, [.. full.Entries], Writer: null));
             _writers.Clear();
         }
         _writers.Add(new(sectionLimit));

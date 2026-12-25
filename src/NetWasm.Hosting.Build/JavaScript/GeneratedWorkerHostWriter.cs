@@ -11,9 +11,7 @@ internal sealed class GeneratedWorkerHostWriter : IWorkerHostSourceWriter
     public string Write(WorkerHostEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.ProgramPath);
-        var modules = request.Imports.OrderBy(binding => binding.Module, StringComparer.Ordinal)
-            .Select(binding => new BrowserJavaScriptModule(binding.Module, binding.SourcePath)).ToArray();
+        var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "startHostWorker", "host-worker-browser.mjs",
             new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: true), modules);

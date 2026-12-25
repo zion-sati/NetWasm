@@ -8,14 +8,15 @@ using System.Runtime.InteropServices;
 namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>
-/// The unit store's binary layout (v5), little-endian. A store is a manifest and immutable
+/// The unit store's binary layout, little-endian. A store is a manifest and immutable
 /// segments. Strings are UTF-16 so they are read as spans of char in place; a string or
 /// body reference packs {offset, length} into 64 bits.
 ///
 /// Segment: a 64-byte header (magic, version, kind, query count, then the offsets of the
 /// string table, its length in chars, the body blob, its length, the query table and the
 /// records); the string table; the blob; queries of 32 bytes (kind u16, pad, key ref,
-/// answer); records. A record is 72 fixed bytes (identity ref, input fingerprint,
+/// answer), then an open-addressing index of them by kind and key, 8-byte slots (the id
+/// plus 1, 0 for an empty slot, and the hash's upper half); records. A record is 72 fixed bytes (identity ref, input fingerprint,
 /// instruction count, result, flags, parameter count, function name ref, environment key
 /// ref, body ref, relocation, query and block counts, exception-group words), then
 /// parameters (u8, padded to 8), relocations of 16 bytes (offset i32, length, space, signed,
@@ -28,25 +29,29 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// root map itself is a body-blob reference at 72, present when flag 4 is set.
 ///
 /// Manifest: a 32-byte header (magic, version, kind, segment count, unit count, slot
-/// count, next sequence); segments of 16 bytes (sequence, units when written, length);
+/// count, next sequence); segments of 24 bytes (sequence, units when written, length, query
+/// count, pad);
 /// an open-addressing index of 16-byte slots (XXH3-64 of the identity's UTF-16 bytes,
-/// segment ordinal u16 with 0xFFFF for an empty slot, pad, record offset u32).
+/// segment ordinal u16 with 0xFFFF for an empty slot, pad, record offset u32); then per
+/// segment a bit for each of its queries that a listed unit asks (padded to 8): the answers of
+/// the others may be an earlier compile's.
 /// </summary>
 internal static class UnitStoreFormat
 {
     public const uint Magic = 0x5554574E; // "NWTU"
     // Raised whenever the queries units record change, so older units, validated against
     // other queries or numbering them otherwise, are not restored.
-    public const int Version = 30;
+    public const int Version = 31;
     public const uint SegmentKind = 1;
     public const uint ManifestKind = 2;
     public const int SegmentHeaderSize = 64;
     public const int ManifestHeaderSize = 32;
-    public const int ManifestSegmentSize = 16;
+    public const int ManifestSegmentSize = 24;
     public const int SlotSize = 16;
     public const int FixedRecordSize = 96;
     public const int RelocationSize = 16;
     public const int QuerySize = 40;
+    public const int QuerySlotSize = 8;
     // A query's flags (its byte 2): its value is a head ending in a reference to a tail the
     // segment stores once for every answer that ends in it (issue 229).
     public const byte SharedTailFlag = 1;
@@ -60,6 +65,9 @@ internal static class UnitStoreFormat
 
     public static ulong HashOf(ReadOnlySpan<char> text) =>
         XxHash3.HashToUInt64(MemoryMarshal.AsBytes(text));
+
+    public static ulong HashOf(UnitQueryKind kind, ReadOnlySpan<char> key) =>
+        XxHash3.HashToUInt64(MemoryMarshal.AsBytes(key), (long)kind);
 
     public static int Align8(int value) => (value + 7) & ~7;
 

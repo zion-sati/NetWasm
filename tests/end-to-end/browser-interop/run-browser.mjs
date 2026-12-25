@@ -13,11 +13,10 @@ const kinds = ["command", "command-runs", "worker", "wit", "page", "hosts", "beh
   "issue89-method-group", "issue89-finalization", "issue89-static-roots", "split", "islands", "shim"];
 assert.ok(directory && kinds.includes(kind) && output,
   `usage: run-browser.mjs <publish-directory> <${kinds.join("|")}> <result.json>`);
-// The JsModule and run() fixtures are served under the strict policy the docs
-// recommend, so a host change that needs more fails here.
-const contentSecurityPolicy = ["command", "command-runs", "page", "hosts", "behavior", "timezone", "split", "islands", "shim"].includes(kind)
-  ? "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'"
-  : null;
+// The fixtures are served under the strict policy the docs recommend for their kind of app, so a host change that needs
+// more fails here. A component's page and worker import the modules they checked from blob: URLs.
+const generatedHost = ["command", "command-runs", "page", "worker", "hosts", "behavior", "split", "islands", "shim"].includes(kind);
+const contentSecurityPolicy = `default-src 'self'; script-src 'self' ${generatedHost ? "" : "blob: "}'wasm-unsafe-eval'`;
 // Issue #139: the generated hosts work outside a secure context, where
 // browsers have no crypto.subtle. These kinds load as http://netwasm.test/
 // through a proxy to the server, which is not a secure context; the others'
@@ -52,10 +51,9 @@ const server = createServer(async (request, response) => {
     const bytes = await readFile(file);
     if (tampered && file.endsWith(".tz-info")) bytes[bytes.length - 1] ^= 0xff;
     const headers = { "content-type": types[extname(file)] ?? "application/octet-stream",
-      "cache-control": "no-store" };
-    if (contentSecurityPolicy !== null && extname(file) === ".html") {
-      headers["content-security-policy"] = contentSecurityPolicy;
-    }
+      "cache-control": "no-store",
+      // On every file, as a worker has the policy of its own script.
+      "content-security-policy": contentSecurityPolicy };
     response.writeHead(200, headers);
     response.end(bytes);
   } catch {

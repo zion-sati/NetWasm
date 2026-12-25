@@ -410,7 +410,6 @@ public sealed class UnitTargetViewTests
             new Dictionary<(UnitQueryKind Kind, string Key), object> { [(UnitQueryKind.StringTypeId, "")] = "two" },
             new HashSet<string> { "caller" });
 
-        Assert.Equal(0, answers.Count);
         Assert.Throws<UnitReplayMissException>(() => answers.Get<int>(UnitQueryKind.StringTypeId, ""));
         Assert.Equal(default, answers.Get<UnitLookup<int>>(UnitQueryKind.DispatchCallSite, "caller@4"));
         Assert.Throws<UnitReplayMissException>(() => answers.Get<string>(UnitQueryKind.TypeTestSite, "caller@8"));

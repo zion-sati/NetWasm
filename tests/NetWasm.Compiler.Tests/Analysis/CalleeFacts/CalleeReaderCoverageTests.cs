@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Reflection;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Allocations;
@@ -11,12 +10,14 @@ using NetWasm.Compiler.Analysis.CalleeFacts;
 using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.LoopInvariantFields;
+using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Analysis.ReachableMethods;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.Analysis.CalleeFacts;
 
@@ -55,6 +56,7 @@ public sealed class CalleeReaderCoverageTests
         [typeof(ReturnedArrayTypeReader)] = KeepsVirtualCalls,
         [typeof(ManagedInliningResolver)] = static settings => settings.ManagedMethodInlining == ManagedMethodInliningPolicy.Disabled,
         [typeof(FieldProjectionResolver)] = static settings => settings.LoopInvariantFieldHoisting == LoopInvariantFieldHoistingPolicy.Disabled,
+        [typeof(CalleeKeptAddressReader)] = static settings => ReplacesNoObject(settings) && settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
         [typeof(StaticDataViewResolver)] = static settings => settings.StaticDataViewElimination == StaticDataViewEliminationPolicy.Disabled,
         // These read no other method's body themselves: the first makes the readers above, the second starts a method's own body.
         [typeof(MethodAnalysisParts)] = static _ => true,

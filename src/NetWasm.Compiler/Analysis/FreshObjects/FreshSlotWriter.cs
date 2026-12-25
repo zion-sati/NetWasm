@@ -37,6 +37,9 @@ internal sealed class FreshSlotWriter(IFreshObjectDropper dropper) : IFreshSlotW
                 objects = objects.SetItem(site, objects[site].SetItem(field, null));
             }
         }
-        return new(state.Stack.Top(state.Stack.Depth, (_, value) => former.Equals(value) ? null : value), state.Slots.Remove(former.Slot), objects);
+        return new(state.Stack.Top(state.Stack.Depth, (_, value) => former.Equals(value) ? null : value), state.Slots.Remove(former.Slot), objects)
+        {
+            PossibleSlots = state.PossibleSlots.Except(state.PossibleSlots.Where(slot => slot.Slot == former.Slot)),
+        };
     }
 }

@@ -722,7 +722,7 @@ public sealed class RepeatedArrayAccessPlannerTests
     }
 
     private static FieldLoadEffectsFactory Effects() =>
-        new(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(), new OverwrittenContainerFinder(),
+        new(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(), new FieldStorageClassifier(), FieldStoreFixtures.Places(new NoTypes(), new NoFields()),
             FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 
     private sealed class NoCalls : ICalledMethodResolver
@@ -734,6 +734,11 @@ public sealed class RepeatedArrayAccessPlannerTests
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) =>
             instruction.Operation is CilOperation.Call or CilOperation.CallVirtual ? method : null;
+    }
+
+    private sealed class NoTypes : ITypeRepository
+    {
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new KeyNotFoundException();
     }
 
     private sealed class NoFields : IFieldRepository

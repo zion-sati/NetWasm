@@ -93,13 +93,17 @@ internal static class UnitActorFixture
             var writer = new UnitSegmentWriter();
             foreach (var unit in segments[index]) writer.Add(unit);
             bytes[index + 1] = Pinned(writer);
-            manifestSegments.Add(new(index + 1, writer.Count, writer.Length));
+            manifestSegments.Add(UnitActorFixture.Listed(index + 1, writer));
             var ordinal = index;
             entries.AddRange(writer.Entries.Select(entry => new UnitManifestEntry(entry.Hash, ordinal, entry.Offset)));
         }
         var manifest = UnitManifestFormat.Write(manifestSegments, entries, segments.Length + 1);
         return (UnitStoreReader.Read(manifest, sequence => new PinnedUnitSegmentMemory(bytes[sequence])), bytes);
     }
+
+    // A segment whose units are all listed.
+    internal static UnitManifestSegment Listed(int sequence, UnitSegmentWriter writer) =>
+        new(sequence, writer.Count, writer.Length, writer.QueryCount, UnitQueryBits.All(writer.QueryCount));
 
     internal static UnitStore Store(params CompiledUnit[] units) => Segments([units]).Store;
 
@@ -110,9 +114,10 @@ internal static class UnitActorFixture
         var location = store.Find(unit.Identity)!.Value;
         store.Dispose();
         var segment = segments[1];
+        var queries = BinaryPrimitives.ReadInt32LittleEndian(segment.AsSpan(12));
         var records = BinaryPrimitives.ReadInt64LittleEndian(segment.AsSpan(56));
         BinaryPrimitives.WriteInt32LittleEndian(segment.AsSpan((int)records + location.Offset + 56), -1);
-        return UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, segment.Length)],
+        return UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, segment.Length, queries, UnitQueryBits.All(queries))],
             [new(UnitStoreFormat.HashOf(unit.Identity), 0, location.Offset)], 2), _ => new PinnedUnitSegmentMemory(segment));
     }
 
@@ -303,7 +308,7 @@ public sealed class CompiledUnitCapturerTests
     {
         var (state, _, _, _) = Captured((state, identity) =>
         {
-            state.Store = UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, 64)], [new(UnitStoreFormat.HashOf(identity), 0, 64)], 2),
+            state.Store = UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, 64, 0, [])], [new(UnitStoreFormat.HashOf(identity), 0, 64)], 2),
                 _ => null);
             state.RootMapSources[identity] = new UnitLocation(0, 64);
         });
@@ -415,7 +420,7 @@ public sealed class CompiledUnitPublisherTests
         foreach (var unit in captured) state.EmittedSegments.Add(unit);
         arrange?.Invoke(state);
 
-        new CompiledUnitPublisher(state).Publish();
+        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
 
         var change = state.Change!.Value;
         foreach (var segment in change.Segments) bytes[segment.Sequence] = UnitActorFixture.Pinned(segment.Writer!);
@@ -526,7 +531,7 @@ public sealed class CompiledUnitPublisherTests
     {
         using var state = new CompiledUnitState(null);
 
-        new CompiledUnitPublisher(state).Publish();
+        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
 
         Assert.Null(state.Change);
     }

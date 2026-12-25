@@ -466,12 +466,6 @@ not bundle unused local/component or browser/raw strategies into one universal
 file. Set `-p:NetWasmMinifyJavaScript=false` only when readable JavaScript is
 useful for diagnosis.
 
-A Release page or worker also trusts its deployment manifest instead of
-validating its shape again: the build validated it, and the host checks its
-SHA-256 against the digest built into the page. Set
-`-p:NetWasmValidateDeploymentManifest=true` to keep the check, as Debug builds
-do.
-
 ## 5. Create a dual-target library
 
 ```bash

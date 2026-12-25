@@ -49,6 +49,11 @@
     <IlcArg Include="--codegenopt:FastTailCalls=0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Its generator writes the activations of the services this project registers, and NuGet gives a package's generators
+         only to the projects that reference the package themselves. -->
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" />
     <ProjectReference Include="../NetWasm.Compiler.ComponentModel/NetWasm.Compiler.ComponentModel.csproj" />
   </ItemGroup>
