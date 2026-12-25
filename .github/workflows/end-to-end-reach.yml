@@ -1,0 +1,68 @@
+name: End-to-end reach
+
+# Which compiler code the tests that compile whole programs reach, at one optimization level: their merged Coverlet
+# report, without the unit tests' hits. It checks nothing against a baseline; code only unit tests reach is where a
+# whole-program test is worth writing. Started by hand, once for each level.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, branch or tag to test; empty tests the selected ref.
+        type: string
+        default: ''
+      optimization:
+        description: The preset of every fixture and scenario that names none.
+        type: choice
+        options: [O0, O3, Oz]
+        default: Oz
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: End-to-end tests at ${{ inputs.optimization }}
+    uses: ./.github/workflows/compiler-tests.yml
+    with:
+      ref: ${{ inputs.ref }}
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]'
+      timings: eng/compiler-test-full-durations.json
+      end-to-end: true
+      optimization: ${{ inputs.optimization }}
+      timeout-minutes: 180
+      artifact-prefix: end-to-end-${{ inputs.optimization }}
+      coverage: true
+
+  report:
+    name: Merged report
+    needs: tests
+    # A failed test is this run's finding too; the shards that passed still say what they reached.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the tested source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Download shard coverage
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: end-to-end-${{ inputs.optimization }}-coverage-*
+          path: ${{ runner.temp }}/shard-coverage
+      - name: Merge the compiler tests' reports
+        shell: bash
+        run: |
+          # The first shard's artifact also holds the other test projects' report, under units.
+          mapfile -t reports < <(find "$RUNNER_TEMP/shard-coverage" -name coverage.json -not -path '*/units/*' | sort)
+          echo "${#reports[@]} shard reports" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/reach"
+          python3 eng/merge-coverlet-reports.py --output "$RUNNER_TEMP/reach/coverage.json" "${reports[@]}"
+      - name: Retain the merged report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: end-to-end-reach-${{ inputs.optimization }}
+          path: ${{ runner.temp }}/reach/
+          if-no-files-found: error
+          retention-days: 90

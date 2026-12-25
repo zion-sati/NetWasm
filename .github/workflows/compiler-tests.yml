@@ -27,6 +27,10 @@ on:
         description: File listing the test classes to run, one per line; empty runs every compiler test.
         type: string
         default: ''
+      end-to-end:
+        description: Run only the classes that compile whole programs (eng/list-end-to-end-test-classes.py), in place of a class list.
+        type: boolean
+        default: false
       corpus-backend:
         description: NETWASM_CORPUS_BACKEND for every shard; linked runs each executed fixture on the linked runtime.
         type: string
@@ -207,6 +211,7 @@ jobs:
           COMPILED_UNITS: ${{ inputs.compiled-units }}
           TEST_OPTIMIZATION: ${{ inputs.optimization }}
           TEST_CLASSES: ${{ inputs.classes }}
+          END_TO_END: ${{ inputs.end-to-end }}
           COVERAGE: ${{ inputs.coverage }}
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
@@ -243,6 +248,10 @@ jobs:
             --disable-build-servers --nologo --list-tests --filter 'Category!=Performance' > "$listing"
           plan="$RUNNER_TEMP/compiler-test-plan.json"
           selection=()
+          if [[ "$END_TO_END" == true ]]; then
+            TEST_CLASSES="$RUNNER_TEMP/end-to-end-classes.txt"
+            python3 eng/list-end-to-end-test-classes.py "$listing" eng/compiler-gc-stress-classes.txt > "$TEST_CLASSES"
+          fi
           if [[ -n "$TEST_CLASSES" ]]; then
             selection=(--classes "$TEST_CLASSES")
           fi
