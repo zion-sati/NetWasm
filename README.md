@@ -129,19 +129,19 @@ mean, lower is faster:
 
 | Async workload | Scenarios | Mono AOT | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
 | --- | ---: | ---: | ---: | ---: |
-| Awaits, yields, `WhenAll`, iterators, exceptions | 11 | 0.08 | 0.49 | 0.57 |
-| CoreLib's stream loops and `SemaphoreSlim` | 6 | 0.26 | 0.71 | 0.86 |
-| JSON, pipes, channels and Deflate | 6 | 0.34 | 0.74 | 1.00 |
-| All | 23 | **0.16** | **0.60** | **0.73** |
+| Awaits, yields, `WhenAll`, iterators, exceptions | 11 | 0.08 | 0.48 | 0.58 |
+| CoreLib's stream loops and `SemaphoreSlim` | 6 | 0.25 | 0.69 | 0.82 |
+| JSON, pipes, channels and Deflate | 6 | 0.34 | 0.72 | 1.00 |
+| All | 23 | **0.16** | **0.59** | **0.73** |
 
 Five thousand exceptions, each thrown ten async methods down and caught at the
-top, take 4.1 ms, against 9.1 ms on desktop NativeAOT and 440 ms on Mono AOT. Across the 171
+top, take 4.1 ms, against 9.1 ms on desktop NativeAOT and 444 ms on Mono AOT. Across the 171
 async micro-benchmarks, NetWasm takes 0.68 of desktop's time and 0.11 of Mono
 AOT's. [Every scenario, and how it was measured](docs/performance.md#async)
 
 ## C# at less than half Rust's Wasm size
 
-**NetWasm + precise GC: 27,015 bytes**<br>
+**NetWasm + precise GC: 26,700 bytes**<br>
 **Rust 1.100.0 size-oriented profile: 63,528 bytes**
 
 For the same print-`42` workload, NetWasm's result includes the runtime and
@@ -149,13 +149,13 @@ precise Compact garbage collector. Both artifacts are standalone WASI 0.3
 components, built the way a developer gets them out of the box: each
 toolchain's standard library and ordinary build, with no hand-added tools.
 
-**57.5% smaller raw. 39.8% smaller with Brotli-11.**
+**58.0% smaller raw. 39.8% smaller with Brotli-11.**
 
-![Wasm footprint landscape with raw and Brotli-11 sizes. NetWasm with precise GC is 27,015 raw and 11,760 compressed bytes; Rust is 63,528 and 19,519; Rust's WASI 0.2 build, shown for context, is 53,382 and 16,725; Kotlin/Wasm is 79,293 and 22,655; TinyGo is 93,043 and 26,931. NetWasm and Rust are the matched WASI 0.3 comparison; Kotlin and TinyGo are contextual Preview 1 references.](docs/images/wasm-footprint-27015.svg)
+![Wasm footprint landscape with raw and Brotli-11 sizes. NetWasm with precise GC is 26,700 raw and 11,744 compressed bytes; Rust is 63,528 and 19,519; Rust's WASI 0.2 build, shown for context, is 53,382 and 16,725; Kotlin/Wasm is 79,293 and 22,655; TinyGo is 93,043 and 26,931. NetWasm and Rust are the matched WASI 0.3 comparison; Kotlin and TinyGo are contextual Preview 1 references.](docs/images/wasm-footprint-26700.svg)
 
 | Toolchain | Raw Wasm | Brotli 11 | Comparison role |
 | --- | ---: | ---: | --- |
-| **NetWasm, Compact GC** | **27,015 B** | **11,760 B** | WASI 0.3 component; precise GC included |
+| **NetWasm, Compact GC** | **26,700 B** | **11,744 B** | WASI 0.3 component; precise GC included |
 | Rust 1.100.0, size profile | 63,528 B | 19,519 B | Matched WASI 0.3 component reference |
 | *Rust 1.100.0, size profile* | *53,382 B* | *16,725 B* | *WASI 0.2 component, for context* |
 | Kotlin 2.4.0 `wasmWasi` | 79,293 B | 22,655 B | P1 context; GC supplied by the host engine |
@@ -164,7 +164,7 @@ toolchain's standard library and ordinary build, with no hand-added tools.
 NetWasm's figure is the template's default Release publish; Rust's adds Cargo's
 documented size settings. A real program is bigger and still one file: the
 [HTTP service](docs/http-services.md) template, with .NET's HTTP stack, is a
-1,007,738-byte component, 246,820 bytes with Brotli, that `wasmtime serve` runs
+995,978-byte component, 239,083 bytes with Brotli, that `wasmtime serve` runs
 as it is. [Sources, settings and reproduction](docs/size-and-methodology.md)
 
 ## Your NuGet packages, native ones included
@@ -205,16 +205,16 @@ A real application too: David Fowler's [DoomSharp](https://github.com/davidfowl/
 renders about 1.5 times as fast as its Mono AOT build in the browser, from a
 ninth of the download.
 
-![DoomSharp in headless Chromium on an Apple M1 Max: rendering 120 frames, warmed up, takes 1,547 ms with NetWasm and 2,318 ms with its Blazor WebAssembly build, which is Mono AOT; the page downloads 0.43 MiB with NetWasm and 4.03 MiB with Mono AOT, every file compressed at Brotli quality 11, not counting the game's WAD. Lower is better.](docs/images/doomsharp-vs-mono-aot-1547.svg)
+![DoomSharp in headless Chromium on an Apple M1 Max: rendering 120 frames, warmed up, takes 1,520 ms with NetWasm and 2,322 ms with its Blazor WebAssembly build, which is Mono AOT; the page downloads 0.42 MiB with NetWasm and 4.03 MiB with Mono AOT, every file compressed at Brotli quality 11, not counting the game's WAD. Lower is better.](docs/images/doomsharp-vs-mono-aot-1520.svg)
 
 On allocation and garbage-collection workloads NetWasmGC is **2 to 5 times as
 fast as Mono AOT**, and beats native code too:
 
 | Workload | NetWasm, NetWasmGC | Mono AOT, .NET 11 | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
 | --- | ---: | ---: | ---: | ---: |
-| Full transaction | **25.4 ms** | 56.4 ms | 49.3 ms | 32.1 ms |
+| Full transaction | **25.3 ms** | 56.3 ms | 49.2 ms | 32.0 ms |
 | Retained object graph | **4.3 ms** | 14.1 ms | 9.6 ms | 7.4 ms |
-| UI churn | **4.9 ms** | 26.5 ms | 8.6 ms | 6.6 ms |
+| UI churn | **4.9 ms** | 26.5 ms | 8.5 ms | 6.6 ms |
 
 Medians of 15 runs on an Apple M1 Max, under Wasmtime 50.0.1, each checked
 against desktop .NET's result. [Versions, settings and reproduction](docs/performance.md)
@@ -233,16 +233,16 @@ large heap alive, choose NetWasmGC or NetWasmGen.
 
 | Collector | Best fit | Raw component | Brotli 11 |
 | --- | --- | ---: | ---: |
-| **Compact (default)** | Small applications and low-churn UI | **27,015 B** | **11,760 B** |
-| NetWasmGC | Higher allocation throughput; server-side workloads | 29,261 B | 12,821 B |
-| **NetWasmGen** | A large live heap with short-lived garbage on top: **up to 3 times NetWasmGC's speed** | 32,451 B | 14,168 B |
-| Bump | Bounded, one-shot jobs | 20,470 B | 8,971 B |
+| **Compact (default)** | Small applications and low-churn UI | **26,700 B** | **11,744 B** |
+| NetWasmGC | Higher allocation throughput; server-side workloads | 28,946 B | 12,760 B |
+| **NetWasmGen** | A large live heap with short-lived garbage on top: **up to 3 times NetWasmGC's speed** | 32,136 B | 14,111 B |
+| Bump | Bounded, one-shot jobs | 20,155 B | 8,908 B |
 
 **NetWasmGen** is NetWasmGC with generations. Most of its collections look only
 at the objects allocated since the last one and at the old objects the program
 stored a reference into, so a program that keeps a large set of objects alive
 while short-lived ones come and go runs **up to three times as fast** as under
-NetWasmGC, and binary-trees 1.5 to 1.9 times as fast. Choose it for a service
+NetWasmGC, and binary-trees 1.5 to 1.8 times as fast. Choose it for a service
 answering requests against in-memory state, a game or simulation making garbage
 every frame, or a compiler building and discarding trees; stay on NetWasmGC for
 short runs and for data that dies all at once. Across 57 garbage-collection

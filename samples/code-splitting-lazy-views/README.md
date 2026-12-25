@@ -39,9 +39,9 @@ dotnet publish -c Release -o out/split
 The build prints the sizes:
 
 ```text
-NetWasm code splitting: main module 219075 bytes (SplitSample.wasm).
-NetWasm code splitting: piece 'reports-page' 99000 bytes (SplitSample.reports-page.lazy.wasm).
-NetWasm code splitting: piece 'settings-dialog' 362685 bytes (SplitSample.settings-dialog.lazy.wasm).
+NetWasm code splitting: main module 210354 bytes (SplitSample.wasm).
+NetWasm code splitting: piece 'reports-page' 91478 bytes (SplitSample.reports-page.lazy.wasm).
+NetWasm code splitting: piece 'settings-dialog' 335320 bytes (SplitSample.settings-dialog.lazy.wasm).
 ```
 
 `out/split` holds `index.html`, `app.mjs` and `browser/`: the main module, both
