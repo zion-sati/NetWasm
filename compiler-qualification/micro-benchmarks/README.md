@@ -74,7 +74,7 @@ machines everywhere, which compares the two compilations within each runtime.
 
 The harness needs Python 3, Git, the .NET SDKs pinned in
 `eng/csharp15-toolchain.json` and Wasmtime 50.0.1 on `PATH`. For Mono AOT,
-install the .NET 11 SDK 11.0.100 with the `wasi-experimental` workload, and wasi-sdk
+install the .NET 11 SDK 11.0.101 with the `wasi-experimental` workload, and wasi-sdk
 33.0. Check out dotnet/performance at the commit `run.py` pins:
 
 ```sh

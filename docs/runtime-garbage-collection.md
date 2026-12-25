@@ -85,19 +85,19 @@ framework builds one: the row, its label, two closures and a binding object):
 
 | Program | NetWasmGC | NetWasmGen | |
 | --- | ---: | ---: | --- |
-| 150,000 rows kept while 250 MB of short-lived arrays and strings pass through | 200.2 ms | 66.2 ms | 3.0 times as fast |
-| 40,000 rows kept while 200 MB pass through | 116.7 ms | 38.1 ms | 3.1 times as fast |
-| binary-trees at depth 16: one long-lived tree, many short-lived ones | 171.1 ms | 92.2 ms | 1.9 times as fast |
-| binary-trees at depth 18 | 1,199.3 ms | 794.5 ms | 1.5 times as fast |
-| a one-off peak of 600,000 rows that all die, then 200 MB passing through 40,000 kept rows (only the latter timed) | 46.5 ms | 31.6 ms | 1.5 times as fast |
-| 550,000 rows kept while 300 MB pass through | 221.3 ms, 279 MiB | 169.6 ms, 119 MiB | 1.3 times as fast, 57% less memory |
-| 40,000 requests, each building lists, strings and a dictionary, one in a hundred kept | 86.3 ms, 15.3 MiB | 89.1 ms, 7.4 MiB | 3% slower, half the memory |
-| 5,000 frames, each making 512 objects and keeping 64 of them in place of older ones | 46.2 ms | 47.5 ms | 3% slower |
-| 7,000 rows replaced wholesale 30 times | 9.5 ms | 10.2 ms | 8% slower |
-| 55,000 rows built once and kept, one collection | 4.5 ms | 5.0 ms | 11% slower |
+| 150,000 rows kept while 250 MB of short-lived arrays and strings pass through | 203.8 ms | 65.7 ms | 3.1 times as fast |
+| 40,000 rows kept while 200 MB pass through | 118.8 ms | 38.3 ms | 3.1 times as fast |
+| binary-trees at depth 16: one long-lived tree, many short-lived ones | 177.5 ms | 99.4 ms | 1.8 times as fast |
+| binary-trees at depth 18 | 1,236.0 ms | 832.4 ms | 1.5 times as fast |
+| a one-off peak of 600,000 rows that all die, then 200 MB passing through 40,000 kept rows (only the latter timed) | 46.4 ms | 31.8 ms | 1.5 times as fast |
+| 550,000 rows kept while 300 MB pass through | 221.8 ms, 279 MiB | 168.4 ms, 119 MiB | 1.3 times as fast, 57% less memory |
+| 40,000 requests, each building lists, strings and a dictionary, one in a hundred kept | 87.0 ms, 15.3 MiB | 89.8 ms, 7.4 MiB | 3% slower, half the memory |
+| 5,000 frames, each making 512 objects and keeping 64 of them in place of older ones | 47.6 ms | 49.4 ms | 4% slower |
+| 7,000 rows replaced wholesale 30 times | 9.2 ms | 10.1 ms | 10% slower |
+| 55,000 rows built once and kept, one collection | 4.3 ms | 4.9 ms | 14% slower |
 
 Across 57 such programs, NetWasmGen takes 0.93 of NetWasmGC's time and 0.96 of
-its memory; 24 are more than 3% slower, none more than 14%, and none uses more
+its memory; 25 are more than 3% slower, none more than 14%, and none uses more
 than 3% more memory. The figures are medians of seven rounds of each program's
 timed region, with the order of the two builds rotating each round, on an Apple
 M1 Max under Wasmtime 50.0.1, built at `O3`; memory is each run's peak linear
@@ -122,18 +122,18 @@ lower is better.
 
 | Collector | Full transaction | Retained object graph | UI-style object churn | Binary trees |
 | --- | ---: | ---: | ---: | ---: |
-| Bump | 22.22 ms | 3.63 ms | 7.94 ms | 33.76 ms |
-| NetWasmGC | 25.76 ms | 4.29 ms | 4.88 ms | 22.16 ms |
-| NetWasmGen | 26.27 ms | 4.26 ms | 5.05 ms | **17.76 ms** |
-| Compact | 34.55 ms | 9.12 ms | 9.35 ms | 63.25 ms |
+| Bump | 21.67 ms | 3.63 ms | 7.98 ms | 35.97 ms |
+| NetWasmGC | 25.36 ms | 4.24 ms | 4.90 ms | 23.96 ms |
+| NetWasmGen | 25.76 ms | 4.24 ms | 4.98 ms | **19.52 ms** |
+| Compact | 34.23 ms | 9.11 ms | 9.37 ms | 65.14 ms |
 
 The full transaction creates 100,000 transactions, normalizes their account
 strings and aggregates them into growing containers, with allocation and
 collection inside the timed region. Binary trees keeps one long-lived tree while
 it builds and drops many short-lived ones, at depth 14: the shape NetWasmGen is
-for, where it takes 0.80 of NetWasmGC's time and 0.28 of Compact's. On the other
+for, where it takes 0.81 of NetWasmGC's time and 0.30 of Compact's. On the other
 three, which keep little alive while they churn or build data they keep,
-NetWasmGen is within 4% of NetWasmGC; see
+NetWasmGen is within 2% of NetWasmGC; see
 [when to choose NetWasmGen](#when-to-choose-netwasmgen) for larger heaps. Bump is
 not an equivalent lifetime choice: it never collects or reclaims managed
 objects. Nor is it always fastest. On UI churn, where Bump grows to 20 MiB while
@@ -155,9 +155,9 @@ the tradeoffs visible: Bump keeps growing because it never reclaims, and Compact
 trades throughput for the smallest tracing-collector artifact.
 
 The corresponding complete Console `42` components, published with the SDK at
-`Oz`, are 20,470 bytes for Bump (8,971 with Brotli quality 11), 27,015 for
-Compact (11,760), 29,261 for NetWasmGC (12,821) and 32,451 for NetWasmGen
-(14,168). See
+`Oz`, are 20,155 bytes for Bump (8,908 with Brotli quality 11), 26,700 for
+Compact (11,744), 28,946 for NetWasmGC (12,760) and 32,136 for NetWasmGen
+(14,111). See
 [Size and methodology](size-and-methodology.md#collector-selection-and-compression)
 for the exact size boundary. Timing and file size measure
 different things; neither table is a universal collector ranking.
