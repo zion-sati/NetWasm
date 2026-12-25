@@ -1,0 +1,7 @@
+{
+  "name": "netwasm-shim-fixture",
+  "private": true,
+  "dependencies": {
+    "@bytecodealliance/preview3-shim": "0.13.0"
+  }
+}
