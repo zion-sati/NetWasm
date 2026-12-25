@@ -135,7 +135,10 @@ try {
         worker.on("console", message => entry.workerMessages.push(`${message.type()}: ${message.text()}`));
       });
       entry.stage = "navigation";
-      await page.goto(`${insecure ? "http://netwasm.test/" : address}?profile=${encodeURIComponent(profile ?? "")}`,
+      // Playwright's WebKit for macOS starts the behavior app in 9 s, where every other browser takes well under one, and
+      // the fixture starts it for each case. WebKit runs them all on Linux and Windows.
+      const engineCases = kind === "behavior" && name === "webkit" && process.platform === "darwin" ? "&engine-cases" : "";
+      await page.goto(`${insecure ? "http://netwasm.test/" : address}?profile=${encodeURIComponent(profile ?? "")}${engineCases}`,
         { waitUntil: "domcontentloaded" });
       entry.secureContext = await page.evaluate(() => globalThis.isSecureContext);
       assert.equal(entry.secureContext, !insecure, `${kind}/${name} loaded in the wrong kind of context`);
@@ -148,7 +151,13 @@ try {
           await page.locator("#deliver").click();
       }
       entry.stage = "completion";
-      await page.waitForFunction(() => ["passed", "failed"].includes(document.body.dataset.state));
+      // The behavior page shows each case as it starts, so there the guard is for one case.
+      for (let shown = ""; shown !== true;) {
+        shown = await (await page.waitForFunction(([last, watched]) => {
+          const text = document.querySelector("#result")?.textContent;
+          return ["passed", "failed"].includes(document.body.dataset.state) || (watched && text !== last && text);
+        }, [shown, kind === "behavior"])).jsonValue();
+      }
       entry.state = await page.locator("body").getAttribute("data-state");
       entry.testCase = await page.locator("body").getAttribute("data-test-case");
       entry.result = await page.locator("#result").textContent();

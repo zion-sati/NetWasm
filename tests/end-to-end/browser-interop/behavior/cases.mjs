@@ -649,10 +649,18 @@ async function useASession(tools) {
   return memory;
 }
 
+// The cases that lean on the engine itself, for an engine too slow to start the app for each of them.
+const engineCases = ["a trap ends the session", "an exhausted stack ends the session",
+  "an exhausted stack in a callback from outside ends the session", "Environment.Exit in a callback ends the session",
+  "a C# exception in a callback reaches the import's caller", "timers run in the order they are due, and a cancelled one ends",
+  "HttpClient sends a request and reads its response", "a response's body arrives in parts", "C# cancels a request",
+  "a part of the app loads when C# first needs it", "closing rejects a call that waits for an import"];
+
 // Runs every case on its own session. Returns one line a case that failed or was left out, and the number that ran.
 // `modules` is what every open() gets, `files` has the host's mount(), if its app uses files, and `server` is the address
-// http-server.mjs answers below. `starting` gets the name of each case before it runs.
-export async function runCases({ collect, files, modules, open: start, server, starting = () => { } }) {
+// http-server.mjs answers below. `engineOnly` runs the engine cases alone. `starting` gets the name of each case before it
+// runs.
+export async function runCases({ collect, files, modules, open: start, server, engineOnly = false, starting = () => { } }) {
   const open = options => start({ modules, ...options });
   // host.mjs is bundled into the app and may load later than this file: whichever is first makes the shared object.
   const host = globalThis.behaviorState ??= {};
@@ -660,7 +668,8 @@ export async function runCases({ collect, files, modules, open: start, server, s
   const skipped = [];
   // What this engine throws for an exhausted stack: Firefox has its own error, the others a RangeError.
   const stackError = globalThis.InternalError ?? RangeError;
-  for (const [name, run] of Object.entries(cases)) {
+  const chosen = engineOnly ? engineCases.map(name => [name, cases[name]]) : Object.entries(cases);
+  for (const [name, run] of chosen) {
     starting(name);
     Object.assign(host, { nest: undefined, signals: [], errors: [], callbackError: undefined, disposed: 0, openFiles: 0, input: undefined, now: undefined, random: undefined });
     let app;
@@ -674,7 +683,7 @@ export async function runCases({ collect, files, modules, open: start, server, s
       try { await app?.close(); } catch { /* A crashed session may refuse to close; the crash cases check it. */ }
     }
   }
-  return { count: Object.keys(cases).length, problems, skipped };
+  return { count: chosen.length, problems, skipped };
 }
 
 class Unfinished extends Error { }
