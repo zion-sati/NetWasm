@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // A method body's branches and blocks, read once for its loops: each instruction's index by offset, each branch's
 // target as an index (-1 for none), the branches to each index, the offsets something lands on (a branch target or a
 // block's edge), how many instructions before each index something lands on, the innermost protected block, filter
-// or handler of each instruction as offsets ((-1, -1) for none), and the first return, throw or leave at or after each
+// or handler of each instruction as offsets ((-1, -1) for none), and the first return or leave at or after each
 // index (the body's length for none).
 internal sealed record MethodBranchLayout(
     ImmutableArray<CilInstruction> Instructions,

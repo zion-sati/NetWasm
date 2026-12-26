@@ -1,0 +1,69 @@
+{
+  "build": {
+    "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "command": "cargo xtask build release",
+    "node": "v26.7.0",
+    "pathRemapping": {
+      "cargoHome": "/_/cargo",
+      "checkout": "/_/jco"
+    },
+    "pnpm": "11.28.11",
+    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+  },
+  "builder": {
+    "assetName": "jco-bindgen-1.44.0-netwasm.1.zip",
+    "recipePath": "eng/jco-bindgen.json",
+    "releaseTag": "jco-bindgen-v1.44.0-netwasm.1",
+    "repository": "https://github.com/zion-sati/NetWasm.NativeTools.git",
+    "revision": "8082ccad9e57f7aa38f93c5e8b6e09266fbbe4aa"
+  },
+  "description": "In the runtime that generated bindings carry, resume a suspended guest as soon as it may be ready instead of polling, settle a host copy of a stream or future as soon as its event is pending, before a guest resumed on the next macrotask runs, release what finished streams and futures hold, and copy a host's bytes in bulk; and lower an async import's results once.",
+  "effectiveVersion": "1.44.0+netwasm.1",
+  "license": "Apache-2.0 WITH LLVM-exception",
+  "licensePath": "LICENSE.upstream",
+  "licenseSha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+  "replacements": [
+    {
+      "originalSha256": "628548a00debb987cb88a98513876d3cb0a3698ec57edaa12cc7856e066b6da4",
+      "path": "js-component-bindgen-component.core.wasm",
+      "sha256": "596caa79ca0a5f5c48bb2fa7cbc4fd630d347085fa47b0abc90b074c58134e88",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm"
+    },
+    {
+      "originalSha256": "582798f3e640e161fbcb20587c76f33921bded5afaed1eb968abefd75a575ae6",
+      "path": "js-component-bindgen-component.core2.wasm",
+      "sha256": "582798f3e640e161fbcb20587c76f33921bded5afaed1eb968abefd75a575ae6",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core2.wasm"
+    },
+    {
+      "originalSha256": "2758520eb2a397000e9056244a256ea478afdcc8818550da0fcc789f6583071a",
+      "path": "js-component-bindgen-component.core3.wasm",
+      "sha256": "2758520eb2a397000e9056244a256ea478afdcc8818550da0fcc789f6583071a",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core3.wasm"
+    },
+    {
+      "originalSha256": "5a0f0f4cb017ec5073e942f8a08afa5f0a2fe0e9d53d8939a5b9f4b1bfca3808",
+      "path": "js-component-bindgen-component.core4.wasm",
+      "sha256": "a000193ef4fc1c8a71e5f9d3ea0e849511c9860fba6c927cfb7b2016bad9801e",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core4.wasm"
+    },
+    {
+      "originalSha256": "dca39bff681d397ad84df43695943676cb0480dc97337341fd5f487518401a71",
+      "path": "js-component-bindgen-component-instantiation.js",
+      "sha256": "b477eacf166d478c9cec1d537b289681bbab84f5436beee9788628729bb33070",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component-instantiation.js"
+    }
+  ],
+  "schemaVersion": 2,
+  "sourcePatch": {
+    "path": "jco-netwasm.patch",
+    "sha256": "f70ccbe1af6cd7ec8459751737f2a6ae323e8802dd155e59af9cfae7cfd6a121"
+  },
+  "upstream": {
+    "jcoTranspileVersion": "0.26.0",
+    "jcoVersion": "1.44.0",
+    "repository": "https://github.com/bytecodealliance/jco",
+    "revision": "39bd7e2731e644a4906045a405f06f5320dcb84d",
+    "tag": "jco-v1.44.0"
+  }
+}

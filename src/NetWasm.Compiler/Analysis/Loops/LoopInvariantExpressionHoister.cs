@@ -10,10 +10,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
 
-internal interface ILoopInvariantExpressionHoister
-{
-    CilMethodBody Rewrite(CilMethodBody body);
-}
+internal interface ILoopInvariantExpressionHoister : IMethodRewriteRule;
 
 // A loop that computes, with branches, a value from values it never changes,
 // such as an inlined helper that searches a vector it was given
@@ -92,11 +89,12 @@ internal sealed class LoopInvariantExpressionHoister(
         var depth = 0;
         // A loop Roslyn enters through a jump to its test, and only through it: the body runs from the jump's successor
         // to the backward branch at the test's end.
-        foreach (var (jump, _, end) in _loops.Find(layout))
+        foreach (var loop in _loops.Find(layout))
         {
+            var (jump, _, end) = loop;
             var written = _writtenSlots.Find(instructions, jump + 1, end);
             written.UnionWith(exposed);
-            var rare = _skippable.Find(targets, handlers, jump, end);
+            var rare = _skippable.Find(layout, handlers, loop);
             var scope = new InvariantExpressionScope(body, targets, written, landings, boundaries, accesses);
 
             List<CilInstruction>? prefix = null;

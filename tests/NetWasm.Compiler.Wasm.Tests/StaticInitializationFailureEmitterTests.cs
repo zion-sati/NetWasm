@@ -36,7 +36,7 @@ public sealed class StaticInitializationFailureEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var emitter = Assert.IsAssignableFrom<IStaticInitializationFailureEmitter>(
             new StaticInitializationFailureEmitter(layouts, imports, writers));
-        emitter.Emit(new([], 480, 102));
+        emitter.Emit(new([], new(480, 102)));
         var code = writers.Instructions.ToInstructions().ToArray();
 
         var execution = Execute(code, imports, initialState, handle);

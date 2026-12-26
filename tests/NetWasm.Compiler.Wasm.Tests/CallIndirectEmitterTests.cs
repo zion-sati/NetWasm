@@ -3,10 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -75,7 +77,7 @@ public sealed class CallIndirectEmitterTests
     public void UnmanagedCallPassesItsArgumentsThenThePointerToItsTrampoline(bool memory64)
     {
         var signature = MethodSignatureModel.Create(CliValueKind.I8, CliValueKind.I4, CliValueKind.F8);
-        var callSites = NativeAbiTestSupport.CallSitePlanner().Plan([new(signature, "M", 0)], 23);
+        var callSites = NativeAbiTestSupport.CallSitePlanner().Plan([new(signature, "M", 0)], NativeCallbackPlan.Empty, 23);
         var request = CreateInstructionRequest(
             CilOperation.CallIndirect,
             [CliValueKind.I4, CliValueKind.F8, CliValueKind.NativeInt],
@@ -83,7 +85,7 @@ public sealed class CallIndirectEmitterTests
         var original = request;
         request = request with
         {
-            Target = request.Target with { NativeImports = NativeImportPlan.Empty with { CallSites = callSites } },
+            Target = request.Target.With(new() { NativeImports = NativeImportPlan.Empty with { CallSites = callSites } }),
         };
 
         CreateEmitter(memory64 ? WasmTargetLayout.For(WasmTarget.Wasm64) : null).Emit(
@@ -258,11 +260,11 @@ public sealed class CallIndirectEmitterTests
         var layouts = new RecordingLayoutProvider(target);
         return new CallIndirectEmitter(
             layouts,
-            new KeyedDispatchEmitter(),
+            new KeyedDispatchEmitter(new ProgramNumberOrderer()),
             new ImplicitExceptionEmitter(layouts),
             new ValueFrameAddressEmitter(layouts),
             new NativeAbiCallEmitter(layouts, new NoInitialization(), new AddressInstructionEmitter(layouts),
-                new ImplicitExceptionEmitter(layouts)), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new CallIndirectTargetMatcher());
+                new HostCallBoundaryEmitter(layouts, new ImplicitExceptionEmitter(layouts))), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(), new CallIndirectTargetMatcher());
     }
 
     private static MethodInstanceModel CreateCallable(FakeProgram program)
@@ -314,6 +316,6 @@ public sealed class CallIndirectEmitterTests
 
         public int Resolve(InteropImportKey import) => inner.Resolve(import);
 
-        public int Resolve(FunctionAddress address) => 7;
+        public ProgramNumber Resolve(FunctionAddress address) => new(ProgramNumberKind.TableSlot, 7);
     }
 }

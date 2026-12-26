@@ -3,9 +3,9 @@
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
 

@@ -8,7 +8,8 @@ namespace NetWasm.Compiler.ComponentModel.Raw;
 
 /// <summary>
 /// Plans the core signature of a stream or future built-in: new: () -> readable | writable &lt;&lt; 32; a stream copy:
-/// (end, buffer, count) -> copy status; a future copy: (end, buffer) -> copy status; a drop: (end) -> ().
+/// (end, buffer, count) -> copy status; a future copy: (end, buffer) -> copy status; a cancel: (end) -> copy status; a
+/// drop: (end) -> ().
 /// </summary>
 public sealed class RawPayloadCoreSignaturePlanner : IRawPayloadCoreSignaturePlanner
 {
@@ -27,7 +28,8 @@ public sealed class RawPayloadCoreSignaturePlanner : IRawPayloadCoreSignaturePla
         {
             RawPayloadOperation.StreamNew or RawPayloadOperation.FutureNew => CliValueKind.I8,
             RawPayloadOperation.StreamRead or RawPayloadOperation.StreamWrite
-                or RawPayloadOperation.FutureRead or RawPayloadOperation.FutureWrite => CliValueKind.I4,
+                or RawPayloadOperation.FutureRead or RawPayloadOperation.FutureWrite
+                or RawPayloadOperation.StreamCancelRead or RawPayloadOperation.StreamCancelWrite => CliValueKind.I4,
             _ => CliValueKind.Void,
         };
         return new(parameters, result, parameters,

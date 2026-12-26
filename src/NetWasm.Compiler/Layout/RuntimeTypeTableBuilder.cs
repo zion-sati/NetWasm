@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
@@ -25,10 +26,12 @@ internal sealed class RuntimeTypeTableBuilder(
     ReachableProgram program,
     WasmTargetLayout target,
     ManagedStaticDataBuildState state,
+    IStaticDataAllocator allocator,
     ITypeIdentityResolver identities,
     IRuntimeTypeAssemblyResolver assemblies,
     IImplementedInterfaceResolver interfaces,
     IRuntimeTypeTableEncoder encoder,
+    IRuntimeTypeTableSetupRegionFinder setupRegions,
     IProgramAssemblyNames names,
     IProgramManifestResources resources,
     INullableTypeResolver nullableTypes) : IRuntimeTypeTableBuilder
@@ -46,10 +49,12 @@ internal sealed class RuntimeTypeTableBuilder(
     private readonly ReachableProgram _program = program ?? throw new ArgumentNullException(nameof(program));
     private readonly WasmTargetLayout _target = target ?? throw new ArgumentNullException(nameof(target));
     private readonly ManagedStaticDataBuildState _state = state ?? throw new ArgumentNullException(nameof(state));
+    private readonly IStaticDataAllocator _allocator = allocator ?? throw new ArgumentNullException(nameof(allocator));
     private readonly ITypeIdentityResolver _identities = identities ?? throw new ArgumentNullException(nameof(identities));
     private readonly IRuntimeTypeAssemblyResolver _assemblies = assemblies ?? throw new ArgumentNullException(nameof(assemblies));
     private readonly IImplementedInterfaceResolver _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
     private readonly IRuntimeTypeTableEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
+    private readonly IRuntimeTypeTableSetupRegionFinder _setupRegions = setupRegions ?? throw new ArgumentNullException(nameof(setupRegions));
     private readonly IProgramAssemblyNames _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IProgramManifestResources _resources = resources ?? throw new ArgumentNullException(nameof(resources));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
@@ -59,20 +64,20 @@ internal sealed class RuntimeTypeTableBuilder(
         var registrations = new Dictionary<int, Registration>();
         foreach (var descriptor in _state.TypeDescriptors)
         {
-            Register(descriptor.TypeId, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
+            Register(descriptor.TypeId.Value, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
                 descriptor.AssignableTypeIds, descriptor.Finalizer is not null, descriptor.IsInterface));
         }
         foreach (var descriptor in _state.ConstructedTypeDescriptors)
         {
-            Register(descriptor.TypeId, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
+            Register(descriptor.TypeId.Value, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
                 descriptor.AssignableTypeIds, descriptor.Finalizer is not null, descriptor.IsInterface));
         }
         // Metadata-only identities can become Type objects but are never allocated.
         foreach (var descriptor in _state.MetadataTypeDescriptors)
         {
-            Register(descriptor.TypeId, new(0, 0, [], [], false, false));
+            Register(descriptor.TypeId.Value, new(0, 0, [], [], false, false));
         }
-        var values = _state.ValueTypeDescriptors.ToDictionary(descriptor => descriptor.TypeId);
+        var values = _state.ValueTypeDescriptors.ToDictionary(descriptor => descriptor.TypeId.Value);
         var types = _state.PendingTypeFacts.ToDictionary(facts => facts.TypeId);
         var ids = _state.PendingTypeFacts.ToDictionary(facts => facts.Identity.CanonicalName, facts => facts.TypeId,
             StringComparer.Ordinal);
@@ -83,6 +88,7 @@ internal sealed class RuntimeTypeTableBuilder(
                 "the runtime type table does not describe every registered type"));
         }
         var assemblyIndexes = new Dictionary<AssemblyIdentity, int>();
+        foreach (var assembly in _program.Numbers.Assemblies) AssemblyIndex(assembly);
         var entries = registrations.OrderBy(pair => pair.Key).Select(pair =>
         {
             var (typeId, registration) = pair;
@@ -117,6 +123,7 @@ internal sealed class RuntimeTypeTableBuilder(
             ? AssemblyIndex(entryPoint.DeclaringType.Assembly)
             : 0;
         var assemblyTable = ProgramAssemblyTable();
+        _state.TypeCapacity = Capacity(registrations.Keys.DefaultIfEmpty(0).Max() + 1);
         var table = _encoder.Encode(new(entries, _target.ObjectReferenceSize,
             _program.RequiresGenericArguments,
             _program.RequiresDeclaringTypes || _program.RequiresElementTypes || _program.RequiresNullableUnderlyingTypes,
@@ -128,11 +135,18 @@ internal sealed class RuntimeTypeTableBuilder(
             IncludeInterfaces = _program.RequiresInterfaces,
             HighestAssemblyIndex = assemblyIndexes.Count,
             AssemblyTable = assemblyTable,
+            Capacity = _state.TypeCapacity,
         });
         _state.RuntimeAssemblies = [.. assemblyIndexes.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
-        _state.TypeTableAddress = _state.Cursor;
-        _state.Segments.Add(new DataSegment(_state.Cursor, table));
-        _state.Cursor += table.Length;
+        _state.TypeTableAddress = _allocator.Allocate(new(StaticDataKind.TypeTable, ""), table.Length, alignment: 1);
+        _state.SetupOnlyData = _setupRegions.Find(
+            _state.TypeTableAddress, table, _program.RequiresTypeFacts, _program.RequiresInterfaces);
+        _state.Segments.Add(new DataSegment(_state.TypeTableAddress, table));
+
+        // None where no edit adds types. The running program's runtime has room for so many, which a module that needs more tells by.
+        int? Capacity(int described) => _program.Numbers is { TypeCapacity: { } running }
+            ? Math.Max(running, described)
+            : _program.Numbers.SpareTypeIds == 0 ? null : checked(described + _program.Numbers.SpareTypeIds);
 
         // The program's assemblies where it lists them, names them or reads their resources. An assembly the program
         // lists, or one whose resources it keeps, has an index even where the table describes none of its types:

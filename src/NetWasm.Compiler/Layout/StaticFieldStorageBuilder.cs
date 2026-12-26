@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -13,7 +14,8 @@ internal sealed class StaticFieldStorageBuilder(
     IFieldRepository fields,
     ReachableProgram program,
     ManagedTypeLayouts types,
-    ManagedStaticDataBuildState state) : IStaticFieldStorageBuilder
+    ManagedStaticDataBuildState state,
+    IStaticDataAllocator allocator) : IStaticFieldStorageBuilder
 {
     private readonly ITypeRepository _typeRepository = typeRepository ??
         throw new ArgumentNullException(nameof(typeRepository));
@@ -25,6 +27,7 @@ internal sealed class StaticFieldStorageBuilder(
         throw new ArgumentNullException(nameof(types));
     private readonly ManagedStaticDataBuildState _state = state ??
         throw new ArgumentNullException(nameof(state));
+    private readonly IStaticDataAllocator _allocator = allocator ?? throw new ArgumentNullException(nameof(allocator));
 
     public void Build()
     {
@@ -74,14 +77,9 @@ internal sealed class StaticFieldStorageBuilder(
                     field.CanonicalName, _state.StaticFields[field.Definition.Key]);
                 continue;
             }
-            _state.Cursor = ManagedTypeLayoutCompiler.Align(
-                _state.Cursor,
-                storage.Alignment);
-            _state.ConstructedStaticFields.Add(
-                field.CanonicalName,
-                new StaticFieldLayout(_state.Cursor));
-            AddRoots(storage);
-            _state.Cursor += storage.Size;
+            var address = _allocator.Allocate(new(StaticDataKind.ConstructedStaticField, field.CanonicalName), storage.Size, storage.Alignment);
+            _state.ConstructedStaticFields.Add(field.CanonicalName, new StaticFieldLayout(address));
+            AddRoots(address, storage);
         }
     }
 
@@ -90,9 +88,9 @@ internal sealed class StaticFieldStorageBuilder(
         ValueLayout storage,
         int requiredAlignment)
     {
-        _state.Cursor = ManagedTypeLayoutCompiler.Align(
-            _state.Cursor, Math.Max(storage.Alignment, requiredAlignment));
-        _state.StaticFields.Add(field.Key, new StaticFieldLayout(_state.Cursor));
+        var address = _allocator.Allocate(new(StaticDataKind.StaticField, field.Key.ToString()), storage.Size,
+            Math.Max(storage.Alignment, requiredAlignment));
+        _state.StaticFields.Add(field.Key, new StaticFieldLayout(address));
         if (!field.InitialData.IsDefaultOrEmpty)
         {
             if (field.InitialData.Length > storage.Size)
@@ -101,16 +99,15 @@ internal sealed class StaticFieldStorageBuilder(
                     DiagnosticCode.UnsupportedMetadata,
                     $"field '{field.Key}' initializer exceeds its static storage"));
             }
-            _state.Segments.Add(new DataSegment(_state.Cursor, field.InitialData));
+            _state.Segments.Add(new DataSegment(address, field.InitialData));
         }
-        AddRoots(storage);
-        _state.Cursor += storage.Size;
+        AddRoots(address, storage);
     }
 
-    private void AddRoots(ValueLayout storage)
+    private void AddRoots(int address, ValueLayout storage)
     {
         foreach (var referenceOffset in storage.ReferenceOffsets)
-            _state.StaticRoots.Add(_state.Cursor + referenceOffset);
+            _state.StaticRoots.Add(address + referenceOffset);
     }
 
     private ValueLayout GetValueLayout(CliTypeIdentity type) =>

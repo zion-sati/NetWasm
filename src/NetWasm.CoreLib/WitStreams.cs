@@ -42,17 +42,26 @@ namespace System.Runtime.InteropServices.WebAssembly
 
     // A received stream<u8>: each read copies from the stream's readable end, and the writer
     // dropping its end is the end of the data. A synchronous read waits for the copy, which only
-    // an async-typed task may do. Disposing the reader drops its end.
+    // an async-typed task may do. Disposing the reader drops its end, once no read is in progress: the host still copies
+    // into one that is.
     public sealed class WitStreamReader : Stream
     {
-        private const int Blocked = -1;
         private const uint Dropped = 1;
+        private const int Cancelled = 2;
 
         private readonly WitStreamIntrinsics _intrinsics;
+        private readonly IWitBlockedRead _blockedRead;
         private int _readable;
         private bool _ended;
+        private bool _disposed;
+        private bool _reading;
 
         public WitStreamReader(int readable, WitStreamIntrinsics intrinsics)
+            : this(readable, intrinsics, new WitBlockedRead(readable))
+        {
+        }
+
+        internal WitStreamReader(int readable, WitStreamIntrinsics intrinsics, IWitBlockedRead blockedRead)
         {
             if (readable == 0)
             {
@@ -61,9 +70,10 @@ namespace System.Runtime.InteropServices.WebAssembly
 
             _readable = readable;
             _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+            _blockedRead = blockedRead;
         }
 
-        public override bool CanRead => _readable != 0;
+        public override bool CanRead => !_disposed;
 
         public override bool CanSeek => false;
 
@@ -87,11 +97,28 @@ namespace System.Runtime.InteropServices.WebAssembly
 
             try
             {
-                var status = _intrinsics.Read(_readable, native, unchecked((nuint)count));
-                var result = status == Blocked
-                    ? WasiPlatformServicesComposition.CreateWaitableEventAwaiter().Await(_readable)
-                    : unchecked((uint)status);
-                return Finish(result, native, buffer.AsSpan(offset, count));
+                var result = _intrinsics.Read(_readable, native, unchecked((nuint)count));
+                if (result == IWitBlockedRead.Blocked)
+                {
+                    _reading = true;
+                    try
+                    {
+                        result = _blockedRead.AwaitInPlace(() => _disposed);
+                    }
+                    finally
+                    {
+                        _reading = false;
+                        DropIfDisposed();
+                    }
+                }
+
+                // Disposed before any byte arrived.
+                if (result == Cancelled)
+                {
+                    throw new ObjectDisposedException(nameof(WitStreamReader));
+                }
+
+                return Finish(unchecked((uint)result), native, buffer.AsSpan(offset, count));
             }
             finally
             {
@@ -111,8 +138,23 @@ namespace System.Runtime.InteropServices.WebAssembly
 
             try
             {
-                var status = _intrinsics.Read(_readable, native, unchecked((nuint)buffer.Length));
-                var result = await CanonicalAbi.AwaitCopy(_readable, status).ConfigureAwait(false);
+                var result = _intrinsics.Read(_readable, native, unchecked((nuint)buffer.Length));
+                if (result == IWitBlockedRead.Blocked)
+                {
+                    var read = _blockedRead.Await(cancellationToken);
+                    _reading = true;
+                    result = await read.ConfigureAwait(false);
+                    _reading = false;
+                    DropIfDisposed();
+                }
+
+                // Ended before any byte arrived.
+                if (result == Cancelled)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new ObjectDisposedException(nameof(WitStreamReader));
+                }
+
                 return Finish(unchecked((uint)result), native, buffer.Span);
             }
             finally
@@ -139,20 +181,30 @@ namespace System.Runtime.InteropServices.WebAssembly
 
         protected override void Dispose(bool disposing)
         {
-            if (_readable != 0)
+            _disposed = true;
+            if (_reading)
+            {
+                _blockedRead.End();
+            }
+
+            DropIfDisposed();
+            base.Dispose(disposing);
+        }
+
+        private void DropIfDisposed()
+        {
+            if (_disposed && !_reading && _readable != 0)
             {
                 var readable = _readable;
                 _readable = 0;
                 _intrinsics.DropReadable(readable);
             }
-
-            base.Dispose(disposing);
         }
 
         // False when nothing can be read: the stream ended, or the buffer is empty.
         private bool Begin(int count, out nuint native)
         {
-            if (_readable == 0)
+            if (_disposed)
             {
                 throw new ObjectDisposedException(nameof(WitStreamReader));
             }
@@ -182,11 +234,12 @@ namespace System.Runtime.InteropServices.WebAssembly
 
     // A sent stream<u8>: the bytes of a source Stream copied into a new stream's writable end,
     // whose readable end the callee receives. The copy runs on the event loop; it ends, and
-    // drops its end, at the source's end or when the reader drops the stream.
+    // drops its end, at the source's end, when the reader drops the stream or when a synchronous call ends.
     internal static class WitStreamWriter
     {
         private const int BufferSize = 4096;
-        private const uint Dropped = 1;
+        private const int Blocked = -1;
+        private const uint Completed = 0;
 
         internal static int Start(Stream source, WitStreamIntrinsics intrinsics)
         {
@@ -208,6 +261,14 @@ namespace System.Runtime.InteropServices.WebAssembly
 
             return unchecked((int)ends);
         }
+
+        // A synchronous call that ends also ends its write, whose reader may never read it.
+        private static Task<int> AwaitWrite(int writable, int status, WitStreamIntrinsics intrinsics) =>
+            PlatformServices.CurrentSynchronousLowering is { } synchronous && status == Blocked &&
+                intrinsics is WitCancellableStreamIntrinsics cancellable
+                ? Task.FromResult(PlatformServices.AwaitCopyInPlace(
+                    writable, synchronous.HasEnded, () => cancellable.CancelWrite(writable)))
+                : CanonicalAbi.AwaitCopy(writable, status);
 
         private static async Task Copy(Stream source, int writable, WitStreamIntrinsics intrinsics)
         {
@@ -235,9 +296,9 @@ namespace System.Runtime.InteropServices.WebAssembly
                             writable,
                             native + unchecked((nuint)written),
                             unchecked((nuint)(read - written)));
-                        var result = unchecked((uint)await CanonicalAbi.AwaitCopy(writable, status).ConfigureAwait(false));
+                        var result = unchecked((uint)await AwaitWrite(writable, status, intrinsics).ConfigureAwait(false));
                         written += unchecked((int)(result >> 4));
-                        if ((result & 0xF) == Dropped)
+                        if ((result & 0xF) != Completed)
                         {
                             return;
                         }

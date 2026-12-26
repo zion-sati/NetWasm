@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
@@ -54,7 +55,8 @@ internal static class UnusedAllocationFixtures
 
 // The metadata the actors read: the constructors' bodies, the called methods, the finalizers and the initialization triggers.
 internal class AllocationWorld(ImmutableArray<(MethodInstanceModel Constructor, CilMethodBody Body)> constructors) :
-    IMethodBodyReader, ICalleeMethodBodyReader, ICalledMethodResolver, IFinalizerResolver, IMethodInitializationTriggerClassifier
+    IMethodBodyReader, ICalleeMethodBodyReader, ICalledMethodResolver, IFinalizerResolver, IMethodInitializationTriggerClassifier,
+    IConstantGetterReader
 {
     public bool TryReadMethodBody(
         MethodDefinitionModel method,
@@ -72,6 +74,12 @@ internal class AllocationWorld(ImmutableArray<(MethodInstanceModel Constructor, 
     public ImmutableHashSet<EntityKey> Initializing { get; init; } = [];
 
     public bool Classify(MethodDefinitionModel method) => Initializing.Contains(method.Key);
+
+    // Methods a call of which only returns a constant.
+    public ImmutableHashSet<EntityKey> Getters { get; init; } = [];
+
+    public CilInstruction? Read(MethodInstanceModel getter) =>
+        Getters.Contains(getter.Definition.Key) ? I(CilOperation.LoadInt32, new CilOperand.ConstantI4(7)) : null;
 
     public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => throw new InvalidOperationException();
 

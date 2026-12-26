@@ -15,7 +15,8 @@ public sealed class NativeCallbackDeclarationValidator :
         var declaration = definition.NativeCallback ?? throw Unsupported(
             method,
             "The method is not an unmanaged callback declaration.");
-        if (!definition.IsStatic || definition.IsAbstract || !definition.HasBody ||
+        if (!definition.IsStatic || definition.IsAbstract ||
+            !definition.HasBody && definition.NativeDelegateCallbackOf is null ||
             definition.GenericArity != 0 ||
             method.DeclaringType.ContainsGenericParameters ||
             method.DeclaringType.Shape == CliTypeShape.GenericInstantiation ||

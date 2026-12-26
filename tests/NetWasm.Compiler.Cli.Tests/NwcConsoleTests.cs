@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli.Tests;
 
@@ -23,6 +23,7 @@ public sealed class NwcConsoleTests
     [InlineData("NetWasm.Compiler.Pipeline.UnplannedAttributeQueryReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.GenericRecursionReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.UndefinedUnsafeAccessorReporter", LogLevel.Warning, true)]
+    [InlineData("NetWasm.Compiler.Pipeline.UntypedDelegateMarshallingReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.DeclinedJavaScriptBindingReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.CompilationPipelineExecutor", LogLevel.Information, false)]
     public void ShowsOnlyNwcEntriesTheCompilerProgressAndThePipelinesWarnings(string? category, LogLevel level, bool expected) =>

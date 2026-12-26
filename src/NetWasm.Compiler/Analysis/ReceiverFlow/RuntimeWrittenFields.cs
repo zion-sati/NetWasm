@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 
@@ -41,17 +42,16 @@ internal sealed class RuntimeWrittenFields(ITypeRepository types) : IRuntimeWrit
     internal static IReadOnlySet<string> WholeTypeNames => WholeTypes;
 
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
-    private readonly Dictionary<EntityKey, string> _names = [];
+    // Asked for by the bodies summarized side by side.
+    private readonly ConcurrentDictionary<EntityKey, string> _names = [];
 
     public bool IsWritten(FieldDefinitionModel field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (!_names.TryGetValue(field.DeclaringType, out var type))
-        {
-            var definition = _types.GetTypeDefinition(field.DeclaringType);
-            type = string.IsNullOrEmpty(definition.Namespace) ? definition.Name : $"{definition.Namespace}.{definition.Name}";
-            _names.Add(field.DeclaringType, type);
-        }
+        var type = _names.GetOrAdd(field.DeclaringType, static (key, types) => Name(types.GetTypeDefinition(key)), _types);
         return WholeTypes.Contains(type) || Named.Contains((type, field.Name));
     }
+
+    private static string Name(TypeDefinitionModel type) =>
+        string.IsNullOrEmpty(type.Namespace) ? type.Name : $"{type.Namespace}.{type.Name}";
 }

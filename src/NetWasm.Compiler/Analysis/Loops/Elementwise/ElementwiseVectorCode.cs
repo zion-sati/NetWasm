@@ -110,7 +110,7 @@ internal sealed class ElementwiseVectorCode
                     _iota = NewLocal(VectorType);
                     Add(CilOperation.StoreLocal, new CilOperand.Index(_iota.Value));
                 }
-                if (linear.Scale != 1) Broadcast([Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(linear.Scale))]);
+                if (linear.Scale != 1 && ScaleShift(linear) is null) Broadcast([Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(linear.Scale))]);
                 if (linear.Offset != 0) Broadcast([Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(linear.Offset))]);
                 break;
             case Unary unary:
@@ -126,6 +126,18 @@ internal sealed class ElementwiseVectorCode
         }
     }
 
+    // Pushes the first element of the array, or the reference of the span, that `elements` pushes and the counter plus
+    // `offset` as a native int. A span's index is extended as the scalar one was: Unsafe.Add of an int sign-extends it.
+    internal void Address(CilInstruction elements, int offset, CliTypeIdentity type, SpanIndexer? span)
+    {
+        Code.Add(Copy(elements));
+        if (span is null) Call(_methods.Resolve(VectorLoopMethod.ArrayData, type));
+        Counter(offset);
+        Code.Add(span is null
+            ? Instruction(CilOperation.ConvertNativeUInt, new CilOperand.None())
+            : span.Conversion is { } conversion ? Copy(conversion) : Instruction(CilOperation.ConvertNativeInt, new CilOperand.None()));
+    }
+
     // Pushes a node's lanes.
     internal void Value(ElementwiseNode node)
     {
@@ -137,21 +149,8 @@ internal sealed class ElementwiseVectorCode
                 Add(CilOperation.ConvertNativeUInt);
                 Call(_methods.Resolve(VectorLoopMethod.Load, Lane));
                 break;
-            // Extended to a native int as the scalar index was: Unsafe.Add of an
-            // int sign-extends it.
-            case Element { Span: { } indexer } element:
-                Code.Add(Copy(element.Array));
-                Counter(element.Offset);
-                Code.Add(indexer.Conversion is { } conversion
-                    ? Copy(conversion)
-                    : Instruction(CilOperation.ConvertNativeInt, new CilOperand.None()));
-                Call(_methods.Resolve(VectorLoopMethod.Load, Lane));
-                break;
             case Element element:
-                Code.Add(Copy(element.Array));
-                Call(_methods.Resolve(VectorLoopMethod.ArrayData, element.Type));
-                Counter(element.Offset);
-                Add(CilOperation.ConvertNativeUInt);
+                Address(element.Array, element.Offset, element.Type, element.Span);
                 Call(_methods.Resolve(VectorLoopMethod.Load, Lane));
                 break;
             case Invariant invariant:
@@ -167,7 +166,12 @@ internal sealed class ElementwiseVectorCode
                 Call(_methods.Resolve(VectorLoopMethod.Broadcast, Lane));
                 Add(CilOperation.LoadLocal, new CilOperand.Index(_iota!.Value));
                 Call(_methods.Resolve(new VectorLoopOperator("op_Addition"), Lane));
-                if (linear.Scale != 1)
+                if (ScaleShift(linear) is { } count)
+                {
+                    Constant(count);
+                    Call(_methods.Resolve(new VectorLoopOperator("op_LeftShift"), Lane));
+                }
+                else if (linear.Scale != 1)
                 {
                     Add(CilOperation.LoadLocal, new CilOperand.Index(
                         Broadcast([Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(linear.Scale))])));
@@ -203,6 +207,9 @@ internal sealed class ElementwiseVectorCode
                 break;
         }
     }
+
+    // The shift that scales the counter, unless its scale is 1 or takes a multiplication.
+    private static int? ScaleShift(Linear linear) => PowerOfTwo(new Linear(0, linear.Scale)) is { } count and > 0 ? count : null;
 
     // Each fold's vector, at its operation's identity: no bits for an
     // addition, an or and an exclusive or, every bit for an and.

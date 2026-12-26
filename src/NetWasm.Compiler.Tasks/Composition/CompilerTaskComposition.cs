@@ -1,16 +1,19 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.ComponentModel;
+using NetWasm.Compiler.Tasks.JavaScriptHosts;
 using NetWasm.Compiler.Tasks.MsBuild;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
+using NetWasm.Hosting.Generation;
 
 namespace NetWasm.Compiler.Tasks.Composition;
 
@@ -73,11 +76,13 @@ internal static class CompilerTaskComposition
         string nodePath,
         string wasmOptPath,
         string wasmMergePath,
+        string wasmCtorEvalPath,
         string? nativeWasmOptPath = null) => new(
             nodePath,
             [
                 new(BinaryenToolIds.WasmOpt, wasmOptPath),
                 new(BinaryenToolIds.WasmMerge, wasmMergePath),
+                new(BinaryenToolIds.WasmCtorEval, wasmCtorEvalPath),
             ],
             string.IsNullOrWhiteSpace(nativeWasmOptPath)
                 ? []
@@ -88,6 +93,17 @@ internal static class CompilerTaskComposition
 
     public static IComponentManifestWriter CreateComponentManifestWriter() =>
         new ComponentManifestWriter();
+
+    public static IHostProgramFileWriter CreateHostProgramFileWriter()
+    {
+        return new HostProgramFileWriter(
+            CreateHostInteropManifestReader(),
+            new HostModuleReader(
+                new WasmFunctionImportReader(), new ModuleInterfaceSectionReader(), new WasmFunctionExportFinder()),
+            HostProgramGeneratorFactory.Create(),
+            CreateByteArtifactWriter());
+    }
+
     private static ComponentBuildSession CreateComponentBuildSession(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration binaryenConfiguration,

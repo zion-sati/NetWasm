@@ -7,8 +7,10 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline;
 
@@ -26,27 +28,46 @@ internal sealed record KeptCompilationFacts(
     ImmutableArray<string> RuntimeFeatures,
     int? EntryPointToken,
     bool SynchronousEntry,
-    byte[]? TypeSymbols,
-    byte[]? MethodSymbols)
+    [property: JsonIgnore] byte[]? TypeSymbols,
+    [property: JsonIgnore] byte[]? MethodSymbols)
 {
     // The digest of the runtime type names the build ID was taken over, so a compile served from this one can take
     // the ID again over its own method symbols.
     public byte[]? TypeSymbolsDigest { get; init; }
 
+    // In a hot-reload build, the functions its module calls through its table.
+    public ImmutableArray<int> SlottedFunctions { get; init; } = [];
+
+    // What edits since added to a hot-reload build's module; none where they may add nothing.
+    public PatchLedger? PatchLedger { get; init; }
+
     // What the link needs of the native code the program calls and that calls it.
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
 
-    public static byte[] Write(KeptCompilationFacts facts) =>
-        JsonSerializer.SerializeToUtf8Bytes(facts, KeptCompilationFactsJsonContext.Default.KeptCompilationFacts);
+    // The compile with these facts. The symbols sidecars, a large program's longest facts, stay outside the JSON, which holds
+    // no value of theirs past 125 MB.
+    public UnitKeptCompile In(UnitKeptCompile compile)
+    {
+        ArgumentNullException.ThrowIfNull(compile);
+        return compile with
+        {
+            Facts = JsonSerializer.SerializeToUtf8Bytes(this, KeptCompilationFactsJsonContext.Default.KeptCompilationFacts),
+            TypeSymbols = TypeSymbols,
+            MethodSymbols = MethodSymbols,
+        };
+    }
 
     // The facts kept, or none for bytes of another shape.
-    public static KeptCompilationFacts? Read(ReadOnlySpan<byte> bytes)
+    public static KeptCompilationFacts? Read(UnitKeptCompile compile)
     {
-        if (bytes.IsEmpty) return null;
+        ArgumentNullException.ThrowIfNull(compile);
+        if (compile.Facts.Length == 0) return null;
         try
         {
-            return JsonSerializer.Deserialize(bytes, KeptCompilationFactsJsonContext.Default.KeptCompilationFacts);
+            return JsonSerializer.Deserialize(compile.Facts, KeptCompilationFactsJsonContext.Default.KeptCompilationFacts) is { } facts
+                ? facts with { TypeSymbols = compile.TypeSymbols, MethodSymbols = compile.MethodSymbols }
+                : null;
         }
         catch (JsonException)
         {
@@ -65,6 +86,8 @@ internal sealed record KeptCompilationFacts(
         result.TypeSymbols?.Bytes,
         result.MethodSymbols?.Bytes)
     {
+        SlottedFunctions = result.SlottedFunctions,
+        PatchLedger = result.PatchLedger,
         NativeImports = result.NativeImports,
         NativeCallbackSupport = result.NativeCallbackSupport,
     };

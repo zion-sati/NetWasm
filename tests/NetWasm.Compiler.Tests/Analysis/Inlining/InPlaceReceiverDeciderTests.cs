@@ -8,7 +8,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Tests.Analysis.Inlining;
 
 // A value type's instance method uses its receiver in place when every load of argument 0 is the address an ldfld,
-// stfld or ldobj takes. Storing the receiver, duplicating it, taking argument 0's address or storing to argument 0
+// stfld or ldobj takes, or that of the ldflda of a field an initobj clears. Storing the receiver, duplicating it, taking argument 0's address or storing to argument 0
 // passes it on; a field access with no entry stack (unreachable) is not counted as in place.
 public sealed class InPlaceReceiverDeciderTests
 {
@@ -21,6 +21,10 @@ public sealed class InPlaceReceiverDeciderTests
     {
         { "fields read, written and copied in place", true },
         { "no receiver load", true },
+        { "field cleared", true },
+        { "another address's field cleared", false },
+        { "a value of another address cleared", false },
+        { "field's address kept while cleared", false },
         { "receiver stored to a local", false },
         { "receiver duplicated", false },
         { "address of argument 0", false },
@@ -50,6 +54,20 @@ public sealed class InPlaceReceiverDeciderTests
             "store to argument 0" => code => code
                 .Local(CilOperation.LoadArgument, 1).Local(CilOperation.StoreArgument, 0)
                 .Op(CilOperation.LoadInt32, 1).Return(),
+            // this._current = default
+            "field cleared" => code => code
+                .Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadFieldAddress, Field)
+                .Op(CilOperation.InitializeObject, Value).Op(CilOperation.LoadInt32, 1).Return(),
+            // The receiver is loaded, but the field cleared is argument 1's.
+            "another address's field cleared" => code => code
+                .Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadArgument, 1).Op(CilOperation.LoadFieldAddress, Field)
+                .Op(CilOperation.InitializeObject, Value).Return(),
+            "a value of another address cleared" => code => code
+                .Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadArgument, 1)
+                .Op(CilOperation.InitializeObject, Value).Return(),
+            "field's address kept while cleared" => code => code
+                .Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadFieldAddress, Field).Op(CilOperation.Duplicate)
+                .Op(CilOperation.InitializeObject, Value).Return(),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         });
 
@@ -95,8 +113,9 @@ public sealed class InPlaceReceiverDeciderTests
                     stack.Add(instruction.Operand is CilOperand.Index { Value: 0 } ? CliValueKind.ManagedAddress : CliValueKind.I4),
                 CilOperation.LoadInt32 => stack.Add(CliValueKind.I4),
                 CilOperation.Duplicate => stack.Add(stack[^1]),
+                CilOperation.LoadFieldAddress => stack.SetItem(stack.Length - 1, CliValueKind.ManagedAddress),
                 CilOperation.LoadField or CilOperation.LoadObject => stack.SetItem(stack.Length - 1, CliValueKind.I4),
-                CilOperation.Add => stack.RemoveAt(stack.Length - 1),
+                CilOperation.Add or CilOperation.InitializeObject => stack.RemoveAt(stack.Length - 1),
                 CilOperation.StoreField => stack.RemoveRange(stack.Length - 2, 2),
                 CilOperation.Pop or CilOperation.StoreLocal or CilOperation.StoreArgument or CilOperation.Return =>
                     stack.RemoveAt(stack.Length - 1),

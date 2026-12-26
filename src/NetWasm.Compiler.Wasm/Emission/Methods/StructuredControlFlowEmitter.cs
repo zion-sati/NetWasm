@@ -5,21 +5,24 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal sealed class StructuredControlFlowEmitter(
     IStructuredConditionValueEmitter conditions,
     IControlFlowDispatcherEmitter dispatchers,
+    IArrayLoopEntrySnapshotEmitter arrayEntrySnapshots,
     IArrayLoopEntryNullCheckEmitter arrayEntryChecks,
     ILazyRootFrameEmitter lazyRootFrames,
+    ILoopRootPublicationEmitter loopRoots,
     ILogger<WasmModuleEmitterFactory>? diagnosticLogger = null) :
     IStructuredControlFlowEmitter
 {
@@ -40,9 +43,14 @@ internal sealed class StructuredControlFlowEmitter(
 
     private readonly ILazyRootFrameEmitter _lazyRootFrames =
         lazyRootFrames ?? throw new ArgumentNullException(nameof(lazyRootFrames));
+    private readonly ILoopRootPublicationEmitter _loopRoots =
+        loopRoots ?? throw new ArgumentNullException(nameof(loopRoots));
 
     private readonly IControlFlowDispatcherEmitter _dispatchers =
         dispatchers ?? throw new ArgumentNullException(nameof(dispatchers));
+
+    private readonly IArrayLoopEntrySnapshotEmitter _arrayEntrySnapshots =
+        arrayEntrySnapshots ?? throw new ArgumentNullException(nameof(arrayEntrySnapshots));
 
     private readonly IArrayLoopEntryNullCheckEmitter _arrayEntryChecks =
         arrayEntryChecks ?? throw new ArgumentNullException(nameof(arrayEntryChecks));
@@ -426,6 +434,7 @@ internal sealed class StructuredControlFlowEmitter(
                 case StructuredLoop { Condition: { } rotatedCondition } loop
                     when Rotates(context.LoopRotation, method, rotatedCondition.Block):
                     emitter.EnterBeforeLoop(code, loop, context);
+                    emitter._arrayEntrySnapshots.Emit(code, context, rotatedCondition.Block);
                     emitter._arrayEntryChecks.Emit(code, context, rotatedCondition.Block);
                     BeginRotatedLoop(loop, rotatedCondition, scope);
                     break;
@@ -433,12 +442,14 @@ internal sealed class StructuredControlFlowEmitter(
                     emitter.EnterBeforeLoop(code, loop, context);
                     if (loop.Condition is { } loopCondition)
                     {
+                        emitter._arrayEntrySnapshots.Emit(code, context, loopCondition.Block);
                         emitter._arrayEntryChecks.Emit(code, context, loopCondition.Block);
                     }
                     BeginLoop(loop, scope);
                     break;
                 case StructuredPostTestLoop loop:
                     emitter.EnterBeforeLoop(code, loop, context);
+                    emitter._arrayEntrySnapshots.Emit(code, context, loop.Condition.Block);
                     emitter._arrayEntryChecks.Emit(code, context, loop.Condition.Block);
                     BeginPostTestLoop(loop, scope);
                     break;
@@ -688,12 +699,14 @@ internal sealed class StructuredControlFlowEmitter(
         ConditionValue condition)
         => conditions.Emit(code, context, condition);
 
-    // A loop the lazy frame plan names enters the frame before it begins, so its passes run with it entered.
+    // A loop the lazy frame plan names enters the frame before it begins, so its passes run with it entered; the root
+    // slots it keeps for all its passes are written next.
     private void EnterBeforeLoop(IWasmInstructionWriter code, StructuredRegion loop, MethodEmissionContext context)
     {
         if (context.LazyRootFrame?.EntryLoops.Contains(loop) == true)
         {
             _lazyRootFrames.Emit(code, LazyRootFrameStep.Ensure, context);
         }
+        _loopRoots.Emit(code, loop, context);
     }
 }

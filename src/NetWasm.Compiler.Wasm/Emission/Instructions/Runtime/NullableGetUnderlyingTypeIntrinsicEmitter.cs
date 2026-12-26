@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -30,7 +31,7 @@ internal sealed class NullableGetUnderlyingTypeIntrinsicEmitter(
         Set(code, result);
 
         // The type's id picks the Nullable<T> whose T it returns, searched among the program's nullables.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
         {
             var underlyingType = nullableTypes.Resolve(descriptor.Type);
@@ -41,8 +42,8 @@ internal sealed class NullableGetUnderlyingTypeIntrinsicEmitter(
 
             cases.Add((descriptor.TypeId, () =>
             {
-                WriteI32(code, typeLayouts.GetObjectLayout(underlyingType).TypeId);
-                WriteI32(code, typeLayouts.TypeTypeId);
+                code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(underlyingType).TypeId, wide: false));
+                code.Write(WasmInstruction.Constant(typeLayouts.TypeTypeId, wide: false));
                 code.Write(WasmInstruction.WithOperand(
                     WasmOpcodes.Call,
                     WasmInstructionOperand.Unsigned(
@@ -51,7 +52,7 @@ internal sealed class NullableGetUnderlyingTypeIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private static void Set(IWasmInstructionWriter code, int local) => code.Write(

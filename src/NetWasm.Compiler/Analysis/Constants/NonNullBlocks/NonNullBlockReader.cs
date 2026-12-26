@@ -33,6 +33,8 @@ internal sealed class NonNullBlockReader(
         // The locals the block reads or writes, with the values they hold as it goes.
         var touched = new Dictionary<int, Value>();
         var fieldStores = new List<NonNullFieldStore>();
+        // Few blocks have one.
+        List<int>? receivers = null;
         var (returns, returned) = (false, (ImmutableHashSet<string>?)null);
         var identities = 0;
         foreach (var needs in entry.Stack) stack.Add(new(needs, identities++));
@@ -69,11 +71,16 @@ internal sealed class NonNullBlockReader(
                     stack[^1] = new([], identities++);
                     break;
                 case CilOperation.NewObject when target is not null:
+                    // The object a new delegate is made over, below the method's address.
+                    if (target.Signature.ParameterTypes is [CliValueKind.ManagedReference, CliValueKind.NativeInt] &&
+                        stack[^2].Needs is { IsEmpty: true }) (receivers ??= []).Add(instruction.Offset);
                     stack.RemoveRange(stack.Count - target.Signature.ParameterTypes.Length, target.Signature.ParameterTypes.Length);
                     stack.Add(new(target.DeclaringType.IsValueType ? null : [], identities++));
                     break;
                 case CilOperation.Call or CilOperation.CallVirtual when target is not null:
                     var arguments = target.ArgumentCount;
+                    if (instruction.Operation == CilOperation.CallVirtual && stack[^arguments].Needs is { IsEmpty: true })
+                        (receivers ??= []).Add(instruction.Offset);
                     stack.RemoveRange(stack.Count - arguments, arguments);
                     if (target.Signature.ReturnType == CliValueKind.Void) break;
                     stack.Add(new(_needs.Resolve(body.Method.Method, instructions, position, target, body.Sites), identities++));
@@ -121,6 +128,10 @@ internal sealed class NonNullBlockReader(
                     returns = true;
                     returned = stack.Count != 0 ? stack[^1].Needs : null;
                     break;
+                case CilOperation.GetObjectType:
+                    if (stack[^1].Needs is { IsEmpty: true }) (receivers ??= []).Add(instruction.Offset);
+                    stack[^1] = new([], identities++);
+                    break;
                 default:
                     // Any other instruction's values are not known. Where its stack effect is not known, it pops
                     // from the top and pushes at most one value, so the values below the next height less one
@@ -141,7 +152,11 @@ internal sealed class NonNullBlockReader(
         var exit = successors.IsEmpty ? null : Exit(-1, entry.Locals);
         var testedExit = nonNull < 0 ? null : Exit(tested!.Value.Identity, entry.Locals);
         body.Values.EndBlock();
-        return new(exit, testedExit, nonNull, returns, returned, fieldStores);
+        return new(exit, testedExit, nonNull, returns, returned, fieldStores)
+        {
+            ProvenTest = tested is { Needs.IsEmpty: true },
+            ProvenReceivers = receivers,
+        };
 
         // Whether the instruction at the position pushes a reference, as the next instruction's entry stack says; a
         // load that ends its block is left to the instructions whose values are not known.

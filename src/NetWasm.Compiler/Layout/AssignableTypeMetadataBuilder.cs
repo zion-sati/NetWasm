@@ -23,9 +23,9 @@ internal sealed class AssignableTypeMetadataBuilder(
     private readonly (CliTypeIdentity Type, int TypeId)[] _runtimeAssignableTypes =
         types.Objects
             .Select(pair =>
-                (Type: identities.GetTypeIdentity(pair.Key), pair.Value.TypeId))
+                (Type: identities.GetTypeIdentity(pair.Key), pair.Value.TypeId.Value))
             .Concat(types.ConstructedObjects.Select(pair =>
-                (Type: pair.Key, pair.Value.TypeId)))
+                (Type: pair.Key, pair.Value.TypeId.Value)))
             .Where(target => IsClosedRuntimeAssignableTarget(
                 typeDefinitions,
                 target.Type))

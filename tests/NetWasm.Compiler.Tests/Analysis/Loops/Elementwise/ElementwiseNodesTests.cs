@@ -119,6 +119,43 @@ public sealed class ElementwiseNodesTests
         Assert.Equal(CliValueKind.I8, ElementwiseNodes.Kind(new Shift(CilOperation.ShiftLeft, wide, 1)));
     }
 
+    // Multiplying by a power of two, an int's or a long's converted from an int, shifts; by anything else it does not.
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    [InlineData(1024, 10)]
+    [InlineData(0, null)]
+    [InlineData(3, null)]
+    [InlineData(-2, null)]
+    public void APowerOfTwoShifts(int factor, int? count)
+    {
+        var load = new CilInstruction(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(factor));
+        var convert = new CilInstruction(0, 1, CilOperation.ConvertInt64, new CilOperand.None());
+        foreach (var constant in (ElementwiseNode[])[new Linear(0, factor), new Invariant([load, convert], CliValueKind.I8)])
+        {
+            Assert.Equal(count is { } shift ? new Shift(CilOperation.ShiftLeft, Item, shift) : new Binary(CilOperation.Multiply, Item, constant),
+                ElementwiseNodes.Combine(CilOperation.Multiply, Item, constant));
+            Assert.Equal(count is { } leftShift ? new Shift(CilOperation.ShiftLeft, Item, leftShift) : new Binary(CilOperation.Multiply, constant, Item),
+                ElementwiseNodes.Combine(CilOperation.Multiply, constant, Item));
+        }
+        Assert.Null(ElementwiseNodes.PowerOfTwo(new Invariant([load, convert with { Operation = CilOperation.ConvertFloat64 }], CliValueKind.F8)));
+        Assert.Null(ElementwiseNodes.PowerOfTwo(new Invariant([Array, convert], CliValueKind.I8)));
+        Assert.Null(ElementwiseNodes.PowerOfTwo(new Linear(1, factor)));
+        Assert.IsType<Binary>(ElementwiseNodes.Combine(CilOperation.Add, Item, new Linear(0, 2)));
+    }
+
+    // A store is the element it writes, then come what the stores, the folds and the copies read.
+    [Fact]
+    public void ALoopsAccessesAreItsStoresAndItsReads()
+    {
+        var indexer = new SpanIndexer(Array, null);
+        Element At(int offset) => Item with { Offset = offset };
+        var loop = new ElementwiseLoop(0, [], [new Store(Array, 1, Item.Type, At(2), indexer)], [new Fold(3, CilOperation.Add, At(3))],
+            [], new() { [4] = At(4) }, CliValueKind.I4, []);
+
+        Assert.Equal([At(1) with { Span = indexer }, At(2), At(3), At(4)], ElementwiseNodes.Accesses(loop));
+    }
+
     private static CliValueKind? Combined(CilOperation operation, CliValueKind left, CliValueKind right) =>
         (ElementwiseNodes.Combine(operation, new Invariant([Array], left), new Invariant([Array], right)) as Invariant)?.Kind;
 }

@@ -4,9 +4,9 @@
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Layout;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.ComponentModel;

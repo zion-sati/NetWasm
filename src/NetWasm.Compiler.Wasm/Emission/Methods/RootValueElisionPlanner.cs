@@ -62,11 +62,25 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
         // or anywhere when the root frame is entered inside a terminal arm.
         var entries = context.TerminalBranchValueFramePlacement is { Plan.DefersRootFrame: true }
             ? null
-            : RootFactFlow.Solve<IReadOnlyDictionary<int, RootSource>>(method, _predecessors.Read(method), Nothing,
-                Meet, HoldTheSameValues, (block, published) => Transfer(block, published, record: false));
+            : RootFactFlow.Solve<IReadOnlyDictionary<int, RootSource>>(method, _predecessors.Read(method), Nothing, Nothing,
+                Meet, HoldTheSameValues, (block, published) => Transfer(block, published, record: false),
+                context.LoopRoots.ByRegion.Count == 0 ? null : Entering);
         foreach (var (id, block) in method.Blocks)
             Transfer(block, entries?[id] ?? Nothing, record: true);
         return result;
+
+        // A loop's slots hold what was written before it.
+        IReadOnlyDictionary<int, RootSource> Entering(StructuredBlockId from, StructuredBlockId to, IReadOnlyDictionary<int, RootSource> published)
+        {
+            Dictionary<int, RootSource>? entered = null;
+            foreach (var loop in context.LoopRoots.ByBlock[to])
+            {
+                if (loop.Blocks.Contains(from)) continue;
+                entered ??= new(published);
+                foreach (var root in loop.Roots) entered[root.Slot] = root.Source;
+            }
+            return entered ?? published;
+        }
 
         IReadOnlyDictionary<int, RootSource> Transfer(
             StructuredBlockDefinition block, IReadOnlyDictionary<int, RootSource> entry, bool record)
@@ -170,7 +184,7 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
     // A source whose published value stays current until a write the planner sees: an argument or a local
     // held in a Wasm local (written by starg and stloc), or an evaluation-stack value (written only by pushes to
     // its position). A local holding a byref is not one: the emitter rebinds some pointers outside stloc.
-    private static bool IsStable(RootSource source, MethodEmissionContext context) => !source.IsIndirect && source.Kind switch
+    internal static bool IsStable(RootSource source, MethodEmissionContext context) => !source.IsIndirect && source.Kind switch
     {
         RootSourceKind.EvaluationStack or RootSourceKind.ManagedAddressEvaluationStack => true,
         RootSourceKind.Argument or RootSourceKind.Local =>

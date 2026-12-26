@@ -10,8 +10,8 @@
 #include "../../src/NetWasm.Runtime/collector/netwasm/runtime_state.h"
 void runtime_initialize_libc(void) { }
 void runtime_initialize_system(void) { }
-u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type_id)
-{ (void)object; (void)type_id; assert(0); return 0; }
+void netwasm_managed_finalize(netwasm_reference_t object, u32 type_id)
+{ (void)object; (void)type_id; assert(0); }
 
 static void mark_word(uintptr_t *bitmap, size_t bit)
 {
@@ -20,7 +20,7 @@ static void mark_word(uintptr_t *bitmap, size_t bit)
 
 int main(void)
 {
-    initialize(0, 8, 8);
+    initialize(0, 8);
     uintptr_t boxed = 0, payload = 0, array_bitmap = 0, nullable = 0;
     mark_word(&boxed, 1);
     mark_word(&payload, 0);

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.CalleeFacts;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Generations;
@@ -25,6 +26,7 @@ public sealed class MethodContributionFingerprinterTests
     private static readonly CilOperand Field = new CilOperand.Entity(new(Assembly, 0x04000001));
 
     private readonly Chains _chains = new();
+    private readonly CallerViews _callerViews = new();
 
     [Fact]
     public void EachFactOfTheMethodCounts()
@@ -76,6 +78,17 @@ public sealed class MethodContributionFingerprinterTests
     {
         var before = Of(MethodAnalysis());
         _chains.Chained = [(0, Callee)];
+
+        Assert.NotEqual(before, Of(MethodAnalysis()));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void WhatItsCallersTookOfItsBodyCounts(ulong upper, ulong lower)
+    {
+        var before = Of(MethodAnalysis());
+        _callerViews.View = new(upper, lower);
 
         Assert.NotEqual(before, Of(MethodAnalysis()));
     }
@@ -142,8 +155,10 @@ public sealed class MethodContributionFingerprinterTests
         Assert.Equal(analyses.Length, analyses.Select(Of).Distinct().Count());
 
     private InputFingerprint Of(ReachableMethodAnalysis analysis) =>
-        new MethodContributionFingerprinter(_chains, new CollectionReturnPathAnalyzer(), new TypeSwitchGroupFactNamer(),
-            new FieldWriteFinder(new ControlTargetFinder()), new UnconditionalSafepointClassifier()).Fingerprint(analysis);
+        new MethodContributionFingerprinter(
+            new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder())),
+            _chains, new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
+            new ContributedExceptionRegionReader(), new TypeSwitchGroupFactNamer(), _callerViews).Fingerprint(analysis);
 
     private static CilOperand? Operand(string kind) => kind switch
     {
@@ -175,6 +190,13 @@ public sealed class MethodContributionFingerprinterTests
         {
             Body = Managed(method, new CilMethodBody(method.Definition, 1, [], [.. code]) { ExceptionRegions = [.. regions] }),
         };
+    }
+
+    private sealed class CallerViews : ICallerViewFingerprinter
+    {
+        public UInt128 View { get; set; }
+
+        public UInt128 Fingerprint(MethodInstanceModel method) => View;
     }
 
     private sealed class Chains : IYoungConstructorChainReader

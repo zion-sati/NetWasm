@@ -12,7 +12,7 @@ sdk_version="$(node -p 'require(process.argv[1]).dotnetSdk' "$toolchain")"
 corelib="$repo_root/src/NetWasm.CoreLib/bin/Release/net10.0/NetWasm.CoreLib.dll"
 compiler="$repo_root/src/NetWasm.Compiler.Cli/bin/Release/net10.0/nwc.dll"
 wit="$repo_root/tests/end-to-end/component-model/fixtures/mixed-boundary-wit"
-compatibility_host="$repo_root/src/NetWasm.Runtime/browser-host.mjs"
+host_generator="$repo_root/tests/NetWasm.Testing.HostGenerator/bin/Release/net10.0/NetWasm.Testing.HostGenerator.dll"
 
 mkdir -p "$artifact_root"
 dotnet build "$repo_root/NetWasm.slnx" -c Release --nologo \
@@ -29,7 +29,7 @@ for target in wasm32 wasm64; do
         dotnet "$compiler" \
             "$artifact_root/MixedBoundaryComponent.dll" \
             -r:"$corelib" \
-            -target:function -entry:'NetWasm.Fixtures.ComponentModel.MixedBoundaryComponent::Run' \
+            -target:library \
             -wit:"$wit" -platform:"$target" -jsexportboundary+ \
             -out:"$artifact_root/application.$target.$repeat.wasm" \
             -interopmanifest:"$artifact_root/interop.$target.$repeat.json" \
@@ -55,11 +55,13 @@ for target in wasm32 wasm64; do
         "${merge_features[@]}" \
         -o "$artifact_root/merged.$target.wasm"
     wasm-tools validate "$artifact_root/merged.$target.wasm" --features all
+    dotnet "$host_generator" "$artifact_root/merged.$target.wasm" "$artifact_root/interop.$target.first.json" \
+        "$repo_root/src/NetWasm.Hosting/JavaScript" "$artifact_root/program.$target.mjs"
     for runner in run-mixed-boundary.mjs run-mixed-boundary-playwright.mjs; do
         node "$repo_root/tests/end-to-end/component-model/$runner" \
             "$artifact_root/merged.$target.wasm" \
             "$artifact_root/interop.$target.first.json" \
-            "$compatibility_host" \
+            "$artifact_root/program.$target.mjs" \
             "$target"
     done
 done

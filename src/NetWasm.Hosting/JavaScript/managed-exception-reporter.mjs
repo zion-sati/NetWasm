@@ -34,11 +34,6 @@ export function createManagedExceptionReporter(options) {
     importObject: Object.freeze({
       report_terminal_exception_v1: reportTerminalExceptionV1,
       report_terminal_exception_v2: reportTerminalException,
-      raise_terminal_exception() {
-        // Raw modules execute the emitter's immediately following `unreachable`.
-        // Throwing from JavaScript here would create a catchable foreign
-        // exception instead of preserving the terminal Wasm trap contract.
-      },
     }),
     reportTerminalException,
     reportTerminalEvent: reporter.reportTerminalEvent,
@@ -190,6 +185,8 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
 export async function loadAndValidateArtifacts(loadArtifacts) {
   const artifacts = await loadArtifacts();
   if (artifacts == null || artifacts.typeSymbols === undefined) return null;
+  // A host whose program takes edits gives the names already read, and up to date.
+  if (artifacts.typeSymbols?.types !== undefined) return artifacts.typeSymbols;
   if (!(artifacts.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
   return readTypeSymbols(artifacts.typeSymbols);
 }

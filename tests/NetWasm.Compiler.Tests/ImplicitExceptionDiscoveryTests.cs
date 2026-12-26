@@ -23,7 +23,7 @@ public sealed class ImplicitExceptionDiscoveryTests
         var discovered = new ImplicitExceptionDiscovery(
                 new UnusedMethodRepository(),
                 new UnusedSymbolFormatter(),
-                RuntimeExceptions())
+                RuntimeExceptions(), new VectorCallClassifier())
             .Discover(new CilInstruction(0, 1, operation, new CilOperand.None()));
 
         var requirement = Assert.Single(discovered);
@@ -38,7 +38,7 @@ public sealed class ImplicitExceptionDiscoveryTests
         var discovered = new ImplicitExceptionDiscovery(
                 new UnusedMethodRepository(),
                 new UnusedSymbolFormatter(),
-                RuntimeExceptions())
+                RuntimeExceptions(), new VectorCallClassifier())
             .Discover(new CilInstruction(0, 1, CilOperation.LoadArrayElementAddress,
                 new CilOperand.TypeIdentity(CliTypeIdentity.Primitive("i4", CliValueKind.I4))));
 
@@ -128,7 +128,7 @@ public sealed class ImplicitExceptionDiscoveryTests
             new StringSymbolFormatter(),
             RuntimeExceptions(
                 (new EntityKey(Assembly, 3), RuntimeIntrinsic.StringCharacterAt),
-                (new EntityKey(Assembly, 4), RuntimeIntrinsic.StringLength)));
+                (new EntityKey(Assembly, 4), RuntimeIntrinsic.StringLength)), new VectorCallClassifier());
 
         Assert.Empty(discovery.Discover(new CilInstruction(
             0,
@@ -189,7 +189,7 @@ public sealed class ImplicitExceptionDiscoveryTests
             MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4), 0);
         var discovery = new ImplicitExceptionDiscovery(new SingleMethodRepository(method),
             new FixedTypeSymbolFormatter(declaringName),
-            RuntimeExceptions());
+            RuntimeExceptions(), new VectorCallClassifier());
 
         var exceptions = discovery.Discover(new(0, 1, CilOperation.CallVirtual, new CilOperand.Entity(method.Key)));
 
@@ -244,7 +244,7 @@ public sealed class ImplicitExceptionDiscoveryTests
                 "Realloc" => RuntimeIntrinsic.NativeMemoryRealloc,
                 "AlignedAllocCore" => RuntimeIntrinsic.NativeMemoryAlignedAlloc,
                 _ => RuntimeIntrinsic.NativeMemoryAlignedRealloc,
-            })));
+            })), new VectorCallClassifier());
 
         var requirement = Assert.Single(discovery.Discover(new CilInstruction(
             0,
@@ -270,7 +270,7 @@ public sealed class ImplicitExceptionDiscoveryTests
         var discovery = new ImplicitExceptionDiscovery(
             new SingleMethodRepository(method),
             new UnsafeSymbolFormatter(),
-            RuntimeExceptions((method.Key, RuntimeIntrinsic.UnsafeUnbox)));
+            RuntimeExceptions((method.Key, RuntimeIntrinsic.UnsafeUnbox)), new VectorCallClassifier());
 
         var requirements = discovery.Discover(new CilInstruction(
             0,
@@ -301,7 +301,7 @@ public sealed class ImplicitExceptionDiscoveryTests
         var instruction = new CilInstruction(0, 1, CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(
             CliTypeIdentity.Primitive(element, valueType ? CliValueKind.I4 : CliValueKind.ManagedReference, valueType)));
 
-        var discovered = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(), RuntimeExceptions())
+        var discovered = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(), RuntimeExceptions(), new VectorCallClassifier())
             .Discover(instruction);
 
         Assert.Equal(checks, discovered.Any(static requirement => requirement.Kind == ManagedExceptionKind.ArrayTypeMismatch));
@@ -334,7 +334,7 @@ public sealed class ImplicitExceptionDiscoveryTests
             ArrayStoreProof = new ArrayStoreProof(otherSnapshot ? [.. instructions] : instructions, exact ? [3] : []),
         };
 
-        var discovered = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(), RuntimeExceptions())
+        var discovered = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(), RuntimeExceptions(), new VectorCallClassifier())
             .Discover(body, store);
 
         Assert.Equal([ManagedExceptionKind.NullReference, ManagedExceptionKind.IndexOutOfRange,
@@ -374,7 +374,7 @@ public sealed class ImplicitExceptionDiscoveryTests
             var body = BodyOf(instructions) with { IntegerCheckProof = proof };
 
             var discovered = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(),
-                RuntimeExceptions((divRem.Key, RuntimeIntrinsic.IntegerDivRem))).Discover(body, check);
+                RuntimeExceptions((divRem.Key, RuntimeIntrinsic.IntegerDivRem)), new VectorCallClassifier()).Discover(body, check);
 
             Assert.Equal(expected, discovered.Select(static requirement => requirement.Kind));
         }
@@ -383,7 +383,7 @@ public sealed class ImplicitExceptionDiscoveryTests
     [Fact]
     public void RejectsAMissingBodyOrInstruction()
     {
-        var discovery = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(), RuntimeExceptions());
+        var discovery = new ImplicitExceptionDiscovery(new UnusedMethodRepository(), new UnusedSymbolFormatter(), RuntimeExceptions(), new VectorCallClassifier());
         var instruction = new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.None());
 
         Assert.Throws<ArgumentNullException>(() => discovery.Discover(null!, instruction));
@@ -395,6 +395,28 @@ public sealed class ImplicitExceptionDiscoveryTests
         new(new MethodDefinitionModel(new EntityKey(Assembly, 0x06000099), new EntityKey(Assembly, 0x02000099), "Probe", true,
             MethodSignatureModel.Create(CliValueKind.Void), 0), 8, [], instructions);
 
+    // Vector128.Create(Vector128<T>) by its definition or as an instance: only a T that vectors do not support throws.
+    [Theory]
+    [InlineData("i4", false, false)]
+    [InlineData("i4", true, false)]
+    [InlineData("char", false, true)]
+    [InlineData("char", true, true)]
+    public void AVectorCallThrowsForAnUnsupportedElementType(string element, bool instance, bool throws)
+    {
+        var vector = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new AssemblyIdentity(CoreLibrary.Name), "System.Runtime.Intrinsics", "Vector128`1", isValueType: true),
+            [CliTypeIdentity.Primitive(element, CliValueKind.I4)]);
+        var method = new MethodDefinitionModel(new EntityKey(Assembly, 7), new EntityKey(Assembly, 1), "Negate", true, new MethodSignatureModel(vector, [vector]), 0);
+        var discovery = new ImplicitExceptionDiscovery(new SingleMethodRepository(method), new StringSymbolFormatter(),
+            RuntimeExceptions((method.Key, RuntimeIntrinsic.SimdNegate)), new VectorCallClassifier());
+        CilOperand operand = instance
+            ? new CilOperand.MethodInstance(new MethodInstanceModel(method, vector, [], method.Signature))
+            : new CilOperand.Entity(method.Key);
+
+        ManagedExceptionKind[] expected = throws ? [ManagedExceptionKind.NotSupported] : [];
+        Assert.Equal(expected, discovery.Discover(new(0, 1, CilOperation.Call, operand)).Select(static requirement => requirement.Kind));
+    }
+
     private static ImmutableArray<ReachabilityExceptionRequirement> Discover(
         CilInstruction instruction) =>
         new ImplicitExceptionDiscovery(
@@ -402,7 +424,7 @@ public sealed class ImplicitExceptionDiscoveryTests
             new StringSymbolFormatter(),
             RuntimeExceptions(
                 (new EntityKey(Assembly, 3), RuntimeIntrinsic.StringCharacterAt),
-                (new EntityKey(Assembly, 4), RuntimeIntrinsic.StringLength)))
+                (new EntityKey(Assembly, 4), RuntimeIntrinsic.StringLength)), new VectorCallClassifier())
             .Discover(instruction);
 
     private static RuntimeIntrinsicExceptionRequirementProvider RuntimeExceptions(

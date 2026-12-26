@@ -87,6 +87,7 @@
     <Compile Include="Runtime/CompilerServices/RuntimeAsync.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeCustomAttributes.cs" />
     <Compile Include="Runtime/CompilerServices/ConditionalWeakTableRuntime.cs" />
+    <Compile Include="Runtime/CompilerServices/AddedFields.cs" />
     <Compile Include="Runtime/CompilerServices/ConditionalWeakTable.cs" />
     <Compile Include="Reflection/CustomAttributeFormatException.cs" />
     <Compile Include="Reflection/InvokeUtils.cs" />
@@ -171,6 +172,7 @@
     <Compile Include="Reflection/ParameterModifier.cs" />
     <Compile Include="Reflection/Metadata/AssemblyExtensions.cs" />
     <Compile Include="Reflection/Metadata/MetadataUpdateHandlerAttribute.cs" />
+    <Compile Include="Reflection/Metadata/MetadataUpdateNotification.cs" />
     <Compile Include="Reflection/Metadata/MetadataUpdater.cs" />
     <Compile Include="Obsoletions.cs" />
     <Compile Include="MarshalByRefObject.cs" />
@@ -481,6 +483,7 @@
     <Compile Include="Runtime/InteropServices/Sidecars/SidecarDescriptor.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecar.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecarLoader.cs" />
+    <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecarMerger.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecarParser.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/TypeSymbolInstaller.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/WasiSidecarFileReader.cs" />
@@ -635,6 +638,7 @@
     <Compile Include="Runtime/InteropServices/ICanonicalBufferAllocator.cs" />
     <Compile Include="Runtime/InteropServices/CanonicalBufferAllocator.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/AbsentMonotonicWaitInvoker.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/CancellableWait.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/WaitableSetImports.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/WaitableEvent.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/IWasiWaitableSetCreateInvoker.cs" />
@@ -647,6 +651,16 @@
     <Compile Include="Runtime/InteropServices/Concurrency/WasiWaitableSetWaitInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/IWaitableEventAwaiter.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/WaitableEventAwaiter.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/ITokenTimerClassifier.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/TokenTimerClassifier.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/ITokenTimers.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/TokenTimers.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/IWaitablePairAwaiter.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/IInterruptibleAwaiter.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/TokenTimedAwaiter.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/UninterruptedAwaiter.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/IInterruptibleSubtaskAwaiter.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/InterruptibleSubtaskAwaiter.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/IWasiSubtaskDropInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/WasiSubtaskDropInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/ISubtaskReturnAwaiter.cs" />
@@ -701,6 +715,8 @@
     <Compile Include="ComponentExportTask.cs" />
     <Compile Include="SynchronousExportScope.cs" />
     <Compile Include="WitStreams.cs" />
+    <Compile Include="WitBlockedReads.cs" />
+    <Compile Include="WitSentHandles.cs" />
     <Compile Include="AsyncEntryPoint.cs" />
     <Compile Include="HostEventLoop.cs" />
     <Compile Include="Tasks.cs" />
@@ -1341,6 +1357,7 @@
     <Compile Include="Net/ICredentials.cs" />
     <Compile Include="Net/ICredentialsByHost.cs" />
     <Compile Include="Net/NetworkCredential.cs" />
+    <Compile Include="Text/KnownTypeText.cs" />
     <Compile Include="Text/TypedCompositeFormat.cs" />
     <Compile Include="Text/HexadecimalDigits.cs" />
     <Compile Include="Text/InterpolatedHexHoles.cs" />
@@ -1387,6 +1404,7 @@
     <Compile Include="Text/SR.cs" />
     <Compile Include="Text/Ascii.cs" />
     <Compile Include="Text/StringBuilder.cs" />
+    <Compile Include="Text/StringBuilder.CoreCLR.cs" />
     <Compile Include="Text/CompositeFormat.cs" />
     <Compile Include="Text/ValueStringBuilder.AppendFormat.cs" />
     <Compile Include="Text/ValueStringBuilder.cs" />
@@ -1402,15 +1420,27 @@
     <Compile Include="SearchValues/SearchValues.T.cs" />
     <Compile Include="SearchValues/SearchValues.cs" />
     <Compile Include="SearchValues/EmptySearchValues.cs" />
-    <Compile Include="SearchValues/StringSearchValues.cs" />
-    <Compile Include="SearchValues/StringSearchValuesBase.cs" />
-    <Compile Include="SearchValues/SingleStringSearchValuesFallback.cs" />
-    <Compile Include="SearchValues/MultiStringIgnoreCaseSearchValuesFallback.cs" />
-    <Compile Include="SearchValues/StringSearchValuesAhoCorasick.cs" />
-    <Compile Include="SearchValues/AhoCorasick.cs" />
-    <Compile Include="SearchValues/AhoCorasickBuilder.cs" />
-    <Compile Include="SearchValues/AhoCorasickNode.cs" />
-    <Compile Include="SearchValues/CharacterFrequencyHelper.cs" />
+    <Compile Include="SearchValues/Strings/AsciiStringSearchValuesTeddyBase.cs" />
+    <Compile Include="SearchValues/Strings/AsciiStringSearchValuesTeddyBucketizedN2.cs" />
+    <Compile Include="SearchValues/Strings/AsciiStringSearchValuesTeddyBucketizedN3.cs" />
+    <Compile Include="SearchValues/Strings/AsciiStringSearchValuesTeddyNonBucketizedN2.cs" />
+    <Compile Include="SearchValues/Strings/AsciiStringSearchValuesTeddyNonBucketizedN3.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/AhoCorasick.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/AhoCorasickBuilder.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/AhoCorasickNode.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/CharacterFrequencyHelper.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/RabinKarp.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/StringSearchValuesHelper.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/TeddyBucketizer.cs" />
+    <Compile Include="SearchValues/Strings/Helpers/TeddyHelper.cs" />
+    <Compile Include="SearchValues/Strings/MultiStringIgnoreCaseSearchValuesFallback.cs" />
+    <Compile Include="SearchValues/Strings/SingleStringSearchValuesFallback.cs" />
+    <Compile Include="SearchValues/Strings/SingleStringSearchValuesPackedThreeChars.cs" />
+    <Compile Include="SearchValues/Strings/SingleStringSearchValuesThreeChars.cs" />
+    <Compile Include="SearchValues/Strings/StringSearchValues.cs" />
+    <Compile Include="SearchValues/Strings/StringSearchValuesAhoCorasick.cs" />
+    <Compile Include="SearchValues/Strings/StringSearchValuesBase.cs" />
+    <Compile Include="SearchValues/Strings/StringSearchValuesRabinKarp.cs" />
     <Compile Include="Memory.cs" />
     <Compile Include="MemoryDebugView.cs" />
     <Compile Include="Buffers/MemoryManager.cs" />
@@ -1622,6 +1652,10 @@
     <Compile Include="Runtime/InteropServices/ExternalException.cs" />
     <Compile Include="Runtime/InteropServices/Marshal.cs" />
     <Compile Include="Runtime/InteropServices/Marshal.NetWasm.cs" />
+    <Compile Include="Runtime/InteropServices/NativeDelegateMarshaller.NetWasm.cs" />
+    <Compile Include="Runtime/InteropServices/NativeUtf8String.NetWasm.cs" />
+    <Compile Include="Runtime/InteropServices/NativeDelegatePointer.NetWasm.cs" />
+    <Compile Include="Runtime/InteropServices/NativeFunctionPointerWrapper.NetWasm.cs" />
     <Compile Include="Runtime/InteropServices/SafeHandle.cs" />
     <Compile Include="Linq/Expressions/ExpressionType.cs" />
     <Compile Include="Linq/Expressions/Expression.cs" />
@@ -1687,6 +1721,7 @@
     <Compile Include="Runtime/CompilerServices/TrueReadOnlyCollection.cs" />
     <Compile Include="Runtime/CompilerServices/ArrayLoops.cs" />
     <Compile Include="Runtime/CompilerServices/ReceiverFlowAudit.cs" />
+    <Compile Include="Runtime/CompilerServices/ValueSetAudit.cs" />
     <Compile Include="Runtime/CompilerServices/InBoundsIndex.cs" />
     <Compile Include="Runtime/CompilerServices/NonZeroAddress.cs" />
     <Compile Include="Runtime/CompilerServices/ObjectArrayDelegateAdapter.cs" />
@@ -1704,8 +1739,11 @@
     <Compile Include="Linq/Expressions/Interpreter/LocalAccess.cs" />
     <Compile Include="Linq/Expressions/Interpreter/MemberInstructions.cs" />
     <Compile Include="Linq/Expressions/Interpreter/BranchLabel.cs" />
+    <Compile Include="Linq/Expressions/Interpreter/LabelInfo.cs" />
     <Compile Include="Linq/Expressions/Interpreter/ControlFlowInstructions.cs" />
     <Compile Include="Linq/Expressions/Interpreter/LocalVariables.cs" />
+    <Compile Include="Linq/Expressions/Interpreter/RuntimeVariables.cs" />
+    <Compile Include="Linq/Expressions/Interpreter/NullableObjectCallInstruction.cs" />
     <Compile Include="Linq/Expressions/Interpreter/InstructionList.cs" />
     <Compile Include="Linq/Expressions/Interpreter/NumericInstructions.cs" />
     <Compile Include="Linq/Expressions/Interpreter/NullableValueInstruction.cs" />
@@ -1745,6 +1783,7 @@
     <Compile Include="IO/Strategies/DerivedFileStreamStrategy.cs" />
     <Compile Include="Interop/Unix/Interop.Errors.cs" />
     <Compile Include="Interop/Unix/Interop.IOErrors.cs" />
+    <Compile Include="Interop/Unix/System.Native/Interop.ErrNo.NetWasm.cs" />
     <Compile Include="Interop/Unix/System.Native/Interop.FileSystem.NetWasm.cs" />
     <Compile Include="Interop/Unix/System.Native/Interop.GetSystemTimeAsTicks.NetWasm.cs" />
     <Compile Include="Microsoft/Win32/SafeHandles/SafeFileHandle.Unix.cs" />
@@ -1918,6 +1957,7 @@
     <Compile Include="Runtime/Intrinsics/Vector64_1.cs" />
     <Compile Include="Runtime/Intrinsics/VectorMath.cs" />
     <Compile Include="Runtime/Intrinsics/Wasm/PackedSimd.cs" />
+    <Compile Include="Runtime/Intrinsics/Wasm/RelaxedSimd.cs" />
     <Compile Include="Runtime/Intrinsics/Wasm/WasmBase.PlatformNotSupported.cs" />
     <Compile Include="Runtime/Intrinsics/X86/Aes.PlatformNotSupported.cs" />
     <Compile Include="Runtime/Intrinsics/X86/Avx.PlatformNotSupported.cs" />
@@ -1996,6 +2036,21 @@
     <Compile Include="Collections/Concurrent/SingleProducerSingleConsumerQueue.cs" />
     <Compile Include="Collections/Concurrent/MultiProducerMultiConsumerQueue.cs" />
     <Compile Include="TupleSlim.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/SubtaskStateWaiter.cs" />
+    <Compile Include="PlatformServiceContracts.FileSystem.Opening.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/SynchronousFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/IOpenedFileAdopter.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/AdoptingFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/SafeFileHandleAdopter.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiFileSystemComposition.Opening.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/IWaitingFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/IWasiCallStarters.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/ParentCheckingFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiFileOpenerFactory.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiCallStarters.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiWaitingFileOpener.cs" />
+    <Compile Include="Microsoft/Win32/SafeHandles/SafeFileHandle.NetWasm.cs" />
+    <Compile Include="IO/File.NetWasm.cs" />
   </ItemGroup>
   <ItemGroup>
   </ItemGroup>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues.Aggregates;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues.ByRefAggregates;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues.Origins;
@@ -18,7 +19,9 @@ internal static class ManagedByRefAggregatePromotionPlannerFactory
         IInstanceFieldLayoutProvider fields,
         IArgumentSignatureTypeResolver argumentTypes,
         ICilTypeOperandResolver typeOperands,
-        IRuntimeIntrinsicRegistry intrinsics) =>
+        IRuntimeIntrinsicRegistry intrinsics,
+        ITypeRepository types,
+        IMethodRepository methods) =>
         new(
             new ByRefAggregateParameterFinder(argumentTypes, values, new PromotableAggregateDecider()),
             new ByRefBlockOriginTracker(
@@ -26,6 +29,7 @@ internal static class ManagedByRefAggregatePromotionPlannerFactory
                     new AggregateFieldProjectionReader(fieldRepository, typeDefinitions, values, fields)),
                 new ByRefObjectOriginApplier(typeOperands, values),
                 new ByRefCallPurityDecider(intrinsics),
+                new ByRefMemoryChangeDecider(new StaticFieldOwnerReader(fieldRepository), types, methods),
                 new UnmodeledInstructionApplier(new ProducedValueCounter())),
             new ByRefAggregatePromotionAssembler(new AggregateStorageSlotSelector(), new ProjectionTrafficDecider()));
 }

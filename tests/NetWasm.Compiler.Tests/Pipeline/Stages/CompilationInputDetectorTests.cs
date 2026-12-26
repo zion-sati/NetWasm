@@ -6,7 +6,6 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
-using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 
@@ -19,40 +18,27 @@ public sealed class CompilationInputDetectorTests
         Optimization = FinalWasmOptimization.O0,
     };
 
+    private static readonly LastCompilationInputs Last = new("obj", new([]));
+
     private static readonly CompilationInputs Current = new([]);
 
     private static readonly CompilationInputChanges Changes = new([], 1);
 
     private readonly StageCapabilities _capabilities = new();
 
-    // A compile that keeps no units has nothing to compare: it reads nothing.
     [Fact]
-    public void ACompileThatKeepsNoUnitsDetectsNothing()
+    public void ComparesTheInputsWithTheLastCompiles()
     {
-        var detector = Detector(null);
-
-        Assert.Null(detector.Detect(Options with { CompiledUnits = false }, EmissionFixtures.Snapshot));
-        Assert.Null(detector.Detect(Options with { DiagnosticTracePath = "trace.txt" }, EmissionFixtures.Snapshot));
-        Assert.Null(detector.Detect(Options with { IntermediateOutputPath = null }, EmissionFixtures.Snapshot));
-        Assert.Empty(_capabilities.Calls);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ComparesTheInputsWithTheLastCompilesOrWithNone(bool kept)
-    {
-        var observation = Detector(kept ? CompilationInputsFormat.Write(CompilationInputs.Empty) : null)
-            .Detect(Options, EmissionFixtures.Snapshot)!;
+        var observation = Detector().Detect(Options with { HotReloadAssemblies = ["App"] }, EmissionFixtures.Snapshot, Last);
 
         Assert.Equal("obj", observation.Directory);
-        Assert.Equal(["obj"], _capabilities.ArgumentsOf<IUnitInputsLoader>());
-        Assert.Equal(kept, !ReferenceEquals(CompilationInputs.Empty, observation.Previous));
-        Assert.Empty(observation.Previous.Assemblies);
+        Assert.Same(Last.Inputs, observation.Previous);
         Assert.Same(Current, observation.Current);
         Assert.Same(Changes, observation.Changes);
-        Assert.Equal([EmissionFixtures.Snapshot, observation.Previous], _capabilities.ArgumentsOf<ICompilationInputReader>());
-        Assert.Equal([observation.Previous, Current], _capabilities.ArgumentsOf<ICompilationInputComparer>());
+        var read = _capabilities.ArgumentsOf<ICompilationInputReader>();
+        Assert.Equal([EmissionFixtures.Snapshot, Last.Inputs], read[..2]);
+        Assert.Equal(["App"], Assert.IsType<IReadOnlySet<string>>(read[2], exactMatch: false));
+        Assert.Equal([Last.Inputs, Current], _capabilities.ArgumentsOf<ICompilationInputComparer>());
         Assert.Matches(@"^one removed\nread in [0-9]+\.[0-9] ms\n$", observation.Report);
     }
 
@@ -82,19 +68,19 @@ public sealed class CompilationInputDetectorTests
             },
         };
 
-        Assert.Equal(alone, Detector(null, mode).Detect(options, EmissionFixtures.Snapshot)!.MethodLocalAnalysis);
+        Assert.Equal(alone, Detector(mode).Detect(options, EmissionFixtures.Snapshot, Last).MethodLocalAnalysis);
         Assert.Equal([FinalWasmOptimization.O2], _capabilities.ArgumentsOf<IManagedOptimizationModeResolver>());
     }
 
     [Fact]
     public void NeedsOptionsAndMetadata()
     {
-        Assert.Throws<ArgumentNullException>(() => Detector(null).Detect(null!, EmissionFixtures.Snapshot));
-        Assert.Throws<ArgumentNullException>(() => Detector(null).Detect(Options, null!));
+        Assert.Throws<ArgumentNullException>(() => Detector().Detect(null!, EmissionFixtures.Snapshot, Last));
+        Assert.Throws<ArgumentNullException>(() => Detector().Detect(Options, null!, Last));
+        Assert.Throws<ArgumentNullException>(() => Detector().Detect(Options, EmissionFixtures.Snapshot, null!));
     }
 
-    private CompilationInputDetector Detector(byte[]? kept, ManagedOptimizationMode mode = ManagedOptimizationMode.Development) =>
-        new(_capabilities.Of<ICompilationInputReader>(Current), _capabilities.Of<IUnitInputsLoader>(kept),
-            _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IInputChangeReportWriter>("one removed\n"),
+    private CompilationInputDetector Detector(ManagedOptimizationMode mode = ManagedOptimizationMode.Development) =>
+        new(_capabilities.Of<ICompilationInputReader>(Current), _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IInputChangeReportWriter>("one removed\n"),
             _capabilities.Of<IManagedOptimizationModeResolver>(mode));
 }

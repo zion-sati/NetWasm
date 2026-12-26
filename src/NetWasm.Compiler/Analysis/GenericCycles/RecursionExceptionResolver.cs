@@ -27,7 +27,7 @@ internal sealed class RecursionExceptionResolver(
     public MethodInstanceModel Resolve()
     {
         // ".ctor" names only instance constructors; the type initializer is ".cctor".
-        var constructor = _typeFinder.FindType("System.TypeLoadException").Methods
+        var constructor = _typeFinder.FindType("System.TypeLoadException", "a generic type that expands without end").Methods
             .Select(_methods.GetMethod)
             .Where(static method => method.Name == ".ctor")
             .ContractMember(static method => method.Signature.ParameterTypes.AsSpan().SequenceEqual([CliValueKind.ManagedReference]),

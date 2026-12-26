@@ -3,10 +3,11 @@
 
 using System;
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Wasm.Emission;
 
@@ -43,6 +44,10 @@ public sealed record WasmNativeCallbackSupportArtifact(
     // The unmanaged calli trampolines the object defines (issue 226), which follow the
     // callback getters among the temporary runtime exports.
     public ImmutableArray<string> Trampolines { get; init; } = [];
+
+    // The trampolines that ask whether a pointer is a managed delegate's. After the native link, native code's own
+    // indirect calls with their signatures go through them.
+    public ImmutableArray<string> AskingTrampolines { get; init; } = [];
 }
 
 public sealed record WasmModuleEmissionResult(
@@ -53,15 +58,23 @@ public sealed record WasmModuleEmissionResult(
 {
     public ImmutableArray<WasmFunctionImport> FunctionImports { get; init; } = [];
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
-    // The modules [WasmImportLinkage] imports name; the host supplies them.
-    public ImmutableArray<string> ImportModules { get; init; } = [];
+    // The functions [WasmImportLinkage] imports name; the host supplies them unchanged.
+    public ImmutableArray<HostImportIdentity> UnchangedImports { get; init; } = [];
     public ImmutableArray<string> RuntimeFeatures { get; init; } = [];
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
+    // The first elements of a barebones module's function table, which the program's own functions take; element 0 is empty.
+    public int FunctionTableSize { get; init; } = 1;
     // Binds the module to its symbols sidecars (issue 225).
     public string BuildId { get; init; } = "";
     // Which function each method compiled to, for code splitting to cut the module by method
     // (docs/code-splitting.md).
     internal Planning.FunctionIndexMap? FunctionIndices { get; init; }
+
+    // What the module of a hot-reload build is made of; none in another.
+    internal Results.ModuleParts? Parts { get; init; }
+
+    // The functions the module has, imported ones included.
+    internal int FunctionCount { get; init; }
 }
 
 internal interface IWasmModuleEmitter

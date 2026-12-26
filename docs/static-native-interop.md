@@ -121,13 +121,16 @@ constructors must not re-enter managed code.
 | --- | --- |
 | Scalars | `sbyte`/`byte`, `short`/`ushort`, `int`/`uint`, `long`/`ulong`, `float`/`double`, `nint`/`nuint`, unmanaged pointers, and `void` results |
 | By-reference values | Scalar `ref`/`out`; native code must not retain the address |
-| Aggregates | Unmanaged sequential or explicit structs and unions by value, including nested, packed, fixed-buffer, padded, and qualified empty-root layouts; with runtime marshalling, structs holding `bool` or `char` in the native layout described below |
-| Arrays | Qualified counted input, output, and in-out arrays with explicit count/capacity and call-scoped caller-owned storage |
-| Strings | Source-generated UTF-8 input marshalling, including null, empty, non-ASCII, and embedded NUL; with a raw `DllImport`, desktop .NET's runtime marshalling of `string` arguments and results (UTF-8 or UTF-16) |
+| Aggregates | Unmanaged sequential or explicit structs and unions by value, including nested, packed, fixed-buffer, padded, and qualified empty-root layouts; with runtime marshalling, structs holding `bool`, `char`, `string` or a delegate in the native layout described below |
+| Arrays | Qualified counted input, output, and in-out arrays with explicit count/capacity and call-scoped caller-owned storage; with `LibraryImport`, also arrays whose elements .NET's generated code converts, such as `bool[]` and `string[]`; with a raw `DllImport`, the arrays below |
+| Strings | Source-generated UTF-8 marshalling, as input, including null, empty, non-ASCII, and embedded NUL, and by `ref`; with a raw `DllImport`, desktop .NET's runtime marshalling of `string` arguments and results, strings by reference, in structs and in arrays, and `StringBuilder` arguments (UTF-8 or UTF-16) |
 | Handles | `SafeHandle` inputs borrowed with call lifetime protection; with `LibraryImport`, `SafeHandle` results, `out` and `ref` parameters, which .NET's `SafeHandleMarshaller` constructs from the handle type's public parameterless constructor; with a raw `DllImport`, desktop .NET's runtime marshalling of `SafeHandle` and `CriticalHandle` arguments, results, `out` and `ref` parameters, and `HandleRef` arguments |
-| Raw `DllImport` arrays | Arrays of blittable elements, pinned for the call as desktop .NET pins them |
-| Callbacks | Static `UnmanagedCallersOnly` callbacks, named or address-taken, with explicit registration lifetime, taking and returning scalars, pointers and structs the C ABI lays out by value, as imports do |
-| Function pointers | Calls through `delegate* unmanaged`, to a native function or an `UnmanagedCallersOnly` method, with the shapes above |
+| Custom marshallers | With `LibraryImport`, types with a `[CustomMarshaller]`, stateless or stateful, named by `[MarshalUsing]` or `[NativeMarshalling]` |
+| Errors | `SetLastError = true` on `LibraryImport` and `DllImport`, read with `Marshal.GetLastPInvokeError()` ([errno](#errno)) |
+| Raw `DllImport` arrays | Arrays of blittable elements, pinned for the call as desktop .NET pins them, and [converted copies](#arrays-and-stringbuilder) of arrays of `bool`, `char`, `string` and structs that hold any of them |
+| Callbacks | Static `UnmanagedCallersOnly` callbacks, named or address-taken, with explicit registration lifetime, taking and returning scalars, pointers and structs the C ABI lays out by value, as imports do. An exception that leaves a callback ends the program: catch it in the callback |
+| Function pointers | Calls through `delegate* unmanaged`, to a native function or an `UnmanagedCallersOnly` method, with the shapes above; and [delegates over a native function](#delegates-over-a-native-function) |
+| Delegates | Raw `DllImport` parameters and results, and `Marshal.GetFunctionPointerForDelegate<TDelegate>`: [native pointers to a delegate](#native-pointers-to-a-delegate) |
 | Calling conventions | Those .NET accepts on its 64-bit platforms, each the C ABI: the default, `Cdecl`, `Stdcall` and `Thiscall`, with `SuppressGCTransition` or `MemberFunction`, on imports, callbacks and function pointers |
 
 The full layout, ownership, cache, and target-width rules remain in the
@@ -266,12 +269,30 @@ Both need raw WebAssembly output: a `JsModule`, or an executable with
 stops with NWSDK087. Module names that start with `netwasm` or `wasi` are
 reserved.
 
+## errno
+
+With `SetLastError = true`, the call starts with the C library's `errno` at zero
+and its value when the function returns becomes `Marshal.GetLastPInvokeError()`,
+as on .NET. `Marshal.GetLastSystemError()` and `SetLastSystemError()` read and
+write `errno` itself.
+
+The numbers are the C library's own, as .NET gives them on every platform. NetWasm
+links Emscripten's C library, which does not number its errors as Linux does:
+`ENOENT` is 44, not 2. Compare with the names in the C library's `errno.h`, not
+with Linux's numbers. `Marshal.GetPInvokeErrorMessage()` and `Win32Exception` give
+the C library's text for a number (`strerror`), which a program links only when it
+asks for it.
+
+A `DllImport` in an assembly with `[DisableRuntimeMarshalling]` cannot set it, as
+on .NET, where the call throws `MarshalDirectiveException`: the build stops with
+NW1012. `LibraryImport` can.
+
 ## Deliberate exclusions
 
 The static profile does not provide dynamic loading, runtime symbol lookup,
-varargs, broad runtime/reflection marshalling, arbitrary custom marshallers,
-`SetLastError`, the `Fastcall` and `Swift` calling conventions, native threads,
-direct C++ ABI, or C++ exceptions crossing managed frames.
+varargs, broad runtime/reflection marshalling, the `Fastcall` and `Swift`
+calling conventions, native threads, direct C++ ABI, or C++ exceptions crossing
+managed frames.
 
 `NativeLibrary` is there for libraries that probe for their native library, and
 answers as .NET does for a library that is not there: `Load` throws
@@ -301,7 +322,7 @@ address. A `string` result is decoded from its NUL-terminated buffer (UTF-8, or
 UTF-16 under `CharSet.Unicode` or `LPWStr`) and the buffer freed with
 `Marshal.FreeCoTaskMem`, so a function returning memory from `malloc` works as
 on desktop .NET; a null pointer is a null string.
-A struct that holds a `bool` or `char`, at any depth, passes as desktop .NET's
+A struct that holds a `bool`, `char` or `string`, at any depth, passes as desktop .NET's
 runtime marshalling lays it out natively on Unix: each field at its C alignment
 (capped by `Pack`, or at its `FieldOffset`), `bool` as a 4-byte `BOOL` or one
 byte with `[MarshalAs(UnmanagedType.U1)]`, `char` as one ANSI byte or, when the
@@ -310,8 +331,13 @@ nested structs in their own native layout. The struct, its nested structs and
 its enums may come from any assembly. By value the native copy is only
 read, by reference it is copied back after the call (an `out`-only copy starts
 at zero), and a struct result converts from the copy the function returns. A
-struct with a field of a reference type, or a `[MarshalAs]` that sizes a fixed
-array or string, fails where reached.
+`string` field is a pointer to a native copy, UTF-8 or, under `LPWStr` or the
+struct's `CharSet.Unicode`, UTF-16, and the string each pointer names after the
+call is freed with `Marshal.FreeCoTaskMem`. So a function that puts another
+string in a `ref` struct frees the one it replaces and allocates with `malloc`,
+as does one that returns a struct with a string. A [delegate](#native-pointers-to-a-delegate)
+field is a function pointer. A struct with another field of a reference type, or
+a `[MarshalAs]` that sizes a fixed array or string, fails where reached.
 A struct that holds a `bool` or `char` also has this native layout for
 `Marshal.SizeOf`, `OffsetOf`, `StructureToPtr`, `PtrToStructure` and
 `DestroyStructure`, as on desktop .NET, whichever assembly calls them:
@@ -340,28 +366,151 @@ These members also convert what desktop .NET converts on Unix:
   characters as ANSI bytes unless the structure is Unicode. A shorter array
   throws `ArgumentException`, a null one writes zeros, and `PtrToStructure`
   reads a new array of `SizeConst` elements.
-- A delegate field converts when it is null. A fixed buffer of `bool` or ANSI
+- An embedded formatted class and the structures of a `ByValArray` convert in
+  place, by the same rules.
+- A delegate field is a [function pointer](#native-pointers-to-a-delegate), and
+  one read back is a delegate that calls it. The structure's native copy does not
+  keep the delegate alive. A field of type `Delegate` or `MulticastDelegate` names
+  no signature: it converts when it is null and otherwise throws
+  `PlatformNotSupportedException`, as does a delegate type whose signature native
+  code cannot call. A fixed buffer of `bool` or ANSI
   `char` converts its first element only, and one of UTF-16 `char`s copies
   whole, here and in a struct passed to a P/Invoke, as desktop .NET does.
 
 A field desktop .NET rejects (an `object`, an array without `ByValArray`, a
 `StringBuilder`, a class without layout) makes `SizeOf` and `OffsetOf` throw
-`ArgumentException` and the converting members `TypeLoadException`. An embedded
-formatted class, a non-null delegate and an array of structures throw
-`PlatformNotSupportedException`.
+`ArgumentException` and the converting members `TypeLoadException`.
 A call through an unmanaged function pointer (`delegate* unmanaged`) in such an
 assembly marshals as desktop .NET's runtime marshalling does at an unmanaged
 `calli`, which is as a raw `DllImport` without attributes: `bool` as a `BOOL`,
-`char` and `string` as ANSI (UTF-8), and a struct that holds a `bool` or `char`
-as its native copy, by value and as a result. A function pointer's signature
+`char` and `string` as ANSI (UTF-8), and a struct that holds a `bool`,
+`char` or `string` as its native copy, by value and as a result. A function pointer's signature
 carries no `[MarshalAs]`, `[In]` or `[Out]`.
-It rejects the rest of what desktop .NET's runtime marshalling would convert:
-strings by reference, `StringBuilder`, delegates, other classes, and arrays
-whose elements need conversion.
-Callback arrays, byrefs, handles, callback-valued parameters or
-results, function pointers with another calling convention, and
-delegate-to-native-pointer conversion are also outside the profile. These exclusions are compile-time failures rather
+A raw `DllImport` rejects the rest of what desktop .NET's runtime marshalling
+would convert: generic delegate types, other classes, arrays by reference and
+custom marshalers.
+`UnmanagedCallersOnly` methods with arrays, byrefs, handles or
+callback-valued parameters or results, and function pointers with another calling convention are also
+outside the profile. These exclusions are compile-time failures rather
 than silent ABI guesses.
+
+### Delegates over a native function
+
+`Marshal.GetDelegateForFunctionPointer<TDelegate>` makes a delegate that calls
+the native function a pointer names, as a function table of a C library gives
+it. A call marshals as a raw `DllImport` with the delegate's signature does,
+with the parameters' `[In]`, `[Out]` and `[MarshalAs]`, and
+`[UnmanagedFunctionPointer]` on the delegate type sets the calling convention,
+`CharSet` and `SetLastError`.
+
+As on .NET, two delegates over one function are equal, their `Target` is
+`null`, and `Marshal.GetFunctionPointerForDelegate` gives the pointer back. A
+null pointer throws `ArgumentNullException`, and a generic delegate type, such
+as `Func<int, int>`, `ArgumentException`: declare a delegate type of your own.
+
+The overload that takes a `Type` throws `PlatformNotSupportedException`.
+
+### Native pointers to a delegate
+
+A raw `DllImport` takes a delegate where the C function takes a function pointer,
+lambdas that capture variables and instance methods included:
+
+```csharp
+delegate int Compare(ref int a, ref int b);
+
+[DllImport("mylib")]
+static extern void sort_ints(int[] values, int count, Compare compare);
+
+sort_ints(values, values.Length, (ref int a, ref int b) => b.CompareTo(a));
+```
+
+A null delegate is a null pointer. The delegate stays alive until the call
+returns. A `ref` or `out` delegate and a delegate result work too: the pointer
+native code gives back becomes a delegate that calls it. So do delegates in the
+fields of a struct, as C libraries take a table of callbacks. Native code that
+keeps the struct keeps only pointers: hold the delegates yourself.
+
+`Marshal.GetFunctionPointerForDelegate<TDelegate>` gives the same pointer as an
+`IntPtr`, for a `LibraryImport`, or for native code that keeps it.
+
+As on .NET:
+
+- A delegate has one pointer for its lifetime, and
+  `GetDelegateForFunctionPointer` turns that pointer back into the same
+  delegate.
+- The pointer does not keep the delegate alive. Hold a reference for as long as
+  native code may call it. Calling the pointer of a collected delegate ends the
+  program.
+- An exception that leaves the delegate ends the program.
+- A null delegate throws `ArgumentNullException` and a generic delegate type
+  `ArgumentException`.
+
+Any number of delegates can have pointers at once: only memory limits them.
+
+The delegate's parameters and result can be numbers, pointers, enums, `bool`,
+`char`, `string`, other delegates and structs that a P/Invoke can pass, each also
+by `ref`, `in` or `out`, and a parameter can be an array of such values, structs
+or strings. They convert as on .NET, with the parameters' `[In]`, `[Out]` and
+`[MarshalAs]` and the delegate type's `[UnmanagedFunctionPointer]`:
+
+- A `string` parameter is a copy of the text native code passes, which stays
+  native code's, and so are the strings of a struct or an array. A `ref string`
+  and the strings of a `ref` struct or an `[In, Out]` array are freed when the
+  delegate returns, and the ones it leaves there replace them. A `string` result
+  is new memory that native code frees with `free`.
+- An array is a new managed array of as many elements as its `[MarshalAs]` says:
+  `SizeConst`, plus the value of the parameter `SizeParamIndex` names. With
+  neither it has one element, and a null pointer is a null array. What the
+  delegate writes to it goes back only with `[Out]`, as `[In, Out]` for both.
+- A `ref` parameter that needs a conversion is a copy, written back when the
+  delegate returns.
+
+A delegate type with a class, an array by reference or an array result in its
+signature, or a calling convention that is not C's, throws
+`PlatformNotSupportedException`, and as a `DllImport` parameter fails the build. The overload that takes a plain
+`Delegate` throws too, because its type is not known when the program is built,
+and the build warns with [NW1029](diagnostics.md).
+
+The pointer works for code linked into the module. JavaScript cannot call it
+through the module's function table.
+
+### Arrays and `StringBuilder`
+
+A raw `DllImport` in an assembly that keeps runtime marshalling converts these
+arguments as desktop .NET does on Unix:
+
+- A `string` by reference passes the address of a pointer to a native copy,
+  UTF-8 or UTF-16 as a `string` argument's is chosen. After the call the string
+  that pointer names becomes the caller's, and its memory is freed with
+  `Marshal.FreeCoTaskMem`, so a function that puts another string there
+  allocates it with `malloc` and frees the one it replaces. With `[In]` the
+  caller's string stays; an `out` pointer starts at null.
+- A `StringBuilder` passes a buffer with room for its capacity and a
+  terminator, holding its text. After the call its text is what the buffer
+  holds before the first NUL. With `[In]` the builder stays as it was, and with
+  `[Out]` alone the buffer starts empty.
+- An array of `bool` passes a copy of 4-byte `BOOL`s, or of bytes with
+  `ArraySubType = UnmanagedType.U1` or `I1`. An array of `char` passes a UTF-8
+  copy, or under `CharSet.Unicode` or `ArraySubType = UnmanagedType.U2` the
+  array itself, pinned. An array of `string` passes a copy of pointers to
+  native strings, UTF-8 or, under `CharSet.Unicode` or `LPWStr`, UTF-16. An
+  array of structs that hold a `bool`, `char` or `string` passes a copy in their
+  native layout.
+- A copied array goes in, and comes back only with `[Out]`, as `[In, Out]` for
+  both. The strings a native function puts in an array of `string` are freed as
+  above.
+
+```csharp
+[DllImport("text")]
+static extern int describe(int code, StringBuilder text, int capacity);
+
+[DllImport("text")]
+static extern int toggle([In, Out] bool[] flags, int count);
+```
+
+A null argument passes a null pointer. Native code must not keep the address of
+a copy. An `ArraySubType` or `[MarshalAs]` the position cannot take stops the
+build with NW1012.
 
 As on CoreCLR, a NUL follows every string's characters, so a string pinned with
 `fixed (char* p = text)`, or by `LibraryImport`'s UTF-16 marshalling, reaches

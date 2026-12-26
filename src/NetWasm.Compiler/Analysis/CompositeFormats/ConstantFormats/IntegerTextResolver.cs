@@ -32,7 +32,7 @@ internal sealed class IntegerTextResolver(
     public MethodInstanceModel Resolve(CliTypeIdentity integer) =>
         _texts.GetOrAdd(integer.CanonicalName, _ =>
         {
-            var text = _types.FindType(StringHelperType).Methods
+            var text = _types.FindType(StringHelperType, "an integer in a formatted string").Methods
                 .Select(_methods.GetMethod)
                 .ContractMember(method => method.Name == "Text" &&
                     method.Signature.ParameterSignatureTypes[0].CanonicalName == integer.CanonicalName, StringHelperType, "Text",

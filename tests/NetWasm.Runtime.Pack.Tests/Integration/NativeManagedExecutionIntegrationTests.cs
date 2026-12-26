@@ -4,13 +4,13 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Runtime.Pack.Composition;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
@@ -122,6 +122,40 @@ public sealed class NativeManagedExecutionIntegrationTests
     public void ExecutesRawHandleAndArrayMarshallingAfterDesktopOracle(string target, bool lto)
         => Execute(target, lto, generated: true, rawMarshalling: true);
 
+    // Raw DllImports whose strings by reference, StringBuilders, arrays of bool, char, strings and structs, and structs with strings convert.
+    [Theory]
+    [InlineData("wasm32", false)]
+    [InlineData("wasm32", true)]
+    [InlineData("wasm64", false)]
+    [InlineData("wasm64", true)]
+    [Trait("Category", "NativeConvertedMarshallingIntegration")]
+    public void ConvertsStringsBuildersAndArraysAfterDesktopOracle(string target, bool lto)
+        => Execute(target, lto, generated: true, convertedMarshalling: true);
+
+    // SetLastError on DllImport and LibraryImport: the C library's errno, its own numbers and text, through
+    // plain and converted signatures. The C file names Linux's errors, which macOS's errno.h does not all have.
+    [Theory]
+    [InlineData("wasm32", false)]
+    [InlineData("wasm32", true)]
+    [InlineData("wasm64", false)]
+    [InlineData("wasm64", true)]
+    [Trait("Category", "NativeLastErrorIntegration")]
+    public void KeepsTheNativeErrnoOfImportsThatSetLastErrorAfterDesktopOracle(string target, bool lto)
+    {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "macOS's errno.h lacks some of Linux's names.");
+        Execute(target, lto, generated: true, lastErrors: true);
+    }
+
+    // Native functions the program gets only as pointers, called through delegates (Marshal.GetDelegateForFunctionPointer).
+    [Theory]
+    [InlineData("wasm32", false)]
+    [InlineData("wasm32", true)]
+    [InlineData("wasm64", false)]
+    [InlineData("wasm64", true)]
+    [Trait("Category", "NativeDelegateIntegration")]
+    public void CallsNativePointersThroughDelegatesAfterDesktopOracle(string target, bool lto)
+        => Execute(target, lto, generated: true, nativeDelegates: true);
+
     // C variadic functions called through fixed-signature overloads, as SQLitePCLRaw calls sqlite3_config: the
     // archive's Wasm objects, or its LLVM bitcode under LTO, give each function its type, and every overload passes its
     // variadic arguments in a buffer laid out as Wasm's C ABI lays them out, so all of them share one import.
@@ -212,7 +246,10 @@ public sealed class NativeManagedExecutionIntegrationTests
         bool simd = false,
         bool unmanagedCalls = false,
         bool nativeRuntime = false,
-        bool legacyExceptions = false)
+        bool legacyExceptions = false,
+        bool lastErrors = false,
+        bool convertedMarshalling = false,
+        bool nativeDelegates = false)
     {
         var providerlessCallbacks = callbackOnly || callbackFailure;
         using var temporary = new TemporaryDirectory();
@@ -235,6 +272,18 @@ public sealed class NativeManagedExecutionIntegrationTests
         if (variadic)
         {
             cell += "-variadic";
+        }
+        if (lastErrors)
+        {
+            cell += "-last-errors";
+        }
+        if (convertedMarshalling)
+        {
+            cell += "-converted-marshalling";
+        }
+        if (nativeDelegates)
+        {
+            cell += "-native-delegates";
         }
         if (callbacks)
         {
@@ -280,7 +329,7 @@ public sealed class NativeManagedExecutionIntegrationTests
             : Path.Combine(
                 AppContext.BaseDirectory,
                 "IntegrationAssets",
-                nativeRuntime ? "native-runtime-mule.c" : namedCallbacks ? "named-callback-mule.c" : "native-mule.c");
+                nativeRuntime ? "native-runtime-mule.c" : nativeDelegates ? "native-delegate-mule.c" : convertedMarshalling ? "native-converted-mule.c" : lastErrors ? "native-last-error-mule.c" : namedCallbacks ? "named-callback-mule.c" : "native-mule.c");
         var objectPath = Path.Combine(cell, "mule.o");
         var archive = Path.Combine(cell, "libmule.a");
         if (!providerlessCallbacks)
@@ -288,6 +337,11 @@ public sealed class NativeManagedExecutionIntegrationTests
             var compile = ImmutableArray.Create("--target=" + target + "-unknown-emscripten", "-O2", "-ffreestanding",
                 "-ffunction-sections", "-fdata-sections", "-c", nativeSource!, "-o", objectPath);
             if (lto) compile = compile.Add("-flto");
+            if (lastErrors || convertedMarshalling || nativeDelegates)
+            {
+                compile = compile.AddRange("-isystem",
+                    Path.Combine(emsdk!, "upstream", "emscripten", "cache", "sysroot", "include"));
+            }
             if (simd) compile = compile.Add("-msimd128");
             // Emscripten's flags for Wasm exception handling and setjmp/longjmp, in either encoding.
             ImmutableArray<string> exceptions = ["-fwasm-exceptions", "-mllvm", "-wasm-enable-eh", "-mllvm", "-wasm-enable-sjlj",
@@ -321,6 +375,9 @@ public sealed class NativeManagedExecutionIntegrationTests
                 callbacks ? "CallbackNativeMule.cs.txt" : safeHandles ? "SafeHandleNativeMule.cs.txt" :
                 rawMarshalling ? "RawMarshallingNativeMule.cs.txt" :
                 variadic ? "VariadicNativeMule.cs.txt" :
+                lastErrors ? "LastErrorNativeMule.cs.txt" :
+                nativeDelegates ? "NativeDelegateNativeMule.cs.txt" :
+                convertedMarshalling ? "ConvertedMarshallingNativeMule.cs.txt" :
                 arraysUtf8 ? "ArrayUtf8NativeMule.cs.txt" :
                 aggregateProfile ? "AggregateProfileNativeMule.cs.txt" : aggregates ? "AggregateNativeMule.cs.txt" :
                 generated ? "GeneratedNativeMule.cs.txt" : "NativeMule.cs.txt");
@@ -358,7 +415,8 @@ public sealed class NativeManagedExecutionIntegrationTests
             {
                 assembly = generated
                     ? CompileAndExecuteDesktopOracle(assets.Root, run, sourcePath, nativeSource!, optimizedCil, commands,
-                        runtimeMarshalling: rawMarshalling || variadic)
+                        runtimeMarshalling: rawMarshalling || variadic || lastErrors || convertedMarshalling || nativeDelegates,
+                        generatesSources: !rawMarshalling && !variadic && !convertedMarshalling && !nativeDelegates)
                     : optimizedCil
                         ? assets.CompileOptimizedUnsafeSource("NativeMuleOptimized", source)
                         : assets.CompileUnsafeSource("NativeMuleDebug", source);
@@ -379,7 +437,7 @@ public sealed class NativeManagedExecutionIntegrationTests
             {
                 NativeArchives = variadic ? [("mule", archive)] : [],
             });
-            Assert.Equal(providerlessCallbacks ? 0 : variadic ? 2 : nativeRuntime ? 9 : unmanagedCalls ? 10 : namedCallbacks ? 1 : callbacks ? 15 : safeHandles ? 7 : rawMarshalling ? 53 : arraysUtf8 ? 7 :
+            Assert.Equal(providerlessCallbacks ? 0 : variadic ? 2 : lastErrors ? 12 : nativeDelegates ? 9 : convertedMarshalling ? 18 : nativeRuntime ? 9 : unmanagedCalls ? 10 : namedCallbacks ? 1 : callbacks ? 15 : safeHandles ? 7 : rawMarshalling ? 53 : arraysUtf8 ? 7 :
                     aggregateProfile ? 19 : aggregates ? 4 : 14,
                 compilation.NativeImports.Length);
             Assert.DoesNotContain(compilation.NativeImports, import => import.LibraryName == "unused");
@@ -414,6 +472,20 @@ public sealed class NativeManagedExecutionIntegrationTests
                 Assert.Empty(support.Callbacks);
                 Assert.Equal(["netwasm_calli_ii", "netwasm_calli_ip", "netwasm_calli_vpii"], support.Trampolines);
                 Assert.Equal(support.Trampolines, support.TemporaryRuntimeExports);
+                File.WriteAllBytes(callbackObject, support.ObjectBytes);
+            }
+            else if (nativeDelegates)
+            {
+                // A delegate's stub calls its pointer as an unmanaged function pointer is called: one trampoline for each C
+                // ABI signature of the seventeen delegate types. The five that native code calls have a callback each, and one more
+                // finds which of them a pointer means, which their signatures' trampolines ask.
+                var support = Assert.IsType<WasmNativeCallbackSupportArtifact>(compilation.NativeCallbackSupport);
+                Assert.Equal(6, support.Callbacks.Length);
+                Assert.Equal(["netwasm_calli_ddfl", "netwasm_calli_i", "netwasm_calli_ii", "netwasm_calli_iii", "netwasm_calli_iip",
+                    "netwasm_calli_ip", "netwasm_calli_ipi", "netwasm_calli_p", "netwasm_calli_ppip", "netwasm_calli_v", "netwasm_calli_vp", "netwasm_calli_vpipp", "netwasm_calli_vpp"], support.Trampolines);
+                Assert.Equal(["netwasm_calli_iii", "netwasm_calli_iip", "netwasm_calli_ppip", "netwasm_calli_vpipp", "netwasm_calli_vpp"], support.AskingTrampolines);
+                Assert.Equal([.. support.Callbacks.Select(callback => callback.RuntimeGetterExportName!), .. support.Trampolines],
+                    support.TemporaryRuntimeExports);
                 File.WriteAllBytes(callbackObject, support.ObjectBytes);
             }
             else if (callbacks || namedCallbacks || providerlessCallbacks)
@@ -462,6 +534,7 @@ public sealed class NativeManagedExecutionIntegrationTests
                         callbackSupport.TemporaryApplicationExports,
                         callbackSupport.TemporaryRuntimeExports,
                         callbackSupport.Trampolines,
+                        callbackSupport.AskingTrampolines,
                     },
                 }
                 : new
@@ -489,7 +562,7 @@ public sealed class NativeManagedExecutionIntegrationTests
                 NativeLibraries = providerlessCallbacks
                     ? []
                     : [new("mule", target, archive), new("unused", target, Path.Combine(cell, "missing-unused.a"))],
-                NativeCallbackObjectPath = callbacks || namedCallbacks || providerlessCallbacks || unmanagedCalls || rawMarshalling
+                NativeCallbackObjectPath = callbacks || namedCallbacks || providerlessCallbacks || unmanagedCalls || rawMarshalling || nativeDelegates
                     ? callbackObject
                     : null,
             };
@@ -561,6 +634,9 @@ public sealed class NativeManagedExecutionIntegrationTests
                     [Path.Combine(AppContext.BaseDirectory, "IntegrationAssets", "native-mule-runner.mjs"),
                         assets.Root, target, manifestPath, module, observation, internalExportsPath,
                         nativeRuntime ? "native-runtime" :
+                        lastErrors ? "last-errors" :
+                        nativeDelegates ? "native-delegates" :
+                        convertedMarshalling ? "converted-marshalling" :
                         unmanagedCalls ? "unmanaged-calls" :
                         variadic ? "variadic" :
                         callbackFailure ? "callback-failure" :
@@ -653,9 +729,11 @@ public sealed class NativeManagedExecutionIntegrationTests
         }
     }
 
-    // A fixture of raw DllImports keeps runtime marshalling, which the others disable, and has no generated sources.
+    // A fixture with raw DllImports that need it keeps runtime marshalling, which the others disable; only one with
+    // LibraryImports has generated sources.
     private static string CompileAndExecuteDesktopOracle(string repository, string run, string source,
-        string nativeSource, bool optimizedCil, CommandInvoker commands, bool runtimeMarshalling = false)
+        string nativeSource, bool optimizedCil, CommandInvoker commands, bool runtimeMarshalling = false,
+        bool generatesSources = true)
     {
         // Maintainer composition only. Ordinary SDK consumers never need a native compiler.
         var projectDirectory = Path.Combine(run, "desktop-generator");
@@ -681,7 +759,7 @@ public sealed class NativeManagedExecutionIntegrationTests
         var generatedSources = Directory.Exists(generatedDirectory)
             ? Directory.GetFiles(generatedDirectory, "*.cs", SearchOption.AllDirectories)
             : [];
-        Assert.Equal(runtimeMarshalling, generatedSources.Length == 0);
+        Assert.Equal(generatesSources, generatedSources.Length != 0);
         File.WriteAllText(Path.Combine(run, "desktop-receipt.json"), JsonSerializer.Serialize(new
         {
             AssemblySha256 = new Sha256ArtifactDigestCalculator().Calculate(assembly),

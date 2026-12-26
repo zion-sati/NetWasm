@@ -1,5 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 
 using System.Buffers;
 using System.Buffers.Text;
@@ -488,10 +489,9 @@ namespace System.Formats.Tar
                             return value;
                         }
 
-                        if (availableStart + TarHelpers.RecordSize > bufferSize)
+                        if ((availableStart - activeStart) + TarHelpers.RecordSize > bufferSize)
                         {
-                            // Not enough room in the buffer for another block-sized fill
-                            // and no newline found: line is too long (malformed).
+                            // Even after compaction, another block would not fit: the line is too long.
                             throw new InvalidDataException(SR.TarInvalidNumber);
                         }
 

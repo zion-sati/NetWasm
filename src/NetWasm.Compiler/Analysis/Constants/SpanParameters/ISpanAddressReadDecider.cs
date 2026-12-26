@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Analysis.Constants.SpanParameters;
 
 internal interface ISpanAddressReadDecider
 {
-    // Whether the ldarga at position is followed only by reads of the character span it addresses, which leave the
+    // Whether the ldarga at position is followed only by reads of the span it addresses, which leave the
     // parameter as its caller passed it.
     bool ReadsOnly(ImmutableArray<CilInstruction> instructions, int position);
 }

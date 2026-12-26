@@ -5,6 +5,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text.Json.Serialization;
 using NetWasm.Compiler.Core.JavaScriptInterop;
 
 namespace NetWasm.Compiler.Core;
@@ -131,25 +132,27 @@ public static class JavaScriptAsyncSignature
     }
 }
 
+// The functions that settle an async import and read an async export's task. They are named after the import
+// (IJavaScriptImportNamer) or the export, never after a metadata token, which adding an unrelated method shifts.
 public static class JavaScriptAsyncAbiNames
 {
-    public static string Resolve(EntityKey method) =>
-        $"netwasm.async.import.resolve.{method.Assembly.Name}.{method.MetadataToken:x8}";
+    public static string Resolve(string importName) =>
+        $"netwasm.async.import.resolve.{importName}";
 
-    public static string Reject(EntityKey method) =>
-        $"netwasm.async.import.reject.{method.Assembly.Name}.{method.MetadataToken:x8}";
+    public static string Reject(string importName) =>
+        $"netwasm.async.import.reject.{importName}";
 
-    public static string Cancel(EntityKey method) =>
-        $"netwasm.async.import.cancel.{method.Assembly.Name}.{method.MetadataToken:x8}";
+    public static string Cancel(string importName) =>
+        $"netwasm.async.import.cancel.{importName}";
 
-    public static string ExportStatus(EntityKey method) =>
-        $"netwasm.async.export.status.{method.Assembly.Name}.{method.MetadataToken:x8}";
+    public static string ExportStatus(string exportName) =>
+        $"netwasm.async.export.status.{exportName}";
 
-    public static string ExportResult(EntityKey method) =>
-        $"netwasm.async.export.result.{method.Assembly.Name}.{method.MetadataToken:x8}";
+    public static string ExportResult(string exportName) =>
+        $"netwasm.async.export.result.{exportName}";
 
-    public static string ExportComplete(EntityKey method) =>
-        $"netwasm.async.export.complete.{method.Assembly.Name}.{method.MetadataToken:x8}";
+    public static string ExportComplete(string exportName) =>
+        $"netwasm.async.export.complete.{exportName}";
 }
 
 public sealed record JavaScriptAsyncMethodBinding(
@@ -395,6 +398,9 @@ public sealed record CanonicalAbiFunction(
     public string? ResourceName { get; init; }
 }
 
+// A core export of an asynchronous WIT function under its full canonical name: its `[async-lift]` start or its callback.
+public sealed record AsyncComponentExport(string Name, EntityKey Method);
+
 public sealed record ComponentBoundaryContract(
     string Package,
     string World,
@@ -403,9 +409,11 @@ public sealed record ComponentBoundaryContract(
 {
     public static ComponentBoundaryContract Empty { get; } = new("", "", [], []);
 
-    public ImmutableArray<(string Name, EntityKey Method)> AsyncExports { get; init; } = [];
+    public ImmutableArray<AsyncComponentExport> AsyncExports { get; init; } = [];
 
-    public bool IsEmpty => Imports.IsEmpty && Exports.IsEmpty && AsyncExports.IsEmpty;
+    // No WIT world is selected. A selected one may declare neither: asynchronous functions bind through the component
+    // built-ins, not through this contract.
+    public bool IsEmpty => World.Length == 0 && Imports.IsEmpty && Exports.IsEmpty;
 }
 
 /// <summary>
@@ -473,6 +481,9 @@ public sealed record HostInteropImport(
     // The assembly whose [JSImport] method this import is, so a build that supplies no module for it can name the
     // assembly that needs one.
     public string? DeclaringAssembly { get; init; }
+    // The JavaScript function, when the import's name in the module differs from it (IJavaScriptImportLinkNamer).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Function { get; init; }
 }
 
 public sealed record HostInteropExport(
@@ -504,11 +515,11 @@ public sealed record HostInteropCallback(
     ImmutableArray<string> Parameters,
     string Result);
 
+// IHostCallbackExportNamer names the export it is called through.
 public sealed record HostCallbackDeclaration(
     EntityKey ImportMethod,
     int ParameterIndex,
-    MethodInstanceModel Invoke,
-    string ExportName);
+    MethodInstanceModel Invoke);
 
 // A synchronous [JSImport] whose parameters and result are primitive scalars
 // calls its host function directly: the arguments are the Wasm import's

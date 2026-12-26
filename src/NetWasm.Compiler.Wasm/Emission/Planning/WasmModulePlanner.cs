@@ -76,9 +76,13 @@ internal sealed class WasmModulePlanner(
         var stackTraceMethods = _stackTraceFrames.Plan(request, definitions);
         var functions = new DefinedFunctions(
             definitions,
+            !request.Barebones,
             calledIntrinsics.Contains(RuntimeIntrinsic.ExceptionDispatchPreserved),
             _delegateInvokes.Find(request),
-            _sharedDispatches.Plan(request.DispatchCallSites.Values));
+            _sharedDispatches.Plan(request.DispatchCallSites.Values))
+        {
+            VerifiesProofs = request.VerifyProofs,
+        };
         var allocation = _functionIndices.Allocate(imports, functions);
         var plan = new WasmModulePlan(
             selection,

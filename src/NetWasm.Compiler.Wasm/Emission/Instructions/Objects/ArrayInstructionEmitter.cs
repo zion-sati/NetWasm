@@ -66,8 +66,8 @@ internal sealed class ArrayInstructionEmitter(
         var elementType = types.Resolve(request.Instruction, request.Header.MethodInstance);
         var arrayType = CliTypeIdentity.SzArray(elementType);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(lengthLocal))));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(typeLayouts.GetObjectLayout(arrayType).TypeId)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(typeLayouts.GetObjectLayout(elementType).TypeId)));
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(arrayType).TypeId, wide: false));
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(elementType).TypeId, wide: false));
         if (elementType.StackKind != CliValueKind.ManagedReference)
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(values.GetValueLayout(elementType).Size)));
@@ -269,7 +269,7 @@ internal sealed class ArrayInstructionEmitter(
         if (typeLayouts.GetObjectLayout(ObjectType, out var objectLayout))
         {
             EmitElementTypeId(code, arrayLocal);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(objectLayout.TypeId)));
+            code.Write(WasmInstruction.Constant(objectLayout.TypeId, wide: false));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32NotEqual));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32And));
         }
@@ -390,10 +390,7 @@ internal sealed class ArrayInstructionEmitter(
                 WasmInstructionOperand.Memory(
                     2,
                     (uint)objects.ArrayElementTypeIdOffset)));
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(
-                    typeLayouts.GetObjectLayout(elementType).TypeId)));
+            code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(elementType).TypeId, wide: false));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
             code.Write(WasmInstruction.WithOperand(

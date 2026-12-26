@@ -18,7 +18,8 @@ internal sealed class ExecutionPlannerFixture :
     IMethodRepository,
     IMethodInstanceResolver,
     ISymbolFormatter,
-    INullableTypeResolver
+    INullableTypeResolver,
+    IFieldRepository
 {
     internal static readonly AssemblyIdentity Assembly = new("ExecutionPlannerTests");
     internal static readonly CliTypeIdentity Scalar = CliTypeIdentity.FromStackKind(CliValueKind.I4);
@@ -28,6 +29,7 @@ internal sealed class ExecutionPlannerFixture :
     internal readonly Dictionary<CliTypeIdentity, TypeDefinitionModel> Definitions = [];
     internal readonly Dictionary<CliTypeIdentity, CliTypeIdentity> NullableTypes = [];
     internal readonly Dictionary<EntityKey, MethodInstanceModel> Methods = [];
+    internal readonly Dictionary<EntityKey, FieldDefinitionModel> Fields = [];
     internal readonly List<string> Lookups = [];
     internal readonly List<(EntityKey Key, CliGenericContext? Context)> Resolutions = [];
     internal readonly List<CliTypeIdentity> Recognitions = [];
@@ -39,7 +41,9 @@ internal sealed class ExecutionPlannerFixture :
     internal IMemberExecutionDemandClassifier DemandClassifier() => new MemberExecutionDemandClassifier(this);
 
     internal IMemberExecutionPlanner MemberPlanner() => MemberExecutionPlannerFactory.Create(
-        DemandClassifier(), this, this, this, this, this, this, this, this);
+        DemandClassifier(), this, this, this, this, this, this, this, this, this);
+
+    public FieldDefinitionModel GetField(EntityKey key) => Fields[key];
 
     public CliTypeIdentity? Resolve(CliTypeIdentity type) => NullableTypes.GetValueOrDefault(type);
 
@@ -150,7 +154,7 @@ internal sealed class ExecutionPlannerFixture :
         return Delegates.Contains(type);
     }
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Lookups.Add(fullName);
         return Types[fullName];

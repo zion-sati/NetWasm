@@ -7,5 +7,5 @@ namespace NetWasm.Compiler.Analysis.Ranges;
 internal interface IBranchNarrower
 {
     // Narrows the compared values' slots to what an edge's comparison allows; false when no values allow it.
-    bool Narrow(IntegerRange?[] slots, RangeValue[] compared, RangeComparison relation);
+    bool Narrow(RangeSlotsBuilder slots, RangeValue[] compared, RangeComparison relation);
 }

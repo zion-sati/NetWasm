@@ -69,9 +69,11 @@ public sealed class TypeSwitchFolderTests
         var bodies = new Bodies();
         _groups.Answers[analysis.Method.CanonicalName] = new([.. analysis.TypeSwitchGroups], []);
 
-        var folded = Folder().Fold(bodies.Request(Finished([], analysis)));
+        var ledger = Finished([], analysis);
+        var folded = Folder().Fold(bodies.Request(ledger));
 
         Assert.Equal([X], folded);
+        Assert.Equal([analysis.Method.CanonicalName], ledger.Folded);
         Assert.Same(_bodies.Folded, bodies.Methods[analysis.Method.Definition.Key]);
         Assert.Same(analysis.Body, _bodies.Source);
         Assert.Equal(analysis.TypeSwitchGroups, _bodies.Closed);

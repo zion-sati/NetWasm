@@ -212,6 +212,33 @@ test("preserves managed worker details separately from the remote JavaScript sta
   }
 });
 
+test("the program's exit ends the client with its code", async () => {
+  const envelope = {
+    category: "hostFailure", detail: null, message: "The program ended", operation: "session", stack: null,
+  };
+  for (const exitCode of [0, 3]) {
+    const { client, worker } = fixture();
+    worker.emit("message", ready());
+    await client.ready;
+    const waiting = client.invoke("add", [1, 2]);
+    worker.emit("message", failure(null, { error: { ...envelope, exitCode } }));
+    const ended = error => error instanceof NetWasmWorkerError && error.exitCode === exitCode;
+    await assert.rejects(waiting, ended);
+    // A call made later learns it too: nothing may have waited when the program ended.
+    await assert.rejects(client.invoke("add", [1, 2]), error => ended(error) && error.message === "worker session is closed");
+    assert.equal(worker.terminations, 1);
+  }
+  assert.equal(new NetWasmWorkerError("other").exitCode, null);
+  for (const exitCode of [null, "3", 1.5, undefined]) {
+    const { client, worker } = fixture();
+    worker.emit("message", ready());
+    await client.ready;
+    const pending = client.invoke("fail");
+    worker.emit("message", failure(1, { error: { ...envelope, exitCode } }));
+    await assert.rejects(pending, TypeError);
+  }
+});
+
 test("rejects malformed managed failure envelopes before exposing them to the page", async () => {
   const managed = { typeId: 7, typeName: null, message: "original", stackTrace: null };
   const envelope = {

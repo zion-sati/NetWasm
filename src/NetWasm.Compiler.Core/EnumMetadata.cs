@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Core;
 
@@ -20,12 +21,20 @@ public readonly record struct EnumMemberModel(string Name, ulong RawValue);
 public readonly record struct EnumMetadataLayout(
     EntityKey Type,
     CliTypeIdentity EnumType,
-    int TypeId,
-    int Address,
+    ProgramNumber TypeId,
+    ProgramNumber Address,
     CliTypeIdentity UnderlyingType,
     bool IsFlags,
     bool IsOpenDefinition,
-    ImmutableArray<EnumMetadataMemberLayout> Members);
+    ImmutableArray<EnumMetadataMemberLayout> Members)
+{
+    public EnumMetadataLayout(EntityKey type, CliTypeIdentity enumType, int typeId, int address, CliTypeIdentity underlyingType,
+        bool isFlags, bool isOpenDefinition, ImmutableArray<EnumMetadataMemberLayout> members)
+        : this(type, enumType, new ProgramNumber(ProgramNumberKind.Type, typeId), new ProgramNumber(ProgramNumberKind.EnumData, address),
+            underlyingType, isFlags, isOpenDefinition, members)
+    {
+    }
+}
 
 public readonly record struct EnumMetadataMemberLayout(
     string Name,

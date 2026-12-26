@@ -77,13 +77,34 @@ public sealed class FieldLoadReuseTests
             instruction.Operand is CilOperand.Entity { Key.MetadataToken: 0x04000001 or 0x04000003 or 0x04000004 or 0x04000005 }));
     }
 
+    // A do-while that starts with a read has it read once ahead of the loop where the loop keeps the value: not where a call
+    // or a store to another object's field may change it, and not where the loop does something else first.
+    [Theory]
+    [InlineData("b.X = 3; var r = 0; do { r += a.X; } while (r < 50); return r;", 1, 0)]
+    [InlineData("b.X = 3; var r = 0; do { a.X = a.X | r; r += 7; } while (r < 50); return r;", 1, 0)]
+    [InlineData("b.X = 3; var r = 0; do { r += a.X; Touch(); } while (r < 50); return r;", 0, 1)]
+    [InlineData("b.X = 3; var r = 0; do { r += a.X; b.X = r; } while (r < 50); return r;", 0, 1)]
+    [InlineData("b.X = 3; var r = 0; do { b.Y = r; r += a.X; Touch(); } while (r < 50); return r;", 0, 1)]
+    public void ALoopThatStartsWithAReadFindsItReadAlready(string statement, int ahead, int inside)
+    {
+        var code = Probe(statement, new()).Instructions;
+        var start = code.Where(static instruction => instruction.Operand is CilOperand.BranchTarget target && target.Offset < instruction.Offset)
+            .Min(static instruction => ((CilOperand.BranchTarget)instruction.Operand).Offset);
+        var reads = code.Where(static instruction => instruction.Operation == CilOperation.LoadField &&
+            instruction.Operand is CilOperand.Entity { Key.MetadataToken: 0x04000001 }).ToArray();
+
+        Assert.Equal((ahead, inside), (reads.Count(read => read.Offset < start), reads.Count(read => read.Offset >= start)));
+    }
+
     [Theory]
     [InlineData("if (c) a.X = 1; else a.X = 2; return 0;", 1)]
     [InlineData("if (a.X == 0) a.X = 16; else a.X--; return 0;", 1)]
     [InlineData("if (c) Holder.S = 1; else Holder.S = 2; return 0;", 1)]
     [InlineData("if (c) a.X = 1; else a.Y = 2; return 0;", 2)]
     [InlineData("if (c) a.X = 1; else b.X = 2; return 0;", 2)]
-    [InlineData("if (c) a.X = Next(); else a.X = 2; return 0;", 2)]
+    [InlineData("if (c) a.X = Step(); else a.X = 2; return 0;", 2)]
+    // Next always gives 7 and does nothing else, so its call goes ahead of this rule.
+    [InlineData("if (c) a.X = Next(); else a.X = 2; return 0;", 1)]
     public void ArmsStoringOneFieldStoreOnce(string statement, int stores)
     {
         var body = Probe(statement, new());
@@ -120,7 +141,7 @@ public sealed class FieldLoadReuseTests
                 "Twice", true, MethodSignatureModel.Create(CliValueKind.I4), 1),
             2, [], [.. code.Select((instruction, offset) => new CilInstruction(offset, offset + 1, instruction.Item1, instruction.Item2))]);
 
-        var result = FieldLoadReuserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new OneField(field), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), new FieldContainers(new NoTypes(), new OneField(field), new SlotDeclaredTypeReader(new ArgumentTypeReader())), new OneField(field),
+        var result = FieldLoadReuserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new OneField(field), new FieldStorageClassifier(), FieldStoreFixtures.Places(new NoTypes(), new OneField(field)), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), new FieldLoadKeyReader(FieldStoreFixtures.Containers(new NoTypes(), new OneField(field)), new FieldStorageClassifier()), new OneField(field),
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
                 new ExceptionalFlowFinder(), true)
             .Rewrite(body);
@@ -199,6 +220,9 @@ public sealed class FieldLoadReuseTests
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static int Next() => 7;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Step() => ++Holder.S;
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static int Id(Node node) => 5;

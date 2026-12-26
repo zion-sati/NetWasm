@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -37,7 +38,8 @@ internal sealed class SharedArrayTargetDataBuilder(
     ITypeDefinitionResolver typeDefinitions,
     ManagedTypeLayouts types,
     WasmTargetLayout target,
-    ManagedStaticDataBuildState state) : ISharedArrayTargetDataBuilder
+    ManagedStaticDataBuildState state,
+    IStaticDataAllocator allocator) : ISharedArrayTargetDataBuilder
 {
     // The vector, then the rank-one array with bounds and the rectangular ranks two and three.
     internal const int ShapeCount = 4;
@@ -65,7 +67,7 @@ internal sealed class SharedArrayTargetDataBuilder(
             {
                 continue;
             }
-            entries.Add((layout.TypeId, shapes[shape], elementId));
+            entries.Add((layout.TypeId.Value, shapes[shape], elementId));
         }
         entries.Sort((left, right) => left.Target.CompareTo(right.Target));
         var bytes = new byte[(ShapeCount + entries.Count * 3) * sizeof(int)];
@@ -80,11 +82,10 @@ internal sealed class SharedArrayTargetDataBuilder(
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at + 4), entries[index].Shared);
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at + 8), entries[index].Element);
         }
-        state.Cursor = ManagedTypeLayoutCompiler.Align(state.Cursor, Math.Max(sizeof(int), target.ObjectReferenceAlignment));
-        state.SharedArrayTargetsAddress = state.Cursor;
+        state.SharedArrayTargetsAddress = allocator.Allocate(new(StaticDataKind.SharedArrayTargets, ""), bytes.Length,
+            Math.Max(sizeof(int), target.ObjectReferenceAlignment));
         state.SharedArrayTargetCount = entries.Count;
-        state.Segments.Add(new DataSegment(state.Cursor, [.. bytes]));
-        state.Cursor += bytes.Length;
+        state.Segments.Add(new DataSegment(state.SharedArrayTargetsAddress, [.. bytes]));
     }
 
     // The shape index of an array type: 0 for a vector, else its rank.
@@ -118,11 +119,11 @@ internal sealed class SharedArrayTargetDataBuilder(
     {
         if (types.ConstructedObjects.TryGetValue(type, out var constructed))
         {
-            return constructed.TypeId;
+            return constructed.TypeId.Value;
         }
         return type.Shape is CliTypeShape.Named or CliTypeShape.Primitive &&
             types.Objects.TryGetValue(typeDefinitions.ResolveTypeIdentity(type).Key, out var named)
-                ? named.TypeId
+                ? named.TypeId.Value
                 : null;
     }
 }

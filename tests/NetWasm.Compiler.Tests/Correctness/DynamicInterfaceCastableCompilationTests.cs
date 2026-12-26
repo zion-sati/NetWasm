@@ -83,6 +83,48 @@ public sealed class DynamicInterfaceCastableCompilationTests(CorrectnessTestRunn
             41, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
+    // A call right after the cast, on a reference the cast declares as the interface: whether the class implements it is
+    // still asked, though the reference's type names it. The implementation's method, reached only once the call is
+    // rewritten, is inlined into the body that already asks, where its own type test, cast and call ask the object too.
+    [Fact]
+    public void ACallRightAfterTheCastReachesTheImplementationAndWhatItCallsInTurn() =>
+        runner.Run(new("CastableInlined", "CastableInlined", """
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+            namespace CastableInlined;
+            public interface IFirst { int First(int value); }
+            public interface ISecond { int Second(int value); }
+            [DynamicInterfaceCastableImplementation]
+            public interface IFirstImpl : IFirst
+            {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                int IFirst.First(int value) => (this is ISecond ? 100 : 0) + ((ISecond)this).Second(value);
+            }
+            [DynamicInterfaceCastableImplementation]
+            public interface ISecondImpl : ISecond { int ISecond.Second(int value) => value + 1; }
+            public sealed class Proxy : IDynamicInterfaceCastable
+            {
+                public bool IsInterfaceImplemented(RuntimeTypeHandle interfaceType, bool throwIfNotImplemented) => true;
+                public RuntimeTypeHandle GetInterfaceImplementation(RuntimeTypeHandle interfaceType) =>
+                    interfaceType.Equals(typeof(IFirst).TypeHandle) ? typeof(IFirstImpl).TypeHandle : typeof(ISecondImpl).TypeHandle;
+            }
+            public static class EntryPoint
+            {
+                private static int _trace;
+                public static int Trace() => _trace;
+                public static int Run(int input)
+                {
+                    object proxy = new Proxy();
+                    return _trace = ((IFirst)proxy).First(input);
+                }
+            }
+            """, [0, 41])
+        {
+            ExecuteOptimizedWasm = true,
+            ReportAllMismatches = true,
+        });
+
     private const string Source = """
         using System;
         using System.Runtime.InteropServices;

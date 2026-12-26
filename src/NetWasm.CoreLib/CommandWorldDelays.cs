@@ -58,6 +58,22 @@ namespace System.Runtime.InteropServices
             return work;
         }
 
+        // The next delay whose continuation matches, or null. Only a wait that blocks the program looks for one, among all.
+        internal CommandWorldDelay? Earliest(Func<Action, bool> matches)
+        {
+            CommandWorldDelay? earliest = null;
+            for (var index = 0; index < _count; index++)
+            {
+                var delay = _heap[index];
+                if ((earliest is null || Before(delay, earliest)) && matches(delay.Continuation))
+                {
+                    earliest = delay;
+                }
+            }
+
+            return earliest;
+        }
+
         // A cancelled delay leaves the queue; the armed wait stays until Disarm.
         internal void Remove(CommandWorldDelay work)
         {
@@ -202,17 +218,18 @@ namespace System.Runtime.InteropServices
     internal sealed class CommandWorldDelay : IPlatformSchedule
     {
         private readonly CommandWorldDelays _delays;
-        private readonly Action _continuation;
         private IPlatformSchedule? _posted;
         private bool _active = true;
 
         internal CommandWorldDelay(CommandWorldDelays delays, Action continuation, ulong deadline, ulong sequence)
         {
             _delays = delays;
-            _continuation = continuation ?? throw new ArgumentNullException();
+            Continuation = continuation ?? throw new ArgumentNullException();
             Deadline = deadline;
             Sequence = sequence;
         }
+
+        internal Action Continuation { get; }
 
         internal ulong Deadline { get; }
 
@@ -220,7 +237,14 @@ namespace System.Runtime.InteropServices
 
         internal int HeapIndex { get; set; } = -1;
 
-        internal void Post(CommandWorldScheduler scheduler) => _posted = scheduler.Post(_continuation);
+        internal void Post(CommandWorldScheduler scheduler) => _posted = scheduler.Post(Continuation);
+
+        // Runs a waiting delay at once instead.
+        internal void RunNow()
+        {
+            Cancel();
+            Continuation();
+        }
 
         public void Cancel()
         {

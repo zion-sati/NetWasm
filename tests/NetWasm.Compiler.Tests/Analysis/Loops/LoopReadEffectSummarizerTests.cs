@@ -36,7 +36,7 @@ public sealed class LoopReadEffectSummarizerTests
         Assert.True(summary.StoredFields.SetEquals([First, Second]));
         Assert.True(summary.WrittenSlots.SetEquals([(false, 0)]));
         Assert.True(summary.StaticTypes.SetEquals(["Fixture.Holder", "Fixture.Other"]));
-        Assert.Null(summary.Overwritten);
+        Assert.Empty(summary.Overwrites);
     }
 
     // A static access whose type's initializer never runs there (a type with no initializer, or one the static data
@@ -103,19 +103,28 @@ public sealed class LoopReadEffectSummarizerTests
         Assert.False(summary.ChangesEveryField);
     }
 
-    // The first kind of field a store of a whole value may change through a pointer: an earlier kind replaces a later
-    // one, a later kind does not.
+    // Every kind of overwrite in the loop counts, and what one store spares another through a different pointer does not.
     [Fact]
-    public void TheFirstKindOfFieldAWholeValueStoreMayOverwriteIsKept()
+    public void WhatAnyStoreMayOverwriteIsKept()
     {
-        var summary = Summarize(new ScriptedEffects
-        {
-            [1] = new FieldLoadEffect.FieldStore(First) { Overwrites = FieldContainer.Primitive },
-            [2] = new FieldLoadEffect.FieldStore(First) { Overwrites = FieldContainer.Struct },
-            [3] = new FieldLoadEffect.FieldStore(First) { Overwrites = FieldContainer.Primitive },
-        });
+        FieldOwner owner = new((true, 0), First), other = new((true, 1), First);
+        var values = new FieldOverwrite(FieldContainer.Object, FieldStorage.Values);
+        var references = new FieldOverwrite(FieldContainer.Pointed, FieldStorage.References);
 
-        Assert.Equal(FieldContainer.Struct, summary.Overwritten);
+        Assert.Equal([values with { Spared = owner }, references],
+            Overwrites(values with { Spared = owner }, references, values with { Spared = owner }));
+        Assert.Equal([values], Overwrites(values with { Spared = owner }, values with { Spared = other }, values with { Spared = owner }));
+        Assert.Equal([values], Overwrites(values, values with { Spared = owner }));
+
+        static IEnumerable<FieldOverwrite> Overwrites(params FieldOverwrite[] stores)
+        {
+            var effects = new ScriptedEffects();
+            for (var index = 0; index < stores.Length; index++)
+                effects[index + 1] = new FieldLoadEffect.FieldStore(First) { Overwrites = stores[index] };
+            var found = Summarize(effects).Overwrites;
+            Assert.All(found, entry => Assert.Equal(entry.Key, (entry.Value.From, entry.Value.Stored)));
+            return found.Values;
+        }
     }
 
     // A slot whose address the method takes may change through it anywhere.

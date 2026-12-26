@@ -517,6 +517,48 @@ public sealed class TarStreamTests
         }
     }
 
+    // A map of several 512-byte blocks whose numbers cross each block's end is read whole.
+    [Test]
+    public async Task APaxSparseMapMayCrossBlockBoundaries()
+    {
+        const int Segments = 300;
+        const int First = 100_000;
+        var map = new StringBuilder("300\n");
+        for (var segment = 0; segment < Segments; segment++)
+        {
+            map.Append(First + 2 * segment).Append("\n1\n");
+        }
+        var mapLength = (map.Length + 511) / 512 * 512;
+        var data = new byte[mapLength + Segments];
+        Encoding.ASCII.GetBytes(map.ToString()).CopyTo(data, 0);
+        data.AsSpan(mapLength).Fill(7);
+
+        var buffer = new MemoryStream();
+        using (var writer = new TarWriter(buffer, leaveOpen: true))
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "GNUSparseFile.0/sparse.bin", new Dictionary<string, string>
+            {
+                ["GNU.sparse.major"] = "1",
+                ["GNU.sparse.minor"] = "0",
+                ["GNU.sparse.name"] = "sparse.bin",
+                ["GNU.sparse.realsize"] = $"{First + 2 * Segments}",
+            })
+            {
+                DataStream = new MemoryStream(data),
+            });
+        }
+
+        buffer.Position = 0;
+        using var reader = new TarReader(buffer);
+        var expanded = new MemoryStream();
+        reader.GetNextEntry()!.DataStream!.CopyTo(expanded);
+        var bytes = expanded.ToArray();
+        await Assert.That(bytes.Length).IsEqualTo(First + 2 * Segments);
+        await Assert.That(bytes.Count(value => value == 7)).IsEqualTo(Segments);
+        await Assert.That(bytes[First]).IsEqualTo((byte)7);
+        await Assert.That(bytes[First + 2 * (Segments - 1)]).IsEqualTo((byte)7);
+    }
+
     // A stream that reads forwards and nothing else.
     private sealed class ForwardOnlyStream(byte[] bytes) : Stream
     {

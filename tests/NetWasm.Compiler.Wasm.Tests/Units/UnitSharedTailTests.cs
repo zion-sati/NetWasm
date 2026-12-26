@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
 
@@ -29,6 +30,42 @@ public sealed class UnitSharedTailTests
         Assert.NotEqual(encoded, Encode(second));
     }
 
+    // A compile's answers of one list hold it once however many sites end in it; one read from a segment has its own copy,
+    // which the segment still stores once with the others.
+    [Fact]
+    public void AListIsHeldOnceAndStoredOnceAlsoWithAnswersFromAnotherSegment()
+    {
+        var sites = new[] { Site(4), Site(12), Site(20), Site(28) };
+        var answers = sites.Select(static site => UnitAnswerCodec.Encode(site.Kind, site.Key, site.Value)!.Value).ToArray();
+        var kept = sites.Select(static site => site with { Value = new UnitEncodedValue(Encode(site), []) }).ToArray();
+        var writer = new UnitSegmentWriter();
+        foreach (var site in new[] { kept[0], sites[1], kept[2], sites[3] }) Assert.True(writer.Add(Unit($"Program::{site.Key}", site)));
+        using var stream = new MemoryStream();
+        writer.WriteTo(stream);
+
+        Assert.All(answers, answer => Assert.True(answer.SharesTail && answer.Tail.Equals(answers[0].Tail) && !answer.Tail.IsEmpty));
+        var again = UnitAnswerCodec.Encode(kept[0].Kind, kept[0].Key, kept[0].Value)!.Value;
+        Assert.False(again.SharesTail);
+        Assert.Equal(answers[0].Head.ToArray(), again.Head.ToArray());
+        Assert.Equal(answers[0].Tail.ToArray(), again.Tail.ToArray());
+        Assert.Equal(1, Occurrences(stream.ToArray(), answers[0].Tail.Span));
+        using var segment = UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(Pinned(stream.ToArray())))!;
+        Assert.All(Enumerable.Range(0, 4), index => Assert.Equal(Encode(sites[index]), segment.Query(index).Value.ToArray()));
+    }
+
+    // An encoded answer without a list stays whole, as does one whose list would start past its end.
+    [Theory]
+    [InlineData((int)UnitQueryKind.StringTypeId, new byte[] { 6, 7, 0, 0, 0 })]
+    [InlineData((int)UnitQueryKind.TypeTestSite, new byte[] { 6, 0, 0, 0, 0, 0 })]
+    [InlineData((int)UnitQueryKind.TypeTestSite, new byte[] { 6, 5, 0, 0, 0 })]
+    public void AnEncodedAnswerWithoutAListStaysWhole(int kind, byte[] bytes)
+    {
+        var answer = UnitAnswerCodec.Encode((UnitQueryKind)kind, "Program::Run@00000004", new UnitEncodedValue(bytes, []))!.Value;
+
+        Assert.Equal(bytes, answer.Head.ToArray());
+        Assert.True(answer.Tail.IsEmpty);
+    }
+
     // Sites that test different targets against one matching-types array (a nullable target and its underlying type)
     // each end in what a writer writes for the array after their own target, whichever was encoded first, and read
     // back as they were. The first target is among the matching types, so its tail refers back to it.
@@ -40,7 +77,7 @@ public sealed class UnitSharedTailTests
         foreach (var target in new[] { shared[3], outside, shared[3], outside })
         {
             var site = new TypeTestSiteModel("Program::Run", 4, target, shared);
-            var encoded = UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, site.Key,
+            var encoded = WholeUnitAnswers.Encode(UnitQueryKind.TypeTestSite, site.Key,
                 new UnitLookup<TypeTestSiteModel>(true, site))!;
             var alone = UnitModelWriter.Rent();
             alone.Type(target);
@@ -77,7 +114,7 @@ public sealed class UnitSharedTailTests
             foreach (var target in order)
             {
                 var site = new TypeTestSiteModel("Program::Run", 4, target, matching);
-                var encoded = UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, site.Key,
+                var encoded = WholeUnitAnswers.Encode(UnitQueryKind.TypeTestSite, site.Key,
                     new UnitLookup<TypeTestSiteModel>(true, site))!;
                 var alone = UnitModelWriter.Rent();
                 alone.Type(target);
@@ -98,7 +135,7 @@ public sealed class UnitSharedTailTests
     public void ASiteWithoutMatchingTypesIsRefused()
     {
         var site = new TypeTestSiteModel("Program::Run", 4, Matching[0], default);
-        Assert.Throws<ArgumentException>(() => UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, site.Key,
+        Assert.Throws<ArgumentException>(() => WholeUnitAnswers.Encode(UnitQueryKind.TypeTestSite, site.Key,
             new UnitLookup<TypeTestSiteModel>(true, site)));
     }
 
@@ -114,7 +151,7 @@ public sealed class UnitSharedTailTests
         foreach (var declaration in new[] { onProgram, onPoint, onProgram, onPoint })
         {
             var site = new DispatchCallSiteModel("Program::Run", 4, declaration, targets);
-            var encoded = UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite, $"Program::Run@{4:x8}",
+            var encoded = WholeUnitAnswers.Encode(UnitQueryKind.DispatchCallSite, $"Program::Run@{4:x8}",
                 new UnitLookup<DispatchCallSiteModel>(true, site))!;
             var alone = UnitModelWriter.Rent();
             alone.Method(declaration);
@@ -136,7 +173,7 @@ public sealed class UnitSharedTailTests
     public void ADispatchSiteWithoutTargetsIsRefused()
     {
         var site = new DispatchCallSiteModel("Program::Run", 4, UnitActorFixture.Method().Method, default);
-        Assert.Throws<ArgumentException>(() => UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite,
+        Assert.Throws<ArgumentException>(() => WholeUnitAnswers.Encode(UnitQueryKind.DispatchCallSite,
             $"Program::Run@{4:x8}", new UnitLookup<DispatchCallSiteModel>(true, site)));
     }
 
@@ -189,6 +226,7 @@ public sealed class UnitSharedTailTests
             alone.Add(site.Declaration.CanonicalName);
             alone.Add(site.SharesObjectDispatch);
             alone.Add(site.PreciseTargets);
+            alone.Add(site.OpenReceivers);
             alone.Add((long)listPrint.First);
             alone.Add((long)listPrint.Second);
             alone.Add(-1);
@@ -239,7 +277,7 @@ public sealed class UnitSharedTailTests
     }
 
     private static UnitDependency Site(int offset) =>
-        new(UnitQueryKind.TypeTestSite, $"Program::Run@{offset:x8}", new(7, (ulong)offset))
+        new(UnitQueryKind.TypeTestSite, $"Program::Run@{offset:x8}", GivenAnswer.Of(7, (ulong)offset))
         {
             Value = new UnitLookup<TypeTestSiteModel>(true, new("Program::Run", offset, Matching[0], Matching)),
         };
@@ -247,7 +285,7 @@ public sealed class UnitSharedTailTests
     private static CompiledUnit Unit(string identity, UnitDependency site) =>
         new(identity, new(1, 2), [site], [0x00, 0x0B], [], 1) { FunctionName = identity };
 
-    private static byte[] Encode(UnitDependency site) => UnitAnswerCodec.Encode(site.Kind, site.Key, site.Value)!;
+    private static byte[] Encode(UnitDependency site) => WholeUnitAnswers.Encode(site.Kind, site.Key, site.Value)!;
 
     private static int Occurrences(byte[] bytes, ReadOnlySpan<byte> part)
     {

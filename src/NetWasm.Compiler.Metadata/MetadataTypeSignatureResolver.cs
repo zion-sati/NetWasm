@@ -20,7 +20,7 @@ internal sealed class MetadataTypeSignatureResolver(
         int metadataToken,
         CliGenericContext? genericContext = null)
     {
-        var handle = MetadataTokens.EntityHandle(metadataToken);
+        var handle = source.Tokens.Handle(metadataToken);
         if (handle.Kind is not (
             HandleKind.TypeDefinition or
             HandleKind.TypeReference or

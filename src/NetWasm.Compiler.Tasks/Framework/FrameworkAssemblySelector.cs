@@ -16,11 +16,13 @@ internal sealed class FrameworkAssemblySelector(IAssemblyMetadataReader metadata
         metadata ?? throw new ArgumentNullException(nameof(metadata));
 
     public FrameworkAssemblySelection Select(
-        IReadOnlyList<string> programAssemblies, IReadOnlyList<string> frameworkAssemblies, IReadOnlyList<string> facades)
+        IReadOnlyList<string> programAssemblies, IReadOnlyList<string> frameworkAssemblies, IReadOnlyList<string> facades,
+        IReadOnlyList<string> kept)
     {
         ArgumentNullException.ThrowIfNull(programAssemblies);
         ArgumentNullException.ThrowIfNull(frameworkAssemblies);
         ArgumentNullException.ThrowIfNull(facades);
+        ArgumentNullException.ThrowIfNull(kept);
         var facadeByName = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in facades)
         {
@@ -53,9 +55,13 @@ internal sealed class FrameworkAssemblySelector(IAssemblyMetadataReader metadata
             }
             pending.Enqueue(path);
         }
-        while (pending.TryDequeue(out var path))
+        Reach(kept);
+        while (pending.TryDequeue(out var path)) Reach(_metadata.Read(path)?.References ?? []);
+        return new([.. selected.Values], displaced);
+
+        void Reach(IReadOnlyList<string> names)
         {
-            foreach (var name in _metadata.Read(path)?.References ?? [])
+            foreach (var name in names)
             {
                 if (framework.TryGetValue(name, out var reached) && present.Add(name))
                 {
@@ -68,6 +74,5 @@ internal sealed class FrameworkAssemblySelector(IAssemblyMetadataReader metadata
                 }
             }
         }
-        return new([.. selected.Values], displaced);
     }
 }

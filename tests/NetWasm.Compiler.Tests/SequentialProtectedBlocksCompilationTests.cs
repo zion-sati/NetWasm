@@ -3,9 +3,9 @@
 
 using System.Globalization;
 using System.Text;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -67,7 +67,7 @@ public sealed class SequentialProtectedBlocksCompilationTests
     {
         var assembly = optimize ? assets.CompileOptimizedSource(name, source) : assets.CompileSource(name, source);
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(new CompilerOptions(
+        return NetWasmCompiler.Compile(services, new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: WasmTarget.Wasm32, Optimization: optimization));
     }

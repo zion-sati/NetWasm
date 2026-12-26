@@ -4,8 +4,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -22,7 +24,8 @@ internal sealed class EnumToObjectEmitter(
     IImplicitExceptionEmitter exceptions,
     IAddressInstructionEmitter addresses,
     ITargetLayout layouts,
-    IEnumTypeArgumentValidator typeArguments) : IEnumToObjectEmitter
+    IEnumTypeArgumentValidator typeArguments,
+    IProgramNumberOrderer numbers) : IEnumToObjectEmitter
 {
     // Enum.ToObject boxes a value as the enum type it is given, at run time. The code is linear in the program's enum
     // and boxed numeric types, not quadratic: the target type id finds the target's group (its underlying type and
@@ -171,16 +174,16 @@ internal sealed class EnumToObjectEmitter(
             var run = runs[start];
             WriteI32(code, run.Group);
             Get(code, idLocal);
-            if (run.Low == run.High)
+            if (run.Low.Equals(run.High))
             {
-                WriteI32(code, run.Low);
+                code.Write(WasmInstruction.Constant(run.Low, wide: false));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
             }
             else
             {
-                WriteI32(code, run.Low);
+                code.Write(WasmInstruction.Constant(run.Low, wide: false));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Subtract));
-                WriteI32(code, run.High - run.Low + 1);
+                code.Write(WasmInstruction.LengthConstant(run.Low, run.High, wide: false));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
             }
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned((uint)depth)));
@@ -190,7 +193,7 @@ internal sealed class EnumToObjectEmitter(
         var leftCount = count / 2;
         var pivot = start + leftCount;
         Get(code, idLocal);
-        WriteI32(code, runs[pivot].Low);
+        code.Write(WasmInstruction.Constant(runs[pivot].Low, wide: false));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanSigned));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         EmitSearch(code, idLocal, runs, start, leftCount, depth + 1);
@@ -205,8 +208,8 @@ internal sealed class EnumToObjectEmitter(
     {
         var groups = new List<TargetGroup>();
         var index = new Dictionary<(string, int, int), int>();
-        var ids = new List<(int TypeId, int Group)>();
-        var open = new List<int>();
+        var ids = new List<(ProgramNumber TypeId, int Group)>();
+        var open = new List<ProgramNumber>();
         foreach (var entry in metadata.EnumMetadata)
         {
             if (entry.IsOpenDefinition)
@@ -235,7 +238,7 @@ internal sealed class EnumToObjectEmitter(
     {
         var groups = new List<BoxedNumericSource>();
         var index = new Dictionary<(string, int, int), int>();
-        var ids = new List<(int TypeId, int Group)>();
+        var ids = new List<(ProgramNumber TypeId, int Group)>();
         foreach (var source in GetBoxedNumericSources())
         {
             var key = (source.Type.CanonicalName, source.Size, source.PayloadOffset);
@@ -251,12 +254,13 @@ internal sealed class EnumToObjectEmitter(
     }
 
     // Consecutive type ids of one group become one run, in type-id order.
-    private static List<GroupRun> Runs(List<(int TypeId, int Group)> ids)
+    private List<GroupRun> Runs(List<(ProgramNumber TypeId, int Group)> ids)
     {
         var runs = new List<GroupRun>();
-        foreach (var (typeId, group) in ids.DistinctBy(id => id.TypeId).OrderBy(id => id.TypeId))
+        foreach (var ((typeId, group), step) in numbers.Order(ids, static id => id.TypeId))
         {
-            if (runs.Count != 0 && runs[^1].Group == group && runs[^1].High == typeId - 1)
+            if (step == NumberStep.Same) continue;
+            if (step == NumberStep.Next && runs[^1].Group == group)
                 runs[^1] = runs[^1] with { High = typeId };
             else
                 runs.Add(new(typeId, typeId, group));
@@ -329,10 +333,10 @@ internal sealed class EnumToObjectEmitter(
 
     private readonly record struct TargetGroup(CliTypeIdentity Underlying, int Size, int ObjectSize, int PayloadOffset);
 
-    private readonly record struct GroupRun(int Low, int High, int Group);
+    private readonly record struct GroupRun(ProgramNumber Low, ProgramNumber High, int Group);
 
     private readonly record struct BoxedNumericSource(
-        int TypeId,
+        ProgramNumber TypeId,
         CliTypeIdentity Type,
         int Size,
         int PayloadOffset);

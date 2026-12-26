@@ -25,10 +25,11 @@ internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckElimi
         ]);
 
     public IArrayBoundsCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, IControlFlowDominanceAnalyzer dominance,
-        IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings, ArrayLoopNonZeroReadServices? nonZeroReads = null)
+        IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings, ArrayLoopNonZeroReadServices nonZeroReads)
     {
         ArgumentNullException.ThrowIfNull(intrinsics);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(nonZeroReads);
         var induction = new ArrayLoopInductionAnalyzerFactory().Create(dominance);
         // The copy's span reads skip their null checks where the settings version loops for them.
         var marks = settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops ? nonZeroReads : null;
@@ -44,6 +45,7 @@ internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckElimi
             : null;
         return new ArrayBoundsCheckEliminator(graphs, stacks,
             Planner(induction, dominance, intrinsics),
+            GuardedIndexes.GuardedElementAccessFinderFactory.Create(nonZeroReads.CalledMethods, dominance),
             settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative,
             versioner);
     }

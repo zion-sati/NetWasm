@@ -4,11 +4,11 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel.Splitting;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Splitting;
 

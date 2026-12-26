@@ -31,7 +31,7 @@ internal sealed class PreinitializedStaticDataBuilder(
             {
                 if (!program.Fields.Contains(value.Field)) continue;
                 var address = state.StaticFields.TryGetValue(value.Field, out var layout)
-                    ? layout.Address
+                    ? layout.Address.Value
                     : throw Contract($"preinitialized field '{value.Field}' has no static storage");
                 var bytes = Encode(value);
                 var size = types.ValueLayoutState.Values.TryGetValue(fields.GetField(value.Field).SignatureType, out var storage)
@@ -51,7 +51,7 @@ internal sealed class PreinitializedStaticDataBuilder(
         if (value.Literal is { } literal)
         {
             var address = state.Strings.TryGetValue(literal, out var layout)
-                ? layout.Address
+                ? layout.Address.Value
                 : throw Contract($"preinitialized field '{field.Field}' holds a literal that was not laid out");
             return Integer(address, types.Target.ObjectReferenceSize);
         }

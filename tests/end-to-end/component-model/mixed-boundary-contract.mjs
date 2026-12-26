@@ -5,9 +5,10 @@ import { createRuntimeContractImports } from "../../NetWasm.Runtime.Tests/runtim
 import { createMonotonicClockImports } from "../../NetWasm.Runtime.Tests/monotonic-clock-imports.mjs";
 
 export async function runMixedBoundary(
-  instantiateNetWasm,
+  openLinkedModule,
   module,
   manifest,
+  program,
   target) {
   if (target !== manifest.target) throw new Error("Host target must match the manifest");
   module = await WebAssembly.compile(module);
@@ -34,13 +35,14 @@ export async function runMixedBoundary(
   var managed;
   var getMemory = () => managed.instance.exports.memory;
   var stoppedMediaStreams = 0;
-  managed = await instantiateNetWasm({
+  managed = await openLinkedModule({
     module,
     manifest,
+    program,
+    turn: () => managed.instance.exports["netwasm.events.run"](),
     runtimeModules: {
       ...createRuntimeContractImports(target, getMemory),
       ...createMonotonicClockImports(target, () => 0n),
-      "netwasm.host.v1": { write_i32() {} },
       [`${target === "wasm64" ? "cm64p2" : "cm32p2"}|netwasm:mixed/arithmetic@1`]: {
         add: (left, right) => {
           arithmeticCalls++;

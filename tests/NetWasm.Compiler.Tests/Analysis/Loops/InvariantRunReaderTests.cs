@@ -23,6 +23,7 @@ public sealed class InvariantRunReaderTests
     private static readonly CliTypeIdentity OpenRows = CliTypeIdentity.SzArray(OpenList);
     private static readonly Code ReadDouble = Field(CilOperation.LoadField, 10, "real8", F8);
     private static readonly Code ReadBox = Field(CilOperation.LoadField, 7, "box", Pair);
+    private static readonly Code ReadStatic = Field(CilOperation.LoadStaticField, 13, "staticCount", I4, isStatic: true);
     private static readonly Code ReadStaticBox = Field(CilOperation.LoadStaticField, 11, "staticBox", Pair, isStatic: true);
     private static readonly Code ReadStaticOpen = Field(CilOperation.LoadStaticField, 12, "staticOpen", OpenList, isStatic: true);
     private static readonly FieldDefinitionModel Laid = new(new(Fixture, 0x04000013), HolderKey, "laid", CliValueKind.I4, false)
@@ -162,14 +163,24 @@ public sealed class InvariantRunReaderTests
         Assert.Equal((1, true, true, true), (read.Height, read.Worth, read.ReadsFields, read.Typed));
     }
 
-    // A store of a whole value may change, through a pointer, every slot's field of its first kind and later ones: a
-    // class's field is the first kind.
-    [Fact]
-    public void AFieldAWholeValueStoreMayOverwriteIsNoRun()
+    // A store through a pointer may change an object's field and a static, unless it writes what neither holds or spares
+    // the slot's fields; a store to a place the method names changes neither.
+    [Theory]
+    [InlineData("Object", "Values", false, false, false)]
+    [InlineData("Object", "Either", false, false, false)]
+    [InlineData("Object", "References", false, true, true)]
+    [InlineData("Object", "Values", true, true, false)]
+    [InlineData("Pointed", "Either", false, true, true)]
+    public void AFieldAnotherStoreMayOverwriteIsNoRun(string from, string stored, bool spared, bool field, bool @static)
     {
-        Assert.Null(Read([Arg(0), ReadCount], [InvariantRun.Leaf(2, Holder)], 1, new LoopReadEffects { Overwritten = FieldContainer.Object }));
-        Assert.Equal("2-3 I4",
-            Show(Read([Arg(0), ReadCount], [InvariantRun.Leaf(2, Holder)], 1, new LoopReadEffects { Overwritten = FieldContainer.Struct })));
+        var overwrite = new FieldOverwrite(Enum.Parse<FieldContainer>(from), Enum.Parse<FieldStorage>(stored))
+        {
+            Spared = spared ? new FieldOwner((true, 0), HolderKey) : null,
+        };
+        var effects = new LoopReadEffects { Overwrites = { [(overwrite.From, overwrite.Stored)] = overwrite } };
+
+        Assert.Equal(field ? "2-3 I4" : "", Show(Read([Arg(0), ReadCount], [InvariantRun.Leaf(2, Holder)], 1, effects)));
+        Assert.Equal(@static, Read([ReadStatic], [], 0, effects) is not null);
     }
 
     // A value-type slot holds its fields, so it is no receiver; a slot of no declared type gives an untyped read; a byref
@@ -385,9 +396,9 @@ public sealed class InvariantRunReaderTests
     {
         var facts = new Facts();
         var method = Method(Loop([Int(1)]).Body);
-        Assert.Throws<ArgumentNullException>(() => new InvariantRunReader(null!, facts, facts));
-        Assert.Throws<ArgumentNullException>(() => new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), null!, facts));
-        Assert.Throws<ArgumentNullException>(() => new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, null!));
+        Assert.Throws<ArgumentNullException>(() => new InvariantRunReader(null!, new FieldStorageClassifier(), facts, facts));
+        Assert.Throws<ArgumentNullException>(() => new InvariantRunReader(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), null!, facts));
+        Assert.Throws<ArgumentNullException>(() => new InvariantRunReader(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), facts, null!));
         Assert.Throws<ArgumentNullException>(() => Reader.Read(null!, 2, [], 0, new LoopReadEffects()));
         Assert.Throws<ArgumentNullException>(() => Reader.Read(method, 2, null!, 0, new LoopReadEffects()));
         Assert.Throws<ArgumentNullException>(() => Reader.Read(method, 2, [], 0, null!));
@@ -428,6 +439,6 @@ public sealed class InvariantRunReaderTests
     private static InvariantRunReader Create()
     {
         var facts = new Facts(Laid, Named);
-        return new(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts);
+        return new(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), facts, facts);
     }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Core.Tests;
@@ -16,7 +17,7 @@ public sealed class LargeStackWorkRunnerTests
     {
         var ran = new ConcurrentDictionary<int, bool>();
 
-        LargeStackWorkRunner.Shared.Run(3, index =>
+        LargeStackWorkRunnerFactory.Shared.Run(3, index =>
         {
             ran[index] = LargeStackWorkRunner.IsCurrentThread;
             Assert.Equal(Depth, Recurse(Depth));
@@ -35,7 +36,7 @@ public sealed class LargeStackWorkRunnerTests
         var threads = new ConcurrentDictionary<int, bool>();
         var maximum = Math.Max(2, Environment.ProcessorCount);
 
-        LargeStackWorkRunner.Shared.Run(4 * maximum, _ =>
+        LargeStackWorkRunnerFactory.Shared.Run(4 * maximum, _ =>
         {
             threads[Environment.CurrentManagedThreadId] = true;
             Thread.Sleep(10);
@@ -51,7 +52,7 @@ public sealed class LargeStackWorkRunnerTests
         var (caller, item) = Call(() =>
         {
             var ranOn = 0;
-            LargeStackWorkRunner.Shared.Run(1, _ => ranOn = Environment.CurrentManagedThreadId);
+            LargeStackWorkRunnerFactory.Shared.Run(1, _ => ranOn = Environment.CurrentManagedThreadId);
             return (Environment.CurrentManagedThreadId, ranOn);
         });
 
@@ -81,10 +82,10 @@ public sealed class LargeStackWorkRunnerTests
         string? flowed = null;
         string? suppressed = "unset";
 
-        LargeStackWorkRunner.Shared.Run(1, _ => flowed = context.Value);
+        LargeStackWorkRunnerFactory.Shared.Run(1, _ => flowed = context.Value);
         using (ExecutionContext.SuppressFlow())
         {
-            LargeStackWorkRunner.Shared.Run(1, _ => suppressed = context.Value);
+            LargeStackWorkRunnerFactory.Shared.Run(1, _ => suppressed = context.Value);
         }
 
         Assert.Equal("compilation", flowed);
@@ -96,7 +97,7 @@ public sealed class LargeStackWorkRunnerTests
     [Fact]
     public void AThreadKeepsNoContextOfTheCallThatStartedIt()
     {
-        var run = new LargeStackWorkRunner().Run;
+        var run = new LargeStackWorkRunner(new LargeStackThreadStarter()).Run;
         var context = new AsyncLocal<string?> { Value = "compilation" };
         string? suppressed = "unset";
 
@@ -114,7 +115,7 @@ public sealed class LargeStackWorkRunnerTests
     [Fact]
     public void WhatWorkWithoutAContextSetsEndsWithTheWork()
     {
-        var run = new LargeStackWorkRunner().Run;
+        var run = new LargeStackWorkRunner(new LargeStackThreadStarter()).Run;
         var context = new AsyncLocal<string?>();
         var seen = new ConcurrentBag<string?>();
 
@@ -126,6 +127,151 @@ public sealed class LargeStackWorkRunnerTests
 
         Assert.Equal(Threads, seen.Count);
         Assert.All(seen, Assert.Null);
+    }
+
+    // A call that has returned leaves nothing behind, though every thread was busy and took none of its places: they
+    // would hold what the call worked on for as long as other work keeps the threads busy.
+    [Fact]
+    public void AReturnedCallLeavesNothingWhileTheThreadsAreBusy()
+    {
+        var run = new LargeStackWorkRunner(new LargeStackThreadStarter()).Run;
+        using var allRunning = new Barrier(Threads);
+        using var checkedAll = new ManualResetEventSlim();
+        var kept = true;
+
+        run(Threads, index =>
+        {
+            Assert.True(allRunning.SignalAndWait(TimeSpan.FromMinutes(1)));
+            if (index != 0)
+            {
+                Assert.True(checkedAll.Wait(TimeSpan.FromMinutes(1)));
+                return;
+            }
+
+            kept = IsKept(RunOn(run, Threads));
+            checkedAll.Set();
+        });
+
+        Assert.False(kept);
+    }
+
+    // Nor does a thread that waits for work hold the last work it ran.
+    [Fact]
+    public void AnIdleThreadHoldsNothingOfTheWorkItRan()
+    {
+        var run = new LargeStackWorkRunner(new LargeStackThreadStarter()).Run;
+
+        Assert.False(IsKept(RunOn(run, Threads)));
+    }
+
+    // Each thread reserves 256 MB of address space, which a process under a limit may not have left.
+    [Theory]
+    [InlineData(typeof(OutOfMemoryException))]
+    [InlineData(typeof(ThreadStartException))]
+    public void ACallFailsWhenNoThreadCanStartAndTheNextOneTriesAgain(Type failure)
+    {
+        var starter = new LimitedThreadStarter(0, failure);
+        var run = new LargeStackWorkRunner(starter).Run;
+
+        var thrown = Record.Exception(() => run(3, _ => Assert.Fail("no thread to run on")));
+
+        Assert.IsType(failure, thrown);
+        starter.Limit = 1;
+        Assert.Equal([0, 1, 2], Ran(run, 3));
+    }
+
+    [Fact]
+    public void TheThreadsThatStartedRunTheWorkOfTheOnesThatCouldNot()
+    {
+        var starter = new LimitedThreadStarter(1, typeof(OutOfMemoryException));
+        var run = new LargeStackWorkRunner(starter).Run;
+
+        Assert.Equal([0, 1, 2, 3], Ran(run, 4));
+        Assert.Equal([0, 1, 2, 3], Ran(run, 4));
+        Assert.Equal(1, starter.Started);
+    }
+
+    // The second call asks for no thread, since the first has asked for all there may be. None of them starts.
+    [Fact]
+    public async Task ACallThatCountedOnAnothersThreadsFailsWithIt()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var starting = new ManualResetEventSlim();
+        using var fail = new ManualResetEventSlim();
+        var starter = new LimitedThreadStarter(0, typeof(OutOfMemoryException))
+        {
+            BeforeFailure = () =>
+            {
+                starting.Set();
+                Assert.True(fail.Wait(TimeSpan.FromMinutes(1), token));
+            },
+        };
+        var runner = new LargeStackWorkRunner(starter);
+
+        var first = Task.Run(() => runner.Run(Threads, _ => { }), token);
+        Assert.True(starting.Wait(TimeSpan.FromMinutes(1), token));
+        var second = Task.Run(() => runner.Run(1, _ => { }), token);
+        SpinWait.SpinUntil(() => second.Status == TaskStatus.Running, TimeSpan.FromMinutes(1));
+        await Task.Delay(200, token);
+        fail.Set();
+
+        await Assert.ThrowsAsync<OutOfMemoryException>(() => first.WaitAsync(TimeSpan.FromMinutes(1), token));
+        await Assert.ThrowsAsync<OutOfMemoryException>(() => second.WaitAsync(TimeSpan.FromMinutes(1), token));
+    }
+
+    private static int[] Ran(Action<int, Action<int>> run, int count)
+    {
+        var ran = new ConcurrentBag<int>();
+        run(count, ran.Add);
+        return [.. ran.Order()];
+    }
+
+    private sealed class LimitedThreadStarter(int limit, Type failure) : ILargeStackThreadStarter
+    {
+        private readonly LargeStackThreadStarter _starter = new();
+
+        public int Limit { get; set; } = limit;
+
+        public int Started { get; private set; }
+
+        public Action BeforeFailure { get; init; } = static () => { };
+
+        public void Start(Action work)
+        {
+            if (Started == Limit)
+            {
+                BeforeFailure();
+                throw (Exception)Activator.CreateInstance(failure, nonPublic: true)!;
+            }
+
+            Started++;
+            _starter.Start(work);
+        }
+    }
+
+    [Fact]
+    public void ARunnerNeedsAThreadStarter() =>
+        Assert.Equal("threadStarter", Assert.Throws<ArgumentNullException>(() => new LargeStackWorkRunner(null!)).ParamName);
+
+    // Its own frame, so that the test holds none of the work itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RunOn(Action<int, Action<int>> run, int count)
+    {
+        var work = new object();
+        run(count, _ => GC.KeepAlive(work));
+        return new WeakReference(work);
+    }
+
+    // A thread may still be on its way back from the work, so the check gives it time.
+    private static bool IsKept(WeakReference work)
+    {
+        for (var attempt = 0; attempt < 100 && work.IsAlive; attempt++)
+        {
+            GC.Collect();
+            Thread.Sleep(10);
+        }
+
+        return work.IsAlive;
     }
 
     private static readonly int Threads = Math.Max(2, Environment.ProcessorCount);
@@ -145,7 +291,7 @@ public sealed class LargeStackWorkRunnerTests
     [Fact]
     public void FailuresAreRethrownOnTheCallingThreadLowestIndexFirst()
     {
-        var failure = Assert.Throws<InvalidOperationException>(() => LargeStackWorkRunner.Shared.Run(3, index =>
+        var failure = Assert.Throws<InvalidOperationException>(() => LargeStackWorkRunnerFactory.Shared.Run(3, index =>
         {
             if (index > 0) throw new InvalidOperationException($"failed {index}");
         }));
@@ -157,15 +303,15 @@ public sealed class LargeStackWorkRunnerTests
     [Fact]
     public void NoWorkStartsNoThreadAndBadArgumentsAreRejected()
     {
-        LargeStackWorkRunner.Shared.Run(0, _ => Assert.Fail("nothing to run"));
-        Assert.Throws<ArgumentNullException>(() => LargeStackWorkRunner.Shared.Run(1, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => LargeStackWorkRunner.Shared.Run(-1, _ => { }));
+        LargeStackWorkRunnerFactory.Shared.Run(0, _ => Assert.Fail("nothing to run"));
+        Assert.Throws<ArgumentNullException>(() => LargeStackWorkRunnerFactory.Shared.Run(1, null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LargeStackWorkRunnerFactory.Shared.Run(-1, _ => { }));
     }
 
     private static TResult Call<TResult>(Func<TResult> work)
     {
         TResult result = default!;
-        LargeStackWorkRunner.Shared.Run(1, _ => result = work());
+        LargeStackWorkRunnerFactory.Shared.Run(1, _ => result = work());
         return result;
     }
 

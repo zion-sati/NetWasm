@@ -59,8 +59,8 @@ public sealed class NativeVariadicDeclarationReaderTests
         var tables = assembly.Tables();
         var reader = Reader(NativeLibraryBinding.All, new Planner(1));
 
-        Assert.Throws<ArgumentNullException>("reader", () => reader.Read(null!, tables.Signatures));
-        Assert.Throws<ArgumentNullException>("signatures", () => reader.Read(tables.Reader, null!));
+        Assert.Throws<ArgumentNullException>("reader", () => reader.Read(null!, DefinitionTokens.Image, tables.Signatures));
+        Assert.Throws<ArgumentNullException>("signatures", () => reader.Read(tables.Reader, DefinitionTokens.Image, null!));
     }
 
     private static int Token(CompiledAssembly assembly, string name) => assembly.Key(assembly.Method(name)).MetadataToken;
@@ -71,7 +71,7 @@ public sealed class NativeVariadicDeclarationReaderTests
     private static NativeImportDeclarations Read(CompiledAssembly assembly, INativeImportBinder binder, INativeVariadicCallPlanner planner)
     {
         var tables = assembly.Tables();
-        return Reader(binder, planner).Read(tables.Reader, tables.Signatures);
+        return Reader(binder, planner).Read(tables.Reader, DefinitionTokens.Image, tables.Signatures);
     }
 
     private sealed class Binds(bool binds) : INativeImportBinder

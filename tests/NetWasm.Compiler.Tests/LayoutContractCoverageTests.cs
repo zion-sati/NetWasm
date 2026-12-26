@@ -426,9 +426,9 @@ public sealed class LayoutContractCoverageTests
                 Type, [CliTypeIdentity.Primitive("i4", CliValueKind.I4)])
             }));
 
-        Assert.Equal(32, statics.GetStaticFieldLayout(FieldKey).Address);
-        Assert.Equal(32, statics.GetStaticFieldLayout(instance).Address);
-        Assert.Equal(64, statics.GetStaticFieldLayout(constructed).Address);
+        Assert.Equal(32, statics.GetStaticFieldLayout(FieldKey).Address.Value);
+        Assert.Equal(32, statics.GetStaticFieldLayout(instance).Address.Value);
+        Assert.Equal(64, statics.GetStaticFieldLayout(constructed).Address.Value);
         Assert.Throws<CompilerException>(() => statics.GetStaticFieldLayout(missing));
         Assert.Throws<CompilerException>(() => statics.GetStaticFieldLayout(
             constructed with
@@ -446,11 +446,13 @@ public sealed class LayoutContractCoverageTests
         var exceptions = new ManagedExceptionObjectProvider(snapshot);
 
         Assert.Equal(80, data.StaticDataEnd);
-        Assert.Equal(32, Assert.Single(data.StaticRootAddresses));
+        Assert.Equal(192, data.StaticRootTableAddress);
+        // The native stack, below the static data, and what only the runtime's setup reads.
+        Assert.Equal([new(0, 65_536), new(200, 24)], data.SetupOnlyMemory);
         Assert.Equal(48, Assert.Single(data.DataSegments).Address);
-        Assert.Equal(48, data.GetStringLayout("hello").Address);
+        Assert.Equal(48, data.GetStringLayout("hello").Address.Value);
         Assert.Throws<CompilerException>(() => data.GetStringLayout("missing"));
-        Assert.Equal(56, exceptions.GetExceptionObject(ManagedExceptionKind.NullReference));
+        Assert.Equal(56, exceptions.GetExceptionObject(ManagedExceptionKind.NullReference).Value);
         Assert.Throws<CompilerException>(() => exceptions.GetExceptionObject(
             ManagedExceptionKind.DivideByZero));
     }
@@ -466,16 +468,16 @@ public sealed class LayoutContractCoverageTests
         ]);
         var provider = new TypeLayoutProvider(definitions, snapshot);
 
-        Assert.Equal(2, provider.StringTypeId);
-        Assert.Equal(3, provider.TypeTypeId);
+        Assert.Equal(2, provider.StringTypeId.Value);
+        Assert.Equal(3, provider.TypeTypeId.Value);
         var entityLayout = provider.GetObjectLayout(TypeKey);
-        Assert.Equal(7, entityLayout.TypeId);
+        Assert.Equal(7, entityLayout.TypeId.Value);
         Assert.Equal(12, entityLayout.Size);
         Assert.True(entityLayout.ReferenceOffsets.AsSpan().SequenceEqual([4]));
         var namedLayout = provider.GetObjectLayout(Type);
         Assert.True(provider.GetObjectLayout(Type, out var optionalNamedLayout));
         Assert.Equal(namedLayout, optionalNamedLayout);
-        Assert.Equal(7, namedLayout.TypeId);
+        Assert.Equal(7, namedLayout.TypeId.Value);
         Assert.Equal(12, namedLayout.Size);
         Assert.True(namedLayout.ReferenceOffsets.AsSpan().SequenceEqual([4]));
         Assert.Equal(new ObjectLayout(9, 16, []), provider.GetObjectLayout(
@@ -492,7 +494,7 @@ public sealed class LayoutContractCoverageTests
         {
             var layout = provider.GetObjectLayout(
                 CliTypeIdentity.Primitive(primitive, CliValueKind.I4));
-            Assert.Equal(primitive == "string" ? 2 : 8, layout.TypeId);
+            Assert.Equal(primitive == "string" ? 2 : 8, layout.TypeId.Value);
             Assert.Equal(8, layout.Size);
             Assert.Empty(layout.ReferenceOffsets);
         }
@@ -575,7 +577,11 @@ public sealed class LayoutContractCoverageTests
             [],
             [],
             [],
-            [32]);
+            [32])
+        {
+            StaticRootTableAddress = 192,
+            SetupOnlyData = [new(200, 24)],
+        };
         return new ManagedLayoutSnapshot(types, staticData);
     }
 

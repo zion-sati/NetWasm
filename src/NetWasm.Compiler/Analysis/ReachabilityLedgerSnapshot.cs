@@ -75,6 +75,9 @@ internal sealed record ReachabilityLedgerSnapshot(
     internal IReadOnlyDictionary<string, MethodContribution> Contributions { get; init; } =
         ImmutableDictionary<string, MethodContribution>.Empty;
 
+    internal IReadOnlySet<Metadata.Inputs.InputFingerprint> Items { get; init; } =
+        ImmutableHashSet<Metadata.Inputs.InputFingerprint>.Empty;
+
     internal ImmutableDictionary<string, MethodInstanceModel> JavaScriptConversions { get; init; } =
         ImmutableDictionary<string, MethodInstanceModel>.Empty;
 
@@ -189,6 +192,7 @@ internal sealed record ReachabilityLedgerSnapshot(
         ImportDependencyPaths = ImportPaths(ledger),
         ModuleInitializers = ledger.ModuleInitializers.ToImmutable(),
         Contributions = ledger.Contributions,
+        Items = ledger.Items,
         JavaScriptConversions = ledger.JavaScriptConversions.ToImmutable(),
         ProducesJavaScriptErrors = ledger.ProducesJavaScriptErrors,
         EnumMetadataRequirements = ledger.EnumMetadataRequirements.ToImmutable(),

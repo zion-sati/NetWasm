@@ -23,7 +23,7 @@ public sealed class WitWorkerComponentAdapterWriterTests
         var fixture = WitWorkerContractReaderTests.Fixture();
         fixture["types"] = JsonNode.Parse("[{\"id\":42,\"kind\":{\"type\":43}},{\"id\":43,\"kind\":{\"result\":{\"ok\":\"u32\",\"err\":\"string\"}}}]");
         var js = Encoding.UTF8.GetString(_subject.Write(new(WitWorkerContractReaderTests.Bytes(fixture), JcoVersion, [new("echo", "function")])));
-        Assert.Contains("generatedModule._util?.isComponentError", js, StringComparison.Ordinal);
+        Assert.Contains("root._util?.isComponentError", js, StringComparison.Ordinal);
         Assert.Contains("if (!isComponentError(cause)) throw cause", js, StringComparison.Ordinal);
         Assert.Contains("tag: 'ok'", js, StringComparison.Ordinal); Assert.Contains("tag: 'err'", js, StringComparison.Ordinal);
         fixture["types"]![1]!["kind"] = JsonNode.Parse("{\"type\":\"u32\"}");

@@ -10,11 +10,12 @@ export function createLinkedCorpusProgram({
   readText,
   compileModule,
   listImports,
+  listExports,
   hash,
   instantiate,
   createRuntimeImports,
 }) {
-  for (const capability of [readBinary, readText, compileModule, listImports,
+  for (const capability of [readBinary, readText, compileModule, listImports, listExports,
     hash, instantiate, createRuntimeImports]) {
     if (typeof capability !== "function")
       throw new TypeError("Linked corpus program capabilities are required");
@@ -45,6 +46,8 @@ export function createLinkedCorpusProgram({
       if (declaredImports.some(({ module: name }) =>
         name === "wasi_snapshot_preview1" || name === "wasi_unstable"))
         throw new TypeError("Linked corpus module imports forbidden Preview 1 services");
+      if (listExports(module).some(({ name }) => /^cm(32|64)p2_startup_snapshot$/.test(name)))
+        throw new TypeError("Linked corpus module still exports its setup: the build did not run it to its end");
 
       const observer = createLinkedCorpusObserver({
         async instantiate(reportImmediate) {
@@ -55,7 +58,7 @@ export function createLinkedCorpusProgram({
             runtimeModules: addUnprovidedWasiImports(declaredImports, createRuntimeImports(
               request.target, () => managed.instance.exports.memory,
               () => managed.instance.exports, sidecar), "the linked corpus host"),
-            managedExceptionReporting: { reportImmediate },
+            reportImmediate,
           });
           return managed;
         },

@@ -24,6 +24,7 @@ public sealed class WasmCommutativeOperandOrderTests
     private const byte I32Shl = 0x74;
     private const byte F32Add = 0x92;
     private const byte F64Mul = 0xA2;
+    private const byte Select = 0x1B;
     private const byte Try = 0x06;
 
     // (i32) -> (i32)
@@ -270,6 +271,101 @@ public sealed class WasmCommutativeOperandOrderTests
         Assert.Same(module, result.Module);
     }
 
+    // a[j] = a[j - 1] after a[j - 1] was stored, as unrolling leaves it: l1 is the data address, l3 the index and l2
+    // the shifted index, which the first address tees and the second computes again from the next index.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ARepeatedOperationTakesTheOrderOfTheFirst(int shape)
+    {
+        var first = Code(Get(3), Const(3), Op(I32Shl), Tee(2), Get(1), Op(I32Add), Op(Drop));
+        var ordered = Code(Get(1), Get(3), Const(3), Op(I32Shl), Tee(2), Op(I32Add), Op(Drop));
+        var (index, between) = shape switch
+        {
+            // (l3 + 1) - 1, by itself, from a local that holds l3 + 1, and past a call and a branch out.
+            0 => (Code(Get(3), Const(1), Op(I32Add), Const(1), Op(I32Sub)), Code()),
+            1 => (Code(Get(4), Const(-1), Op(I32Add)), Code(Get(3), Const(1), Op(I32Add), Set(4))),
+            2 => (Get(3), Code(Get(0), Op(Call, 0x00), Op(Drop))),
+            _ => (Get(3), Code(Op(Block, Empty), Get(0), Op(BrIf, 0x00))),
+        };
+        var end = shape == 3 ? Op(End) : [];
+        var again = Code(index, Const(3), Op(I32Shl));
+
+        var result = Order(Code(first, between, again, Get(1), Op(I32Add), Op(Drop), end, Get(0)));
+
+        Assert.Equal(2, result.Swapped);
+        Assert.Equal(Body(ordered, between, Get(1), again, Op(I32Add), Op(Drop), end, Get(0)), Single(result));
+    }
+
+    // The first operation's order holds whichever operand it had first, so a later one can move a lower local second.
+    [Fact]
+    public void ARepeatedOperationIsNotOrderedByItsLocals()
+    {
+        var first = Code(Get(3), Const(3), Op(I32Shl), Get(1), Op(I32Add), Op(Drop));
+
+        var result = Order(Code(first, Get(1), Get(3), Const(3), Op(I32Shl), Tee(2), Op(I32Add), Op(Drop), Get(0)));
+
+        Assert.Equal(1, result.Swapped);
+        Assert.Equal(Body(first, Get(3), Const(3), Op(I32Shl), Tee(2), Get(1), Op(I32Add), Op(Drop), Get(0)), Single(result));
+    }
+
+    // Nothing is known of a local's value once it is set or control can arrive from elsewhere, so the second operation
+    // is another one, which its operands' locals do not order.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void AnOperationOnOtherValuesIsNoRepetition(int shape)
+    {
+        var address = Code(Get(3), Const(3), Op(I32Shl), Get(1), Op(I32Add), Op(Drop));
+        var ordered = Code(Get(1), Get(3), Const(3), Op(I32Shl), Tee(2), Op(I32Add), Op(Drop));
+        var code = shape switch
+        {
+            0 => Code(ordered, Get(0), Set(3), address, Get(0)),
+            1 => Code(ordered, Op(Loop, Empty), address, Op(End), Get(0)),
+            2 => Code(Op(Block, Empty), ordered, Op(End), address, Get(0)),
+            3 => Code(Get(0), Op(If, Empty), ordered, Op(Else), address, Op(End), Get(0)),
+            // Another operation on the same values.
+            4 => Code(ordered, Get(3), Const(3), Op(I32Shl), Get(1), Op(I32Mul), Op(Drop), Get(0)),
+            // What a select gives is not followed.
+            _ => Code(
+                Get(1), Get(3), Get(0), Get(0), Op(Select), Tee(2), Op(I32Add), Op(Drop),
+                Get(3), Get(0), Get(0), Op(Select), Get(1), Op(I32Add), Op(Drop), Get(0)),
+        };
+        var module = Module(Types, [new(0, SixLocals, code)]);
+
+        var result = new WasmCommutativeOperandOrder().Order(module);
+
+        Assert.Equal(0, result.Swapped);
+        Assert.Same(module, result.Module);
+    }
+
+    // l1 + 5 again, from l1 + 2: a sum of other operands, which stay as they are.
+    [Fact]
+    public void AnEqualSumOfOtherOperandsSetsNoOrder()
+    {
+        var module = Module(Types, [new(0, SixLocals, Code(
+            Const(5), Get(1), Op(I32Add), Op(Drop), Get(1), Const(2), Op(I32Add), Tee(4), Const(3), Op(I32Add)))]);
+
+        Assert.Equal(0, new WasmCommutativeOperandOrder().Order(module).Swapped);
+    }
+
+    // The second operand writes the local the first reads, so the two cannot trade places even to repeat an order.
+    [Fact]
+    public void ARepeatedOperationWhoseOperandsCannotMoveStays()
+    {
+        var first = Code(Get(3), Const(3), Op(I32Shl), Get(1), Op(I32Add), Op(Drop));
+        var module = Module(Types, [new(0, SixLocals, Code(
+            first, Get(1), Get(3), Const(3), Op(I32Shl), Tee(1), Op(I32Add)))]);
+
+        Assert.Equal(0, new WasmCommutativeOperandOrder().Order(module).Swapped);
+    }
+
     // An operation inside an operand orders its own operands first, and the operand then moves as one run.
     [Fact]
     public void NestedOperationsEachOrderTheirOperands()
@@ -365,8 +461,16 @@ public sealed class WasmCommutativeOperandOrderTests
             Get(1), Const(1), Op(I32Add), Tee(1), Const(3), Op(I32LtS), Op(BrIf, 0x00),
             Op(End),
             Get(6), Get(5), Op(I32Add), Get(3), Op(I32Xor)));
+        // With i = x & 31: memory at 8 + 4i takes x + 9 and is read back from 4 * ((i + 1) - 1) + 8, the operands in the
+        // other order.
+        var repeated = new LoopLayoutFunction(0, SixLocals, Code(
+            Get(0), Const(31), Op(I32And), Set(3), Const(8), Set(1),
+            Get(1), Get(3), Const(2), Op(I32Shl), Tee(2), Op(I32Add), Get(0), Const(9), Op(I32Add),
+            Op(0x36, 0x02, 0x00),
+            Get(3), Const(1), Op(I32Add), Const(1), Op(I32Sub), Const(2), Op(I32Shl), Get(1), Op(I32Add),
+            Op(0x28, 0x02, 0x00)));
         var module = ExportingModule(
-            [([I32], [I32]), ([I32, I32], [I32])], [swapped, written, wide, called, multiply, accumulated]);
+            [([I32], [I32]), ([I32, I32], [I32])], [swapped, written, wide, called, multiply, accumulated, repeated]);
 
         var result = new WasmCommutativeOperandOrder().Order(module);
 
@@ -384,7 +488,9 @@ public sealed class WasmCommutativeOperandOrderTests
         Assert.Equal("32", after[("f3", 2)]);
         // f5(2): l5 is 7, 21, 26, 78, 83 and 249, l6 9, 3 and 8, and l3 9: (8 + 249) ^ 9.
         Assert.Equal("264", after[("f5", 2)]);
-        Assert.Equal(8, result.Swapped);
+        // f6(2): 2 + 9.
+        Assert.Equal("11", after[("f6", 2)]);
+        Assert.Equal(9, result.Swapped);
         Assert.Equal(Bodies(module)[1], Bodies(result.Module)[1]);
         Assert.Equal(Bodies(module)[3], Bodies(result.Module)[3]);
     }

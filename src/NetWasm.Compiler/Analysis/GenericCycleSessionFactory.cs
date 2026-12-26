@@ -54,7 +54,7 @@ internal sealed class GenericCycleSessionFactory(
     IMethodRepository methods,
     IMethodInstanceResolver methodInstances,
     ISymbolFormatter symbols,
-    ICalleeMethodBodyReader bodies,
+    INamedParameterReader parameters,
     int limit = GenericCycleSessionFactory.DefaultLimit,
     int breadth = GenericCycleSessionFactory.DefaultBreadth) : IGenericCycleSessionFactory
 {
@@ -69,7 +69,7 @@ internal sealed class GenericCycleSessionFactory(
     private readonly IMethodInstanceResolver _methodInstances =
         methodInstances ?? throw new ArgumentNullException(nameof(methodInstances));
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
-    private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+    private readonly INamedParameterReader _parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
     private readonly int _limit = limit >= 0
         ? limit
         : throw new ArgumentOutOfRangeException(nameof(limit), limit, "The generic cycle limit must not be negative.");
@@ -78,10 +78,10 @@ internal sealed class GenericCycleSessionFactory(
         : throw new ArgumentOutOfRangeException(nameof(breadth), breadth, "The generic cycle breadth must be positive.");
 
     public IGenericCycleSession Create() => new GenericCycleSession(
-        new NamedParameterReader(_bodies),
+        _parameters,
         new InstantiationGrowthDetector(),
         new GenericRecursionBodyWriter(
-            new MethodDisplayNamer(),
+            new MethodDisplayNamer(new TypeDisplayNamer()),
             new RecursionExceptionResolver(_typeFinder, _methods, _methodInstances, _symbols),
             _limit,
             _breadth),

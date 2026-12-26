@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "NetWasm",
+  "classifications": [ "NetWasm", "Wasm", "Barebones" ],
+  "identity": "NetWasm.Templates.Barebones",
+  "name": "NetWasm Barebones Module",
+  "description": "A WebAssembly module of C# alone: no core library, no garbage collector and no exceptions, C#'s answer to Rust's no_std.",
+  "shortName": "netwasm-barebones",
+  "sourceName": "NetWasmModule",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  }
+}

@@ -16,11 +16,11 @@ internal sealed class PropertyDefinitionReader : IPropertyDefinitionReader
         var property = tables.Reader.GetPropertyDefinition(handle);
         var signature = property.DecodeSignature(tables.Signatures, genericContext: null);
         var accessors = property.GetAccessors();
-        return new(new EntityKey(tables.Identity, MetadataTokens.GetToken(handle)), declaringType,
+        return new(new EntityKey(tables.Identity, tables.Tokens.Of(handle)), declaringType,
             tables.Reader.GetString(property.Name), signature.ReturnType, signature.ParameterTypes, Accessor(accessors.Getter),
             Accessor(accessors.Setter));
 
         EntityKey? Accessor(MethodDefinitionHandle accessor) =>
-            accessor.IsNil ? null : new EntityKey(tables.Identity, MetadataTokens.GetToken(accessor));
+            accessor.IsNil ? null : new EntityKey(tables.Identity, tables.Tokens.Of(accessor));
     }
 }

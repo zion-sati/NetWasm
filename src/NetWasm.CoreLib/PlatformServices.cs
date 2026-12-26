@@ -129,9 +129,7 @@ namespace System.Runtime.InteropServices
 
         internal static CommandWorldScheduler CreateCommandWorldScheduler() =>
             new(
-                PlatformWorld.ImportsMonotonicClock()
-                    ? new Concurrency.WasiMonotonicWaitInvoker()
-                    : new Concurrency.AbsentMonotonicWaitInvoker(),
+                CreateMonotonicWait(),
                 new Concurrency.WasiWaitableSetCreateInvoker(),
                 new Concurrency.WasiWaitableJoinInvoker(),
                 new Concurrency.WasiSubtaskCancelInvoker(),
@@ -144,11 +142,35 @@ namespace System.Runtime.InteropServices
                     : UnboundedBatch.Instance,
             };
 
+        private static Concurrency.IWasiMonotonicWaitInvoker CreateMonotonicWait() =>
+            PlatformWorld.ImportsMonotonicClock()
+                ? new Concurrency.WasiMonotonicWaitInvoker()
+                : new Concurrency.AbsentMonotonicWaitInvoker();
+
+        // A synchronous call's waits. Tokens have timers only where there is an event loop.
+        internal static Concurrency.IInterruptibleAwaiter CreateInterruptibleAwaiter(IPlatformScheduler scheduler)
+        {
+            var awaiter = CreateWaitableEventAwaiter();
+            if (scheduler is not CommandWorldScheduler loop)
+            {
+                return new Concurrency.UninterruptedAwaiter(awaiter);
+            }
+
+            var clock = CreateMonotonicWait();
+            return new Concurrency.TokenTimedAwaiter(
+                awaiter,
+                new Concurrency.TokenTimers(
+                    loop, new Concurrency.TokenTimerClassifier(), (Concurrency.IWasiMonotonicNowInvoker)clock),
+                clock,
+                new Concurrency.WasiSubtaskCancelInvoker(),
+                new Concurrency.WasiSubtaskDropInvoker());
+        }
+
         internal static IPlatformTimerFactory CreateTimerFactory(
             IPlatformScheduler scheduler) =>
             new PlatformTimerFactory(scheduler);
 
-        internal static Concurrency.IWaitableEventAwaiter CreateWaitableEventAwaiter() =>
+        internal static Concurrency.WaitableEventAwaiter CreateWaitableEventAwaiter() =>
             new Concurrency.WaitableEventAwaiter(
                 new Concurrency.WasiWaitableSetCreateInvoker(),
                 new Concurrency.WasiWaitableJoinInvoker(),
@@ -388,17 +410,56 @@ namespace System.Runtime.InteropServices
         // code, any other Main's is Environment.ExitCode. The standard streams the process opened
         // end, as an operating system closes a process's descriptors at exit, and a non-zero exit
         // code ends the process with that code, which wasi:cli/run's result cannot carry.
-        internal static void RunProcessExit() => RunProcessExit(Environment.ExitCode);
+        internal static void RunProcessExit()
+        {
+            if (AppContext.HasProcessExitHandlers)
+            {
+                ExitThroughHandlers(Environment.s_latchedExitCode);
+                return;
+            }
+
+            EndOpenedStandardStreams();
+            if (Environment.s_latchedExitCode != 0 && PlatformWorld.ImportsProcessExit())
+            {
+                ProcessExit.Exit(Environment.s_latchedExitCode);
+            }
+        }
 
         // A world without wasi:cli/exit leaves an int Main's result to wasi:cli/run's result,
         // which carries only success or failure.
         internal static void RunProcessExit(int exitCode)
         {
+            if (AppContext.HasProcessExitHandlers)
+            {
+                ExitThroughHandlers(exitCode);
+                return;
+            }
+
             EndOpenedStandardStreams();
             if (exitCode != 0 && PlatformWorld.ImportsProcessExit())
             {
                 ProcessExit.Exit(exitCode);
             }
+        }
+
+        // A handler may set the exit code, from Main's to zero too, which the caller, still holding Main's, would not see.
+        private static void ExitThroughHandlers(int mainExitCode)
+        {
+            var exitCode = RaiseProcessExit(mainExitCode);
+            EndOpenedStandardStreams();
+            if ((exitCode != 0 || mainExitCode != 0) && PlatformWorld.ImportsProcessExit())
+            {
+                ProcessExit.Exit(exitCode);
+            }
+        }
+
+        // As .NET's: a handler reads the code the process exits with in Environment.ExitCode, and what the handlers leave
+        // there is what it exits with.
+        private static int RaiseProcessExit(int exitCode)
+        {
+            Environment.s_latchedExitCode = exitCode;
+            AppContext.OnProcessExit();
+            return Environment.s_latchedExitCode;
         }
 
         // The standard streams the process opened end, standard output's then standard error's:
@@ -418,7 +479,11 @@ namespace System.Runtime.InteropServices
 
         // Environment.Exit: the process ends here, whatever the code.
         [Diagnostics.CodeAnalysis.DoesNotReturn]
-        internal static void ExitProcess(int exitCode)
+        internal static void ExitProcess(int exitCode) =>
+            EndProcess(AppContext.HasProcessExitHandlers ? RaiseProcessExit(exitCode) : exitCode);
+
+        [Diagnostics.CodeAnalysis.DoesNotReturn]
+        private static void EndProcess(int exitCode)
         {
             EndOpenedStandardStreams();
             ProcessExit.Exit(exitCode);
@@ -427,12 +492,12 @@ namespace System.Runtime.InteropServices
 
         // Environment.FailFast: the report goes to standard error, bypassing Console, and the process
         // ends as an abort ends .NET on Linux, with exit status 134. An exit, unlike an exception,
-        // cannot be caught.
+        // cannot be caught, and ProcessExit's handlers do not run.
         [Diagnostics.CodeAnalysis.DoesNotReturn]
         internal static void FailProcess(string report)
         {
             StandardStreams.WriteError(Text.Encoding.UTF8.GetBytes(report));
-            ExitProcess(134);
+            EndProcess(134);
         }
 
         private static ComponentExportTask? _exportTask;
@@ -444,9 +509,15 @@ namespace System.Runtime.InteropServices
 
         // A synchronous binding call (CanonicalAbi.RunSynchronously): the stream copies its arguments start are
         // deferred until its subtask has started, since the callee reads them only then. Futures stay on the event loop.
+        // Its token ends the waits for them.
         internal sealed class SynchronousLowering
         {
             private readonly System.Collections.Generic.List<Action> _deferred = [];
+            private Threading.CancellationToken _token;
+
+            internal void EndWith(Threading.CancellationToken cancellationToken) => _token = cancellationToken;
+
+            internal bool HasEnded() => _token.IsCancellationRequested;
 
             internal void Defer(Action copy) => _deferred.Add(copy);
 
@@ -463,12 +534,16 @@ namespace System.Runtime.InteropServices
 
         private static SynchronousLowering? s_synchronousLowering;
         private static Concurrency.ISubtaskReturnAwaiter? s_synchronousSubtasks;
+        // Made by the first synchronous call, so that a program without one carries neither.
+        private static Concurrency.IInterruptibleAwaiter? s_interruptible;
+        private static Concurrency.IInterruptibleSubtaskAwaiter? s_interruptibleSubtasks;
 
         internal static SynchronousLowering? CurrentSynchronousLowering => s_synchronousLowering;
 
         internal static T RunSynchronously<T>(Func<Task<T>> call)
         {
             ArgumentNullException.ThrowIfNull(call);
+            s_interruptible ??= WasiPlatformServicesComposition.CreateInterruptibleAwaiter(Scheduler);
             var previous = s_synchronousLowering;
             var scope = new SynchronousLowering();
             s_synchronousLowering = scope;
@@ -540,6 +615,50 @@ namespace System.Runtime.InteropServices
             loop.Track(completion.SetResult, status);
             return completion.Task;
         }
+
+        // As AwaitSubtask, for a caller that may cancel: gives the subtask's final state.
+        internal static Task<int> AwaitSubtask(int status, Threading.CancellationToken cancellationToken)
+        {
+            if (s_synchronousLowering is { } synchronous)
+            {
+                synchronous.EndWith(cancellationToken);
+                synchronous.RunDeferred();
+                s_interruptibleSubtasks ??= new Concurrency.InterruptibleSubtaskAwaiter(
+                    s_interruptible!, new Concurrency.WasiSubtaskCancelInvoker(), new Concurrency.WasiSubtaskDropInvoker());
+                return Task.FromResult(s_interruptibleSubtasks.AwaitFinalState(status, synchronous.HasEnded));
+            }
+
+            if ((status & 0xF) == SubtaskReturned)
+            {
+                return Task.FromResult(SubtaskReturned);
+            }
+
+            return Concurrency.CancellableWait.ForSubtask(EventLoopFor("An asynchronous import"), status >> 4)
+                .EndFromLoopWith(cancellationToken);
+        }
+
+        // Whether AwaitSubtask waits for nothing, or waits in place.
+        internal static bool SubtaskEndsInPlace(int status) =>
+            (status & 0xF) == SubtaskReturned || s_synchronousLowering is not null;
+
+        internal static Concurrency.CancellableWait? CancellableCopy(int waitable, Func<int> cancelCopy) =>
+            s_synchronousLowering is null
+                ? Concurrency.CancellableWait.ForCopy(EventLoopFor("An asynchronous stream"), waitable, cancelCopy)
+                : null;
+
+        // Waits in place for a copy, and cancels it at `ended`: its result. Before the first synchronous call no token's
+        // timer runs during the wait, so nothing can end it.
+        internal static int AwaitCopyInPlace(int waitable, Func<bool> ended, Func<int> cancelCopy) =>
+            s_interruptible is not { } awaiter
+                ? unchecked((int)WasiPlatformServicesComposition.CreateWaitableEventAwaiter().Await(waitable))
+                : awaiter.TryAwait(waitable, ended, out var result) ? unchecked((int)result) : cancelCopy();
+
+        internal const int SubtaskReturned = 2;
+        internal const int SubtaskCancelledBeforeStarted = 3;
+
+        internal static CommandWorldScheduler EventLoopFor(string operation) =>
+            Scheduler as CommandWorldScheduler ?? throw new PlatformNotSupportedException(
+                operation + " needs the Component Model's event loop, which a core module does not have.");
 
         // A stream or future copy's status: BLOCKED (-1) completes with the result its event
         // carries; any other status is already the copy's result.

@@ -36,7 +36,7 @@ public sealed class EnumStorageResolverTests
         Assert.Empty(layouts.Requests);
         var storage = resolver.Resolve();
 
-        Assert.Equal([7, 9], storage.Select(item => item.TypeId));
+        Assert.Equal([7, 9], storage.Select(item => item.TypeId.Value));
         Assert.Equal([first, second], storage.Select(item => item.EnumType));
         Assert.Same(first, storage[0].EnumType);
         Assert.Same(second, storage[1].EnumType);

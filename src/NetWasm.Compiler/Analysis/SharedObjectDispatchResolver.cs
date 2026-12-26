@@ -48,7 +48,7 @@ internal sealed class SharedObjectDispatchResolver(
         {
             return null;
         }
-        var candidates = _typeFinder.FindType(HelperType).Methods
+        var candidates = _typeFinder.FindType(HelperType, "a call to Equals, GetHashCode or ToString on an object").Methods
             .Select(_methods.GetMethod)
             .Where(static method => method.IsStatic)
             .Where(method => method.Name == helperName)

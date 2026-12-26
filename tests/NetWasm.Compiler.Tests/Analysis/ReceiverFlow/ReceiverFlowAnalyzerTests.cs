@@ -173,8 +173,8 @@ public sealed class ReceiverFlowAnalyzerTests
         var hierarchy = new Hierarchy();
         var fixtures = new Fixtures();
         return new(new ReceiverFlowServices(
-            new ReceiverFlowSummarizerFactory(fixtures, fixtures, ValidationTestData.Fields(), new NoDelegates(), new SiteKeys(),
-                new NoRuntimeFields(), new NoReflectionObjects(), fixtures, new NoInlineArrays()),
+            new ReceiverFlowBatchSummarizerFactory(new ReceiverFlowSummarizerFactory(fixtures, fixtures, ValidationTestData.Fields(),
+                new NoDelegates(), new SiteKeys(), new NoRuntimeFields(), new NoReflectionObjects(), fixtures, new NoInlineArrays())),
             new AddressCallClassifier(), new NoDelegates(), hierarchy, hierarchy, new NoIntrinsics(), new TypeNumbering(),
             new FrameFields(), new NoBaseTypes(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader())));
     }

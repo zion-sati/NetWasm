@@ -19,7 +19,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             false,
             default,
             default,
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Same(StackTraceMethodPlan.Disabled, plan);
     }
@@ -36,7 +37,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             true,
             [directMethod],
             [new("Example.Generic<System.Int32>.Run()", directMethod)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal(1, plan.DirectMethodIds[directMethod]);
         Assert.Equal(2, plan.ConstructedMethodIds[
@@ -57,7 +59,7 @@ public sealed class StackTraceMethodPlanBuilderTests
                     symbol.Name);
             });
         Assert.Equal(29, plan.ExceptionTraceOffset);
-        Assert.Equal(layouts.StringTypeId, plan.StringTypeId);
+        Assert.Equal(layouts.StringTypeId.Value, plan.StringTypeId);
         Assert.Equal("_stackTrace", fields.RequestedField);
     }
 
@@ -84,7 +86,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             true,
             [hidden, shown, inlined],
             [new("Example.Helpers.ThrowFor<System.Int32>()", genericHidden), new("Example.Generic<System.Int32>.Run()", shown)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal([shown], plan.DirectMethodIds.Keys);
         Assert.Equal(1, plan.DirectMethodIds[shown]);
@@ -106,7 +109,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             true,
             [method.Key, twin.Key],
             [new("Example.Generic<System.Int32>.Scan()", twin.Key)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal([method.Key], plan.DirectMethodIds.Keys);
         Assert.Empty(plan.ConstructedMethodIds);
@@ -139,7 +143,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             bodyCompiled
                 ? [new("Example.Map<System.Int32>()", generic), new("Example.Map<System.Int32>()#body", genericBody)]
                 : [new("Example.Map<System.Int32>()", generic)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal(bodyCompiled ? [body] : [method], plan.DirectMethodIds.Keys);
         Assert.Equal(bodyCompiled ? ["Example.Map<System.Int32>()#body"] : ["Example.Map<System.Int32>()"],
@@ -158,7 +163,8 @@ public sealed class StackTraceMethodPlanBuilderTests
                     true,
                     [EmitterTestSupport.EntryKey],
                     [],
-                    ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty));
+                    ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null));
 
         Assert.Contains("System.Exception._stackTrace", error.Message,
             StringComparison.Ordinal);
@@ -171,7 +177,8 @@ public sealed class StackTraceMethodPlanBuilderTests
         ITypeLayoutProvider,
         IStackTraceMethodPlanBuilder> Create =
         static (methods, symbols, fields, layouts) =>
-            new StackTraceMethodPlanBuilder(methods, symbols, fields, layouts);
+            new StackTraceMethodPlanBuilder(methods, symbols, fields, layouts, new StackTraceMethodClassifier(),
+                new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer()));
 
     private sealed class MethodTable(Dictionary<EntityKey, MethodDefinitionModel> methods) : IMethodRepository
     {

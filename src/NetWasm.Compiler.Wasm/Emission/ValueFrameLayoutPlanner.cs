@@ -49,7 +49,8 @@ internal sealed record ValueFrameLayout(
     { get; init; } =
             ImmutableDictionary<(int InstructionOffset, int ParameterIndex), int>.Empty;
 
-    public ImmutableDictionary<int, int> MemberResultOffsets { get; init; } =
+    // Where a member execution keeps the Nullable<T> a planned method returns or runs on.
+    public ImmutableDictionary<int, int> MemberScratchOffsets { get; init; } =
         ImmutableDictionary<int, int>.Empty;
 
     public ImmutableDictionary<int, int> CallReceiverOffsets { get; init; } =
@@ -95,8 +96,8 @@ internal sealed class ValueFrameLayoutPlanner(
     private readonly IValueFrameSlotAlignmentResolver _slotAlignments =
         slotAlignments ?? throw new ArgumentNullException(nameof(slotAlignments));
 
-    public ValueFrameLayout Create(StructuredMethod method, NativeImportPlan? nativeImports = null,
-        MemberExecutionPlan? memberExecution = null,
+    public ValueFrameLayout Create(StructuredMethod method, NativeImportLookups? nativeImports = null,
+        MemberExecutionReads? memberExecution = null,
         ManagedByRefMethodEffects? byRefEffects = null,
         AddressTakenScalarPromotionPlan? addressTakenScalarPromotions = null,
         AddressTakenAggregatePromotionPlan? addressTakenAggregatePromotions = null,
@@ -225,7 +226,7 @@ internal sealed class ValueFrameLayoutPlanner(
         }
 
         var temporaries = ImmutableDictionary.CreateBuilder<int, int>();
-        var memberResults = ImmutableDictionary.CreateBuilder<int, int>();
+        var memberScratch = ImmutableDictionary.CreateBuilder<int, int>();
         var callReceivers = ImmutableDictionary.CreateBuilder<int, int>();
         var constructedValues = ImmutableDictionary.CreateBuilder<int, CliTypeIdentity>();
         var nativeArguments = ImmutableDictionary.CreateBuilder<(int InstructionOffset, int ParameterIndex), int>();
@@ -382,8 +383,8 @@ internal sealed class ValueFrameLayoutPlanner(
                 // arguments and the function pointer (issue 226).
                 if (callSite.Unmanaged)
                 {
-                    ReserveNativeCall(instruction, (nativeImports ?? NativeImportPlan.Empty)
-                        .CallSites.For(indirectSignature).Lowering, indirectSignature.IndirectCallStackEffect().Pops);
+                    ReserveNativeCall(instruction, (nativeImports?.CallSites ?? NativeCallSitePlan.Empty)
+                        .For(indirectSignature).Lowering, indirectSignature.IndirectCallStackEffect().Pops);
                     continue;
                 }
                 if (indirectSignature.ReturnSignatureType.StackKind == CliValueKind.ValueType)
@@ -476,9 +477,9 @@ internal sealed class ValueFrameLayoutPlanner(
                     {
                         nativeArguments.Add((layout.Key, placement.Storage.Index), offset);
                     }
-                    else if (placement.Storage.Kind == TransientStorageKind.MemberResult)
+                    else if (placement.Storage.Kind == TransientStorageKind.MemberScratch)
                     {
-                        memberResults.Add(layout.Key, offset);
+                        memberScratch.Add(layout.Key, offset);
                     }
                     else
                     {
@@ -513,10 +514,16 @@ internal sealed class ValueFrameLayoutPlanner(
             DirectValueLoadOffsets = directValueLoads.ToImmutable(),
             ReturnBufferLocal = returnBufferLocal,
             NativeArgumentOffsets = nativeArguments.ToImmutable(),
-            MemberResultOffsets = memberResults.ToImmutable(),
+            MemberScratchOffsets = memberScratch.ToImmutable(),
             CallReceiverOffsets = callReceivers.ToImmutable(),
             ConstructedValueTypes = constructedValues.ToImmutable(),
         };
+
+        ImmutableArray<ValueLayout> NullableLayouts(IEnumerable<CliTypeIdentity> types) =>
+            [.. types.Where(type => type.StackKind == CliValueKind.ValueType &&
+                    type.Shape == CliTypeShape.GenericInstantiation &&
+                    type.ElementType!.FullName == "System.Nullable`1")
+                .Distinct().Select(_values.GetValueLayout)];
 
         void ReserveCallResult(CilInstruction instruction)
         {
@@ -532,16 +539,16 @@ internal sealed class ValueFrameLayoutPlanner(
             if (memberExecution?.MethodInvokers.Contains(calledMethod.Key) == true)
             {
                 // Other struct results go to a box the intrinsic allocates before the call.
-                var results = memberExecution.Methods.Values
-                    .Select(method => method.Descriptor.Signature.ReturnSignatureType)
-                    .Where(type => type.StackKind == CliValueKind.ValueType &&
-                        type.Shape == CliTypeShape.GenericInstantiation &&
-                        type.ElementType!.FullName == "System.Nullable`1")
-                    .Distinct().Select(_values.GetValueLayout).ToArray();
-                if (results.Length != 0)
+                var methods = memberExecution.Plan.Read().Methods.Values;
+                var results = NullableLayouts(methods
+                    .Select(method => method.Descriptor.Signature.ReturnSignatureType));
+                ImmutableArray<ValueLayout> scratch = [.. results, .. NullableLayouts(methods
+                    .Where(method => !method.Descriptor.Definition.IsStatic)
+                    .Select(method => method.Descriptor.DeclaringType))];
+                if (scratch.Length != 0)
                 {
-                    // Only nullable scalars use the scratch. It is reused across dispatcher
-                    // cases and contains no GC roots.
+                    // The scratch is reused across dispatcher cases, and the collector does not read it: a result has
+                    // no references, and a receiver's are also in the box it came from, which stays rooted.
                     if (results.Any(layout => !layout.ReferenceOffsets.IsEmpty))
                     {
                         throw new CompilerException(new(DiagnosticCode.RuntimeContract,
@@ -550,17 +557,16 @@ internal sealed class ValueFrameLayoutPlanner(
                     }
                     ReserveTransient(
                         instruction.Offset,
-                        TransientStorageKind.MemberResult,
+                        TransientStorageKind.MemberScratch,
                         0,
-                        results.Max(layout => layout.Size),
-                        results.Max(layout => layout.Alignment));
+                        scratch.Max(layout => layout.Size),
+                        scratch.Max(layout => layout.Alignment));
                 }
                 return;
             }
-            if (memberExecution?.DelegateInvocation is { } delegateInvocation &&
-                delegateInvocation.Invokers.Contains(calledMethod.Key))
+            if (memberExecution?.DelegateInvokers.Contains(calledMethod.Key) == true)
             {
-                var results = delegateInvocation.Methods.Values
+                var results = memberExecution.Plan.Read().DelegateInvocation!.Methods.Values
                     .Select(method => method.Signature.ReturnSignatureType)
                     .Where(type => type.StackKind == CliValueKind.ValueType &&
                         type.Shape == CliTypeShape.GenericInstantiation)
@@ -581,7 +587,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     }
                     ReserveTransient(
                         instruction.Offset,
-                        TransientStorageKind.MemberResult,
+                        TransientStorageKind.MemberScratch,
                         0,
                         results.Max(layout => layout.Size),
                         results.Max(layout => layout.Alignment));
@@ -742,7 +748,7 @@ internal sealed class ValueFrameLayoutPlanner(
     {
         Temporary,
         NativeArgument,
-        MemberResult,
+        MemberScratch,
         CallReceiver,
     }
 

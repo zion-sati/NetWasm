@@ -25,7 +25,7 @@ internal sealed class HostCallbackFunctionEmitter(
     IJavaScriptReferenceArgumentEmitter referenceArguments,
     IJavaScriptValueFramePlanner valueFramePlanner,
     IJavaScriptValueFrameEmitter valueFrames,
-    IManagedTerminalExceptionBoundaryEmitter terminalExceptions,
+    IUnhandledExceptionBoundaryEmitter unhandledExceptions,
     IAddressInstructionEmitter addresses,
     IGeneratedFunctionWriterFactory writers,
     IValueTypeArgumentConventionFactory argumentConventions,
@@ -66,12 +66,7 @@ internal sealed class HostCallbackFunctionEmitter(
         var resultLocal = nextLocal;
         var exceptionLocal = resultLocal + (hasResult ? 1 : 0);
         var rootFrameLocal = exceptionLocal + 1;
-        var typeIdLocal = rootFrameLocal + 1;
-        var messageLocal = typeIdLocal + 1;
-        var messageLengthLocal = messageLocal + 1;
-        var stackTraceLocal = messageLengthLocal + 1;
-        var stackTraceLengthLocal = stackTraceLocal + 1;
-        var valueFrameLocal = stackTraceLengthLocal + 1;
+        var valueFrameLocal = exceptionLocal + UnhandledExceptionBoundary.LocalKinds.Length;
         // A value-type result goes to its frame slot as its return convention takes it: the slot's address first, or the
         // fields stored there after the call, through locals after the rest.
         var resultConvention = converted?.Result is not null && invoke.Signature.ReturnSignatureType.StackKind == CliValueKind.ValueType
@@ -83,33 +78,13 @@ internal sealed class HostCallbackFunctionEmitter(
             [CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ManagedReference,
                 .. referenceParameters.Select(_ => CliValueKind.ManagedReference),
                 .. (hasResult ? [resultKind] : Array.Empty<CliValueKind>()),
-                CliValueKind.ManagedReference,
-                CliValueKind.ManagedAddress,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
+                .. UnhandledExceptionBoundary.LocalKinds,
                 .. (converted is null ? Array.Empty<CliValueKind>() : [CliValueKind.ManagedAddress]),
                 .. (resultConvention?.FieldLocalKinds ?? [])],
             layouts.Target);
-        terminalExceptions.Emit(
+        unhandledExceptions.Emit(
             code.Instructions,
-            exceptionLocal,
-            rootFrameLocal,
-            typeIdLocal,
-            messageLocal,
-            messageLengthLocal,
-            stackTraceLocal,
-            stackTraceLengthLocal,
-            resultKind,
-            resultLocal,
-            runtimeImports.Resolve(
-                RuntimeImportSymbol.ManagedTerminalExceptionReport,
-                runtimeImportSelection),
-            runtimeImports.Resolve(
-                RuntimeImportSymbol.ManagedTerminalExceptionRaise,
-                runtimeImportSelection),
+            new(runtimeImportSelection, exceptionLocal, resultKind, resultLocal),
             () =>
             {
                 runtimeInitialization.Initialize(code, initialization);

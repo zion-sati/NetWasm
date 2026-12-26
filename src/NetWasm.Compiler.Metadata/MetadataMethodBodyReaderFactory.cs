@@ -5,6 +5,8 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Assemblies.Attributes;
+using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Awaits;
 using NetWasm.Compiler.Metadata.NativeStubs;
 using NetWasm.Compiler.Metadata.NativeStructs;
@@ -16,6 +18,7 @@ using NetWasm.Compiler.Metadata.UnsafeAccessors;
 
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
+using NetWasm.Compiler.Metadata.TypeNames;
 
 namespace NetWasm.Compiler.Metadata;
 
@@ -89,7 +92,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             materialized.OriginalContractTypes,
             new MetadataCrossAssemblyPrivateAccessValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)));
-        var decoders = new CilDecoderFactory(
+        ICilDecoderFactory decoders = new CilDecoderFactory(
             methodBodies,
             symbols,
             methodReferences,
@@ -107,6 +110,8 @@ public sealed class MetadataMethodBodyReaderFactory(
                 StringComparer.Ordinal),
             materialized.ReferenceAssemblyAliases,
             availability);
+        if (!snapshot.CallReplacements.IsEmpty)
+            decoders = new CallReplacingCilDecoderFactory(decoders, snapshot.CallReplacements, assemblies, methodReferences);
         var comparisons = new IntegerComparisonOperationDecider();
         // Each actor that needs the runtime async members makes its resolver from this, when it first needs one.
         Func<IRuntimeAsyncMemberResolver> runtimeAsyncMembers = () => new RuntimeAsyncMemberResolver(
@@ -127,9 +132,16 @@ public sealed class MetadataMethodBodyReaderFactory(
         // Bodies are separated where the whole-program facts fold the context question, as the suspension facts are, and
         // only in a program that refers to no API changing an ambient context, where the question folds to false.
         IRuntimeAsyncBodyPlacement bodyPlacement = lowering.WholeProgramSuspension &&
-            !new AmbientContextWriterFinder().Finds(snapshot)
+            !AmbientContextWriterFinderFactory.Create().Finds(snapshot)
                 ? new SeparateRuntimeAsyncBodies()
                 : new NoSeparateRuntimeAsyncBodies();
+        var marshallingMethods =
+            new NativeMarshallingMethodFinder(new MetadataTypeFinderFactory(_materializations), snapshot, methods);
+        var delegatePointers = new NativeDelegatePointerMemberFinder(new MetadataTypeFinderFactory(_materializations), snapshot, methods);
+        var delegateTypes = new NativeDelegateTypeFinder(typeDefinitions, methods);
+        var nativeCallbacks = new NativeCallbackFinder(delegateTypes, methods);
+        var blittable = new NativeBlittableTypeClassifier(typeDefinitions, fields);
+        var structLayouts = new NativeStructLayoutPlannerFactory().Create(new CompilationNativeStructSource(typeDefinitions, fields));
         return new MetadataMethodBodyReader(
             decoders,
             assemblies,
@@ -139,20 +151,36 @@ public sealed class MetadataMethodBodyReaderFactory(
             new UnsafeAccessorBodyBuilder(),
             new DelegateAsynchronousCallBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new UnsafeIntrinsicBodyBuilder(),
+            new NativeDelegateBodyBuilder(delegateTypes, typeDefinitions, methods,
+                new NativeDelegateUseFinder(new NativeDelegateHolderFinder(delegateTypes, structLayouts),
+                    new NativeDelegateFieldFinder(delegateTypes, fields)), snapshot,
+                new NativeDelegatePointerBodyBuilder(nativeCallbacks, delegatePointers)),
             new UnboundNativeImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new HostlessJavaScriptImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
-            new NativeMarshallingStubBodyBuilder(methods, () => new NativeMarshallingClassifier(
+            new NativeMarshallingStubBodyBuilder(methods, () => NativeMarshallingClassifierFactory.Create(
                 typeDefinitions,
                 new MetadataBaseTypeIdentityResolver(typeDefinitions,
                     new MetadataAssemblyResolver(materialized.MetadataAssemblies,
                         materialized.ReferenceAssemblyAliases, availability), signatureTypes),
                 methods,
-                fields,
-                new NativeMarshallingMembers(new MetadataTypeFinderFactory(_materializations), snapshot, methods, fields),
-                new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(
-                    new CompilationNativeStructSource(typeDefinitions, fields)))),
+                blittable,
+                new NativeMarshallingMembers(new MetadataTypeFinderFactory(_materializations), snapshot, marshallingMethods, fields),
+                new NativeArrayMethodResolver(marshallingMethods, new MetadataTypeFinderFactory(_materializations), snapshot),
+                new NativeStringBuilderMethodResolver(marshallingMethods),
+                new NativeStructCopierFactory(structLayouts), delegateTypes, nativeCallbacks),
                 new CilBodyLayout(),
-                new NativeMarshallingStubPlanner()),
+                new NativeMarshallingStubPlanner(),
+                new NativeLastErrorPlanner(
+                    new NativeLastErrorMemberFinder(new MetadataTypeFinderFactory(_materializations), snapshot, methods)),
+                new NativeDelegatePointerFinder(new MetadataTypeFinderFactory(_materializations), snapshot, fields)),
+            new NativeDelegateCallbackBodyBuilder(methods, delegatePointers, new NativeCallbackClassifier(
+                new NativeMarshallingMembers(new MetadataTypeFinderFactory(_materializations), snapshot, marshallingMethods, fields),
+                new NativeStructCopierFactory(structLayouts), delegateTypes, new NativeCallbackArrayClassifier(
+                    new NativeMarshallingMembers(new MetadataTypeFinderFactory(_materializations), snapshot, marshallingMethods, fields),
+                    blittable,
+                    new NativeArrayMethodResolver(marshallingMethods, new MetadataTypeFinderFactory(_materializations), snapshot),
+                    new NativeStructCopierFactory(structLayouts))),
+                new CilBodyLayout()),
             new MissingMemberBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new MissingTypeFinder(typeDefinitions),
             RuntimeAsyncBodyBuilderFactory.Create(
@@ -177,6 +205,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             bodyPlacement,
             new RuntimeAsyncOwnerResolver(methods),
             new NativeImportForwarderBodyBuilder(methods),
-            new NativeImportAddressRedirector(methods));
+            new NativeImportAddressRedirector(methods),
+            new MetadataUpdateNotificationBodyBuilder(new MetadataUpdateHandlerFinder(new AttributeTypeNameReader(new TypeDefinitionNameReader())), snapshot, typeDefinitions, methods));
     }
 }

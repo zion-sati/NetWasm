@@ -64,22 +64,22 @@ public sealed class RuntimeTypeSymbolTableBuilder(IRuntimeTypeNameFormatter name
         foreach (var descriptor in descriptors.TypeDescriptors)
         {
             var identity = identities.GetTypeIdentity(descriptor.Type);
-            Add(descriptor.TypeId, identity);
-            baseTypeIds[descriptor.TypeId] = descriptor.BaseTypeId;
+            Add(descriptor.TypeId.Value, identity);
+            baseTypeIds[descriptor.TypeId.Value] = descriptor.BaseTypeId;
             if (identity.FullName == "System.Exception")
-                exceptionTypeId = descriptor.TypeId;
+                exceptionTypeId = descriptor.TypeId.Value;
         }
         foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
         {
-            Add(descriptor.TypeId, descriptor.Type);
-            baseTypeIds[descriptor.TypeId] = descriptor.BaseTypeId;
+            Add(descriptor.TypeId.Value, descriptor.Type);
+            baseTypeIds[descriptor.TypeId.Value] = descriptor.BaseTypeId;
         }
         foreach (var descriptor in descriptors.ValueTypeDescriptors)
-            Add(descriptor.TypeId, descriptor.Type);
+            Add(descriptor.TypeId.Value, descriptor.Type);
         var genericParameterNames = new Dictionary<CliTypeIdentity, string>();
         foreach (var descriptor in descriptors.MetadataTypeDescriptors)
         {
-            Add(descriptor.TypeId, descriptor.Type);
+            Add(descriptor.TypeId.Value, descriptor.Type);
             if (descriptor.GenericParameterName is { } name)
                 genericParameterNames[descriptor.Type] = name;
         }

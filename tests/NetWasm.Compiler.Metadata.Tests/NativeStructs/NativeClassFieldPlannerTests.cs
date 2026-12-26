@@ -28,13 +28,25 @@ public sealed class NativeClassFieldPlannerTests
         Assert.Equal((Enum.Parse<NativeReferenceKind>(kind), 0, 0, 8, 8), planned);
     }
 
-    // A handle's own type counts, as a delegate's does not: a field of type MulticastDelegate names no signature.
+    // A field of the base type itself: desktop .NET converts what it holds by its own type.
+    [Theory]
+    [InlineData("System", "Delegate", nameof(NativeReferenceKind.Delegate))]
+    [InlineData("System", "MulticastDelegate", nameof(NativeReferenceKind.Delegate))]
+    [InlineData("System.Runtime.InteropServices", "SafeHandle", nameof(NativeReferenceKind.SafeHandle))]
+    public void ABaseTypesOwnFieldIsAPointer(string typeNamespace, string name, string kind) =>
+        Assert.Equal(Enum.Parse<NativeReferenceKind>(kind),
+            Reference(Planner().Plan(Declared(Class(name, typeNamespace)), Pass(), new FixedTypePlanner(null)))!.Value.Kind);
+
+    // Desktop .NET refuses a generic delegate type, and takes a class derived from a generic one that is none.
     [Fact]
-    public void OnlyAHandlesOwnTypeCounts()
+    public void AGenericDelegateIsRejected()
     {
-        Assert.Equal(NativeReferenceKind.SafeHandle, Reference(Planner().Plan(Declared(Class("SafeHandle", "System.Runtime.InteropServices")),
-            Pass(), new FixedTypePlanner(null)))!.Value.Kind);
-        Assert.Null(Planner().Plan(Declared(Class("MulticastDelegate", "System")), Pass(), new FixedTypePlanner(null)));
+        var generic = CliTypeIdentity.GenericInstantiation(Class("Action`1", "System"), [I4]);
+        _structs.Bases[generic] = Class("MulticastDelegate", "System");
+        var pass = Pass();
+
+        Assert.Null(new NativeClassFieldPlanner(_structs, _structs).Plan(Declared(generic), pass, new FixedTypePlanner(null)));
+        Assert.True(pass.Rejected);
     }
 
     [Fact]

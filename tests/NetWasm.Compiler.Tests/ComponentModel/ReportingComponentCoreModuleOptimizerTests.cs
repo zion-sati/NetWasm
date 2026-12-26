@@ -1,15 +1,15 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Linking;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 using OptimizerCall = (string Input, string Output, NetWasm.Compiler.ComponentModel.FinalWasmOptimization Optimization,
     bool Converge, bool LowMemoryUnused, bool MergeSimilarFunctions,
     NetWasm.Compiler.ComponentModel.Optimization.LoopBranchLayoutPolicy LoopBranchLayout,
-    NetWasm.Compiler.ComponentModel.Optimization.CommutativeOperandOrderPolicy CommutativeOperandOrder);
+    NetWasm.Compiler.ComponentModel.Optimization.CommutativeOperandOrderPolicy CommutativeOperandOrder, bool RelaxedSimd);
 
 namespace NetWasm.Compiler.Tests.ComponentModel;
 
@@ -35,13 +35,13 @@ public sealed class ReportingComponentCoreModuleOptimizerTests
         reporting.Optimize(directory.Path, "out.wasm", ComponentTarget.Wasm32Wasi02, optimization,
             converge: true, lowMemoryUnused: true, mergeSimilarFunctions: true,
             loopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
-            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
+            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal, relaxedSimd: true);
 
         Assert.Equal(
             [$"NetWasm: Optimizing the 2.5 MB module with wasm-opt -{optimization}...", "NetWasm: Optimized the module in 3.5s."],
             logger.Messages);
         Assert.Equal((directory.Path, "out.wasm", optimization, true, true, true, LoopBranchLayoutPolicy.FallThrough,
-                CommutativeOperandOrderPolicy.ByLocal),
+                CommutativeOperandOrderPolicy.ByLocal, true),
             Assert.Single(optimizer.Calls));
     }
 
@@ -62,7 +62,7 @@ public sealed class ReportingComponentCoreModuleOptimizerTests
 
         Assert.Empty(logger.Messages);
         Assert.Equal((input, "out.wasm", optimization, false, false, false, LoopBranchLayoutPolicy.Disabled,
-                CommutativeOperandOrderPolicy.Disabled),
+                CommutativeOperandOrderPolicy.Disabled, false),
             Assert.Single(optimizer.Calls));
     }
 
@@ -84,10 +84,10 @@ public sealed class ReportingComponentCoreModuleOptimizerTests
         public void Optimize(string inputPath, string outputPath, ComponentTarget target, FinalWasmOptimization optimization,
             bool converge = false, bool lowMemoryUnused = false, bool keepNames = false, bool mergeSimilarFunctions = false,
             LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
-            CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled)
+            CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled, bool relaxedSimd = false)
         {
             Calls.Add((inputPath, outputPath, optimization, converge, lowMemoryUnused, mergeSimilarFunctions,
-                loopBranchLayout, commutativeOperandOrder));
+                loopBranchLayout, commutativeOperandOrder, relaxedSimd));
             whileRunning();
         }
     }

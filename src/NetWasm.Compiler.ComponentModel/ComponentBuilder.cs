@@ -20,7 +20,8 @@ public sealed class ComponentBuilder(
     IComponentManifestBuilder manifests,
     IWitWorldSpecifierFormatter specifiers,
     IComponentPackager components,
-    IWitWorldSelector worldSelector) : IComponentBuilder
+    IWitWorldSelector worldSelector,
+    ICommandExportValidator commandExports) : IComponentBuilder
 {
     private readonly IWitDocumentReader _documents = documents ??
         throw new ArgumentNullException(nameof(documents));
@@ -36,6 +37,8 @@ public sealed class ComponentBuilder(
         throw new ArgumentNullException(nameof(components));
     private readonly IWitWorldSelector _worldSelector = worldSelector ??
         throw new ArgumentNullException(nameof(worldSelector));
+    private readonly ICommandExportValidator _commandExports = commandExports ??
+        throw new ArgumentNullException(nameof(commandExports));
 
     public ComponentManifest Build(ComponentBuildRequest request)
     {
@@ -44,6 +47,7 @@ public sealed class ComponentBuilder(
         var world = _worldSelector.SelectWorld(document, request.World);
         _worlds.Validate(document, world);
         _imports.Validate(request);
+        _commandExports.Validate(request, document, world);
         var manifest = _manifests.Build(
             document,
             world,

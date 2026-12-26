@@ -3,12 +3,15 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.StackTraces;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
@@ -46,6 +49,60 @@ public sealed class EmissionRequestBuilderTests
             EmissionFixtures.Options with { WitPath = wit, EntryPointKind = kind }, ValidationTestData.Lower(program), null);
 
         Assert.Equal((module, entry), (request.ModuleProfile, request.EntryPointProfile));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABarebonesWorldsModuleHasNoWriteBarrier(bool barebones)
+    {
+        var program = ValidationTestData.Program();
+        var preparation = new CompilationPreparation(ComponentBoundaryContract.Empty, new(program.EntryPoint!, []), [], ReachabilityRoots.Empty,
+            null, null, EmissionFixtures.Settings(), PlatformWorldCapabilities.Of(false, false, false) with { Barebones = barebones });
+
+        var request = Builder().Build(EmissionFixtures.Snapshot, preparation, program,
+            EmissionFixtures.Layouts(), EmissionFixtures.Options with { Collector = RuntimeCollector.NetWasmGen },
+            ValidationTestData.Lower(program), null);
+
+        Assert.Equal((barebones, !barebones), (request.Barebones, request.ReferenceWriteBarrier));
+    }
+
+    // A type can have a descriptor of two kinds, and counts once.
+    [Theory]
+    [InlineData(4, 2, 3, 1, 4)]
+    [InlineData(1, 4, 3, 2, 4)]
+    [InlineData(2, 1, 4, 4, 4)]
+    [InlineData(2, 1, 3, 4, 4)]
+    public void CountsTheTypesSetupRegisters(int declared, int constructed, int value, int metadata, int expected)
+    {
+        var program = ValidationTestData.Program();
+        ManagedLayoutSnapshot layouts = new(
+            new([], [], [], [], new(), WasmTargetLayout.Wasm32, 0, 0, 0, 0),
+            new(96, [], [], [], [], [], [default(TypeDescriptorLayout) with { TypeId = Numbers.Type(declared) }],
+                [default(ConstructedTypeDescriptorLayout) with { TypeId = Numbers.Type(constructed) }],
+                [default(ValueTypeDescriptorLayout) with { TypeId = Numbers.Type(value) }], [])
+            {
+                MetadataTypeDescriptors = [default(MetadataTypeDescriptorLayout) with { TypeId = Numbers.Type(metadata) }],
+            });
+
+        var request = Builder().Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program, layouts,
+            EmissionFixtures.Options, ValidationTestData.Lower(program), null);
+
+        Assert.Equal(expected, request.RegisteredTypeCount);
+    }
+
+    [Fact]
+    public void AProgramWithoutTypesRegistersNone() =>
+        Assert.Equal(0, Build(ValidationTestData.Program(), EmissionFixtures.Options).RegisteredTypeCount);
+
+    [Fact]
+    public void RequiresItsCollaborators()
+    {
+        var locations = EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => null);
+
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(null!, new RotatingLoops(), new BoundedArrays(false)));
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(locations, null!, new BoundedArrays(false)));
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(locations, new RotatingLoops(), null!));
     }
 
     [Fact]
@@ -101,6 +158,8 @@ public sealed class EmissionRequestBuilderTests
         Assert.Equal((true, true, true, units), (carried.CollectManagedMethodMemoryMetrics, carried.StructuredDiagnostics,
             carried.ReferenceWriteBarrier, carried.CompiledUnits));
         Assert.False(carried.ReachesFilters);
+        // A build with units is the one without them.
+        Assert.Equal((false, false), (plain.CreatesBoundedArrays, carried.CreatesBoundedArrays));
         Assert.Equal(program.EntryPoint.Key, carried.RequestedExports["run"]);
         Assert.Equal((new EntityKey(EmissionFixtures.App, 0x06000008), new EntityKey(EmissionFixtures.App, 0x06000009)),
             (carried.EntryPointArgumentFactory!.Value, carried.EntryPointExit!.Value));
@@ -130,6 +189,51 @@ public sealed class EmissionRequestBuilderTests
         Assert.Equal(filters, request.ReachesFilters);
     }
 
+    // An edit may bring the first one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHotReloadBuildCountsOnFilters(bool hotReload)
+    {
+        var program = ValidationTestData.Program();
+
+        var request = Build(program, EmissionFixtures.Options with { HotReloadAssemblies = hotReload ? ["App"] : [] });
+
+        Assert.Equal(hotReload, request.ReachesFilters);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void AHotReloadBuildWithoutNamesPreloadsNone(bool hotReload, bool names, bool preloads)
+    {
+        var options = EmissionFixtures.Options with { HotReloadAssemblies = hotReload ? ["App"] : [], EmitTypeNames = names };
+
+        Assert.Equal(preloads, Build(ValidationTestData.Program(), options).PreloadsTypeNames);
+    }
+
+    // An edit may bring the first array with lower bounds as well.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void AnArrayWithLowerBoundsIsReported(bool created, bool hotReload, bool expected)
+    {
+        var program = ValidationTestData.Program();
+
+        var request = Builder(created).Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program,
+            EmissionFixtures.Layouts(), EmissionFixtures.Options with { HotReloadAssemblies = hotReload ? ["App"] : [] },
+            ValidationTestData.Lower(program), null);
+
+        Assert.Equal(expected, request.CreatesBoundedArrays);
+    }
+
+    private sealed class BoundedArrays(bool created) : IBoundedArrayCreationFinder
+    {
+        public bool Finds(ReachableProgram program) => created;
+    }
+
     private static readonly ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> Locations =
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty.Add(First, []);
 
@@ -137,8 +241,8 @@ public sealed class EmissionRequestBuilderTests
         Builder().Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program,
             EmissionFixtures.Layouts(preinitialized), options, ValidationTestData.Lower(program), null);
 
-    private static EmissionRequestBuilder Builder() => new(
-        EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => Locations), new RotatingLoops());
+    private static EmissionRequestBuilder Builder(bool boundedArrays = false) => new(
+        EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => Locations), new RotatingLoops(), new BoundedArrays(boundedArrays));
 
     private static MethodInstanceModel Method(int token, NativeCallbackDeclaration? callback)
     {

@@ -36,9 +36,10 @@ public sealed class PipelineActorTests
 
         foreach (var actorType in actorTypes)
         {
+            // A record's copy constructor takes the record itself.
             var constructor = actorType.GetConstructors(
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Single();
+                .Single(constructor => constructor.GetParameters() is not [var only] || only.ParameterType != actorType);
             var parameters = constructor.GetParameters();
             for (var index = 0; index < parameters.Length; index++)
             {
@@ -83,6 +84,25 @@ public sealed class PipelineActorTests
 
         Assert.Equal("cm32p2||run", added[0].Name);
         Assert.Equal(added.ToArray(), retained.ToArray());
+    }
+
+    [Fact]
+    public void ExportMergerAddsAsynchronousExportsOnce()
+    {
+        var first = new EntityKey(ValidationTestData.Assembly, 0x06000002);
+        var contract = new ComponentBoundaryContract("", "world", [], [])
+        {
+            AsyncExports = [new("[async-lift]run", first)],
+        };
+        var merger = new ComponentExportMerger();
+
+        var added = merger.Merge([], contract, WasmTarget.Wasm32);
+
+        Assert.Equal([new ProgramExport("[async-lift]run", first)], added);
+        Assert.Equal(added.ToArray(), merger.Merge(added, contract, WasmTarget.Wasm32).ToArray());
+        var conflict = Assert.Throws<CompilerException>(() => merger.Merge(
+            [new ProgramExport("[async-lift]run", new EntityKey(ValidationTestData.Assembly, 0x06000003))], contract, WasmTarget.Wasm32));
+        Assert.Contains("'[async-lift]run' has conflicting managed bindings", conflict.Message, StringComparison.Ordinal);
     }
 
     [Fact]

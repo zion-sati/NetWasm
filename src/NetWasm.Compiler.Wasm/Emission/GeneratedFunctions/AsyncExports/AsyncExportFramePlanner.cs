@@ -51,7 +51,6 @@ internal sealed class AsyncExportFramePlanner(
             CliValueKind.I4,
             CliValueKind.ManagedAddress,
             CliValueKind.ManagedAddress,
-            CliValueKind.ManagedReference,
             CliValueKind.I4,
             .. references.IsEmpty
                 ? ImmutableArray<CliValueKind>.Empty

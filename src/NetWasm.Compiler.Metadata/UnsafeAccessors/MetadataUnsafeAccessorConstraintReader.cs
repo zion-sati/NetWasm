@@ -19,8 +19,8 @@ internal sealed class MetadataUnsafeAccessorConstraintReader(
         ArgumentNullException.ThrowIfNull(method);
         var assembly = assemblies[method.Key.Assembly];
         var reader = assembly.Reader;
-        var type = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(method.DeclaringType.MetadataToken));
-        var definition = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(method.Key.MetadataToken));
+        var type = reader.GetTypeDefinition((TypeDefinitionHandle)assembly.Tokens.Handle(method.DeclaringType.MetadataToken));
+        var definition = reader.GetMethodDefinition((MethodDefinitionHandle)assembly.Tokens.Handle(method.Key.MetadataToken));
         return new(ReadParameters(assembly, type.GetGenericParameters()),
             ReadParameters(assembly, definition.GetGenericParameters()));
     }
@@ -30,14 +30,14 @@ internal sealed class MetadataUnsafeAccessorConstraintReader(
         ArgumentNullException.ThrowIfNull(type);
         var assembly = assemblies[type.Key.Assembly];
         return ReadParameters(assembly, assembly.Reader
-            .GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Key.MetadataToken)).GetGenericParameters());
+            .GetTypeDefinition((TypeDefinitionHandle)assembly.Tokens.Handle(type.Key.MetadataToken)).GetGenericParameters());
     }
 
     private ImmutableArray<UnsafeAccessorGenericParameterConstraints> ReadParameters(MetadataAssemblySnapshot assembly,
         GenericParameterHandleCollection handles)
     {
         var reader = assembly.Reader;
-        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, reader, assembly.AssemblyIdentityAliases);
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, reader, assembly.AssemblyIdentityAliases, names: assembly.Names);
         var parameters = ImmutableArray.CreateBuilder<UnsafeAccessorGenericParameterConstraints>();
         foreach (var handle in handles)
         {

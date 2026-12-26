@@ -32,8 +32,8 @@ internal sealed class AllocateUninitializedArrayIntrinsicEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
 
         Get(code, length);
-        I32(code, types.GetObjectLayout(arrayType).TypeId);
-        I32(code, types.GetObjectLayout(elementType).TypeId);
+        code.Write(WasmInstruction.Constant(types.GetObjectLayout(arrayType).TypeId, wide: false));
+        code.Write(WasmInstruction.Constant(types.GetObjectLayout(elementType).TypeId, wide: false));
         RuntimeImportSymbol allocator;
         if (elementType.StackKind == CliValueKind.ManagedReference)
         {

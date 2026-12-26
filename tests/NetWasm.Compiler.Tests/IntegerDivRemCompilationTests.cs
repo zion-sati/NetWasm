@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -409,11 +410,11 @@ public sealed class IntegerDivRemCompilationTests
             new SimdValueFrameSlotAlignmentResolver());
         var baseline = CreateFramePlanner(EmptyPromotionPlanner.Instance).Create(
             div96,
-            memberExecution: compilation.Program.MemberExecution,
+            memberExecution: MemberExecutionReads.Of(compilation.Program.MemberExecution),
             byRefEffects: byRefEffects);
         var promoted = CreateFramePlanner(promotions).Create(
             div96,
-            memberExecution: compilation.Program.MemberExecution,
+            memberExecution: MemberExecutionReads.Of(compilation.Program.MemberExecution),
             byRefEffects: byRefEffects);
 
         Assert.Equal(64, baseline.Size);

@@ -24,7 +24,7 @@ internal sealed class FrameMoveEligibilityDecider(IArgumentSignatureTypeResolver
             layout.ArgumentOffsets.Keys.Any(index =>
                 _argumentTypes.Resolve(method.Header, index).StackKind == CliValueKind.ValueType) ||
             !layout.NativeArgumentOffsets.IsEmpty ||
-            !layout.MemberResultOffsets.IsEmpty || !layout.CallReceiverOffsets.IsEmpty ||
+            !layout.MemberScratchOffsets.IsEmpty || !layout.CallReceiverOffsets.IsEmpty ||
             method.Body.Regions.Length < 2)
         {
             return false;

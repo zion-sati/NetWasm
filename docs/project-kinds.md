@@ -15,6 +15,7 @@ builds. This page shows each kind, the template that starts one and what
 | An HTTP service | `dotnet new netwasm-serverless` | `Component` | One `wasi:http` 0.3 component |
 | A component for any WIT world | `NetWasmWorld` and a `NetWasmWit` item | `Component` | One WASI 0.3 component |
 | A module for an engine without the Component Model | `NetWasmWorld` | `CoreModule` | One plain core module with no WASI |
+| The smallest module, without .NET's library | `dotnet new netwasm-barebones` | `CoreModule` | One plain core module with no runtime |
 | A library for NetWasm and desktop .NET | `dotnet new netwasm-lib` | `Library` | A NuGet package for `net10.0-netwasm` and `net10.0` |
 
 ## A program
@@ -84,6 +85,10 @@ any host that supports WASI 0.3, such as Wasmtime, Spin and wasmCloud.
 `CoreModule` builds the same program as a plain core module, for an engine
 that runs core WebAssembly but not the Component Model. It has no WASI
 imports.
+
+With `NetWasmBarebones` it builds C# without a core library, garbage
+collector or exceptions, whose module holds only what the program declares;
+see [barebones C#](barebones.md).
 
 ## Libraries
 

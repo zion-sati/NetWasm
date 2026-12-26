@@ -13,5 +13,6 @@ internal interface IAllocationCapabilityAnalyzerFactory
         IFieldRepository fields,
         IMethodRepository methods,
         IRuntimeIntrinsicRegistry intrinsics,
-        ITypeClassifier typeClassifier);
+        ITypeClassifier typeClassifier,
+        IReplaceableMethodClassifier replaceable);
 }

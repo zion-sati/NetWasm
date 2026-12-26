@@ -509,5 +509,57 @@ namespace System.Linq.Expressions
         /// A string like "Rewritten expression calls operator method '{0}', but the original node had no operator method. If this is intentional, override '{1}' and change it to allow this rewrite."
         /// </summary>
         internal static string MustRewriteWithoutMethod(object? p0, object? p1) => SR.Format(SR.MustRewriteWithoutMethod, p0, p1);
+        /// <summary>
+        /// A string like "No coercion operator is defined between types '{0}' and '{1}'."
+        /// </summary>
+        internal static string CoercionOperatorNotDefined(object? p0, object? p1) => SR.Format(SR.CoercionOperatorNotDefined, p0, p1);
+        /// <summary>
+        /// A string like "Cannot redefine label '{0}' in an inner block."
+        /// </summary>
+        internal static string LabelTargetAlreadyDefined(object? p0) => SR.Format(SR.LabelTargetAlreadyDefined, p0);
+        /// <summary>
+        /// A string like "Cannot jump to undefined label '{0}'."
+        /// </summary>
+        internal static string LabelTargetUndefined(object? p0) => SR.Format(SR.LabelTargetUndefined, p0);
+        /// <summary>
+        /// A string like "Control cannot leave a finally block."
+        /// </summary>
+        internal static string ControlCannotLeaveFinally => SR.ControlCannotLeaveFinally;
+        /// <summary>
+        /// A string like "Control cannot leave a filter test."
+        /// </summary>
+        internal static string ControlCannotLeaveFilterTest => SR.ControlCannotLeaveFilterTest;
+        /// <summary>
+        /// A string like "Cannot jump to ambiguous label '{0}'."
+        /// </summary>
+        internal static string AmbiguousJump(object? p0) => SR.Format(SR.AmbiguousJump, p0);
+        /// <summary>
+        /// A string like "Control cannot enter a try block."
+        /// </summary>
+        internal static string ControlCannotEnterTry => SR.ControlCannotEnterTry;
+        /// <summary>
+        /// A string like "Control cannot enter an expression--only statements can be jumped into."
+        /// </summary>
+        internal static string ControlCannotEnterExpression => SR.ControlCannotEnterExpression;
+        /// <summary>
+        /// A string like "Cannot jump to non-local label '{0}' with a value. Only jumps to labels defined in outer blocks can pass values."
+        /// </summary>
+        internal static string NonLocalJumpWithValue(object? p0) => SR.Format(SR.NonLocalJumpWithValue, p0);
+        /// <summary>
+        /// A string like "Rethrow statement is valid only inside a Catch block."
+        /// </summary>
+        internal static string RethrowRequiresCatch => SR.RethrowRequiresCatch;
+        /// <summary>
+        /// A string like "Try expression is not allowed inside a filter body."
+        /// </summary>
+        internal static string TryNotAllowedInFilter => SR.TryNotAllowedInFilter;
+        /// <summary>
+        /// A string like "Cannot auto initialize members of value type through property '{0}', use assignment instead"
+        /// </summary>
+        internal static string CannotAutoInitializeValueTypeMemberThroughProperty(object? p0) => SR.Format(SR.CannotAutoInitializeValueTypeMemberThroughProperty, p0);
+        /// <summary>
+        /// A string like "Cannot auto initialize elements of value type through property '{0}', use assignment instead"
+        /// </summary>
+        internal static string CannotAutoInitializeValueTypeElementThroughProperty(object? p0) => SR.Format(SR.CannotAutoInitializeValueTypeElementThroughProperty, p0);
     }
 }

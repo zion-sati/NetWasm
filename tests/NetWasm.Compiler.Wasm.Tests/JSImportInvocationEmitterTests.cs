@@ -48,13 +48,13 @@ public sealed class JSImportInvocationEmitterTests
         if (hasCallback)
         {
             var callbackMethod = CreateMethodInstance(program.GetMethod(EntryKey));
-            target = target with
+            target = target.With(new()
             {
                 HostCallbacks = ImmutableDictionary<(EntityKey, int), HostCallbackDeclaration>
                     .Empty.Add(
                         (EntryKey, 0),
-                        new HostCallbackDeclaration(EntryKey, 0, callbackMethod, "callback")),
-            };
+                        new HostCallbackDeclaration(EntryKey, 0, callbackMethod)),
+            });
         }
         var arguments = new RecordingArgumentEmitter();
         var callbackHandles = new RecordingCallbackHandleEmitter();

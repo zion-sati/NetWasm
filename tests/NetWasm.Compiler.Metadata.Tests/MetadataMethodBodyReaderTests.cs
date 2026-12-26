@@ -114,6 +114,33 @@ public sealed class MetadataMethodBodyReaderTests
         Assert.Equal(0, fixture.InstanceDecodes);
     }
 
+    [Fact]
+    public void ADelegateOverANativeFunctionUsesTheCompilerProvidedBodyWithoutDecoding()
+    {
+        using var fixture = new Fixture(physical: true, annotated: false) { NativeDelegateBody = true };
+
+        Assert.Same(fixture.Body, fixture.CreateReader().ReadMethodBody(fixture.Method));
+        Assert.Equal((1, 0), (fixture.IntrinsicBuilds, fixture.InstanceDecodes));
+    }
+
+    [Fact]
+    public void TheCallOfTheUpdateHandlersUsesTheCompilerProvidedBodyWithoutDecoding()
+    {
+        using var fixture = new Fixture(physical: false, annotated: false) { MetadataUpdateNotification = true };
+
+        Assert.Same(fixture.Body, fixture.CreateReader().ReadMethodBody(fixture.Method));
+        Assert.Equal(0, fixture.InstanceDecodes);
+    }
+
+    [Fact]
+    public void ADelegateTypesCallbackUsesTheCompilerProvidedBodyWithoutDecoding()
+    {
+        using var fixture = new Fixture(physical: false, annotated: false, delegateCallback: true);
+
+        Assert.Same(fixture.Body, fixture.CreateReader().ReadMethodBody(fixture.Method));
+        Assert.Equal((1, 0), (fixture.DelegateCallbackBuilds, fixture.InstanceDecodes));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -276,8 +303,9 @@ public sealed class MetadataMethodBodyReaderTests
     private sealed class Fixture : IDisposable, ICilDecoderFactory, ICilDecoder,
         IManagedAssemblyResolver, IMetadataMethodReferenceResolver, ISymbolFormatter,
         IUnsafeAccessorTargetResolverFactory, IUnsafeAccessorTargetResolver, IUnsafeAccessorBodyBuilder,
-        IDelegateAsynchronousCallBodyBuilder, IUnsafeIntrinsicBodyBuilder, IUnboundNativeImportBodyBuilder,
-        IHostlessJavaScriptImportBodyBuilder,
+        IDelegateAsynchronousCallBodyBuilder, IUnsafeIntrinsicBodyBuilder, INativeDelegateBodyBuilder, INativeDelegateCallbackBodyBuilder,
+        IUnboundNativeImportBodyBuilder,
+        IHostlessJavaScriptImportBodyBuilder, IMetadataUpdateNotificationBodyBuilder,
         INativeMarshallingStubBodyBuilder, IMissingMemberBodyBuilder, IMissingTypeFinder, IRuntimeAsyncBodyBuilder,
         IRuntimeAsyncResumerBodyBuilder, IRuntimeAsyncSourceReader, IRuntimeAsyncEntryBuilder, IMethodRepository,
         IRuntimeAsyncBodyPlacement
@@ -288,7 +316,7 @@ public sealed class MetadataMethodBodyReaderTests
         internal CilMethodBody Body { get; }
         internal int AssemblyReads, DecoderCreations, InstanceDecodes,
             MethodResolutions, AccessorCreations, Bindings, BodyBuilds, DelegateCallBuilds, IntrinsicBuilds, UnboundNativeImportBuilds,
-            MarshallingStubBuilds, RuntimeAsyncBuilds, HostlessJavaScriptImportBuilds;
+            MarshallingStubBuilds, RuntimeAsyncBuilds, HostlessJavaScriptImportBuilds, DelegateCallbackBuilds;
         internal CilMethodBody LoweredBody { get; } = null!;
         internal Exception? BindingError { get; set; }
         internal Exception? DecodeError { get; set; }
@@ -296,12 +324,14 @@ public sealed class MetadataMethodBodyReaderTests
         internal MissingMemberReference? MissingType { get; set; }
         // Whether the method is an Unsafe intrinsic, whose body the compiler builds.
         internal bool IntrinsicBody { get; init; }
+        internal bool NativeDelegateBody { get; init; }
+        internal bool MetadataUpdateNotification { get; init; }
         // Whether a runtime-async method's separate body is read: the method is found by its key, and the body's instance
         // and its source's are made afresh, so they are compared by key.
         internal bool SeparateBody { get; init; }
 
         internal Fixture(bool physical, bool annotated, bool delegateCall = false, bool marshallingStub = false,
-            bool runtimeAsync = false, bool hostlessJavaScriptImport = false, bool unboundJSImport = false)
+            bool runtimeAsync = false, bool hostlessJavaScriptImport = false, bool unboundJSImport = false, bool delegateCallback = false)
         {
             var imageBuilder = new PersistedAssemblyBuilder(new AssemblyName("Accessors"), typeof(object).Assembly);
             _ = imageBuilder.DefineDynamicModule("Accessors").DefineType("Owner").CreateType();
@@ -320,6 +350,7 @@ public sealed class MetadataMethodBodyReaderTests
                 NativeMarshallingStub = marshallingStub
                     ? new(new(_assembly.Identity, unchecked((int)0x86000001)))
                     : null,
+                NativeDelegateCallbackOf = delegateCallback ? new EntityKey(_assembly.Identity, 0x06000002) : null,
                 UnboundJSImport = unboundJSImport ? new InteropImportDeclaration("answer", "Lib.m") : null,
             };
             Method = new(definition, CliTypeIdentity.Named(_assembly.Identity, "", "Owner", false), [], signature);
@@ -329,10 +360,10 @@ public sealed class MetadataMethodBodyReaderTests
         }
 
         internal IMethodBodyReader CreateReader() => Assert.IsAssignableFrom<IMethodBodyReader>(
-            new MetadataMethodBodyReader(this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
+            new MetadataMethodBodyReader(this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
                 this, this, this, this, new RuntimeAsyncOwnerResolver(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder(this),
-                new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this)));
+                new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this), this));
         public void Dispose() => _assembly.Dispose();
 
         ICilDecoder ICilDecoderFactory.Create() { DecoderCreations++; return this; }
@@ -411,6 +442,22 @@ public sealed class MetadataMethodBodyReaderTests
             Assert.Same(Method, method);
             IntrinsicBuilds++;
             return IntrinsicBody ? Body : null;
+        }
+        CilMethodBody INativeDelegateCallbackBodyBuilder.Build(MethodInstanceModel method)
+        {
+            Assert.Same(Method, method);
+            DelegateCallbackBuilds++;
+            return Body;
+        }
+        CilMethodBody? INativeDelegateBodyBuilder.Build(MethodInstanceModel method)
+        {
+            Assert.Same(Method, method);
+            return NativeDelegateBody ? Body : null;
+        }
+        CilMethodBody? IMetadataUpdateNotificationBodyBuilder.Build(MethodInstanceModel method)
+        {
+            Assert.Same(Method, method);
+            return MetadataUpdateNotification ? Body : null;
         }
         CilMethodBody IUnboundNativeImportBodyBuilder.Build(MethodInstanceModel method)
         {

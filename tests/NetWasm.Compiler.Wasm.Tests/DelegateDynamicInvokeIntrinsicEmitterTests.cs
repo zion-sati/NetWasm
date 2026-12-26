@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using static NetWasm.Compiler.Wasm.Tests.ExpressionIntrinsicEmissionFixture;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -157,7 +158,7 @@ public sealed class DelegateDynamicInvokeIntrinsicEmitterTests
         fixture.Imports,
         fixture.Exceptions,
         fixture.Roots,
-        new KeyedDispatchEmitter(),
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()),
         new ExceptionPayloadBlockEmitter(fixture.Layouts),
         fixture,
         fixture,

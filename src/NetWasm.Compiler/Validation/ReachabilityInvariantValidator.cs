@@ -251,7 +251,7 @@ internal sealed class ReachabilityInvariantValidator(
                 !IsDelegateRuntimeMethod(types, callback.Invoke))
             {
                 throw exceptions.Create(
-                    $"host callback '{callback.ExportName}' has an unreachable import or invoke target");
+                    $"host callback '{callback.ImportMethod}' parameter {callback.ParameterIndex} has an unreachable import or invoke target");
             }
         }
     }

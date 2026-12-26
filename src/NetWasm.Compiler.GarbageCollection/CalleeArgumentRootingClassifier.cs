@@ -40,7 +40,9 @@ public sealed class CalleeArgumentRootingClassifier(
     // not root the references it hands over. Arguments stay rooted where the
     // call site itself may collect first (a type initializer, an import's
     // marshalling, a runtime helper or a constrained receiver) or where the
-    // callee is not a compiled body.
+    // callee is not a compiled body. A patch may add a target that differs, and does not
+    // write the caller again, so an open site answers without its targets: CoreLib's shared
+    // body is compiled, and for another call the caller roots.
     public int Classify(RootDecisionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -64,7 +66,9 @@ public sealed class CalleeArgumentRootingClassifier(
         }
         var dispatchKey = $"{request.Method.Method.CanonicalName}@{instruction.Offset:x8}";
         var calleeRoots = _dispatchCallSites.TryGetValue(dispatchKey, out var dispatch)
-            ? dispatch.Targets.All(target => RootsItsArguments(target.Method.Definition, target.Method, request))
+            ? dispatch.OpenReceivers
+                ? dispatch.SharesObjectDispatch
+                : dispatch.Targets.All(target => RootsItsArguments(target.Method.Definition, target.Method, request))
             : RootsItsArguments(declared, instance, request);
         return calleeRoots
             ? (instance?.Signature ?? declared.Signature).ArgumentCount(!declared.IsStatic)

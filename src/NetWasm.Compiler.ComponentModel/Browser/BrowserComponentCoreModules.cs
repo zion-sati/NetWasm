@@ -41,9 +41,11 @@ public static class BrowserComponentCoreModules
                 new(ManagedExecutableCompletionShape.Synchronous, new SynchronousManagedExecutableComponentAdapterWriter(modules)),
                 new(ManagedExecutableCompletionShape.Asynchronous, new CallbackManagedExecutableComponentAdapterWriter(modules)),
             ]),
+            new BrowserLinkStartupSnapshotSkip(),
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
                 new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
-                new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip()),
+                new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip(),
+                new BrowserLinkTrapBranchSplitSkip()),
             new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));
         execution.Run(request, new ComponentCoreModuleWorkspace(new BrowserLinkFileCleanupCapture(owned),
             workspace.EnvironmentModulePath, workspace.HostModulePath, workspace.ManagedExecutableAdapterModulePath,

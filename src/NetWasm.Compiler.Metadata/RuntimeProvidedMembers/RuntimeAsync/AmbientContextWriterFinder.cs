@@ -7,12 +7,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Metadata;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.TypeReach;
 
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 
 internal interface IAmbientContextWriterFinder
 {
-    // Whether an assembly the program compiles, the core library aside, refers to an API that changes an ambient context.
+    // Whether a type the program uses, the core library's aside, refers to an API that changes an ambient context.
     bool Finds(MetadataCompilationSnapshot snapshot);
 }
 
@@ -23,10 +24,15 @@ internal interface IAmbientContextWriterFinder
 // setter, Start, Stop and ActivitySource's StartActivity). A runtime-async method separates its body
 // (RuntimeAsyncBodyPlacement) only in a program that refers to none of them: where a context can change,
 // RuntimeAsync.ContextsMayChange holds, every direct await goes through the callee's entry, and the separate body would
-// only add a call and a second capture of the contexts. A reference that is never reached keeps one body, as before; the
-// core library's own uses are not counted, and where one is reached the fact folds to true and costs the entries' path.
-internal sealed class AmbientContextWriterFinder : IAmbientContextWriterFinder
+// only add a call and a second capture of the contexts. A reference counts where the entry assembly names the type that
+// holds it, itself or through the types it names, whether or not the reference is ever reached. Libraries hold others that
+// no program using the rest of them pays for: System.Threading's Barrier and ReaderWriterLock support does, and libraries
+// that only take Interlocked through that assembly bring it into the program. The core library's own uses are not counted.
+// Where a write is reached after all, the fact folds to true and costs the entries' path.
+internal sealed class AmbientContextWriterFinder(ITypeEntityReader entities, ITypeReachChecker reach) : IAmbientContextWriterFinder
 {
+    private readonly ITypeEntityReader _entities = entities ?? throw new ArgumentNullException(nameof(entities));
+    private readonly ITypeReachChecker _reach = reach ?? throw new ArgumentNullException(nameof(reach));
 
     // Each writer's member name, and the types that declare it.
     private static readonly FrozenDictionary<string, (string Namespace, string Name)[]> Writers =
@@ -48,23 +54,26 @@ internal sealed class AmbientContextWriterFinder : IAmbientContextWriterFinder
     public bool Finds(MetadataCompilationSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return snapshot.Assemblies.Any(assembly => assembly.Identity.Name != CoreLibrary.Name && RefersToAWriter(assembly.Reader));
+        var writers = snapshot.Assemblies.Where(static assembly => assembly.Identity.Name != CoreLibrary.Name)
+            .SelectMany(TypesReferringToAWriter).ToArray();
+        return writers.Length != 0 && _reach.Reaches(snapshot, writers);
     }
 
-    private static bool RefersToAWriter(MetadataReader reader)
+    private IEnumerable<(ManagedAssembly Assembly, TypeDefinitionHandle Type)> TypesReferringToAWriter(ManagedAssembly assembly)
     {
-        foreach (var handle in reader.MemberReferences)
-        {
-            var member = reader.GetMemberReference(handle);
-            var name = reader.GetString(member.Name);
-            if (Writers.TryGetValue(name, out var owners) &&
-                owners.Any(owner => Declares(reader, member.Parent, owner.Namespace, owner.Name)))
-            {
-                return true;
-            }
-        }
+        var writers = assembly.Reader.MemberReferences.Where(member => IsWriter(assembly.Reader, member))
+            .Select(static member => (EntityHandle)member).ToHashSet();
+        return writers.Count == 0
+            ? []
+            : assembly.Reader.TypeDefinitions.Where(type => _entities.Read(assembly, type).Any(writers.Contains))
+                .Select(type => (assembly, type));
+    }
 
-        return false;
+    private static bool IsWriter(MetadataReader reader, MemberReferenceHandle handle)
+    {
+        var member = reader.GetMemberReference(handle);
+        return Writers.TryGetValue(reader.GetString(member.Name), out var owners) &&
+            owners.Any(owner => Declares(reader, member.Parent, owner.Namespace, owner.Name));
     }
 
     // Whether the member's parent is the named type, or an instantiation of it.

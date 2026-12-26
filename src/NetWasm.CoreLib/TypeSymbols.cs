@@ -24,6 +24,9 @@ namespace System
             s_symbols = sidecar is null ? null : new TypeSymbol?[sidecar.Count];
         }
 
+        // The names the program has, which an edit of a running one adds to.
+        internal static SymbolSidecar? Installed => s_sidecar;
+
         // Whether the program loaded type names, which looking a type up by name needs. Reading the names is what
         // keeps their loader in the program.
         internal static bool Available

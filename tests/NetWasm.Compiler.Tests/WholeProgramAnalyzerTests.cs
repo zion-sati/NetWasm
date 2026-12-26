@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
@@ -10,6 +9,7 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 using System.Text;
 
@@ -457,7 +457,7 @@ public sealed class WholeProgramAnalyzerTests
             methodImplementations,
             symbols,
             asyncBindings.Resolve,
-            new RuntimeIntrinsicRegistryFactory().Create(symbols, snapshot.Methods),
+            new RuntimeIntrinsicRegistryFactory().Create(symbols, snapshot.Methods, relaxedSimd: false),
             new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(
                 FinalWasmOptimization.Oz),
             PlatformWorldCapabilities.None);

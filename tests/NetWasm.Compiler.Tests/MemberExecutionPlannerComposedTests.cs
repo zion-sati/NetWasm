@@ -185,14 +185,11 @@ public sealed class MemberExecutionPlannerComposedTests
     }
 
     [Theory]
-    [InlineData(CliValueKind.I4, true)]
-    [InlineData(CliValueKind.I8, true)]
-    [InlineData(CliValueKind.F4, true)]
-    [InlineData(CliValueKind.F8, true)]
-    [InlineData(CliValueKind.ManagedReference, false)]
-    [InlineData(CliValueKind.ValueType, false)]
-    public void NullableScalarResultsAreSupportedWithoutEnablingNullableArguments(
-        CliValueKind underlyingKind, bool supported)
+    [InlineData(CliValueKind.I4)]
+    [InlineData(CliValueKind.I8)]
+    [InlineData(CliValueKind.F4)]
+    [InlineData(CliValueKind.F8)]
+    public void NullableScalarsAreSupportedAsResultsArgumentsAndFields(CliValueKind underlyingKind)
     {
         var f = new ExecutionPlannerFixture();
         var underlying = CliTypeIdentity.FromStackKind(underlyingKind);
@@ -207,9 +204,9 @@ public sealed class MemberExecutionPlannerComposedTests
 
         var plan = f.MemberPlanner().Plan([invoke, read], [getter, acceptsNullable], [field]);
 
-        Assert.Equal(supported, plan.Methods.ContainsKey(getter.CanonicalName));
-        Assert.Equal(supported, plan.Fields.ContainsKey(field.CanonicalName));
-        Assert.False(plan.Methods.ContainsKey(acceptsNullable.CanonicalName));
+        Assert.True(plan.Methods.ContainsKey(getter.CanonicalName));
+        Assert.True(plan.Fields.ContainsKey(field.CanonicalName));
+        Assert.True(plan.Methods.ContainsKey(acceptsNullable.CanonicalName));
         Assert.Equal(invoke.Definition.Key, Assert.Single(plan.MethodInvokers));
     }
 
@@ -236,15 +233,16 @@ public sealed class MemberExecutionPlannerComposedTests
         var d = f.DemandClassifier();
         Assert.Throws<ArgumentNullException>(() => new MemberExecutionDemandClassifier(null!));
         Assert.Throws<ArgumentNullException>(() => d.Classify(null!));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(null!, f, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, null!, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, null!, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, null!, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, null!, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, null!));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(null!, f, f, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, null!, f, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, null!, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, null!, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, null!, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, null!, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, null!, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, null!, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, null!, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, f, null!));
         var planner = f.MemberPlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));
@@ -388,7 +386,6 @@ public sealed class MemberExecutionPlannerComposedTests
         var intrinsic = f.Method(8, "Intrinsic");
         f.Intrinsics.Add(intrinsic.Definition.Key, RuntimeIntrinsic.StringLength);
         var refStructParameter = f.Method(9, "Take", parameters: [refStruct]);
-        var nullableMethod = f.Method(10, "get_Value", nullable);
         var typeInitializer = f.Method(11, ".cctor", isStatic: true);
         var constant = Field(1, Scalar, isStatic: true);
         var literalField = constant with { Definition = constant.Definition with { IsLiteral = true } };
@@ -408,7 +405,7 @@ public sealed class MemberExecutionPlannerComposedTests
 
         var plan = f.MemberPlanner().Plan([execute, read],
             [abstractNonVirtual, refStructMethod, delegateInvoke, unsupportedParameter, intrinsic, refStructParameter,
-                nullableMethod, typeInitializer, openMethod, openConstructor, stringConstructor, arrayConstructor],
+                typeInitializer, openMethod, openConstructor, stringConstructor, arrayConstructor],
             [literalField, refStructField, nullableField]);
 
         Assert.Empty(plan.Methods);

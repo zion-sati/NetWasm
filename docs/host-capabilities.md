@@ -83,8 +83,16 @@ read, and `SocketsHttpHandler` reports `IsSupported` as false.
 Sockets (`Socket`, `TcpClient`, `TcpListener`, `UdpClient`), `Dns` and TLS
 (`SslStream`, `wss://` WebSockets, `SmtpClient` with SSL) need a host with
 `wasi:sockets` and `wasi:tls`: NetWasm's Node.js launcher, or Wasmtime with the
-flags in the table. A browser has neither. Wasmtime's `wasi:tls` trusts only its
-bundled public root certificates.
+flags in the table. Wasmtime's `wasi:tls` trusts only its bundled public root
+certificates.
+
+A page, a Web Worker and a `JsModule` in Node.js have neither. A program with
+code that uses sockets still runs there, and only the call fails: a new `Socket`,
+`TcpClient` or `UdpClient` throws a `SocketException` with the code
+`OperationNotSupported`, and a `Dns` lookup one with `NoRecovery`. A
+`ClientWebSocket` throws a `WebSocketException`, and an `SslStream` throws a
+`PlatformNotSupportedException` when it starts TLS. To open a web socket there,
+call the browser's `WebSocket` through [JavaScript interop](javascript-interop.md).
 
 A program that can reach TLS imports `wasi:tls`, even when a run uses none. For
 a host without it, set `NetWasmTlsSupport` to `false`: the program then imports

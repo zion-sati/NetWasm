@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Metadata.Inputs;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
-/// <summary>Told each method body's summary as the receiver flow engine applies it.</summary>
+/// <summary>Told each method body's summary as it is made, from several threads at once, each for its own body.</summary>
 internal interface IReceiverFlowSummaryObserver
 {
     void Summarized(ManagedMethodBody body, ReceiverFlowSummary summary);
@@ -28,7 +29,7 @@ internal sealed class IgnoredReceiverFlowSummaries : IReceiverFlowSummaryObserve
     }
 }
 
-/// <summary>The receiver flow fingerprints a compile took as its engine applied each body, by method.</summary>
+/// <summary>The receiver flow fingerprints a compile took as it summarized each body, by method.</summary>
 internal interface IReceiverFlowFingerprintSource
 {
     IReadOnlyDictionary<string, InputFingerprint> Fingerprints { get; }
@@ -40,7 +41,7 @@ internal interface IReceiverFlowFingerprintSource
 /// </summary>
 internal sealed class ReceiverFlowSummaryFingerprints : IReceiverFlowSummaryObserver, IReceiverFlowFingerprintSource
 {
-    private readonly Dictionary<string, InputFingerprint> _fingerprints = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, InputFingerprint> _fingerprints = new(StringComparer.Ordinal);
 
     public void Summarized(ManagedMethodBody body, ReceiverFlowSummary summary)
     {

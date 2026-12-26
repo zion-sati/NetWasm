@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Layout.MemberDescriptors;
@@ -59,11 +60,12 @@ public sealed class MemberDescriptorDataBuilderTests
             Program(),
             Layouts(WasmTargetLayout.Wasm32),
             WasmTargetLayout.Wasm32,
-            state);
+            state,
+            new StaticDataAllocator(state.Space));
 
         builder.Build();
 
-        Assert.Equal(ManagedLayoutSnapshot.StaticDataStart, state.Cursor);
+        Assert.Equal(ManagedLayoutSnapshot.StaticDataStart, state.Space.Next);
         Assert.Empty(state.Segments);
         Assert.Empty(state.MethodDescriptors);
         Assert.Empty(state.FieldDescriptors);
@@ -137,7 +139,8 @@ public sealed class MemberDescriptorDataBuilderTests
             program,
             layouts,
             target,
-            state).Build();
+            state,
+            new StaticDataAllocator(state.Space)).Build();
 
         Assert.Equal(3, state.MethodDescriptors.Count);
         Assert.Equal(2, state.FieldDescriptors.Count);
@@ -160,13 +163,13 @@ public sealed class MemberDescriptorDataBuilderTests
             state.Segments.Count(segment =>
                 BinaryPrimitives.ReadInt32LittleEndian(segment.Data.AsSpan()) == 103));
         Assert.Equal(
-            layouts.ObjectIdentities[declaringType].TypeId,
+            layouts.ObjectIdentities[declaringType].TypeId.Value,
             ReadDeclaringTypeId(state, state.MethodDescriptors[method.CanonicalName]));
         Assert.Equal(
-            layouts.ObjectIdentities[declaringType].TypeId,
+            layouts.ObjectIdentities[declaringType].TypeId.Value,
             ReadDeclaringTypeId(state, state.FieldDescriptors[directField.CanonicalName]));
         Assert.Equal(
-            layouts.ConstructedObjects[constructedType].TypeId,
+            layouts.ConstructedObjects[constructedType].TypeId.Value,
             ReadDeclaringTypeId(
                 state,
                 state.FieldDescriptors[constructedField.CanonicalName]));
@@ -190,13 +193,13 @@ public sealed class MemberDescriptorDataBuilderTests
                 state.MethodDescriptors[method.CanonicalName],
                 layouts.ValueLayoutState.Fields[RuntimeMethodFlagsFieldKey].Offset));
         Assert.Equal(
-            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId,
+            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId.Value,
             ReadField(
                 state,
                 state.MethodDescriptors[method.CanonicalName],
                 layouts.ValueLayoutState.Fields[RuntimeMethodReturnTypeFieldKey].Offset));
         Assert.Equal(
-            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId,
+            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId.Value,
             ReadField(
                 state,
                 ReadAddress(
@@ -244,7 +247,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             layouts,
             target,
-            state).Build();
+            state,
+            new StaticDataAllocator(state.Space)).Build();
 
         Assert.Equal(
             (int)(RuntimeMemberDescriptorFlags.Static |
@@ -297,7 +301,8 @@ public sealed class MemberDescriptorDataBuilderTests
             program,
             layouts,
             target,
-            state).Build();
+            state,
+            new StaticDataAllocator(state.Space)).Build();
 
         var flagsOffset =
             layouts.ValueLayoutState.Fields[RuntimeMethodFlagsFieldKey].Offset;
@@ -373,7 +378,8 @@ public sealed class MemberDescriptorDataBuilderTests
             program,
             layouts,
             target,
-            state).Build();
+            state,
+            new StaticDataAllocator(state.Space)).Build();
 
         var getterAddress = state.MethodDescriptors[getter.CanonicalName];
         var setterAddress = state.MethodDescriptors[setter.CanonicalName];
@@ -422,7 +428,7 @@ public sealed class MemberDescriptorDataBuilderTests
             setterAddress,
             layouts.ValueLayoutState.Fields[RuntimeMethodFlagsFieldKey].Offset));
         Assert.Equal(
-            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId,
+            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId.Value,
             ReadField(
                 state,
                 propertyAddress,
@@ -464,7 +470,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             layouts,
             target,
-            state).Build();
+            state,
+            new StaticDataAllocator(state.Space)).Build();
 
         var address = state.PropertyDescriptors[property.CanonicalName];
         Assert.Equal(0, ReadAddress(
@@ -505,7 +512,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             Layouts(WasmTargetLayout.Wasm32, declaringType),
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
 
         PropertyInstanceModel Property(int token, string name, MethodInstanceModel accessor) =>
             new(
@@ -544,7 +552,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             Layouts(WasmTargetLayout.Wasm32, declaringType),
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     [Fact]
@@ -580,7 +589,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             Layouts(WasmTargetLayout.Wasm32, declaringType),
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     [Fact]
@@ -605,7 +615,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             layouts,
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     [Fact]
@@ -629,7 +640,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             layouts,
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     [Theory]
@@ -661,7 +673,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             Layouts(WasmTargetLayout.Wasm32, declaringType),
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     [Fact]
@@ -687,7 +700,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             layouts,
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     [Fact]
@@ -707,7 +721,8 @@ public sealed class MemberDescriptorDataBuilderTests
             },
             Layouts(WasmTargetLayout.Wasm32),
             WasmTargetLayout.Wasm32,
-            new ManagedStaticDataBuildState()).Build());
+            new ManagedStaticDataBuildState(),
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart))).Build());
     }
 
     private static ReachableProgram Program()
@@ -922,7 +937,7 @@ public sealed class MemberDescriptorDataBuilderTests
     private sealed class DescriptorTypeFinder(
         ImmutableArray<EntityKey> runtimeMethodFields = default) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => fullName switch
+        public TypeDefinitionModel FindType(string fullName, string feature) => fullName switch
         {
             "System.Reflection.RuntimeMethodInfo" => Type(
                 RuntimeMethodTypeKey,
@@ -985,7 +1000,7 @@ public sealed class MemberDescriptorDataBuilderTests
 
     private sealed class RejectingTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             throw new InvalidOperationException(fullName);
     }
 

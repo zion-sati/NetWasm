@@ -37,15 +37,15 @@ internal sealed class NativeAbiCallEmitter(
     ITargetLayout layouts,
     IStaticInitializationEmitter initialization,
     IAddressInstructionEmitter addresses,
-    IImplicitExceptionEmitter exceptions) : INativeAbiCallEmitter
+    IHostCallBoundaryEmitter hostCalls) : INativeAbiCallEmitter
 {
     private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IStaticInitializationEmitter _initialization = initialization ??
         throw new ArgumentNullException(nameof(initialization));
     private readonly IAddressInstructionEmitter _addresses = addresses ??
         throw new ArgumentNullException(nameof(addresses));
-    private readonly IImplicitExceptionEmitter _exceptions = exceptions ??
-        throw new ArgumentNullException(nameof(exceptions));
+    private readonly IHostCallBoundaryEmitter _hostCalls = hostCalls ??
+        throw new ArgumentNullException(nameof(hostCalls));
 
     public void Emit(NativeAbiCall call, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
@@ -107,52 +107,14 @@ internal sealed class NativeAbiCallEmitter(
         // its scalar result can be stored without adding a scratch scalar local.
         if (result.Kind == NativeAbiValueKind.ScalarizedAggregate)
             EmitFrameAddress(resultOffset);
-        // A host supplies a [WasmImportLinkage] function, so anything it throws
-        // unwinds to a catch_all and raises JSException:
-        //   block (result t)  block  try_table (result t) (catch_all 0)
-        //     arguments, call  end  br 1  end  throw JSException  end
-        var callResult = plan.PhysicalSignature.ReturnType == CliValueKind.Void
-            ? WasmOpcodes.EmptyBlockType
-            : (byte)WasmValueTypes.FromCli(plan.PhysicalSignature.ReturnType, _layouts.Target);
+        // A host supplies a [WasmImportLinkage] function.
         if (call.HostCall)
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(callResult)));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.TryTable, WasmInstructionOperand.TryTableCatchAll(callResult, 0)));
+            _hostCalls.Emit(code, plan.PhysicalSignature.ReturnType, instruction.Context.ManagedThrowFunction,
+                () => EmitCall());
         }
-        if (result.Kind == NativeAbiValueKind.IndirectAggregate)
-            EmitFrameAddress(resultOffset);
-        foreach (var parameter in plan.Parameters)
-        {
-            if (parameter.Value.Kind == NativeAbiValueKind.IgnoredAggregate)
-                continue;
-            if (parameter.Value.Kind == NativeAbiValueKind.IndirectAggregate)
-                EmitFrameAddress(ArgumentOffset(parameter));
-            else
-            {
-                EmitArgument(parameter);
-                if (parameter.Value.Kind == NativeAbiValueKind.ScalarizedAggregate)
-                    ManagedMemoryEmitter.EmitLoadByType(code, _layouts.Target, parameter.Value.ScalarOffset,
-                        parameter.Value.ScalarStorageType!, parameter.Value.Size);
-            }
-        }
-        if (functionPointer)
-        {
-            var slot = instruction.Stack.Count - 1;
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
-                WasmInstructionOperand.Unsigned((uint)StackLocal(instruction.Context, slot, CliValueKind.NativeInt))));
-        }
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
-            WasmInstructionOperand.Unsigned((uint)functionIndex)));
-        if (call.HostCall)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(1)));
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-            _exceptions.Emit(code, ManagedExceptionKind.JSException, instruction.Context.ManagedThrowFunction);
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        }
+        else
+            EmitCall();
         if (result.Kind == NativeAbiValueKind.ScalarizedAggregate)
             ManagedMemoryEmitter.EmitStoreByType(code, _layouts.Target, result.ScalarOffset,
                 result.ScalarStorageType!, result.Size);
@@ -178,6 +140,34 @@ internal sealed class NativeAbiCallEmitter(
                 WasmInstructionOperand.Unsigned((uint)StackLocal(instruction.Context,
                     call.ArgumentBase, result.LogicalType.StackKind))));
             instruction.Stack.Add(result.LogicalType.StackKind);
+        }
+
+        void EmitCall()
+        {
+            if (result.Kind == NativeAbiValueKind.IndirectAggregate)
+                EmitFrameAddress(resultOffset);
+            foreach (var parameter in plan.Parameters)
+            {
+                if (parameter.Value.Kind == NativeAbiValueKind.IgnoredAggregate)
+                    continue;
+                if (parameter.Value.Kind == NativeAbiValueKind.IndirectAggregate)
+                    EmitFrameAddress(ArgumentOffset(parameter));
+                else
+                {
+                    EmitArgument(parameter);
+                    if (parameter.Value.Kind == NativeAbiValueKind.ScalarizedAggregate)
+                        ManagedMemoryEmitter.EmitLoadByType(code, _layouts.Target, parameter.Value.ScalarOffset,
+                            parameter.Value.ScalarStorageType!, parameter.Value.Size);
+                }
+            }
+            if (functionPointer)
+            {
+                var slot = instruction.Stack.Count - 1;
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
+                    WasmInstructionOperand.Unsigned((uint)StackLocal(instruction.Context, slot, CliValueKind.NativeInt))));
+            }
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
+                WasmInstructionOperand.Unsigned((uint)functionIndex)));
         }
 
         CompilerException Invariant(string message) => new(new(DiagnosticCode.CompilerInvariant,

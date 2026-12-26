@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
+import { isStackExhaustion } from "./stack-exhaustion.mjs";
 
 export function observeManagedAsyncExport({
   name,
@@ -80,7 +81,7 @@ export function observeManagedAsyncExport({
           finish(false, new NetWasmHostError("managed async export status is invalid"));
         }
       } catch (cause) {
-        finish(false, cause instanceof WebAssembly.RuntimeError
+        finish(false, cause instanceof WebAssembly.RuntimeError || isStackExhaustion(cause)
           ? cause
           : new NetWasmManagedError(name, { cause }));
       }

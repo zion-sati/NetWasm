@@ -32,20 +32,22 @@ function pointers and open generic types are not executable.
 | Arithmetic | `Add`, `Subtract`, `Multiply` and `Negate` with their checked forms, and `Divide`, `Modulo`, `UnaryPlus`, `Increment` and `Decrement`, on the primitive numeric types and `decimal` (`Negate` on signed types), lifted over nullable operands as C# lifts them. |
 | Bitwise and shifts | `And`, `Or`, `ExclusiveOr`, `Not` and `OnesComplement` on integers and `bool`; `LeftShift` and `RightShift` of an integer by an `int`. |
 | Comparisons | `LessThan`, `LessThanOrEqual`, `GreaterThan` and `GreaterThanOrEqual` on numeric operands and `decimal`, lifted as C# lifts them. |
-| `Equal` and `NotEqual` | Primitive, nullable-primitive and `decimal` equality, reference identity, string value equality, or an executable operator method. |
+| `Equal` and `NotEqual` | Equality of primitives, enums and `decimal`, also over nullable operands; reference identity; string value equality; or an executable operator method. |
 | Operator methods | A user-defined operator or conversion the compiler has planned runs as a call, and `Power` as `Math.Pow`. Over nullable operands the operator is lifted as C# lifts it: a null operand gives null, `false` for an ordering comparison, and for `==` and `!=` whether both are null. |
-| `AndAlso`, `OrElse`, `IsTrue` and `IsFalse` | Built-in Boolean logic with short-circuit evaluation. |
-| `Coalesce` | Operands that need no conversion to the result type. |
-| `Convert` and `ConvertChecked` | Numeric conversions among the primitive numeric types and `decimal`, boxing and unboxing, reference and interface casts, and nullable wrapping and unwrapping, with the CLR's exceptions. |
+| `AndAlso`, `OrElse`, `IsTrue` and `IsFalse` | Built-in Boolean logic with short-circuit evaluation, over `bool` and `bool?`. |
+| `Coalesce` | Reference and nullable operands, with the conversion to the result type that C# applies, or with a conversion lambda. |
+| `Convert` and `ConvertChecked` | Numeric conversions among the primitive numeric types, `char`, enums and `decimal`, boxing and unboxing, reference and interface casts, and nullable wrapping and unwrapping, with the CLR's exceptions. |
 | `TypeIs`, `TypeEqual`, `TypeAs` and `Unbox` | Type tests and casts against the program's type table. |
 | `Conditional` and `Switch` | A Boolean test, or a switch with case values and an optional static comparison method the compiler has planned, with value or void branches. |
-| `Block` and `Assign` | Lexically scoped locals, default-initialized on every invocation; assignment to a parameter, a local, an array element, a field, or a property through a setter the compiler has planned. |
-| `MemberInit` and `ListInit` | Member assignments, nested bindings on a member that holds an object, collection bindings, and collection initializers, as C# builds them. A struct initializer starts from a new zero value each time. |
-| `Loop`, `Label` and `Goto` | Loops with break and continue labels, and jumps that do not leave a `finally` or `fault` block. |
-| `Try` and `Throw` | `catch` without a filter, `finally`, `fault` and rethrow, as upstream's interpreter runs them. |
+| `Block` and `Assign` | Lexically scoped locals, default-initialized on every invocation; assignment to a parameter, a local, an array element, a field (also of a nullable type), or a property through a setter the compiler has planned. |
+| `MemberInit` and `ListInit` | Member assignments, nested bindings on a member that holds an object or on a field that holds a struct, collection bindings, and collection initializers, as C# builds them. A struct initializer starts from a new zero value each time. |
+| `Loop`, `Label` and `Goto` | Loops with break and continue labels, and jumps out of nested blocks and out of a `try` or `catch`, which run the `finally` blocks they leave. |
+| `Try` and `Throw` | `catch` with or without a filter, `finally`, `fault` and rethrow. A filter runs before the `finally` blocks between the throw and its handler, as in compiled code. |
 | Arrays | `NewArrayInit`, one-dimensional `NewArrayBounds`, `ArrayLength`, `ArrayIndex` and `Index` on an array. |
-| `MemberAccess` | A readable field, or a parameterless property whose getter the compiler has planned, on a reference or value-type receiver, or static. |
-| `Call` | A static method, or an instance method on a reference or value-type receiver, with a result or none, that the compiler has planned. Closed generic declaring types and closed generic methods are supported. |
+| `MemberAccess` | A readable field, or a parameterless property whose getter the compiler has planned, on a reference or value-type receiver, or static; and `HasValue` and `Value` of a nullable. |
+| `RuntimeVariables` | The listed variables as an `IRuntimeVariables`, which reads and writes the same variables the tree does. |
+| `DebugInfo` | Accepted, and does nothing at run time. |
+| `Call` | A static method, or an instance method on a reference or value-type receiver, with a result or none, that the compiler has planned, and a nullable's methods, such as `GetValueOrDefault` and `ToString`. Closed generic declaring types and closed generic methods are supported. |
 | `Lambda` (nested) | A lambda inside the tree becomes a delegate of the type it names, such as the predicate of `items.Any(i => i > n)`. It captures the variables of the lambdas around it, which it and they share. |
 | `Quote` | The quoted expression as a value, as C# builds a lambda whose type is an expression. A variable it captures is read through the box the closures share. |
 | `Invoke` | A lambda, or a quoted lambda, called with arguments: its body runs in place with the arguments as its parameters. |
@@ -67,12 +69,12 @@ nonvirtual, virtual and interface calls are supported. A value-type receiver's
 member runs on the value the interpreter holds, so a method that changes its
 struct changes that value, as a call on a variable does in compiled code. A
 static field or property, or a constructor, runs its type's initializer first,
-as an ordinary access does. A virtual call through `object` or an interface on
-a boxed enum is not executable, because the enum's `ToString` and its kin are
-compiler intrinsics, and compiler intrinsics are not exposed indirectly through
-expression execution. Members of a nullable value (`HasValue`, `Value`) are not
-executable either: the interpreter holds a nullable as its underlying value's
-box.
+as an ordinary access does. A method that the compiler replaces with code of its
+own at each call, such as `Enum.HasFlag`, is not executable when the tree names
+it directly. `Equals`, `GetHashCode` and `ToString` work on every receiver, enums
+included, and so does such a method when the call goes through an interface. A
+method's parameters can be nullable, and so can its result unless the nullable's
+struct holds a reference.
 
 Extension-method calls use the ordinary static-call expression shape. Their
 formatted expression text therefore uses static-call notation rather than
@@ -92,16 +94,15 @@ local and evaluation frame, including during reentrant delegate calls.
 
 The interpreter rejects the following with `NotSupportedException`:
 
-- lambdas of more than 16 parameters and by-reference parameters;
+- lambdas of more than 16 parameters, and by-reference parameters of a lambda or
+  of a called method (the latter already when the tree is built);
 - a user-defined operator given without its `MethodInfo`, which the factory
   would have to find by name (C# passes the method with the tree);
-- assignment to a constant, a read-only field or a field of a nullable type, and nested bindings on a member that
-  holds a value type;
+- assignment to a constant or a read-only field;
 - `New(Type)` of a class whose `Type` is only known at run time, which needs a constructor lookup;
-- members of a nullable value, and constant (literal) fields read as fields;
+- members the compiler implements itself, such as `string.Length`, and constant (literal) fields read as fields;
+- calls of a method that returns a nullable of a struct that holds a reference;
 - multidimensional `NewArrayBounds`;
-- catch filters;
-- enum equality and nullable-enum equality without an operator method;
 - by-reference-like, pointer, function-pointer and open value shapes; and
 - expression node families not listed in the executable table.
 
@@ -125,9 +126,9 @@ wrapped in `TargetInvocationException`.
 ## Closed-world retention
 
 Applications that do not reach expression-tree compilation do not retain the
-interpreter. Reaching the runtime tree compiler conservatively retains its
-admitted instruction families; NetWasm does not promise per-node pruning for a
-tree whose shape is created at runtime.
+interpreter. At `O0`, a program that reaches it retains all of it. At `O1` and
+above, a program retains the code for the kinds of expression it makes (see
+[Size](#size)).
 
 Delegate adapters and member-execution descriptors remain closed-world compiler
 facts. Only reachable delegate signatures and reachable members are emitted.
@@ -162,6 +163,15 @@ Only culture-specific messages are unavailable, because NetWasm's globalization
 is invariant. The fixture does not add managed threading, broad reflection, or
 a package-specific compiler path.
 
-The optimized source-adapted consumer is 402,808 bytes after final `-Oz`.
-The same qualified tree still produces the byte-identical 84,653-byte Hello42
-component when expression trees are unused.
+## Size
+
+At `O1` and above, a program contains the interpreter's code only for the kinds
+of expression it makes. A program that compiles and runs `x => x + 1` is 107,067
+bytes at `Oz` and 207,363 at `O3`. Each further kind of expression, such as a
+method call or a conversion, adds the code that runs it. Reading a constant or a
+variable copies a struct, and the code for that is there only if a tree uses a
+struct that can change. A program that builds kinds of expression from data it
+reads, for example by converting a number to an `ExpressionType`, contains the
+code for all of them. A program without expression trees contains none of the
+interpreter. See
+[`NetWasmManagedUntakenBranchElimination`](optimization.md#individual-optimizations).

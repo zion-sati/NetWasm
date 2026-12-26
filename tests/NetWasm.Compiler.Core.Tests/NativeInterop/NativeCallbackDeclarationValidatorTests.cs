@@ -53,6 +53,24 @@ public sealed class NativeCallbackDeclarationValidatorTests
         new NativeCallbackDeclarationValidator().ValidateAddressTarget(method);
     }
 
+    // A delegate type's callback has no body in metadata: the compiler provides it.
+    [Fact]
+    public void AcceptsADelegateTypesCallback()
+    {
+        var method = Callback([]);
+        method = method with
+        {
+            Definition = method.Definition with
+            {
+                RelativeVirtualAddress = 0,
+                NativeDelegateCallbackOf = new(method.Definition.Key.Assembly, 0x06000009),
+            },
+        };
+
+        Assert.True(method.Definition.HasManagedBody);
+        new NativeCallbackDeclarationValidator().ValidateAddressTarget(method);
+    }
+
     [Fact]
     public void RejectsUnsupportedDeclarationAndMethodShapes()
     {

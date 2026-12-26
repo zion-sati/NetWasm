@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Inlining.Initialization;
@@ -12,7 +13,8 @@ namespace NetWasm.Compiler.Analysis.Inlining.Initialization;
 // its caller's, zeroed at most once on the caller's entry, and not at all when the caller skips initialization: a
 // second run in a loop would see the first run's values, as RyuJIT avoids by zeroing an inlinee's locals where it is
 // entered. Only the locals the callee may read before it writes them need it: one read, or whose address is taken, on
-// some path from its entry before any store. An address taken to initialize the local whole is a store.
+// some path from its entry before any store. An address taken to initialize the local whole is a store. An exception may
+// leave a try block before any of its stores, so its handlers start with what was assigned where the block starts.
 internal sealed class UnassignedLocalFinder(IWholeInitializationDecider initializations) : IUnassignedLocalFinder
 {
     private readonly IWholeInitializationDecider _initializations =
@@ -25,6 +27,7 @@ internal sealed class UnassignedLocalFinder(IWholeInitializationDecider initiali
         var instructions = body.Instructions;
         var positions = new Dictionary<int, int>();
         for (var position = 0; position < instructions.Length; position++) positions[instructions[position].Offset] = position;
+        var handlers = Handlers(body, positions);
         // The locals assigned on every path to each position; null where no path has arrived yet.
         var assigned = new HashSet<int>?[instructions.Length];
         assigned[0] = [];
@@ -42,6 +45,10 @@ internal sealed class UnassignedLocalFinder(IWholeInitializationDecider initiali
                     state = new HashSet<int>(assigned[position]!);
                 }
                 var instruction = instructions[position];
+                foreach (var handler in handlers[instruction.Offset])
+                {
+                    if (Merge(assigned, handler, state)) pending.Push(handler);
+                }
                 switch (instruction)
                 {
                     case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } }:
@@ -61,7 +68,7 @@ internal sealed class UnassignedLocalFinder(IWholeInitializationDecider initiali
                     pending.Push(taken);
                 }
                 if (instruction.Operation is CilOperation.Branch or CilOperation.Return or CilOperation.Throw or
-                    CilOperation.Rethrow)
+                    CilOperation.Rethrow or CilOperation.Leave or CilOperation.EndFinally or CilOperation.EndFilter)
                 {
                     break;
                 }
@@ -69,6 +76,13 @@ internal sealed class UnassignedLocalFinder(IWholeInitializationDecider initiali
         }
         return [.. unassigned];
     }
+
+    // Where the handlers and filters of the try blocks that start at each offset start.
+    private static ILookup<int, int> Handlers(CilMethodBody body, Dictionary<int, int> positions) => body.ExceptionRegions
+        .SelectMany(region => (IEnumerable<(int Try, int Entry)>)(region.FilterOffset is { } filter
+            ? [(region.TryOffset, positions[region.HandlerOffset]), (region.TryOffset, positions[filter])]
+            : [(region.TryOffset, positions[region.HandlerOffset])]))
+        .ToLookup(static entry => entry.Try, static entry => entry.Entry);
 
     // Narrows what position has on arrival to what state also brings; whether it changed or arrived first.
     private static bool Merge(HashSet<int>?[] assigned, int position, HashSet<int> state)

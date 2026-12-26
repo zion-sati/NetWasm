@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.PlatformServices;
 using NetWasm.Compiler.ComponentModel;
@@ -16,6 +15,7 @@ using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Validation;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 
@@ -88,6 +88,12 @@ public sealed class CompilationPreparationBuilderTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AValueSetAuditIsAskedFor(bool audits) =>
+        Assert.Equal(audits, Prepare(EmissionFixtures.Options with { ValueSetAudit = audits }).AuditsValueSets);
+
+    [Theory]
     [InlineData("trace.json", LogLevel.Debug, true)]
     [InlineData(null, LogLevel.Trace, true)]
     [InlineData(null, LogLevel.Debug, false)]
@@ -108,6 +114,12 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(javaScriptHost, _capabilities.ArgumentsOf<IDeclinedJavaScriptBindingReporter>()[^1]);
         Assert.Equal(prepared.World.Wasi, _capabilities.ArgumentsOf<IPlatformServiceBindingResolver>()[^1]);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheWorldKnowsABarebonesProgram(bool barebones) =>
+        Assert.Equal(barebones, Prepare(EmissionFixtures.Options with { Barebones = barebones }).World.Barebones);
 
     // CoreLib's own switches follow the compile's options; the program's others stay as it set them.
     [Theory]
@@ -130,6 +142,32 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(on, prepared.World.FeatureSwitches[CodeSplittingPartitioner.FeatureSwitch]);
         Assert.True(prepared.World.FeatureSwitches["App.Feature"]);
         Assert.Equal(on, prepared.CollectorHasGenerations);
+    }
+
+    // A barebones module imports only what the program declares, so it has none of a host's services either.
+    [Fact]
+    public void ABarebonesModuleHasNoHostServices()
+    {
+        _entryPoint = null;
+
+        var world = Prepare(EmissionFixtures.Options with { Barebones = true, EntryPointKind = CompilerEntryPointKind.Library }).World;
+
+        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.Wasi);
+    }
+
+    // A framework library's messages are always decided: full text, as .NET shows them, unless the project asks for keys.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void MessagesAreFullTextUnlessTheProjectAsksForKeys(bool? project, bool usesKeys)
+    {
+        const string ResourceKeys = "System.Resources.UseSystemResourceKeys";
+        var options = EmissionFixtures.Options;
+        if (project is { } value)
+            options = options with { FeatureSwitches = options.FeatureSwitches.SetItem(ResourceKeys, value) };
+
+        Assert.Equal(usesKeys, Prepare(options).World.FeatureSwitches[ResourceKeys]);
     }
 
     // A plain core module imports only what its world declares, so CoreLib gets none of a host's services.

@@ -21,7 +21,8 @@ public sealed class FlowSiteIndexTests
         var index = new FlowSiteIndex(static (_, _) => true);
         Assert.Throws<ArgumentNullException>(() => index.AddReceiver(null!));
         Assert.Throws<ArgumentNullException>(() => index.Arrived(0, null!));
-        Assert.Throws<ArgumentNullException>(() => index.Bounded(0, null!));
+        Assert.Throws<ArgumentNullException>(() => index.Bounded(0, null!, new()));
+        Assert.Throws<ArgumentNullException>(() => index.Bounded(0, new FlowBound([Animal], "parameter"), null!));
         Assert.Throws<ArgumentNullException>(() => index.Sites(null!));
     }
 
@@ -34,10 +35,10 @@ public sealed class FlowSiteIndexTests
         index.Arrived(4, Dog);
         index.Arrived(1, Dog);
         index.Arrived(2, Stone);
-        _ = index.Bounded(3, new FlowBound([Animal], "parameter"));
-        _ = index.Bounded(1, new FlowBound([Animal], "field"));
-        _ = index.Bounded(0, new FlowBound([Animal, Pet], "casts"));
-        _ = index.Bounded(5, new FlowBound([Pet], "return"));
+        _ = index.Bounded(3, new FlowBound([Animal], "parameter"), new());
+        _ = index.Bounded(1, new FlowBound([Animal], "field"), new());
+        _ = index.Bounded(0, new FlowBound([Animal, Pet], "casts"), new());
+        _ = index.Bounded(5, new FlowBound([Pet], "return"), new());
 
         Assert.Equal([0, 1, 3, 4, 5], index.Sites(Dog));
         Assert.Equal([1, 3], index.Sites(Cat));
@@ -59,12 +60,27 @@ public sealed class FlowSiteIndexTests
         index.AddReceiver(Stone);
         index.AddReceiver(Cat);
 
-        Assert.Equal([Cat], index.Bounded(0, new FlowBound([Animal], "parameter")));
+        // Numbered as they were added: Stone 0, Cat 1, Dog 2.
+        Assert.Equal([1], index.Bounded(0, new FlowBound([Animal], "parameter"), new()));
         index.AddReceiver(Dog);
-        Assert.Equal([Cat, Dog], index.Bounded(1, new FlowBound([Animal], "field")));
-        Assert.Equal([Dog], index.Bounded(1, new FlowBound([Pet], "field")));
+        Assert.Equal([1, 2], index.Bounded(1, new FlowBound([Animal], "field"), new()));
+        Assert.Equal([2], index.Bounded(1, new FlowBound([Pet], "field"), new()));
         Assert.Equal(
             [(Stone, Animal), (Cat, Animal), (Dog, Animal), (Stone, Pet), (Cat, Pet), (Dog, Pet)], asked);
+    }
+
+    // A call that gains a second bound is given only the receivers it has not dispatched for.
+    [Fact]
+    public void ABoundLeavesOutTheReceiversTheCallDispatchedFor()
+    {
+        var index = new FlowSiteIndex(Within);
+        index.AddReceiver(Cat);
+        index.AddReceiver(Stone);
+        index.AddReceiver(Dog);
+        var dispatched = new ReceiverNumberSet();
+        dispatched.Add(0);
+
+        Assert.Equal([2], index.Bounded(0, new FlowBound([Animal], "parameter"), dispatched));
     }
 
     // The calls a receiver's new target serves are read from what each bound's group tested of the list's receivers,
@@ -80,15 +96,15 @@ public sealed class FlowSiteIndexTests
             return Within(type, bound);
         });
         index.AddReceiver(Stone);
-        Assert.Empty(index.Bounded(0, new FlowBound([Animal], "parameter")));
-        Assert.Empty(index.Bounded(1, new FlowBound([Pet], "field")));
+        Assert.Empty(index.Bounded(0, new FlowBound([Animal], "parameter"), new()));
+        Assert.Empty(index.Bounded(1, new FlowBound([Pet], "field"), new()));
         index.AddReceiver(Cat);
         index.AddReceiver(Dog);
 
         Assert.Equal([0, 1], index.Sites(Dog));
         Assert.Equal([0], index.Sites(Cat));
         Assert.Equal([0, 1], index.Sites(Dog));
-        Assert.Equal([Cat, Dog], index.Bounded(2, new FlowBound([Animal], "return")));
+        Assert.Equal([1, 2], index.Bounded(2, new FlowBound([Animal], "return"), new()));
         var ferret = Named("Ferret");
         Assert.Empty(index.Sites(ferret));
         Assert.Equal(

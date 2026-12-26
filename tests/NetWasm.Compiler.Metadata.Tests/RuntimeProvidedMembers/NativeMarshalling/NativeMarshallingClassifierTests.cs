@@ -8,6 +8,7 @@ using NetWasm.Compiler.Metadata.NativeStructs;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
+using NetWasm.Compiler.Metadata.Tests.RuntimeAsync.Lowering;
 
 namespace NetWasm.Compiler.Metadata.Tests.RuntimeProvidedMembers.NativeMarshalling;
 
@@ -31,9 +32,11 @@ public sealed class NativeMarshallingClassifierTests
         {
             SignatureType = CliTypeIdentity.Modified(cyclic, modifier, false),
         };
-        var classifier = new NativeMarshallingClassifier(new Definitions(definition), null!, null!, new Fields(field), null!,
+        var classifier = NativeMarshallingClassifierFactory.Create(new Definitions(definition), new NoBases(), new FakeMethodRepository(),
+            new NativeBlittableTypeClassifier(new Definitions(definition), new Fields(field)), ConversionStubs.Members(), ConversionStubs.Arrays(),
+            ConversionStubs.StringBuilders(),
             new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(
-                new CompilationNativeStructSource(new Definitions(definition), new Fields(field)))));
+                new CompilationNativeStructSource(new Definitions(definition), new Fields(field)))), new NamedDelegateTypes(), new NamedDelegateTypes());
         var stubDefinition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Fill", true,
             new(CliValueKind.Void, [CliValueKind.ManagedReference]), 0);
         var signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [CliTypeIdentity.SzArray(cyclic)]);
@@ -42,7 +45,7 @@ public sealed class NativeMarshallingClassifierTests
         var import = new NativeImportDeclaration("mule", "fill", default, IsVarArg: false, HasMarshalling: false, null);
         var exception = Assert.ThrowsAny<Exception>(() => classifier.Classify(stub, import, signature));
 
-        Assert.Contains("must have blittable elements", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("elements must be blittable", exception.Message, StringComparison.Ordinal);
     }
 
     private static readonly CliTypeIdentity Void = CliTypeIdentity.FromStackKind(CliValueKind.Void);
@@ -50,6 +53,12 @@ public sealed class NativeMarshallingClassifierTests
     private static readonly CliTypeIdentity Bool = CliTypeIdentity.Primitive("bool", CliValueKind.I4);
     private static readonly CliTypeIdentity NativeInt = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
     private static readonly CliTypeIdentity Pair = CliTypeIdentity.Named(Assembly, "Native", "Pair", isValueType: true);
+    private static readonly CliTypeIdentity String =
+        CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
+    private static readonly CliTypeIdentity Builder =
+        CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Text", "StringBuilder", isValueType: false);
+    private static readonly TypeDefinitionModel AutoLayout =
+        new(new(Assembly, 0x02000003), "Native", "Pair", true, [], []) { LayoutKind = CliTypeLayoutKind.Auto };
     private static readonly NativeImportDeclaration Import = new("mule", "f", default, IsVarArg: false, HasMarshalling: false, null);
 
     // A struct result the native function writes through a leading pointer: the stub passes a zeroed native copy's
@@ -87,6 +96,19 @@ public sealed class NativeMarshallingClassifierTests
             copier.Directions.Contains(NativeCopyDirection.ToManaged)));
     }
 
+    // Without runtime marshalling a bool or char keeps its own form, also a delegate's over a native function.
+    [Fact]
+    public void WithoutRuntimeMarshallingEveryValuePassesAsItIs()
+    {
+        var stub = Stub(new MethodSignatureModel(Bool, [Bool]));
+        stub = stub with { Definition = stub.Definition with { DisablesRuntimeMarshalling = true } };
+
+        var streams = Classifier(null).Classify(stub, Import, stub.Signature);
+
+        Assert.Equal(["LoadArgument 0"], ConversionStubs.Lines(streams.Arguments.Single(), streams.Arguments.Single().Load));
+        Assert.Equal(["StoreLocal 0"], ConversionStubs.Lines(streams.Result, streams.Result.Store));
+    }
+
     // A variadic call's native method takes the fixed parameters and then the buffer, so each argument keeps its own type,
     // a struct included.
     [Fact]
@@ -106,7 +128,7 @@ public sealed class NativeMarshallingClassifierTests
     // A result desktop .NET's runtime marshalling refuses, or NetWasm's does not provide, fails the build, naming why.
     [Theory]
     [InlineData(false, "Invalid managed/unmanaged type combination.")]
-    [InlineData(true, "must be a string, a SafeHandle or a CriticalHandle")]
+    [InlineData(true, "must be a string, a delegate, a SafeHandle or a CriticalHandle")]
     public void ResultsMarshallingCannotReturnFail(bool aClass, string reason)
     {
         var result = aClass ? CliTypeIdentity.Named(Assembly, "Native", "Plain", false) : Int32;
@@ -123,7 +145,13 @@ public sealed class NativeMarshallingClassifierTests
     [InlineData("struct", "must lay out natively")]
     [InlineData("widened", "Invalid managed/unmanaged type combination.")]
     [InlineData("variant", "booleans must be paired")]
-    [InlineData("class by reference", "must be a SafeHandle or CriticalHandle")]
+    [InlineData("class by reference", "must be a string, a delegate, a SafeHandle or a CriticalHandle")]
+    [InlineData("string by reference", "a string must be paired with")]
+    [InlineData("builder", "StringBuilders must be paired with")]
+    [InlineData("array", "Arrays can only be marshaled as LPArray")]
+    [InlineData("bools", "Boolean[] must be paired with")]
+    [InlineData("structs", "elements must be blittable")]
+    [InlineData("objects", "elements must be blittable")]
     public void PositionsMarshallingCannotPassFail(string position, string reason)
     {
         var (parameter, marshalAs, native) = position switch
@@ -131,10 +159,19 @@ public sealed class NativeMarshallingClassifierTests
             "struct" => (Pair, (UnmanagedType?)null, NativeInt),
             "widened" => (Int32, UnmanagedType.I8, Int32),
             "variant" => (Bool, UnmanagedType.VariantBool, Int32),
+            "string by reference" => (CliTypeIdentity.ManagedByReference(String), UnmanagedType.I4, NativeInt),
+            "builder" => (Builder, UnmanagedType.I4, NativeInt),
+            "array" => (CliTypeIdentity.SzArray(Int32), UnmanagedType.I4, NativeInt),
+            "bools" => (CliTypeIdentity.SzArray(Bool), UnmanagedType.LPArray, NativeInt),
+            "structs" => (CliTypeIdentity.SzArray(Pair), null, NativeInt),
+            "objects" => (CliTypeIdentity.SzArray(CliTypeIdentity.Named(Assembly, "Native", "Plain", false)), null, NativeInt),
             _ => (CliTypeIdentity.ManagedByReference(CliTypeIdentity.Named(Assembly, "Native", "Plain", false)), null,
                 NativeInt),
         };
-        var import = Import with { MarshalAs = new(null, [marshalAs]) };
+        var import = Import with
+        {
+            MarshalAs = new(null, [marshalAs]) { ArrayElements = position == "bools" ? [UnmanagedType.VariantBool] : [] },
+        };
 
         var exception = Assert.ThrowsAny<Exception>(() => Classifier(null).Classify(
             Stub(new MethodSignatureModel(Void, [parameter])), import, new MethodSignatureModel(Void, [native])));
@@ -142,8 +179,118 @@ public sealed class NativeMarshallingClassifierTests
         Assert.Contains(reason, exception.Message, StringComparison.Ordinal);
     }
 
-    private static NativeMarshallingClassifier Classifier(INativeStructCopier? copier) =>
-        new(null!, new NoBases(), null!, null!, null!, new Copiers(copier));
+    // Strings by reference, builders and arrays whose elements convert go the ways desktop .NET's do: a value by
+    // reference and a builder both ways unless [In] or [Out] says otherwise, an array in unless [Out] does.
+    [Theory]
+    [InlineData("string by reference", NativeParameterFlow.None, true, true)]
+    [InlineData("string by reference", NativeParameterFlow.In, true, false)]
+    [InlineData("string by reference", NativeParameterFlow.Out, false, true)]
+    [InlineData("builder", NativeParameterFlow.None, true, true)]
+    [InlineData("builder", NativeParameterFlow.In, true, false)]
+    [InlineData("builder", NativeParameterFlow.Out, false, true)]
+    [InlineData("bools", NativeParameterFlow.None, true, false)]
+    [InlineData("bools", NativeParameterFlow.Out, false, true)]
+    [InlineData("bools", NativeParameterFlow.In | NativeParameterFlow.Out, true, true)]
+    [InlineData("structs", NativeParameterFlow.None, true, false)]
+    [InlineData("structs", NativeParameterFlow.Out, false, true)]
+    public void AConvertedArgumentGoesTheWaysItsFlowSays(string position, NativeParameterFlow flow, bool goesIn, bool comesOut)
+    {
+        var copier = new RecordingCopier();
+        var parameter = position switch
+        {
+            "string by reference" => CliTypeIdentity.ManagedByReference(String),
+            "builder" => Builder,
+            "bools" => CliTypeIdentity.SzArray(Bool),
+            _ => CliTypeIdentity.SzArray(Pair),
+        };
+
+        var streams = Classifier(copier).Classify(Stub(new MethodSignatureModel(Void, [parameter])),
+            Import with { ParameterFlows = new([flow]) }, new MethodSignatureModel(Void, [NativeInt])).Arguments.Single();
+        var calls = ConversionStubs.Lines(streams, streams.Marshal);
+
+        Assert.Equal(comesOut, !streams.Unmarshal.IsEmpty);
+        Assert.Equal(goesIn, position switch
+        {
+            "string by reference" => calls.Contains("StringToCoTaskMemUTF8"),
+            "builder" => calls.Contains("LoadInt32 1"),
+            "bools" => calls.Any(call => call.StartsWith("ConvertArrayContentsToUnmanaged", StringComparison.Ordinal)),
+            _ => copier.Directions.Contains(NativeCopyDirection.ToNative),
+        });
+    }
+
+    // A delegate passes as a pointer, and comes back as a delegate.
+    [Fact]
+    public void ADelegatePassesAsAPointer()
+    {
+        var delegates = new NamedDelegateTypes();
+        var callee = delegates.Add("Callee");
+        var signature = new MethodSignatureModel(callee, [callee, CliTypeIdentity.ManagedByReference(callee)]);
+
+        var streams = Classifier(null, delegates).Classify(Stub(signature), Import with { ParameterFlows = new([NativeParameterFlow.None, NativeParameterFlow.None]) },
+            new MethodSignatureModel(NativeInt, [NativeInt, CliTypeIdentity.ManagedByReference(NativeInt)]));
+
+        Assert.All(streams.Arguments, argument =>
+            Assert.Contains("GetFunctionPointerForDelegate<Callee>", ConversionStubs.Lines(argument, argument.Marshal)));
+        Assert.Contains("GetDelegateForFunctionPointer<Callee>", ConversionStubs.Lines(streams.Result, streams.Result.Store));
+    }
+
+    // One native code cannot call back fails the build, unless it only comes out.
+    [Theory]
+    [InlineData(NativeParameterFlow.None, false)]
+    [InlineData(NativeParameterFlow.In, true)]
+    [InlineData(NativeParameterFlow.Out, true)]
+    public void ADelegateNativeCodeCannotCallFails(NativeParameterFlow flow, bool byReference)
+    {
+        var delegates = new NamedDelegateTypes();
+        var callee = delegates.Add("Callee", callback: false);
+        var signature = new MethodSignatureModel(Void, [byReference ? CliTypeIdentity.ManagedByReference(callee) : callee]);
+        void Classify() => Classifier(null, delegates).Classify(Stub(signature), Import with { ParameterFlows = new([flow]) },
+            new MethodSignatureModel(Void, [NativeInt]));
+
+        if (flow == NativeParameterFlow.Out)
+        {
+            Classify();
+            return;
+        }
+        Assert.Contains("cannot call the delegate type 'Callee'", Assert.ThrowsAny<Exception>(Classify).Message, StringComparison.Ordinal);
+    }
+
+    // A char array native code reads as UTF-16, and a blittable one, whatever its [MarshalAs] says of the elements, is
+    // the array itself, pinned.
+    [Theory]
+    [InlineData("char", null)]
+    [InlineData("char", UnmanagedType.U2)]
+    [InlineData("i4", UnmanagedType.U1)]
+    public void AnArrayNativeCodeReadsAsItIsIsPinned(string element, UnmanagedType? subtype)
+    {
+        var import = Import with
+        {
+            Attributes = System.Reflection.MethodImportAttributes.CharSetUnicode,
+            MarshalAs = new(null, [UnmanagedType.LPArray]) { ArrayElements = [subtype] },
+        };
+
+        var streams = Classifier(null).Classify(
+            Stub(new MethodSignatureModel(Void, [CliTypeIdentity.SzArray(CliTypeIdentity.Primitive(element, CliValueKind.I4))])),
+            import, new MethodSignatureModel(Void, [NativeInt])).Arguments.Single();
+
+        Assert.Contains("GetArrayDataReference", ConversionStubs.Lines(streams, [.. streams.Marshal, .. streams.Load]));
+        Assert.Equal(["LoadArgument 0", "KeepAlive"], ConversionStubs.Lines(streams, streams.Unmarshal));
+    }
+
+    [Fact]
+    public void ATypeNoPlannerKnowsIsAnInternalError()
+    {
+        var signature = new MethodSignatureModel(Void, [Int32]);
+
+        Assert.Throws<InvalidOperationException>(() => new NativeMarshallingClassifier([], []).Classify(Stub(signature), Import, signature));
+        Assert.Throws<InvalidOperationException>(() => new NativeMarshallingClassifier([], []).Classify(
+            Stub(new MethodSignatureModel(Void, [])), Import, new MethodSignatureModel(Void, [])));
+    }
+
+    private static NativeMarshallingClassifier Classifier(INativeStructCopier? copier, NamedDelegateTypes? delegates = null) =>
+        NativeMarshallingClassifierFactory.Create(new Definitions(AutoLayout), new NoBases(), new FakeMethodRepository(),
+            new NativeBlittableTypeClassifier(new Definitions(AutoLayout), new Fields(null!)), ConversionStubs.Members(), ConversionStubs.Arrays(),
+            ConversionStubs.StringBuilders(), new Copiers(copier), delegates ?? new NamedDelegateTypes(), delegates ?? new NamedDelegateTypes());
 
     private static MethodInstanceModel Stub(MethodSignatureModel signature, bool variadic = false)
     {
@@ -155,11 +302,13 @@ public sealed class NativeMarshallingClassifierTests
         return new(definition, CliTypeIdentity.Named(Assembly, "Native", "Holder", false), [], signature);
     }
 
-    private sealed class RecordingCopier : INativeStructCopier
+    private sealed class RecordingCopier : INativeStructCopier, INativeStructDelegateKeeper, INativeStructStringFreer
     {
         public List<NativeCopyDirection> Directions { get; } = [];
 
         public int NativeSize => 16;
+
+        public ImmutableArray<CilBodyElement> LoadSize => [];
 
         public ImmutableArray<CilBodyElement> Copy(ImmutableArray<CilBodyElement> managed, CilBodyLocal buffer,
             NativeCopyDirection direction)
@@ -167,11 +316,14 @@ public sealed class NativeMarshallingClassifierTests
             Directions.Add(direction);
             return [];
         }
-    }
 
-    private sealed class Copiers(INativeStructCopier? copier) : INativeStructCopierFactory
-    {
-        public INativeStructCopier? Create(CliTypeIdentity type, NativeScalarConversions conversions) => copier;
+        public INativeStructDelegateKeeper Delegates => this;
+
+        public ImmutableArray<CilBodyElement> KeepAlive(ImmutableArray<CilBodyElement> managed) => [];
+
+        public INativeStructStringFreer Strings => this;
+
+        public ImmutableArray<CilBodyElement> Free(CilBodyLocal buffer) => [];
     }
 
     private sealed class NoBases : IBaseTypeIdentityResolver

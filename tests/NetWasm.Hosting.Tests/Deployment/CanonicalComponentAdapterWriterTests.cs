@@ -34,7 +34,7 @@ public sealed class CanonicalComponentAdapterWriterTests
         Assert.Contains("root?.[\"wasi:cli/run@0.3.2\"]", source, StringComparison.Ordinal);
         Assert.Contains("root[\"netwasm:diagnostics/command@1.0.0\"]", source, StringComparison.Ordinal);
         Assert.Contains("diagnosticCommand.run.bind(diagnosticCommand)", source, StringComparison.Ordinal);
-        Assert.Contains("generatedModule._util?.isComponentError", source, StringComparison.Ordinal);
+        Assert.Contains("root._util?.isComponentError", source, StringComparison.Ordinal);
         Assert.Contains("isComponentError(error)", source, StringComparison.Ordinal);
         Assert.Contains("await command.run();", source, StringComparison.Ordinal);
         Assert.Contains("return 0;", source, StringComparison.Ordinal);

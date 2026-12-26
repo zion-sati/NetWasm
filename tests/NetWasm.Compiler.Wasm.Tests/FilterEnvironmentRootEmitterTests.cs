@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -104,6 +105,8 @@ public sealed class FilterEnvironmentRootEmitterTests
 
     private sealed class RecordingAddressInstructionEmitter : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public List<AddressOperation> Operations { get; } = [];
 

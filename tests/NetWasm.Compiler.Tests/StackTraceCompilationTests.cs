@@ -511,6 +511,102 @@ public sealed class StackTraceCompilationTests
         Assert.Equal(frames, result);
     }
 
+    // Eight levels of a small recursion: O3 inlines it into itself twice, so every third level has a frame, and the first
+    // three are in Run's. NoInlining keeps every level.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, false, 8, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, false, 2, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, true, 8, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Oz, false, 8, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O0, false, 8, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.O3, false, 2, WasmTarget.Wasm64)]
+    public void AMethodInlinedIntoItselfHasAFrameForEveryThirdLevel(
+        FinalWasmOptimization optimization, bool noInlining, int frames, WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        var source = $$"""
+            using System;
+            using System.Diagnostics;
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input) => Levels(7) - 7;
+
+                {{(noInlining ? "[MethodImpl(MethodImplOptions.NoInlining)]" : "")}}
+                private static int Levels(int n) => n == 0 ? Frames() : Levels(n - 1) + 1;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Frames() => new StackTrace().ToString().Split("EntryPoint::Levels").Length - 1;
+            }
+            """;
+
+        var result = executor.Execute(new CompilationScenario("RecursiveFrames", source, "EntryPoint", true, target, 0, [])
+        {
+            EmitStackTrace = true,
+            Optimization = optimization,
+        });
+
+        Assert.Equal(frames, result);
+    }
+
+    // A throw at each of three levels. The level that throws has a frame with the throw's line, unless it is an inlined
+    // copy: then the trace starts at the level above, with the line of its call, as for every inlined method. The levels
+    // above show the line of their call.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, 111)]
+    [InlineData(FinalWasmOptimization.O3, 122)]
+    public void ATraceOfAMethodInlinedIntoItselfShowsTheLinesOfItsFrames(FinalWasmOptimization optimization, int expected)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        const string source = """
+            using System;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var lines = 0;
+                    for (var level = 0; level < 3; level++)
+                    {
+                        try { Levels(9, level); }
+                        catch (InvalidOperationException error)
+                        {
+                            var trace = error.StackTrace!.Split('\n');
+                            var thrown = trace[0].Contains("EntryPoint::Levels in Safe/Recursion.cs:line 101") ? 1
+                                : trace[0].Contains("EntryPoint::Levels in Safe/Recursion.cs:line 202") ? 2 : 3;
+                            var called = trace[1].Contains("EntryPoint::Levels in Safe/Recursion.cs:line 202");
+                            lines = lines * 10 + (called ? thrown : 4);
+                        }
+                    }
+                    return lines;
+                }
+
+                private static int Levels(int n, int level)
+                {
+                    if (n == level)
+            #line 101 "Safe/Recursion.cs"
+                        throw new InvalidOperationException();
+            #line 202 "Safe/Recursion.cs"
+                    return Levels(n - 1, level) + 1;
+            #line default
+                }
+            }
+            """;
+
+        var result = executor.Execute(
+            new CompilationScenario("RecursiveThrow", source, "EntryPoint", true, WasmTarget.Wasm32, 0, [])
+            {
+                EmitPortablePdb = true,
+                EmitStackTrace = true,
+                Optimization = optimization,
+            });
+
+        Assert.Equal(expected, result);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

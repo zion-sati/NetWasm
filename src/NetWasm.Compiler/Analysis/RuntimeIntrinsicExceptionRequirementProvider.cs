@@ -125,7 +125,7 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
             RuntimeIntrinsic.PackedSimdInstruction when
                 PackedSimdInstructions.TryGet(method, out var instruction) &&
                 instruction.Shape is PackedSimdShape.ExtractLane or PackedSimdShape.ReplaceLane or
-                    PackedSimdShape.LoadLane or PackedSimdShape.StoreLane =>
+                    PackedSimdShape.LoadLane or PackedSimdShape.StoreLane or PackedSimdShape.Shuffle =>
                 [ArgumentOutOfRange],
             _ when RuntimeIntrinsicKinds.IsSimdVector(intrinsic) => [NotSupported],
             _ => [],

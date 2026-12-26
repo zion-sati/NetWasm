@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -17,9 +19,9 @@ public sealed class KeyedDispatchEmitterTests
     [Fact]
     public void RejectsMissingWritersAndDispatches()
     {
-        var emitter = new KeyedDispatchEmitter();
+        var emitter = new KeyedDispatchEmitter(new ProgramNumberOrderer());
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, Dispatch(new List<WasmInstruction>(), false, [new(1, 1)])));
-        Assert.Throws<ArgumentNullException>(() => emitter.Emit(new Writer(), null!));
+        Assert.Throws<ArgumentNullException>(() => emitter.Emit(new Writer(), (KeyedDispatch)null!));
     }
 
     // Fewer ranges than the search needs are tested in turn: an equality for a single key, a distance for a run.
@@ -27,7 +29,7 @@ public sealed class KeyedDispatchEmitterTests
     public void AFewRangesAreTestedInTurn()
     {
         var writer = new Writer();
-        new KeyedDispatchEmitter().Emit(writer, Dispatch(writer.Code, false, [new(3, 3), new(5, 11)]));
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()).Emit(writer, Dispatch(writer.Code, false, [new(3, 3), new(5, 11)]));
         Assert.Equal(
             [
                 WasmOpcodes.LocalGet, WasmOpcodes.I32Constant, WasmOpcodes.I32Equal, WasmOpcodes.If,
@@ -60,50 +62,44 @@ public sealed class KeyedDispatchEmitterTests
             .Select(index => new KeyRange(origin + index * 5L, origin + index * 5L + (index % 3 == 0 ? 2 : 0)))
             .ToImmutableArray();
         var writer = new Writer();
-        new KeyedDispatchEmitter().Emit(writer, Dispatch(writer.Code, wide, ranges));
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()).Emit(writer, Dispatch(writer.Code, wide, ranges));
 
         var interpreter = new Interpreter(writer.Code, wide);
         for (var index = 0; index < ranges.Length; index++)
         {
             var range = ranges[index];
-            Assert.Equal(index, interpreter.Run(range.Low));
-            Assert.Equal(index, interpreter.Run(range.High));
-            Assert.Equal(FallbackMarker, interpreter.Run(range.Low - 1));
-            Assert.Equal(FallbackMarker, interpreter.Run(range.High + 1));
+            Assert.Equal(index, interpreter.Run(range.Low.Constant));
+            Assert.Equal(index, interpreter.Run(range.High.Constant));
+            Assert.Equal(FallbackMarker, interpreter.Run(range.Low.Constant - 1));
+            Assert.Equal(FallbackMarker, interpreter.Run(range.High.Constant + 1));
         }
         Assert.Equal(FallbackMarker, interpreter.Run(0));
         var halvings = (int)Math.Ceiling(Math.Log2(Math.Max(count, 1)));
         Assert.InRange(interpreter.MaximumDepth, 1, count < KeyedDispatchEmitter.MinimumSearchedRanges ? count : halvings + 3);
     }
 
-    // Membership merges runs of consecutive keys into one range each, as unsigned 32-bit keys, and accepts exactly the
-    // keys it was given, repeated or not.
-    [Fact]
-    public void MembershipAcceptsExactlyItsKeysAsRuns()
+    // Membership merges runs of consecutive numbers into one range each, and accepts exactly the numbers it was given,
+    // repeated or not.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MembershipAcceptsExactlyItsNumbersAsRuns(bool any)
     {
-        int[] keys = [12, 11, -1, 40, 13, 41, 11, 7, 100, 102];
+        int[] ids = any ? [12, 11, 40, 13, 41, 11, 7, 100, 102] : [];
         var writer = new Writer();
-        var dispatch = KeyedDispatch.Membership(4, keys,
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()).Emit(writer, new NumberMembership(ids.Select(Numbers.Type),
             whenIn: () =>
             {
                 writer.Code.Add(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(CaseMarker)));
                 writer.Code.Add(WasmInstruction.NoOperand(WasmOpcodes.Drop));
             },
-            whenOut: () => writer.Code.Add(WasmInstruction.NoOperand(WasmOpcodes.Unreachable)));
+            whenOut: () => writer.Code.Add(WasmInstruction.NoOperand(WasmOpcodes.Unreachable)),
+            loadKey: code => code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(4)))));
 
-        Assert.False(dispatch.Wide);
-        Assert.Equal(
-            [new(7, 7), new(11, 13), new(40, 41), new(100, 100), new(102, 102), new(uint.MaxValue, uint.MaxValue)],
-            dispatch.Ranges);
-        new KeyedDispatchEmitter().Emit(writer, dispatch);
+        // One case each for 7, 11 through 13, 40 and 41, 100, and 102.
+        Assert.Equal(any ? 5 : 0, writer.Code.Count(instruction => instruction.Operand is { SignedValue: CaseMarker }));
         var interpreter = new Interpreter(writer.Code, wide: false);
-        for (var key = 0L; key < 110; key++)
-        {
-            Assert.Equal(keys.Contains((int)key) ? 0 : FallbackMarker, interpreter.Run(key));
-        }
-        Assert.Equal(0, interpreter.Run(uint.MaxValue));
-        Assert.Empty(KeyedDispatch.Membership(4, [], () => { }, () => { }).Ranges);
-        Assert.Throws<ArgumentNullException>(() => KeyedDispatch.Membership(4, null!, () => { }, () => { }));
+        for (var key = 0; key < 110; key++) Assert.Equal(ids.Contains(key) ? 0 : FallbackMarker, interpreter.Run(key));
     }
 
     // Of orders its cases by key as unsigned values and keeps a repeated key's first case, the one a test of each key
@@ -129,8 +125,8 @@ public sealed class KeyedDispatchEmitterTests
         var expected = wide
             ? new long[] { 3, 9, 0x1_0000_0001, -2 }
             : [1, 3, 9, uint.MaxValue - 1];
-        Assert.Equal(expected, dispatch.Ranges.Select(range => range.Low));
-        new KeyedDispatchEmitter().Emit(writer, dispatch);
+        Assert.Equal(expected, dispatch.Ranges.Select(range => range.Low.Constant));
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()).Emit(writer, dispatch);
         Assert.Equal(wide ? ["three", "nine", "wide", "minus two"] : ["wide", "three", "nine", "minus two"], reached);
         var interpreter = new Interpreter(writer.Code, wide);
         Assert.Equal(wide ? 1 : 2, interpreter.Run(9));
@@ -151,7 +147,7 @@ public sealed class KeyedDispatchEmitterTests
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(4)));
             });
 
-        new KeyedDispatchEmitter().Emit(writer, dispatch);
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()).Emit(writer, dispatch);
 
         Assert.Equal(writer.Code.Count(instruction => instruction.Opcode == WasmOpcodes.LocalGet), loads);
         var interpreter = new Interpreter(writer.Code, wide: false);

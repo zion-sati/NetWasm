@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
 
@@ -154,7 +158,7 @@ public sealed class UnitAnswerTextTests
     private static readonly CliTypeIdentity Shape = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "", "Shape", isValueType: false);
 
     private static object RoundTrip(UnitQueryKind kind, string key, object value) =>
-        UnitAnswerCodec.Decode(kind, key, UnitAnswerCodec.Encode(kind, key, value)!, new UnitModelEdgeTests.NoMethods(),
+        UnitAnswerCodec.Decode(kind, key, WholeUnitAnswers.Encode(kind, key, value)!, new UnitModelEdgeTests.NoMethods(),
             new UnitModelEdgeTests.NoFields());
 
     [Theory]
@@ -170,25 +174,39 @@ public sealed class UnitAnswerTextTests
         Assert.Equal(caller, read.Value!.Caller);
     }
 
+    // A run ends with a type's number or with its last subtype's.
+    [Fact]
+    public void ATypeTestsRunsReadBackWithTheirKindsOfNumbers()
+    {
+        var runs = new TypeTestRuns([new(Numbers.Type(4), Numbers.Type(4), true), new(Numbers.Type(6), Numbers.LastSubtype(9), false)], [Numbers.Type(12)]);
+
+        var read = (UnitLookup<TypeTestRuns>)RoundTrip(UnitQueryKind.TypeTestRuns, "Shape", new UnitLookup<TypeTestRuns>(true, runs));
+
+        Assert.True(read.Found);
+        Assert.Equal(runs.Matching, read.Value!.Matching);
+        Assert.Equal(runs.Shared, read.Value.Shared);
+        Assert.False(((UnitLookup<TypeTestRuns>)RoundTrip(UnitQueryKind.TypeTestRuns, "Shape", new UnitLookup<TypeTestRuns>(false, null))).Found);
+    }
+
     // A site's answer carries where the tail many sites share starts (its targets or matching types,
     // issue 229); a site not found, another kind, or bytes too short to hold the offset have none.
     [Fact]
     public void ASitesAnswerCarriesWhereItsSharedTailStarts()
     {
         var method = UnitActorFixture.Method().Method;
-        var dispatch = UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite, Key, new UnitLookup<DispatchCallSiteModel>(
+        var dispatch = WholeUnitAnswers.Encode(UnitQueryKind.DispatchCallSite, Key, new UnitLookup<DispatchCallSiteModel>(
             true, new("Program::Run", 4, method, [new(Shape, method), new(Shape, method)])))!;
-        var typeTest = UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, Key,
+        var typeTest = WholeUnitAnswers.Encode(UnitQueryKind.TypeTestSite, Key,
             new UnitLookup<TypeTestSiteModel>(true, new("Program::Run", 4, Shape, [Shape, Shape])))!;
 
         Assert.Equal(2, System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(
             dispatch.AsSpan(UnitAnswerCodec.TailStart(UnitQueryKind.DispatchCallSite, dispatch))));
         Assert.Equal(2, System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(
             typeTest.AsSpan(UnitAnswerCodec.TailStart(UnitQueryKind.TypeTestSite, typeTest))));
-        Assert.Equal(0, UnitAnswerCodec.TailStart(UnitQueryKind.TypeTestSite, UnitAnswerCodec.Encode(
+        Assert.Equal(0, UnitAnswerCodec.TailStart(UnitQueryKind.TypeTestSite, WholeUnitAnswers.Encode(
             UnitQueryKind.TypeTestSite, Key, new UnitLookup<TypeTestSiteModel>(false, null))!));
         Assert.Equal(0, UnitAnswerCodec.TailStart(UnitQueryKind.StringTypeId,
-            UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", 7)!));
+            WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", Numbers.Type(7))!));
         Assert.Equal(0, UnitAnswerCodec.TailStart(UnitQueryKind.DispatchCallSite, [3]));
     }
 
@@ -197,7 +215,7 @@ public sealed class UnitAnswerTextTests
     [InlineData("missing")]
     public void ACallerTextTheBytesCannotNameIsRefused(string damage)
     {
-        var format = UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", 7)![0];
+        var format = WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", Numbers.Type(7))![0];
         var writer = new UnitModelWriter();
         writer.Byte(format);
         writer.Int(0);
@@ -229,7 +247,7 @@ public sealed class UnitAnswerTextTests
     {
         var method = UnitActorFixture.Method();
         var map = UnitActorFixture.RootMap(method, anchor: UnitActorFixture.Point);
-        var format = UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", 7)![0];
+        var format = WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", Numbers.Type(7))![0];
         var writer = new UnitModelWriter();
         writer.Byte(format);
         writer.Bool(true);
@@ -245,23 +263,34 @@ public sealed class UnitAnswerTextTests
 // The last compile's answers replay only as they were kept: of the asked type, and kept.
 public sealed class UnitAnswersReplayTests
 {
-    private static UnitAnswers Answers(object? value) => UnitAnswers.Over(UnitActorFixture.Store(new CompiledUnit("Program::Run",
-        new(1, 1), [new(UnitQueryKind.StringTypeId, "", new(5, 6)) { Value = value }], [0x00, 0x0B], [], 1)
+    private static UnitAnswers Answers(ProgramNumber? value) => UnitAnswers.Over(UnitActorFixture.Store(new CompiledUnit("Program::Run",
+        new(1, 1), [new(UnitQueryKind.StringTypeId, "", GivenAnswer.Of(5, 6, value is { } number ? [number] : [])) { Value = value }], [0x00, 0x0B], [], 1)
     { FunctionName = "f" }),
         new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields());
 
     [Fact]
     public void AKeptAnswerReplaysAsItsType()
     {
-        Assert.Equal(7, Answers(7).Get<int>(UnitQueryKind.StringTypeId, ""));
-        Assert.Contains("was kept as Int32, not String", Assert.Throws<UnitReplayMissException>(() =>
-            Answers(7).Get<string>(UnitQueryKind.StringTypeId, "")).Message, StringComparison.Ordinal);
+        Assert.Equal(Numbers.Type(7), Answers(Numbers.Type(7)).Get<ProgramNumber>(UnitQueryKind.StringTypeId, ""));
+        Assert.Contains("was kept as ProgramNumber, not String", Assert.Throws<UnitReplayMissException>(() =>
+            Answers(Numbers.Type(7)).Get<string>(UnitQueryKind.StringTypeId, "")).Message, StringComparison.Ordinal);
+    }
+
+    // A question the last compile kept no answer to counts as one it did not ask; an answer laid over it counts.
+    [Fact]
+    public void HoldsOnlyWhatWasKept()
+    {
+        Assert.True(Answers(Numbers.Type(7)).Holds(UnitQueryKind.StringTypeId, ""));
+        Assert.False(Answers(null).Holds(UnitQueryKind.StringTypeId, ""));
+        Assert.False(Answers(Numbers.Type(7)).Holds(UnitQueryKind.StringLayout, "a"));
+        Assert.True(Answers(Numbers.Type(7)).Overlaid(new Dictionary<(UnitQueryKind Kind, string Key), object> { [(UnitQueryKind.StringLayout, "a")] = 1 },
+            new HashSet<string>(StringComparer.Ordinal)).Holds(UnitQueryKind.StringLayout, "a"));
     }
 
     [Fact]
     public void AnAnswerNotKeptCannotBeReplayed() =>
         Assert.Contains("kept no answer", Assert.Throws<UnitReplayMissException>(() =>
-            Answers(null).Get<int>(UnitQueryKind.StringTypeId, "")).Message, StringComparison.Ordinal);
+            Answers(null).Get<ProgramNumber>(UnitQueryKind.StringTypeId, "")).Message, StringComparison.Ordinal);
 }
 
 // The replayed and recording views of the target answer as their queries do.
@@ -271,6 +300,20 @@ public sealed class UnitTargetViewEdgeTests
         UnitAnswers.Over(UnitStore.Empty, new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields())
             .Overlaid(new Dictionary<(UnitQueryKind Kind, string Key), object> { [(kind, key)] = value },
                 new HashSet<string>(StringComparer.Ordinal));
+
+    [Fact]
+    public void AReplayedNumberIsTheKeptOne()
+    {
+        var type = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "", "Point", isValueType: true);
+        var definition = new FakeProgram().GetMethod(EmitterTestSupport.EntryKey);
+        var method = new MethodInstanceModel(definition, type, [], definition.Signature);
+
+        Assert.Equal(Numbers.Type(4), new ReplayTypeLayoutProvider(Given(UnitQueryKind.TypeTypeId, "", Numbers.Type(4))).TypeTypeId);
+        Assert.Equal(new(ProgramNumberKind.TypeTable, 5),
+            new ReplayStaticDataLayout(Given(UnitQueryKind.TypeTable, "address", new ProgramNumber(ProgramNumberKind.TypeTable, 5))).TypeTableAddress);
+        Assert.Equal(new(ProgramNumberKind.MethodDescriptor, 6), new ReplayMemberDescriptorLayout(Given(UnitQueryKind.MethodDescriptorAddress,
+            method.CanonicalName, new ProgramNumber(ProgramNumberKind.MethodDescriptor, 6))).GetDescriptorAddress(method));
+    }
 
     [Fact]
     public void AReplayedSiteTheLastCompileDidNotFindIsNotThere()
@@ -293,7 +336,7 @@ public sealed class UnitTargetViewEdgeTests
             ["Lib:0x06000001"] = recorded,
             ["Lib:0x06000002"] = recorded,
         });
-        var guards = new ReplayStaticInitializerGuards(found, new([new("Lib:0x06000001", 94, 12, 2048)], 4096, 95));
+        var guards = new ReplayStaticInitializerGuards(found, new([new("Lib:0x06000001", 94, 12, 2048)], new(4096, 95)));
 
         Assert.True(guards.TryGetValue("Lib:0x06000001", out var guard));
         Assert.Equal(recorded with { FunctionIndex = OptionalFunctionIndex.At(94) }, guard);
@@ -310,7 +353,7 @@ public sealed class UnitTargetViewEdgeTests
     public void AGuardsAnswerKeepsNoFunctionIndex()
     {
         StaticInitializerGuard guard = new(2048, null, "Lazy::.cctor") { FunctionIndex = OptionalFunctionIndex.At(83) };
-        var bytes = UnitAnswerCodec.Encode(UnitQueryKind.StaticInitializerGuard, "Lib:0x06000001",
+        var bytes = WholeUnitAnswers.Encode(UnitQueryKind.StaticInitializerGuard, "Lib:0x06000001",
             new UnitLookup<StaticInitializerGuard>(true, guard))!;
 
         var decoded = (UnitLookup<StaticInitializerGuard>)UnitAnswerCodec.Decode(UnitQueryKind.StaticInitializerGuard,
@@ -329,12 +372,12 @@ public sealed class UnitTargetViewEdgeTests
         var log = new UnitDependencyLog();
         log.Begin();
         var recorded = new RecordingWholeRead<IReadOnlyList<int>>(Lookups.Whole<IReadOnlyList<int>>([3, 4]), log,
-            UnitQueryKind.StringTypeId, static _ => new UnitFingerprint(9, 9));
+            UnitQueryKind.StringTypeId, static _ => GivenAnswer.Of(9, 9));
 
         Assert.Same(answered, replayed.Read());
         Assert.Equal([3, 4], recorded.Read());
         var read = Assert.Single(log.End());
-        Assert.Equal((UnitQueryKind.StringTypeId, new UnitFingerprint(9, 9)), (read.Kind, read.Answer));
+        Assert.Equal((UnitQueryKind.StringTypeId, GivenAnswer.Of(9, 9)), (read.Kind, read.Answer));
     }
 
     [Fact]
@@ -355,7 +398,7 @@ public sealed class UnitTargetViewEdgeTests
     {
         var memory = new UnitStoreMemory();
         new MemoryUnitStoreCommitter(memory).Commit("app", new([],
-            UnitManifestFormat.Write([new(1, 1, 64)], [new(UnitStoreFormat.HashOf("Program::Run"), 0, 64)], 2),
+            UnitManifestFormat.Write([new(1, 1, 64, 0, [], [])], [new(UnitStoreFormat.HashOf("Program::Run"), 0, 64)], 2),
             new HashSet<int> { 1 }, ""));
 
         using var store = new MemoryUnitStoreLoader(memory).Load("app");
@@ -369,6 +412,8 @@ public sealed class UnitTargetViewEdgeTests
         public int Resolve(EntityKey method) => throw new NotSupportedException();
         public int Resolve(string method) => throw new NotSupportedException();
         public int Resolve(MethodInstanceModel method) => throw new NotSupportedException();
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
         public int Resolve(InteropImportKey import) => throw new NotSupportedException();
     }
 
@@ -377,7 +422,7 @@ public sealed class UnitTargetViewEdgeTests
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => throw new NotSupportedException();
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout) => throw new NotSupportedException();
         public ObjectLayout GetObjectLayout(EntityKey type) => throw new NotSupportedException();
-        public int StringTypeId => throw new NotSupportedException();
-        public int TypeTypeId => throw new NotSupportedException();
+        public ProgramNumber StringTypeId => throw new NotSupportedException();
+        public ProgramNumber TypeTypeId => throw new NotSupportedException();
     }
 }

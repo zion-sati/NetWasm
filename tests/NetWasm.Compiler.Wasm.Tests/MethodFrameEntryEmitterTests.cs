@@ -4,10 +4,12 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
+using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Emission.Values;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -60,7 +62,7 @@ public sealed class MethodFrameEntryEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var context = CreateMethodEmissionContext() with
         {
-            StackTraceMethodId = 17,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(17)),
             JoinsCallerStackTraceFrame = joins,
             RuntimeImportSelection = CreateMethodEmissionContext().RuntimeImportSelection with { IncludeStackTrace = true },
         };
@@ -126,7 +128,8 @@ public sealed class MethodFrameEntryEmitterTests
             addresses,
             new ValueFrameEntryEmitter(layouts,
                 new FixedArgumentValueLayout(new(value, 2 * sizeof(int), sizeof(int), [])),
-                new RecordingArgumentSignatureTypeResolver(value), imports, addresses,
+                new RecordingArgumentSignatureTypeResolver(value), imports,
+                new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports), addresses,
                 new ValueFrameInitializationEmitter(layouts, layouts, addresses), copies,
                 new ManagedAggregateValueInitializer(layouts)),
             new RecordingFilterEnvironmentRootEmitter(),
@@ -176,7 +179,8 @@ public sealed class MethodFrameEntryEmitterTests
         var emitter = new[] { new MethodFrameEntryEmitter(layouts, values, imports,
             new StackTraceFrameEntryEmitter(imports), addresses,
             new ValueFrameEntryEmitter(layouts, values, new RecordingArgumentSignatureTypeResolver(value),
-                imports, addresses, new ValueFrameInitializationEmitter(layouts, values, addresses), copies,
+                imports, new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports), addresses,
+                new ValueFrameInitializationEmitter(layouts, values, addresses), copies,
                 new ManagedAggregateValueInitializer(layouts)),
             new RecordingFilterEnvironmentRootEmitter(),
             new ManagedByRefAggregateInitializationEmitter(layouts), new LandingPadRestoreEmitter(layouts, imports)) }
@@ -234,7 +238,8 @@ public sealed class MethodFrameEntryEmitterTests
             FieldArguments = ImmutableDictionary<int, FieldArgument>.Empty.Add(0, new(shape, FirstParameter: 5)),
         };
         var emitter = new ValueFrameEntryEmitter(layouts, values, new RecordingArgumentSignatureTypeResolver(nullable),
-            imports, addresses, new ValueFrameInitializationEmitter(layouts, values, addresses), new RecordingValueCopies(),
+            imports, new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports), addresses,
+            new ValueFrameInitializationEmitter(layouts, values, addresses), new RecordingValueCopies(),
             new ManagedAggregateValueInitializer(layouts));
         var code = new RecordingInstructionWriter();
 
@@ -341,7 +346,7 @@ public sealed class MethodFrameEntryEmitterTests
             FilterEnvironment = includeFilterAndTrace
                 ? new FilterEnvironmentLayout(16, 1, 0, [])
                 : FilterEnvironmentLayout.Empty,
-            StackTraceMethodId = includeFilterAndTrace ? 1 : 0,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(includeFilterAndTrace ? 1 : 0)),
             RuntimeImportSelection = new(WasmModuleProfile.CoreApplication,
                 IncludeTerminalExceptionReporter: true, IncludeStackTrace: true),
         };
@@ -615,7 +620,8 @@ public sealed class MethodFrameEntryEmitterTests
                 imports,
                 new StackTraceFrameEntryEmitter(imports),
                 addresses,
-                new ValueFrameEntryEmitter(layouts, layouts, argumentTypes, imports, addresses,
+                new ValueFrameEntryEmitter(layouts, layouts, argumentTypes, imports,
+                    new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports), addresses,
                     new ValueFrameInitializationEmitter(layouts, layouts, addresses),
                     new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
                     new ManagedAggregateValueInitializer(layouts)),

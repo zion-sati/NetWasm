@@ -4,9 +4,11 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -111,7 +113,7 @@ public sealed class ManagedMethodSequenceEmitterTests
 
         AsEmitter(CreateEmitter(blocks, locations: locations)).Emit(
             new RecordingInstructionWriter(), method, StructuredSequence.Empty,
-            CreateMethodEmissionContext() with { StackTraceMethodId = 9 }, target,
+            CreateMethodEmissionContext() with { StackTraceMethod = new(default, null, new(ProgramNumberKind.TracedMethod, 9)) }, target,
             CreateFunctionIndexResolver(program));
 
         Assert.Equal((9, expectedSymbol), locations.Updates[0]);
@@ -458,7 +460,10 @@ public sealed class ManagedMethodSequenceEmitterTests
                 layouts,
                 new ValueFrameAddressEmitter(layouts)),
             frames ?? CreateTerminalBranchValueFrames(new FakeProgram(), layouts, WasmRuntimeImports.CreateCatalog()),
-            new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts)));
+            new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts)),
+            new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.ProofVerificationRequestFactory(
+                new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.RuledOutExceptionReader()),
+            new BlockFrameAddressEmitter(new ValueFrameAddressEmitter(layouts)));
     }
 
     private static IManagedMethodSequenceEmitter AsEmitter(
@@ -691,9 +696,9 @@ public sealed class ManagedMethodSequenceEmitterTests
 
         public void Update(
             IWasmInstructionWriter code,
-            int methodId,
-            int symbolId,
+            ProgramNumber methodId,
+            ProgramNumber symbolId,
             RuntimeImportSelection runtimeImportSelection)
-            => Updates.Add((methodId, symbolId));
+            => Updates.Add((methodId.Value, symbolId.Value));
     }
 }

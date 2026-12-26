@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.Core;
@@ -13,7 +14,19 @@ public sealed record WasmMergeInput(string Name, byte[] Module)
 {
     // Which of the module's function-level inline hints the merged module keeps.
     public WasmInlineAnnotationSelection InlineAnnotations { get; init; } = WasmInlineAnnotationSelection.Preserve;
+
+    // Whether the module's exports only answer the other inputs' imports, so the merged module has none of them.
+    public bool HasInternalExports { get; init; }
+
+    // The export that runs when the merged module starts, for a module without a start function of its own.
+    public string? StartExport { get; init; }
+
+    // The function imports another input answers under a name of its own; null when each import names its provider.
+    public WasmImportRedirection? Redirection { get; init; }
 }
+
+// The functions of these names, imported from From, come from the input named To.
+public sealed record WasmImportRedirection(string From, ImmutableHashSet<string> Names, string To);
 
 public interface IWasmCoreModuleMerger
 {

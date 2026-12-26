@@ -87,7 +87,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
         {
             DirectValueLoadOffsets = [6],
             NativeArgumentOffsets = ImmutableDictionary<(int, int), int>.Empty.Add((7, 1), 16),
-            MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(8, 20),
+            MemberScratchOffsets = ImmutableDictionary<int, int>.Empty.Add(8, 20),
             CallReceiverOffsets = ImmutableDictionary<int, int>.Empty.Add(9, 24),
         };
         var layouts = new RecordingLayoutProvider();
@@ -102,7 +102,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
         Assert.Same(frame.TemporaryOffsets, storage.TemporaryOffsets);
         Assert.Same(frame.DirectValueLoadOffsets, storage.DirectValueLoadOffsets);
         Assert.Same(frame.NativeArgumentOffsets, storage.NativeArgumentOffsets);
-        Assert.Same(frame.MemberResultOffsets, storage.MemberResultOffsets);
+        Assert.Same(frame.MemberScratchOffsets, storage.MemberScratchOffsets);
         Assert.Same(frame.CallReceiverOffsets, storage.CallReceiverOffsets);
         // Its locals and arguments are captures.
         Assert.Empty(storage.LocalOffsets);

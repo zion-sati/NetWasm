@@ -96,6 +96,17 @@ public sealed class NonNullValueFlowTests
         Assert.Null(flow.Returns);
     }
 
+    // Only a test of a value not null whatever any method returns is proven, by the offset of its branch.
+    [Fact]
+    public void ATestOfAnObjectIsProven()
+    {
+        var body = Body(Method(1, parameters: [Object]),
+            [New(Owner), Branch(CilOperation.BranchIfFalse, 2), Call(Method(2)), Branch(CilOperation.BranchIfTrue, 4),
+                Arg(0), Branch(CilOperation.BranchIfTrue, 6), New(Owner), Ret()]);
+
+        Assert.Equal([1], Flow().Solve(body, NoSites).ProvenTests.ToArray());
+    }
+
     // Arms that store different methods' results meet needing both; a value both arms gave, or each arm gave needing the
     // same, keeps what it needs.
     [Fact]

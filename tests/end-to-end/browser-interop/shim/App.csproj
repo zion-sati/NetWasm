@@ -1,0 +1,21 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- An app whose WASI functions are those of the npm package preview3-shim, as it is. -->
+  <PropertyGroup>
+    <TargetFramework>netwasm0.1</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page;custom</NetWasmJavaScriptHosts>
+    <AssemblyName>ShimApp</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <NetWasmJavaScriptModule Include="served/system-clock.mjs" Module="wasi:clocks/system-clock" />
+    <NetWasmJavaScriptModule Include="served/monotonic-clock.mjs" Module="wasi:clocks/monotonic-clock" />
+    <NetWasmJavaScriptModule Include="served/random.mjs" Module="wasi:random/random" />
+    <NetWasmJavaScriptModule Include="served/stdout.mjs" Module="wasi:cli/stdout" />
+    <NetWasmJavaScriptModule Include="served/preopens.mjs" Module="wasi:filesystem/preopens" />
+    <NetWasmJavaScriptModule Include="served/http-client.mjs" Module="wasi:http/client" />
+    <NetWasmJavaScriptModule Include="served/http-types.mjs" Module="wasi:http/types" />
+    <Content Include="index.html;app.mjs;cases.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

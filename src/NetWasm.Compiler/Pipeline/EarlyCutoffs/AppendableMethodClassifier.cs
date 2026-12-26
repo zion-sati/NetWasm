@@ -1,0 +1,28 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
+
+// A method without IL of its own is an import, or one the compiler writes the body of from more than the method; so is a
+// runtime-async one's. An intrinsic's calls have no function to call, and the definition of a generic method has no code.
+internal sealed class AppendableMethodClassifier : IAppendableMethodClassifier
+{
+    public bool IsAppendable(MethodDefinitionModel method, MethodInstanceModel? constructed, ProgramMetadataServices metadata)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(metadata);
+        return method is
+        {
+            HasBody: true,
+            IsRuntimeAsync: false,
+            NativeCallback: null,
+            JSExport: null,
+            WitExport: null,
+        } &&
+            (constructed is not null || method.GenericArity == 0 && metadata.Types.GetTypeDefinition(method.DeclaringType).GenericArity == 0) &&
+            !metadata.Intrinsics.TryGetIntrinsic(method.Key, out _);
+    }
+}

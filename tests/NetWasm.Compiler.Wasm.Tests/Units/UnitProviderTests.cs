@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections;
 using System.Collections.Immutable;
+using System.Collections;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -29,11 +31,11 @@ public sealed class UnitProviderTests
 
         log.Begin();
         Assert.Equal(256, data.StaticDataEnd);
-        Assert.Equal([32, 48], data.StaticRootAddresses);
-        Assert.Equal([32, 48], data.StaticRootAddresses);
-        Assert.Equal(1024, data.TypeObjectTableAddress);
-        Assert.Equal(3, data.TypeObjectCount);
-        Assert.Equal(24, data.TypeObjectSize);
+        Assert.Equal(192, data.StaticRootTableAddress);
+        Assert.Equal(192, data.StaticRootTableAddress);
+        Assert.Equal(1024, data.TypeObjectCacheAddress.Value);
+        Assert.Equal(64, data.StringLiteralsStart.Value);
+        Assert.Equal(96, data.StringLiteralsEnd.Value);
         Assert.Equal(Values, descriptors.ValueTypeDescriptors);
         Assert.Equal(Values, descriptors.ValueTypeDescriptors);
         Assert.Equal(Metadata, descriptors.MetadataTypeDescriptors);
@@ -42,10 +44,10 @@ public sealed class UnitProviderTests
 
         Assert.Equal(
             [
-                (UnitQueryKind.StaticDataEnd, ""), (UnitQueryKind.StaticRootAddresses, ""),
-                (UnitQueryKind.TypeObjectTable, "address"), (UnitQueryKind.TypeObjectTable, "count"),
-                (UnitQueryKind.TypeObjectTable, "size"), (UnitQueryKind.ValueTypeDescriptors, ""),
+                (UnitQueryKind.StaticDataEnd, ""), (UnitQueryKind.StaticRootTable, ""),
+                (UnitQueryKind.TypeObjectCache, ""), (UnitQueryKind.ValueTypeDescriptors, ""),
                 (UnitQueryKind.MetadataTypeDescriptors, ""),
+                (UnitQueryKind.StringLiterals, "end"), (UnitQueryKind.StringLiterals, "start"),
             ],
             dependencies.Select(dependency => (dependency.Kind, dependency.Key)).Order());
     }
@@ -87,7 +89,7 @@ public sealed class UnitProviderTests
         Assert.False(addresses.TryGetValue("Program::Missing", out _));
         var lookups = log.End();
 
-        Assert.Equal(128, address);
+        Assert.Equal(128, address.Value);
         Assert.Same(addresses, layout.TypeObjectAddresses);
         Assert.Equal(["Program::Missing", "Program::Point"], lookups.Select(dependency => dependency.Key).Order());
         Assert.All(lookups, dependency => Assert.Equal(UnitQueryKind.TypeObjectAddress, dependency.Kind));
@@ -135,13 +137,13 @@ public sealed class UnitProviderTests
         var answers = Answers(
             ((UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(definition)), new ObjectLayout(10, 24, [8])),
             ((UnitQueryKind.StaticDataEnd, ""), 256),
-            ((UnitQueryKind.StaticRootAddresses, ""), ImmutableArray.Create(32, 48)),
+            ((UnitQueryKind.StaticRootTable, ""), 192),
             ((UnitQueryKind.DataSegments, ""), ImmutableArray.Create(new DataSegment(16, [1, 2]))),
-            ((UnitQueryKind.TypeObjectTable, "address"), 1024),
-            ((UnitQueryKind.TypeObjectTable, "count"), 3),
-            ((UnitQueryKind.TypeObjectTable, "size"), 24),
-            ((UnitQueryKind.TypeObjectAddress, "Program::Point"), new UnitLookup<int>(true, 128)),
-            ((UnitQueryKind.TypeObjectAddress, "Program::Missing"), new UnitLookup<int>(false, 0)),
+            ((UnitQueryKind.StringLiterals, "start"), new ProgramNumber(ProgramNumberKind.StringLiteralsStart, 64)),
+            ((UnitQueryKind.StringLiterals, "end"), new ProgramNumber(ProgramNumberKind.StringLiteralsEnd, 96)),
+            ((UnitQueryKind.TypeObjectCache, ""), new ProgramNumber(ProgramNumberKind.TypeObjectCache, 1024)),
+            ((UnitQueryKind.TypeObjectAddress, "Program::Point"), new UnitLookup<ProgramNumber>(true, new(ProgramNumberKind.TypeObject, 128))),
+            ((UnitQueryKind.TypeObjectAddress, "Program::Missing"), new UnitLookup<ProgramNumber>(false, default)),
             ((UnitQueryKind.MemberDescriptorOffsets, "declaring-type-id"), 4),
             ((UnitQueryKind.MemberDescriptorOffsets, "requires-declaring-type"), 8),
             ((UnitQueryKind.ValueTypeDescriptors, ""), Values),
@@ -154,13 +156,12 @@ public sealed class UnitProviderTests
 
         Assert.Equal(24, new ReplayTypeLayoutProvider(answers).GetObjectLayout(definition).Size);
         Assert.Equal(256, data.StaticDataEnd);
-        Assert.Equal([32, 48], data.StaticRootAddresses);
+        Assert.Equal(192, data.StaticRootTableAddress);
         Assert.Equal(16, Assert.Single(data.DataSegments).Address);
-        Assert.Equal(1024, data.TypeObjectTableAddress);
-        Assert.Equal(3, data.TypeObjectCount);
-        Assert.Equal(24, data.TypeObjectSize);
+        Assert.Equal((64, 96), (data.StringLiteralsStart.Value, data.StringLiteralsEnd.Value));
+        Assert.Equal(1024, data.TypeObjectCacheAddress.Value);
         Assert.True(data.TypeObjectAddresses.TryGetValue("Program::Point", out var point));
-        Assert.Equal(128, point);
+        Assert.Equal(128, point.Value);
         Assert.False(data.TypeObjectAddresses.TryGetValue("Program::Missing", out _));
         Assert.Equal(4, members.DeclaringTypeIdOffset);
         Assert.Equal(8, members.RequiresDeclaringTypeOffset);
@@ -208,7 +209,7 @@ public sealed class UnitProviderTests
             static (ref answer, value) => answer.Add(value));
         var membership = maps.Answer(Lookups.NoItems<string>(), UnitQueryKind.Finalizable, item => item);
         var whole = maps.Answer(Lookups.Whole<IReadOnlyList<string>>([]), UnitQueryKind.DelegateTypes,
-            static _ => default(UnitFingerprint));
+            static _ => default(UnitAnswer));
 
         Assert.True(keyed.TryGetValue("site", out var site));
         Assert.Equal(5, site);
@@ -217,7 +218,7 @@ public sealed class UnitProviderTests
         Assert.Same(delegates, whole.Read());
         Assert.Throws<UnitReplayMissException>(() => keyed.TryGetValue("unasked", out _));
         Assert.Throws<UnitReplayMissException>(() => maps.Answer(Lookups.Whole(ImmutableArray<int>.Empty),
-            UnitQueryKind.CallableMethods, static _ => default(UnitFingerprint)).Read());
+            UnitQueryKind.CallableMethods, static _ => default(UnitAnswer)).Read());
     }
 
     [Fact]
@@ -229,7 +230,7 @@ public sealed class UnitProviderTests
         var keyed = maps.Answer(Lookups.Of(new Dictionary<string, int> { ["site"] = 5 }), UnitQueryKind.DispatchCallSite,
             key => key, static (ref answer, value) => answer.Add(value));
         var membership = maps.Answer(Lookups.Of(new HashSet<string> { "type" }), UnitQueryKind.Finalizable, item => item);
-        var whole = maps.Answer(Lookups.Whole(delegates), UnitQueryKind.DelegateTypes, static _ => new(2, 2));
+        var whole = maps.Answer(Lookups.Whole(delegates), UnitQueryKind.DelegateTypes, static _ => GivenAnswer.Of(2, 2));
 
         log.Begin();
         Assert.True(keyed.TryGetValue("site", out _));
@@ -239,7 +240,7 @@ public sealed class UnitProviderTests
 
         Assert.Equal([UnitQueryKind.DispatchCallSite, UnitQueryKind.Finalizable, UnitQueryKind.DelegateTypes],
             recorded.Select(dependency => dependency.Kind));
-        Assert.Equal(new UnitFingerprint(2, 2), recorded[2].Answer);
+        Assert.Equal(GivenAnswer.Of(2, 2), recorded[2].Answer);
         Assert.Same(delegates, recorded[2].Value);
     }
 
@@ -258,13 +259,13 @@ public sealed class UnitProviderTests
     {
         public StringLayout GetStringLayout(string value) => new(64, value.Length, 12);
         public int StaticDataEnd => 256;
-        public ImmutableArray<int> StaticRootAddresses => [32, 48];
+        public int StaticRootTableAddress => 192;
+        public ProgramNumber StringLiteralsStart => new(ProgramNumberKind.StringLiteralsStart, 64);
+        public ProgramNumber StringLiteralsEnd => new(ProgramNumberKind.StringLiteralsEnd, 96);
         public ImmutableArray<DataSegment> DataSegments => [];
-        public IEntryLookup<string, int> TypeObjectAddresses =>
-            Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });
-        public int TypeObjectTableAddress => 1024;
-        public int TypeObjectCount => 3;
-        public int TypeObjectSize => 24;
+        public IEntryLookup<string, ProgramNumber> TypeObjectAddresses =>
+            Lookups.Of(new Dictionary<string, ProgramNumber> { ["Program::Point"] = new(ProgramNumberKind.TypeObject, 128) });
+        public ProgramNumber TypeObjectCacheAddress => new(ProgramNumberKind.TypeObjectCache, 1024);
     }
 
     private sealed class Descriptors : ITypeDescriptorSource, IEnumMetadataSource
@@ -348,7 +349,7 @@ public sealed class UnitTargetViewTests
             }),
             ExceptionMetadata = Lookups.Of(new Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>
             {
-                [group] = new(512, 2, HasFilters: true),
+                [group] = new(512, 2, hasFilters: true),
             }),
             StackTraceLookups = StackTraceMethodLookups.Of(StackTraceMethodPlan.Disabled with
             {
@@ -362,16 +363,16 @@ public sealed class UnitTargetViewTests
         Assert.True(view.StaticInitializerGuards.TryGetValue("direct", out _));
         Assert.True(view.StaticInitializerGuards.TryGetValue("constructed", out _));
         Assert.True(view.ExceptionMetadata.TryGetValue(group, out var metadata));
-        Assert.True(view.StackTraceLookups.LocationSymbols.TryGetValue(9, out var symbols));
+        Assert.True(view.StackTraceLookups.LocationSymbols.TryGetValue(new(method, null, Numbers.TracedMethod(9)), out var symbols));
         var recorded = log.End().ToDictionary(dependency => (dependency.Kind, dependency.Key));
 
-        Assert.Equal(512, metadata.Address);
+        Assert.Equal(512, metadata.Address.Value);
         Assert.Equal(2, symbols.Length);
         // A guard's answer names whether it calls the definition or a constructed owner.
         Assert.NotEqual(recorded[(UnitQueryKind.StaticInitializerGuard, "direct")].Answer,
             recorded[(UnitQueryKind.StaticInitializerGuard, "constructed")].Answer);
         Assert.Contains((UnitQueryKind.ExceptionMetadata, UnitTargetKeys.ExceptionGroup(group)), recorded.Keys);
-        Assert.Contains((UnitQueryKind.StackTraceLocationSymbols, "9"), recorded.Keys);
+        Assert.Contains((UnitQueryKind.StackTraceLocationSymbols, "d:Program:0x06000001"), recorded.Keys);
     }
 
     [Fact]
@@ -380,7 +381,7 @@ public sealed class UnitTargetViewTests
         var log = new UnitDependencyLog();
         IReadOnlyDictionary<string, int> methods = new Dictionary<string, int> { ["m"] = 3 };
         var read = new RecordingWholeRead<IReadOnlyDictionary<string, int>>(Lookups.Whole(methods), log,
-            UnitQueryKind.CallableMethods, static map => new((ulong)map.Count, 1));
+            UnitQueryKind.CallableMethods, static map => GivenAnswer.Of((ulong)map.Count, 1));
 
         log.Begin();
         Assert.Same(methods, read.Read());
@@ -388,7 +389,7 @@ public sealed class UnitTargetViewTests
         var recorded = log.End();
 
         // The log keeps a query once however often the method asks it.
-        Assert.Equal(new UnitFingerprint(1, 1), Assert.Single(recorded).Answer);
+        Assert.Equal(GivenAnswer.Of(1, 1), Assert.Single(recorded).Answer);
     }
 
     [Fact]
@@ -410,7 +411,6 @@ public sealed class UnitTargetViewTests
             new Dictionary<(UnitQueryKind Kind, string Key), object> { [(UnitQueryKind.StringTypeId, "")] = "two" },
             new HashSet<string> { "caller" });
 
-        Assert.Equal(0, answers.Count);
         Assert.Throws<UnitReplayMissException>(() => answers.Get<int>(UnitQueryKind.StringTypeId, ""));
         Assert.Equal(default, answers.Get<UnitLookup<int>>(UnitQueryKind.DispatchCallSite, "caller@4"));
         Assert.Throws<UnitReplayMissException>(() => answers.Get<string>(UnitQueryKind.TypeTestSite, "caller@8"));

@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Analysis.Delegates;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
@@ -16,25 +17,20 @@ using NetWasm.Compiler.Diagnostics;
 namespace NetWasm.Compiler.Analysis;
 
 internal sealed class ReachableProgramBuilder(
-    IAllocationCapabilityAnalyzer allocationCapabilities,
-    IManagedByRefEffectAnalyzer byRefEffects,
     IDelegateBindingPlanner delegateBindings,
-    IObjectDispatchSharing objectDispatchSharing,
+    ISharedObjectCallClassifier sharedObjectCalls,
     IDispatchSiteTargetSelector siteTargets,
     IAdmittedDispatchTargetSelector admittedTargets,
     IAnalysisStepRecorder steps,
     Constants.IPreinitializedTypeResolver preinitializedTypes,
+    ProgramTypesPolicy programTypes,
     bool verifiesRoundReuse = false) :
     IReachableProgramBuilder
 {
-    private readonly IAllocationCapabilityAnalyzer _allocationCapabilities = allocationCapabilities ??
-        throw new ArgumentNullException(nameof(allocationCapabilities));
-    private readonly IManagedByRefEffectAnalyzer _byRefEffects = byRefEffects ??
-        throw new ArgumentNullException(nameof(byRefEffects));
     private readonly IDelegateBindingPlanner _delegateBindings = delegateBindings ??
         throw new ArgumentNullException(nameof(delegateBindings));
-    private readonly IObjectDispatchSharing _objectDispatchSharing = objectDispatchSharing ??
-        throw new ArgumentNullException(nameof(objectDispatchSharing));
+    private readonly ISharedObjectCallClassifier _sharedObjectCalls = sharedObjectCalls ??
+        throw new ArgumentNullException(nameof(sharedObjectCalls));
     private readonly IDispatchSiteTargetSelector _siteTargets = siteTargets ??
         throw new ArgumentNullException(nameof(siteTargets));
     private readonly IAdmittedDispatchTargetSelector _admittedTargets = admittedTargets ??
@@ -70,8 +66,6 @@ internal sealed class ReachableProgramBuilder(
         // records overlap (IAnalysisStepRecorder).
         ProgramDictionary<string, DispatchCallSiteModel> dispatchCallSites = null!;
         ImmutableDictionary<string, TypeTestSiteModel> typeTestSites = null!;
-        AllocationCapabilities capabilities = null!;
-        ManagedByRefEffects managedByRefEffects = null!;
         ImmutableDictionary<EntityKey, MethodRootMap> rootMaps = null!;
         ImmutableDictionary<string, MethodRootMap> constructedRootMaps = null!;
         var plannedDelegateBindings = ImmutableArray<ManagedDelegateBinding>.Empty;
@@ -83,16 +77,6 @@ internal sealed class ReachableProgramBuilder(
                 typeTestSites = _steps.Record("type test sites", () => typeTestPlanner.Build(
                     methods.Values.Concat(constructedMethods.Values),
                     state.AllocatedTypes));
-                capabilities = _steps.Record("allocation capabilities", () => _allocationCapabilities.Analyze(
-                    new AllocationCapabilityAnalysisRequest(
-                        methods,
-                        constructedMethods,
-                        dispatchCallSites)));
-                managedByRefEffects = _steps.Record("by-ref effects", () => _byRefEffects.Analyze(
-                    new ManagedByRefEffectAnalysisRequest(
-                        methods,
-                        constructedMethods,
-                        dispatchCallSites)));
             },
             () => (rootMaps, constructedRootMaps) = _steps.Record("root maps", () => (
                 methods.ToImmutableDictionary(
@@ -111,9 +95,6 @@ internal sealed class ReachableProgramBuilder(
             lanes[lane]();
             return true;
         });
-        var allocatingMethods = capabilities.Methods;
-        var constructedAllocatingMethods =
-            capabilities.ConstructedMethods;
 
         return _steps.Record("program model", () => new ReachableProgram(
             entryPoint,
@@ -127,7 +108,8 @@ internal sealed class ReachableProgramBuilder(
             ],
             state.Strings,
             exports,
-            allocatingMethods,
+            // What may collect, and the by-ref effects, are found once the rounds settle (CollectionFactsClosureBuilder).
+            AllocatingMethods: [],
             rootMaps,
             // A finalizer can be discovered first through another path (a dispatch slot or a base call) as an equal but
             // separately built model. The program's finalizer is the instance it compiles.
@@ -139,6 +121,7 @@ internal sealed class ReachableProgramBuilder(
             state.ImplicitExceptions)
         {
             TypeDependencyPaths = state.TypeDependencyPaths,
+            RemovedObjectTypes = state.RequiredTypes,
             ImportDependencyPaths = state.ImportDependencyPaths,
             EnumMetadataRequirements = state.EnumMetadataRequirements,
             UninitializedObjectTypes = [.. state.UninitializedObjectTypes
@@ -148,6 +131,7 @@ internal sealed class ReachableProgramBuilder(
             StructMarshallingFieldNames = state.StructMarshallingFieldNames,
             StructMarshallingConstructors = state.StructMarshallingConstructors,
             MethodContributions = state.Contributions,
+            Items = state.Items,
             ModuleInitializers = [
                 .. state.ModuleInitializers
                     .OrderBy(key => key.Assembly.Name, StringComparer.Ordinal)
@@ -164,9 +148,6 @@ internal sealed class ReachableProgramBuilder(
             ConstructedTypes = state.ConstructedTypes,
             RuntimeTypeDefinitions = state.RuntimeTypeDefinitions,
             RuntimeTypes = state.RuntimeTypes,
-            ConstructedAllocatingMethods = constructedAllocatingMethods,
-            ReturnsAfterCollectingMethods = capabilities.ReturnsAfterCollecting,
-            ConstructedReturnsAfterCollectingMethods = capabilities.ConstructedReturnsAfterCollecting,
             ConstructedRootMaps = constructedRootMaps,
             ConstructedFields = state.ConstructedFields,
             MethodDescriptors = state.MethodDescriptors,
@@ -201,18 +182,21 @@ internal sealed class ReachableProgramBuilder(
             JSImportMethods = [.. state.JavaScriptImports.Values
                 .OrderBy(method => method.JSImport!.ModuleName ?? RuntimeAbi.HostModule,
                     StringComparer.Ordinal)
-                .ThenBy(method => method.JSImport!.FunctionName, StringComparer.Ordinal)],
+                .ThenBy(method => method.JSImport!.FunctionName, StringComparer.Ordinal)
+                .ThenBy(method => method.Key.Assembly.Name, StringComparer.Ordinal)
+                .ThenBy(method => method.Key.MetadataToken)],
             WitImportMethods = [.. state.WitImports.Values
                 .OrderBy(method => method.WitImport!.InterfaceName, StringComparer.Ordinal)
                 .ThenBy(method => method.WitImport!.FunctionName, StringComparer.Ordinal)],
             HostCallbacks = [.. state.HostCallbacks
-                .OrderBy(callback => callback.ExportName, StringComparer.Ordinal)],
+                .OrderBy(callback => callback.ImportMethod.Assembly.Name, StringComparer.Ordinal)
+                .ThenBy(callback => callback.ImportMethod.MetadataToken)
+                .ThenBy(callback => callback.ParameterIndex)],
             JavaScriptAsyncBindings = state.JavaScriptAsyncBindings,
             JavaScriptConversions = state.JavaScriptConversions,
             ProducesJavaScriptErrors = state.ProducesJavaScriptErrors,
             ManagedCallSites = state.ManagedCallSites,
             DelegateBindings = plannedDelegateBindings,
-            ManagedByRefEffects = managedByRefEffects,
             DelegateTypes = [.. state.AllocatedTypes
                 .Where(delegateTypes.Recognize)
                 .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)],
@@ -264,10 +248,12 @@ internal sealed class ReachableProgramBuilder(
             models.Add(key, new DispatchCallSiteModel(declaration.Caller, declaration.IlOffset, declaration.Declaration,
                 siteTargets)
             {
-                SharesObjectDispatch = SharesObjectDispatch(declaration, siteTargets, state),
+                SharesObjectDispatch = _sharedObjectCalls.Shares(declaration, siteTargets,
+                    state.SharedObjectDispatch.GetValueOrDefault(declaration.Declaration.CanonicalName)),
                 PreciseTargets = admission >= 0 && !bounded,
                 BoundedTargets = admission >= 0 && bounded,
                 SlotUnimplemented = selections[use].SlotTargets.IsDefaultOrEmpty,
+                OpenReceivers = programTypes == ProgramTypesPolicy.Open,
             });
         }
         return ProgramCollections.Adopt(models);
@@ -309,16 +295,4 @@ internal sealed class ReachableProgramBuilder(
         method,
         ImmutableDictionary<RootSource, int>.Empty,
         ImmutableDictionary<int, SafepointRootMap>.Empty);
-
-    // An unbounded virtual call on object with as many targets as the preset shares at uses the shared body the
-    // analysis reached for it; the shared body's own call dispatches.
-    private bool SharesObjectDispatch(
-        DispatchDeclaration declaration,
-        ImmutableArray<DispatchTargetModel> targets,
-        ReachabilityLedgerSnapshot state) =>
-        declaration.Operation == CilOperation.CallVirtual &&
-        declaration.ReceiverBound is null &&
-        !targets.IsDefault && _objectDispatchSharing.Shares(targets.Length) &&
-        state.SharedObjectDispatch.TryGetValue(declaration.Declaration.CanonicalName, out var shared) &&
-        declaration.Caller != shared.CanonicalName;
 }

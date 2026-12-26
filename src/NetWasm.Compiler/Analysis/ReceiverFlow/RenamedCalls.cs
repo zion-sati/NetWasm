@@ -26,6 +26,9 @@ internal sealed class RenamedCalls
         calls.TryAdd(offset, call);
     }
 
+    // A flow that runs again sees each call under the name it has by then, so no rename before it is one it must know of.
+    internal void Forget() => _callers.Clear();
+
     // The caller's renamed calls by offset, or null where it has none.
     internal IReadOnlyDictionary<int, RenamedCall>? Of(string caller) => _callers.GetValueOrDefault(caller);
 

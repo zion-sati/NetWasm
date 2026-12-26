@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Core;
 
@@ -9,8 +10,13 @@ namespace NetWasm.Compiler.Core;
 /// The structure-marshalling descriptor published for one runtime type. Address is the
 /// static descriptor that Marshal's structure members read; it is never reflection metadata.
 /// </summary>
-public readonly record struct StructMarshallingLayout(CliTypeIdentity Type, int TypeId, int Address)
+public readonly record struct StructMarshallingLayout(CliTypeIdentity Type, ProgramNumber TypeId, ProgramNumber Address)
 {
+    public StructMarshallingLayout(CliTypeIdentity type, int typeId, int address)
+        : this(type, new ProgramNumber(ProgramNumberKind.Type, typeId), new ProgramNumber(ProgramNumberKind.StructMarshallingData, address))
+    {
+    }
+
     /// <summary>
     /// The parameterless constructor PtrToStructure runs on a new instance, when the program creates
     /// structures by their runtime type and the type declares one; null otherwise.

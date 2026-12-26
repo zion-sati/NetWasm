@@ -1374,7 +1374,11 @@ EOF
 cat > "$vstest_root/Program.cs" <<'EOF'
 public static class Program
 {
-    public static int Main() => 0;
+    public static int Main()
+    {
+        System.Console.WriteLine("The test program ran.");
+        return 0;
+    }
 }
 EOF
 run_log "$work_root/vstest-restore.log" \
@@ -1383,15 +1387,22 @@ run_log "$work_root/vstest-restore.log" \
     --disable-build-servers --nologo
 run_log "$work_root/vstest-test.log" \
   dotnet test "$vstest_project" -c Debug --no-restore \
-    --disable-build-servers --nologo
-assert_log_contains "$work_root/vstest-test.log" 'Passed!'
+    --disable-build-servers --nologo --logger 'console;verbosity=detailed'
+assert_log_contains "$work_root/vstest-test.log" 'Test Run Successful.'
+assert_log_contains "$work_root/vstest-test.log" 'The test program ran.'
 run_log "$work_root/vstest-no-build.log" \
   dotnet test "$vstest_project" -c Debug --no-build --no-restore \
     --disable-build-servers --nologo --list-tests
 assert_log_contains "$work_root/vstest-no-build.log" 'NetWasm.GenericVSTest.Contract'
+cat > "$vstest_root/Program.cs" <<'EOF'
+public static class Program
+{
+    public static int Main() => throw new System.InvalidOperationException("The test program failed.");
+}
+EOF
 expect_failure_contains "$work_root/vstest-failing-test.log" 'Failed!' \
-  env NETWASM_VSTEST_FAIL_CANARY=1 dotnet test "$vstest_project" -c Debug \
-    --no-build --no-restore --disable-build-servers --nologo
+  dotnet test "$vstest_project" -c Debug --no-restore --disable-build-servers --nologo
+assert_log_contains "$work_root/vstest-failing-test.log" 'The test program failed.'
 assert_log_contains "$work_root/vstest-failing-test.log" 'NetWasm.GenericVSTest.Contract'
 fi
 
@@ -1414,6 +1425,54 @@ if [[ "$test_collectors" == false ]]; then
   (cd "$consumer_root/WitWorker" && run_log "$work_root/wit-worker-publish.log" \
     dotnet publish WitWorker.csproj -c Release --disable-build-servers --nologo)
   require_file "$consumer_root/WitWorker/bin/Release/$app_target_framework/publish/browser/WitWorker.worker-client.mjs"
+
+  # The JSExport worker, whose module the compiler checks by name.
+  create_consumer HostWorker --host worker
+  (cd "$consumer_root/HostWorker" && run_log "$work_root/host-worker-publish.log" \
+    dotnet publish HostWorker.csproj -c Release --disable-build-servers --nologo)
+  require_file "$consumer_root/HostWorker/bin/Release/$app_target_framework/publish/browser/HostWorker.worker-client.mjs"
+
+  # The serverless template: its world is not the one a Debug command builds against.
+  (cd "$work_root" && run_log "$work_root/serverless-create.log" \
+    dotnet new netwasm-serverless -n Service -o "$consumer_root/Service")
+  cp "$app_root/global.json" "$consumer_root/Service/global.json"
+  (cd "$consumer_root/Service" && run_log "$work_root/serverless-build-debug.log" \
+    dotnet build Service.csproj -c Debug --disable-build-servers --nologo)
+  require_file "$consumer_root/Service/bin/Debug/$app_target_framework/Service.wasm"
+
+  # The barebones template, from its restore to its module's results: dotnet run starts run.mjs in the host tools' Node.js.
+  (cd "$work_root" && run_log "$work_root/barebones-create.log" \
+    dotnet new netwasm-barebones -n Barebones -o "$consumer_root/Barebones")
+  cp "$app_root/global.json" "$consumer_root/Barebones/global.json"
+  (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-publish.log" \
+    dotnet publish Barebones.csproj -c Release --disable-build-servers --nologo)
+  require_file "$consumer_root/Barebones/bin/Release/$app_target_framework/publish/Barebones.wasm"
+  (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-run.log" \
+    dotnet run -c Release --no-build)
+  assert_log_contains "$work_root/barebones-run.log" 'add(2, 40) = 42'
+  assert_log_contains "$work_root/barebones-run.log" 'sum(1,2,3,4) = 10'
+
+  # A raw program gets its arguments and waits for a timer, by dotnet run and by Node.js.
+  create_consumer RawProgram
+  cat > "$consumer_root/RawProgram/Program.cs" <<'EOF'
+using System;
+using System.Threading.Tasks;
+
+await Task.Delay(1);
+Console.WriteLine(string.Join('|', args));
+Console.WriteLine(42);
+EOF
+  (cd "$consumer_root/RawProgram" && run_log "$work_root/raw-program-publish.log" \
+    dotnet publish RawProgram.csproj -c Release --disable-build-servers --nologo -v:normal \
+      -p:NetWasmRawWasm=true -o "$consumer_root/publish/raw-program")
+  assert_run_42 "$work_root/raw-program-run.log" \
+    --project "$consumer_root/RawProgram/RawProgram.csproj" -c Release --no-build \
+    -p:NetWasmRawWasm=true -- first "two words"
+  assert_log_contains "$work_root/raw-program-run.log" 'first|two words'
+  run_log "$work_root/raw-program-node.log" \
+    "$node_override" "$consumer_root/publish/raw-program/netwasm.host.mjs" first "two words"
+  assert_log_contains "$work_root/raw-program-node.log" 'first|two words'
+  assert_log_contains "$work_root/raw-program-node.log" 42
 
   # NetWasmWit items generate bindings during the build, here in a library:
   # a WIT file and a WIT package directory with its deps, both under paths with
@@ -1673,30 +1732,26 @@ PY
       exit 1
     }
   done
-  # The page runtime carries only what the application links (issue #121):
-  # this page links no filesystem, network or clock interface, and its raw
-  # adapter brings generated canonical-ABI code instead of an interpreter. A
-  # ceiling, not a pin (about 192,000 bytes when set), so hosting changes need
-  # not update it; bringing back the full Preview 2 shim, the provider catalog
-  # or the canonical-ABI interpreter crosses it.
-  # The page loads its entry and the shared runtime files beside it (issue
-  # #128), and this page-only publish holds only the files it loads.
-  page_runtime_files=("$page_publish/netwasm.page.mjs" "$page_publish"/netwasm.runtime.*.mjs)
-  page_runtime_bytes="$(cat "${page_runtime_files[@]}" | wc -c | tr -d ' ')"
-  if (( page_runtime_bytes > 210000 )); then
-    echo "The page runtime is $page_runtime_bytes bytes, over the 210000-byte ceiling" >&2
+  # The page's host is generated for its program and carries only what the
+  # program uses (issue #121): this page links no filesystem, network or clock
+  # interface. A ceiling, not a pin (about 39,000 bytes when set), so hosting
+  # changes need not update it; a WASI provider catalog or a file system crosses it.
+  page_host_bytes="$(wc -c < "$page_publish/netwasm.page.mjs" | tr -d ' ')"
+  if (( page_host_bytes > 45000 )); then
+    echo "The page host is $page_host_bytes bytes, over the 45000-byte ceiling" >&2
     exit 1
   fi
-  # A Release page trusts its digest-pinned deployment manifest, which the
-  # build validated, so it carries no manifest validator (issue #121).
-  if grep -Fq 'deployment manifest schema is unsupported' "${page_runtime_files[@]}"; then
-    echo "The Release page runtime still carries the deployment manifest validator" >&2
+  if grep -q '^  ' "$page_publish/netwasm.page.mjs"; then
+    echo "The Release page host is not minified" >&2
     exit 1
   fi
-  if grep -q '^  ' "$page_publish/PageModule.raw-adapter.mjs"; then
-    echo "The Release raw adapter is not minified" >&2
-    exit 1
-  fi
+  # The host has what the program uses, so nothing that describes the program to a host is published beside it.
+  for unread in PageModule.raw-adapter.mjs interop.json runtime-layout.json; do
+    if [[ -e "$page_publish/$unread" ]]; then
+      echo "The page publishes $unread, which its host does not read" >&2
+      exit 1
+    fi
+  done
 
   create_consumer ZoneApp
   cat > "$consumer_root/ZoneApp/Program.cs" <<'EOF'

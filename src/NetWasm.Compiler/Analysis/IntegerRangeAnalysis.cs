@@ -12,8 +12,8 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis;
 
 // Runs a method's blocks over ranges until the states at their entries no longer grow.
-internal sealed class IntegerRangeAnalysis(IRangeSlotPlanner slots, IBackEdgeFinder backEdges, IRangeBlockRunner blocks,
-    IRangeStateJoiner joiner) : IIntegerRangeAnalysis
+internal sealed class IntegerRangeAnalysis(IRangeSlotPlanner slots, IBlockWalker walker, IRangeBlockOrderer order,
+    IRangeBlockRunner blocks, IRangeStateJoiner joiner) : IIntegerRangeAnalysis
 {
     // Joins into a block's entry before its growing bounds widen, and the
     // widenings to another range's bound before they widen to their limits.
@@ -21,7 +21,8 @@ internal sealed class IntegerRangeAnalysis(IRangeSlotPlanner slots, IBackEdgeFin
     private const int ThresholdWidenings = 4;
 
     private readonly IRangeSlotPlanner _slots = slots ?? throw new ArgumentNullException(nameof(slots));
-    private readonly IBackEdgeFinder _backEdges = backEdges ?? throw new ArgumentNullException(nameof(backEdges));
+    private readonly IBlockWalker _walker = walker ?? throw new ArgumentNullException(nameof(walker));
+    private readonly IRangeBlockOrderer _order = order ?? throw new ArgumentNullException(nameof(order));
     private readonly IRangeBlockRunner _blocks = blocks ?? throw new ArgumentNullException(nameof(blocks));
     private readonly IRangeStateJoiner _joiner = joiner ?? throw new ArgumentNullException(nameof(joiner));
 
@@ -40,32 +41,38 @@ internal sealed class IntegerRangeAnalysis(IRangeSlotPlanner slots, IBackEdgeFin
 
         var entries = new Dictionary<int, RangeState>();
         var joins = new Dictionary<int, int>();
+        // The places in the order of the blocks to run.
         var pending = new SortedSet<int>();
         var roots = graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index) &&
             (block.Index == graph.Entry.Index || handlers.Contains(block.StartOffset))).ToArray();
-        var backEdges = _backEdges.Find(graph, roots.Select(static block => block.Index));
+        var walk = _walker.Walk(graph, roots.Select(static block => block.Index));
+        var order = _order.Order(walk);
+        var places = new int[graph.Blocks.Length];
+        for (var place = 0; place < order.Length; place++) places[order[place]] = place;
         foreach (var block in roots)
         {
             entries[block.Index] = new(
                 [.. plan.Bounds],
                 [.. controlFlow.EntryStacks[block.Index].Select(static kind => new RangeValue(IntegerRange.Of(kind), -1))]);
-            pending.Add(block.Index);
+            pending.Add(places[block.Index]);
         }
         while (pending.Count > 0)
         {
-            var index = pending.Min;
-            pending.Remove(index);
+            var next = pending.Min;
+            pending.Remove(next);
+            var index = order[next];
             foreach (var (successor, state) in _blocks.Run(graph.GetBlock(index), entries[index], request))
             {
                 if (!entries.TryGetValue(successor, out var previous))
                 {
                     entries[successor] = state;
-                    pending.Add(successor);
+                    pending.Add(places[successor]);
                     continue;
                 }
                 // Only what comes back around a loop widens: a value entering it from outside grows only as the loop
                 // around it repeats, which widens at that loop's own back edge.
-                var back = backEdges.Contains((index, successor));
+                // Every cycle has a back edge, so this ends the analysis.
+                var back = walk.BackEdges.Contains((index, successor));
                 var count = joins.GetValueOrDefault(successor);
                 var widening = !back || count < JoinsBeforeWidening ? RangeWidening.None
                     : count < JoinsBeforeWidening + ThresholdWidenings ? RangeWidening.Thresholds
@@ -74,7 +81,7 @@ internal sealed class IntegerRangeAnalysis(IRangeSlotPlanner slots, IBackEdgeFin
                 if (previous.Holds(joined)) continue;
                 if (back) joins[successor] = count + 1;
                 entries[successor] = joined;
-                pending.Add(successor);
+                pending.Add(places[successor]);
             }
         }
         return request.Stacks;

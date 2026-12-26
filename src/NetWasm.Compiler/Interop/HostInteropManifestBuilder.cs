@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Layout;
 
@@ -17,18 +18,27 @@ public interface IHostInteropManifestBuilder
         ReachableProgram program,
         ImmutableArray<ProgramExport> exports,
         ManagedLayoutSnapshot layouts,
-        ImmutableArray<string> importModules);
+        ImmutableArray<string> importModules,
+        ImmutableArray<HostImportIdentity> unchangedImports);
 }
 
-internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder moduleImports) : IHostInteropManifestBuilder
+internal sealed class HostInteropManifestBuilder(
+    IJSHostModuleImportFinder moduleImports,
+    IJavaScriptImportNamer importNamer,
+    IJavaScriptImportLinkNamer linkNamer,
+    IHostCallbackExportNamer callbackNamer) : IHostInteropManifestBuilder
 {
     private readonly IJSHostModuleImportFinder _moduleImports = moduleImports ?? throw new ArgumentNullException(nameof(moduleImports));
+    private readonly IJavaScriptImportNamer _importNamer = importNamer ?? throw new ArgumentNullException(nameof(importNamer));
+    private readonly IJavaScriptImportLinkNamer _linkNamer = linkNamer ?? throw new ArgumentNullException(nameof(linkNamer));
+    private readonly IHostCallbackExportNamer _callbackNamer = callbackNamer ?? throw new ArgumentNullException(nameof(callbackNamer));
 
     public HostInteropManifest Build(
         ReachableProgram program,
         ImmutableArray<ProgramExport> exports,
         ManagedLayoutSnapshot layouts,
-        ImmutableArray<string> importModules)
+        ImmutableArray<string> importModules,
+        ImmutableArray<HostImportIdentity> unchangedImports)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(layouts);
@@ -39,8 +49,10 @@ internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder modul
             throw new CompilerException(new(DiagnosticCode.NativeInterop,
                 "An import module must be named and cannot be a NetWasm or WASI import module."));
         }
+        var importNames = _importNamer.Name(program.JSImportMethods);
+        var linkNames = _linkNamer.Name(program.JSImportMethods, unchangedImports);
         var imports = program.JSImportMethods
-            .Select(method => BuildImport(program, method, layouts))
+            .Select(method => BuildImport(program, method, linkNames[method.Key], importNames[method.Key], layouts))
             .OrderBy(import => import.Module, StringComparer.Ordinal)
             .ThenBy(import => import.Name, StringComparer.Ordinal)
             .ToImmutableArray();
@@ -52,6 +64,7 @@ internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder modul
             .Select(pair => BuildExport(pair.Export.Name, pair.Method, pair.Method.JSExport!, layouts))
             .OrderBy(export => export.Name, StringComparer.Ordinal)
             .ToImmutableArray();
+        var callbackNames = _callbackNamer.Name(program.JSImportMethods, program.HostCallbacks);
         var callbacks = program.HostCallbacks.Select(callback =>
             {
                 var import = program.JSImportMethods.Single(method => method.Key == callback.ImportMethod).JSImport!;
@@ -60,9 +73,9 @@ internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder modul
                 var invoke = callback.Invoke.Signature;
                 return new HostInteropCallback(
                     import.ModuleName ?? RuntimeAbi.HostModule,
-                    import.FunctionName,
+                    linkNames[callback.ImportMethod],
                     callback.ParameterIndex,
-                    callback.ExportName,
+                    callbackNames[(callback.ImportMethod, callback.ParameterIndex)],
                     [.. invoke.ParameterSignatureTypes.Select((type, index) =>
                         ToAbiType(type, layouts, Marker(values, index)))],
                     ToAbiType(invoke.ReturnSignatureType, layouts, Marker(values, invoke.ParameterSignatureTypes.Length)));
@@ -104,13 +117,15 @@ internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder modul
     private static HostInteropImport BuildImport(
         ReachableProgram program,
         MethodDefinitionModel method,
+        string linkName,
+        string importName,
         ManagedLayoutSnapshot layouts)
     {
         var asyncReturn = JavaScriptAsyncSignature.Classify(
             method.Signature.ReturnSignatureType);
         return new HostInteropImport(
             method.JSImport!.ModuleName ?? RuntimeAbi.HostModule,
-            method.JSImport.FunctionName,
+            linkName,
             [.. method.Signature.ParameterSignatureTypes.Select((type, index) =>
                 program.HostCallbacks.Any(callback => callback.ImportMethod == method.Key &&
                     callback.ParameterIndex == index)
@@ -122,15 +137,16 @@ internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder modul
         {
             Call = JavaScriptDirectImport.Applies(method) ? JavaScriptDirectImport.DirectCall : JavaScriptDirectImport.StatusCall,
             DeclaringAssembly = method.Key.Assembly.Name,
+            Function = linkName == method.JSImport.FunctionName ? null : method.JSImport.FunctionName,
             AsyncReturn = asyncReturn.IsAsync ? ToAsyncKind(asyncReturn) : null,
             ResolveExport = asyncReturn.IsAsync
-                ? JavaScriptAsyncAbiNames.Resolve(method.Key)
+                ? JavaScriptAsyncAbiNames.Resolve(importName)
                 : null,
             RejectExport = asyncReturn.IsAsync
-                ? JavaScriptAsyncAbiNames.Reject(method.Key)
+                ? JavaScriptAsyncAbiNames.Reject(importName)
                 : null,
             CancelExport = asyncReturn.IsAsync
-                ? JavaScriptAsyncAbiNames.Cancel(method.Key)
+                ? JavaScriptAsyncAbiNames.Cancel(importName)
                 : null,
         };
     }
@@ -154,13 +170,13 @@ internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder modul
             NonNullableResult = declaration.NonNullableResult,
             AsyncReturn = asyncReturn.IsAsync ? ToAsyncKind(asyncReturn) : null,
             StatusExport = asyncReturn.IsAsync
-                ? JavaScriptAsyncAbiNames.ExportStatus(method.Key)
+                ? JavaScriptAsyncAbiNames.ExportStatus(name)
                 : null,
             ResultExport = asyncReturn.IsAsync && asyncReturn.HasResult
-                ? JavaScriptAsyncAbiNames.ExportResult(method.Key)
+                ? JavaScriptAsyncAbiNames.ExportResult(name)
                 : null,
             CompleteExport = asyncReturn.IsAsync
-                ? JavaScriptAsyncAbiNames.ExportComplete(method.Key)
+                ? JavaScriptAsyncAbiNames.ExportComplete(name)
                 : null,
             CompletionResult = asyncReturn.IsAsync ? "exception-handle-v1" : null,
         };

@@ -24,7 +24,7 @@ public sealed class RuntimeCoreInitializerTests
             EmitterTestSupport.CreateRuntimeCoreInitializer(layouts, imports);
         var code = new GeneratedFunctionWriterFactory().Create();
 
-        initializer.Initialize(code, 512);
+        initializer.Initialize(code, 512, null);
 
         var bytes = code.Snapshots.Read();
         Assert.Equal(addressOpcode, bytes[0]);
@@ -40,14 +40,41 @@ public sealed class RuntimeCoreInitializerTests
         var layouts = new RecordingLayoutProvider();
         var initializer = new RuntimeCoreInitializer(
             new FixedDescriptorSource(),
-            layouts,
             imports,
             new AddressInstructionEmitter(layouts));
         var code = new GeneratedFunctionWriterFactory().Create();
 
-        ((IRuntimeCoreInitializer)initializer).Initialize(code, 512);
+        ((IRuntimeCoreInitializer)initializer).Initialize(code, 512, null);
 
         Assert.Contains((byte)12, code.Snapshots.Read());
+    }
+
+    // The caller tests it (IRuntimeCoreInitializer), so nothing follows the call.
+    [Fact]
+    public void TheRuntimesAnswerStaysOnTheStack()
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var code = new GeneratedFunctionWriterFactory().Create();
+
+        EmitterTestSupport.CreateRuntimeCoreInitializer(new RecordingLayoutProvider(), imports).Initialize(code, 512, null);
+
+        Assert.Equal(
+            [WasmOpcodes.Call, (byte)imports.Resolve(RuntimeImportSymbol.Initialize)],
+            code.Snapshots.Read()[^2..]);
+    }
+
+    // The runtime's type table has room for the types edits add to a hot-reload build.
+    [Fact]
+    public void TheTypeCapacityMayBeMoreThanTheTypesNeed()
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var layouts = new RecordingLayoutProvider();
+        var initializer = new RuntimeCoreInitializer(new FixedDescriptorSource(), imports, new AddressInstructionEmitter(layouts));
+        var code = new GeneratedFunctionWriterFactory().Create();
+
+        initializer.Initialize(code, 512, 32);
+
+        Assert.Contains((byte)32, code.Snapshots.Read());
     }
 
     private sealed class FixedDescriptorSource : ITypeDescriptorSource

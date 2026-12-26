@@ -60,9 +60,7 @@ internal sealed class MemberResultBoxEmitter(
             _layouts.Target.ObjectHeaderSize,
             valueLayout.Alignment);
         _addresses.Emit(code, objectLayout.Size);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(objectLayout.TypeId)));
+        code.Write(WasmInstruction.Constant(objectLayout.TypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned(

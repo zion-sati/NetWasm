@@ -331,8 +331,9 @@ public sealed class SignatureTypeProviderTests
         var names = new TypeDefinitionNameReader();
         var references = new TypeReferenceIdentityReader();
         var enums = new EnumBaseChecker();
-        Assert.Throws<ArgumentNullException>("definitions", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, null!, references, enums));
-        Assert.Throws<ArgumentNullException>("references", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, names, null!, enums));
-        Assert.Throws<ArgumentNullException>("enums", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, names, references, null!));
+        Assert.Throws<ArgumentNullException>("names", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, null!, names, references, enums));
+        Assert.Throws<ArgumentNullException>("definitions", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, DefinitionNames.Image, null!, references, enums));
+        Assert.Throws<ArgumentNullException>("references", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, DefinitionNames.Image, names, null!, enums));
+        Assert.Throws<ArgumentNullException>("enums", () => new SignatureTypeProvider(new("A"), null, AssemblyIdentityAliases.Empty, false, DefinitionNames.Image, names, references, null!));
     }
 }

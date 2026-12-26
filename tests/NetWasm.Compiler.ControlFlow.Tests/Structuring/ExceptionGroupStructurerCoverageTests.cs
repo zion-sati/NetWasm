@@ -161,7 +161,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         // A loop (header 7) encloses a parent try (1..4) whose protected code holds a child try
         // (2). A child continuation that stays in the parent runs before the parent's finally,
         // so it must not route through the enclosing loop's labels; one that leaves the parent
-        // too (offset 6) runs in the parent's continuation and still may.
+        // too (offset 6) runs in the parent's continuation, so the child's has no code.
         var regions = ImmutableArray.Create(
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 4, 5, 1, null, null),
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 2, 1, 3, 1, null, null));
@@ -182,25 +182,18 @@ public sealed class ExceptionGroupStructurerCoverageTests
 
         structurer.Structure(state, regions);
 
-        if (targetInsideParent)
-        {
-            Assert.DoesNotContain(childTarget, loopContinuations.Targets);
-            Assert.Contains(childTarget, ranges.Starts);
-        }
-        else
-        {
-            Assert.Contains(childTarget, loopContinuations.Targets);
-        }
+        Assert.DoesNotContain(childTarget, loopContinuations.Targets);
+        Assert.Equal(targetInsideParent, ranges.Starts.Contains(childTarget));
     }
 
     [Theory]
-    [InlineData(6, 7)]
-    [InlineData(8, 10)]
-    public void NestedContinuationsPastTheNextChildEndAtTheirScopeUnlessTheyLeaveIt(int childTarget, int outerEnd)
+    [InlineData(6, false)]
+    [InlineData(8, true)]
+    public void NestedContinuationsPastTheNextChildEndAtTheirScopeUnlessTheyLeaveIt(int childTarget, bool leavesParent)
     {
         // A parent try (1..6) holds two child trys (2 and 4). The first child leaves past the second, to 6, which is
         // still in the parent's protected code: its code ends where that code does (7), as code past it is reached only
-        // by leaving the parent. A leave to 8 leaves the parent too and may run to the method's end (10).
+        // by leaving the parent. A leave to 8 leaves the parent too, whose continuation has its code.
         var regions = ImmutableArray.Create(
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 6, 7, 1, null, null),
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 2, 1, 3, 1, null, null),
@@ -218,8 +211,8 @@ public sealed class ExceptionGroupStructurerCoverageTests
 
         structurer.Structure(state, regions);
 
-        var firstChild = extents.Calls.Single(call => call.Targets.SequenceEqual([childTarget]) && call.Start == 4);
-        Assert.Equal((4, outerEnd), (firstChild.Boundary, firstChild.OuterEnd));
+        var firstChild = extents.Calls.Where(call => call.Start == 4).Select(call => (call.Boundary, call.OuterEnd));
+        Assert.Equal(leavesParent ? [] : [(4, 7)], firstChild);
         // The second child, whose leave stays before its boundary (the scope's end), and the parent, at the top level.
         Assert.Contains((7, 7), extents.Calls.Where(call => call.Start == 6).Select(call => (call.Boundary, call.OuterEnd)));
         Assert.Contains((10, 10), extents.Calls.Where(call => call.Start == 8).Select(call => (call.Boundary, call.OuterEnd)));

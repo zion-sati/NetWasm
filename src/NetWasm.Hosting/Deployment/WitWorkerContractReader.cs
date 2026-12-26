@@ -102,7 +102,7 @@ public sealed class WitWorkerContractReader(IWitWorkerTypeReferenceReader refere
             {
                 if (export.Kind.ResourceType is not null) throw Invalid("WIT worker function kind is invalid");
             }
-            else if (export.Kind.Name is "constructor" or "method" or "static"
+            else if (export.Kind.Name is "constructor" or "method" or "static" or "async-method" or "async-static"
                 && export.Kind.ResourceType is { } resource && IsResource(new("defined", null, resource)))
             {
                 Visit(new("defined", null, resource));

@@ -22,7 +22,7 @@ internal sealed class RecordingLookup<TKey, TValue>(
 {
     // A key's answer is the same at every query, so it is fingerprinted once: the fingerprint grows with the value,
     // and a method asks for some keys at every instruction (its source locations, for one).
-    private readonly Dictionary<TKey, (string Key, UnitLookup<TValue> Lookup, UnitFingerprint Answer)> _answers = [];
+    private readonly Dictionary<TKey, (string Key, UnitLookup<TValue> Lookup, UnitAnswer Answer)> _answers = [];
 
     public bool TryGetValue(TKey key, [MaybeNullWhen(false)] out TValue value)
     {
@@ -32,7 +32,7 @@ internal sealed class RecordingLookup<TKey, TValue>(
             var answer = new UnitFingerprintBuilder();
             answer.Add(found);
             if (found) addValue(ref answer, entry!);
-            answered = (keyText(key), new UnitLookup<TValue>(found, entry), answer.Finish());
+            answered = (keyText(key), new UnitLookup<TValue>(found, entry), answer.Answer());
             _answers.Add(key, answered);
         }
         recorder.Record(kind, answered.Key, answered.Answer, answered.Lookup);
@@ -53,7 +53,7 @@ internal sealed class RecordingMembership<T>(
         var found = inner.Contains(item);
         var answer = new UnitFingerprintBuilder();
         answer.Add(found);
-        recorder.Record(kind, keyText(item), answer.Finish(), found);
+        recorder.Record(kind, keyText(item), answer.Answer(), found);
         return found;
     }
 }
@@ -63,10 +63,10 @@ internal sealed class RecordingWholeRead<T>(
     IWholeRead<T> inner,
     IUnitDependencyRecorder recorder,
     UnitQueryKind kind,
-    Func<T, UnitFingerprint> answer) : IWholeRead<T>
+    Func<T, UnitAnswer> answer) : IWholeRead<T>
 {
     // The collection is the same at every read, so it is fingerprinted once.
-    private (T Value, UnitFingerprint Answer)? _read;
+    private (T Value, UnitAnswer Answer)? _read;
 
     public T Read()
     {
@@ -75,5 +75,5 @@ internal sealed class RecordingWholeRead<T>(
         return read.Value;
     }
 
-    private (T, UnitFingerprint) Fingerprinted(T value) => (value, answer(value));
+    private (T, UnitAnswer) Fingerprinted(T value) => (value, answer(value));
 }

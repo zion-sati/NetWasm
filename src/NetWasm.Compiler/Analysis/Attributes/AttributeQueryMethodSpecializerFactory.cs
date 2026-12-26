@@ -35,15 +35,17 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         ITypeOperandResolver types,
         ISymbolFormatter symbols)
     {
-        if (!metadata.Types.Any(type => type.FullName == "System.Attribute"))
+        // A System library without the queries needs none of the types below, so it may leave them out.
+        if (!new MethodDeclarationDetector(methodRepository)
+                .Detect(metadata.Types, AttributeQueryApis.OwnerTypes, AttributeQueryApis.Operations))
         {
             return new(specializer, NoAttributeQueries.Instance, EmptyProgramReducer.Instance,
                 NoUnplannedAttributeQueries.Instance);
         }
 
-        var attributeType = typeFinder.FindType("System.Attribute");
-        var typeType = typeFinder.FindType("System.Type");
-        var memberType = typeFinder.FindType("System.Reflection.MemberInfo");
+        var attributeType = typeFinder.FindType("System.Attribute", "a query of a type's or member's attributes");
+        var typeType = typeFinder.FindType("System.Type", "a query of a type's or member's attributes");
+        var memberType = typeFinder.FindType("System.Reflection.MemberInfo", "a query of a type's or member's attributes");
         // Assembly attribute queries need CoreLib's Assembly, the RuntimeAssembly.Of<T>() that Assembly.GetExecutingAssembly()
         // becomes, and Type.Assembly.
         var assemblyType = metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
@@ -73,21 +75,22 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 "System.Reflection.CustomAttributeExtensions" => AttributeQueryApiKind.Extension,
                 _ => AttributeQueryApiKind.Instance,
             });
-        var nullable = typeFinder.FindType("System.Nullable");
-        var nullableDefinition = typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Nullable`1").Key);
+        var nullable = typeFinder.FindType("System.Nullable", "a query of a type's or member's attributes");
+        var nullableDefinition = typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Nullable`1",
+            "a query of a type's or member's attributes").Key);
         var unwrapMethods = nullable.Methods.Select(methodRepository.GetMethod)
             .Where(method => method.Name == "GetUnderlyingType" && method.IsStatic)
             .Select(method => method.Key).ToImmutableHashSet();
-        var ambiguity = typeFinder.FindType("System.Reflection.AmbiguousMatchException").Methods
+        var ambiguity = typeFinder.FindType("System.Reflection.AmbiguousMatchException", "a query of a type's or member's attributes").Methods
             .Select(methodRepository.GetMethod)
             .ContractMember(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.IsEmpty,
                 "System.Reflection.AmbiguousMatchException", ".ctor", "of no parameters");
-        var objectIdentity = typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Object").Key);
+        var objectIdentity = typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Object", "a query of a type's or member's attributes").Key);
         var attributeIdentity = typeIdentities.GetTypeIdentity(attributeType.Key);
         // The attributes desktop adds to a type's own from its flags, each built by its parameterless constructor.
         AttributeConstructionPlan? Pseudo(string name)
         {
-            var type = metadata.Types.Single(type => type.Key.Assembly == attributeType.Key.Assembly && type.FullName == name);
+            var type = typeFinder.FindType(name, "a query of a type's or member's attributes");
             var constructor = type.Methods.Select(methodRepository.GetMethod)
                 .SingleOrDefault(method => method.Name == ".ctor" && method.Signature.ParameterTypes.IsEmpty);
             return constructor is null ? null : new(typeIdentities.GetTypeIdentity(type.Key),
@@ -102,11 +105,12 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             typeDefinitions, typeIdentities);
         var attributeTypes = new AttributeTypeFilter(relationships, baseTypes, typeDefinitions);
         var attributeUsages = new AttributeUsageReader(attributeDescriptors, attributeValues,
-            typeIdentities.GetTypeIdentity(typeFinder.FindType("System.AttributeUsageAttribute").Key));
+            typeIdentities.GetTypeIdentity(typeFinder.FindType("System.AttributeUsageAttribute", "a query of a type's or member's attributes").Key));
         var attributeMatches = new AttributeMatchSelector(attributeDescriptors, attributeUsages, attributeTypes, baseTypes);
-        var setterDelegate = typeFinder.FindType("System.Action`1").Methods
+        var setterDelegate = typeFinder.FindType("System.Action`1", "a query of a type's or member's attributes").Methods
             .Select(methodRepository.GetMethod).ContractMember(method => method.Name == ".ctor", "System.Action`1", ".ctor");
-        var setterInvoke = typeFinder.FindType("System.Runtime.CompilerServices.RuntimeCustomAttributes").Methods
+        var setterInvoke = typeFinder.FindType("System.Runtime.CompilerServices.RuntimeCustomAttributes",
+            "a query of a type's or member's attributes").Methods
             .Select(methodRepository.GetMethod)
             .ContractMember(method => method.Name == "ApplySetter", "System.Runtime.CompilerServices.RuntimeCustomAttributes",
                 "ApplySetter");
@@ -244,7 +248,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         // ArgumentNullException(string paramName) are each their type's only constructor of that arity.
         MethodInstanceModel Constructor(string type, int parameters)
         {
-            var constructor = typeFinder.FindType(type).Methods.Select(methodRepository.GetMethod)
+            var constructor = typeFinder.FindType(type, "a query of a type's or member's attributes").Methods.Select(methodRepository.GetMethod)
                 .ContractMember(method => method.Name == ".ctor" && !method.IsStatic &&
                     method.Signature.ParameterTypes.Length == parameters, type, ".ctor", $"of {parameters} parameter(s)");
             return methodInstances.ResolveMethodInstance(constructor.Key.Assembly, constructor.Key.MetadataToken,

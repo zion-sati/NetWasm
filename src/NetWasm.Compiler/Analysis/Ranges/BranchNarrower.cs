@@ -9,7 +9,7 @@ namespace NetWasm.Compiler.Analysis.Ranges;
 internal sealed class BranchNarrower : IBranchNarrower
 {
     // Narrows the compared slots to what the edge's comparison allows; false when no values allow it.
-    public bool Narrow(IntegerRange?[] slots, RangeValue[] compared, RangeComparison relation)
+    public bool Narrow(RangeSlotsBuilder slots, RangeValue[] compared, RangeComparison relation)
     {
         if (relation == RangeComparison.Unsigned || compared.Any(static value => value.Range is null)) return true;
         var a = compared[0].Range!.Value;
@@ -51,7 +51,7 @@ internal sealed class BranchNarrower : IBranchNarrower
     private static IntegerRange? Without(IntegerRange range, Int128 value) =>
         range.Low == value ? Above(range, value + 1) : range.High == value ? Below(range, value - 1) : range;
 
-    private static bool Assign(IntegerRange?[] slots, int slot, IntegerRange range)
+    private static bool Assign(RangeSlotsBuilder slots, int slot, IntegerRange range)
     {
         if (slot < 0 || slots[slot] is not { } current) return true;
         slots[slot] = current.Intersect(range);

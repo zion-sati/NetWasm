@@ -763,12 +763,12 @@ public sealed class ReachabilityImportClassifierTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
     }
 
     private sealed class FixedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             new EntityKey(new AssemblyIdentity("in-memory"), fullName.GetHashCode()),
             "System",
             fullName[(fullName.LastIndexOf('.') + 1)..],
@@ -779,7 +779,7 @@ public sealed class ReachabilityImportClassifierTests
 
     private sealed class NamedTypeFinder(TypeDefinitionModel type) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             fullName == type.FullName
                 ? type
                 : throw new InvalidOperationException();

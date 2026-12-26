@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Exceptions;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -14,23 +15,20 @@ internal sealed class StackTraceMethodPlanBuilder(
     IMethodRepository methods,
     ISymbolFormatter symbols,
     IExceptionFieldLayoutResolver exceptionFields,
-    ITypeLayoutProvider typeLayouts) : IStackTraceMethodPlanBuilder
+    ITypeLayoutProvider typeLayouts,
+    IStackTraceMethodClassifier shown,
+    IStackTraceTableBuilderFactory tables) : IStackTraceMethodPlanBuilder
 {
-    // .NET's StackTrace.ShowInStackTrace: a method marked StackTraceHidden, or
-    // whose type is, and an AggressiveInlining method record no frame, so a trace
-    // starts where a throw helper was called. Nor does a runtime-async method's
-    // entry where its separate body is compiled: the body's frame stands for the
-    // method, under its name. Nor does a loop twin: it runs in its method's frame.
-    private static bool Shown(MethodDefinitionModel method, HashSet<EntityKey> compiled) =>
-        !method.IsStackTraceHidden && !method.IsAggressiveInlining && method.LoopTwinOf is null &&
-        !(method.RuntimeAsyncBody is { } body && compiled.Contains(body));
+    private readonly IStackTraceMethodClassifier _shown = shown ?? throw new ArgumentNullException(nameof(shown));
+    private readonly IStackTraceTableBuilderFactory _tables = tables ?? throw new ArgumentNullException(nameof(tables));
 
     public StackTraceMethodPlan Build(
         bool enabled,
         ImmutableArray<EntityKey> directMethods,
         ImmutableArray<StackTraceConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>
-            sourceLocations)
+            sourceLocations,
+        StackTraceNumbers? running)
     {
         if (!enabled)
         {
@@ -40,21 +38,22 @@ internal sealed class StackTraceMethodPlanBuilder(
         var compiled = directMethods.Concat(constructedMethods.Select(method => method.DefinitionKey)).ToHashSet();
         var shownMethods = directMethods
             .Select(methods.GetMethod)
-            .Where(method => Shown(method, compiled))
+            .Where(method => _shown.IsShown(method, compiled))
             .Select(method => (method.Key, symbols.Format(method)))
             .ToImmutableArray();
         var shownConstructed = constructedMethods
-            .Where(method => Shown(methods.GetMethod(method.DefinitionKey), compiled))
+            .Where(method => _shown.IsShown(methods.GetMethod(method.DefinitionKey), compiled))
             .ToImmutableArray();
-        var table = StackTraceSymbolTable.Build(shownMethods, shownConstructed, sourceLocations);
+        var table = _tables.Create(running).Build(shownMethods, shownConstructed, sourceLocations);
         var traceOffset = exceptionFields.Resolve("_stackTrace") ??
             throw new InvalidOperationException(
                 "stack traces require the reachable System.Exception._stackTrace field");
         return new(table.DirectMethodIds, table.ConstructedMethodIds, table.Symbols, table.LocationSymbols,
-            traceOffset, typeLayouts.StringTypeId)
+            traceOffset, typeLayouts.StringTypeId.Value)
         {
             ConstructedDefinitions = shownConstructed.ToImmutableDictionary(
                 method => method.Name, method => method.DefinitionKey, StringComparer.Ordinal),
+            Numbers = table.Numbers,
         };
     }
 }
@@ -71,6 +70,13 @@ internal sealed record StackTraceSymbolTable(
     ImmutableArray<WasmStackTraceSymbol> Symbols,
     ImmutableDictionary<int, ImmutableArray<StackTraceLocationSymbol>> LocationSymbols)
 {
+    // The numbers of a program that takes the place of a running one, which has symbols of methods it no longer has.
+    public StackTraceNumbers? Numbers { get; init; }
+
+    // What a frame at the location is called, or null for one that names no line: its frame is called by the method.
+    public static string? LocationName(string method, WasmSourceLocation location) =>
+        location.Document is null || location.StartLine <= 0 ? null : $"{method} in {location.Document}:line {location.StartLine}";
+
     // Everything of a table the code reads: its symbols' numbers, each method's name and, per
     // method, which symbols its locations take. A location's name (its document and line) is
     // left out: only the method-symbols sidecar and the build ID read it, so two tables alike
@@ -143,16 +149,14 @@ internal sealed record StackTraceSymbolTable(
             var byOffset = ImmutableArray.CreateBuilder<StackTraceLocationSymbol>();
             foreach (var location in locations.OrderBy(location => location.Offset))
             {
-                if (location.Document is null || location.StartLine <= 0)
+                if (LocationName(methodName, location) is not { } name)
                 {
                     byOffset.Add(new(location.Offset, methodId));
                     continue;
                 }
                 var symbolId = id++;
                 byOffset.Add(new(location.Offset, symbolId));
-                methodSymbols.Add(new(
-                    symbolId,
-                    $"{methodName} in {location.Document}:line {location.StartLine}"));
+                methodSymbols.Add(new(symbolId, name));
             }
             if (byOffset.Count != 0)
             {

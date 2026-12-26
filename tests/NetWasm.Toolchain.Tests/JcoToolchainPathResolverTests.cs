@@ -39,8 +39,8 @@ public sealed class JcoToolchainPathResolverTests
             assets.Requests.ToArray());
         Assert.Equal("NetWasm.Toolchain", result.PackageId);
         Assert.Equal("0.1.0-preview.23", result.PackageVersion);
-        Assert.Equal("1.41.0+netwasm.7", result.JcoVersion);
-        Assert.Equal("0.13.0", result.Preview3ShimVersion);
+        Assert.Equal("1.44.0+netwasm.1", result.JcoVersion);
+        Assert.Equal("0.15.1", result.Preview3ShimVersion);
         Assert.Equal(NodePath, result.NodePath);
         Assert.Equal(new Version(25, 0), result.NodeVersion);
         Assert.Equal(AssetPath(ToolchainPlatformAssetIds.JcoEntryPoint), result.EntryPointPath);
@@ -198,11 +198,11 @@ public sealed class JcoToolchainPathResolverTests
     }
 
     [Theory]
-    [InlineData("wrong", "NetWasm.Toolchain", "0.1.0-preview.23", "1.41.0", true)]
-    [InlineData("jco.package", "", "0.1.0-preview.23", "1.41.0", true)]
-    [InlineData("jco.package", "NetWasm.Toolchain", "", "1.41.0", true)]
+    [InlineData("wrong", "NetWasm.Toolchain", "0.1.0-preview.23", "1.44.0", true)]
+    [InlineData("jco.package", "", "0.1.0-preview.23", "1.44.0", true)]
+    [InlineData("jco.package", "NetWasm.Toolchain", "", "1.44.0", true)]
     [InlineData("jco.package", "NetWasm.Toolchain", "0.1.0-preview.23", "", true)]
-    [InlineData("jco.package", "NetWasm.Toolchain", "0.1.0-preview.23", "1.41.0", false)]
+    [InlineData("jco.package", "NetWasm.Toolchain", "0.1.0-preview.23", "1.44.0", false)]
     public void ResolveRejectsMalformedAssetProducts(
         string returnedId,
         string packageId,
@@ -307,11 +307,11 @@ public sealed class JcoToolchainPathResolverTests
     {
         var version = id switch
         {
-            ToolchainPlatformAssetIds.JcoPackage => "1.41.0",
-            ToolchainPlatformAssetIds.JcoEntryPoint => "1.41.0",
-            ToolchainPlatformAssetIds.JcoBindgenPatch => "1.41.0+netwasm.7",
-            ToolchainPlatformAssetIds.Preview3ShimPackage => "0.13.0",
-            _ when id.StartsWith("preview3-shim.", StringComparison.Ordinal) => "0.13.0",
+            ToolchainPlatformAssetIds.JcoPackage => "1.44.0",
+            ToolchainPlatformAssetIds.JcoEntryPoint => "1.44.0",
+            ToolchainPlatformAssetIds.JcoBindgenPatch => "1.44.0+netwasm.1",
+            ToolchainPlatformAssetIds.Preview3ShimPackage => "0.15.1",
+            _ when id.StartsWith("preview3-shim.", StringComparison.Ordinal) => "0.15.1",
             _ => "1",
         };
         return new(

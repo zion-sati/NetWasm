@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Inlining.ReceiverGroups;
+using NetWasm.Compiler.Analysis.Inlining.Requests;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Inlining.InliningShapes;
 
@@ -34,6 +35,22 @@ public sealed class ReceiverAddressedLocalFinderTests
         Assert.Empty(Find(producers, (1, 0)));
     }
 
+    // Each call carries whether a loop repeats it and whether its result is the loop's condition: here the second call is
+    // past the loop the first one closes.
+    [Fact]
+    public void EachCallKnowsTheLoopItIsIn()
+    {
+        var body = Body([Point],
+        [
+            I(0, CilOperation.LoadLocalAddress, Local(0)), I(1, CilOperation.Call, Read), I(2, CilOperation.Branch, Target(0)),
+            I(3, CilOperation.LoadLocalAddress, Local(0)), I(4, CilOperation.Call, Read), I(5, CilOperation.Return),
+        ]);
+
+        var calls = Assert.Single(Find(Producers(body, [], Address, [], [], Address, []), (1, 0), (4, 0))).Value.Calls;
+
+        Assert.Equal([(true, true), (false, false)], calls.Select(static call => (call.InLoop, call.ConditionsLoop)));
+    }
+
     // A constrained call takes its receiver by address for its prefix's sake, so it is no receiver call.
     [Fact]
     public void AConstrainedCallIsNotOneOfThem()
@@ -47,12 +64,13 @@ public sealed class ReceiverAddressedLocalFinderTests
         Assert.Empty(Find(Producers(body, [], Address, Address, []), (2, 0)));
     }
 
-    // An address a field access or initobj consumes in place does not count; one below a stored value does not either.
+    // An address a field access or initobj consumes in place, or a pop drops, does not count; one below a stored value does not either.
     [Theory]
     [InlineData("LoadField", true)]
     [InlineData("InitializeObject", true)]
     [InlineData("StoreField", true)]
-    [InlineData("Pop", false)]
+    [InlineData("Pop", true)]
+    [InlineData("Duplicate", false)]
     [InlineData("unknown stack", false)]
     [InlineData("short stack", false)]
     [InlineData("another value", false)]
@@ -86,13 +104,21 @@ public sealed class ReceiverAddressedLocalFinderTests
     public void ABodyThatTakesNoAddressHasNone()
     {
         var receivers = new GivenReceivers();
-        Assert.Empty(new ReceiverAddressedLocalFinder(receivers).Find(Producers(Body([Point], [I(0, CilOperation.Return)]), [])));
-        Assert.Throws<ArgumentNullException>(() => new ReceiverAddressedLocalFinder(receivers).Find(null!));
+        Assert.Empty(new ReceiverAddressedLocalFinder(receivers, new Conditions()).Find(Producers(Body([Point], [I(0, CilOperation.Return)]), [])));
+        Assert.Throws<ArgumentNullException>(() => new ReceiverAddressedLocalFinder(receivers, new Conditions()).Find(null!));
+        Assert.Throws<ArgumentNullException>("receivers", () => new ReceiverAddressedLocalFinder(null!, new Conditions()));
+        Assert.Throws<ArgumentNullException>("loopConditions", () => new ReceiverAddressedLocalFinder(receivers, null!));
     }
 
     private static System.Collections.Immutable.ImmutableDictionary<int, NetWasm.Compiler.Analysis.Inlining.LocalReceiverCalls> Find(
         StackSlotProducers producers, params (int Call, int Local)[] receivers) =>
-        new ReceiverAddressedLocalFinder(new GivenReceivers(receivers)).Find(producers);
+        new ReceiverAddressedLocalFinder(new GivenReceivers(receivers), new Conditions(1)).Find(producers);
+
+    // The calls whose result is a loop's condition, by index.
+    private sealed class Conditions(params int[] calls) : ILoopConditionCallDecider
+    {
+        public bool ConditionsLoop(CilMethodBody body, int call) => calls.Contains(call);
+    }
 
     private sealed class GivenReceivers(params (int Call, int Local)[] receivers) : IReceiverLocalReader
     {

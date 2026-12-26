@@ -42,8 +42,10 @@ internal sealed class WholeRegionDispatcherBuilder(ICilConditionalBranchClassifi
                 IsOriginal = state.ClaimedBlockBodies.Add(block.Index),
             };
         }).ToImmutableArray();
+        // An entry that is no block of the dispatcher's, a protected block's try, is the exit it takes first.
         var exits = component
             .SelectMany(node => state.Graph.Successors[node])
+            .Concat(entry is int first ? [first] : [])
             .Where(successor => !component.Contains(successor))
             .Distinct()
             .Order()

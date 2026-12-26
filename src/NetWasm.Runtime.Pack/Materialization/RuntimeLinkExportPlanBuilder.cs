@@ -16,6 +16,9 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
     private const string RandomSeedFeature = "random-seed";
     private const string ReferenceWriteBarrierFeature = "reference-write-barrier";
     private const string SharedArraysFeature = "shared-arrays";
+    private const string StackTraceRenamingFeature = "stack-trace-renaming";
+    private const string StartupSnapshotFeature = "startup-snapshot";
+    private const string TypeExtensionFeature = "type-extension";
     private const string UninitializedArraysFeature = "uninitialized-arrays";
     private const string EphemeronHandlesFeature = "ephemeron-handles";
     private const string FinalizationFeature = "finalization";
@@ -153,6 +156,20 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         {
             exports = exports.Remove("register_shared_arrays").Remove("is_assignable_shared")
                 .Remove("array_copy_shared").Remove("array_set_value_shared");
+        }
+        // Only a program built with a startup snapshot begins and resumes one.
+        if (!request.RuntimeFeatures.Contains(StartupSnapshotFeature))
+        {
+            exports = exports.Remove("startup_snapshot_begin").Remove("startup_snapshot_resume");
+        }
+        // Only a hot-reload build is told of an edit's types and of the names it gives.
+        if (!request.RuntimeFeatures.Contains(TypeExtensionFeature))
+        {
+            exports = exports.Remove("extend_types");
+        }
+        if (!request.RuntimeFeatures.Contains(StackTraceRenamingFeature))
+        {
+            exports = exports.Remove("stack_trace_rename_symbol");
         }
         return exports;
     }

@@ -15,12 +15,15 @@ public sealed class AssemblyStructSourceTests
         public struct Plain { public int A; }
         public class Class { public static int Shared; }
         public struct Mixed { public static int Shared; public int Own; }
+        public delegate void Handler();
         public static unsafe class Native
         {
             [DllImport("lib")] public static extern int Import(Flags a);
             [DllImport("lib")] public static extern int Both(Flags a, bool b);
             [DllImport("lib")] public static extern int Blittable(Plain a);
             [DllImport("lib")] public static extern int Foreign(System.DateTime a);
+            [DllImport("lib")] public static extern int Calling(Handler a);
+            [DllImport("lib")] public static extern int Classes(Class a);
             public static int Managed(Flags a) => 0;
             public static int Calls(delegate* unmanaged<Flags, int> a, delegate* unmanaged[Cdecl]<bool, int> b, delegate*<bool, int> managed,
                 delegate* unmanaged<int, int> blittable, delegate* unmanaged<System.DateTime, bool, int> foreign, delegate* unmanaged[Thiscall]<bool, void> odd)
@@ -47,9 +50,11 @@ public sealed class AssemblyStructSourceTests
 
         Assert.Equal("Flags", flags!.Value.Definition.Name);
         Assert.Equal(["A", "B"], flags.Value.Fields.Select(field => field.Name));
+        Assert.True(source.Describe(Parameter("Calling"))!.Value.Definition.IsDelegate);
         Assert.False(source.Missed);
         Assert.Null(source.Describe(Parameter("Foreign")));
         Assert.True(source.Missed);
+        Assert.Null(source.Describe(Parameter("Classes")));
         Assert.Throws<ArgumentNullException>("type", () => source.Describe(null!));
     }
 

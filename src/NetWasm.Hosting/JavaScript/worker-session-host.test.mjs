@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { NetWasmExitError } from "./managed-errors.mjs";
 import { createWorkerSessionClient } from "./worker-session-client.mjs";
 import { createWorkerSessionHost } from "./worker-session-host.mjs";
 
@@ -133,6 +134,18 @@ test("reports terminal session failure once and stops the worker", async () => {
   rejected.failure.reject(new Error("failure promise rejected"));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(rejected.messages[1].error.message, "failure promise rejected");
+});
+
+test("a program's exit reaches the page with its code", async () => {
+  for (const code of [0, 5]) {
+    const state = fixture();
+    await state.host.receive(initialize());
+    state.failure.resolve(new NetWasmExitError(code));
+    await new Promise(resolve => setImmediate(resolve));
+    const { error } = state.messages.at(-1);
+    assert.equal(error.exitCode, code);
+    assert.equal(error.message, `The program ended with exit code ${code}`);
+  }
 });
 
 test("closes a session that opens after hard termination", async () => {

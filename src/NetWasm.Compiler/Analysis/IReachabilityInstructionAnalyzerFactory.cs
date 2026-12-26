@@ -8,6 +8,7 @@ namespace NetWasm.Compiler.Analysis;
 
 internal interface IReachabilityInstructionAnalyzerFactory
 {
+    // With failed checks that trap, a static constructor has no exception to catch.
     IReachabilityInstructionAnalyzer Create(
         ITypeFinder typeFinder,
         ITypeIdentityResolver typeIdentities,
@@ -15,5 +16,6 @@ internal interface IReachabilityInstructionAnalyzerFactory
         ITypeOperandResolver typeOperands,
         IDispatchSiteKeyBuilder dispatchSiteKeys,
         IDelegateMethodClassifier delegateMethods,
-        IRuntimeIntrinsicRegistry intrinsics);
+        IRuntimeIntrinsicRegistry intrinsics,
+        bool failedChecksTrap);
 }

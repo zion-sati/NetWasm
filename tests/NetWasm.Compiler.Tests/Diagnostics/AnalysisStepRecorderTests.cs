@@ -4,8 +4,8 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tests.Diagnostics;
 

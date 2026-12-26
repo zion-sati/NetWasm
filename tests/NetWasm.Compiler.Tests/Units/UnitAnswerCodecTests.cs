@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -36,7 +36,7 @@ public sealed class UnitAnswerCodecTests
         var services = new ServiceCollection().AddNetWasmCompiler();
         services.UseUnitMemory(memory);
         using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(provider, options);
 
         using var lease = provider.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var methods = provider.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot);
@@ -58,13 +58,13 @@ public sealed class UnitAnswerCodecTests
                 kept[query.Kind] = kept.GetValueOrDefault(query.Kind) + 1;
                 var key = query.Key.ToString();
                 var value = UnitAnswerCodec.Decode(query.Kind, key, query.Value, methods, fields);
-                var again = UnitAnswerCodec.Encode(query.Kind, key, value);
+                var again = WholeUnitAnswers.Encode(query.Kind, key, value);
                 Assert.True(again is not null && query.Value.SequenceEqual(again), $"{query.Kind} '{query.Key.ToString()}' reads back differently");
             }
         }
         Assert.True(kept.Count > 10, "too few kinds kept values: " + string.Join(", ", kept.Keys));
-        // The whole-program plans are kept once per compile, beside its module.
-        Assert.Equal([UnitQueryKind.TargetPlans], bare.Keys);
+        // The whole-program plans are kept once per compile, beside its module; every function loaded asks whether it is a callback.
+        Assert.Equal([UnitQueryKind.TargetPlans, UnitQueryKind.NativeCallback], bare.Keys.Order());
     }
 }
 
@@ -147,6 +147,9 @@ public sealed class UnitPlanCodecTests
 
     // Delegates converted from other delegates bind their Invoke, by definition and, for a
     // generic delegate, by canonical name (issue 223).
+    private const string PlansName = "plans";
+    private const string PlansAssembly = "UnitPlans";
+
     private const string Delegates = """
         using System;
 
@@ -159,10 +162,27 @@ public sealed class UnitPlanCodecTests
                 Func<int, int> twice = value => value * 2;
                 var transform = new Transform(twice);
                 var back = new Func<int, int>(transform);
-                return back(input);
+                return back(Same(input));
             }
+
+            private static T Same<T>(T value) => value;
         }
         """;
+
+    // A program whose failed checks trap keeps no units, so its plans, which have no failure function, have no form.
+    [Fact]
+    public void PlansWithoutAnInitializationFailureAreNotKept()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var (_, decoded, _) = Plans(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false);
+        var target = decoded!.Target with
+        {
+            ModuleData = decoded.Target.ModuleData with { StaticInitializerFunctions = new([], null) },
+        };
+
+        Assert.Throws<InvalidOperationException>(() => Encoded(target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+    }
 
     [Theory]
     [InlineData(WasmTarget.Wasm32, "base")]
@@ -180,7 +200,9 @@ public sealed class UnitPlanCodecTests
         var (kept, decoded, used) = Plans(assets, assembly, entry, target, platformWorld: program == "expressions");
 
         Assert.NotNull(decoded);
-        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program));
+        Assert.Equal(kept, Encoded(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+        Assert.Empty(decoded.Program.PatchableInstances);
+        Assert.Empty(decoded.Program.CallableMethods);
         Assert.NotEmpty(decoded.Program.AllocatedTypes);
         Assert.NotEmpty(decoded.Program.DirectMethods);
         var plans = decoded.Target;
@@ -206,7 +228,40 @@ public sealed class UnitPlanCodecTests
         }
         Assert.Equal(expected.ManagedThrowFunctionIndex, actual.ManagedThrowFunctionIndex);
         Assert.Equal(expected.ManagedRethrowFunctionIndex, actual.ManagedRethrowFunctionIndex);
+        Assert.Equal(expected.FirstRuledOutThrow, actual.FirstRuledOutThrow);
         Assert.Equal(used.ModuleData.StaticDataEnd, plans.ModuleData.StaticDataEnd);
+    }
+
+    // What an edit of a running program needs to know of it: the instances of the methods it may change, and the methods its delegates may call.
+    [Fact]
+    public void AProgramThatTakesEditsKeepsItsMethodsAndCallables()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "delegates");
+        var (kept, decoded, _) = Plans(PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false) with { HotReloadAssemblies = [PlansAssembly] });
+
+        Assert.NotNull(decoded);
+        Assert.Equal(kept, Encoded(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+        Assert.NotEmpty(decoded.Program.PatchableInstances);
+        Assert.NotEmpty(decoded.Program.CallableMethods);
+    }
+
+    // Relaxed SIMD changes the code of the methods it reaches: units compiled without it are not reused with it, and the
+    // kept plans remember which they were.
+    [Fact]
+    public void RelaxedSimdKeepsItsOwnUnits()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var options = PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false);
+
+        var (_, plain, plainTarget) = Plans(options);
+        var (_, relaxed, relaxedTarget) = Plans(options with { OptimizationOverrides = new(RelaxedSimd: true) });
+
+        Assert.False(plain!.Target.RelaxedSimd);
+        Assert.True(relaxed!.Target.RelaxedSimd);
+        Assert.NotEqual(UnitTargetFingerprint.Of(plainTarget), UnitTargetFingerprint.Of(relaxedTarget));
+        Assert.Equal(UnitTargetFingerprint.Of(relaxedTarget), UnitTargetFingerprint.Of(relaxed.Target));
     }
 
     // A program's native imports and callbacks are kept with its plans, so an edit beside them is still served.
@@ -234,7 +289,7 @@ public sealed class UnitPlanCodecTests
 
         var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", WasmTarget.Wasm32);
 
-        Assert.False(callback ? used.NativeCallbacks.Methods.IsEmpty : used.NativeImports.Methods.IsEmpty);
+        Assert.False(callback ? used.Plans.NativeCallbacks.Methods.IsEmpty : used.Plans.NativeImports.Methods.IsEmpty);
         AssertNativePlans(kept, decoded, used);
     }
 
@@ -253,10 +308,38 @@ public sealed class UnitPlanCodecTests
 
         var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", WasmTarget.Wasm32);
 
-        Assert.Equal("netwasm_calli_ii", Assert.Single(used.NativeImports.CallSites.Trampolines).Symbol);
+        Assert.Equal("netwasm_calli_ii", Assert.Single(used.Plans.NativeImports.CallSites.Trampolines).Symbol);
         AssertNativePlans(kept, decoded, used);
-        Assert.Same(decoded!.Target.NativeImports.CallSites.Trampolines[0],
-            Assert.Single(decoded.Target.NativeImports.CallSites.BySignature.Values).Trampoline);
+        Assert.Same(decoded!.Target.Plans.NativeImports.CallSites.Trampolines[0],
+            Assert.Single(decoded.Target.Plans.NativeImports.CallSites.BySignature.Values).Trampoline);
+    }
+
+    // A trampoline whose pointer may be a managed delegate's asks for the delegate first.
+    [Fact]
+    public void PlansKeepATrampolinesWayToADelegate()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedUnsafeSource("UnitPlans", """
+            using System.Runtime.InteropServices;
+
+            public delegate int Change(int value);
+
+            public static unsafe class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    Change change = value => value + 1;
+                    return ((delegate* unmanaged<int, int>)Marshal.GetFunctionPointerForDelegate(change))(input);
+                }
+            }
+            """);
+
+        var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", WasmTarget.Wasm32);
+
+        var finder = Assert.Single(used.Plans.NativeImports.CallSites.Trampolines).DelegateStubFinder;
+        Assert.NotNull(finder);
+        AssertNativePlans(kept, decoded, used);
+        Assert.Equal(finder, Assert.Single(decoded!.Target.Plans.NativeImports.CallSites.Trampolines).DelegateStubFinder);
     }
 
     // A struct the C ABI passes and returns through memory, one it passes as its only field, and a callback only its
@@ -296,10 +379,10 @@ public sealed class UnitPlanCodecTests
 
         var (kept, decoded, used) = Plans(assets, assembly, "EntryPoint", target);
 
-        Assert.Equal(2, used.NativeImports.Methods.Length);
-        Assert.Contains(used.NativeImports.Methods, import => import.Abi.Lowering.HiddenResultParameterIndex is not null);
-        Assert.Contains(used.NativeCallbacks.Methods, callback => callback.IsAddressTaken);
-        Assert.Contains(used.NativeCallbacks.Methods, callback => !callback.IsAddressTaken);
+        Assert.Equal(2, used.Plans.NativeImports.Methods.Length);
+        Assert.Contains(used.Plans.NativeImports.Methods, import => import.Abi.Lowering.HiddenResultParameterIndex is not null);
+        Assert.Contains(used.Plans.NativeCallbacks.Methods, callback => callback.IsAddressTaken);
+        Assert.Contains(used.Plans.NativeCallbacks.Methods, callback => !callback.IsAddressTaken);
         AssertNativePlans(kept, decoded, used);
     }
 
@@ -307,10 +390,10 @@ public sealed class UnitPlanCodecTests
     private static void AssertNativePlans(byte[] kept, UnitPlans? decoded, InstructionModuleTarget used)
     {
         Assert.NotNull(decoded);
-        Assert.Equal(kept, UnitPlanCodec.Encode(decoded.Target, decoded.RuntimeObjects, decoded.Program));
+        Assert.Equal(kept, Encoded(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
         Assert.Equal(UnitTargetFingerprint.Of(used), UnitTargetFingerprint.Of(decoded.Target));
-        Assert.Equal(used.NativeCallbacks.Methods.Select(callback => callback.GetterIndex),
-            decoded.Target.NativeCallbacks.Methods.Select(callback => callback.GetterIndex));
+        Assert.Equal(used.Plans.NativeCallbacks.Methods.Select(callback => callback.GetterIndex),
+            decoded.Target.Plans.NativeCallbacks.Methods.Select(callback => callback.GetterIndex));
     }
 
     [Theory]
@@ -331,7 +414,7 @@ public sealed class UnitPlanCodecTests
             _ => [.. kept, 0],
         };
 
-        var read = () => UnitPlanCodec.Decode(bytes, new UnreadMethods(), new UnreadFields());
+        var read = () => UnitPlanCodec.Decode([bytes], new UnreadMethods(), new UnreadFields());
 
         if (damage == "trailing")
             Assert.Throws<InvalidDataException>(() => read());
@@ -358,37 +441,46 @@ public sealed class UnitPlanCodecTests
 
     // The plans a compile kept, read back, and the target it emitted against.
     private static (byte[] Kept, UnitPlans? Decoded, InstructionModuleTarget Used) Plans(TestAssets assets, string assembly,
-        string entry, WasmTarget target, bool platformWorld = false)
-    {
-        const string Name = "plans";
-        var memory = new UnitStoreMemory();
-        var options = new CompilerOptions(assembly, [assets.CoreLib], entry, "Run", [], Target: target,
+        string entry, WasmTarget target, bool platformWorld = false) =>
+        Plans(PlanOptions(assets, assembly, entry, target, platformWorld));
+
+    private static CompilerOptions PlanOptions(TestAssets assets, string assembly, string entry, WasmTarget target, bool platformWorld) =>
+        new(assembly, [assets.CoreLib], entry, "Run", [], Target: target,
             WitPath: platformWorld ? Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0") : null,
             WitWorld: platformWorld ? "netwasm:platform/platform@1.0.0" : null,
             Optimization: FinalWasmOptimization.O0,
             ReferenceAssemblyAliases: ImmutableDictionary<string, string>.Empty.Add("System.Private.CoreLib", "NetWasm.CoreLib"))
         {
-            IntermediateOutputPath = Name,
+            IntermediateOutputPath = PlansName,
             CompiledUnits = true,
         };
+
+    private static (byte[] Kept, UnitPlans? Decoded, InstructionModuleTarget Used) Plans(CompilerOptions options)
+    {
+        var memory = new UnitStoreMemory();
         var services = new ServiceCollection().AddNetWasmCompiler();
         services.UseUnitMemory(memory);
         CapturingUnitStates? captured = null;
         services.Replace(ServiceDescriptor.Singleton<ICompiledUnitStateFactory>(provider =>
             captured = new(ActivatorUtilities.CreateInstance<CompiledUnitStateFactory>(provider))));
         using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(provider, options);
         var used = captured?.Last?.Target;
         Assert.NotNull(used);
 
-        var kept = memory.Kept(Name);
+        var kept = memory.Kept(PlansName);
         Assert.NotNull(kept);
         using var lease = provider.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath,
             options.ReferencePaths, options.ReferenceAssemblyAliases);
         var methods = provider.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot);
         var fields = provider.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
-        return (kept.Plans.ToArray(), UnitPlanCodec.Decode(kept.Plans, methods, fields), used);
+        return (Joined(kept.Plans), UnitPlanCodec.Decode(kept.Plans, methods, fields), used);
     }
+
+    private static byte[] Encoded(InstructionModuleTarget target, NetWasm.Compiler.Core.IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program, UnitKeptLayouts layouts,
+        NetWasm.Compiler.Core.Numbering.ProgramNumbers numbers) => Joined(UnitPlanCodec.Encode(target, runtimeObjects, program, layouts, numbers, new UnitPlanMemoryPolicy()));
+
+    private static byte[] Joined(ImmutableArray<ReadOnlyMemory<byte>> pieces) => [.. pieces.SelectMany(static piece => piece.ToArray())];
 
     private sealed class UnreadMethods : IMethodRepository
     {

@@ -57,8 +57,9 @@ evidence of support.
   WASI's asynchronous operations on hosts that can suspend (Wasmtime, Spin,
   wasmCloud, NetWasm's Node.js launcher). In a JavaScript host that cannot
   suspend the guest, such as a `JsModule`'s page or worker, a call that must
-  wait for I/O (`Console.ReadLine`, a synchronous socket call) throws
-  `PlatformNotSupportedException`; use the async API there. File APIs never wait in NetWasm's JavaScript hosts; managed threads,
+  wait for I/O (a synchronous socket call) throws
+  `PlatformNotSupportedException`; use the async API there. Standard input is
+  empty in a page and a worker. File APIs never wait in NetWasm's JavaScript hosts; managed threads,
   shared-heap workers, a thread pool, `Task.Run` parallelism, blocking waits on
   a task and shared-memory/atomic threading semantics are not.
 - User-defined WIT functions may be `async func`, bound to `Task`; `stream<T>`

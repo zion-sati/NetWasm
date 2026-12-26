@@ -27,7 +27,9 @@ internal sealed class RuntimeGenericArgumentMetadataBuilder(
         var typeIds = _state.PendingTypeFacts.ToDictionary(
             facts => facts.Identity,
             facts => facts.TypeId);
-        var nextTypeId = typeIds.Values.DefaultIfEmpty(0).Max() + 1;
+        // In a program that takes the place of a running one, a type keeps the number that one gave it.
+        var running = _program.Numbers.Types;
+        var nextTypeId = typeIds.Values.Concat(running.Values.Select(static number => number.TypeId)).DefaultIfEmpty(0).Max() + 1;
         var existingFactsCount = _state.PendingTypeFacts.Count;
         for (int index = 0; index < existingFactsCount; index++)
         {
@@ -50,7 +52,7 @@ internal sealed class RuntimeGenericArgumentMetadataBuilder(
                             $"runtime generic argument '{argument.Identity}' has no type descriptor"));
                     }
 
-                    typeId = nextTypeId++;
+                    typeId = running.TryGetValue(argument.Identity.CanonicalName, out var kept) ? kept.TypeId : nextTypeId++;
                     typeIds.Add(argument.Identity, typeId);
                     _state.MetadataTypeDescriptors.Add(new(argument.Identity, typeId)
                     {

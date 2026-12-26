@@ -21,9 +21,8 @@ public sealed class ReachableProgramReductionChainTests
         Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain([], null!));
         Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([null!], []));
         Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([], [null!]));
-        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([], [[null!]]));
         var reducer = new RecordingReducer(Nothing);
-        var chain = AsReducer(new ReachableProgramReductionChain([reducer], [[reducer]]));
+        var chain = AsReducer(new ReachableProgramReductionChain([reducer], [reducer]));
         var program = ConstantArgumentProgramReducerTests.Program(ConstantArgumentProgramReducerTests.Managed());
 
         Assert.Throws<ArgumentNullException>(() => chain.Reduce(null!, ReachabilityRoots.Empty));
@@ -46,7 +45,7 @@ public sealed class ReachableProgramReductionChainTests
         var second = new RecordingReducer(result);
         var third = new RecordingReducer(Nothing);
         var optimization = new RecordingReducer(Nothing);
-        var chain = AsReducer(new ReachableProgramReductionChain([first, second, third], [[optimization]]));
+        var chain = AsReducer(new ReachableProgramReductionChain([first, second, third], [optimization]));
 
         Assert.Equal(result, chain.Reduce(program, ReachabilityRoots.Empty));
         Assert.Equal(1, first.Calls);
@@ -63,7 +62,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), Folded()));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[first, second]])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal([Name(one), Name(two)], merged.Keys.Order(StringComparer.Ordinal));
     }
@@ -79,28 +78,10 @@ public sealed class ReachableProgramReductionChainTests
         var first = new WaitingReducer(bothStarted, Nothing.Add(Name(one), Folded()));
         var second = new WaitingReducer(bothStarted, Nothing.Add(Name(two), Folded()));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[first, second]])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.True(first.SawBoth && second.SawBoth);
         Assert.Equal([Name(one), Name(two)], merged.Keys.Order(StringComparer.Ordinal));
-    }
-
-    // A stage runs before the next: what its optimizations publish (an inlining choice) is there when the next stage's
-    // analyses run, and the stages' changes merge in order.
-    [Fact]
-    public void AStageRunsBeforeTheNext()
-    {
-        var (program, one, two) = TwoMethods();
-        var published = false;
-        var choosing = new ActingReducer(() => published = true, Nothing.Add(Name(one), Folded()));
-        var reading = new ActingReducer(() => Assert.True(published), Nothing.Add(Name(two), Folded()));
-        var other = new RecordingReducer(Nothing);
-
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[choosing], [reading, other]]))
-            .Reduce(program, ReachabilityRoots.Empty);
-
-        Assert.Equal([Name(one), Name(two)], merged.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(1, other.Calls);
     }
 
     // A later optimization's change to a method an earlier one changed waits for the next round, which sees the
@@ -113,7 +94,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), earlier));
         var second = new RecordingReducer(Nothing.Add(Name(one), Folded(2)));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[first, second]])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Same(earlier, Assert.Single(merged).Value);
     }
@@ -129,9 +110,36 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), callsTwice ? Calls(2) : Calls(1)));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[first, second]])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(Name(one), Assert.Single(merged).Key);
+    }
+
+    // So does one that reads a field, tests a type or copies an array's data where its old body did not.
+    [Theory]
+    [MemberData(nameof(NewReferences))]
+    public void ALaterChangeThatNamesSomethingNewWaits(CilOperation operation, CilOperand operand)
+    {
+        var (program, one, two) = TwoMethods();
+        var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
+        var second = new RecordingReducer(Nothing.Add(Name(two), Body(Instruction(0, operation, operand), Instruction(1, CilOperation.Return))));
+
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal(Name(one), Assert.Single(merged).Key);
+    }
+
+    public static TheoryData<CilOperation, CilOperand> NewReferences()
+    {
+        var number = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var assembly = new AssemblyIdentity("Fields");
+        var field = new FieldInstanceModel(new(new(assembly, 0x04000001), new(assembly, 0x02000001), "Value", number, true), number, number);
+        return new()
+        {
+            { CilOperation.LoadStaticField, new CilOperand.FieldInstance(field) },
+            { CilOperation.GetObjectType, new CilOperand.ExactType(number) },
+            { CilOperation.InitializeArrayData, new CilOperand.ArrayInitializerData(field) },
+        };
     }
 
     // A later change that keeps the calls its old body made shares the round.
@@ -142,7 +150,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), Calls(1)));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[first, second]])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(2, merged.Count);
     }
@@ -158,7 +166,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(unknownMethod ? "Unknown::Method" : Name(one), unknownMethod ? Folded() : Calls(1)));
         var second = new RecordingReducer(Nothing.Add(Name(two), Folded()));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [[first, second]])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(unknownMethod ? "Unknown::Method" : Name(one), Assert.Single(merged).Key);
         Assert.Equal(1, second.Calls);
@@ -201,15 +209,6 @@ public sealed class ReachableProgramReductionChainTests
     }
 
     private static IReachableProgramReducer AsReducer(IReachableProgramReducer reducer) => reducer;
-
-    private sealed class ActingReducer(Action act, ImmutableDictionary<string, CilMethodBody> result) : IReachableProgramReducer
-    {
-        public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
-        {
-            act();
-            return result;
-        }
-    }
 
     private sealed class WaitingReducer(CountdownEvent started, ImmutableDictionary<string, CilMethodBody> result)
         : IReachableProgramReducer

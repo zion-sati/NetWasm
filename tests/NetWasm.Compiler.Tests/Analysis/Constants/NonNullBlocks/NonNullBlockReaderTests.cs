@@ -74,6 +74,29 @@ public sealed class NonNullBlockReaderTests
     }
 
     [Fact]
+    public void ACallAndATypeReadOnAReferenceNotNullAreRecorded()
+    {
+        var read = Op(CilOperation.GetObjectType);
+        var call = Op(CilOperation.CallVirtual, new CilOperand.MethodInstance(Method(2, NonNullTestSupport.Void, isStatic: false)));
+        var (outcome, _) = Read([New(Owner), read, Pop(), Null(), read, Pop(), New(Owner), call, Null(), call, Ret()]);
+
+        Assert.Equal([1, 7], outcome.ProvenReceivers!);
+    }
+
+    // A delegate over an instance method throws when its target is null.
+    [Fact]
+    public void ANewDelegatesTargetIsRecordedWhereItIsNotNull()
+    {
+        var address = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
+        var function = Op(CilOperation.LoadFunction, new CilOperand.MethodInstance(Method(2)));
+        var delegateMade = New(Owner, [NonNullTestSupport.Object, address]);
+        var (outcome, _) = Read([New(Owner), function, delegateMade, Null(), function, delegateMade, New(Owner), New(Owner),
+            New(Owner, [NonNullTestSupport.Object, NonNullTestSupport.Object]), Pop(), Pop(), Pop(), Ret()]);
+
+        Assert.Equal([2], outcome.ProvenReceivers!);
+    }
+
+    [Fact]
     public void AnArgumentNoCallerPassesNullIsNotNullAndAnotherMayBe()
     {
         var (outcome, _) = Read([Arg(0), Arg(1), Branch(CilOperation.Branch, 3), Pop(), Pop(), Ret()],

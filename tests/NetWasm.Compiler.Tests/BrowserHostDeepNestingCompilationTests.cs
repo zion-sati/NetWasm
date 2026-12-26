@@ -4,11 +4,11 @@
 using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -319,14 +319,13 @@ public sealed class BrowserHostDeepNestingCompilationTests
         var registrations = new ServiceCollection().AddNetWasmCompiler();
         registrations.Replace(ServiceDescriptor.Singleton(new CompilerParallelism(1, ThreadsAvailable: false)));
         using var services = registrations.BuildServiceProvider();
-        var compiler = services.GetRequiredService<INetWasmCompiler>();
         CompilationResult? result = null;
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                result = compiler.Compile(options);
+                result = NetWasmCompiler.Compile(services, options);
             }
             catch (Exception exception)
             {

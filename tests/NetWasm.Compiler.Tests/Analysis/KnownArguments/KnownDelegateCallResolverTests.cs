@@ -39,6 +39,20 @@ public sealed class KnownDelegateCallResolverTests
         Assert.Equal(1, types.Finds);
     }
 
+    // A value type's target is unboxed into a reference, which null cannot stand for.
+    [Fact]
+    public void AMethodThatNeverReadsItsTargetNeedsNone()
+    {
+        var closed = Method("Closed", 51, 3);
+        var instance = Method("Instance", 52, 2, isStatic: false, declaringType: Square);
+        var valueInstance = Method("ValueInstance", 53, 2, isStatic: false, declaringType: Point);
+        var resolver = Resolver(new Types(), closed, instance, valueInstance);
+
+        Assert.Equal(new KnownDelegateCall(closed, Target, ReadsTarget: false), resolver.Resolve(Bound(closed), Invoke));
+        Assert.Equal(new KnownDelegateCall(instance, Target, ReadsTarget: false), resolver.Resolve(Bound(instance), Invoke));
+        Assert.Equal(new KnownDelegateCall(valueInstance, Target, Point), resolver.Resolve(Bound(valueInstance), Invoke));
+    }
+
     [Theory]
     [InlineData("NotInvoke")]
     [InlineData("NoBody")]
@@ -78,15 +92,17 @@ public sealed class KnownDelegateCallResolverTests
         var bindings = Bindings();
         var handled = new CompilerHandledCallClassifier(new Intrinsics());
         var nullables = new NullableTypeResolver();
+        var receivers = new Receivers();
         var types = new Types();
         var fields = new Fields();
 
-        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(null!, bindings, handled, nullables, types, fields));
-        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, null!, handled, nullables, types, fields));
-        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, null!, nullables, types, fields));
-        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, null!, types, fields));
-        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, nullables, null!, fields));
-        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, nullables, types, null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(null!, bindings, handled, nullables, receivers, types, fields));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, null!, handled, nullables, receivers, types, fields));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, null!, nullables, receivers, types, fields));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, null!, receivers, types, fields));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, nullables, null!, types, fields));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, nullables, receivers, null!, fields));
+        Assert.Throws<ArgumentNullException>(() => new KnownDelegateCallResolver(methods, bindings, handled, nullables, receivers, types, null!));
         var resolver = Resolver(types);
         Assert.Throws<ArgumentNullException>(() => resolver.Resolve(null!, Invoke));
         Assert.Throws<ArgumentNullException>(() => resolver.Resolve(Bound(Method("Open", 50, 2)), null!));
@@ -94,11 +110,17 @@ public sealed class KnownDelegateCallResolverTests
 
     private static KnownDelegateObject Bound(MethodInstanceModel method) => new(Comparison, method);
 
-    private static KnownDelegateCallResolver Resolver(Types types) =>
-        new(new DelegateMethods(), Bindings(), new CompilerHandledCallClassifier(new Intrinsics()), new NullableTypeResolver(), types,
-            new Fields());
+    private static KnownDelegateCallResolver Resolver(Types types, params MethodInstanceModel[] unread) =>
+        new(new DelegateMethods(), Bindings(), new CompilerHandledCallClassifier(new Intrinsics()), new NullableTypeResolver(),
+            new Receivers(unread), types, new Fields());
 
     private static DelegateBindingPlanner Bindings() => new(new NoRelationships(), new ManagedMethodIdentityFactory());
+
+    // Every method but the ones given reads its first argument.
+    private sealed class Receivers(params MethodInstanceModel[] unread) : IFirstArgumentReadDetector
+    {
+        public bool Reads(MethodInstanceModel method) => !unread.Contains(method);
+    }
 
     // Every value of the kit's methods is an object, so each binds by identity and needs no relationship.
     private sealed class NoRelationships : ITypeRelationshipClassifier
@@ -111,7 +133,7 @@ public sealed class KnownDelegateCallResolverTests
     {
         internal int Finds { get; private set; }
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Finds++;
             Assert.Equal("System.Delegate", fullName);

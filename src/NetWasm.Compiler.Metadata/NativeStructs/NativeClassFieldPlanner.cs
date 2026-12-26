@@ -32,7 +32,15 @@ internal sealed class NativeClassFieldPlanner : INativeFieldPlanner
             return null;
         }
         if (PointerKind(type) is { } kind)
+        {
+            // Desktop .NET refuses a generic delegate type.
+            if (kind == NativeReferenceKind.Delegate && type.Shape == CliTypeShape.GenericInstantiation)
+            {
+                pass.Rejected = true;
+                return null;
+            }
             return field.Planned(pass.PointerSize, pass.PointerSize, new(kind));
+        }
         // A class without layout, or an interface, is a field desktop .NET rejects; a formatted class embeds inline, at
         // its own layout's size and alignment.
         if (_structs.Describe(type) is not { Definition: var described })
@@ -49,15 +57,12 @@ internal sealed class NativeClassFieldPlanner : INativeFieldPlanner
 
     private NativeReferenceKind? PointerKind(CliTypeIdentity type)
     {
-        for (var ancestor = _baseTypes.GetBaseType(type); ancestor is not null; ancestor = _baseTypes.GetBaseType(ancestor))
+        for (CliTypeIdentity? ancestor = type; ancestor is not null; ancestor = _baseTypes.GetBaseType(ancestor))
         {
-            if (ancestor.FullName == "System.MulticastDelegate")
-                return NativeReferenceKind.Delegate;
-        }
-        for (CliTypeIdentity? handle = type; handle is not null; handle = _baseTypes.GetBaseType(handle))
-        {
-            switch (handle.FullName)
+            switch (ancestor.FullName)
             {
+                case "System.Delegate" or "System.MulticastDelegate":
+                    return NativeReferenceKind.Delegate;
                 case "System.Runtime.InteropServices.SafeHandle":
                     return NativeReferenceKind.SafeHandle;
                 case "System.Runtime.InteropServices.CriticalHandle":

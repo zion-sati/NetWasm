@@ -1,0 +1,6 @@
+{
+  "wasm32": { "HostBehaviorServices": "true" },
+  "wasm64": { "HostBehaviorServices": "true", "NetWasmTarget": "wasm64" },
+  "plain": {},
+  "own": { "HostBehaviorServices": "true", "HostBehaviorOwn": "true" }
+}

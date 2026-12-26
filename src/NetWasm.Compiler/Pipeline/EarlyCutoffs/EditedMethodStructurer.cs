@@ -22,8 +22,10 @@ internal sealed class EditedMethodStructurer(
     {
         ArgumentNullException.ThrowIfNull(analyzed);
         ArgumentNullException.ThrowIfNull(preparation);
-        var bodies = analyzed.Methods.ToDictionary(method => method.Method.Definition.Key, method => method.Body);
-        var lowering = _programs.Build(bodies, ImmutableDictionary<string, ManagedMethodBody>.Empty,
+        var lowering = _programs.Build(
+            analyzed.Methods.Where(static method => !method.Method.IsConstructed).ToDictionary(static method => method.Method.Definition.Key, static method => method.Body),
+            analyzed.Methods.Where(static method => method.Method.IsConstructed)
+                .ToDictionary(static method => method.Method.CanonicalName, static method => method.Body, StringComparer.Ordinal),
             preparation.OptimizationSettings.BranchPrefixDuplication, preparation.OptimizationSettings.DispatcherElimination);
         _invariants.Validate(symbols, lowering);
         return lowering;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -17,6 +18,8 @@ internal sealed class StaticInitializerFunctionEmitter(
 {
     public byte[] Emit(StaticInitializerFunction initializer, StaticInitializerFunctionPlan plan)
     {
+        var failure = plan.Failure ??
+            throw new ArgumentException("The plan has no failure function to give a caught exception to.", nameof(plan));
         var output = writers.Create();
         var code = output.Instructions;
         const int state = 0;
@@ -41,7 +44,7 @@ internal sealed class StaticInitializerFunctionEmitter(
         addresses.Emit(code, initializer.GuardAddress);
         Constant(1);
         Store();
-        addresses.Emit(code, plan.CatchMetadataAddress);
+        addresses.Emit(code, failure.CatchMetadataAddress);
         Constant(1);
         Call(RuntimeImportSymbol.ExceptionFrameEnter);
         Local(WasmOpcodes.LocalSet, frame);
@@ -71,7 +74,7 @@ internal sealed class StaticInitializerFunctionEmitter(
         addresses.Emit(code, initializer.GuardAddress);
         Local(WasmOpcodes.LocalGet, exception);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
-            WasmInstructionOperand.Unsigned((uint)plan.FailureFunctionIndex)));
+            WasmInstructionOperand.Unsigned((uint)failure.FunctionIndex)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
         End();
         return output.Snapshots.Read();

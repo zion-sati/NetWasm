@@ -61,8 +61,9 @@ internal sealed class TypeTestInstructionEmitter(
                 returnNullOnFailure, request.Context.ManagedThrowFunction, request.Target.RuntimeImportSelection);
             return;
         }
-        var runs = Runs(site, out var shared);
-        if (returnNullOnFailure && shared.Count == 0)
+        var (runs, shared) = request.Target.TypeTests.Required(site.TargetType.CanonicalName);
+        // The checked mode stops at any access of address 0, so its tests keep the guard.
+        if (returnNullOnFailure && shared.IsEmpty && !request.Target.RuntimeImportSelection.IncludeCheckedAccess)
         {
             EmitUnguardedInstanceTest(code, request.Context, valueLocal, runs);
             return;
@@ -71,7 +72,7 @@ internal sealed class TypeTestInstructionEmitter(
         EmitReferenceEqualZero(code);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        if (runs.Count == 0 && shared.Count == 0)
+        if (runs.IsEmpty && shared.IsEmpty)
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
         }
@@ -81,24 +82,23 @@ internal sealed class TypeTestInstructionEmitter(
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, (uint)(0))));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeId)));
-            if (runs.Count == 0)
+            if (runs.IsEmpty)
             {
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
             }
             else
             {
-                EmitMembership(code, typeId, runs, 0, runs.Count);
+                EmitMembership(code, typeId, runs, 0, runs.Length);
             }
             // A shared array matches where the element in its header does, which the runtime checks.
             foreach (var sharedTypeId in shared)
             {
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeId)));
-                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(sharedTypeId)));
+                code.Write(WasmInstruction.Constant(sharedTypeId, wide: false));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(0x7f)));
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)valueLocal)));
-                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(
-                    typeLayouts.GetObjectLayout(nullableTypes.Resolve(site.TargetType) ?? site.TargetType).TypeId)));
+                code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(nullableTypes.Resolve(site.TargetType) ?? site.TargetType).TypeId, wide: false));
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(
                     runtimeImports.Resolve(RuntimeImportSymbol.IsAssignableShared, request.Target.RuntimeImportSelection)))));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
@@ -122,9 +122,9 @@ internal sealed class TypeTestInstructionEmitter(
     // keeps the guard, as null passes it without a throw, and so does a test that asks the runtime about a shared array,
     // which reads through the object.
     private void EmitUnguardedInstanceTest(
-        IWasmInstructionWriter code, MethodEmissionContext context, int valueLocal, List<(int First, int Last)> runs)
+        IWasmInstructionWriter code, MethodEmissionContext context, int valueLocal, ImmutableArray<TypeRun> runs)
     {
-        if (runs.Count == 0)
+        if (runs.IsEmpty)
         {
             EmitFailedTest(code, valueLocal, returnNullOnFailure: true, context.ManagedThrowFunction);
             return;
@@ -135,64 +135,9 @@ internal sealed class TypeTestInstructionEmitter(
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeId)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
         addresses.Emit(code, 0);
-        EmitMembership(code, typeId, runs, 0, runs.Count);
+        EmitMembership(code, typeId, runs, 0, runs.Length);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Select));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
-    }
-
-    // The matching type ids as runs of consecutive ids, in order. The ids from
-    // the target's through its last subtype's are the types derived from it,
-    // so where matching ids fall among them that interval is one run: a type
-    // in it that the program never allocates is never an object's type, and
-    // would match if it were. Matches outside it, by array covariance or
-    // variance, keep their own runs.
-    //
-    // A shared array (SharedArrayShapes) may match only by the element in its header, so its id joins no run unless
-    // the target's subtype interval holds it; the rest are returned in shared for the runtime to check.
-    private List<(int First, int Last)> Runs(TypeTestSiteModel site, out List<int> shared)
-    {
-        // Layouts are asked in the order the unit records them: the unshared types', the target's, the shared types'.
-        var matches = new List<(int First, int Last)>(site.MatchingTypes.Length + 1);
-        List<CliTypeIdentity>? sharedTypes = null;
-        foreach (var type in site.MatchingTypes)
-        {
-            if (SharedArrayShapes.IsShared(type))
-            {
-                (sharedTypes ??= []).Add(type);
-                continue;
-            }
-            var id = typeLayouts.GetObjectLayout(type).TypeId;
-            matches.Add((id, id));
-        }
-        var target = nullableTypes.Resolve(site.TargetType) ?? site.TargetType;
-        var interval = (First: 1, Last: 0);
-        if (typeLayouts.GetObjectLayout(target, out var layout) && layout.LastSubtypeId >= layout.TypeId &&
-            matches.Exists(match => match.First >= layout.TypeId && match.First <= layout.LastSubtypeId))
-        {
-            interval = (layout.TypeId, layout.LastSubtypeId);
-            matches.Add(interval);
-        }
-        shared = [];
-        foreach (var type in sharedTypes ?? [])
-        {
-            var id = typeLayouts.GetObjectLayout(type).TypeId;
-            if (id < interval.First || id > interval.Last) shared.Add(id);
-        }
-        // Sorted by first id, the matches merge into the same runs whatever order equal starts take.
-        matches.Sort(static (left, right) => left.First.CompareTo(right.First));
-        var runs = new List<(int First, int Last)>();
-        foreach (var (first, last) in matches)
-        {
-            if (runs.Count != 0 && first <= runs[^1].Last + 1)
-            {
-                runs[^1] = (runs[^1].First, Math.Max(runs[^1].Last, last));
-            }
-            else
-            {
-                runs.Add((first, last));
-            }
-        }
-        return runs;
     }
 
     // An interface or a widely derived class matches many types, so a test
@@ -202,23 +147,23 @@ internal sealed class TypeTestInstructionEmitter(
     private const int LinearRuns = 4;
 
     private static void EmitMembership(
-        IWasmInstructionWriter code, int typeId, List<(int First, int Last)> runs, int start, int end)
+        IWasmInstructionWriter code, int typeId, ImmutableArray<TypeRun> runs, int start, int end)
     {
         if (end - start <= LinearRuns)
         {
             for (var index = start; index < end; index++)
             {
-                var (first, last) = runs[index];
+                var (first, last, isOneType) = runs[index];
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeId)));
-                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(first)));
-                if (first == last)
+                code.Write(WasmInstruction.Constant(first, wide: false));
+                if (isOneType)
                 {
                     code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
                 }
                 else
                 {
                     code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Subtract));
-                    code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(last - first + 1)));
+                    code.Write(WasmInstruction.LengthConstant(first, last, wide: false));
                     code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
                 }
                 if (index != start)
@@ -230,7 +175,7 @@ internal sealed class TypeTestInstructionEmitter(
         }
         var middle = start + (end - start) / 2;
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeId)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(runs[middle].First)));
+        code.Write(WasmInstruction.Constant(runs[middle].First, wide: false));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(0x7f)));
         EmitMembership(code, typeId, runs, start, middle);
@@ -256,7 +201,7 @@ internal sealed class TypeTestInstructionEmitter(
         var target = types.Resolve(instruction, method);
         var membershipTarget = nullableTypes.Resolve(target) ?? target;
         var targetTypeId = typeLayouts.GetObjectLayout(membershipTarget).TypeId;
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(targetTypeId)));
+        code.Write(WasmInstruction.Constant(targetTypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(selection.IsAssignable, selection)))));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));

@@ -29,13 +29,11 @@ internal sealed record RuntimeInitializationPlan
 
     public RuntimeImportSelection RuntimeImportSelection { get; }
 
+    public int? TypeCapacity { get; init; }
+
     public ImmutableArray<ModuleInitializerCall> ModuleInitializers { get; init; } = [];
 
     public int? NativeCallbackReadinessAddress { get; init; }
-
-    // Present when exports or host callbacks can re-enter the initializer; type, value-type
-    // and static-root registration then runs on the first entry only.
-    public int? StateRegistrationGuardAddress { get; init; }
 
     // The sidecar descriptor's address, which the initializer stores in the CoreLib word at
     // SidecarSlotAddress for CoreLib's sidecar readers.
@@ -49,6 +47,10 @@ internal sealed record RuntimeInitializationPlan
     // The generated function that readies the runtime state and runs no managed code. A
     // component's initialize export calls it during instantiation, which may not wait, while a
     // module initializer may wait as any entry's code may. Without module initializers it is
-    // the function every entry calls.
+    // the function every entry calls. With a startup snapshot the build runs that function,
+    // and this one resumes from what it left.
     public int? StateInitializerFunctionIndex { get; init; }
+
+    // The generated function the build evaluates for a startup snapshot; null without one.
+    public int? StartupSnapshotFunctionIndex { get; init; }
 }

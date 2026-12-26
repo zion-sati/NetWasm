@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NetWasmManagedError } from "./managed-errors.mjs";
+import { NetWasmExitError, NetWasmManagedError } from "./managed-errors.mjs";
 import { createWorkerSessionDispatcher } from "./worker-session-dispatcher.mjs";
 
 function fixture(overrides = {}) {
@@ -116,6 +116,13 @@ test("classifies managed failures, traps and host failures", async () => {
       assert.equal(state.messages[0].error.stack, null);
     }
   }
+});
+
+test("a call that ended the program fails with the exit code", async () => {
+  const state = fixture({ exports: { fail() { throw new NetWasmExitError(3); } } });
+  await state.dispatcher.receive(invoke({ operation: "fail", arguments: [] }));
+  assert.equal(state.messages[0].error.category, "hostFailure");
+  assert.equal(state.messages[0].error.exitCode, 3);
 });
 
 test("sends clone-safe managed payloads and accepts later invocations", async () => {

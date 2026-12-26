@@ -180,9 +180,8 @@ there:
 import { createWorker } from "./browser/workers/ReportWorker/ReportWorker.worker-client.mjs";
 ```
 
-The page and its JSExport workers then load the NetWasm JavaScript runtime
-from the same `browser/netwasm.runtime.*.mjs` files, so the browser downloads
-it once. A worker published on its own carries its own copy.
+The page and each JSExport worker have their own small host, with only the
+JavaScript that their own program needs.
 
 ## Execution boundary
 

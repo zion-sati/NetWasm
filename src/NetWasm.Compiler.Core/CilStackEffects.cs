@@ -38,6 +38,7 @@ public static class CilStackEffects
         CilOperation.StoreArrayElement or CilOperation.StoreArrayElementReference => (3, 0),
         CilOperation.Select => (3, 1),
         CilOperation.ShuffleConstant => (1, 1),
+        CilOperation.ShufflePairConstant => (2, 1),
         // A rectangular array's members take one index per dimension, and its bounded constructor a lower bound and a
         // length per dimension; the operand is the array type.
         CilOperation.LoadRectangularArrayElement or CilOperation.LoadRectangularArrayElementAddress

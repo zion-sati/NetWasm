@@ -92,6 +92,8 @@ namespace System.Runtime.InteropServices
                 : Delays().Add(continuation, delayNanoseconds);
         }
 
+        internal CommandWorldDelay? EarliestDelay(Func<Action, bool> matches) => _delays?.Earliest(matches);
+
         private CommandWorldDelays Delays()
         {
             if (_delays is null)
@@ -170,10 +172,35 @@ namespace System.Runtime.InteropServices
             return work;
         }
 
+        // A subtask that has not returned: it joins the waitable set until it does, and the continuation receives its
+        // final state.
+        internal CommandWorldWork TrackSubtask(Action<int> onReturned, int subtask)
+        {
+            if (onReturned == null)
+            {
+                throw new ArgumentNullException();
+            }
+
+            if (subtask == CommandWorldWork.NoWaitable)
+            {
+                throw new ArgumentOutOfRangeException();
+            }
+
+            var waiting = new CommandWorldWork(this, () => onReturned(Returned), subtask);
+            if (_set == 0)
+            {
+                _set = _createSet.Create();
+            }
+
+            _join.Join(subtask, _set);
+            _waiting.Add(subtask, waiting);
+            return waiting;
+        }
+
         // A stream or future end with a copy in progress: it joins the waitable set until the
         // copy's event, whose payload (the count copied and how the copy ended) the continuation
         // receives. The end stays open.
-        internal IPlatformSchedule TrackCopy(Action<uint> onCopied, int waitable)
+        internal CommandWorldWork TrackCopy(Action<uint> onCopied, int waitable)
         {
             if (onCopied == null)
             {
@@ -325,7 +352,7 @@ namespace System.Runtime.InteropServices
                 if (++_workSinceFinalizers == WorkBetweenFinalizers)
                 {
                     _workSinceFinalizers = 0;
-                    GCFinalizerRuntime.RunQueuedBetweenWork();
+                    GCFinalizerRuntime.RunQueued();
                 }
             }
         }
@@ -347,6 +374,39 @@ namespace System.Runtime.InteropServices
                     _drop.Drop(work.Waitable);
                 }
             }
+        }
+
+        // Cancels a subtask, whose continuation then never runs, and returns its final state. One whose event has come
+        // returned: the host knows it no longer.
+        internal int CancelSubtask(CommandWorldWork work)
+        {
+            if (!StopWaiting(work))
+            {
+                return Returned;
+            }
+
+            var state = _cancel.Cancel(work.Waitable);
+            _drop.Drop(work.Waitable);
+            return state;
+        }
+
+        // Cancels a copy, whose continuation then never runs, and returns its result: the one its event brought, if it
+        // has come, since the end then has no copy left to cancel.
+        internal int CancelCopy(CommandWorldWork work, Func<int> cancelCopy) =>
+            StopWaiting(work) ? cancelCopy() : unchecked((int)work.Payload);
+
+        private bool StopWaiting(CommandWorldWork work)
+        {
+            work.TryStart();
+            // Its waitable may name newer work.
+            if (!_waiting.TryGetValue(work.Waitable, out var waiting) || waiting != work)
+            {
+                return false;
+            }
+
+            _waiting.Remove(work.Waitable);
+            _join.Join(work.Waitable, 0);
+            return true;
         }
 
         // Readies the work whose subtask returned (a subtask that has only started keeps waiting),

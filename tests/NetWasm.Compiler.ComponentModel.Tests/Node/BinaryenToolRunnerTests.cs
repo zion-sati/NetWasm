@@ -14,10 +14,13 @@ public sealed class BinaryenToolRunnerTests
         Path.Combine(Path.GetTempPath(), "binaryen", "bin", "wasm-opt"));
     private static readonly string WasmMergePath = Path.GetFullPath(
         Path.Combine(Path.GetTempPath(), "binaryen", "bin", "wasm-merge"));
+    private static readonly string WasmCtorEvalPath = Path.GetFullPath(
+        Path.Combine(Path.GetTempPath(), "binaryen", "bin", "wasm-ctor-eval"));
 
     [Theory]
     [InlineData(BinaryenToolIds.WasmOpt)]
     [InlineData(BinaryenToolIds.WasmMerge)]
+    [InlineData(BinaryenToolIds.WasmCtorEval)]
     public void RunSelectsExactScriptAndReturnsUnchangedResult(string toolId)
     {
         var expected = new ToolResult(7, "output", "error");
@@ -29,8 +32,7 @@ public sealed class BinaryenToolRunnerTests
 
         Assert.Same(expected, result);
         Assert.Equal(NodePath, node.Command!.NodePath);
-        Assert.Equal(toolId == BinaryenToolIds.WasmOpt ? WasmOptPath : WasmMergePath,
-            node.Command.ScriptPath);
+        Assert.Equal(PathOf(toolId), node.Command.ScriptPath);
         Assert.Equal(arguments.ToArray(), node.Command.Arguments.ToArray());
         Assert.Equal(1, node.CallCount);
     }
@@ -38,6 +40,7 @@ public sealed class BinaryenToolRunnerTests
     [Theory]
     [InlineData(BinaryenToolIds.WasmOpt)]
     [InlineData(BinaryenToolIds.WasmMerge)]
+    [InlineData(BinaryenToolIds.WasmCtorEval)]
     public void RunSelectsConfiguredNativeToolWithoutPortableRetry(string toolId)
     {
         var expected = new ToolResult(9, "", "native failure");
@@ -45,8 +48,7 @@ public sealed class BinaryenToolRunnerTests
         var processes = new RecordingExternalToolRunner(expected);
         var configuration = CreateConfiguration() with
         {
-            NativeTools = [new(toolId,
-                toolId == BinaryenToolIds.WasmOpt ? WasmOptPath : WasmMergePath)],
+            NativeTools = [new(toolId, PathOf(toolId))],
         };
         var runner = new BinaryenToolRunner(configuration, node, processes);
         var arguments = ImmutableArray.Create("input.wasm", "--output", "output.wasm");
@@ -54,9 +56,7 @@ public sealed class BinaryenToolRunnerTests
         var result = runner.Run(toolId, arguments);
 
         Assert.Same(expected, result);
-        Assert.Equal(
-            toolId == BinaryenToolIds.WasmOpt ? WasmOptPath : WasmMergePath,
-            processes.Executable);
+        Assert.Equal(PathOf(toolId), processes.Executable);
         Assert.Equal(arguments, processes.Arguments);
         Assert.Equal(1, processes.CallCount);
         Assert.Equal(0, node.CallCount);
@@ -99,6 +99,11 @@ public sealed class BinaryenToolRunnerTests
         Assert.Throws<ArgumentException>(() => new BinaryenToolRunner(
             CreateConfiguration() with { Scripts = [CreateScript(BinaryenToolIds.WasmOpt)] },
             node));
+        Assert.Throws<ArgumentException>(() => new BinaryenToolRunner(
+            CreateConfiguration() with
+            {
+                Scripts = [CreateScript(BinaryenToolIds.WasmOpt), CreateScript(BinaryenToolIds.WasmMerge)],
+            }, node));
     }
 
     [Fact]
@@ -110,17 +115,17 @@ public sealed class BinaryenToolRunnerTests
         Assert.Throws<ArgumentNullException>(() => new BinaryenToolRunner(
             CreateConfiguration() with
             {
-                Scripts = [null!, CreateScript(BinaryenToolIds.WasmMerge)],
+                Scripts = [null!, CreateScript(BinaryenToolIds.WasmMerge), CreateScript(BinaryenToolIds.WasmCtorEval)],
             }, node));
         Assert.Throws<ArgumentException>(() => new BinaryenToolRunner(
             CreateConfiguration() with
             {
-                Scripts = [duplicate, duplicate],
+                Scripts = [duplicate, duplicate, CreateScript(BinaryenToolIds.WasmCtorEval)],
             }, node));
         Assert.Throws<ArgumentException>(() => new BinaryenToolRunner(
             CreateConfiguration() with
             {
-                Scripts = [CreateScript("unknown"), CreateScript(BinaryenToolIds.WasmMerge)],
+                Scripts = [CreateScript("unknown"), CreateScript(BinaryenToolIds.WasmMerge), CreateScript(BinaryenToolIds.WasmCtorEval)],
             }, node));
     }
 
@@ -134,7 +139,8 @@ public sealed class BinaryenToolRunnerTests
     {
         var scripts = ImmutableArray.Create(
             new BinaryenToolScript(toolId, scriptPath),
-            CreateScript(BinaryenToolIds.WasmMerge));
+            CreateScript(BinaryenToolIds.WasmMerge),
+            CreateScript(BinaryenToolIds.WasmCtorEval));
 
         Assert.Throws<ArgumentException>(() => new BinaryenToolRunner(
             CreateConfiguration() with { Scripts = scripts },
@@ -214,11 +220,17 @@ public sealed class BinaryenToolRunnerTests
         [
             CreateScript(BinaryenToolIds.WasmOpt),
             CreateScript(BinaryenToolIds.WasmMerge),
+            CreateScript(BinaryenToolIds.WasmCtorEval),
         ]);
 
-    private static BinaryenToolScript CreateScript(string toolId) => new(
-        toolId,
-        toolId == BinaryenToolIds.WasmOpt ? WasmOptPath : WasmMergePath);
+    private static BinaryenToolScript CreateScript(string toolId) => new(toolId, PathOf(toolId));
+
+    private static string PathOf(string toolId) => toolId switch
+    {
+        BinaryenToolIds.WasmOpt => WasmOptPath,
+        BinaryenToolIds.WasmCtorEval => WasmCtorEvalPath,
+        _ => WasmMergePath,
+    };
 
     private sealed class RecordingNodeCommandRunner(ToolResult? result) :
         ISystemNodeCommandRunner

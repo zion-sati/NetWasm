@@ -67,11 +67,11 @@ internal sealed class PersistentBitSet
     internal bool Any(int start, int end) => start < end && Any(_root, _levels, 0, start, end);
 
     // This set without the numbers from start up to, but not including, end, each of which it held added to removed;
-    // this set itself where it held none of them.
-    internal PersistentBitSet Without(int start, int end, List<int> removed)
+    // this set itself where it held none of them. It keeps the ones spared holds, a set of the same capacity.
+    internal PersistentBitSet Without(int start, int end, List<int> removed, PersistentBitSet? spared = null)
     {
         ArgumentNullException.ThrowIfNull(removed);
-        return Rooted(Remove(_root, _levels, 0, start, end, removed));
+        return Rooted(Remove(_root, spared?._root, _levels, 0, start, end, removed));
     }
 
     private PersistentBitSet Rooted(object? root) => ReferenceEquals(root, _root) ? this : new(_levels, root);
@@ -154,7 +154,7 @@ internal sealed class PersistentBitSet
         return false;
     }
 
-    private static object? Remove(object? node, int level, long first, int start, int end, List<int> removed)
+    private static object? Remove(object? node, object? spared, int level, long first, int start, int end, List<int> removed)
     {
         if (node is null)
         {
@@ -163,7 +163,7 @@ internal sealed class PersistentBitSet
         if (level == 0)
         {
             var bits = ((Leaf)node).Bits;
-            var hit = bits & Mask(first, start, end);
+            var hit = bits & Mask(first, start, end) & ~(((Leaf?)spared)?.Bits ?? 0);
             if (hit == 0)
             {
                 return node;
@@ -179,7 +179,7 @@ internal sealed class PersistentBitSet
         object?[]? copy = null;
         for (var index = FirstChild(first, childSpan, start); index < Width && first + index * childSpan < end; index++)
         {
-            var child = Remove(children[index], level - 1, first + index * childSpan, start, end, removed);
+            var child = Remove(children[index], ((object?[]?)spared)?[index], level - 1, first + index * childSpan, start, end, removed);
             if (!ReferenceEquals(child, children[index]))
             {
                 (copy ??= (object?[])children.Clone())[index] = child;

@@ -597,7 +597,7 @@ public sealed class ValueObjectBlockMemoryEmitterTests
         var program = new FakeProgram();
         var layouts = new RecordingLayoutProvider(target, valueSize, valuesHoldReferences);
         return new ValueObjectBlockMemoryEmitter(layouts, layouts, CreateTypeOperands(program),
-            WasmRuntimeImports.CreateCatalog(),
+            new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), WasmRuntimeImports.CreateCatalog()),
             projections ?? new AddressTakenAggregateProjectionEmitter(layouts),
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(layouts)),
             new NullDereferenceCheckEmitter(exceptions ?? new RecordingExceptions(), new AddressInstructionEmitter(layouts), new ReceiverNullProver()));

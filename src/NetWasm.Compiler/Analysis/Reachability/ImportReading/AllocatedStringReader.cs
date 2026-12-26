@@ -14,7 +14,7 @@ internal sealed class AllocatedStringReader(ITypeFinder typeFinder) : IAllocated
 
     public void Read(ReachabilityRequirements into)
     {
-        var stringDefinition = _typeFinder.FindType("System.String");
+        var stringDefinition = _typeFinder.FindType("System.String", "a string that an import returns");
         into.Types.Add(stringDefinition.Key);
         into.AllocatedTypes.Add(CliTypeIdentity.Named(
             stringDefinition.Key.Assembly,

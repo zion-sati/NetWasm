@@ -75,6 +75,35 @@ public sealed class StackStorageTypeAnalyzerTests
         Assert.All(roots, root => Assert.True(map.Slots.ContainsKey(root)));
     }
 
+    // A call that cannot allocate, in a protected block, defers the object only the normal path reads, never an anchor.
+    [Fact]
+    public void AnAnchorIsNeverDeferred()
+    {
+        var repository = new Repository(4);
+        var scalar = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        repository.Methods[ProducerKey] = Method(ProducerKey, CliTypeIdentity.ManagedByReference(Pair));
+        var field = new FieldInstanceModel(new(FieldKey, PairKey, "First", scalar, false), Pair, scalar);
+        var method = Body(repository, Method(EntryKey, Void), [CliTypeIdentity.ManagedByReference(scalar), Reference],
+            [
+                I(0, CilOperation.Call, new CilOperand.Entity(ProducerKey)),
+                I(1, CilOperation.LoadFieldAddress, new CilOperand.FieldInstance(field)),
+                I(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+                I(3, CilOperation.Call, new CilOperand.Entity(CollectKey)),
+                I(4, CilOperation.LoadLocal, new CilOperand.Index(0)), I(5, CilOperation.Pop),
+                I(6, CilOperation.LoadLocal, new CilOperand.Index(1)), I(7, CilOperation.Pop),
+                I(8, CilOperation.Leave, new CilOperand.BranchTarget(11)),
+                I(9, CilOperation.Pop), I(10, CilOperation.Leave, new CilOperand.BranchTarget(11)),
+                I(11, CilOperation.Return),
+            ], [new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 9, 9, 2, OwnerKey, null)]);
+
+        var point = CreateRootAnalyzer(repository, throwsOnly: true).Analyze(new(method,
+            Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()))).Safepoints[3];
+
+        Assert.Contains(point.Roots, static root => root.Kind == RootSourceKind.StackStorageAnchor);
+        Assert.Contains(new RootSource(RootSourceKind.Local, 1), point.Deferrable);
+        Assert.DoesNotContain(point.Deferrable, static root => root.Kind == RootSourceKind.StackStorageAnchor);
+    }
+
     [Fact]
     public void MissingAllPathBackingEvidenceFailsBeforeAnchorPlanning()
     {
@@ -89,7 +118,7 @@ public sealed class StackStorageTypeAnalyzerTests
                 [new(CliTypeIdentity.ManagedByReference(scalar), false) { CapturedBackings = [Pair] }]), []));
         var anchors = new RecordingAnchorPlanner();
         var analyzer = new IRootMapAnalyzer[] { new RootMapAnalyzer(repository, storage,
-            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
+            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
         Assert.Throws<CompilerException>(() => analyzer.Analyze(new(method,
             Lookups.Of(new HashSet<EntityKey> { CollectKey }), Lookups.Of(new HashSet<string>()))));
         Assert.Equal(0, anchors.Calls);
@@ -118,7 +147,7 @@ public sealed class StackStorageTypeAnalyzerTests
         });
         var anchors = new RecordingAnchorPlanner();
         var analyzer = new IRootMapAnalyzer[] { new RootMapAnalyzer(repository, storage,
-            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
+            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
         Assert.Throws<CompilerException>(() => analyzer.Analyze(new(method,
             Lookups.Of(new HashSet<EntityKey> { CollectKey }), Lookups.Of(new HashSet<string>()))));
         Assert.Equal(0, anchors.Calls);
@@ -1109,7 +1138,7 @@ public sealed class StackStorageTypeAnalyzerTests
         var storage = new RecordingStorage();
         var analyzer = new[] { new RootMapAnalyzer(repository, storage, new StackStorageContinuationAnalyzerFactory().Create(),
             new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
-            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }
+            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }
             .Cast<IRootMapAnalyzer>().Single();
         Assert.Empty(analyzer.Analyze(new(method, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()))).Safepoints);
         Assert.Equal(0, storage.Calls);
@@ -1288,12 +1317,12 @@ public sealed class StackStorageTypeAnalyzerTests
         return analyzer.Analyze(method);
     }
 
-    private static IRootMapAnalyzer CreateRootAnalyzer(Repository repository) =>
+    private static IRootMapAnalyzer CreateRootAnalyzer(Repository repository, bool throwsOnly = false) =>
         new IRootMapAnalyzer[] { new RootMapAnalyzer(repository,
             new StackStorageTypeAnalyzer(repository, repository, repository, repository, new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
             new StackStorageContinuationAnalyzerFactory().Create(),
             new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
-            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
+            new CollectDecision(throwsOnly), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
 
     private static ManagedMethodBody Body(Repository repository, MethodDefinitionModel entry,
         ImmutableArray<CliTypeIdentity> locals, params CilInstruction[] instructions)
@@ -1321,9 +1350,10 @@ public sealed class StackStorageTypeAnalyzerTests
     private static MethodDefinitionModel Method(EntityKey key, CliTypeIdentity result, params CliTypeIdentity[] parameters) =>
         new(key, OwnerKey, "Method", true, new(result, [.. parameters]), 1);
 
-    private sealed class CollectDecision : IRootDecisionClassifier
+    // The call collects, or only throws what does on its way to a handler.
+    private sealed class CollectDecision(bool throwsOnly = false) : IRootDecisionClassifier
     {
-        public bool Decide(RootDecisionRequest request) => request.Instruction.Operand is CilOperand.Entity entity && entity.Key == CollectKey;
+        public bool Decide(RootDecisionRequest request) => !(throwsOnly && request.IgnoresHandlers) && request.Instruction.Operand is CilOperand.Entity entity && entity.Key == CollectKey;
     }
 
     private sealed class CallerRootsArguments : ICalleeArgumentRootingClassifier

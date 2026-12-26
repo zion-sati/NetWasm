@@ -53,13 +53,13 @@ public sealed class RangeInstructionStepperTests
 
     private static readonly RangeSlotPlan Plan = new(1, [R(0, 100), R(0, 100)]);
 
-    private static (IntegerRange?[] Slots, ImmutableList<RangeValue>.Builder Stack) Step(RangeInstructionStepper stepper,
-        CilInstruction instruction, IntegerRange?[]? slots = null, RangeSlotPlan? plan = null, params RangeValue[] stack)
+    private static (RangeSlots Slots, ImmutableList<RangeValue>.Builder Stack) Step(RangeInstructionStepper stepper,
+        CilInstruction instruction, RangeSlots? slots = null, RangeSlotPlan? plan = null, params RangeValue[] stack)
     {
-        slots ??= [R(1, 2), R(3, 4)];
+        var changed = new RangeSlotsBuilder(slots ?? [R(1, 2), R(3, 4)]);
         var builder = Stack(stack);
-        stepper.Step(instruction, slots, builder, Graph2, plan ?? Plan);
-        return (slots, builder);
+        stepper.Step(instruction, changed, builder, Graph2, plan ?? Plan);
+        return (changed.Slots, builder);
     }
 
     private static CilInstruction Instruction(int index) => Graph2.Graph.MethodBody.Instructions[index];

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Runtime.ExceptionServices;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
@@ -21,10 +22,28 @@ internal sealed class DifferentialCorpusRunner(
         var root = directories.Create();
         try
         {
+            var mismatches = new List<Exception>();
             foreach (var profile in profiles)
             {
                 var directory = Path.Combine(root, profile.ToString());
-                compiled.Run(compiler.Compile(fixture, profile, directory));
+                var compilation = compiler.Compile(fixture, profile, directory);
+                try
+                {
+                    compiled.Run(compilation);
+                }
+                catch (Exception mismatch) when (fixture.ReportAllMismatches && HoldsOnlyMismatches(mismatch))
+                {
+                    // The other profile's CIL is another program: its results say whether it is wrong as well.
+                    mismatches.Add(mismatch);
+                }
+            }
+            if (mismatches.Count == 1)
+            {
+                ExceptionDispatchInfo.Throw(mismatches[0]);
+            }
+            if (mismatches.Count > 1)
+            {
+                throw new AggregateException(mismatches).Flatten();
             }
             cleanup.Clean(root);
         }
@@ -34,4 +53,7 @@ internal sealed class DifferentialCorpusRunner(
             throw;
         }
     }
+
+    private static bool HoldsOnlyMismatches(Exception failure) => failure is CorpusOracleMismatchException ||
+        failure is AggregateException all && all.InnerExceptions.All(item => item is CorpusOracleMismatchException);
 }

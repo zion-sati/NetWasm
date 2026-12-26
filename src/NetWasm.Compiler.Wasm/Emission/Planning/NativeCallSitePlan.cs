@@ -20,7 +20,12 @@ internal sealed record NativeCallSiteUse(
 // The runtime function an unmanaged calli calls (issue 226): it takes the call's C ABI arguments
 // and then the function pointer, and calls the pointer through the native function table. The
 // native callback object defines one per physical signature.
-internal sealed record NativeCallTrampoline(string Symbol, WasmFunctionType Type, WasmFunctionIndex Index);
+internal sealed record NativeCallTrampoline(string Symbol, WasmFunctionType Type, WasmFunctionIndex Index)
+{
+    // The callback that gives the function a managed delegate's pointer stands for (NativeCallbackMethodPlan.RuntimeImportSymbol),
+    // which takes the trampoline's own arguments; null when no delegate of this signature becomes a pointer.
+    public string? DelegateStubFinder { get; init; }
+}
 
 // An unmanaged call-site signature's lowering, as a DllImport's, and the trampoline it calls.
 internal sealed record NativeCallSiteLowering(NativeAbiSignaturePlan Lowering, NativeCallTrampoline Trampoline);

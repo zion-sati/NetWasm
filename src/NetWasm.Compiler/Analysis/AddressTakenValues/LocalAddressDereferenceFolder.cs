@@ -9,10 +9,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.AddressTakenValues;
 
-internal interface ILocalAddressDereferenceFolder
-{
-    CilMethodBody Rewrite(CilMethodBody body);
-}
+internal interface ILocalAddressDereferenceFolder : IMethodRewriteRule;
 
 // A primitive, enum, vector or reference local or argument whose address is read or
 // written through in the same block, or past a branch around a throw such as an

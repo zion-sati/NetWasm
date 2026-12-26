@@ -57,12 +57,12 @@ internal sealed class TypeDescriptorBuilder(
 
     public void Build()
     {
-        foreach (var (type, layout) in _types.Objects.OrderBy(pair => pair.Value.TypeId))
+        foreach (var (type, layout) in _types.Objects.OrderBy(pair => pair.Value.TypeId.Value))
         {
             var typeIdentity = _identities.GetTypeIdentity(type);
             var descriptor = new TypeDescriptorLayout(
                 type,
-                layout.TypeId,
+                layout.TypeId.Value,
                 GetBaseTypeId(typeIdentity),
                 layout.Size,
                 layout.ReferenceOffsets,
@@ -77,7 +77,7 @@ internal sealed class TypeDescriptorBuilder(
             _state.PendingTypeFacts.Add(new PendingRuntimeTypeFacts(
                 typeIdentity,
                 _typeDefinitions.ResolveTypeIdentity(typeIdentity),
-                descriptor.TypeId));
+                descriptor.TypeId.Value));
         }
     }
 
@@ -91,6 +91,6 @@ internal sealed class TypeDescriptorBuilder(
             // ConstructedTypeDescriptorBuilder and retain their exact constructed base instead.
             return 0;
         }
-        return _objectLayouts.Resolve(baseType).TypeId;
+        return _objectLayouts.Resolve(baseType).TypeId.Value;
     }
 }

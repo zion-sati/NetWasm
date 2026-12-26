@@ -236,10 +236,14 @@ namespace System.Linq
 
             internal override EnumerableSorter<TElement> GetEnumerableSorter(EnumerableSorter<TElement>? next)
             {
-                // NetWasm's deterministic ordinal text profile intentionally does not expose
-                // culture-sensitive StringComparer instances. Retain Comparer<string>.Default,
-                // which delegates to the profile's ordinal string comparison.
+                // Special case the common use of string with default comparer. Comparer<string>.Default checks the
+                // thread's Culture on each call which is an overhead which is not required, because we are about to
+                // do a sort which remains on the current thread (and EnumerableSorter is not used afterwards).
                 IComparer<TKey> comparer = _comparer;
+                if (typeof(TKey) == typeof(string) && comparer == Comparer<string>.Default)
+                {
+                    comparer = (IComparer<TKey>)StringComparer.CurrentCulture;
+                }
 
                 EnumerableSorter<TElement> sorter = new EnumerableSorter<TElement, TKey>(_keySelector, comparer, _descending, next);
                 if (_parent is not null)
@@ -344,6 +348,8 @@ namespace System.Linq
                     _keys = keys;
                 }
 
+                // NetWasm deviation: .NET 11.0.1 does not await the next keys, so a ThenBy whose selector waits is compared
+                // before it has them and throws. Fixed in .NET after 11.0; drop this edit when a servicing release has it.
                 if (_next is not null)
                 {
                     await _next.ComputeKeysAsync(elements, count, cancellationToken);
@@ -374,9 +380,56 @@ namespace System.Linq
 
             protected override void QuickSort(int[] keys, int lo, int hi)
             {
-                // The NetWasm profile does not expose Type.IsValueType or Span.Sort.
-                // Use the upstream fallback comparer path, which preserves stable ordering.
-                Array.Sort(keys, lo, hi - lo + 1, this);
+#if NET
+                if (typeof(TKey).IsValueType && _next is null && _comparer == Comparer<TKey>.Default)
+                {
+                    // We can use Comparer<TKey>.Default.Compare and benefit from devirtualization and inlining.
+                    // We can also avoid extra steps to check whether we need to deal with a subsequent tie breaker (_next).
+                    new Span<int>(keys, lo, hi - lo + 1).Sort(!_descending ?
+                        Compare_DefaultComparer_NoNext_Ascending :
+                        Compare_DefaultComparer_NoNext_Descending);
+
+                    int Compare_DefaultComparer_NoNext_Ascending(int index1, int index2)
+                    {
+                        Debug.Assert(typeof(TKey).IsValueType);
+                        Debug.Assert(_comparer == Comparer<TKey>.Default);
+                        Debug.Assert(_next is null);
+                        Debug.Assert(!_descending);
+
+                        TKey[]? keys = _keys;
+                        Debug.Assert(keys is not null);
+
+                        int c = Comparer<TKey>.Default.Compare(keys[index1], keys[index2]);
+                        return
+                            c == 0 ? index1 - index2 : // ensure stability of sort
+                            c;
+                    }
+
+                    int Compare_DefaultComparer_NoNext_Descending(int index1, int index2)
+                    {
+                        Debug.Assert(typeof(TKey).IsValueType);
+                        Debug.Assert(_comparer == Comparer<TKey>.Default);
+                        Debug.Assert(_next is null);
+                        Debug.Assert(_descending);
+
+                        TKey[]? keys = _keys;
+                        Debug.Assert(keys is not null);
+
+                        int c = Comparer<TKey>.Default.Compare(keys[index2], keys[index1]);
+                        return
+                            c == 0 ? index1 - index2 : // ensure stability of sort
+                            c;
+                    }
+                }
+                else
+#endif
+                {
+#if NET
+                    new Span<int>(keys, lo, hi - lo + 1).Sort(Compare);
+#else
+                    Array.Sort(keys, lo, hi - lo + 1, this);
+#endif
+                }
             }
         }
     }

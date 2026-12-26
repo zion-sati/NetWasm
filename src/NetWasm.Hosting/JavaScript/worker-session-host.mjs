@@ -3,6 +3,7 @@
 
 import { describeFailureCause } from "./execution-result.mjs";
 import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
+import { NetWasmExitError } from "./managed-errors.mjs";
 import { createSessionCollection } from "./session-collection.mjs";
 import { readEnvironmentOverride } from "./session-options.mjs";
 import { createWorkerSessionDispatcher } from "./worker-session-dispatcher.mjs";
@@ -152,6 +153,7 @@ export function createWorkerSessionHost(options) {
           message: error.message || "worker failed",
           operation,
           stack: typeof error.stack === "string" ? error.stack : null,
+          ...(error instanceof NetWasmExitError ? { exitCode: error.exitCode } : {}),
         }),
       }));
       return null;

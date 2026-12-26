@@ -34,18 +34,30 @@ public sealed class ArrayLoopUnrollingCompilationTests
         Assert.Equal(enabled ? 5 : 1,
             floating.Body.Instructions.Count(instruction => instruction.Operation == CilOperation.LoadArrayElement));
         Assert.Equal(enabled ? 5 : 1, floating.Body.ArrayBoundsProof!.AccessOffsets.Count);
-        // Sum's and PairSum's arrays come from calls, so each loop is also copied behind a test of its array, the copy
-        // without the array's null checks; both copies are unrolled.
-        var integer = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Sum");
-        Assert.Equal(enabled ? 10 : 2, integer.Body.ArrayBoundsProof!.AccessOffsets.Count);
+        // Create and Pairs always return an array, so Sum's and PairSum's loops have no null check, and no copy with one.
+        var integer = Body(compilation, "Sum");
+        Assert.Equal(enabled ? 5 : 1, integer.ArrayBoundsProof!.AccessOffsets.Count);
+        AssertNoNullChecks(integer);
         // The struct sum reads each element's fields through its address.
-        var pairs = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "PairSum");
-        Assert.Equal(enabled ? 10 : 2, pairs.Body.Instructions.Count(instruction =>
+        var pairs = Body(compilation, "PairSum");
+        Assert.Equal(enabled ? 5 : 1, pairs.Instructions.Count(instruction =>
             instruction is { Operation: CilOperation.LoadArrayElementAddress } &&
-            pairs.Body.Instructions.SkipWhile(candidate => candidate != instruction).Skip(1).First().Operation == CilOperation.Duplicate));
+            pairs.Instructions.SkipWhile(candidate => candidate != instruction).Skip(1).First().Operation == CilOperation.Duplicate));
+        AssertNoNullChecks(pairs);
+        // CreateOrNull may return null, so SumOrNull's loop is also copied behind a test of its array, the copy without
+        // the array's null checks; both copies are unrolled.
+        Assert.Equal(enabled ? 10 : 2, Body(compilation, "SumOrNull").ArrayBoundsProof!.AccessOffsets.Count);
         Assert.Equal(42, ExecuteWithStandardWasiNode(compilation.ApplicationModule,
             assets.Directory, 0, target, compilation.StaticDataEnd));
     }
+
+    private static CilMethodBody Body(CompilationResult compilation, string name) => compilation.Program.Methods.Values.Single(
+        method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == name).Body;
+
+    private static void AssertNoNullChecks(CilMethodBody body) =>
+        Assert.All(body.Instructions.Where(static instruction => instruction.Operation is
+                CilOperation.LoadArrayElement or CilOperation.LoadArrayElementAddress or CilOperation.LoadArrayLength),
+            access => Assert.Contains(access.Offset, body.ArrayBoundsProof!.NonNullOffsets));
 
     // The bound is tested once ahead of the unrolled copy, whose guard stops a group short of it.
     [Theory]
@@ -94,6 +106,10 @@ public sealed class ArrayLoopUnrollingCompilationTests
                 if (PartialWrite() != 17) return 3;
                 for (var count = 0; count < 13; count++)
                     if (PairSum(count) != unchecked(count * long.MaxValue + count * (count - 1L))) return 5;
+                for (var count = 0; count < 13; count++)
+                    if (SumOrNull(count) != Sum(count)) return 6;
+                try { SumOrNull(-1); return 7; }
+                catch (NullReferenceException) { }
                 try { NullSum(); return 4; }
                 catch (NullReferenceException) { }
                 return 42;
@@ -113,6 +129,16 @@ public sealed class ArrayLoopUnrollingCompilationTests
                 for (var i = 0; i < values.Length; i++) values[i] = long.MaxValue - i;
                 return values;
             }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long SumOrNull(int count)
+            {
+                var values = CreateOrNull(count);
+                var sum = 0L;
+                for (var i = 0; i < values.Length; i++) sum = unchecked(sum + values[i]);
+                return sum;
+            }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long[] CreateOrNull(int count) => count < 0 ? null : Create(count);
             private struct Pair
             {
                 public int A;

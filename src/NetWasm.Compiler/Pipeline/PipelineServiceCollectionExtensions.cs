@@ -1,16 +1,24 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Analysis.Suspensions;
+using NetWasm.Compiler.ComponentModel.HotReload;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Diagnostics;
-using NetWasm.Compiler.Analysis;
-using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Pipeline.Stages;
+using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Pipeline;
 
@@ -21,7 +29,7 @@ internal static class PipelineServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(CompilerParallelism.ForHost(
             OperatingSystem.IsBrowser(), Environment.ProcessorCount));
-        services.AddSingleton<ILargeStackWorkRunner>(LargeStackWorkRunner.Shared);
+        services.AddSingleton<ILargeStackWorkRunner>(LargeStackWorkRunnerFactory.Shared);
         services.AddSingleton<IIndexedWorkExecutor, IndexedWorkExecutor>();
         services.AddSingleton<IComponentExportMerger, ComponentExportMerger>();
         services.AddSingleton<IJsonEnumMemberNameValidator, JsonEnumMemberNameValidator>();
@@ -35,12 +43,22 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IUnplannedAttributeQueryReporter, UnplannedAttributeQueryReporter>();
         services.AddSingleton<IGenericRecursionReporter, GenericRecursionReporter>();
         services.AddSingleton<IUndefinedUnsafeAccessorReporter, UndefinedUnsafeAccessorReporter>();
+        services.AddSingleton<IUntypedDelegateMarshallingReporter, UntypedDelegateMarshallingReporter>();
         services.AddSingleton<IMissingMemberBodyReaderFactory, MissingMemberBodyReaderFactory>();
         services.AddSingleton<INativeImportBinderFactory, NativeImportBinderFactory>();
         services.AddSingleton<INativeVariadicCallPlannerFactory, NativeVariadicCallPlannerFactory>();
         services.AddSingleton<INativeArchiveFunctionTypeReader, NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader>();
-        services.AddSingleton<ICompilationPreparationBuilder,
-            CompilationPreparationBuilder>();
+        services.AddSingleton<CompilationPreparationBuilder>();
+        services.AddSingleton<IHotReloadRequestValidator, HotReloadRequestValidator>();
+        services.AddSingleton<IEditHostImportFinder, EditHostImportFinder>();
+        services.AddSingleton<ITypeNameReceiverFinder, TypeNameReceiverFinder>();
+        services.AddSingleton<IPatchLedgerOpener, PatchLedgerOpener>();
+        services.AddSingleton<ICompilationPreparationBuilder>(static provider => new HotReloadPreparationBuilder(
+            provider.GetRequiredService<CompilationPreparationBuilder>(), provider.GetRequiredService<IHotReloadRequestValidator>(),
+            provider.GetRequiredService<IEditHostImportFinder>(), provider.GetRequiredService<ITypeNameReceiverFinder>()));
+        services.AddSingleton<IEditDependentMethodFinder, InlineDispatchCallerFinder>();
+        services.AddSingleton<IEditDependentMethodFinder, TypeListingMethodFinder>();
+        services.AddSingleton<ISlottedFunctionSelector, SlottedFunctionSelector>();
         services.AddSingleton<IProgramReachabilityBuilder, ProgramReachabilityBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
             CompilationAnalysisBuilder>();
@@ -56,39 +74,109 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<Splitting.ICodeSplittingHostValidator, Splitting.CodeSplittingHostValidator>();
         services.AddSingleton<ICompilationLayoutBuilder,
             CompilationLayoutBuilder>();
-        services.AddSingleton<ICompilationRootMapBuilder,
-            CompilationRootMapBuilder>();
+        services.AddSingleton<CompilationRootMapBuilder>();
+        services.AddSingleton<ICompilationRootMapBuilder>(provider =>
+            new Barebones.BarebonesRootMapBuilder(provider.GetRequiredService<CompilationRootMapBuilder>()));
+        services.AddSingleton<IStartupSnapshotSelector, StartupSnapshotSelector>();
         services.AddSingleton<IEmissionPolicySelector, EmissionPolicySelector>();
+        services.AddSingleton<IBoundedArrayCreationFinder, BoundedArrayCreationFinder>();
         services.AddSingleton<IEmissionRequestBuilder, EmissionRequestBuilder>();
+        services.AddSingleton<IKeptLayoutReader, KeptLayoutReader>();
+        services.AddSingleton<IPatchableInstanceReader, PatchableInstanceReader>();
         services.AddSingleton<IEmittedUnitCommitter, EmittedUnitCommitter>();
+        services.AddSingleton<IKeepObstacleReader, KeepObstacleReader>();
+        services.AddSingleton<IKeptCompileDropper, KeptCompileDropper>();
+        services.AddSingleton<IKeptCompileWriter, KeptCompileWriter>();
         services.AddSingleton<IProgramEmitterFactory, ProgramEmitterFactory>();
         services.AddSingleton<IProgramLowerer, ProgramLowerer>();
         services.AddSingleton<ISidecarPlanner, SidecarPlanner>();
         services.AddSingleton<ICompilationEmissionBuilder,
             CompilationEmissionBuilder>();
+        services.AddSingleton<ICallReplacementFingerprinter, CallReplacementFingerprinter>();
         services.AddSingleton<ICompiledUnitStateFactory, CompiledUnitStateFactory>();
         // A compile that replays the last one resolves function indices from its kept plans.
-        services.AddSingleton<NetWasm.Compiler.Wasm.Emission.Planning.IFunctionIndexResolverFactory,
-            NetWasm.Compiler.Wasm.Emission.Planning.FunctionIndexResolverFactory>();
+        services.AddSingleton<IFunctionIndexResolverFactory,
+            FunctionIndexResolverFactory>();
         services.AddSingleton<IProgramMetadataServicesFactory, ProgramMetadataServicesFactory>();
         // A compile that replays the last one takes the build ID again as module emission does.
-        services.AddSingleton<NetWasm.Compiler.Wasm.Emission.Planning.ISymbolBuildIdCalculator,
-            NetWasm.Compiler.Wasm.Emission.Planning.SymbolBuildIdCalculator>();
+        services.AddSingleton<ISymbolBuildIdCalculator,
+            SymbolBuildIdCalculator>();
         services.AddSingleton<ICompilationOptionsFingerprinter, CompilationOptionsFingerprinter>();
         services.AddSingleton<IKeptCompilationReader, KeptCompilationReader>();
         services.AddSingleton<ISymbolRenamingPlanner, SymbolRenamingPlanner>();
+        services.AddSingleton<ISymbolSidecarReader, SymbolSidecarReader>();
+        services.AddSingleton<ITypeSymbolIdReader, TypeSymbolIdReader>();
+        services.TryAddSingleton<IStackTraceMethodClassifier,
+            StackTraceMethodClassifier>();
+        services.TryAddSingleton<IEditedSymbolPlanner, EditedSymbolPlanner>();
+        services.TryAddSingleton<IMovedLineNamer, MovedLineNamer>();
+        services.AddSingleton<ISymbolNumbererSelector>(static provider => new SymbolNumbererSelector(new FullCompileSymbolNumberer(),
+            new AppendingSymbolNumberer(provider.GetRequiredService<ISymbolSidecarReader>(), provider.GetRequiredService<IEditedSymbolPlanner>(),
+                provider.GetRequiredService<IMovedLineNamer>(),
+                provider.GetRequiredService<IStackTraceMethodClassifier>())));
+        services.AddSingleton<IPatchTypeNamePlanner, PatchTypeNamePlanner>();
+        services.AddSingleton<IRunningNamePlanner, RunningNamePlanner>();
+        services.AddSingleton<IPatchSymbolNamePlanner>(static _ => new PatchSymbolNamePlanner(NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog()));
         services.AddSingleton<IKeptSymbolNamer, KeptSymbolNamer>();
         services.AddSingleton<IBuildIdReplacer, BuildIdReplacer>();
+        services.AddSingleton<IModuleDataAppender>(static _ => ModuleDataAppenderFactory.Create());
+        services.AddSingleton<IModuleFunctionAppender>(static _ => ModuleFunctionAppenderFactory.Create());
+        services.AddSingleton<IEditedModuleWriter, EditedModuleWriter>();
+        services.AddSingleton<IProgramItemHasher, ProgramItemHasher>();
+        services.AddSingleton<ICalledMethodReader>(static provider =>
+        {
+            var hasher = provider.GetRequiredService<IProgramItemHasher>();
+            return new EveryCalledMethodReader(new DirectlyCalledMethodReader(hasher), new DispatchedMethodReader(hasher));
+        });
+        services.AddSingleton<IAppendableMethodClassifier, AppendableMethodClassifier>();
+        services.AddSingleton<IMissingMethodFinder, MissingMethodFinder>();
+        services.AddSingleton<IAddedMethodObstacleFinder>(static _ => new AddedMethodObstacleFinder(MethodLookupReferenceFinderFactory.Create()));
+        services.AddSingleton<NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ISharedVirtualDispatchPolicyFactory,
+            NetWasm.Compiler.Wasm.Emission.Instructions.Calls.SharedVirtualDispatchPolicyFactory>();
+        services.AddSingleton<IWrittenDispatchPlanner, WrittenDispatchPlanner>();
+        services.AddSingleton<IRunningMethodFinder, RunningMethodFinder>();
+        services.AddSingleton<IRunningTypeReader, RunningTypeReader>();
+        services.AddSingleton<IRunningNumbersReader, RunningNumbersReader>();
+        services.AddSingleton<IRunningProgramReader, RunningProgramReader>();
+        services.AddSingleton<IRunningCallableReader, RunningCallableReader>();
+        services.AddSingleton<IRunningProgramPreparer, RunningProgramPreparer>();
+        services.AddSingleton<IRunningLayoutComparer, RunningLayoutComparer>();
+        services.AddSingleton<IRunningRegistrationPlanner>(static _ => new RunningRegistrationPlanner(
+            NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog()));
+        services.AddSingleton<IRunningPatchPlanner, RunningPatchPlanner>();
+        services.AddSingleton<IStaticImageReader>(static _ => StaticImageReaderFactory.Create());
+        services.AddSingleton<IRunningDataComparer, RunningDataComparer>();
+        services.AddSingleton<IRunningModuleWriter>(static _ => RunningModuleWriterFactory.Create());
+        services.AddSingleton<IModuleInterfaceComparer>(static _ => ModuleInterfaceComparerFactory.Create());
+        services.AddSingleton<IFunctionIndexRelocator, FunctionIndexRelocator>();
+        services.AddSingleton<IEmittedUnitRelocator, EmittedUnitRelocator>();
+        services.AddSingleton<IModulePlacerFactory, ModulePlacerFactory>();
+        services.AddSingleton<IProgramNumbersReader, ProgramNumbersReader>();
+        services.AddSingleton<IEditedMethodCollector, EditedMethodCollector>();
+        services.AddSingleton<IAppendedByRefEffectsReader, AppendedByRefEffectsReader>();
+        services.AddSingleton<IAppendedMethodPlacer, AppendedMethodPlacer>();
+        services.AddSingleton<IMissingProgramItemFinder>(static provider => new MissingProgramItemFinder(
+            NetWasm.Compiler.Analysis.MethodContributionComposition.AppendableItems(),
+            provider.GetRequiredService<IProgramItemHasher>(), provider.GetServices<IHeldItemReader>()));
+        services.AddSingleton<IHeldItemReader, CalledFunctionItemReader>();
+        services.AddSingleton<IHeldItemReader, InlinedCallItemReader>();
+        services.AddSingleton<IHeldItemReader, AllocatedTypeItemReader>();
+        services.AddSingleton<IHeldItemReader, RuntimeExceptionItemReader>();
         services.AddSingleton<IContributionObstacleFinder, ContributionObstacleFinder>();
         services.AddSingleton<NetWasm.Compiler.Analysis.Constants.IFoldedFieldReadFinderFactory,
             NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory>();
         services.AddSingleton<IFoldedReadObstacleFinder, FoldedReadObstacleFinder>();
+        services.AddSingleton<IEvaluatedMethodObstacleFinder, EvaluatedMethodObstacleFinder>();
         services.AddSingleton<IEditedFlowCallPairer, EditedFlowCallPairer>();
         services.AddSingleton<IEditedByRefEffectsReader, EditedByRefEffectsReader>();
         services.AddSingleton<IEditedMethodFactsDeriver, EditedMethodFactsDeriver>();
+        services.AddSingleton<NetWasm.Compiler.Layout.IStringObjectEncoder, NetWasm.Compiler.Layout.StringObjectEncoder>();
+        services.AddSingleton<IEditedStringPlanner, EditedStringPlanner>();
         services.AddSingleton<IEditedAnswerPlanner, EditedAnswerPlanner>();
         services.AddSingleton<IEditedMethodStructurer, EditedMethodStructurer>();
-        services.AddSingleton<IExceptionGroupObstacleFinder, ExceptionGroupObstacleFinder>();
+        services.AddSingleton<IEditedExceptionGroupPlanner, EditedExceptionGroupPlanner>();
+        services.TryAddSingleton<IStructuredExceptionGroupKeyFactory,
+            StructuredExceptionGroupKeyFactory>();
         services.AddSingleton<IEditedRootMapPlanner, EditedRootMapPlanner>();
         services.AddSingleton<IEditedFunctionEmitter, EditedFunctionEmitter>();
         services.AddSingleton<IEditedMethodPatcher, EditedMethodPatcher>();
@@ -100,6 +188,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IManagedByRefMethodSummarizerFactory, ManagedByRefMethodSummarizerFactory>();
         services.AddSingleton<NetWasm.Compiler.Wasm.Units.IUnitTypeResolverFactory,
             NetWasm.Compiler.Wasm.Units.UnitTypeResolverFactory>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Emission.Methods.Batches.ISingleBodyEmitter,
+            NetWasm.Compiler.Wasm.Emission.Methods.Batches.SingleBodyEmitter>();
         services.AddSingleton<NetWasm.Compiler.Wasm.Units.IReplayMethodEmitterFactory,
             NetWasm.Compiler.Wasm.Units.ReplayMethodEmitterFactory>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Emission.Methods.IExceptionGroupCodeReader,
@@ -108,7 +198,7 @@ internal static class PipelineServiceCollectionExtensions
             NetWasm.Compiler.Wasm.Emission.Methods.SequenceRegionReader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Emission.Methods.IExceptionGroupEnumerator,
             NetWasm.Compiler.Wasm.Emission.Methods.ExceptionGroupEnumerator>();
-        services.AddSingleton<IEditedMethodAnalyzer, EditedMethodAnalyzer>();
+        services.AddSingleton<IEditedMethodAnalyzerFactory, EditedMethodAnalyzerFactory>();
         services.AddSingleton<NetWasm.Compiler.Wasm.Units.IUnitExceptionGroupDescriber,
             NetWasm.Compiler.Wasm.Units.UnitExceptionGroupDescriber>();
         services.AddSingleton<NetWasm.Compiler.Wasm.Units.IMethodOutlineBuilder,
@@ -134,6 +224,8 @@ internal static class PipelineServiceCollectionExtensions
             NetWasm.Compiler.Metadata.Inputs.CompilationInputComparer>();
         services.AddSingleton<NetWasm.Compiler.Metadata.Inputs.IInputChangeReportWriter,
             NetWasm.Compiler.Metadata.Inputs.InputChangeReportWriter>();
+        services.AddSingleton<ILastCompilationInputReader, LastCompilationInputReader>();
+        services.AddSingleton<IKeptDefinitionSelector, KeptDefinitionSelector>();
         services.AddSingleton<ICompilationInputDetector, CompilationInputDetector>();
         services.AddSingleton<IEarlyCutoffPreconditions, EarlyCutoffPreconditions>();
         services.AddSingleton<IEarlyCutoffJudge, EarlyCutoffJudge>();
@@ -141,7 +233,30 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IMethodContributionAttacher, MethodContributionAttacher>();
         services.AddSingleton<ICompilationInputRecorder, CompilationInputRecorder>();
         services.AddSingleton<IImportParityVerifier, ImportParityVerifier>();
-        services.AddSingleton<ICompilationAnalysisStage, CompilationAnalysisStage>();
+        services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.ExceptionConstructReader>();
+        services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.AllocationConstructReader>();
+        services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.RuntimeConstructReader>();
+        services.AddSingleton<Barebones.IBarebonesEntryPointValidator, Barebones.BarebonesEntryPointValidator>();
+        services.AddSingleton<Barebones.IBarebonesModuleOptimizer, Barebones.BarebonesModuleOptimizer>();
+        services.AddSingleton<Barebones.INativeLibraryFunctionValidator, Barebones.NativeLibraryFunctionValidator>();
+        services.AddSingleton<Barebones.IBarebonesLibraryLinker, Barebones.BarebonesLibraryLinker>();
+        services.AddSingleton<Barebones.INewObjectDescriber, Barebones.NewObjectDescriber>();
+        services.AddSingleton<Barebones.ILibrarySiteAttributor, Barebones.LibrarySiteAttributor>();
+        services.AddSingleton<Barebones.IBarebonesSiteFinder, Barebones.BarebonesSiteFinder>();
+        services.AddSingleton<Barebones.IBarebonesSiteFormatter, Barebones.BarebonesSiteFormatter>();
+        services.AddSingleton<Barebones.IBarebonesProgramChecker, Barebones.BarebonesProgramChecker>();
+        services.AddSingleton<CompilationAnalysisStage>();
+        services.AddSingleton<IPrecedingCodeReader, PrecedingCodeReader>();
+        services.AddSingleton<ISuspensionPointReader, SuspensionPointReader>();
+        services.AddSingleton<ISuspensionCollector, SuspensionCollector>();
+        services.AddSingleton<IKeptSuspensionReader, KeptSuspensionReader>();
+        services.AddSingleton<ISuspensionChangeClassifier, SuspensionChangeClassifier>();
+        services.AddSingleton<ISourceMethodNamer, SourceMethodNamer>();
+        services.AddSingleton<IProgramObstacleFinder, MovedSuspensionFinder>();
+        services.AddSingleton<IProgramObstacleFinder, ExpressionAddedFieldFinder>();
+        services.AddSingleton<ICompilationAnalysisStage>(static provider => new RunningProgramAnalysisStage(
+            provider.GetRequiredService<CompilationAnalysisStage>(), provider.GetRequiredService<IFieldRepositoryFactory>(),
+            provider.GetRequiredService<ISuspensionCollector>(), provider.GetServices<IProgramObstacleFinder>()));
         services.AddSingleton<ICompilationEmissionStage, CompilationEmissionStage>();
         services.AddSingleton<ICompilationEntryStage, CompilationEntryStage>();
         services.AddSingleton<ICompilationFailureReporter, CompilationFailureReporter>();
@@ -160,8 +275,11 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IProgramMetadataStage, ProgramMetadataStage>();
         services.AddSingleton<CompilationPipelineExecutor>();
         // A function over an engine limit repeats the compile with less inlining into its method.
-        services.AddSingleton<ICompilationPipelineExecutor>(static provider =>
-            new FunctionLimitRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>()));
+        services.AddSingleton<ICompilationPipelineExecutor>(static provider => new FunctionSlottingExecutor(
+            new FunctionLimitRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>()),
+            FunctionSlotWriterFactory.Create(),
+            new PatchBuilder(PatchModuleWriterFactory.Create()),
+            HotReloadBuildWriterFactory.Create()));
         services.AddSingleton<NetWasmCompilationPipeline>();
         return services;
     }

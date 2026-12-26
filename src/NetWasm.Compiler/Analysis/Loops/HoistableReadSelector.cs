@@ -18,14 +18,13 @@ internal interface IHoistableReadSelector
 
 // The test's runs first, as the test runs first on every entry, then the body's, each region's in the order they run
 // in it (the finder finds them in the order their values are used), so the moved reads keep their order and each
-// reading of a region goes on from the last. A run the anticipation proves runs
-// first on every entry, in the test or, in a loop whose test passes on entry, at the start of the body, moves unless a
-// type initializer it may run comes after a field or element read; any other run moves only from the body, when it
-// initializes nothing, reads no array element (an index may be out of bounds whatever is known of the array), each of
-// its receivers is known not null and declared as its field's type, and every iteration that goes on runs it. A
-// static access the moved reads did not initialize may run an initializer that stores to any field or element, so
-// then no field or element read moves. Where a run that reads an element may not move, its operands may, as runs of
-// their own.
+// reading of a region goes on from the last. A run the anticipation proves runs first on every entry, in the test
+// or, in a loop whose test passes on entry, at the start of the body, moves unless a type initializer it may run
+// comes after a field or element read; any other run moves only when it initializes nothing, reads no array element
+// (an index may be out of bounds whatever is known of the array), each of its receivers is known not null and
+// declared as its field's type, and every iteration that goes on runs it. A static access the moved reads did not
+// initialize may run an initializer that stores to any field or element, so then no field or element read moves.
+// Where a run that reads an element may not move, its operands may, as runs of their own.
 internal sealed class HoistableReadSelector(IAnticipatedReadProver anticipation, ILoopEntryProver entry, IFieldRepository fields)
     : IHoistableReadSelector
 {
@@ -81,7 +80,7 @@ internal sealed class HoistableReadSelector(IAnticipatedReadProver anticipation,
                     return;
                 }
             }
-            else if (run.Start >= loop.Condition || initializes || run.ReadsElements || !run.Typed ||
+            else if (initializes || run.ReadsElements || !run.Typed ||
                 !run.Receivers.All(nonNull.Contains) || method.Rare(loop, run.Start))
             {
                 Fallback(run);

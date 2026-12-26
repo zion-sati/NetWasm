@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -77,6 +77,9 @@ internal sealed class NwcCompilerSession(INetWasmModuleCompiler compiler, IDispo
             NativeCallbackSupport = result.NativeCallbackSupport,
             SynchronousEntry = result.SynchronousEntry,
             Pieces = result.Pieces,
+            Patch = result.Patch,
+            RestartReason = result.RestartReason,
+            HotReloadBuild = result.HotReloadBuild,
         };
     }
 

@@ -35,7 +35,7 @@ internal sealed class TypedFormatResolver(
         // AppendFormat's helper takes the builder first.
         var name = call.Builder ? "AppendFormat" : "Format";
         var first = call.Builder ? 1 : 0;
-        var helper = _helpers.GetOrAdd(call, call => _types.FindType(HelperType).Methods
+        var helper = _helpers.GetOrAdd(call, call => _types.FindType(HelperType, "a formatted string").Methods
             .Select(_methods.GetMethod)
             .ContractMember(method => method.Name == name && method.GenericArity == 2 * call.Arguments &&
                 (method.Signature.ParameterSignatureTypes[first].FullName == "System.IFormatProvider") == call.Provider, HelperType,

@@ -66,6 +66,19 @@ public enum DiagnosticCode
     // desktop reads or writes the wrong memory or crashes, so it compiles to a body that throws
     // PlatformNotSupportedException when called.
     UndefinedUnsafeAccessor = 1025,
+    // An error: a hot-reload build asked for at a level other than O0, or naming an assembly the program does not have.
+    HotReload = 1026,
+    // A call replacement list (nwc's -callreplacements) is malformed, was made for another build of an assembly, or
+    // names a call or a method that does not fit.
+    InvalidCallReplacement = 1027,
+    // An error: a barebones program reaches code that needs what it does not have: exceptions. The message names every
+    // site.
+    BarebonesConstruct = 1028,
+    // A warning: a reached Marshal.GetFunctionPointerForDelegate(Delegate) or GetDelegateForFunctionPointer(IntPtr, Type),
+    // which names no delegate type to compile the conversion for, so it throws PlatformNotSupportedException.
+    UntypedDelegateMarshalling = 1029,
+    // A warning: the compile is done but could not be kept for the next one, which compiles the whole program again.
+    CompileNotKept = 1030,
     GenericExpansion = 2001,
 }
 

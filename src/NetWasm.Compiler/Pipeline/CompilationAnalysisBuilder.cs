@@ -26,13 +26,17 @@ internal sealed class CompilationAnalysisBuilder(
     IUnplannedAttributeQueryReporter unplannedAttributeQueries,
     IGenericRecursionReporter genericRecursion,
     IUndefinedUnsafeAccessorReporter undefinedAccessors,
+    IUntypedDelegateMarshallingReporter untypedDelegates,
     IYoungConstructorProverFactory youngConstructors,
     ICompilerReceiverFlowReportWriter receiverFlowReports,
+    ICompilerValueSetReportWriter valueSetReports,
     IJsonEnumMemberNameValidator jsonEnumMemberNames,
     IFieldAttributeDescriptorReaderFactory fieldAttributes) : ICompilationAnalysisBuilder
 {
     private readonly IProgramReachabilityBuilder _reachability = reachability ??
         throw new ArgumentNullException(nameof(reachability));
+    private readonly ICompilerValueSetReportWriter _valueSetReports =
+        valueSetReports ?? throw new ArgumentNullException(nameof(valueSetReports));
     private readonly ICompilerReceiverFlowReportWriter _receiverFlowReports =
         receiverFlowReports ?? throw new ArgumentNullException(nameof(receiverFlowReports));
     private readonly IJsonEnumMemberNameValidator _jsonEnumMemberNames =
@@ -61,6 +65,8 @@ internal sealed class CompilationAnalysisBuilder(
         throw new ArgumentNullException(nameof(genericRecursion));
     private readonly IUndefinedUnsafeAccessorReporter _undefinedAccessors = undefinedAccessors ??
         throw new ArgumentNullException(nameof(undefinedAccessors));
+    private readonly IUntypedDelegateMarshallingReporter _untypedDelegates = untypedDelegates ??
+        throw new ArgumentNullException(nameof(untypedDelegates));
 
     public CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
@@ -86,6 +92,7 @@ internal sealed class CompilationAnalysisBuilder(
         if (preparation.Options is { } options)
         {
             _receiverFlowReports.Write(options, program.ReceiverFlow);
+            _valueSetReports.Write(options, program.ValueSets);
         }
         _reachabilityInvariants.Validate(
             methodInstances,
@@ -108,6 +115,7 @@ internal sealed class CompilationAnalysisBuilder(
         _unplannedAttributeQueries.Report(program);
         _genericRecursion.Report(program);
         _undefinedAccessors.Report(program);
+        _untypedDelegates.Report(program, symbols);
         // Whether a method's this can be null depends on every call of it, so its
         // proof waits for the whole program.
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,

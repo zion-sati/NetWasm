@@ -2,10 +2,10 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // NetWasm's runtime part of string, as String.CoreCLR.cs is CoreCLR's; String.cs and its partials
 // are upstream's. The compiler supplies FastAllocateString, Length, the indexer and
-// GetRawStringData, so their bodies only stand for the lowering, and string literals are interned
-// in a list.
+// GetRawStringData, so their bodies only stand for the lowering, and Intern keeps its strings in
+// a managed table.
 
-using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace System
@@ -49,48 +49,89 @@ namespace System
             get { return default(char); }
         }
 
-        private static List<string>? s_internedStrings;
+        // The interned strings, the program's own literals among them, as CoreCLR interns those: open addressing over a power
+        // of two slots, at most half of them used. Hashed without a seed, as CoreCLR's table is; a HashSet would bring the
+        // string comparers, array pools and locks into the application.
+        private static string?[]? s_internedStrings;
+        private static int s_internedStringCount;
 
         internal ref char GetRawStringData() =>
             throw new PlatformNotSupportedException();
 
         public static string Intern(string str)
         {
-            if (str is null)
-            {
-                throw new ArgumentNullException(nameof(str));
-            }
-            var internedStrings = s_internedStrings ??= new List<string>();
-            for (var index = 0; index < internedStrings.Count; index++)
-            {
-                if (Equals(internedStrings[index], str))
-                {
-                    return internedStrings[index];
-                }
-            }
-            internedStrings.Add(str);
-            return str;
+            ArgumentNullException.ThrowIfNull(str);
+            return AddInternedString(s_internedStrings ?? InternLiterals(), str);
         }
 
         public static string? IsInterned(string str)
         {
-            if (str is null)
+            ArgumentNullException.ThrowIfNull(str);
+            var table = s_internedStrings ?? InternLiterals();
+            return table[FindInternedSlot(table, str)];
+        }
+
+        // The addresses between which the compiler puts the program's literals, one string object after another.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern nint LiteralsStart();
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern nint LiteralsEnd();
+
+        // The table with every literal the program holds. CoreCLR interns a literal when code that names it first runs; here
+        // they are all there from the first call.
+        private static string?[] InternLiterals()
+        {
+            s_internedStrings = new string?[16];
+            var end = LiteralsEnd();
+            for (var address = LiteralsStart(); address < end;)
             {
-                throw new ArgumentNullException(nameof(str));
+                var literal = Unsafe.As<nint, string>(ref address);
+                AddInternedString(s_internedStrings, literal);
+                // The object's header, its length, its characters and the NUL after them, up to the next object.
+                address = (address + nint.Size + sizeof(int) + ((literal.Length + 1) * sizeof(char)) + nint.Size - 1) & -nint.Size;
             }
-            var internedStrings = s_internedStrings;
-            if (internedStrings is null)
+            return s_internedStrings;
+        }
+
+        private static string AddInternedString(string?[] table, string str)
+        {
+            var slot = FindInternedSlot(table, str);
+            if (table[slot] is { } interned)
             {
-                return null;
+                return interned;
             }
-            for (var index = 0; index < internedStrings.Count; index++)
+            table[slot] = str;
+            if (++s_internedStringCount > table.Length / 2)
             {
-                if (Equals(internedStrings[index], str))
+                s_internedStrings = GrowInternedStrings(table);
+            }
+            return str;
+        }
+
+        // The slot that holds an equal string, or the free one where it belongs. The multiplication carries every bit of the
+        // hash into the high bits the slot is taken from: a string's last character may change only the hash's upper half.
+        private static int FindInternedSlot(string?[] table, string str)
+        {
+            var slot = (int)((uint)str.GetNonRandomizedHashCode() * 0x9E3779B9 >> (BitOperations.LeadingZeroCount((uint)table.Length) + 1));
+            while (table[slot] is { } interned && !Equals(interned, str))
+            {
+                slot = (slot + 1) & (table.Length - 1);
+            }
+            return slot;
+        }
+
+        private static string?[] GrowInternedStrings(string?[] table)
+        {
+            var grown = new string?[table.Length * 2];
+            foreach (var interned in table)
+            {
+                if (interned is not null)
                 {
-                    return internedStrings[index];
+                    grown[FindInternedSlot(grown, interned)] = interned;
                 }
             }
-            return null;
+            return grown;
         }
     }
 }

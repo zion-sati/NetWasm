@@ -62,6 +62,10 @@ public sealed record StructuredMethod(
     // from the outline if it must be emitted after all.
     public StructuredMethodOutline? Outline { get; init; }
 
+    // Why the layout in place was rejected, for a method laid out through dispatchers instead: slower code, which the
+    // diagnostic trace names, so that a method that should not need it shows.
+    public string? RejectedLayout { get; init; }
+
     // The block the method's structured code names.
     internal StructuredBlockDefinition RequireBlock(StructuredBlockId id) =>
         Blocks.TryGetValue(id, out var block)

@@ -9,20 +9,23 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class StaticInitializationDependencyDecoratorTests
 {
-    [Fact]
-    public void FactoryIncludesFailureDependenciesForAnInstructionlessInitializer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInitializerNeedsTheTypeItsFailureIsCaughtAsUnlessFailedChecksTrap(bool failedChecksTrap)
     {
         var metadata = new Metadata();
         var factory = Assert.IsAssignableFrom<IReachabilityInstructionAnalyzerFactory>(
             new ReachabilityInstructionAnalyzerFactory(null!, null!));
         // Instruction-specific collaborators are deliberately unused for an empty body.
-        var analyzer = factory.Create(metadata, metadata, metadata, null!, null!, null!, new NoRuntimeIntrinsics());
+        var analyzer = factory.Create(
+            metadata, metadata, metadata, null!, null!, null!, new NoRuntimeIntrinsics(), failedChecksTrap);
         var owner = CliTypeIdentity.Named(Metadata.Assembly, "Example", "Owner", false);
         var method = Metadata.Method(7, ".cctor", owner);
 
         var result = analyzer.Analyze(new(method, new(method.Definition, 0, [], [])));
 
-        Assert.Equal([Metadata.Exception], result.Types.ToArray());
+        Assert.Equal(failedChecksTrap ? [] : [Metadata.Exception], result.Types.ToArray());
         Assert.Empty(result.Methods);
     }
 
@@ -82,7 +85,7 @@ public sealed class StaticInitializationDependencyDecoratorTests
         public static readonly EntityKey Wrapper = new(Assembly, 11);
         public static readonly EntityKey Exception = new(Assembly, 12);
         public int Lookups { get; private set; }
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Lookups++;
             return fullName == "System.TypeInitializationException"

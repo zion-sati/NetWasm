@@ -190,7 +190,7 @@ internal sealed class FixtureRuntime : ITypeFinder, IMethodRepository
             : new(definition, VirtualDirectFixtures.RuntimeType, [], definition.Signature);
     }
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         FindTypeCalls++;
         return fullName == "System.Runtime.CompilerServices.RuntimeAsync" ? _type : throw new KeyNotFoundException(fullName);

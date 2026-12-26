@@ -58,7 +58,7 @@ internal sealed class TypeTable(params TypeDefinitionModel[] types) : ITypeFinde
 {
     public List<string> Asked { get; } = [];
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Asked.Add(fullName);
         return types.Single(type => (type.Namespace.Length == 0 ? type.Name : type.Namespace + "." + type.Name) == fullName);

@@ -52,7 +52,7 @@ internal sealed class LoopRegionFactory(
         ControlFlowDomain domain,
         ControlFlowDomains domains)
     {
-        if (Header(_entryTargets.Find(graph, component, domain, domains), component, domain) is not int header)
+        if (Header(_entryTargets.Find(graph, state.ContinuationGraph, component, domain, domains), component, domain) is not int header)
         {
             throw _errors.Create(state, "entry loop has an additional external entry");
         }

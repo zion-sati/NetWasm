@@ -10,6 +10,7 @@ internal static class NativeStructTypePlannerFactory
         new NativeStructTypePlanner(structs, new NativeStructFieldsPlanner(
             new NativeBaseLayoutPlanner(structs, baseTypes),
             new NativeFieldPlanner(structs, new NativeReferenceFieldPlanner(
-                new NativeStringFieldPlanner(), new NativeArrayFieldPlanner(structs), new NativeClassFieldPlanner(structs, baseTypes))),
+                new NativeStringFieldPlanner(), new NativeArrayFieldPlanner(structs), new NativeClassFieldPlanner(structs, baseTypes)),
+                new NativeStubReferenceFieldPlanner(new NativeStringFieldPlanner(), new NativeDelegateFieldPlanner(structs))),
             new SingleNativeScalarFinder()));
 }

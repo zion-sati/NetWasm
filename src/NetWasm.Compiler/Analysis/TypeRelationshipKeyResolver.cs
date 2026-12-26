@@ -84,7 +84,7 @@ internal sealed class TypeRelationshipKeyResolver(
                 : reduced is null ? OwnKey(element) : null;
             foreach (var name in ArrayInterfaces)
             {
-                AddArguments(arguments, DefinitionKey(_types.FindType(name).Key), admitted);
+                AddArguments(arguments, DefinitionKey(_types.FindType(name, "an array used as a generic collection interface").Key), admitted);
             }
             // Array targets share the array key and are filed by their element (ArgumentKey), an integral or enum one
             // by its reduced type, so an array admits exactly the elements it converts to.
@@ -230,7 +230,7 @@ internal sealed class TypeRelationshipKeyResolver(
         var keys = new HashSet<string>(StringComparer.Ordinal) { ArrayKey };
         foreach (var name in ArrayInterfaces)
         {
-            keys.Add(DefinitionKey(_types.FindType(name).Key));
+            keys.Add(DefinitionKey(_types.FindType(name, "an array used as a generic collection interface").Key));
         }
         Volatile.Write(ref _elementKeys, keys);
         return keys;
@@ -260,10 +260,10 @@ internal sealed class TypeRelationshipKeyResolver(
             return resolved;
         }
         var keys = new HashSet<string>(StringComparer.Ordinal) { ArrayKey, ObjectKey };
-        AddHierarchy(keys, _identities.GetTypeIdentity(_types.FindType("System.Array").Key));
+        AddHierarchy(keys, _identities.GetTypeIdentity(_types.FindType("System.Array", "an array").Key));
         foreach (var name in ArrayInterfaces)
         {
-            keys.Add(DefinitionKey(_types.FindType(name).Key));
+            keys.Add(DefinitionKey(_types.FindType(name, "an array used as a generic collection interface").Key));
         }
         Volatile.Write(ref _resolvedArrayKeys, keys);
         return keys;

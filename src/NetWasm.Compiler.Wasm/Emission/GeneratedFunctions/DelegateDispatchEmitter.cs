@@ -24,7 +24,7 @@ internal sealed class DelegateDispatchEmitter(
     IValueLayoutProvider values,
     IRuntimeObjectLayout objects,
     IRuntimeImportResolver runtimeImports,
-    IImplicitExceptionEmitter exceptions,
+    IUnlistedDelegateTargetEmitter unlisted,
     IDelegateInvocationTargetSelector targets,
     IStaticInitializationEmitter initialization,
     IMethodInitializationTriggerClassifier initializationTriggers,
@@ -35,12 +35,12 @@ internal sealed class DelegateDispatchEmitter(
 
     public void Emit(IWasmInstructionWriter code, DelegateDispatch dispatch, IFunctionIndexResolver functionIndices)
     {
-        var throwFunction = functionIndices.ManagedThrowFunction;
         var compatible = targets.Select(dispatch.Invoke, dispatch.Program.Bindings);
         void Invoke(ManagedDelegateBinding binding) => EmitTargetCall(code, dispatch, functionIndices, binding);
+        void EmitUnlisted() => unlisted.Emit(code, dispatch, functionIndices);
         if (compatible.Length <= DelegateDispatch.SequentialTargets)
         {
-            EmitSequentialTargets(code, compatible, functionIndices, throwFunction, Invoke, () =>
+            EmitSequentialTargets(code, compatible, functionIndices, EmitUnlisted, Invoke, () =>
             {
                 WriteLocalGet(code, dispatch.DelegateLocal);
                 WriteLoad(code, WasmOpcodes.I32Load, 2, objects.DelegateMethodIdOffset);
@@ -51,32 +51,32 @@ internal sealed class DelegateDispatchEmitter(
         WriteLocalGet(code, dispatch.DelegateLocal);
         WriteLoad(code, WasmOpcodes.I32Load, 2, objects.DelegateMethodIdOffset);
         WriteLocalSet(code, dispatch.MethodIdLocal);
-        var ordered = compatible.DistinctBy(binding => functionIndices.Resolve(binding.Target))
-            .OrderBy(binding => functionIndices.Resolve(binding.Target)).ToImmutableArray();
-        var first = functionIndices.Resolve(ordered[0].Target);
-        var span = functionIndices.Resolve(ordered[^1].Target) - first + 1;
+        var ordered = compatible.DistinctBy(binding => AddressOf(binding, functionIndices))
+            .OrderBy(binding => AddressOf(binding, functionIndices)).ToImmutableArray();
+        var first = AddressOf(ordered[0], functionIndices);
+        var span = AddressOf(ordered[^1], functionIndices) - first + 1;
         if (span <= ordered.Length * TableSpread)
         {
-            EmitTargetTable(code, ordered, first, span, functionIndices, throwFunction, Invoke,
+            EmitTargetTable(code, ordered, first, span, functionIndices, EmitUnlisted, Invoke,
                 dispatch.MethodIdLocal);
             return;
         }
-        EmitTargetSearch(code, ordered, functionIndices, throwFunction, Invoke, dispatch.MethodIdLocal);
+        EmitTargetSearch(code, ordered, functionIndices, EmitUnlisted, Invoke, dispatch.MethodIdLocal);
     }
 
-    private void EmitTargetTable(
+    private static void EmitTargetTable(
         IWasmInstructionWriter code,
         ImmutableArray<ManagedDelegateBinding> ordered,
         int first,
         int span,
         IFunctionIndexResolver functionIndices,
-        OptionalFunctionIndex throwFunction,
+        Action emitUnlisted,
         Action<ManagedDelegateBinding> invoke,
         int methodIdLocal)
     {
         // One block to leave once a target returns, one for an unknown index,
         // then one per target; the table names a target's block by its depth.
-        var cases = ordered.Select((binding, index) => (Offset: functionIndices.Resolve(binding.Target) - first, Index: index))
+        var cases = ordered.Select((binding, index) => (Offset: AddressOf(binding, functionIndices) - first, Index: index))
             .ToDictionary(entry => entry.Offset, entry => (uint)entry.Index);
         for (var index = 0; index < ordered.Length + 2; index++)
         {
@@ -100,49 +100,49 @@ internal sealed class DelegateDispatchEmitter(
             WriteBranch(code, ordered.Length - index);
         }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, throwFunction);
+        emitUnlisted();
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    private void EmitTargetSearch(
+    private static void EmitTargetSearch(
         IWasmInstructionWriter code,
         ImmutableArray<ManagedDelegateBinding> ordered,
         IFunctionIndexResolver functionIndices,
-        OptionalFunctionIndex throwFunction,
+        Action emitUnlisted,
         Action<ManagedDelegateBinding> invoke,
         int methodIdLocal)
     {
         if (ordered.Length <= DelegateDispatch.SequentialTargets)
         {
-            EmitSequentialTargets(code, ordered, functionIndices, throwFunction, invoke,
+            EmitSequentialTargets(code, ordered, functionIndices, emitUnlisted, invoke,
                 () => WriteLocalGet(code, methodIdLocal));
             return;
         }
         var middle = ordered.Length / 2;
         WriteLocalGet(code, methodIdLocal);
-        WriteI32Constant(code, functionIndices.Resolve(ordered[middle].Target));
+        WriteI32Constant(code, AddressOf(ordered[middle], functionIndices));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.If,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        EmitTargetSearch(code, ordered[..middle], functionIndices, throwFunction, invoke, methodIdLocal);
+        EmitTargetSearch(code, ordered[..middle], functionIndices, emitUnlisted, invoke, methodIdLocal);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-        EmitTargetSearch(code, ordered[middle..], functionIndices, throwFunction, invoke, methodIdLocal);
+        EmitTargetSearch(code, ordered[middle..], functionIndices, emitUnlisted, invoke, methodIdLocal);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    private void EmitSequentialTargets(
+    private static void EmitSequentialTargets(
         IWasmInstructionWriter code,
         ImmutableArray<ManagedDelegateBinding> bindings,
         IFunctionIndexResolver functionIndices,
-        OptionalFunctionIndex throwFunction,
+        Action emitUnlisted,
         Action<ManagedDelegateBinding> invoke,
         Action loadMethodId)
     {
         foreach (var binding in bindings)
         {
             loadMethodId();
-            WriteI32Constant(code, functionIndices.Resolve(binding.Target));
+            WriteI32Constant(code, AddressOf(binding, functionIndices));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.If,
@@ -150,7 +150,7 @@ internal sealed class DelegateDispatchEmitter(
             invoke(binding);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
         }
-        exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, throwFunction);
+        emitUnlisted();
         for (var index = 0; index < bindings.Length; index++)
         {
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
@@ -194,16 +194,14 @@ internal sealed class DelegateDispatchEmitter(
                     layouts.Target.UsesMemory64 ? WasmOpcodes.I64Add : WasmOpcodes.I32Add));
             }
         }
-        // Every Wasm parameter after the delegate, so a struct passed by its fields passes each field.
-        var parameterCount = signature.FirstArgument + dispatch.Invoke.Signature.ParameterSignatureTypes.Sum(type =>
-            StructParameters.Shape(structResults, type)?.Results.Length ?? 1);
-        for (var local = signature.FirstArgument; local < parameterCount; local++)
-        {
-            WriteLocalGet(code, local);
-        }
+        signature.EmitArguments(code, dispatch.Invoke, structResults);
         WriteCall(code, functionIndices.Resolve(target));
         signature.EmitKeep(code, dispatch.ResultLocal);
     }
+
+    // What the delegate holds.
+    private static int AddressOf(ManagedDelegateBinding binding, IFunctionIndexResolver functionIndices) =>
+        functionIndices.Resolve(new FunctionAddress(binding.Target)).Value;
 
     private static void WriteLoad(
         IWasmInstructionWriter code,

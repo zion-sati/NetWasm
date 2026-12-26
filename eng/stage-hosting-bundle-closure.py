@@ -45,16 +45,6 @@ ACCEPTED_INVOCATION = [
         "<browser|node>",
         "--minify",
         "<true|false>",
-        "[--runtime",
-        "<absolute-runtime-imports>]",
-    ],
-    [
-        "bundle-runtime",
-        "<absolute-facade-directory>",
-        "--output",
-        "<absolute-output-directory>",
-        "--minify",
-        "<true|false>",
     ],
 ]
 
@@ -68,7 +58,7 @@ def _validate_policy(policy: Any) -> dict[str, dict[str, Any]]:
         raise ClosureStagingError("bundler closure policy root is invalid")
     if policy["entryPoint"] != f"{ROOT_PACKAGE}/dist/index.mjs":
         raise ClosureStagingError("bundler closure policy entry point is invalid")
-    if policy["requiredCommands"] != ["bundle", "bundle-runtime"]:
+    if policy["requiredCommands"] != ["bundle"]:
         raise ClosureStagingError("bundler closure policy command is invalid")
     if policy["acceptedInvocation"] != ACCEPTED_INVOCATION:
         raise ClosureStagingError("bundler closure invocation is invalid")

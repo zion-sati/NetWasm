@@ -105,7 +105,7 @@ internal sealed class SwitchChainReader : ISwitchChainReader
     }
 
     // Each of the chain's blocks is entered from the one before it; entered once, from nowhere else.
-    private static bool EnteredOnce(ControlFlowGraph graph, int block) => graph.Predecessors[block] is [_];
+    private static bool EnteredOnce(ControlFlowGraph graph, int block) => graph.SolePredecessor(block) is not null;
 
     private static int IndexOf(ImmutableArray<CilInstruction> instructions, int offset)
     {

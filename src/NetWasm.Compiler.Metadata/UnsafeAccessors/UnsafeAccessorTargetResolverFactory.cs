@@ -21,8 +21,8 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
     {
         var availability = new MetadataAvailabilityValidator(new MetadataLifetime());
         var finder = new MetadataTypeFinder([.. metadata.Types.Values], availability, new TypeNamesakeResolver());
-        var objectType = CliTypeIdentity.FromDefinition(finder.FindType("System.Object"));
-        var valueType = CliTypeIdentity.FromDefinition(finder.FindType("System.ValueType"));
+        var objectType = CliTypeIdentity.FromDefinition(finder.FindType("System.Object", "an [UnsafeAccessor] method"));
+        var valueType = CliTypeIdentity.FromDefinition(finder.FindType("System.ValueType", "an [UnsafeAccessor] method"));
         var signatures = new UnsafeAccessorSignatureReader(metadata.MetadataAssemblies);
         var comparer = new UnsafeAccessorSignatureComparer(definitions);
         var assemblies = new MetadataAssemblyResolver(metadata.MetadataAssemblies,
@@ -44,7 +44,8 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
             .Add(UnsafeAccessorMemberKind.Field, fieldResolver)
             .Add(UnsafeAccessorMemberKind.StaticField, fieldResolver);
         var typeNames = new UnsafeAccessorTypeNameResolver(metadata.Types.Values,
-            finder.FindType("System.Object").Key.Assembly, new UnsafeAccessorGenericArgumentValidator(constraints, validator),
+            finder.FindType("System.Object",
+                "an [UnsafeAccessor] method").Key.Assembly, new UnsafeAccessorGenericArgumentValidator(constraints, validator),
             metadata.MetadataAssemblies.Values
                 .ToDictionary(assembly => assembly.Identity, assembly => assembly.AssemblyIdentityAliases));
         return Compose(signatures, definitions, members, finder, methods, stackTypes, typeNames);

@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 
@@ -13,6 +14,7 @@ namespace NetWasm.Compiler.Cli;
     WriteIndented = true,
     NewLine = "\n")]
 [JsonSerializable(typeof(ComponentManifest))]
+[JsonSerializable(typeof(HotReloadBuildFile))]
 [ExcludeFromCodeCoverage]
 internal sealed partial class CliJsonContext : JsonSerializerContext;
 

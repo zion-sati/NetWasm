@@ -59,11 +59,15 @@ namespace System.Linq.Expressions.Interpreter
 
     // A downcast, an interface cast or an unboxing conversion, checked as the CLR checks castclass and unbox.any:
     // null passes to a reference or nullable type and throws NullReferenceException for a non-nullable value type;
-    // a value of another type throws InvalidCastException.
+    // an enum unboxes as its underlying type, and either as any enum of that type; a value of another type throws
+    // InvalidCastException.
     internal sealed class CastInstruction(Type type) : Instruction
     {
         private readonly Type _target = Nullable.GetUnderlyingType(type) ?? type;
         private readonly bool _acceptsNull = !type.IsValueType || type.IsNullable;
+
+        // The type code an enum and its underlying type share, or Empty for a target that unboxes from no other type.
+        private readonly TypeCode _unboxedCode = !type.IsValueType || type.IsNullable ? TypeCode.Empty : Type.GetTypeCode(type);
 
         internal override int ConsumedStack => 1;
 
@@ -71,22 +75,56 @@ namespace System.Linq.Expressions.Interpreter
 
         internal override int Run(InterpretedFrame frame)
         {
-            var value = frame.Pop();
+            frame.Push(Cast(frame.Pop()));
+            return 1;
+        }
+
+        internal object? Cast(object? value)
+        {
             if (value is null)
             {
-                if (!_acceptsNull)
-                {
-                    throw new NullReferenceException();
-                }
-                frame.Push(null);
-                return 1;
+                return _acceptsNull ? null : throw new NullReferenceException();
             }
-            if (!_target.IsInstanceOfType(value))
+            if (_target.IsInstanceOfType(value))
             {
-                throw new InvalidCastException(
-                    "Unable to cast object of type '" + value.GetType().ToString() + "' to type '" + _target.ToString() + "'.");
+                return value;
             }
-            frame.Push(value);
+            // A value of the target's type code and another type is an enum, or the underlying value of one.
+            if (Type.GetTypeCode(value.GetType()) == _unboxedCode)
+            {
+                if (_target.IsEnum)
+                {
+                    return Enum.ToObject(_target, value);
+                }
+                switch (_unboxedCode)
+                {
+                    case TypeCode.SByte: return (sbyte)value;
+                    case TypeCode.Byte: return (byte)value;
+                    case TypeCode.Int16: return (short)value;
+                    case TypeCode.UInt16: return (ushort)value;
+                    case TypeCode.Int32: return (int)value;
+                    case TypeCode.UInt32: return (uint)value;
+                    case TypeCode.Int64: return (long)value;
+                    case TypeCode.UInt64: return (ulong)value;
+                }
+            }
+            throw new InvalidCastException(
+                "Unable to cast object of type '" + value.GetType().ToString() + "' to type '" + _target.ToString() + "'.");
+        }
+    }
+
+    // A number, already converted to the enum's underlying type, or a value of another enum of it, as the enum; a null
+    // nullable stays null.
+    internal sealed class CastToEnumInstruction(Type type) : Instruction
+    {
+        internal override int ConsumedStack => 1;
+
+        internal override int ProducedStack => 1;
+
+        internal override int Run(InterpretedFrame frame)
+        {
+            var value = frame.Pop();
+            frame.Push(value is null ? null : Enum.ToObject(type, value));
             return 1;
         }
     }

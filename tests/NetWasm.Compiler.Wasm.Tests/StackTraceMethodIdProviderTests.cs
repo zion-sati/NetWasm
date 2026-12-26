@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -36,16 +37,16 @@ public sealed class StackTraceMethodIdProviderTests
             4,
             5);
 
-        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), method, null));
-        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), method, instance));
+        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), method, null).Number.Value);
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), method, instance).Number.Value);
         Assert.Equal(0, provider.GetId(
             StackTraceMethodLookups.Of(plan with { DirectMethodIds = ImmutableDictionary<EntityKey, int>.Empty }),
             method,
-            null));
+            null).Number.Value);
         Assert.Equal(0, provider.GetId(
             StackTraceMethodLookups.Of(plan with { ConstructedMethodIds = ImmutableDictionary<string, int>.Empty }),
             method,
-            instance));
+            instance).Number.Value);
     }
 
     // A loop twin takes its method's id, direct or constructed: it records its locations in the method's frame.
@@ -67,8 +68,8 @@ public sealed class StackTraceMethodIdProviderTests
             5);
         var twin = LoopTwins.Of(instance);
 
-        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, null));
-        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin));
+        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, null).Number.Value);
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin).Number.Value);
     }
 
     // A known-argument copy takes its method's id, direct or constructed, and a loop twin of a copy too: a copy's frames
@@ -92,10 +93,10 @@ public sealed class StackTraceMethodIdProviderTests
             5);
         var known = KnownArgumentSet.Of([new(0, KnownNull.Instance)]);
 
-        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), method, direct with { KnownArguments = known }));
-        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), method, generic with { KnownArguments = known }));
+        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), method, direct with { KnownArguments = known }).Number.Value);
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), method, generic with { KnownArguments = known }).Number.Value);
         var twin = LoopTwins.Of(generic with { KnownArguments = known });
-        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin));
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin).Number.Value);
     }
 
     [Fact]

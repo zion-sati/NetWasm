@@ -21,12 +21,15 @@ public sealed class NativeCallbackSupportArtifactValidator :
             string.IsNullOrWhiteSpace(support.Sha256) ||
             support.Callbacks.IsDefault ||
             support.Trampolines.IsDefault ||
+            support.AskingTrampolines.IsDefault ||
             support.Callbacks.IsEmpty && support.Trampolines.IsEmpty ||
             support.TemporaryApplicationExports.IsDefault ||
             support.TemporaryRuntimeExports.IsDefault ||
             support.Callbacks.Any(InvalidCallback) ||
             support.Trampolines.Any(InvalidName) ||
             HasDuplicateSymbols(support) ||
+            !support.AskingTrampolines.SequenceEqual(
+                support.Trampolines.Where(support.AskingTrampolines.Contains), StringComparer.Ordinal) ||
             !support.TemporaryApplicationExports.SequenceEqual(
                 support.Callbacks
                     .Where(callback => callback.NativeSymbol !=

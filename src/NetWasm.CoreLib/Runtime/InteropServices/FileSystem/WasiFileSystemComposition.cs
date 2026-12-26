@@ -8,7 +8,7 @@ using System.Runtime.InteropServices.WebAssembly;
 
 // Composes NetWasm's WASI file and directory services, each on its own first use, so a program
 // pays only for the calls it reaches. They share one mount table, read from the host once.
-internal static class WasiFileSystemComposition
+internal static partial class WasiFileSystemComposition
 {
     private static WasiMountTable? s_mounts;
 

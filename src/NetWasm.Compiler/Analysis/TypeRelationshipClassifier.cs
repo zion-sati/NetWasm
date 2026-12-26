@@ -243,7 +243,7 @@ internal sealed class TypeRelationshipClassifier(
         if (candidate.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
         {
             candidate = _identities.GetTypeIdentity(
-                _types.FindType("System.Array").Key);
+                _types.FindType("System.Array", "an array").Key);
         }
         else if (IsVariantCompatible(candidate, target))
         {

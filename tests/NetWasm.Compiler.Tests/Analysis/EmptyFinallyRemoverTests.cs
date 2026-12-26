@@ -111,6 +111,36 @@ public sealed class EmptyFinallyRemoverTests
     }
 
     // try { x = <operation>; } catch { x = 2; }: a division, a checked add and a throw can raise what the catch takes.
+    // try { } catch { try { x = 1 / x; } catch when (true) or finally { } }: the inner region's code goes with the catch.
+    [Theory]
+    [InlineData(CilExceptionRegionKind.Filter)]
+    [InlineData(CilExceptionRegionKind.Finally)]
+    public void RemovesTheRegionsInsideARemovedCatch(CilExceptionRegionKind kind)
+    {
+        var filter = kind == CilExceptionRegionKind.Filter;
+        var inner = new CilExceptionRegion(kind, 2, 2, filter ? 6 : 4, filter ? 2 : 4, null, filter ? 4 : null);
+        var body = Body(
+            [inner, new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 1, 1, 8, null, null)],
+            I(0, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            I(1, CilOperation.Pop),
+            I(2, CilOperation.Call),
+            I(3, CilOperation.Leave, new CilOperand.BranchTarget(8)),
+            I(4, filter ? CilOperation.Pop : CilOperation.Call),
+            I(5, filter ? CilOperation.EndFilter : CilOperation.Nop),
+            I(6, filter ? CilOperation.Pop : CilOperation.Nop),
+            I(7, filter ? CilOperation.Leave : CilOperation.EndFinally, filter ? new CilOperand.BranchTarget(8) : null),
+            I(8, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            I(9, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(10, CilOperation.Return));
+
+        var result = new EmptyFinallyRemover(true).Rewrite(body);
+
+        Assert.Empty(result.ExceptionRegions);
+        Assert.Equal(I(0, CilOperation.Branch, new CilOperand.BranchTarget(9)), result.Instructions[0]);
+        Assert.All(result.Instructions[1..9], instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
+        Assert.Equal(body.Instructions[9..], result.Instructions[9..]);
+    }
+
     [Theory]
     [InlineData(CilOperation.Divide)]
     [InlineData(CilOperation.AddChecked)]

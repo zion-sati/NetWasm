@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -35,7 +35,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source) { FailingForks = [2] };
-        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunner.Shared);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunnerFactory.Shared);
 
         Assert.Throws<InvalidOperationException>(() => factory.Create());
 
@@ -51,7 +51,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source) { FailingForks = [3, 1] };
-        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunner.Shared);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunnerFactory.Shared);
 
         var failure = Assert.Throws<InvalidOperationException>(() => factory.Create());
 
@@ -65,7 +65,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source);
-        var factory = new ManagedBodyBatchEmitterFactory(source, 2, workers, LargeStackWorkRunner.Shared);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 2, workers, LargeStackWorkRunnerFactory.Shared);
 
         using (factory.Create())
         {
@@ -83,7 +83,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
         var publisher = new RecordingPublisher();
         var source = new FakeForkSource(publisher);
         var workers = new FakeWorkerFactory(source);
-        var batch = new ManagedBodyBatchEmitterFactory(source, 1, workers, LargeStackWorkRunner.Shared).Create();
+        var batch = new ManagedBodyBatchEmitterFactory(source, 1, workers, LargeStackWorkRunnerFactory.Shared).Create();
         var key = new EntityKey(new AssemblyIdentity("Failure"), 1);
 
         Assert.Throws<KeyNotFoundException>(() => batch.Emit(
@@ -173,7 +173,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
                 throw new InvalidOperationException($"factory failure {index}");
             var disposable = new TrackedDisposable();
             Disposables.Enqueue(disposable);
-            return new(disposable, null!, null!,
+            return new(disposable, null!, null!, null!,
                 new MethodBufferedLogger(
                     NullLogger<WasmModuleEmitterFactory>.Instance));
         }

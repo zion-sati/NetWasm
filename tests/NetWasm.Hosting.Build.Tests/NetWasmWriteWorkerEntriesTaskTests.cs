@@ -20,33 +20,29 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
             OutputPath = Path.GetFullPath("worker-entry.mjs"),
             Imports =
             [
-                Item("increment", ("Module", "consumer.worker"), ("Name", "increment")),
-                Item("read", ("Module", "consumer.worker"), ("Name", "read")),
+                Item("increment", ("Module", "consumer.worker"), ("Name", "increment"), ("Function", "increment")),
+                Item("read", ("Module", "consumer.worker"), ("Name", "read"), ("Function", "read")),
             ],
             Modules = [Item("consumer.mjs", ("Module", "consumer.worker"))],
             Arguments = [new TaskItem("argument")],
             EnvironmentVariables = [Item("MODE", ("Value", "test"))],
-            Clocks = [new TaskItem("monotonic")],
-            Network = "denyAll",
-            Randomness = false,
+            ProgramPath = "program.mjs",
         };
 
         Assert.True(task.Execute());
 
         var request = Assert.IsType<WorkerHostEntryRequest>(writer.Host);
-        var binding = Assert.Single(request.Imports);
-        Assert.Equal("consumer.worker", binding.Module);
-        Assert.Equal(Path.GetFullPath("consumer.mjs"), binding.SourcePath);
-        Assert.Equal(["increment", "read"], binding.Functions.ToArray());
+        Assert.Equal(new BrowserJavaScriptModule("consumer.worker", Path.GetFullPath("consumer.mjs")), Assert.Single(request.Modules));
         Assert.Equal(["argument"], request.Arguments.ToArray());
         Assert.Equal(new WorkerEnvironmentVariable("MODE", "test"), Assert.Single(request.Environment));
-        Assert.Equal(["monotonic"], request.Clocks.ToArray());
-        Assert.Equal("denyAll", request.Network);
-        Assert.False(request.Randomness);
+        Assert.False(request.HotReload);
+
+        task.HotReload = true;
+        Assert.True(task.Execute());
+        Assert.True(writer.Host!.HotReload);
     }
 
-    // The final module may call any function of an import module, so the worker
-    // binds the whole module, beside any JSImport functions it also provides.
+    // The final module calls an import module's functions, and JSHost.ImportAsync names a module that no import does.
     [Fact]
     public void HostTaskBindsWholeImportModules()
     {
@@ -55,19 +51,18 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         {
             HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             OutputPath = Path.GetFullPath("worker-entry.mjs"),
-            Imports = [Item("increment", ("Module", "consumer.worker"), ("Name", "increment"))],
+            Imports = [Item("increment", ("Module", "consumer.worker"), ("Name", "increment"), ("Function", "increment"))],
             ImportModules = [new TaskItem("consumer.worker"), new TaskItem("host_ui")],
-            Modules = [Item("consumer.mjs", ("Module", "consumer.worker")), Item("host-ui.mjs", ("Module", "host_ui"))],
-            Network = "denyAll",
+            ModuleImports = [new TaskItem("late")],
+            Modules = [Item("consumer.mjs", ("Module", "consumer.worker")), Item("host-ui.mjs", ("Module", "host_ui")),
+                Item("late.mjs", ("Module", "late"))],
+            ProgramPath = "program.mjs",
         };
 
         Assert.True(task.Execute());
 
-        var imports = Assert.IsType<WorkerHostEntryRequest>(writer.Host).Imports;
-        Assert.Equal(["consumer.worker", "host_ui"], imports.Select(binding => binding.Module));
-        Assert.All(imports, binding => Assert.True(binding.BindsModule));
-        Assert.Equal(["increment"], imports[0].Functions.ToArray());
-        Assert.Empty(imports[1].Functions);
+        Assert.Equal(["consumer.worker", "host_ui", "late"],
+            Assert.IsType<WorkerHostEntryRequest>(writer.Host).Modules.Select(module => module.Module));
     }
 
     [Fact]
@@ -79,8 +74,8 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
             BuildEngine = build,
             HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             OutputPath = Path.GetFullPath("worker-entry.mjs"),
-            Imports = [Item("increment", ("Module", "consumer.worker"), ("Name", "increment"))],
-            Network = "denyAll",
+            Imports = [Item("increment", ("Module", "consumer.worker"), ("Name", "increment"), ("Function", "increment"))],
+            ProgramPath = "program.mjs",
         };
         Assert.False(task.Execute());
         Assert.Contains("NWSDK061", Assert.Single(build.Errors), StringComparison.Ordinal);
@@ -96,31 +91,28 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         {
             HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             OutputPath = Path.GetFullPath("worker-entry.mjs"),
-            Imports = [Item("create", ("Module", "used.worker"), ("Name", "create"))],
+            Imports = [Item("create", ("Module", "used.worker"), ("Name", "create"), ("Function", "create"))],
             Modules =
             [
                 Item("used.mjs", ("Module", "used.worker"), ("NetWasmGeneratedWorkerClient", "true")),
                 Item("unused.mjs", ("Module", "unused.worker"), ("NetWasmGeneratedWorkerClient", "true")),
                 Item("extra.mjs", ("Module", "app.extra")),
             ],
-            Network = "denyAll",
+            ProgramPath = "program.mjs",
         };
         Assert.True(task.Execute());
-        var binding = Assert.Single(Assert.IsType<WorkerHostEntryRequest>(writer.Host).Imports);
-        Assert.Equal("used.worker", binding.Module);
-        Assert.Equal(Path.GetFullPath("used.mjs"), binding.SourcePath);
-        Assert.Equal(["create"], binding.Functions.ToArray());
+        Assert.Equal(new BrowserJavaScriptModule("used.worker", Path.GetFullPath("used.mjs")),
+            Assert.Single(Assert.IsType<WorkerHostEntryRequest>(writer.Host).Modules));
     }
 
     [Fact]
     public void ClientTaskProjectsInteropMetadata()
     {
         var writer = new RecordingWriter();
-        var task = new NetWasmWriteWorkerClientEntryTask(writer)
+        var task = new NetWasmWriteWorkerClientEntryTask(writer, new PageHostFileSelector())
         {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             WorkerFileName = "app.worker.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.GetFullPath("client.mjs"),
             DeclarationPath = Path.GetFullPath("client.d.mts"),
             Exports =
@@ -140,10 +132,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         Assert.Equal("task", export.AsyncReturn);
         Assert.False(request.FileMounts);
 
-        // A worker that links wasi:filesystem takes the page's file mounts.
-        task.RequiredImportModules = [Item("wasi:filesystem/preopens@0.3.2")];
+        Assert.False(Assert.IsType<WorkerClientEntryRequest>(writer.Client).OpensLatestBuild);
+
+        task.OpensLatestBuild = true;
         Assert.True(task.Execute());
-        Assert.True(Assert.IsType<WorkerClientEntryRequest>(writer.Client).FileMounts);
+        Assert.True(Assert.IsType<WorkerClientEntryRequest>(writer.Client).OpensLatestBuild);
     }
 
     [Fact]
@@ -178,6 +171,44 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
     }
 
     [Fact]
+    public void AnImportsOwnDigestGoesBeforeItsFiles()
+    {
+        var writer = new RecordingWitWriter();
+        var task = new NetWasmWriteWitWorkerHostEntryTask(writer)
+        {
+            BuildEngine = new RecordingBuildEngine(),
+            HostingJavaScriptRoot = "hosting",
+            OutputPath = "worker.mjs",
+            ApplicationImports = [Item("events.mjs", ("Module", "example:app/events"), ("ArtifactPath", "events.mjs"),
+                ("Sha256", new string('B', 64)), ("FileHash", new string('A', 64)))],
+            Network = "allowAll",
+        };
+
+        Assert.True(task.Execute());
+
+        var request = Assert.IsType<WitWorkerHostEntryRequest>(writer.Request);
+        Assert.Equal(new string('b', 64), Assert.Single(request.ApplicationImports).Sha256);
+    }
+
+    [Fact]
+    public void AnItemWithoutItsMetadataIsReported()
+    {
+        var build = new RecordingBuildEngine();
+        var task = new NetWasmWriteWorkerHostEntryTask(new RecordingWriter())
+        {
+            BuildEngine = build,
+            HostingJavaScriptRoot = "hosting",
+            OutputPath = "worker.mjs",
+            Imports = [Item("f")],
+            ProgramPath = "program.mjs",
+        };
+
+        Assert.False(task.Execute());
+
+        Assert.Contains(build.Errors, error => error.Contains("Worker item metadata", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void WitHostTaskReportsWriterFailure()
     {
         var build = new RecordingBuildEngine();
@@ -197,12 +228,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
     public void ClientTaskReportsMalformedMetadata()
     {
         var build = new RecordingBuildEngine();
-        var task = new NetWasmWriteWorkerClientEntryTask(new RecordingWriter())
+        var task = new NetWasmWriteWorkerClientEntryTask(new RecordingWriter(), new PageHostFileSelector())
         {
             BuildEngine = build,
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             WorkerFileName = "app.worker.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.GetFullPath("client.mjs"),
             DeclarationPath = Path.GetFullPath("client.d.mts"),
             Exports = [Item("add", ("Name", "add"), ("Parameters", "invalid"), ("Result", "i32"))],
@@ -220,11 +250,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         var task = new NetWasmWriteWorkerClientEntryTask
         {
             BuildEngine = new RecordingBuildEngine(),
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             WorkerFileName = "app.worker.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.Combine(directory.Path, "client.mjs"),
             DeclarationPath = declarations,
+            PublishedFiles = [Item("App.wasm", ("RelativePath", "App.wasm"), ("Role", "application"), ("Sha256", "aa"), ("Size", "1"))],
             Exports =
             [
                 Item("greet", ("Name", "greet"), ("Parameters", "[\"string\",\"string\"]"), ("Result", "string"),
@@ -248,11 +278,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         var task = new NetWasmWriteWorkerClientEntryTask
         {
             BuildEngine = build,
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
             WorkerFileName = "app.worker.mjs",
-            BuildFingerprint = new string('1', 64),
-            ManifestSha256 = new string('2', 64),
             OutputPath = Path.GetFullPath("client.mjs"),
             DeclarationPath = Path.GetFullPath("client.d.mts"),
+            PublishedFiles = [Item("App.wasm", ("RelativePath", "App.wasm"), ("Role", "application"), ("Sha256", "aa"), ("Size", "1"))],
             Exports = [Item("focus", ("Name", "focus"), ("Parameters", parameters), ("Result", result))],
         };
 
@@ -263,11 +293,38 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
     }
 
     [Fact]
+    public void AGeneratedHostGetsItsProgramFilesAndMounts()
+    {
+        var writer = new RecordingWriter();
+        Assert.True(new NetWasmWriteWorkerHostEntryTask(writer)
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            OutputPath = Path.GetFullPath("worker-entry.mjs"),
+            ProgramPath = "program.mjs",
+            FileMounts = true,
+        }.Execute());
+        Assert.Equal((Path.GetFullPath("program.mjs"), true), (writer.Host!.ProgramPath, writer.Host.FileMounts));
+
+        Assert.True(new NetWasmWriteWorkerClientEntryTask(writer, new PageHostFileSelector())
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            WorkerFileName = "app.worker.mjs",
+            OutputPath = Path.GetFullPath("client.mjs"),
+            DeclarationPath = Path.GetFullPath("client.d.mts"),
+            Exports = [Item("add", ("Name", "add"), ("Parameters", "[]"), ("Result", "i32"))],
+            PublishedFiles = [Item("App.wasm", ("RelativePath", "App.wasm"), ("Role", "application"), ("Sha256", "aa"), ("Size", "1"))],
+        }.Execute());
+        Assert.Equal(new PageHostFile("App.wasm", "program", "aa", 1), Assert.Single(writer.Client!.HostFiles));
+        Assert.False(writer.Client.FileMounts);
+    }
+
+    [Fact]
     public void ConstructorsRejectMissingWriterAndComposeDefaults()
     {
         Assert.Throws<ArgumentNullException>(() => new NetWasmWriteWorkerHostEntryTask(null!));
         Assert.Throws<ArgumentNullException>(() => new NetWasmWriteWitWorkerHostEntryTask(null!));
-        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteWorkerClientEntryTask(null!));
+        Assert.Throws<ArgumentNullException>("writer", () => new NetWasmWriteWorkerClientEntryTask(null!, new PageHostFileSelector()));
+        Assert.Throws<ArgumentNullException>("files", () => new NetWasmWriteWorkerClientEntryTask(new RecordingWriter(), null!));
         Assert.NotNull(new NetWasmWriteWorkerHostEntryTask());
         Assert.NotNull(new NetWasmWriteWitWorkerHostEntryTask());
         Assert.NotNull(new NetWasmWriteWorkerClientEntryTask());

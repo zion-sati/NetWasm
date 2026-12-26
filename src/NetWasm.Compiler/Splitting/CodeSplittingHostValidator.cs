@@ -21,13 +21,13 @@ internal sealed class CodeSplittingHostValidator : ICodeSplittingHostValidator
     public void Validate(CompilerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.CodeSplitting && (options.PlainCoreModule ||
+        if (options.CodeSplitting && (options.PlainCoreModule || options.Barebones ||
             options.WitPath is not null && !options.UseJavaScriptExportBoundary))
         {
             throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.CodeSplittingWithoutJavaScriptHost,
-                "code splitting needs the JavaScript host, which loads the pieces; a WebAssembly component " +
-                "or WASI build has no host to load them. Turn NetWasmCodeSplitting off for this build"));
+                "code splitting needs the JavaScript host, which loads the pieces; a WebAssembly component, " +
+                "WASI or barebones build has no host to load them. Turn NetWasmCodeSplitting off for this build"));
         }
     }
 }

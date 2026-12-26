@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Reachability;
+using NetWasm.Compiler.Analysis.Reachability.Expansion;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using static NetWasm.Compiler.Tests.Analysis.Reachability.Expansion.ExpansionFixtures;
@@ -147,26 +148,16 @@ public sealed class MemberReachabilityExpanderTests
     }
 
     [Fact]
-    public void DispatchesToTheTargetsThatRunAsBodies()
+    public void KeepsTheTargetsOfADispatchedMethod()
     {
         var declaration = Instance("Run", Owner, 0x06000101);
-        var (first, last) = (Class("A"), Class("E"));
-        var (own, other, intrinsic) =
-            (Instance("Run", first, 0x06000102), Instance("Run", last, 0x06000103), Instance("Run", Class("C"), 0x06000104));
-        _planner.Targets[first] = new DispatchTargetModel(first, own);
-        _planner.Targets[Class("C")] = new DispatchTargetModel(Class("C"), intrinsic);
-        _planner.Targets[Class("D")] = new DispatchTargetModel(first, own);
-        _planner.Targets[last] = new DispatchTargetModel(last, other);
-        _planner.WithoutBody.Add(intrinsic);
-        foreach (var name in new[] { "E", "D", "C", "B", "A" }) _closure.Ledger.AllocatedTypes.Add(Class(name));
+        _planner.Targets = [new DispatchTargetModel(Class("A"), Instance("Run", Class("A"), 0x06000102))];
         _planner.Execution = Executing(declaration, dispatches: true);
 
         Expand();
 
-        Assert.Equal([own, other], _closure.Ledger.Pending);
-        var planned = _closure.Ledger.MemberExecution.Methods[declaration.CanonicalName];
-        Assert.Equal([first, last], planned.Targets.Select(target => target.ReceiverType));
-        Assert.All(_planner.Resolved, resolved => Assert.Same(declaration, resolved));
+        Assert.Equal([declaration], _planner.Dispatched);
+        Assert.Equal(_planner.Targets, _closure.Ledger.MemberExecution.Methods[declaration.CanonicalName].Targets);
     }
 
     [Theory]
@@ -221,10 +212,10 @@ public sealed class MemberReachabilityExpanderTests
 
     private void Expand() => Expander().Expand(_closure.Session);
 
-    private MemberReachabilityExpander Expander() => new(_planner, _planner, _planner, _planner, _planner);
+    private MemberReachabilityExpander Expander() => new(_planner, _planner, _planner, _planner);
 
     private sealed class Planner : IMemberDescriptorPlanner, IMemberExecutionDemandClassifier, IMemberExecutionPlanner,
-        IDispatchTargetResolver, IDispatchTargetBodyClassifier
+        IMemberDispatchTargetExpander
     {
         public MemberDescriptorPlan Descriptors { get; set; } = new(
             ImmutableDictionary<string, MethodInstanceModel>.Empty, ImmutableDictionary<string, FieldInstanceModel>.Empty,
@@ -234,15 +225,13 @@ public sealed class MemberReachabilityExpanderTests
 
         public HashSet<MethodInstanceModel> Asking { get; } = [];
 
-        public Dictionary<CliTypeIdentity, DispatchTargetModel> Targets { get; } = [];
-
-        public HashSet<MethodInstanceModel> WithoutBody { get; } = [];
+        public ImmutableArray<DispatchTargetModel> Targets { get; set; } = [];
 
         public List<MemberDescriptorPlanningRequest> Requests { get; } = [];
 
         public List<MethodInstanceModel> Classified { get; } = [];
 
-        public List<MethodInstanceModel> Resolved { get; } = [];
+        public List<MethodInstanceModel> Dispatched { get; } = [];
 
         public ImmutableArray<MethodInstanceModel> PlannedDemands { get; private set; } = [];
 
@@ -271,12 +260,10 @@ public sealed class MemberReachabilityExpanderTests
             return Execution;
         }
 
-        public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver)
+        public ImmutableArray<DispatchTargetModel> Expand(ReachabilitySession session, MethodInstanceModel member)
         {
-            Resolved.Add(declaration);
-            return Targets.GetValueOrDefault(receiver);
+            Dispatched.Add(member);
+            return Targets;
         }
-
-        public bool RunsAsBody(MethodInstanceModel target) => !WithoutBody.Contains(target);
     }
 }

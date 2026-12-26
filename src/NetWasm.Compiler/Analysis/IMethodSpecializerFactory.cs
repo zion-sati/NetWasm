@@ -21,6 +21,7 @@ internal interface IMethodSpecializerFactory
         IMethodImplementationResolver methodImplementations,
         ITypeRelationshipClassifier relationships,
         IMethodBodyReader methodBodies,
+        CalleeFacts.CalleeReaders calleeReaders,
         WasmOptimizationSettings optimizationSettings,
         IRuntimeIntrinsicRegistry intrinsics,
         PlatformWorldCapabilities world,
@@ -28,9 +29,13 @@ internal interface IMethodSpecializerFactory
         CompositeFormats.IToStringOnlyTypeClassifier toStringOnlyTypes,
         IClosedGenericConstraintClassifier constraints,
         IDispatchTargetResolver dispatchTargets,
+        InterfaceMembers.IStaticInterfaceMethodResolver staticInterfaceMethods,
         IDelegateMethodClassifier delegateMethods,
         INestedTypeResolver nestedTypes,
         IUnsafeAccessorFieldExposure accessorFields,
+        TypeFacts.IDynamicCastableClassifier castables,
+        TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
+        TypeNames.IClosedTypeNameReader typeNames,
         // Whether an ordinal comparison with a short literal calls the unrolled helpers. Constant folding reads callees
         // without them: the helpers' chunk arguments are constants it does not represent.
         bool unrollsLiteralComparisons);

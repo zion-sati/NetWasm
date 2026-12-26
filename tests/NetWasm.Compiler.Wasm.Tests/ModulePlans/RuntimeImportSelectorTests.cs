@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Planning.ModulePlans;
@@ -13,7 +14,7 @@ namespace NetWasm.Compiler.Wasm.Tests.ModulePlans;
 
 public sealed class RuntimeImportSelectorTests
 {
-    private static readonly FinalizationPlan NoFinalization = new(ImmutableHashSet<int>.Empty, false);
+    private static readonly FinalizationPlan NoFinalization = new(Numbers.Types(), false);
 
     // Each group of runtime functions is imported for any of the intrinsics that need it, and for no other's.
     [Theory]
@@ -50,29 +51,31 @@ public sealed class RuntimeImportSelectorTests
     public void TheRequestSelectsTheRest()
     {
         Assert.Equal(["IncludeStackTrace"], Imports(Select(Quiet() with { EmitStackTrace = true })));
+        Assert.Equal(["IncludeStartupSnapshot"], Imports(Select(Quiet() with { SnapshotStartup = true })));
         Assert.Equal(["IncludeReferenceWriteBarrier"], Imports(Select(Quiet() with { ReferenceWriteBarrier = true })));
         Assert.Equal(["IncludeSharedArrays"], Imports(Select(Quiet() with { SharedArrays = new([], Instance(0x06000050)) })));
-        Assert.Equal(["IncludeFinalization"], Imports(Select(Quiet(), new(ImmutableHashSet.Create(3), false))));
+        Assert.Equal(["IncludeFinalization"], Imports(Select(Quiet(), new(Numbers.Types(3), false))));
         Assert.Equal(WasmModuleProfile.ComponentCoreModule, Select(Quiet()).ModuleProfile);
     }
 
     // A boundary that can end in an unhandled exception reports it: a callback, or an export JavaScript calls.
     [Theory]
-    [InlineData("nothing", false)]
-    [InlineData("host callback", true)]
-    [InlineData("native callback", true)]
-    [InlineData("component export", false)]
-    [InlineData("JavaScript export", true)]
-    [InlineData("core application export", true)]
-    [InlineData("core application", false)]
-    [InlineData("structured diagnostics without a process", false)]
-    [InlineData("process with structured diagnostics", true)]
-    public void ABoundaryThatReportsImportsTheReporterAndTheRaise(string boundary, bool reports)
+    [InlineData("nothing", false, false)]
+    [InlineData("host callback", true, true)]
+    [InlineData("native callback", true, true)]
+    [InlineData("component export", false, false)]
+    // A JavaScript host learns from the call it made that the exception was not handled.
+    [InlineData("JavaScript export", true, false)]
+    [InlineData("core application export", true, false)]
+    [InlineData("core application", false, false)]
+    [InlineData("structured diagnostics without a process", false, false)]
+    [InlineData("process with structured diagnostics", true, true)]
+    public void ABoundaryThatReportsImportsWhatItNeeds(string boundary, bool reports, bool raises)
     {
         var exports = ImmutableDictionary<string, EntityKey>.Empty.Add("run", EntryKey);
         var request = boundary switch
         {
-            "host callback" => Quiet() with { HostCallbacks = [new(EntryKey, 0, Instance(0x06000050), "invoke")] },
+            "host callback" => Quiet() with { HostCallbacks = [new(EntryKey, 0, Instance(0x06000050))] },
             "native callback" => Quiet() with
             {
                 NativeCallbacks = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("callback", Instance(0x06000050)),
@@ -90,12 +93,73 @@ public sealed class RuntimeImportSelectorTests
             _ => Quiet(),
         };
 
-        Assert.Equal(reports ? ["IncludeTerminalExceptionReporter", "IncludeTerminalExceptionRaise"] : [], Imports(Select(request)));
+        string[] expected =
+        [
+            .. reports ? ["IncludeTerminalExceptionReporter"] : Array.Empty<string>(),
+            .. raises ? ["IncludeTerminalExceptionRaise"] : Array.Empty<string>(),
+        ];
+        Assert.Equal(expected, Imports(Select(request)));
     }
+
+    // The program's own code waits for a finalizer or for native code, so the call JavaScript made does not say that the
+    // program ended.
+    // An edit may add the first finalizer.
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public void AJavaScriptHostIsToldWhenCodeWithinTheProgramEndsIt(bool finalizers, bool nativeCallbacks, bool takesEdits, bool raises)
+    {
+        var request = Quiet() with
+        {
+            RequestedExports = ImmutableDictionary<string, EntityKey>.Empty.Add("run", EntryKey),
+            UseJavaScriptExportBoundary = true,
+            PatchReserve = takesEdits ? PatchReserve.HotReload : PatchReserve.None,
+            NativeCallbacks = nativeCallbacks
+                ? ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("callback", Instance(0x06000050))
+                : ImmutableDictionary<string, MethodInstanceModel>.Empty,
+        };
+
+        Assert.Equal(raises, Select(request, finalizers ? new(Numbers.Types(3), false) : NoFinalization).IncludeTerminalExceptionRaise);
+    }
+
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication, false, true)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule, true, true)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule, false, false)]
+    public void AModuleKnowsWhetherJavaScriptCallsIt(WasmModuleProfile profile, bool boundary, bool expected) =>
+        Assert.Equal(expected, Select(
+            Quiet() with { ModuleProfile = profile, UseJavaScriptExportBoundary = boundary }).HasJavaScriptHost);
 
     [Fact]
     public void AProcessWithoutAReporterHintsAtItsUnhandledException() =>
         Assert.Equal(["IncludeUnhandledExceptionHint"], Imports(Select(Quiet() with { EntryPointProfile = WasmEntryPointProfile.Process })));
+
+    [Fact]
+    public void AModuleThatChecksItsAccessesImportsTheCheck() =>
+        Assert.Equal(["IncludeCheckedAccess"], Imports(Select(Quiet() with { CheckAccesses = true })));
+
+    // A patch names lines only where the program has stack traces and takes patches.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AHotReloadBuildWithStackTracesImportsTheirRenaming(bool stackTrace, bool patched)
+    {
+        var selection = Select(Quiet() with { EmitStackTrace = stackTrace, PatchReserve = patched ? PatchReserve.HotReload : PatchReserve.None });
+
+        Assert.Equal(stackTrace && patched, selection.IncludeStackTraceRenaming);
+    }
+
+    // What the program uses of the runtime is all it has while it runs. Its random seed asks the host, which has one.
+    [Fact]
+    public void AHotReloadBuildImportsWhatAnEditMayBeTheFirstToUse() =>
+        Assert.Equal([nameof(RuntimeImportSelection.IncludeEphemeronHandles), nameof(RuntimeImportSelection.IncludeFinalization),
+            nameof(RuntimeImportSelection.IncludeWeakHandles), nameof(RuntimeImportSelection.IncludeRandomSeed), nameof(RuntimeImportSelection.IncludeArraySetValue), nameof(RuntimeImportSelection.IncludeObjectClone),
+            nameof(RuntimeImportSelection.IncludeUninitializedArrays), nameof(RuntimeImportSelection.IncludeTypeExtension)],
+            Imports(Select(Quiet() with { PatchReserve = PatchReserve.HotReload })), StringComparer.Ordinal);
 
     // Only an async export's failure is captured, for its promise.
     [Theory]
@@ -138,7 +202,7 @@ public sealed class RuntimeImportSelectorTests
     private static string[] Imports(RuntimeImportSelection selection) =>
     [
         .. typeof(RuntimeImportSelection).GetProperties()
-            .Where(property => property.PropertyType == typeof(bool) && (bool)property.GetValue(selection)!)
+            .Where(property => property.Name.StartsWith("Include", StringComparison.Ordinal) && (bool)property.GetValue(selection)!)
             .Select(static property => property.Name),
     ];
 }

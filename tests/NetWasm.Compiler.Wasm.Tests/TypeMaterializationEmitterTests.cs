@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -73,10 +74,8 @@ public sealed class TypeMaterializationEmitterTests
 
         var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
         Assert.Equal([CliValueKind.ManagedReference], request.Stack);
-        Assert.Equal(target == WasmTarget.Wasm32
-                ? WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(512))
-                : WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(512)),
-            instructions[0]);
+        Assert.Equal(
+            WasmInstruction.Constant(new ProgramNumber(ProgramNumberKind.TypeObject, 512), wide: target == WasmTarget.Wasm64), instructions[0]);
         Assert.Equal(WasmOpcodes.LocalSet, instructions[1].Opcode);
         Assert.Equal(2, instructions.Length);
     }
@@ -99,7 +98,7 @@ public sealed class TypeMaterializationEmitterTests
         var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
         Assert.Equal([CliValueKind.ManagedReference], request.Stack);
         Assert.Equal(WasmOpcodes.If, instructions[2].Opcode);
-        Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(768)), instructions);
+        Assert.Contains(WasmInstruction.Constant(new ProgramNumber(ProgramNumberKind.TypeObject, 768), wide: false), instructions);
         Assert.DoesNotContain(instructions, instruction => instruction.Opcode == WasmOpcodes.I32Load ||
             instruction == WasmInstruction.WithOperand(WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)imports.Resolve(RuntimeImportSymbol.GetTypeObject))));
@@ -122,9 +121,8 @@ public sealed class TypeMaterializationEmitterTests
         command.Emit(request, GetCodeWriter(request), CreateFunctionIndexResolver());
 
         var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions().ToList();
-        var word = instructions.IndexOf(target == WasmTarget.Wasm32
-            ? WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(1024))
-            : WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(1024)));
+        var word = instructions.IndexOf(
+            WasmInstruction.Constant(new ProgramNumber(ProgramNumberKind.TypeObjectCache, 1024), wide: target == WasmTarget.Wasm64));
         var lookup = instructions.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)imports.Resolve(RuntimeImportSymbol.GetTypeObject))));
         Assert.InRange(word, 0, lookup - 1);
@@ -266,9 +264,10 @@ public sealed class TypeMaterializationEmitterTests
                 ? WasmTargetLayout.Wasm32
                 : WasmTargetLayout.Wasm64)
         {
-            TypeTableAddress = typeFacts ? 160 : 0,
-            TypeObjectAddresses = Lookups.Of(typeObjects ?? ImmutableDictionary<string, int>.Empty),
-            TypeObjectCacheAddress = typeObjectCache,
+            TypeTableAddress = new(ProgramNumberKind.TypeTable, typeFacts ? 160 : 0),
+            TypeObjectAddresses = Lookups.Of((typeObjects ?? ImmutableDictionary<string, int>.Empty).ToImmutableDictionary(
+                pair => pair.Key, pair => new ProgramNumber(ProgramNumberKind.TypeObject, pair.Value))),
+            TypeObjectCacheAddress = new(ProgramNumberKind.TypeObjectCache, typeObjectCache),
             TypesWithoutObjectLayout = typesWithoutObjectLayout ?? [],
         };
         var imports = WasmRuntimeImports.CreateCatalog();

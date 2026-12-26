@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Runtime.ExceptionServices;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Wasm.Tests.Batches;
 

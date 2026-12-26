@@ -18,6 +18,10 @@ internal static class BrowserHostSource
     // A browser grants no host directories: its filesystem is the host's in-memory tree
     // (#142), a read-write root holding /tmp and what the page mounts. Its network is HTTP
     // over fetch; the WASI platform supplies it to an execution the network grant allows.
+    // The promise of the build a site has now, which a hot-reload build's page asks for each time it opens the program.
+    public const string ReadLatestStartup =
+        $"fetch(new URL(\"./{DeploymentFileNames.Startup}\", import.meta.url), {{ cache: \"no-store\" }}).then(response => response.json())";
+
     private const string MemoryFilesystem =
         "createWasiFilesystem(Object.freeze({ hostFiles: fileMounts.hostFiles, preopens: Object.freeze([...preopens, " +
         "Object.freeze({ access: \"readWrite\", guestPath: \"/\", hostPath: \"/\" })]) }))";
@@ -83,113 +87,6 @@ internal static class BrowserHostSource
     public static void AppendWebMembers(StringBuilder source, string indent) =>
         AppendLines(source, indent, WebMembers);
 
-    /// <summary>
-    /// Imports for a raw page or worker host from the shared runtime: the WASI
-    /// platform, and the filesystem scope when the application links a
-    /// filesystem interface.
-    /// </summary>
-    public static void AppendRawImports(
-        StringBuilder source,
-        string host,
-        RawBrowserHostCapabilities capabilities)
-    {
-        source.Append("import { createWasiPlatform, webPlatform } from ")
-            .Append(JavaScriptRuntime.Quoted(host)).AppendLine(";");
-        if (capabilities.LinksFilesystem)
-        {
-            source.Append("import { createBrowserFileMounts, createBrowserSidecarMaterializer, createWasiFilesystem } from ")
-                .Append(JavaScriptRuntime.Quoted(JavaScriptRuntime.Filesystem)).AppendLine(";");
-        }
-        if (capabilities.LinksHttp)
-        {
-            source.Append("import { createWasiHttpFetch } from ")
-                .Append(JavaScriptRuntime.Quoted(JavaScriptRuntime.Http)).AppendLine(";");
-        }
-    }
-
-    /// <summary>
-    /// <see cref="AppendRawImports"/> and <see cref="AppendManifestValidatorImport"/> for a host
-    /// that Node.js code imports: the hosting sources themselves, and Node.js's web actions in
-    /// place of the browser's.
-    /// </summary>
-    public static void AppendNodeRawImports(
-        StringBuilder source,
-        string hostingRoot,
-        RawBrowserHostCapabilities capabilities,
-        bool validate)
-    {
-        void Import(string names, string file) => source.Append("import { ").Append(names).Append(" } from ")
-            .Append(ModuleSpecifier(Path.Combine(hostingRoot, file))).AppendLine(";");
-        Import("createWasiPlatform", "wasi-platform.mjs");
-        Import("nodePlatform as webPlatform", "node-web-platform.mjs");
-        if (capabilities.LinksFilesystem)
-        {
-            Import("createWasiFilesystem", "wasi-filesystem.mjs");
-            Import("createBrowserFileMounts", "browser-file-mounts.mjs");
-            Import("createBrowserSidecarMaterializer", "browser-sidecar-materializer.mjs");
-        }
-        if (capabilities.LinksHttp) Import("createWasiHttpFetch", "wasi-http-fetch.mjs");
-        if (validate) Import("validateDeploymentManifest", "deployment-manifest-validator.mjs");
-    }
-
-    /// <summary>The helper <see cref="AppendProviderCatalog"/> freezes the catalog with; written after the imports.</summary>
-    /// <summary>Imports the deployment-manifest validator when the entry validates its manifest.</summary>
-    public static void AppendManifestValidatorImport(StringBuilder source, bool validate)
-    {
-        if (validate)
-        {
-            source.Append("import { validateDeploymentManifest } from ")
-                .Append(JavaScriptRuntime.Quoted(JavaScriptRuntime.ManifestValidator)).AppendLine(";");
-        }
-    }
-
-    /// <summary>
-    /// The session's manifest snapshot action. Without validation the entry only
-    /// freezes the manifest: the build validated it, and the loader checks its
-    /// SHA-256 against the digest the open() module pins.
-    /// </summary>
-    public static void AppendManifestSnapshot(StringBuilder source, string indent, bool validate) =>
-        source.Append(indent).Append("snapshotDeploymentManifest: ")
-            .Append(validate ? "validateDeploymentManifest" : "deepFreeze").AppendLine(",");
-
-    public static void AppendDeepFreeze(StringBuilder source)
-    {
-        source.AppendLine("function deepFreeze(value) {");
-        source.AppendLine("  for (const child of Object.values(value)) {");
-        source.AppendLine("    if (child !== null && typeof child === \"object\") deepFreeze(child);");
-        source.AppendLine("  }");
-        source.AppendLine("  return Object.freeze(value);");
-        source.AppendLine("}");
-    }
-
-    /// <summary>The raw export-session platform: the WASI platform and web actions.</summary>
-    public static void AppendRawPlatformMembers(
-        StringBuilder source,
-        string indent,
-        RawBrowserHostCapabilities capabilities)
-    {
-        AppendLines(source, indent,
-        [
-            capabilities.LinksFilesystem
-                ? $"createFilesystemScope: preopens => {MemoryFilesystem},"
-                : "createFilesystemScope: null,",
-            // The program's sidecars (type and method names, time zones) mount in that filesystem scope.
-            capabilities.LinksFilesystem
-                ? "createSidecarMaterializer: createBrowserSidecarMaterializer,"
-                : "createSidecarMaterializer: null,",
-            $"createImports: createWasiPlatform(Object.freeze({{ initialDirectory: null, network: {(capabilities.LinksHttp ? FetchNetwork : "null")} }})),",
-        ]);
-        AppendWebMembers(source, indent);
-    }
-
-    /// <summary>The platform providers the application's raw bindings require.</summary>
-    public static void AppendProviderCatalog(
-        StringBuilder source,
-        string indent,
-        RawBrowserHostCapabilities capabilities) =>
-        source.Append(indent).Append("platformProviderCatalog: deepFreeze(")
-            .Append(capabilities.ProviderCatalogJson).AppendLine("),");
-
     public static void AppendConfiguration(
         StringBuilder source,
         string indent,
@@ -216,14 +113,7 @@ internal static class BrowserHostSource
             }
             source.Append(indent).AppendLine("]),");
         }
-        source.Append(indent).Append("arguments: Object.freeze(").Append(Json(arguments)).AppendLine("),");
-        source.Append(indent).AppendLine("environment: Object.freeze([");
-        foreach (var variable in environment)
-        {
-            source.Append(indent).Append("  Object.freeze({ name: ").Append(Json(variable.Name))
-                .Append(", value: ").Append(Json(variable.Value)).AppendLine(" }),");
-        }
-        source.Append(indent).AppendLine("]),");
+        AppendArgumentsAndEnvironment(source, indent, arguments, environment);
         source.Append(indent).AppendLine("grants: Object.freeze({");
         source.Append(indent).Append("  clocks: Object.freeze(").Append(Json(clocks)).AppendLine("),");
         source.Append(indent).Append("  environment: Object.freeze(")
@@ -237,6 +127,61 @@ internal static class BrowserHostSource
         source.Append(indent).AppendLine("}),");
     }
 
+    /// <summary>What the program reads as its command line and its environment.</summary>
+    public static void AppendArgumentsAndEnvironment(
+        StringBuilder source,
+        string indent,
+        IEnumerable<string> arguments,
+        IEnumerable<WorkerEnvironmentVariable> environment)
+    {
+        source.Append(indent).Append("arguments: Object.freeze(").Append(Json(arguments)).AppendLine("),");
+        source.Append(indent).AppendLine("environment: Object.freeze([");
+        foreach (var variable in environment)
+        {
+            source.Append(indent).Append("  Object.freeze({ name: ").Append(Json(variable.Name))
+                .Append(", value: ").Append(Json(variable.Value)).AppendLine(" }),");
+        }
+        source.Append(indent).AppendLine("]),");
+    }
+
+    /// <summary>The imports of a host written for one program: its hosting function, the program and the app's modules.</summary>
+    public static void AppendProgramImports(
+        StringBuilder source, string function, string root, HostProgramSource host, BrowserJavaScriptModule[] modules)
+    {
+        source.Append("import { ").Append(function).Append(" } from ")
+            .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, root))).AppendLine(";");
+        source.Append("import { program } from ").Append(ModuleSpecifier(host.ProgramPath)).AppendLine(";");
+        if (host.FileMounts)
+        {
+            source.Append("import { createBrowserFileMounts } from ")
+                .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, "browser-file-mounts.mjs"))).AppendLine(";");
+        }
+        AppendModuleImports(source, modules);
+        source.AppendLine();
+        if (host.FileMounts) AppendFileMounts(source, host.Worker);
+    }
+
+    /// <summary>Imports each of the app's own modules as a namespace.</summary>
+    public static void AppendModuleImports(StringBuilder source, IReadOnlyList<BrowserJavaScriptModule> modules)
+    {
+        for (var index = 0; index < modules.Count; index++)
+        {
+            source.Append("import * as consumer").Append(index).Append(" from ")
+                .Append(ModuleSpecifier(modules[index].SourcePath)).AppendLine(";");
+        }
+    }
+
+    /// <summary>The namespaces of <see cref="AppendModuleImports"/>, by module name.</summary>
+    public static void AppendModules(StringBuilder source, string indent, IReadOnlyList<BrowserJavaScriptModule> modules)
+    {
+        source.Append(indent).AppendLine("modules: Object.freeze({");
+        for (var index = 0; index < modules.Count; index++)
+        {
+            source.Append(indent).Append("  ").Append(Json(modules[index].Module)).Append(": consumer").Append(index).AppendLine(",");
+        }
+        source.Append(indent).AppendLine("}),");
+    }
+
     public static string ModuleSpecifier(string path) =>
         Json(new Uri(Path.GetFullPath(path)).AbsoluteUri);
 
@@ -245,7 +190,7 @@ internal static class BrowserHostSource
         foreach (var line in lines) source.Append(indent).AppendLine(line);
     }
 
-    private static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
+    public static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
 
     private static string Json(IEnumerable<string> values) => JsonSerializer.Serialize([.. values], HostingBuildJsonContext.Default.StringArray);
 }

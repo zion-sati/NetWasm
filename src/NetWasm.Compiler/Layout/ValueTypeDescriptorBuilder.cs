@@ -35,7 +35,7 @@ internal sealed class ValueTypeDescriptorBuilder(
                      .Where(pair =>
                          _typeRepository.GetTypeDefinition(pair.Key) is { IsValueType: true, GenericArity: 0 } &&
                          _identities.GetTypeIdentity(pair.Key).HasRuntimeStorage)
-                     .OrderBy(pair => pair.Value.TypeId))
+                     .OrderBy(pair => pair.Value.TypeId.Value))
         {
             AddValueDescriptor(_identities.GetTypeIdentity(key), boxed);
         }
@@ -46,7 +46,7 @@ internal sealed class ValueTypeDescriptorBuilder(
                          pair.Key.Shape != CliTypeShape.ManagedByReference &&
                          (pair.Key.Shape is not (CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer) ||
                           _types.ValueLayoutState.Values.ContainsKey(pair.Key)))
-                     .OrderBy(pair => pair.Value.TypeId))
+                     .OrderBy(pair => pair.Value.TypeId.Value))
         {
             AddValueDescriptor(type, boxed);
         }

@@ -43,7 +43,7 @@ public sealed class SharedArrayTypeOfResolverTests
 
     private sealed class Program(MethodDefinitionModel[] methods) : ITypeFinder, IMethodRepository
     {
-        public TypeDefinitionModel FindType(string fullName) => new(new(CoreLib, 0x02000001), "System", "SharedArrays", false, [],
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(new(CoreLib, 0x02000001), "System", "SharedArrays", false, [],
             [.. methods.Select(method => method.Key)]);
 
         public MethodDefinitionModel GetMethod(EntityKey key) => methods.Single(method => method.Key == key);

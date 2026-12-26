@@ -21,6 +21,11 @@ install Microsoft's SDK with the
 [install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual)
 instead. A NetWasm project built with an older SDK stops with `NWSDK086`.
 
+Visual Studio loads a .NET SDK only when it is recent enough for it: SDK
+10.0.3xx and 10.0.4xx need Visual Studio 2026 (18.0) or newer, and SDK 11.0.1xx needs
+18.11 or newer ([Microsoft's table](https://learn.microsoft.com/dotnet/core/porting/versioning-sdk-msbuild-vs#targeting-and-support-rules)).
+Visual Studio 2022 is not supported: it loads none of the SDKs NetWasm accepts.
+
 The supported development hosts are Linux x64/ARM64, macOS ARM64 and Windows
 x64/ARM64. On Windows ARM64, use the native ARM64 .NET SDK; the x64 SDK under
 emulation cannot select the ARM64 host-tools package.
@@ -228,13 +233,19 @@ any static web server, and call the generated `run()` from
 `dotnet run -p:NetWasmPublishTarget=browser` does both; see
 [Run a browser project](#run-a-browser-project). It starts the
 published deployment with the project's arguments, environment and grants; see
-[JavaScript interop](javascript-interop.md) for its options and for
-`executeNetWasm`, which takes a request you build yourself. This is an authored
-module binding; the host does not read a global module registry. Custom hosts can instead use their declared
-application-provider contracts. WASI-backed
-APIs supplied by NetWasm, including `HttpClient`, sockets and files, do not
-become application-owned `[JSImport]` modules and do not require raw output
-for this reason.
+[JavaScript interop](javascript-interop.md) for its options.
+
+A program that is not published for a browser gets the same modules when
+`dotnet run`, `dotnet test` or `node netwasm.host.mjs` runs it in Node.js. The
+host imports each module the program uses as the program starts. A module that
+needs a page, such as one that reads `document` as it loads, fails the run, and
+the error names the module.
+
+This is an authored module binding; the host does not read a global module
+registry. Custom hosts can instead use their declared application-provider
+contracts. WASI-backed APIs supplied by NetWasm, including `HttpClient`, sockets
+and files, do not become application-owned `[JSImport]` modules and do not
+require raw output for this reason.
 
 Configuration failures identify the mismatched boundary:
 
@@ -254,8 +265,7 @@ task. When C# should keep answering JavaScript for the life of the page,
 publish a `JsModule` and call its exports instead of keeping `Main` waiting. A
 service returning `JSSubscription` must return an object
 with a `dispose()` method, such as `{ dispose() { /* remove the listener */ } }`.
-Release the subscription in a managed `finally` block. Output sinks passed to
-`executeNetWasm` must be frozen objects with a synchronous `write(bytes)` method.
+Release the subscription in a managed `finally` block.
 
 Command execution returns an execution outcome, not a live export table; a
 `JsModule` provides live exports on the page or in a worker. The
@@ -306,9 +316,9 @@ NetWasm's defaults include no more than Blazor WebAssembly's:
 `UseSystemResourceKeys` is true (libraries report resource keys; set it to
 false for their full messages), `Http3Support` and `EnableUnsafeUTF7Encoding`
 are false, and `DebuggerSupport` is false outside Debug builds.
-`UseSizeOptimizedLinq` follows the optimization preset: false at `O1`, `O2` and
-`O3`, which take LINQ's speed-optimized iterators, and true otherwise, including
-the Release default `Oz`. Diagnostics are off, as in .NET's own WebAssembly runtime:
+`UseSizeOptimizedLinq` follows the optimization preset: true at `None` and `O0`,
+and false at the other levels, including the Release default `Oz`, which take the
+iterators desktop .NET uses by default. Diagnostics are off, as in .NET's own WebAssembly runtime:
 `MetricsSupport`, `HttpActivityPropagationSupport` and `EventSourceSupport` are
 false, and a project that wants HttpClient's distributed tracing or metrics sets
 the first two to true.
@@ -337,8 +347,49 @@ only and serves each file as it is on disk, without caching. A library cannot
 be run (`NWSDK018`).
 
 Under `dotnet watch`, the server stays up for the whole session. Each rebuild
-after a save updates the site it serves, and the pages it serves reload
-themselves when the build ends.
+after a save updates the site it serves.
+
+#### Hot reload
+
+In a Debug build under `dotnet watch`, an edit of C# replaces the changed code
+in the pages that are open. Their state stays: static fields, objects, what the
+user typed. An edit may change method bodies and add methods, lambdas, classes,
+enums, fields and properties, or be the first to use a library. A field added
+to a class has its default value in the objects that already exist.
+
+Some edits start the app again, and the terminal says why:
+
+```text
+NetWasm: Hot reload starts the app again: App changed a type or member it had, an attribute, a reference, a resource or its first module initializer.
+```
+
+These are a base type, interface or virtual method added to or removed from a
+type, a field added to a struct, a field taken away or given another type, a
+changed constant, a class, or an iterator or anonymous type in use, taken
+away, an `await` or `yield` that is removed, moved or added before another
+one, another form of `Main`, a first module initializer, and an edit that is
+the first to use files, sockets, standard input or local time. A change of the project file, the page's own JavaScript or its
+other files reloads the page.
+
+A delegate made before its lambda was changed to capture another variable, or
+taken away, goes on running the lambda's old code.
+
+A type named by `[assembly: MetadataUpdateHandler(typeof(...))]` is told of
+each edit, as in .NET, so that a UI library can draw again.
+
+Only code in the solution's own projects is replaced. A build with code
+splitting, or with `NetWasmOptimization` other than `O0`, reloads the page
+instead. Hot reload works in pages and their module workers, but not in Node or
+in components, which `dotnet watch` starts again. A hot-reload build asks the
+host for the console, the clocks and random numbers, and for files to read its
+type names from, even if the program does not use them yet. If your page has its own WASI host that lacks one, the
+browser console names it. If the project denies the clocks or random numbers,
+each edit reloads the page. To build as without `dotnet watch`, set
+`NetWasmHotReload` to `false`.
+
+A Release build never contains hot reload. A Debug build outside `dotnet watch`
+has it when you ask with `NetWasmHotReload=true`, for a
+[development server of your own](hot-reload-servers.md).
 
 The site is every file the project publishes: its content items, NetWasm's own
 files and its workers' files. A target that copies files into the publish
@@ -423,12 +474,6 @@ minifies only the JavaScript host closure needed by that deployment. It does
 not bundle unused local/component or browser/raw strategies into one universal
 file. Set `-p:NetWasmMinifyJavaScript=false` only when readable JavaScript is
 useful for diagnosis.
-
-A Release page or worker also trusts its deployment manifest instead of
-validating its shape again: the build validated it, and the host checks its
-SHA-256 against the digest built into the page. Set
-`-p:NetWasmValidateDeploymentManifest=true` to keep the check, as Debug builds
-do.
 
 ## 5. Create a dual-target library
 

@@ -18,7 +18,7 @@ const instance = await WebAssembly.instantiate(module,
   createRuntimeContractImports(target, () => api.memory));
 api = instance.exports;
 
-api.initialize(address(65536), 2, 0);
+api.initialize(address(65536), 2);
 const referenceSize = memory64 ? 8 : 4;
 const stringObjectSize = memory64 ? 16 : 8;
 const stringDataOffset = memory64 ? 12 : 8;

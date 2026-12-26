@@ -52,10 +52,10 @@ internal sealed class JavaScriptAsyncBindingResolver(
             return null;
         }
 
-        var taskBaseDefinition = _types.FindType("System.Threading.Tasks.Task");
+        var taskBaseDefinition = _types.FindType("System.Threading.Tasks.Task", "an asynchronous JavaScript import or export");
         var taskDefinition = _types.FindType(asyncReturn.HasResult
             ? "System.Threading.Tasks.Task`1"
-            : "System.Threading.Tasks.Task");
+            : "System.Threading.Tasks.Task", "an asynchronous JavaScript import or export");
         var typeArguments = asyncReturn.ResultType is null
             ? ImmutableArray<CliTypeIdentity>.Empty
             : [asyncReturn.ResultType];
@@ -143,7 +143,7 @@ internal sealed class JavaScriptAsyncBindingResolver(
             return null;
         }
 
-        var methods = _types.FindType(AsyncEntryPointType).Methods
+        var methods = _types.FindType(AsyncEntryPointType, "an asynchronous JavaScript import or export").Methods
             .Select(_methodRepository.GetMethod)
             .ToImmutableArray();
         MethodInstanceModel Find(string name, int parameterCount) => Resolve(

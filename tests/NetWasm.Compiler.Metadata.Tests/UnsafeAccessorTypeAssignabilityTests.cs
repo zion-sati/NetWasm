@@ -309,7 +309,7 @@ public sealed class UnsafeAccessorTypeAssignabilityTests
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => _definitions[Definition(identity)];
         public CliTypeIdentity? GetBaseTypeIdentity(CliTypeIdentity identity) => _parents[Definition(identity)];
         public ImmutableArray<CliTypeIdentity> GetInterfaces(CliTypeIdentity identity) => _interfaces[Definition(identity)];
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Assert.Equal("System.Array", fullName);
             return _definitions[Array];

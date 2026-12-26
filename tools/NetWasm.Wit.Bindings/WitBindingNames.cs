@@ -47,6 +47,17 @@ internal static class WitBindingNames
         }
     }
 
+    // The name, or with underscores after it when a declaration beside it has that name.
+    public static string Vacant(string name, IReadOnlyCollection<string> taken)
+    {
+        while (taken.Contains(name))
+        {
+            name += "_";
+        }
+
+        return name;
+    }
+
     // The name a world gives an interface: its own for one it names from a
     // package, or the world's for one it declares inline or names itself.
     public static string Short(WitWorldItem item, WitInterface definition) =>

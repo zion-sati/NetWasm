@@ -3,20 +3,37 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Hundreds of compiles in one process allocate far more than they keep, and the default collector stops every thread for
+         each of its many small collections. Four heaps collect much less often. They aren't tied to processors, because
+         several of these processes run side by side and each would be tied to the same four. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Server" Value="true" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="4" />
+    <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="coverlet.msbuild" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3" />
+    <!-- The build tasks' own, which they leave to the build that runs them. -->
+    <PackageReference Include="Microsoft.Build.Utilities.Core" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../../src/NetWasm.Compiler/NetWasm.Compiler.csproj" />
+    <!-- The build-time regex step, whose list and assembly a corpus compile gets. -->
+    <ProjectReference Include="../../src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj" />
     <ProjectReference Include="../../src/NetWasm.JSImportGenerator/NetWasm.JSImportGenerator.csproj" />
+    <!-- The product's reader of a runtime layout, and its redirection of native code's indirect calls, for linked runs. -->
+    <ProjectReference Include="../../src/NetWasm.Runtime.Pack/NetWasm.Runtime.Pack.csproj" />
     <ProjectReference Include="../../src/NetWasm.Compiler.ComponentModel/NetWasm.Compiler.ComponentModel.csproj" />
     <ProjectReference Include="../../tools/NetWasm.Wit.Bindings/NetWasm.Wit.Bindings.csproj" />
     <ProjectReference Include="../NetWasm.Testing.OracleHost/NetWasm.Testing.OracleHost.csproj"
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="../NetWasm.Testing.CompilerHost/NetWasm.Testing.CompilerHost.csproj"
                       ReferenceOutputAssembly="false" />
+    <Compile Include="../TestInfrastructure/Numbers.cs" Link="Numbers.cs" />
+    <Compile Include="../TestInfrastructure/WholeUnitAnswers.cs" Link="WholeUnitAnswers.cs" />
     <Compile Include="../TestInfrastructure/StructuredSequenceFixtures.cs" Link="StructuredSequenceFixtures.cs" />
     <Compile Include="../TestInfrastructure/NetWasmCompiler.cs" Link="NetWasmCompiler.cs" />
     <Compile Include="../TestInfrastructure/MethodSignatureModelFactories.cs" Link="MethodSignatureModelFactories.cs" />

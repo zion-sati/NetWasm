@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -77,6 +78,8 @@ internal sealed class MarkingExceptions : IImplicitExceptionEmitter
 
 internal sealed class MarkingAddresses : IAddressInstructionEmitter
 {
+    public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
     public void Emit(IWasmInstructionWriter code, int constant) => code.Write(I32(constant));
 
     public void Emit(IWasmInstructionWriter code, AddressOperation operation) => code.Write(Address(operation));

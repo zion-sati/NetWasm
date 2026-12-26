@@ -25,7 +25,7 @@ internal sealed class StringAllocateIntrinsicEmitter(
         // The character the runtime fills the string with.
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)length)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(types.StringTypeId)));
+        code.Write(WasmInstruction.Constant(types.StringTypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)imports.Resolve(
             RuntimeImportSymbol.AllocateString, request.Instruction.Target.RuntimeImportSelection))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalTee, WasmInstructionOperand.Unsigned((uint)result)));

@@ -14,9 +14,9 @@ public sealed class AsyncExportFrameTests
     {
         var frame = Frame();
 
-        Assert.Equal([11, 12, 13, 14, 15, 16, 17, 18, 19],
+        Assert.Equal([11, 12, 13, 14, 15, 16, 17, 18],
         [
-            frame.HandleLocal, frame.RootFrameLocal, frame.ValueFrameLocal, frame.FinalizerExceptionLocal, frame.ExceptionFrameLocal,
+            frame.HandleLocal, frame.RootFrameLocal, frame.ValueFrameLocal, frame.ExceptionFrameLocal,
             frame.ArgumentFrameLocal, frame.TemporaryI4, frame.ObjectTemporary, frame.ArgumentLocal,
         ]);
     }
@@ -24,7 +24,7 @@ public sealed class AsyncExportFrameTests
     [Fact]
     public void TheConvertedFrameTakesTheReferencesPlaceWithoutAny()
     {
-        Assert.Equal(16, Frame().ConvertedFrameLocal);
-        Assert.Equal(20, Frame(new Dictionary<int, AsyncExportReference> { [0] = new(Text, 0) }).ConvertedFrameLocal);
+        Assert.Equal(15, Frame().ConvertedFrameLocal);
+        Assert.Equal(19, Frame(new Dictionary<int, AsyncExportReference> { [0] = new(Text, 0) }).ConvertedFrameLocal);
     }
 }

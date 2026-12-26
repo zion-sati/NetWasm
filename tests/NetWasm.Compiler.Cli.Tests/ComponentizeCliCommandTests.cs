@@ -127,6 +127,18 @@ public sealed class ComponentizeCliCommandTests
         Assert.False(overrides.Converge);
     }
 
+    [Fact]
+    public void AllowsRelaxedSimdOnlyWhenAsked()
+    {
+        var harness = new Harness("wasm32");
+
+        Assert.Equal(0, harness.Run(
+            "-coremodule:app.wasm", "-runtimemodule:runtime.wasm", "-wit:contract.wit", "-out:component.wasm",
+            "-manifest:component.json", "-optimize:Oz", "-relaxedsimd"));
+
+        Assert.True(harness.Packager.Request!.OptimizationOverrides!.RelaxedSimd);
+    }
+
     [Theory]
     [InlineData("-lowmemoryunused-", false)]
     [InlineData("-lowmemoryunused", true)]

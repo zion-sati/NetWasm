@@ -11,12 +11,15 @@
     <Project Path="src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj" />
     <Project Path="src/NetWasm.Compiler.Cli/NetWasm.Compiler.Cli.csproj" />
     <Project Path="src/NetWasm.CoreLib/NetWasm.CoreLib.csproj" />
+    <Project Path="src/NetWasm.Barebones/NetWasm.Barebones.csproj" />
+    <Project Path="src/NetWasm.CoreLib.Facades/NetWasm.CoreLib.Facades.csproj" />
     <Project Path="src/NetWasm.App.Ref/NetWasm.App.Ref.csproj" />
     <Project Path="src/NetWasm.App.Runtime/NetWasm.App.Runtime.csproj" />
     <Project Path="src/NetWasm.Runtime/NetWasm.Runtime.csproj" />
     <Project Path="src/NetWasm.Runtime.Pack/NetWasm.Runtime.Pack.csproj" />
     <Project Path="src/NetWasm.Hosting/NetWasm.Hosting.csproj" />
     <Project Path="src/NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" />
+    <Project Path="src/NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" />
     <Project Path="src/NetWasm.Runtime.Wasm32/NetWasm.Runtime.Wasm32.csproj" />
     <Project Path="src/NetWasm.Runtime.Wasm64/NetWasm.Runtime.Wasm64.csproj" />
     <Project Path="src/NetWasm.Toolchain/NetWasm.Toolchain.csproj" />
@@ -115,6 +118,7 @@
     <Project Path="tests/NetWasm.Compiler.Tasks.Tests/NetWasm.Compiler.Tasks.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Tests/NetWasm.Hosting.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Build.Tests/NetWasm.Hosting.Build.Tests.csproj" />
+    <Project Path="tests/NetWasm.Hosting.Generation.Tests/NetWasm.Hosting.Generation.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Generator.Tests/NetWasm.Hosting.Generator.Tests.csproj" />
     <Project Path="tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj" />
     <Project Path="tests/NetWasm.Toolchain.Tests/NetWasm.Toolchain.Tests.csproj" />
@@ -124,6 +128,7 @@
     <Project Path="tests/NetWasm.TimeZones.Tests/NetWasm.TimeZones.Tests.csproj" />
     <Project Path="tests/NetWasm.Wit.Bindings.Tests/NetWasm.Wit.Bindings.Tests.csproj" />
     <Project Path="tests/NetWasm.Testing.CompilerHost/NetWasm.Testing.CompilerHost.csproj" />
+    <Project Path="tests/NetWasm.Testing.HostGenerator/NetWasm.Testing.HostGenerator.csproj" />
     <Project Path="tests/NetWasm.Testing.CompilerHost.Tests/NetWasm.Testing.CompilerHost.Tests.csproj" />
     <Project Path="tests/NetWasm.Testing.OracleHost/NetWasm.Testing.OracleHost.csproj" />
     <Project Path="tests/NetWasm.Testing.OracleHost.Tests/NetWasm.Testing.OracleHost.Tests.csproj" />

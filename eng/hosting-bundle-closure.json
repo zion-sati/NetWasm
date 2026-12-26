@@ -6,8 +6,7 @@
   ],
   "entryPoint": "node_modules/rolldown/dist/index.mjs",
   "requiredCommands": [
-    "bundle",
-    "bundle-runtime"
+    "bundle"
   ],
   "acceptedInvocation": [
     [
@@ -18,25 +17,14 @@
       "--platform",
       "<browser|node>",
       "--minify",
-      "<true|false>",
-      "[--runtime",
-      "<absolute-runtime-imports>]"
-    ],
-    [
-      "bundle-runtime",
-      "<absolute-facade-directory>",
-      "--output",
-      "<absolute-output-directory>",
-      "--minify",
       "<true|false>"
     ]
   ],
-  "lockSha256": "dcaff9a73991ecac37997106447a044775527bdf558fa818c76640aa3d07fbf4",
+  "lockSha256": "57865c0a66678d2785354e34e389d6d151a545569c2795e080ec29f3b0cc1d3a",
   "evidence": {
     "api": "rolldown@1.2.4/dist/index.d.mts",
     "minification": "rolldown@1.2.4 OutputOptions.minify",
-    "singleEntry": "NetWasm.Toolchain/JavaScript/netwasm-bundle.mjs",
-    "sharedRuntime": "rolldown@1.2.4 OutputOptions.entryFileNames, chunkFileNames, paths; InputOptions.experimental.attachDebugInfo"
+    "singleEntry": "NetWasm.Toolchain/JavaScript/netwasm-bundle.mjs"
   },
   "selectedPackagePaths": [
     {

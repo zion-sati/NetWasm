@@ -26,7 +26,11 @@ internal sealed class InternalLoopFinder : IInternalLoopFinder
                 // loop. Only protected regions in the body can route their
                 // continuations through this loop's break/continue labels.
                 loop.BodyComponent.Contains(tryEntry) &&
-                HoldsGroup(loop, tryEntry) &&
+                // A dispatcher that owns the header lays the loop's blocks out as its own cases
+                // (DispatcherSequenceStepExecutor), so the loop has no labels: a goto out of two loops joins the
+                // inner loop's ways out only after the outer one, and one dispatcher takes both.
+                !inputs.State.DispatchersByNode.ContainsKey(loop.Header) &&
+                !IsInProtectedCode(graph, group, loop.Header) &&
                 (loop.Component.Contains(targetBlock) ||
                     loop.Exit == targetBlock) &&
                 (enclosingParent is null ||
@@ -35,15 +39,12 @@ internal sealed class InternalLoopFinder : IInternalLoopFinder
             .FirstOrDefault();
     }
 
-    // A loop whose header is the try's entry lies inside the protected code, as a while (true) loop that is
-    // the first statement of a using block does: its back edges come from inside the try. A branch from outside
-    // to the try's first instruction, and a catch's leave into its own try, go to an entry point the try reentry
-    // lowerer puts just before the try, so a loop around a try has its header there or earlier (Roslyn's starts
-    // at a nop before the try). A loop inside the group breaks out of itself, not out of the group, so the
-    // group's continuations cannot use its labels, even where the loop's exit is a continuation's target. Any
-    // other header whose loop holds the try's entry is outside the protected code.
-    private static bool HoldsGroup(LoopRegion loop, int tryEntry) => loop.Header != tryEntry;
-
+    // A loop whose header is in the group's protected code lies inside it, as a while (true) loop that is the first
+    // statement of a using block does: it breaks out of itself, not out of the group, so the group's continuations
+    // cannot use its labels, even where the loop's exit is a continuation's target. Its layout may hold the try's entry
+    // all the same: a way out that goes on around an enclosing loop comes back to it. A branch from outside to the
+    // try's first instruction, and a catch's leave into its own try, go to an entry point the try reentry lowerer
+    // puts just before the try, so a loop around a try has its header before it (Roslyn's starts at a nop there).
     private static bool IsInProtectedCode(ControlFlowGraph graph, ExceptionGroupSource group, int block)
     {
         var offset = graph.GetBlock(block).StartOffset;

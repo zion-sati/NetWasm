@@ -11,8 +11,9 @@ using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 
 // The CIL that copies a struct between its managed value and its native copy (NativeStructLayout), field by field, as
-// desktop .NET's layout-class marshaler does: a bool or char converts (NativeScalarConversions), a nested struct whose
-// native bytes differ copies its own fields, and every other field copies as it is. The native copy lives in the buffer
+// desktop .NET's layout-class marshaler does: a bool or char converts (NativeScalarConversions), a delegate is a function
+// pointer and a string a pointer to a copy of its own (NativeReferenceConversions), a nested struct whose native bytes differ
+// copies its own fields, and every other field copies as it is. The native copy lives in the buffer
 // NativeStructBuffer allocates. A struct holding a pointer-sized field lays out differently on wasm32 and wasm64, so
 // its copies choose by sizeof(nint), which the compiler folds for the target.
 internal sealed class NativeStructCopier : INativeStructCopier
@@ -25,40 +26,36 @@ internal sealed class NativeStructCopier : INativeStructCopier
     private readonly NativeScalarConversions _conversions;
 
     public NativeStructCopier(CliTypeIdentity type, NativeStructLayout narrow, NativeStructLayout wide,
-        NativeScalarConversions conversions)
+        NativeScalarConversions conversions, INativeStructDelegateKeeper delegates, INativeStructStringFreer strings)
     {
         _type = type;
         _narrow = narrow;
         _wide = wide;
         _conversions = conversions;
+        Delegates = delegates;
+        Strings = strings;
     }
 
     public int NativeSize => Math.Max(_narrow.Size, _wide.Size);
 
+    // Where the two sizes differ, sizeof(nint) / 8 is 0 on wasm32 and 1 on wasm64.
+    public ImmutableArray<CilBodyElement> LoadSize =>
+        _narrow.Size == _wide.Size
+            ? [Constant(_narrow.Size), Op(CilOperation.ConvertNativeInt)]
+            :
+            [
+                Constant(_wide.Size - _narrow.Size), Op(CilOperation.SizeOf, new CilOperand.TypeIdentity(NativeInt)), Constant(8),
+                Op(CilOperation.Divide), Op(CilOperation.Multiply), Constant(_narrow.Size), Op(CilOperation.Add),
+                Op(CilOperation.ConvertNativeInt),
+            ];
+
     public ImmutableArray<CilBodyElement> Copy(ImmutableArray<CilBodyElement> managed, CilBodyLocal buffer,
         NativeCopyDirection direction) =>
-        ByPointerSize(layout => CopyFields(layout, _type, managed, [], buffer, 0, direction == NativeCopyDirection.ToNative));
+        NativeStructLayoutChoice.ByPointerSize(_narrow, _wide, layout => CopyFields(layout, _type, managed, [], buffer, 0, direction == NativeCopyDirection.ToNative));
 
-    private ImmutableArray<CilBodyElement> ByPointerSize(Func<NativeStructLayout, IEnumerable<CilBodyElement>> copy)
-    {
-        if (Same(_narrow, _wide))
-        {
-            return [.. copy(_narrow)];
-        }
-        var wide = new CilBodyLabel();
-        var done = new CilBodyLabel();
-        return
-        [
-            Op(CilOperation.SizeOf, new CilOperand.TypeIdentity(NativeInt)),
-            Constant(8),
-            Branch(CilOperation.BranchIfEqual, wide),
-            .. copy(_narrow),
-            Branch(CilOperation.Branch, done),
-            Mark(wide),
-            .. copy(_wide),
-            Mark(done),
-        ];
-    }
+    public INativeStructDelegateKeeper Delegates { get; }
+
+    public INativeStructStringFreer Strings { get; }
 
     private IEnumerable<CilBodyElement> CopyFields(NativeStructLayout layout, CliTypeIdentity owner,
         ImmutableArray<CilBodyElement> managed, ImmutableArray<CilBodyElement> path, CilBodyLocal buffer, int offset,
@@ -76,21 +73,23 @@ internal sealed class NativeStructCopier : INativeStructCopier
                 }
                 continue;
             }
-            var native = field.Conversion?.Native ?? field.Type;
+            var native = field.Reference is not null ? NativeInt : field.Conversion?.Native ?? field.Type;
             CilBodyElement[] address =
                 [Load(buffer), Constant(offset + field.Offset), Op(CilOperation.ConvertNativeInt), Op(CilOperation.Add)];
             IEnumerable<CilBodyElement> elements = toNative
                 ?
                 [
                     .. address, .. managed, .. path, Op(CilOperation.LoadField, instance),
-                    .. field.Conversion is { } toForm ? _conversions.ToNative(toForm) : [],
+                    .. field.Reference is { } reference ? NativeReferenceConversions.ToNative(reference.Kind, field.Type, _conversions.Members)
+                        : field.Conversion is { } toForm ? _conversions.ToNative(toForm) : [],
                     Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(native)),
                 ]
                 :
                 [
                     .. managed, .. path, Op(CilOperation.LoadFieldAddress, instance), .. address,
                     Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(native)),
-                    .. field.Conversion is { } fromForm ? _conversions.ToManaged(fromForm) : [],
+                    .. field.Reference is { } held ? NativeReferenceConversions.ToManaged(held.Kind, field.Type, _conversions.Members)
+                        : field.Conversion is { } fromForm ? _conversions.ToManaged(fromForm) : [],
                     Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(field.Type)),
                 ];
             foreach (var element in elements)
@@ -99,14 +98,6 @@ internal sealed class NativeStructCopier : INativeStructCopier
             }
         }
     }
-
-    // Whether the struct's layouts at the two pointer sizes place every field alike, so one copy serves both. They are
-    // one struct's, so they hold the same fields, and a field that converts as a nested struct does in both.
-    private static bool Same(NativeStructLayout left, NativeStructLayout right) =>
-        left.Size == right.Size &&
-        left.Fields.Zip(right.Fields).All(pair => pair.First.Offset == pair.Second.Offset &&
-            pair.First.Size == pair.Second.Size &&
-            (pair.First.Nested is not { } nested || Same(nested, pair.Second.Nested!)));
 
     private static CilBodyElement Constant(int value) => Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
 }

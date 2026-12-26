@@ -724,7 +724,7 @@ internal sealed class StructLocalScalarReplacer(
         CilOperation.ConvertNumeric or CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
         CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or
         CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select or
-        CilOperation.ShuffleConstant;
+        CilOperation.ShuffleConstant or CilOperation.ShufflePairConstant;
 
     // A whole load or store through the temporary copies the struct and every
     // field, so it pays off only where the fields are accessed in a loop it

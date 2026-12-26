@@ -79,7 +79,7 @@ internal sealed class IntegerCode
             .ToDictionary(static pair => pair.Offset, static pair => pair.index);
         var stack = new Stack<int>();
         var position = 0;
-        for (var executed = 0; executed < 1000; executed++)
+        for (var executed = 0; executed < 10_000; executed++)
         {
             var instruction = body.Instructions[position++];
             var target = instruction.Operand is CilOperand.BranchTarget branch ? indices[branch.Offset] : -1;
@@ -104,6 +104,9 @@ internal sealed class IntegerCode
                     break;
                 case CilOperation.Pop:
                     stack.Pop();
+                    break;
+                case CilOperation.Duplicate:
+                    stack.Push(stack.Peek());
                     break;
                 case CilOperation.Select:
                     var condition = stack.Pop();

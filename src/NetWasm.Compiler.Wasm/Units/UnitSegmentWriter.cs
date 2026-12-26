@@ -7,6 +7,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -14,7 +15,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// Builds one segment. Every unit in a segment was checked against the same compile, so a
 /// query has one answer in it and is stored once; a unit whose answer disagrees is refused.
 /// </summary>
-internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.SectionLimit)
+internal sealed class UnitSegmentWriter
 {
     // The format's offsets into a section are 32-bit.
     internal const long SectionLimit = int.MaxValue;
@@ -23,19 +24,24 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     // limit (issue 229).
     private readonly UnitChunkedBuffer<char> _strings = new(1 << 19);
     private readonly Dictionary<string, long> _interned = new(StringComparer.Ordinal);
-    private readonly UnitChunkedBuffer<byte> _blob = new(1 << 20);
+    private readonly UnitChunkedBuffer<byte> _blob;
+    private readonly UnitSegmentOrders _orders;
     private readonly UnitChunkedBuffer<byte> _queries = new(1 << 16);
-    private readonly Dictionary<(UnitQueryKind Kind, long Key), (int Id, UnitFingerprint Answer)> _queryIds = [];
+    private readonly UnitChunkedBuffer<byte> _numbers = new(1 << 16);
+    private readonly Dictionary<(UnitQueryKind Kind, long Key), (int Id, UnitAnswer Answer)> _queryIds = [];
     // The encoded answers of the queries the unit being added stores first.
-    private readonly Dictionary<(UnitQueryKind Kind, long Key), byte[]?> _pendingAnswers = [];
+    private readonly Dictionary<(UnitQueryKind Kind, long Key), UnitEncodedAnswer?> _pendingAnswers = [];
     // Each shared answer tail the segment holds, by its bytes, and where it is.
     private readonly Dictionary<byte[], long> _tails = new(UnitTailComparer.Instance);
+    // The same by the memory a tail is in, which most answers of one share, so its bytes are not read for each.
+    private readonly Dictionary<ReadOnlyMemory<byte>, long> _tailsInMemory = [];
+    private readonly List<ulong> _queryHashes = [];
     private readonly UnitChunkedBuffer<byte> _records = new(1 << 20);
     private readonly HashSet<string> _identities = new(StringComparer.Ordinal);
     private readonly List<(ulong Hash, int Offset)> _entries = [];
     // The answers Prepare encoded for the units about to be added, by query and answer, each with the unit that asks it
     // first: the unit whose Add would encode it.
-    private Dictionary<(UnitQueryKind Kind, string Key, UnitFingerprint Answer), (string Unit, byte[]? Bytes)>? _prepared;
+    private Dictionary<(UnitQueryKind Kind, string Key, UnitAnswer Answer), (string Unit, UnitEncodedAnswer? Answer)>? _prepared;
     // The interned keys and query ids Prepare found for each dependency list it was given, by list. A segment's interned
     // keys and queries only grow, so what it held then it still holds, and Add looks up only the rest.
     private Dictionary<ImmutableArray<UnitDependency>, (long[] Keys, int[] Ids)>? _preparedKeys;
@@ -45,14 +51,28 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     private const int NotHeld = -1;
     private const int HeldWithAnotherAnswer = -2;
 
+    private readonly long _sectionLimit;
+
+    internal UnitSegmentWriter(long sectionLimit = SectionLimit)
+    {
+        _sectionLimit = sectionLimit;
+        _blob = new(1 << 20);
+        _orders = new(_blob);
+    }
+
     internal int Count => _entries.Count;
+
+    internal int QueryCount => _queryHashes.Count;
+
+    private int NumberCount => (int)(_numbers.WrittenCount / UnitStoreFormat.NumberSize);
 
     // The units in the segment by identity hash and record offset.
     internal IReadOnlyList<(ulong Hash, int Offset)> Entries => _entries;
 
     // The segment's length once written.
     internal long Length => Align8(Align8(UnitStoreFormat.SegmentHeaderSize + _strings.WrittenCount * 2L) +
-        _blob.WrittenCount) + _queries.WrittenCount + _records.WrittenCount;
+        _blob.WrittenCount) + _queries.WrittenCount + UnitQueryIndexFormat.Length(QueryCount) +
+        Align8(_numbers.WrittenCount) + _records.WrittenCount;
 
     internal bool Add(CompiledUnit unit) => Add(unit, out _);
 
@@ -71,18 +91,20 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
             return false;
         var rootMap = unit.RootMap ?? [];
         var groupWords = GroupWords(unit.ExceptionGroups);
-        var (answerCount, answerBytes) = PendingAnswers(unit.Identity, unit.Dependencies, keys, ids);
-        var (rootMapAnswerCount, rootMapAnswerBytes) = PendingAnswers(unit.Identity, rootMapDependencies, rootMapKeys, rootMapIds);
+        var (answerCount, answerBytes, answerNumbers) = PendingAnswers(unit.Identity, unit.Dependencies, keys, ids);
+        var (rootMapAnswerCount, rootMapAnswerBytes, rootMapAnswerNumbers) = PendingAnswers(unit.Identity, rootMapDependencies, rootMapKeys, rootMapIds);
         var size = UnitStoreFormat.FixedRecordSize + UnitStoreFormat.Align8(unit.Parameters.Length + unit.MoreResults.Length) +
             (long)unit.Relocations.Length * UnitStoreFormat.RelocationSize +
             UnitStoreFormat.Align8(keys.Length * 4) + (long)unit.BlockEmissionCounts.Count * UnitStoreFormat.BlockSize +
             UnitStoreFormat.Align8(Math.Max(0, groupWords) * 4) + UnitStoreFormat.Align8(rootMapKeys.Length * 4) +
             (long)unit.CallSites.Length * UnitStoreFormat.CallSiteSize;
         // Every section the unit grows stays within its 32-bit offsets, or the unit goes to another segment.
-        if (_records.WrittenCount + size > sectionLimit ||
-            _blob.WrittenCount + (long)unit.Body.Length + rootMap.Length + answerBytes + rootMapAnswerBytes > sectionLimit ||
-            _strings.WrittenCount + StringChars(unit) > sectionLimit ||
-            _queries.WrittenCount / UnitStoreFormat.QuerySize + answerCount + rootMapAnswerCount > sectionLimit)
+        if (_records.WrittenCount + size > _sectionLimit ||
+            _blob.WrittenCount + (long)unit.Body.Length + rootMap.Length + UnitCodeNumbersCodec.MaximumLength(unit.Numbers) +
+                _orders.Room(unit.Numbers.Orders) + answerBytes + rootMapAnswerBytes > _sectionLimit ||
+            _numbers.WrittenCount + (answerNumbers + rootMapAnswerNumbers) * UnitStoreFormat.NumberSize > _sectionLimit ||
+            _strings.WrittenCount + StringChars(unit) > _sectionLimit ||
+            (long)QueryCount + answerCount + rootMapAnswerCount > _sectionLimit)
         {
             _pendingAnswers.Clear();
             full = true;
@@ -113,6 +135,12 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
             var map = (int)_blob.WrittenCount;
             _blob.Write(rootMap.AsSpan());
             WriteRef(record, 72, UnitStoreFormat.Pack(map, rootMap.Length));
+        }
+        var codeNumbers = UnitCodeNumbersCodec.Write(unit.Numbers, _orders.Place);
+        if (codeNumbers.Length != 0)
+        {
+            WriteRef(record, 96, UnitStoreFormat.Pack((int)_blob.WrittenCount, codeNumbers.Length));
+            _blob.Write(codeNumbers);
         }
         BinaryPrimitives.WriteInt32LittleEndian(record[80..], rootMapKeys.Length);
         record[84] = (byte)unit.MoreResults.Length;
@@ -184,18 +212,21 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         var strings = (long)UnitStoreFormat.SegmentHeaderSize;
         var blob = Align8(strings + _strings.WrittenCount * 2L);
         var queries = Align8(blob + _blob.WrittenCount);
-        var records = queries + _queries.WrittenCount;
+        var numbers = queries + _queries.WrittenCount + UnitQueryIndexFormat.Length(QueryCount);
+        var records = numbers + Align8(_numbers.WrittenCount);
         Span<byte> header = stackalloc byte[UnitStoreFormat.SegmentHeaderSize];
         BinaryPrimitives.WriteUInt32LittleEndian(header, UnitStoreFormat.Magic);
         BinaryPrimitives.WriteInt32LittleEndian(header[4..], UnitStoreFormat.Version);
         BinaryPrimitives.WriteUInt32LittleEndian(header[8..], UnitStoreFormat.SegmentKind);
-        BinaryPrimitives.WriteInt32LittleEndian(header[12..], (int)(_queries.WrittenCount / UnitStoreFormat.QuerySize));
+        BinaryPrimitives.WriteInt32LittleEndian(header[12..], QueryCount);
         BinaryPrimitives.WriteInt64LittleEndian(header[16..], strings);
         BinaryPrimitives.WriteInt64LittleEndian(header[24..], _strings.WrittenCount);
         BinaryPrimitives.WriteInt64LittleEndian(header[32..], blob);
         BinaryPrimitives.WriteInt64LittleEndian(header[40..], _blob.WrittenCount);
         BinaryPrimitives.WriteInt64LittleEndian(header[48..], queries);
         BinaryPrimitives.WriteInt64LittleEndian(header[56..], records);
+        BinaryPrimitives.WriteInt32LittleEndian(header[64..], NumberCount);
+        header[68..].Clear();
         Span<byte> padding = stackalloc byte[8];
         padding.Clear();
         destination.Write(header);
@@ -204,6 +235,9 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         _blob.WriteTo(destination);
         destination.Write(padding[..(int)(queries - blob - _blob.WrittenCount)]);
         _queries.WriteTo(destination);
+        destination.Write(UnitQueryIndexFormat.Write(_queryHashes));
+        _numbers.WriteTo(destination);
+        destination.Write(padding[..(int)(records - numbers - _numbers.WrittenCount)]);
         _records.WriteTo(destination);
     }
 
@@ -250,11 +284,11 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     }
 
     // The encodings of the answers the segment does not yet hold, which QueryId then writes: their
-    // count and bytes, so Add can check that they fit before it writes anything.
-    private (int Count, long Bytes) PendingAnswers(string unit, ImmutableArray<UnitDependency> dependencies, long[] keys,
+    // count, bytes and numbers, so Add can check that they fit before it writes anything.
+    private (int Count, long Bytes, long Numbers) PendingAnswers(string unit, ImmutableArray<UnitDependency> dependencies, long[] keys,
         int[] ids)
     {
-        var (count, bytes) = (0, 0L);
+        var (count, bytes, numbers) = (0, 0L, 0L);
         for (var index = 0; index < keys.Length; index++)
         {
             if (ids[index] >= 0) continue;
@@ -267,14 +301,15 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
             var encoded = _prepared is not null &&
                 _prepared.Remove((dependency.Kind, dependency.Key, dependency.Answer), out var prepared) &&
                 string.Equals(prepared.Unit, unit, StringComparison.Ordinal)
-                    ? prepared.Bytes
+                    ? prepared.Answer
                     : UnitAnswerCodec.Encode(dependency.Kind, dependency.Key, dependency.Value);
             _pendingAnswers.Add(query, encoded);
             count++;
+            numbers += dependency.Answer.Numbers.Length;
             // At most the whole answer and a tail reference, when its tail is new.
-            bytes += encoded is null ? 0 : encoded.Length + UnitStoreFormat.TailReferenceSize;
+            bytes += encoded is { } answer ? answer.Length + UnitStoreFormat.TailReferenceSize : 0;
         }
-        return (count, bytes);
+        return (count, bytes, numbers);
     }
 
     // Finds, on all cores, the keys and queries of the dependency lists of the units about to be added that the segment
@@ -289,7 +324,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         _prepared = null;
         _preparedKeys = null;
         var found = new (long[] Keys, int[] Ids)?[units.Count];
-        var first = new ConcurrentDictionary<(UnitQueryKind Kind, string Key, UnitFingerprint Answer), (int Unit, int Dependency)>();
+        var first = new ConcurrentDictionary<(UnitQueryKind Kind, string Key, UnitAnswer Answer), (int Unit, int Dependency)>();
         NetWasm.Compiler.Core.OrderedParallel.For(units.Count, unit =>
         {
             var dependencies = units[unit].Dependencies;
@@ -361,13 +396,13 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         var flags = (byte)0;
         if (_pendingAnswers[(kind, key)] is { Length: > 0 } encoded)
         {
-            var tail = UnitAnswerCodec.TailStart(kind, encoded);
-            if (tail > 0 && tail < encoded.Length)
+            var head = encoded.Head.Span;
+            if (!encoded.Tail.IsEmpty)
             {
                 // The site's own head, then where its shared tail is, written once per segment.
-                var reference = Tail(encoded.AsSpan(tail));
-                value = UnitStoreFormat.Pack((int)_blob.WrittenCount, tail + UnitStoreFormat.TailReferenceSize);
-                _blob.Write(encoded.AsSpan(0, tail));
+                var reference = Tail(encoded);
+                value = UnitStoreFormat.Pack((int)_blob.WrittenCount, head.Length + UnitStoreFormat.TailReferenceSize);
+                _blob.Write(head);
                 Span<byte> written = stackalloc byte[UnitStoreFormat.TailReferenceSize];
                 BinaryPrimitives.WriteInt64LittleEndian(written, reference);
                 _blob.Write(written);
@@ -375,34 +410,63 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
             }
             else
             {
-                value = UnitStoreFormat.Pack((int)_blob.WrittenCount, encoded.Length);
-                _blob.Write(encoded);
+                value = UnitStoreFormat.Pack((int)_blob.WrittenCount, head.Length);
+                _blob.Write(head);
             }
         }
-        var id = (int)(_queries.WrittenCount / UnitStoreFormat.QuerySize);
+        var id = QueryCount;
+        _queryHashes.Add(UnitStoreFormat.HashOf(kind, dependency.Key));
         var query = _queries.GetSpan(UnitStoreFormat.QuerySize)[..UnitStoreFormat.QuerySize];
         query.Clear();
         BinaryPrimitives.WriteUInt16LittleEndian(query, (ushort)kind);
         query[2] = flags;
         BinaryPrimitives.WriteInt64LittleEndian(query[8..], key);
-        BinaryPrimitives.WriteUInt64LittleEndian(query[16..], answer.First);
-        BinaryPrimitives.WriteUInt64LittleEndian(query[24..], answer.Second);
+        BinaryPrimitives.WriteUInt64LittleEndian(query[16..], answer.Fingerprint.First);
+        BinaryPrimitives.WriteUInt64LittleEndian(query[24..], answer.Fingerprint.Second);
         BinaryPrimitives.WriteInt64LittleEndian(query[32..], value);
+        BinaryPrimitives.WriteInt32LittleEndian(query[40..], NumberCount);
+        BinaryPrimitives.WriteInt32LittleEndian(query[44..], answer.Numbers.Length);
         _queries.Advance(UnitStoreFormat.QuerySize);
+        WriteNumbers(dependency, _pendingAnswers[(kind, key)]);
         _queryIds[(kind, key)] = (id, answer);
         return id;
     }
 
-    // A shared tail's place in the blob, writing it the first time. It is looked up by its bytes in place: most tails
-    // are already written, and copying each to look it up allocated gigabytes.
-    private long Tail(ReadOnlySpan<byte> tail)
+    // The numbers of an answer: where its encoding, if it has one, holds each. Emission and the encoding must name the same
+    // ones, or a later compile would not see that one it reads has moved.
+    private void WriteNumbers(UnitDependency dependency, UnitEncodedAnswer? encoded)
     {
+        var numbers = dependency.Answer.Numbers;
+        if (encoded is { } value && !value.Numbers.Select(static number => number.Number).SequenceEqual(numbers))
+        {
+            throw new InvalidOperationException(
+                $"The answer to {dependency.Kind} '{dependency.Key}' is encoded with other numbers than it was recorded with.");
+        }
+        for (var index = 0; index < numbers.Length; index++)
+        {
+            var bytes = _numbers.GetSpan(UnitStoreFormat.NumberSize)[..UnitStoreFormat.NumberSize];
+            bytes.Clear();
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, encoded is { } holder ? holder.Numbers[index].Position : -1);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes[4..], numbers[index].Value);
+            bytes[8] = (byte)numbers[index].Kind;
+            _numbers.Advance(UnitStoreFormat.NumberSize);
+        }
+    }
+
+    // An answer's tail's place in the blob, writing it the first time. One the segment has is found by its memory, or by its
+    // bytes in place: copying each to look it up allocated gigabytes.
+    private long Tail(UnitEncodedAnswer answer)
+    {
+        if (answer.SharesTail && _tailsInMemory.TryGetValue(answer.Tail, out var reference)) return reference;
         var tails = _tails.GetAlternateLookup<ReadOnlySpan<byte>>();
-        if (tails.TryGetValue(tail, out var reference))
-            return reference;
-        reference = UnitStoreFormat.Pack((int)_blob.WrittenCount, tail.Length);
-        _blob.Write(tail);
-        tails.TryAdd(tail, reference);
+        var tail = answer.Tail.Span;
+        if (!tails.TryGetValue(tail, out reference))
+        {
+            reference = UnitStoreFormat.Pack((int)_blob.WrittenCount, tail.Length);
+            _blob.Write(tail);
+            tails.TryAdd(tail, reference);
+        }
+        if (answer.SharesTail) _tailsInMemory.Add(answer.Tail, reference);
         return reference;
     }
 

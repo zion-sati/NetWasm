@@ -11,14 +11,14 @@ internal sealed class ConstructedInstancePlacer(IConstructionDestinationFinder d
 {
     private readonly IConstructionDestinationFinder _destinations = destinations ?? throw new ArgumentNullException(nameof(destinations));
 
-    public ConstructedInstance Place(StackSlotProducers producers, int construction, CliTypeIdentity type, InliningOutput output)
+    public ConstructedInstance Place(InliningCaller caller, int construction, CliTypeIdentity type, InliningOutput output)
     {
-        ArgumentNullException.ThrowIfNull(producers);
+        ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(output);
-        if (_destinations.Find(producers, construction, type) is { } store)
+        if (_destinations.Find(caller, construction, type) is { } store)
         {
-            return new(((CilOperand.Index)producers.Body.Instructions[store].Operand).Value, store);
+            return new(((CilOperand.Index)caller.Body.Instructions[store].Operand).Value, store);
         }
         var local = output.Locals.Count;
         output.Locals.Add(type.StackKind);

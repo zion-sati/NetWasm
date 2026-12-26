@@ -22,7 +22,7 @@ internal sealed class MetadataMethodImplementationResolver(
         var definition = ResolveTypeIdentity(type);
         var source = assemblies.Resolve(definition.Key.Assembly);
         var metadata = source.Reader.GetTypeDefinition(
-            (TypeDefinitionHandle)MetadataTokens.Handle(definition.Key.MetadataToken));
+            (TypeDefinitionHandle)source.Tokens.Handle(definition.Key.MetadataToken));
         var context = new CliGenericContext(
             type.Shape == CliTypeShape.GenericInstantiation ? type.TypeArguments : [],
             []);
@@ -32,13 +32,13 @@ internal sealed class MetadataMethodImplementationResolver(
             return new MethodImplementationInstanceModel(
                 methodReferences.Resolve(
                     source,
-                    MetadataTokens.GetToken(implementation.MethodBody),
+                    source.Tokens.Of(implementation.MethodBody),
                     definition.FullName,
                     0,
                     context),
                 methodReferences.Resolve(
                     source,
-                    MetadataTokens.GetToken(implementation.MethodDeclaration),
+                    source.Tokens.Of(implementation.MethodDeclaration),
                     definition.FullName,
                     0,
                     context));

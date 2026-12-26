@@ -25,11 +25,12 @@ internal sealed class ProgramMetadataServicesFactory(
     private readonly ITypeDefinitionResolverFactory _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IRuntimeIntrinsicRegistryFactory _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
 
-    public ProgramMetadataServices Create(MetadataCompilationSnapshot metadata)
+    public ProgramMetadataServices Create(MetadataCompilationSnapshot metadata, bool relaxedSimd)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         var symbols = _symbols.Create(metadata);
         return new(_types.Create(metadata), _fields.Create(metadata), _methods.Create(metadata), symbols,
-            _typeClassifiers.Create(metadata), _typeDefinitions.Create(metadata), new(() => _intrinsics.Create(symbols, metadata.Methods)));
+            _typeClassifiers.Create(metadata), _typeDefinitions.Create(metadata),
+            new(() => _intrinsics.Create(symbols, metadata.Methods, relaxedSimd)));
     }
 }

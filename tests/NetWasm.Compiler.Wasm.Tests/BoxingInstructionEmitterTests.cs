@@ -8,6 +8,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
@@ -218,7 +219,7 @@ public sealed class BoxingInstructionEmitterTests
             new BoxedValueTypeValidator(
                 layouts,
                 new EmptyEnumStorageResolver(),
-                exceptions, new KeyedDispatchEmitter()),
+                exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())),
             new ValueFrameAddressEmitter(layouts));
         return new BoxingInstructionEmitter(layouts, addresses, layouts, layouts, types,
             allocationCalls,
@@ -253,7 +254,7 @@ public sealed class BoxingInstructionEmitterTests
             new BoxedValueTypeValidator(
                 layouts,
                 new EmptyEnumStorageResolver(),
-                new ImplicitExceptionEmitter(layouts), new KeyedDispatchEmitter()),
+                new ImplicitExceptionEmitter(layouts), new KeyedDispatchEmitter(new ProgramNumberOrderer())),
             new ValueFrameAddressEmitter(layouts));
     }
 

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Wasm.Emission.Values.AggregateSsa;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Emission.Values;
 

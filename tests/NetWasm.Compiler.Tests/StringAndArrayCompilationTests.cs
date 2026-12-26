@@ -951,7 +951,7 @@ public sealed class StringAndArrayCompilationTests
                    [assets.CoreLib]))
         {
             var arrayType = MetadataCompilationTestActors.TypeFinder(compilation.Snapshot)
-                .FindType("System.Array");
+                .FindType("System.Array", "a test");
 
             Assert.Contains(result.Program.Methods.Values
                 .SelectMany(method => method.Body.Instructions),
@@ -995,7 +995,7 @@ public sealed class StringAndArrayCompilationTests
                    [assets.CoreLib]))
         {
             var stringType = MetadataCompilationTestActors.TypeFinder(compilation.Snapshot)
-                .FindType("System.String").Key;
+                .FindType("System.String", "a test").Key;
             var descriptor = result.Layouts.TypeDescriptors.Single(
                 candidate => candidate.Type == stringType);
 

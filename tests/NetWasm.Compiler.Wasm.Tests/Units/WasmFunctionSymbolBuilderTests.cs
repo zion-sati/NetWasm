@@ -57,6 +57,25 @@ public sealed class WasmFunctionSymbolBuilderTests
     }
 
     [Fact]
+    public void EachRuledOutThrowFunctionIsNamedByItsSet()
+    {
+        var symbols = new WasmFunctionSymbolBuilder().Build(
+            Plan(new(
+                ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty,
+                ImmutableDictionary<string, WasmFunctionIndex>.Empty,
+                ImmutableDictionary<string, WasmFunctionIndex>.Empty,
+                ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty)
+            {
+                FirstRuledOutThrow = OptionalFunctionIndex.At(5),
+            }),
+            Data(),
+            []);
+
+        Assert.Equal(Enumerable.Range(1, 31).ToDictionary(static set => (uint)(set + 4), static set => $"managed-throw-ruled-out:{set}"),
+            symbols.ByIndex.ToDictionary());
+    }
+
+    [Fact]
     public void AnIndexOrSymbolTwoFunctionsWouldShareIsLeftOut()
     {
         var symbols = new WasmFunctionSymbolBuilder().Build(

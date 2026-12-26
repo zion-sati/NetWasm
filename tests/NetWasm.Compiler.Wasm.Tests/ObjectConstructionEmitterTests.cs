@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 using NetWasm.Compiler.Wasm.Emission;
@@ -112,7 +114,7 @@ public sealed class ObjectConstructionEmitterTests
                 Target = request.Target with
                 {
                     RuntimeImportSelection = request.Target.RuntimeImportSelection with { IncludeFinalization = true },
-                    FinalizableTypeIds = Lookups.Of(ImmutableHashSet.Create(9)),
+                    FinalizableTypes = new NumberedTypeMembership(Numbers.Types(9)),
                 },
             }),
             _ => request,
@@ -149,7 +151,7 @@ public sealed class ObjectConstructionEmitterTests
             Target = original.Target with
             {
                 RuntimeImportSelection = selection,
-                FinalizableTypeIds = Lookups.Of(ImmutableHashSet.Create(9)),
+                FinalizableTypes = new NumberedTypeMembership(Numbers.Types(9)),
             },
         };
         var writer = new RecordingInstructionWriter();
@@ -742,6 +744,8 @@ public sealed class ObjectConstructionEmitterTests
     private sealed class RecordingFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

@@ -1,17 +1,17 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
 // A WIT async func binds to a Task: the generated method lowers its call with `async`, awaits
-// the subtask on the event loop and returns once the host completes it. The binding of
-// wait-for is the same async-lowered built-in CoreLib's Task.Delay imports.
+// the subtask on the event loop and returns once the host completes it. Its overload with a
+// CancellationToken cancels the subtask. The binding of wait-for is the same async-lowered built-in CoreLib's Task.Delay imports.
 public sealed class WasiAsyncImportBindingCompilationTests
 {
     [Theory]
@@ -41,7 +41,31 @@ public sealed class WasiAsyncImportBindingCompilationTests
                     await MonotonicClockImports.WaitFor(5_000_000);
                     var after = MonotonicClockImports.Now();
                     await System.Threading.Tasks.Task.Delay(1);
-                    return after - before >= 5_000_000 ? 42 : 1;
+                    if (after - before < 5_000_000) return 1;
+                    using var source = new System.Threading.CancellationTokenSource();
+                    await MonotonicClockImports.WaitFor(1_000_000, source.Token);
+                    var pending = MonotonicClockImports.WaitFor(3_600_000_000_000, source.Token);
+                    await System.Threading.Tasks.Task.Delay(1);
+                    if (pending.IsCompleted) return 2;
+                    source.Cancel();
+                    if (!await Canceled(pending, source.Token)) return 3;
+                    // Canceled before the call, which does not start.
+                    if (!await Canceled(MonotonicClockImports.WaitFor(0, source.Token), source.Token)) return 4;
+                    return MonotonicClockImports.Now() - after < 60_000_000_000 ? 42 : 5;
+                }
+
+                private static async System.Threading.Tasks.Task<bool> Canceled(
+                    System.Threading.Tasks.Task call, System.Threading.CancellationToken token)
+                {
+                    try
+                    {
+                        await call;
+                        return false;
+                    }
+                    catch (System.OperationCanceledException exception)
+                    {
+                        return exception.CancellationToken == token && call.IsCanceled;
+                    }
                 }
             }
             """;

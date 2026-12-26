@@ -22,6 +22,9 @@ public sealed record RawModuleLinkRequest(
     // Debug information (NetWasmDebugInfo): the module's names, and DWARF lines with the program's method symbols.
     public WasmDebugInformation? DebugInformation { get; init; }
 
+    // For a module that gets a JavaScript host of its own: what the host is written from. The module then has its id.
+    public ModuleHostInterface? HostInterface { get; init; }
+
     // Code splitting (NetWasmCodeSplitting): the lazily loaded pieces nwc cut from the application module. Each is
     // optimized as the linked module is and written to its output path; a piece imports what it uses from the linked
     // module by name, so it does not take part in the merge (docs/code-splitting.md).

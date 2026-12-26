@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel.Debugging;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Tests.Debugging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel.Inlining;
@@ -32,6 +33,7 @@ public sealed class ComponentWorkflowContractTests
                     environment,
                     new RecordingHostShim(),
                     new RecordingManagedExecutableAdapter(),
+                    new NoopSnapshots(),
                     optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())))),
             application,
             runtime,
@@ -71,6 +73,7 @@ public sealed class ComponentWorkflowContractTests
                     new RecordingEnvironmentShim(),
                     new RecordingHostShim(),
                     new RecordingManagedExecutableAdapter(),
+                    new NoopSnapshots(),
                     optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())))),
             application,
             runtime,
@@ -103,6 +106,7 @@ public sealed class ComponentWorkflowContractTests
                 new RecordingEnvironmentShim(),
                 host,
                 adapter,
+                new NoopSnapshots(),
                 new RecordingOptimizer(), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()))));
 
         linker.Link(new(
@@ -353,6 +357,13 @@ public sealed class ComponentWorkflowContractTests
         public void Write(string outputPath, ComponentTarget target) => Writes++;
     }
 
+    private sealed class NoopSnapshots : IStartupSnapshotEvaluator
+    {
+        public void Evaluate(string modulePath, ComponentTarget target, bool keepNames, bool relaxedSimd)
+        {
+        }
+    }
+
     private sealed class RecordingOptimizer : IComponentCoreModuleOptimizer
     {
         public int Calls { get; private set; }
@@ -369,7 +380,8 @@ public sealed class ComponentWorkflowContractTests
             bool keepNames,
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
-            CommutativeOperandOrderPolicy commutativeOperandOrder)
+            CommutativeOperandOrderPolicy commutativeOperandOrder,
+            bool relaxedSimd)
         {
             Calls++;
             InputPath = inputPath;

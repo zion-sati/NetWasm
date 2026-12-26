@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Emission;
@@ -57,6 +58,10 @@ public sealed record WasmEmissionRequest(
     // which only an async-typed call may do. A process entry (wasi:cli/run) runs them; any other module runs none, and
     // reads local time and symbols at first use, as a raw module does: a component's instantiation may never wait.
     internal bool RunsStartupPreflights => EntryPoint is not null && EntryPointProfile == WasmEntryPointProfile.Process;
+
+    // Whether the program loads type names as it starts, if it reads one. A hot-reload build without a file of names does not:
+    // the first edit to read a name would change how the program starts, and there is nothing to load.
+    public bool PreloadsTypeNames { get; init; } = true;
 
     // Whether the program may wait to load its symbols files: a module with synchronous WIT exports, whose tasks may
     // never wait, reads type and method IDs instead. A JavaScript host's raw module still loads them, as its host
@@ -111,11 +116,6 @@ public sealed record WasmEmissionRequest(
 
     public bool UseJavaScriptExportBoundary { get; init; }
 
-    // Exports and host callbacks enter managed code repeatedly; a command's entry point
-    // and a component's initialize export run once per instance.
-    public bool HasReenterableHostEntries =>
-        RequestedExports.Count != 0 || !HostCallbacks.IsEmpty;
-
     public bool StructuredDiagnostics { get; init; }
 
     // The program's collector has generations: every store of a reference into memory is followed by its
@@ -133,8 +133,14 @@ public sealed record WasmEmissionRequest(
     public bool HoistArrayNullChecks { get; init; }
     public LoopRotationPolicy LoopRotation { get; init; }
     public bool EliminateArrayStoreChecks { get; init; }
+    // Whether each check a proof removed is emitted and stops the program if it fails (ProofVerificationRequestFactory).
+    public bool VerifyProofs { get; init; }
+    // Whether the runtime checks each access to memory before the program makes it (MemoryAccessInstrumenter).
+    public bool CheckAccesses { get; init; }
     public bool EnableScalarCallPreservation { get; init; }
     public bool InlineSmallBlockOperations { get; init; }
+    // Vector operations whose contract lets the result depend on the hardware use the relaxed SIMD instructions.
+    public bool RelaxedSimd { get; init; }
     // One-dimensional array elements are addressed at their inline offset.
     public bool InlineArrayData { get; init; }
     // Objects of known layout are allocated through allocate_object, which the
@@ -143,16 +149,35 @@ public sealed record WasmEmissionRequest(
     // Whether the program reaches a protected block with a filter: without one, no first pass runs filters, so a catch
     // never makes itself known to it.
     public bool ReachesFilters { get; init; } = true;
+    // Whether the program reaches code that creates an array with lower bounds: without it, every array's are zero.
+    public bool CreatesBoundedArrays { get; init; } = true;
     // Each delegate type's multicast function dispatches its entries itself rather than
     // calling the type's invoke function.
     public bool InlineMulticastDispatch { get; init; }
     // Each function's failed checks outside a try_table branch to one block per exception kind, which calls that
     // kind's throw function with no argument (ImplicitThrowFolder).
     public bool FoldImplicitThrows { get; init; }
+    // The module has no runtime: its failed checks trap rather than throw, its frames are on a stack of its own, it imports
+    // only what the program declares, and nothing collects its references (CompilerOptions.Barebones).
+    public bool Barebones { get; init; }
     // Each await's suspension runs in a function of its own, which its method calls (WasmFunctionOutliner). The lowering
     // marks the suspensions under the same policy (RuntimeAsyncLowering.MarksSuspendPaths); without it, no body calls
     // the marker.
     public bool OutlineSuspendPaths { get; init; }
+    // What the module sets aside for patches of the running program; nothing outside a hot-reload build.
+    public PatchReserve PatchReserve { get; init; } = PatchReserve.None;
+
+    // The numbers of the running program the module takes the place of; none for one that starts by itself.
+    public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
+
+    // The type IDs the runtime sets up room for, zero included; none for just those the program registers.
+    public int? TypeCapacity { get; init; }
+
+    // The types runtime setup registers, of every kind.
+    public int RegisteredTypeCount { get; init; }
+    // The build evaluates runtime setup and ships the memory it leaves behind (StartupSnapshotPolicy): the module exports
+    // setup for the build, and its entries resume from it.
+    public bool SnapshotStartup { get; init; }
     // This compile's compiled units, opened by the pipeline; null leaves units off.
     internal NetWasm.Compiler.Wasm.Units.CompiledUnitState? CompiledUnits { get; init; }
 

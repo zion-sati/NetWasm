@@ -1,0 +1,128 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    A barebones project (NetWasmBarebones=true) compiles C# against a System library of a few types, with no core library,
+    garbage collector or exceptions. nwc writes its finished module, so none of the SDK's runtime, WIT, component and host
+    steps apply: OutputType CoreModule builds the module here, and a library compiles against the same System library for
+    the projects that reference it.
+  -->
+  <PropertyGroup>
+    <_NetWasmBarebonesLibrary Condition="'$(NetWasmBarebonesSystemLibrary)' == ''">$(NetWasmSdkPackageRoot)/barebones/NetWasm.CoreLib.dll</_NetWasmBarebonesLibrary>
+    <_NetWasmBarebonesLibrary Condition="'$(NetWasmBarebonesSystemLibrary)' != '' AND '$(NetWasmBarebonesSystemLibrary)' != 'None'">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NetWasmBarebonesSystemLibrary)'))</_NetWasmBarebonesLibrary>
+    <_NetWasmBarebonesDirectory>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/barebones/</_NetWasmBarebonesDirectory>
+    <_NetWasmBarebonesModulePath>$(_NetWasmBarebonesDirectory)$(AssemblyName).wasm</_NetWasmBarebonesModulePath>
+    <_NetWasmBarebonesRunScript>$(MSBuildProjectDirectory)/run.mjs</_NetWasmBarebonesRunScript>
+  </PropertyGroup>
+
+  <Target Name="NetWasmSdkValidateBarebones"
+          BeforeTargets="Restore;CoreCompile;NetWasmSdkResolveBuildEnvironment">
+    <Error Code="NWSDK119"
+           Condition="'$(_NetWasmBarebonesOutputType)' != 'CoreModule' AND '$(_NetWasmBarebonesOutputType)' != 'Library' AND '$(_NetWasmBarebonesOutputType)' != ''"
+           Text="A barebones project builds a plain core module or a library, not '$(_NetWasmBarebonesOutputType)'. Set OutputType to CoreModule: the module exports each static method marked [UnmanagedCallersOnly(EntryPoint = &quot;name&quot;)], and has no Main." />
+    <Error Code="NWSDK120"
+           Condition="'$(_NetWasmBarebonesLibrary)' != '' AND !Exists('$(_NetWasmBarebonesLibrary)')"
+           Text="The barebones System library '$(_NetWasmBarebonesLibrary)' does not exist. NetWasmBarebonesSystemLibrary names an assembly, or is None when the project or one it references declares the System types." />
+  </Target>
+
+  <!-- NetWasm.Ref's CoreLib and its source generators are for programs with a core library. -->
+  <Target Name="_NetWasmReferenceBarebonesLibrary"
+          AfterTargets="ResolveReferences"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <ReferencePath Remove="@(ReferencePath->WithMetadataValue('NuGetPackageId', 'NetWasm.Ref'))" />
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies->WithMetadataValue('NuGetPackageId', 'NetWasm.Ref'))" />
+      <Analyzer Remove="@(Analyzer->WithMetadataValue('NuGetPackageId', 'NetWasm.Ref'))" />
+      <ReferencePath Include="$(_NetWasmBarebonesLibrary)" Condition="'$(_NetWasmBarebonesLibrary)' != ''" />
+      <ReferencePathWithRefAssemblies Include="$(_NetWasmBarebonesLibrary)" Condition="'$(_NetWasmBarebonesLibrary)' != ''" />
+    </ItemGroup>
+  </Target>
+
+  <!-- What decides the module beside its inputs, so a build with another level or target compiles again. -->
+  <!-- nwc links the program's native libraries into its module. -->
+  <Target Name="_NetWasmWriteBarebonesIdentity"
+          DependsOnTargets="NetWasmGetNativeLibraries"
+          Condition="'$(_NetWasmBarebonesModule)' == 'true'">
+    <Error Code="NWSDK122"
+           Condition="'@(NativeLibrary)' != '' AND ('%(NativeLibrary.NetWasmLibraryName)' == '' OR !Exists('%(NativeLibrary.Identity)'))"
+           Text="The NativeLibrary item '%(NativeLibrary.Identity)' needs an archive that exists, and a NetWasmLibraryName, the name [DllImport] calls it by." />
+    <WriteLinesToFile File="$(_NetWasmBarebonesDirectory)identity.txt"
+                      Lines="$(NetWasmCompilerPath);$(NetWasmTarget);$(_NetWasmCanonicalOptimization);@(NativeLibrary->'%(Identity)=%(NetWasmLibraryName)/%(WasmTarget)')"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_NetWasmBarebonesDirectory)identity.txt" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="NetWasmCompileBarebones"
+          AfterTargets="CoreCompile"
+          DependsOnTargets="NetWasmSdkResolveBuildEnvironment;_NetWasmReferenceBarebonesLibrary;_NetWasmWriteBarebonesIdentity"
+          Condition="'$(_NetWasmBarebonesModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'"
+          Inputs="@(IntermediateAssembly);@(ReferencePath);@(NativeLibrary);$(NetWasmCompilerPath);$(_NetWasmBarebonesDirectory)identity.txt;$(MSBuildAllProjects)"
+          Outputs="$(_NetWasmBarebonesModulePath)">
+    <NetWasmCompileTask CompilerPath="$(NetWasmCompilerPath)"
+                        InputAssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
+                        References="@(ReferencePath)"
+                        NativeLibraries="@(NativeLibrary)"
+                        Barebones="true"
+                        CompileAsLibrary="true"
+                        Target="$(NetWasmTarget)"
+                        Optimization="$(_NetWasmCanonicalOptimization)"
+                        CoreModulePath="$(_NetWasmBarebonesModulePath)"
+                        RuntimeLayoutPath="$(_NetWasmBarebonesDirectory)$(AssemblyName).layout.json"
+                        InteropManifestPath="$(_NetWasmBarebonesDirectory)$(AssemblyName).interop.json"
+                        CompilerMetadataPath="$(_NetWasmBarebonesDirectory)$(AssemblyName).compiler.json"
+                        NativeCallbackObjectPath="$(_NetWasmBarebonesDirectory)$(AssemblyName).callbacks.o"
+                        IntermediateDirectory="$(_NetWasmBarebonesDirectory)"
+                        ProjectDirectory="$(MSBuildProjectDirectory)"
+                        PathMap="$(PathMap)"
+                        WasmToolsNodePath="$(NetWasmNodePath)"
+                        WasmToolsCommandPath="$(NetWasmWasmToolsCommandPath)"
+                        WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"
+                        NativeWasmToolsPath="$(NetWasmNativeWasmToolsPath)"
+                        Timings="$(NetWasmCompileTimings)"
+                        NoLogo="$(NoLogo)" />
+  </Target>
+
+  <Target Name="_NetWasmCopyBarebonesModule"
+          AfterTargets="CopyFilesToOutputDirectory"
+          DependsOnTargets="NetWasmCompileBarebones"
+          Condition="'$(_NetWasmBarebonesModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <Copy SourceFiles="$(_NetWasmBarebonesModulePath)"
+          DestinationFiles="$(NetWasmOutputPath)"
+          SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_NetWasmBarebonesModulePath);$(NetWasmOutputPath)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The project publishes its module alone, as <assembly>.wasm. -->
+  <Target Name="_NetWasmPublishBarebonesModule"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(_NetWasmBarebonesModule)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" />
+      <ResolvedFileToPublish Include="$(NetWasmOutputPath)" RelativePath="$(AssemblyName).wasm" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- dotnet run starts the project's run.mjs in the host tools' Node.js, with the module's path before the arguments given. -->
+  <Target Name="_NetWasmComputeBarebonesRunArguments"
+          BeforeTargets="ComputeRunArguments"
+          DependsOnTargets="NetWasmSdkResolveBuildEnvironment"
+          Condition="'$(_NetWasmBarebonesModule)' == 'true'">
+    <Error Code="NWSDK121"
+           Condition="!Exists('$(_NetWasmBarebonesRunScript)')"
+           Text="dotnet run starts a barebones module from run.mjs in the project's folder, which gets the module's path as its first argument, and this project has none. Add one, or load $(NetWasmOutputPath) in a host of your own." />
+    <PropertyGroup>
+      <RunCommand>$(NetWasmNodePath)</RunCommand>
+      <RunArguments>&quot;$(_NetWasmBarebonesRunScript)&quot; &quot;$(NetWasmOutputPath)&quot;</RunArguments>
+      <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_NetWasmCleanBarebones"
+          BeforeTargets="CoreClean">
+    <RemoveDir Directories="$(_NetWasmBarebonesDirectory)" />
+  </Target>
+</Project>

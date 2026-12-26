@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Stages;
 
 namespace NetWasm.Compiler.Pipeline;
@@ -11,10 +12,13 @@ internal sealed class CompilationPipelineExecutor(
     ICompilationMetricsRequestFactory metricsRequests,
     ICompilerProgressReporter progress,
     ICompilerInitialDiagnosticArtifactWriter initialArtifacts,
+    ILastCompilationInputReader lastInputs,
+    IKeptDefinitionSelector definitions,
     IProgramMetadataOpener metadataOpener,
     IProgramMetadataStage metadataStage,
     ICompilationEntryStage entry,
     IEarlyCutoffEmitter earlyCutoff,
+    IRunningProgramPreparer running,
     IPatchedCompilationKeeper patched,
     ICompilationAnalysisStage analysis,
     ICompilationLayoutStage layouts,
@@ -35,12 +39,15 @@ internal sealed class CompilationPipelineExecutor(
     private readonly ICompilerProgressReporter _progress = progress ?? throw new ArgumentNullException(nameof(progress));
     private readonly ICompilerInitialDiagnosticArtifactWriter _initialArtifacts =
         initialArtifacts ?? throw new ArgumentNullException(nameof(initialArtifacts));
+    private readonly ILastCompilationInputReader _lastInputs = lastInputs ?? throw new ArgumentNullException(nameof(lastInputs));
+    private readonly IKeptDefinitionSelector _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
     private readonly IProgramMetadataOpener _metadataOpener =
         metadataOpener ?? throw new ArgumentNullException(nameof(metadataOpener));
     private readonly IProgramMetadataStage _metadataStage =
         metadataStage ?? throw new ArgumentNullException(nameof(metadataStage));
     private readonly ICompilationEntryStage _entry = entry ?? throw new ArgumentNullException(nameof(entry));
     private readonly IEarlyCutoffEmitter _earlyCutoff = earlyCutoff ?? throw new ArgumentNullException(nameof(earlyCutoff));
+    private readonly IRunningProgramPreparer _running = running ?? throw new ArgumentNullException(nameof(running));
     private readonly IPatchedCompilationKeeper _patched = patched ?? throw new ArgumentNullException(nameof(patched));
     private readonly ICompilationAnalysisStage _analysis = analysis ?? throw new ArgumentNullException(nameof(analysis));
     private readonly ICompilationLayoutStage _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
@@ -74,21 +81,24 @@ internal sealed class CompilationPipelineExecutor(
             _progress.Report(CompilerProgressStage.Start);
             _initialArtifacts.WriteInitialArtifacts(options);
             _stages.Start(run, "metadata", CompilerMetricStage.Metadata);
-            CompilationOutcome outcome;
-            using (var lease = _metadataOpener.Open(options))
+            var last = _lastInputs.Read(options);
+            var assigned = serveFromLastCompile ? _definitions.Select(options, last) : null;
+            CompilationOutcome? outcome = null;
+            EarlyCutoffEmission? declined = null;
+            while (outcome is null)
             {
-                var metadata = _metadataStage.Read(run, lease.Snapshot);
+                using var lease = _metadataOpener.Open(options, assigned);
+                var metadata = _metadataStage.Read(run, lease.Snapshot, last);
                 var prepared = _entry.Prepare(run, metadata);
 
                 // When only bodies changed and the edited methods add what they did, the last
                 // compile's module is patched with them instead (not under verification, which
                 // proves the cutoff against a full compile below).
-                EarlyCutoffEmission? declined = null;
-                if (serveFromLastCompile && metadata.Inputs is { } changed && !options.VerifyCompiledUnits)
+                if (serveFromLastCompile && declined is null && metadata.Inputs is { } changed && !options.VerifyCompiledUnits)
                 {
                     _stages.Start(run, "early cutoff", CompilerMetricStage.EarlyCutoff);
                     var served = _earlyCutoff.Emit(new(options, metadata.Snapshot, prepared, changed));
-                    if (_patched.Keep(options, changed, served) is { } module)
+                    if (_patched.Keep(options, metadata.Snapshot, changed, served) is { } module)
                     {
                         _counter.Count(run, "moduleBytes", module.ApplicationModule.Length);
                         _successArtifacts.WriteSuccess(options);
@@ -98,8 +108,13 @@ internal sealed class CompilationPipelineExecutor(
                         return new CompilationOutcome(null, module);
                     }
                     declined = served;
+                    // Then an ordinary compile whose program takes the running one's place.
+                    if (assigned is not null) (outcome, declined) = CompileInPlace(run, metadata, new(options, metadata.Snapshot, prepared, changed), served);
                 }
-                outcome = Compile(run, metadata, prepared, declined);
+                // A full compile writes what a clean build does, so it knows definitions by their images alone: where the last
+                // compile assigned others, they are read again.
+                if (outcome is null && (assigned is null || metadata.Snapshot.HasImageDefinitions)) outcome = Compile(run, metadata, prepared, declined);
+                assigned = null;
             }
             succeeded = true;
             run.Metrics?.Reports.Complete(CompilerMetricsOutcome.Succeeded, null);
@@ -111,6 +126,25 @@ internal sealed class CompilationPipelineExecutor(
                 throw reported;
             throw;
         }
+    }
+
+    private (CompilationOutcome? Outcome, EarlyCutoffEmission Declined) CompileInPlace(CompilationRun run, ProgramMetadata metadata,
+        EarlyCutoffRequest request, EarlyCutoffEmission declined)
+    {
+        // Nothing runs before the first compile, so nothing starts again.
+        if (request.Inputs.Previous.Assemblies.IsEmpty) return (null, declined);
+        if (!_running.Prepare(request).Holds(out var prepared, out var unread)) return (null, StartsAgain(unread));
+        try
+        {
+            return (Compile(run, metadata, prepared, declined), declined);
+        }
+        catch (RunningProgramObstacleException obstacle)
+        {
+            return (null, StartsAgain(obstacle.Message));
+        }
+
+        EarlyCutoffEmission StartsAgain(string reason) =>
+            declined with { RestartReason = reason, Account = $"{declined.Account}running program: starts again ({reason})\n" };
     }
 
     private CompilationOutcome Compile(CompilationRun run, ProgramMetadata metadata, CompilationPreparation prepared,
@@ -138,8 +172,12 @@ internal sealed class CompilationPipelineExecutor(
         _successArtifacts.WriteSuccess(options);
         _progress.Report(CompilerProgressStage.Complete);
         var result = _results.Project(run, program, layouts, emitted, manifest);
-        var module = ModuleCompilationResult.Of(result);
-        _keeper.Keep(options, metadata.Inputs, cutoff, units, program, module, emitted.Emission.TypeSymbols);
-        return new CompilationOutcome(result, module);
+        var module = ModuleCompilationResult.Of(result) with { RestartReason = cutoff?.RestartReason ?? emitted.Emission.Placement.RestartReason };
+        _keeper.Keep(options, metadata.Inputs, cutoff is null ? null : cutoff with { Account = cutoff.Account + emitted.Emission.Placement.Account },
+            units, program, module, emitted.Emission.TypeSymbols);
+        // The entry point's row in the image the build has now, which the kept compile knows by the running program's token.
+        return new CompilationOutcome(result, module.EntryPointToken is { } token
+            ? module with { EntryPointToken = metadata.Snapshot.EntryAssemblyTokens.InImage(token) }
+            : module);
     }
 }

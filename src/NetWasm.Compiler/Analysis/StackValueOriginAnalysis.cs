@@ -17,7 +17,7 @@ namespace NetWasm.Compiler.Analysis;
 // producer only where every path into it brings that producer's value; otherwise the values meeting there escape, since
 // their uses past the join are not followed. An instruction that drops values (pop, leave, endfinally) takes them as any
 // other does, but a throw drops the values under its exception unused: its handler starts without them. The entry block
-// and each handler start with values of no known producer. A block is visited again only when its entry changes, and each slot
+// and each handler and filter start with values of no known producer, whatever branches there too. A block is visited again only when its entry changes, and each slot
 // changes once at most after the first visit (to no producer), so the pass is linear in the body's instructions times
 // their stack depth.
 internal sealed class StackValueOriginAnalysis : IStackValueOriginAnalysis
@@ -39,7 +39,7 @@ internal sealed class StackValueOriginAnalysis : IStackValueOriginAnalysis
         foreach (var block in graph.Blocks)
         {
             if (graph.ReachableBlocks.Contains(block.Index) &&
-                (block.Index == graph.Entry.Index || graph.Predecessors[block.Index].IsEmpty))
+                (block.Index == graph.Entry.Index || graph.HandlerEntries.Contains(block.Index)))
             {
                 state.Entries[block.Index] = Enumerable.Repeat(Unknown, validated.EntryStacks[block.Index].Length).ToArray();
                 pending.Add(block.Index);

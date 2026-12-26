@@ -343,7 +343,7 @@ public sealed class EnumReachabilityContractTests
 
     private sealed class EnumTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             return fullName switch
             {

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -18,7 +19,7 @@ internal sealed class RecordingValueLayoutProvider(
         var layout = inner.GetValueLayout(type);
         var answer = new UnitFingerprintBuilder();
         answer.Add(layout);
-        recorder.Record(UnitQueryKind.ValueLayout, type.CanonicalName, answer.Finish(), layout);
+        recorder.Record(UnitQueryKind.ValueLayout, type.CanonicalName, answer.Answer(), layout);
         return layout;
     }
 }
@@ -42,11 +43,11 @@ internal sealed class RecordingInstanceFieldLayoutProvider(
         return layout;
     }
 
-    private static UnitFingerprint Of(FieldLayout layout)
+    private static UnitAnswer Of(FieldLayout layout)
     {
         var answer = new UnitFingerprintBuilder();
         answer.Add(layout);
-        return answer.Finish();
+        return answer.Answer();
     }
 }
 
@@ -69,11 +70,11 @@ internal sealed class RecordingStaticFieldLayoutProvider(
         return layout;
     }
 
-    private static UnitFingerprint Of(StaticFieldLayout layout)
+    private static UnitAnswer Of(StaticFieldLayout layout)
     {
         var answer = new UnitFingerprintBuilder();
         answer.Add(layout);
-        return answer.Finish();
+        return answer.Answer();
     }
 }
 
@@ -82,9 +83,8 @@ internal sealed class RecordingStaticDataLayout(
     IUnitDependencyRecorder recorder) : IStaticDataLayout
 {
     // The collections are fixed for the compile; fingerprint each once per worker.
-    private UnitFingerprint? _staticRoots;
-    private UnitFingerprint? _segments;
-    private RecordingLookup<string, int>? _typeObjects;
+    private UnitAnswer? _segments;
+    private RecordingLookup<string, ProgramNumber>? _typeObjects;
 
     public StringLayout GetStringLayout(string value)
     {
@@ -92,22 +92,14 @@ internal sealed class RecordingStaticDataLayout(
         var layout = inner.GetStringLayout(value);
         var answer = new UnitFingerprintBuilder();
         answer.Add(layout);
-        recorder.Record(UnitQueryKind.StringLayout, value, answer.Finish(), layout);
+        recorder.Record(UnitQueryKind.StringLayout, value, answer.Answer(), layout);
         return layout;
     }
 
     public int StaticDataEnd => UnitRecording.Scalar(recorder, UnitQueryKind.StaticDataEnd, "", inner.StaticDataEnd);
 
-    public ImmutableArray<int> StaticRootAddresses
-    {
-        get
-        {
-            var roots = inner.StaticRootAddresses;
-            _staticRoots ??= UnitRecording.Of(roots);
-            recorder.Record(UnitQueryKind.StaticRootAddresses, "", _staticRoots.Value, roots);
-            return roots;
-        }
-    }
+    public int StaticRootTableAddress =>
+        UnitRecording.Scalar(recorder, UnitQueryKind.StaticRootTable, "", inner.StaticRootTableAddress);
 
     public ImmutableArray<DataSegment> DataSegments
     {
@@ -123,49 +115,45 @@ internal sealed class RecordingStaticDataLayout(
                     answer.Add(segment.Address);
                     answer.Add(segment.Data.AsSpan());
                 }
-                _segments = answer.Finish();
+                _segments = answer.Answer();
             }
             recorder.Record(UnitQueryKind.DataSegments, "", _segments.Value, segments);
             return segments;
         }
     }
 
-    public int TypeTableAddress =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeTable, "address", inner.TypeTableAddress);
+    public ProgramNumber TypeTableAddress =>
+        UnitRecording.Number(recorder, UnitQueryKind.TypeTable, "address", inner.TypeTableAddress);
 
-
-    public IEntryLookup<string, int> TypeObjectAddresses =>
+    public IEntryLookup<string, ProgramNumber> TypeObjectAddresses =>
         _typeObjects ??= new(inner.TypeObjectAddresses, recorder, UnitQueryKind.TypeObjectAddress,
             static key => key, static (ref answer, address) => answer.Add(address));
 
-    public int TypeObjectTableAddress =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "address", inner.TypeObjectTableAddress);
+    public ProgramNumber StringLiteralsStart =>
+        UnitRecording.Number(recorder, UnitQueryKind.StringLiterals, "start", inner.StringLiteralsStart);
 
-    public int TypeObjectCacheAddress =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "cache", inner.TypeObjectCacheAddress);
+    public ProgramNumber StringLiteralsEnd =>
+        UnitRecording.Number(recorder, UnitQueryKind.StringLiterals, "end", inner.StringLiteralsEnd);
 
-    public int TypeObjectCount =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "count", inner.TypeObjectCount);
-
-    public int TypeObjectSize =>
-        UnitRecording.Scalar(recorder, UnitQueryKind.TypeObjectTable, "size", inner.TypeObjectSize);
+    public ProgramNumber TypeObjectCacheAddress =>
+        UnitRecording.Number(recorder, UnitQueryKind.TypeObjectCache, "", inner.TypeObjectCacheAddress);
 }
 
 internal sealed class RecordingMemberDescriptorLayout(
     IMemberDescriptorLayout inner,
     IUnitDependencyRecorder recorder) : IMemberDescriptorLayout
 {
-    public int GetDescriptorAddress(MethodInstanceModel method)
+    public ProgramNumber GetDescriptorAddress(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
-        return UnitRecording.Scalar(recorder, UnitQueryKind.MethodDescriptorAddress,
+        return UnitRecording.Number(recorder, UnitQueryKind.MethodDescriptorAddress,
             method.CanonicalName, inner.GetDescriptorAddress(method));
     }
 
-    public int GetDescriptorAddress(FieldInstanceModel field)
+    public ProgramNumber GetDescriptorAddress(FieldInstanceModel field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return UnitRecording.Scalar(recorder, UnitQueryKind.FieldDescriptorAddress,
+        return UnitRecording.Number(recorder, UnitQueryKind.FieldDescriptorAddress,
             field.CanonicalName, inner.GetDescriptorAddress(field));
     }
 
@@ -180,7 +168,7 @@ internal sealed class RecordingManagedExceptionObjectProvider(
     IManagedExceptionObjectProvider inner,
     IUnitDependencyRecorder recorder) : IManagedExceptionObjectProvider
 {
-    public int GetExceptionObject(ManagedExceptionKind kind) => UnitRecording.Scalar(recorder,
+    public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => UnitRecording.Number(recorder,
         UnitQueryKind.ExceptionObject, kind.ToString(), inner.GetExceptionObject(kind));
 }
 
@@ -192,13 +180,13 @@ internal sealed class RecordingTypeDescriptorSource(
     IUnitDependencyRecorder recorder) :
     ITypeDescriptorSource, IEnumMetadataSource, IStructMarshallingSource, IUninitializedObjectSource
 {
-    private UnitFingerprint? _enums;
-    private UnitFingerprint? _marshalling;
-    private UnitFingerprint? _uninitialized;
-    private UnitFingerprint? _types;
-    private UnitFingerprint? _constructed;
-    private UnitFingerprint? _values;
-    private UnitFingerprint? _metadata;
+    private UnitAnswer? _enums;
+    private UnitAnswer? _marshalling;
+    private UnitAnswer? _uninitialized;
+    private UnitAnswer? _types;
+    private UnitAnswer? _constructed;
+    private UnitAnswer? _values;
+    private UnitAnswer? _metadata;
 
     public ImmutableArray<TypeDescriptorLayout> TypeDescriptors
     {
@@ -332,29 +320,30 @@ internal sealed class RecordingTypeDescriptorSource(
 
 internal delegate void UnitFingerprintAdder<T>(ref UnitFingerprintBuilder builder, T value);
 
-/// <summary>Fingerprints of recorded answers shared by the recording decorators.</summary>
+/// <summary>Records the answers of the recording decorators.</summary>
 internal static class UnitRecording
 {
     public static int Scalar(IUnitDependencyRecorder recorder, UnitQueryKind kind, string key, int value)
     {
         var answer = new UnitFingerprintBuilder();
         answer.Add(value);
-        recorder.Record(kind, key, answer.Finish(), value);
+        recorder.Record(kind, key, answer.Answer(), value);
         return value;
     }
 
-    public static UnitFingerprint Of(ImmutableArray<int> values)
+    public static ProgramNumber Number(IUnitDependencyRecorder recorder, UnitQueryKind kind, string key, ProgramNumber number)
     {
         var answer = new UnitFingerprintBuilder();
-        answer.Add(values);
-        return answer.Finish();
+        answer.Add(number);
+        recorder.Record(kind, key, answer.Answer(), number);
+        return number;
     }
 
-    public static UnitFingerprint Of<T>(ImmutableArray<T> values, UnitFingerprintAdder<T> add)
+    public static UnitAnswer Of<T>(ImmutableArray<T> values, UnitFingerprintAdder<T> add)
     {
         var answer = new UnitFingerprintBuilder();
         answer.Add(values.Length);
         foreach (var value in values) add(ref answer, value);
-        return answer.Finish();
+        return answer.Answer();
     }
 }

@@ -23,6 +23,28 @@ public sealed class InliningOutputTests
         Assert.Equal([0], output.Pinned);
         Assert.Equal((0, 0), (output.Instructions.Count, output.Instructions.Instructions));
         Assert.Empty(output.Offsets);
+        Assert.Empty(output.Regions);
+    }
+
+    [Fact]
+    public void ADeclaredLocalFollowsTheOthers()
+    {
+        var output = new InliningOutput(Method);
+
+        Assert.Equal(1, output.AddLocal(Point));
+        Assert.Equal([CliValueKind.I4, CliValueKind.ValueType], output.Locals);
+        Assert.Equal([Integer, Point], output.LocalTypes);
+    }
+
+    [Fact]
+    public void AnInstructionsValueIsHeldOnceNoted()
+    {
+        var output = new InliningOutput(Method);
+
+        output.Hold(Method.Instructions[0]);
+
+        Assert.True(output.Holds(Method.Instructions[0]));
+        Assert.False(output.Holds(Method.Instructions[1]));
     }
 
     [Fact]

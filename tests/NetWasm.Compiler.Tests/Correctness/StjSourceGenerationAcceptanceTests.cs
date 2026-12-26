@@ -3,8 +3,8 @@
 
 using System.Collections.Immutable;
 using System.Security.Cryptography;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
@@ -334,6 +334,14 @@ internal sealed class SourceGenerationFixtureBuild : IDisposable
         "tests/end-to-end/regex-source-generation-fallback/" +
         "SourceGenerationFallbackFixture.cs";
 
+    private const string RegexContractsFixtureProject =
+        "tests/end-to-end/regex-source-generation-contracts/" +
+        "NetWasm.Regex.SourceGeneration.Contracts.Fixture.csproj";
+
+    private const string RegexContractsFixtureSource =
+        "tests/end-to-end/regex-source-generation-contracts/" +
+        "SourceGenerationContractsFixture.cs";
+
     private SourceGenerationFixtureBuild(
         string directory,
         CorpusCompilation compilation,
@@ -471,6 +479,27 @@ internal sealed class SourceGenerationFixtureBuild : IDisposable
             wasmEntryMethod: "Run",
             usesStjDependencies: false,
             usesRegexDependencies: true);
+
+    public static SourceGenerationFixtureBuild CreateRegexContracts(
+        CompilerCorrectnessEnvironment environment,
+        IQualifiedProcessRunner processes,
+        CilProfile profile) => Create(
+            environment,
+            processes,
+            profile,
+            "netwasm-regex-source-generation-contracts",
+            RegexContractsFixtureProject,
+            RegexContractsFixtureSource,
+            "NetWasm.Regex.SourceGeneration.Contracts.Fixture.dll",
+            "RegexSourceGenerationContracts",
+            "NetWasm.Tests.RegexSourceGeneration.ContractsFixture",
+            ["RunnerFactory", "partial class Patterns"],
+            requiresReactor: true,
+            inputs: [.. Enumerable.Range(0, 43)],
+            wasmEntryMethod: "Run",
+            usesStjDependencies: false,
+            usesRegexDependencies: true,
+            targetFramework: "net11.0");
 
     public static SourceGenerationFixtureBuild CreateAsync(
         CompilerCorrectnessEnvironment environment,

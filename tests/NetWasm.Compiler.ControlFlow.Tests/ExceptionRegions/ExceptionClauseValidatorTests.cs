@@ -39,6 +39,9 @@ public sealed class ExceptionClauseValidatorTests
         validator.Validate(Instructions(Filter, (2, CilOperation.Branch, 3), (3, CilOperation.EndFilter, null)), 8);
         validator.Validate(Instructions(Region(CilExceptionRegionKind.Finally, 0, 2, 2, 2), (3, CilOperation.EndFinally, null)), 8);
         validator.Validate(Instructions(Region(CilExceptionRegionKind.Fault, 0, 2, 2, 6), (7, CilOperation.Throw, null)), 8);
+        validator.Validate(Instructions(Region(CilExceptionRegionKind.Finally, 0, 2, 2, 2), (3, CilOperation.Branch, 2)), 8);
+        validator.Validate(Instructions(Region(CilExceptionRegionKind.Finally, 0, 2, 2, 2), (3, CilOperation.Leave, 2)), 8);
+        validator.Validate(Instructions(Region(CilExceptionRegionKind.Finally, 0, 2, 2, 2), (3, CilOperation.Rethrow, null)), 8);
     }
 
     [Theory]

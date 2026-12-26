@@ -18,7 +18,12 @@ internal sealed record DelegateInvokeTarget(
     ImmutableArray<ManagedDelegateBinding> Bindings,
     IEntryLookup<string, StaticInitializerGuard> StaticInitializerGuards,
     bool InlineArrayData = false,
-    bool InlineMulticastDispatch = false);
+    bool InlineMulticastDispatch = false)
+{
+    // The types of the functions a delegate may call that no binding names (IKeptDelegateTargetTypeReader), each at its index
+    // among the module's types; empty where every delegate's target has a binding.
+    public ImmutableArray<WasmFunctionType> KeptTargetTypes { get; init; } = [];
+}
 
 // A delegate's Invoke: a single-cast delegate calls its target and returns, rooting
 // nothing, since nothing is read once the target runs. A delegate with an invocation

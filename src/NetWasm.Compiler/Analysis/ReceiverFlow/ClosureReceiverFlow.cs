@@ -30,7 +30,8 @@ internal sealed class ReceiverFlowDispatchGate(
     private readonly Dictionary<DispatchSlot, Dictionary<CliTypeIdentity, (DispatchCandidate Candidate, long Order)>> _held = [];
     private long _filed;
     private readonly Dictionary<DispatchSlot, HashSet<CliTypeIdentity>> _admitted = [];
-    private readonly Dictionary<DispatchSlot, List<FlowBound>> _bounds = [];
+    // One bound of each conjunction of types: what a bound admits depends on its types alone.
+    private readonly Dictionary<DispatchSlot, HashSet<FlowBound>> _bounds = [];
     private bool _passesEverything;
 
     internal bool Gates(DispatchDeclaration declaration) =>
@@ -42,6 +43,7 @@ internal sealed class ReceiverFlowDispatchGate(
     // wait for.
     public static bool Gates(ReceiverFlowDispatchPolicy policy, CilOperation operation, MethodInstanceModel declaration,
         CliTypeIdentity? receiverBound) =>
+        policy != ReceiverFlowDispatchPolicy.NoCall &&
         operation == CilOperation.CallVirtual && receiverBound is not { IsValueType: true } &&
         declaration.Definition.IsVirtual && !declaration.Definition.IsFinal &&
         (policy == ReceiverFlowDispatchPolicy.EveryVirtualCall || !declaration.MethodArguments.IsDefaultOrEmpty);
@@ -65,12 +67,9 @@ internal sealed class ReceiverFlowDispatchGate(
         IEnumerable<CliTypeIdentity> receivers, IEnumerable<FlowBound> bounds)
     {
         if (!_admitted.TryGetValue(slot, out var admitted)) _admitted.Add(slot, admitted = []);
-        if (!_bounds.TryGetValue(slot, out var slotBounds)) _bounds.Add(slot, slotBounds = []);
+        if (!_bounds.TryGetValue(slot, out var slotBounds)) _bounds.Add(slot, slotBounds = new(FlowBoundTypesComparer.Instance));
         admitted.UnionWith(receivers);
-        foreach (var bound in bounds)
-        {
-            if (!slotBounds.Contains(bound)) slotBounds.Add(bound);
-        }
+        slotBounds.UnionWith(bounds);
         if (!_held.TryGetValue(slot, out var held)) return [];
         var released = held.Where(pair => Admits(slot, pair.Key))
             .Select(static pair => pair.Value).OrderBy(static item => item.Order).ToImmutableArray();
@@ -170,6 +169,7 @@ internal sealed class ClosureReceiverFlowFactory(
         if (restarting)
         {
             _restart.Requested = false;
+            _renames.Forget();
             _first = null;
             _admissions = null;
         }
@@ -204,7 +204,7 @@ internal sealed class ClosureReceiverFlow
     private ReceiverFlowDispatchGate? _gate;
     private (ProgramDictionary<string, ReceiverFlowAdmission> Sites, Admissions Replay)? _finished;
     // What a replay admits: the first build's slot admissions and call admissions.
-    private readonly Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> _slots = [];
+    private readonly Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)> _slots = [];
     // What the gated calls gained since the last release, a call the ledger has not declared yet parked until it is.
     private GatedGrowth? _growth;
     private readonly bool _verifiesReleases;
@@ -250,6 +250,16 @@ internal sealed class ClosureReceiverFlow
         _firstExpansions = expansions ?? new ReplayedExpansions(verifies: false);
     }
 
+    // A program no call of which waits for the flow (ReceiverFlowDispatchPolicy.NoCall): nothing to follow or admit.
+    private ClosureReceiverFlow()
+    {
+        _gate = new ReceiverFlowDispatchGate(static (_, _) => false, ReceiverFlowDispatchPolicy.NoCall);
+        _finished = (ProgramCollections.EmptyDictionary<string, ReceiverFlowAdmission>(),
+            new(_slots, ImmutableDictionary<string, MethodCalls>.Empty));
+    }
+
+    internal static ClosureReceiverFlow None() => new();
+
     private ClosureReceiverFlow(Admissions admissions, Func<CliTypeIdentity, FlowBound, bool> within,
         ReachabilityLedger ledger, ReceiverFlowDispatchPolicy policy, ReplayedExpansions expansions, RenamedCalls? renames,
         IReadOnlySet<string>? optimizedEarlier, IReadOnlySet<CliTypeIdentity>? closedInFirst)
@@ -291,7 +301,7 @@ internal sealed class ClosureReceiverFlow
     // What a finished build admitted: by slot use, and for each method its gated calls (offset and declaration) with
     // each call's admission.
     internal sealed record Admissions(
-        IReadOnlyDictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> Slots,
+        IReadOnlyDictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)> Slots,
         IReadOnlyDictionary<string, MethodCalls> Methods);
 
     // Bounds: each bounded call's bounds, which a replay expands again over its build's targets. Declarations: the
@@ -413,12 +423,9 @@ internal sealed class ClosureReceiverFlow
         // in and which hashing can change between runs.
         foreach (var (key, (receivers, bounds)) in grown)
         {
-            if (!_slots.TryGetValue(key, out var slot)) _slots.Add(key, slot = ([], []));
+            if (!_slots.TryGetValue(key, out var slot)) _slots.Add(key, slot = ([], new(FlowBoundTypesComparer.Instance)));
             slot.Receivers.UnionWith(receivers);
-            foreach (var bound in bounds)
-            {
-                if (!slot.Bounds.Contains(bound)) slot.Bounds.Add(bound);
-            }
+            slot.Bounds.UnionWith(bounds);
             releases.AddRange(Gate.Admit(key, receivers, bounds));
         }
         if (_verifiesReleases) VerifyRelease();
@@ -441,18 +448,15 @@ internal sealed class ClosureReceiverFlow
 
     // What releases passed on, by slot use, is each slot use's gated calls' receivers and bounds, all of them.
     internal static void VerifyPassedOn(
-        IReadOnlyDictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> passed,
+        IReadOnlyDictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)> passed,
         IEnumerable<(string Site, DispatchSlot Slot, IReadOnlySet<CliTypeIdentity> Receivers, IReadOnlyList<FlowBound> Bounds)> admissions)
     {
-        var expected = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>();
+        var expected = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>();
         foreach (var (_, slot, receivers, bounds) in admissions)
         {
-            if (!expected.TryGetValue(slot, out var known)) expected.Add(slot, known = ([], []));
+            if (!expected.TryGetValue(slot, out var known)) expected.Add(slot, known = ([], new(FlowBoundTypesComparer.Instance)));
             known.Receivers.UnionWith(receivers);
-            foreach (var bound in bounds)
-            {
-                if (!known.Bounds.Contains(bound)) known.Bounds.Add(bound);
-            }
+            known.Bounds.UnionWith(bounds);
         }
         if (expected.Count != passed.Count)
         {
@@ -462,7 +466,7 @@ internal sealed class ClosureReceiverFlow
         foreach (var (slot, (receivers, bounds)) in expected)
         {
             if (!passed.TryGetValue(slot, out var at) || !at.Receivers.SetEquals(receivers) ||
-                at.Bounds.Count != bounds.Count || !bounds.TrueForAll(at.Bounds.Contains))
+                !bounds.SetEquals(at.Bounds))
             {
                 throw new InvalidOperationException(
                     $"The receiver flow's releases passed on other receivers or bounds than its gated calls admitted at {slot.Operation} {slot.Declaration}.");

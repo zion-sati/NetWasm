@@ -66,12 +66,10 @@ internal sealed class MemberObjectAllocator(
     {
         var target = request.Instruction.Target;
         var layout = _types.GetObjectLayout(type);
-        if (target.FinalizableTypeIds.Contains(layout.TypeId))
+        if (target.FinalizableTypes.Contains(new(type, layout.TypeId)))
         {
             _addresses.Emit(code, layout.Size);
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(layout.TypeId)));
+            code.Write(WasmInstruction.Constant(layout.TypeId, wide: false));
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)_runtimeImports.Resolve(

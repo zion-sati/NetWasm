@@ -14,6 +14,12 @@ internal sealed class FinalizerResolver(
 {
     public MethodInstanceModel? Resolve(CliTypeIdentity allocatedType)
     {
+        // An array names no definition, and System.Array has no finalizer.
+        if (allocatedType.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
+        {
+            return null;
+        }
+
         for (var current = allocatedType;
              current is not null;
              current = baseTypes.Resolve(current))

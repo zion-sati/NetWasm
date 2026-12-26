@@ -21,7 +21,7 @@ internal static class PackedSimdIntrinsicEmitterFactory
             [PackedSimdShape.ReplaceLane] = new PackedSimdReplaceLaneEmitter(lanes, masker),
             [PackedSimdShape.LoadLane] = new PackedSimdLoadLaneEmitter(lanes, masker),
             [PackedSimdShape.StoreLane] = new PackedSimdStoreLaneEmitter(lanes, selector),
-            [PackedSimdShape.Shuffle] = new PackedSimdShuffleEmitter(),
+            [PackedSimdShape.Shuffle] = new PackedSimdShuffleEmitter(new PackedSimdShuffleIndexChecker(exceptions)),
         });
     }
 }

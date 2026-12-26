@@ -8,7 +8,7 @@ using static NetWasm.Compiler.Tests.Analysis.Loops.LoopLayouts;
 namespace NetWasm.Compiler.Tests.Analysis.Loops;
 
 // A Roslyn loop is a jump to its test, the body, and the test ending in the first branch back to the body; the jump
-// must be its only way in, and nothing in the test may return, throw or leave before that branch. An instruction is in
+// must be its only way in, and nothing in the test may return or leave before that branch. An instruction is in
 // at most MaximumEnclosingLoops of the loops found, the innermost first, and the loops come in the order of their jumps.
 public sealed class RoslynLoopFinderTests
 {
@@ -32,11 +32,17 @@ public sealed class RoslynLoopFinderTests
             Op(CilOperation.Nop), Op(CilOperation.Return))));
     }
 
-    [Theory]
-    [InlineData(CilOperation.Return)]
-    [InlineData(CilOperation.Throw)]
-    public void AReturnOrThrowBeforeTheBranchBackEndsTheSearch(CilOperation stop) =>
-        Assert.Empty(Finder.Find(LayoutOf(To(CilOperation.Branch, 2), Op(CilOperation.Nop), Op(stop), To(CilOperation.Branch, 1))));
+    [Fact]
+    public void AReturnBeforeTheBranchBackEndsTheSearch() =>
+        Assert.Empty(Finder.Find(LayoutOf(To(CilOperation.Branch, 2), Op(CilOperation.Nop), Op(CilOperation.Return), To(CilOperation.Branch, 1))));
+
+    // br test; body: nop; test: ldloc 0; brtrue go; ldnull; throw; go: br body: an enumerator's MoveNext, inlined, throws
+    // when the list changed and goes on otherwise.
+    [Fact]
+    public void AThrowOneWayThroughTheTestIsPartOfTheLoop() =>
+        Assert.Equal([new RoslynLoop(0, 2, 6)], Finder.Find(LayoutOf(To(CilOperation.Branch, 2), Op(CilOperation.Nop),
+            Local(CilOperation.LoadLocal, 0), To(CilOperation.BranchIfTrue, 6), Op(CilOperation.LoadNull), Op(CilOperation.Throw),
+            To(CilOperation.Branch, 1), Op(CilOperation.Return))));
 
     [Fact]
     public void ALeaveBeforeTheBranchBackEndsTheSearchButOneThatIsTheBranchBackEndsTheLoop()

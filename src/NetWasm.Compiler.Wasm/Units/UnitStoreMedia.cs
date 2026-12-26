@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -28,7 +28,7 @@ internal readonly record struct UnitStoreChange(
     string Summary);
 
 /// <summary>
-/// A segment a compile adds, under its sequence: its unit count, length and entries, and its writer while its bytes
+/// A segment a compile adds, under its sequence: its unit count, length, query count and entries, and its writer while its bytes
 /// are still to be written. A segment sealed while the compile ran (it filled before emission ended) is already in the
 /// store's medium under its sequence, unlisted until the manifest names it, and has no writer.
 /// </summary>
@@ -36,11 +36,12 @@ internal sealed record UnitStoreSegment(
     int Sequence,
     int Count,
     long Length,
+    int QueryCount,
     IReadOnlyList<(ulong Hash, int Offset)> Entries,
     UnitSegmentWriter? Writer)
 {
     internal static UnitStoreSegment Of(int sequence, UnitSegmentWriter writer) =>
-        new(sequence, writer.Count, writer.Length, writer.Entries, writer);
+        new(sequence, writer.Count, writer.Length, writer.QueryCount, writer.Entries, writer);
 }
 
 internal interface IUnitSegmentSealer
@@ -80,14 +81,24 @@ internal sealed class MemoryUnitSegmentSealer(UnitStoreMemory memory) : IUnitSeg
 /// <summary>
 /// A compile as a later one can patch it: its module, each method's function index in it
 /// (<see cref="UnitFunctionIndices"/>), its whole-program plans (<see cref="UnitPlanCodec"/>)
-/// and the facts of its result a host writes beside the module.
+/// and the facts of its result a host writes beside the module, of which the symbols sidecars are kept as they are.
 /// </summary>
-internal sealed record UnitKeptCompile(byte[] Module, byte[] FunctionIndices, byte[] Plans, byte[] Facts);
+internal sealed record UnitKeptCompile(byte[] Module, byte[] FunctionIndices, ImmutableArray<ReadOnlyMemory<byte>> Plans, byte[] Facts)
+{
+    public byte[]? TypeSymbols { get; init; }
+    public byte[]? MethodSymbols { get; init; }
+}
 
 internal interface IUnitKeptCompileCommitter
 {
     // Replaces the compile kept for a location.
     void Commit(string location, UnitKeptCompile kept);
+}
+
+internal interface IUnitKeptCompileRemover
+{
+    // Removes the compile kept for a location, where there is one.
+    void Remove(string location);
 }
 
 internal interface IUnitStoreLoader
@@ -129,6 +140,10 @@ internal static class UnitStoreFiles
     public static string PlansPath(string location) => Path.Combine(Directory(location), "plans.bin");
 
     public static string FactsPath(string location) => Path.Combine(Directory(location), "facts.json");
+
+    public static string TypeSymbolsPath(string location) => Path.Combine(Directory(location), "type-symbols.bin");
+
+    public static string MethodSymbolsPath(string location) => Path.Combine(Directory(location), "method-symbols.bin");
 
     public static string Segment(string directory, int sequence) =>
         Path.Combine(directory, SegmentPrefix + sequence.ToString(CultureInfo.InvariantCulture) + SegmentExtension);
@@ -182,14 +197,45 @@ internal sealed class FileUnitKeptCompileCommitter(IUnitFileWriter files) : IUni
         File.Delete(UnitStoreFiles.FactsPath(location));
         _files.Write(UnitStoreFiles.ModulePath(location), stream => stream.Write(kept.Module));
         _files.Write(UnitStoreFiles.FunctionIndicesPath(location), stream => stream.Write(kept.FunctionIndices));
-        _files.Write(UnitStoreFiles.PlansPath(location), stream => stream.Write(kept.Plans));
+        _files.Write(UnitStoreFiles.PlansPath(location), stream =>
+        {
+            foreach (var piece in kept.Plans) stream.Write(piece.Span);
+        });
+        Write(UnitStoreFiles.TypeSymbolsPath(location), kept.TypeSymbols);
+        Write(UnitStoreFiles.MethodSymbolsPath(location), kept.MethodSymbols);
         _files.Write(UnitStoreFiles.FactsPath(location), stream => stream.Write(kept.Facts));
+    }
+
+    // An earlier compile's file goes where this one has none.
+    private void Write(string path, byte[]? bytes)
+    {
+        if (bytes is null)
+            File.Delete(path);
+        else
+            _files.Write(path, stream => stream.Write(bytes));
+    }
+}
+
+/// <summary>Desktop: the kept compile's files beside the units; the facts first, so a reader finds a whole compile or none.</summary>
+internal sealed class FileUnitKeptCompileRemover : IUnitKeptCompileRemover
+{
+    public void Remove(string location)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(location);
+        if (!System.IO.Directory.Exists(UnitStoreFiles.Directory(location))) return;
+        foreach (var path in (string[])[UnitStoreFiles.FactsPath(location), UnitStoreFiles.ModulePath(location), UnitStoreFiles.FunctionIndicesPath(location),
+            UnitStoreFiles.PlansPath(location), UnitStoreFiles.TypeSymbolsPath(location), UnitStoreFiles.MethodSymbolsPath(location)])
+        {
+            File.Delete(path);
+        }
     }
 }
 
 /// <summary>Desktop: the kept compile's files beside the units.</summary>
-internal sealed class FileUnitKeptCompileLoader : IUnitKeptCompileLoader
+internal sealed class FileUnitKeptCompileLoader(IUnitFilePieceReader pieces) : IUnitKeptCompileLoader
 {
+    private readonly IUnitFilePieceReader _pieces = pieces ?? throw new ArgumentNullException(nameof(pieces));
+
     public UnitKeptCompile? Load(string location)
     {
         ArgumentException.ThrowIfNullOrEmpty(location);
@@ -197,13 +243,19 @@ internal sealed class FileUnitKeptCompileLoader : IUnitKeptCompileLoader
         {
             return new(File.ReadAllBytes(UnitStoreFiles.ModulePath(location)),
                 File.ReadAllBytes(UnitStoreFiles.FunctionIndicesPath(location)),
-                File.ReadAllBytes(UnitStoreFiles.PlansPath(location)),
-                File.ReadAllBytes(UnitStoreFiles.FactsPath(location)));
+                _pieces.Read(UnitStoreFiles.PlansPath(location)),
+                File.ReadAllBytes(UnitStoreFiles.FactsPath(location)))
+            {
+                TypeSymbols = Read(UnitStoreFiles.TypeSymbolsPath(location)),
+                MethodSymbols = Read(UnitStoreFiles.MethodSymbolsPath(location)),
+            };
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+
+        static byte[]? Read(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
     }
 }
 
@@ -444,7 +496,7 @@ internal sealed class UnitStoreMemory
     // early cutoff serves commits none; its account is the one its inputs keep.
     private readonly HashSet<string> _committed = new(StringComparer.Ordinal);
     private const uint ArchiveMagic = 0x41554E4E; // "NNUA"
-    private const int ArchiveVersion = 4;
+    private const int ArchiveVersion = 5;
 
     internal byte[]? Manifest(string location)
     {
@@ -474,6 +526,12 @@ internal sealed class UnitStoreMemory
     {
         lock (_gate)
             _kept[location] = kept;
+    }
+
+    internal void Forget(string location)
+    {
+        lock (_gate)
+            _kept.Remove(location);
     }
 
     internal byte[]? Inputs(string location)
@@ -513,8 +571,11 @@ internal sealed class UnitStoreMemory
                 var kept = _kept.GetValueOrDefault(location);
                 Bytes(writer, kept?.Module);
                 Bytes(writer, kept?.FunctionIndices);
-                Bytes(writer, kept?.Plans);
+                writer.Write(kept?.Plans.Length ?? 0);
+                foreach (var piece in kept?.Plans ?? []) Bytes(writer, piece.ToArray());
                 Bytes(writer, kept?.Facts);
+                Bytes(writer, kept?.TypeSymbols);
+                Bytes(writer, kept?.MethodSymbols);
                 var segments = new List<(int Sequence, byte[] Bytes)>();
                 foreach (var ((owner, sequence), bytes) in _segments)
                 {
@@ -535,7 +596,8 @@ internal sealed class UnitStoreMemory
     // another format leaves the location empty, as the units would not be read anyway.
     internal void Import(string location, ReadOnlySpan<byte> archive)
     {
-        byte[]? manifest = null, inputs = null, module = null, functions = null, plans = null, facts = null;
+        byte[]? manifest = null, inputs = null, module = null, functions = null, facts = null, types = null, methods = null;
+        var plans = ImmutableArray.CreateBuilder<ReadOnlyMemory<byte>>();
         var segments = new List<(int Sequence, byte[] Bytes)>();
         try
         {
@@ -547,8 +609,10 @@ internal sealed class UnitStoreMemory
                 inputs = Bytes(reader, pinned: false);
                 module = Bytes(reader, pinned: false);
                 functions = Bytes(reader, pinned: false);
-                plans = Bytes(reader, pinned: false);
+                for (var left = reader.ReadInt32(); left > 0; left--) plans.Add(Bytes(reader, pinned: false));
                 facts = Bytes(reader, pinned: false);
+                types = Bytes(reader, pinned: false);
+                methods = Bytes(reader, pinned: false);
                 var count = reader.ReadInt32();
                 for (var index = 0; index < count; index++)
                 {
@@ -564,7 +628,6 @@ internal sealed class UnitStoreMemory
             inputs = null;
             module = null;
             functions = null;
-            plans = null;
             facts = null;
             segments.Clear();
         }
@@ -581,8 +644,8 @@ internal sealed class UnitStoreMemory
             if (manifest is null) return;
             _manifests[location] = manifest;
             if (inputs is not null) _inputs[location] = inputs;
-            if (module is not null && functions is not null && plans is not null && facts is not null)
-                _kept[location] = new(module, functions, plans, facts);
+            if (module is not null && functions is not null && facts is not null)
+                _kept[location] = new(module, functions, plans.ToImmutable(), facts) { TypeSymbols = types, MethodSymbols = methods };
             foreach (var (sequence, bytes) in segments) _segments[(location, sequence)] = bytes;
         }
     }
@@ -674,6 +737,15 @@ internal sealed class MemoryUnitKeptCompileCommitter(UnitStoreMemory memory) : I
     }
 }
 
+internal sealed class MemoryUnitKeptCompileRemover(UnitStoreMemory memory) : IUnitKeptCompileRemover
+{
+    public void Remove(string location)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(location);
+        memory.Forget(location);
+    }
+}
+
 internal sealed class MemoryUnitKeptCompileLoader(UnitStoreMemory memory) : IUnitKeptCompileLoader
 {
     public UnitKeptCompile? Load(string location)
@@ -695,6 +767,7 @@ internal static class UnitMemoryServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton<IUnitSegmentSealer>(new MemoryUnitSegmentSealer(memory)));
         services.Replace(ServiceDescriptor.Singleton<IUnitKeptCompileLoader>(new MemoryUnitKeptCompileLoader(memory)));
         services.Replace(ServiceDescriptor.Singleton<IUnitKeptCompileCommitter>(new MemoryUnitKeptCompileCommitter(memory)));
+        services.Replace(ServiceDescriptor.Singleton<IUnitKeptCompileRemover>(new MemoryUnitKeptCompileRemover(memory)));
         services.Replace(ServiceDescriptor.Singleton<IUnitInputsLoader>(new MemoryUnitInputsLoader(memory)));
         services.Replace(ServiceDescriptor.Singleton<IUnitInputsCommitter>(new MemoryUnitInputsCommitter(memory)));
         return services;

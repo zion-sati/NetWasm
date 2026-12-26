@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Analysis.Constants.SpanParameters;
 
 internal interface ISpanPropertyReadReader
 {
-    // The character span property (get_Length or get_IsEmpty) the call after the ldarga at position reads, or null.
+    // The span property (get_Length or get_IsEmpty) the call after the ldarga at position reads, or null.
     string? Read(ImmutableArray<CilInstruction> instructions, int position);
 }

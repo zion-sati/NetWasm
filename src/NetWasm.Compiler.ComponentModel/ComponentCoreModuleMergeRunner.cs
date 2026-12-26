@@ -31,6 +31,9 @@ public sealed record ComponentCoreModuleMergeRequest(
     // Whether the merged module names its functions as the inputs do, for a diagnostic twin
     // (NETWASM_KEEP_NAMES); a product module keeps no names.
     public bool KeepNames { get; init; }
+
+    // Whether the application may use relaxed SIMD.
+    public bool RelaxedSimd { get; init; }
 }
 
 // wasm-merge takes its inputs as they are and keeps every export, so a merge through it
@@ -113,6 +116,10 @@ public sealed class ComponentCoreModuleMergeRunner(
         if (request.Target.Width == "wasm64")
         {
             arguments.Add("--enable-memory64");
+        }
+        if (request.RelaxedSimd)
+        {
+            arguments.Add("--enable-relaxed-simd");
         }
         var result = _tools.Run(BinaryenToolIds.WasmMerge, [.. arguments]);
         if (result.ExitCode == 0)

@@ -27,5 +27,7 @@ internal interface IReachableMethodAnalyzerFactory
         // The target's native int size, 4 or 8 bytes.
         int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
-        IReachabilityInstructionAnalyzer instructionAnalyzer);
+        IReachabilityInstructionAnalyzer instructionAnalyzer,
+        Constants.IPureReferenceComparisonClassifier comparisons,
+        CalleeFacts.ICallerViewFingerprinter callerViews);
 }

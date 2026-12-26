@@ -47,6 +47,9 @@ public sealed record WasmFunctionDefinition(
     public bool IsAggressiveInlining { get; init; }
     public bool IsNoInlining { get; init; }
 
+    // Whether the function writes memory that belongs to nothing, so the checked mode leaves its accesses unchecked.
+    public bool ClearsUnusedMemory { get; init; }
+
     // The method definition the function compiles; null for a function the compiler generates.
     public EntityKey? Method { get; init; }
 
@@ -75,10 +78,45 @@ public sealed record WasmModuleBuildRequest(
     IReadOnlyList<DataSegment> DataSegments,
     bool IncludeManagedExceptionTag,
     WasmTarget Target,
-    bool IncludeNameSection = true);
+    bool IncludeNameSection = true)
+{
+    // The memory the module defines; null for a module that imports the one MemoryImportName names.
+    public WasmModuleMemory? DefinedMemory { get; init; }
+
+    // The table the module defines or shares; null for a module without one.
+    public WasmModuleTable? Table { get; init; }
+
+    // The types the code calls through a table by, where the module gets its table once it is written (FunctionSlotWriter): the
+    // module's first types, as a table's CallTypes are.
+    public ImmutableArray<WasmFunctionType> CallTypes { get; init; } = [];
+
+    // Where the module's stack pointer and table come from when it shares the memory it imports with a module that defines
+    // them; null for a module that defines what it has.
+    public WasmSharedStorage? SharedStorage { get; init; }
+
+    // The function an engine calls when it instantiates the module.
+    public int? StartFunction { get; init; }
+}
+
+// The names another module exports its shadow stack's pointer and its function table by.
+public sealed record WasmSharedStorage(string Module, string StackPointer, string Table);
+
+// The functions called through a pointer. Element 0 is empty, so a null pointer traps, and element n + 1 holds Functions[n].
+// CallTypes are the module's first types, so call_indirect names CallTypes[n] as type n.
+public sealed record WasmModuleTable(ImmutableArray<WasmFunctionType> CallTypes, ImmutableArray<int> Functions)
+{
+    // The elements the module fills, with the empty one.
+    public int Size => Functions.Length + 1;
+}
+
+// A memory of its own for a module, without a maximum. StackPointer is the starting value of the module's one global, the
+// address its shadow stack grows down from; null for a module that keeps nothing there.
+public sealed record WasmModuleMemory(int Pages, int? StackPointer = null);
 
 public interface IWasmModuleBuilder
 {
+    byte[] Build(WasmModuleBuildRequest request);
+
     byte[] Build(
         IReadOnlyList<WasmFunctionImport> functionImports,
         string memoryImportModule,
@@ -100,6 +138,8 @@ public sealed class WasmModuleBuilder : IWasmModuleBuilder
         ArgumentNullException.ThrowIfNull(encoder);
         _encoder = encoder;
     }
+
+    public byte[] Build(WasmModuleBuildRequest request) => _encoder.Encode(request);
 
     public byte[] Build(
         IReadOnlyList<WasmFunctionImport> functionImports,

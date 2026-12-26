@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.ComponentModel.Raw;
 
@@ -25,6 +25,10 @@ public sealed class RawModuleLinkingServiceCollectionExtensionsTests
 
         Assert.Collection(services,
             descriptor => AssertRegistration<IRawModuleLinkInputValidator, RawModuleLinkInputValidator>(descriptor),
+            descriptor => AssertRegistration<IInteropManifestContentReader, InteropManifestContentReader>(descriptor),
+            descriptor => AssertRegistration<IModuleInterfaceIdWriter, ModuleInterfaceIdWriter>(descriptor),
+            descriptor => AssertRegistration<IModuleInterfaceSectionWriter, ModuleInterfaceSectionWriter>(descriptor),
+            descriptor => AssertRegistration<IModuleBuildSectionWriter, ModuleBuildSectionWriter>(descriptor),
             descriptor => AssertRegistration<IRawModuleLinkExecution, RawModuleLinkExecution>(descriptor),
             descriptor => AssertRegistration<IRawModuleLinker, RawModuleLinker>(descriptor));
     }

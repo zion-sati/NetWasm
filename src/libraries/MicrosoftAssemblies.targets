@@ -1,0 +1,38 @@
+<Project>
+  <!-- Where Microsoft's own assemblies come from, for the libraries NetWasm.App ships unchanged: Native AOT's runtime
+       package. Its assemblies are the same compiles as desktop .NET's, runtime async included, without the x64 code the
+       desktop packages carry beside the IL; the browser package's have neither runtime async nor every implementation.
+       Each is extracted from the package archive after the archive's hash is checked. The reference assemblies are the
+       .NET 11 SDK's. A project names what it takes in NetWasmMicrosoftImplementation, and finds it in
+       $(NetWasmMicrosoftAssemblyDirectory), below obj/ (a project may import this file before the SDK sets
+       IntermediateOutputPath, so its name comes from BaseIntermediateOutputPath). -->
+  <ItemDefinitionGroup>
+    <!-- CoreLib alone is in the package's native folder. -->
+    <NetWasmMicrosoftImplementation Folder="lib/net11.0" />
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.linux-x64" Version="[$(NetWasmMicrosoftAssemblyPackageVersion)]" />
+  </ItemGroup>
+  <PropertyGroup>
+    <NetWasmMicrosoftAssemblyArchive>$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', 'microsoft.netcore.app.runtime.nativeaot.linux-x64', '$(NetWasmMicrosoftAssemblyPackageVersion)', 'microsoft.netcore.app.runtime.nativeaot.linux-x64.$(NetWasmMicrosoftAssemblyPackageVersion).nupkg'))</NetWasmMicrosoftAssemblyArchive>
+    <_NetWasmMicrosoftAssemblyExtraction>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'microsoft', '$(NetWasmMicrosoftAssemblyPackageVersion)'))</_NetWasmMicrosoftAssemblyExtraction>
+    <NetWasmMicrosoftAssemblyRoot>$([MSBuild]::NormalizeDirectory('$(_NetWasmMicrosoftAssemblyExtraction)', 'runtimes', 'linux-x64'))</NetWasmMicrosoftAssemblyRoot>
+    <NetWasmMicrosoftAssemblyDirectory>$(NetWasmMicrosoftAssemblyRoot)lib/net11.0/</NetWasmMicrosoftAssemblyDirectory>
+    <NetWasmMicrosoftReferenceDirectory>$([MSBuild]::NormalizeDirectory('$(NetCoreRoot)', 'packs', 'Microsoft.NETCore.App.Ref', '$(NetWasmFrameworkContractPackageVersion)', 'ref', 'net11.0'))</NetWasmMicrosoftReferenceDirectory>
+  </PropertyGroup>
+  <Target Name="NetWasmExtractMicrosoftAssembly"
+          Inputs="$(NetWasmMicrosoftAssemblyArchive);$(MSBuildAllProjects)"
+          Outputs="@(NetWasmMicrosoftImplementation->'$(NetWasmMicrosoftAssemblyRoot)%(Folder)/%(Identity).dll')">
+    <Error Condition="!Exists('$(NetWasmMicrosoftAssemblyArchive)')" Code="NWRF014"
+           Text="'$(NetWasmMicrosoftAssemblyArchive)' was not restored." />
+    <GetFileHash Files="$(NetWasmMicrosoftAssemblyArchive)" Algorithm="SHA512" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_NetWasmMicrosoftAssemblyArchiveHash" />
+    </GetFileHash>
+    <Error Condition="!$([System.String]::Equals('$(_NetWasmMicrosoftAssemblyArchiveHash)', '$(NetWasmMicrosoftAssemblyPackageHash)', StringComparison.OrdinalIgnoreCase))"
+           Code="NWRF016"
+           Text="'$(NetWasmMicrosoftAssemblyArchive)' has SHA-512 $(_NetWasmMicrosoftAssemblyArchiveHash), not the pinned $(NetWasmMicrosoftAssemblyPackageHash)." />
+    <Unzip SourceFiles="$(NetWasmMicrosoftAssemblyArchive)" DestinationFolder="$(_NetWasmMicrosoftAssemblyExtraction)"
+           Include="@(NetWasmMicrosoftImplementation->'runtimes/linux-x64/%(Folder)/%(Identity).dll')" />
+    <Touch Files="@(NetWasmMicrosoftImplementation->'$(NetWasmMicrosoftAssemblyRoot)%(Folder)/%(Identity).dll')" />
+  </Target>
+</Project>

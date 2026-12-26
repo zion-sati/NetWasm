@@ -52,10 +52,8 @@ internal sealed class StagedValueArrayEmitter(
         LocalSet(code, destination);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
         LocalGet(code, lengthLocal);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(typeLayouts.GetObjectLayout(arrayType).TypeId)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(typeLayouts.GetObjectLayout(elementType).TypeId)));
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(arrayType).TypeId, wide: false));
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(elementType).TypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(elementSize)));
         Call(code, RuntimeImportSymbol.AllocateValueArray);
         LocalSet(code, objectTemporary);

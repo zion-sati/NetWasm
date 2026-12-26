@@ -40,6 +40,7 @@ internal sealed class PlatformWorldCallRewriter(
                 (PlatformWorldType, "ImportsProcessExit") => world.ProcessExit,
                 (PlatformWorldType, "HasSynchronousExports") => world.SynchronousExports,
                 (PlatformWorldType, "HasHostEventLoop") => world.HostEventLoop,
+                (PlatformWorldType, "HostFilesCanComeLater") => world.HostFilesCanComeLater,
                 (PlatformWorldType, "ProvidesWasi") => world.Wasi,
                 (NetWasmHostType, "get_IsJavaScriptHost") => world.JavaScriptHost,
                 _ => (bool?)null,

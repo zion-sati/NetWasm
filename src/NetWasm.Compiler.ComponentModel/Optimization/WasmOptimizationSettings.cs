@@ -95,4 +95,27 @@ public sealed record WasmOptimizationSettings(
     // Whether a type whose static constructor only stores constants starts with them in its static data.
     StaticPreinitializationPolicy StaticPreinitialization = StaticPreinitializationPolicy.Disabled,
     // Whether MathF.Sin, Cos and Tan of a constant become their values.
-    ConstantMathFoldingPolicy ConstantMathFolding = ConstantMathFoldingPolicy.Disabled);
+    ConstantMathFoldingPolicy ConstantMathFolding = ConstantMathFoldingPolicy.Disabled,
+    // How many instructions inlining may bring into a method to replace its new objects by their fields (FusionRounds);
+    // 0 leaves every call to the inliner's own rules.
+    int ObjectFusionBudget = 0,
+    // How many instructions a method may gain for the paths through a state machine it keeps in a local to go straight to
+    // the next state's code (LocalStateThreader); null leaves every machine's tests.
+    int? LocalStateThreadingGrowth = null,
+    StartupSnapshotPolicy StartupSnapshot = StartupSnapshotPolicy.Disabled,
+    // Whether counted loops with one condition, such as a search or a count, run with vectors.
+    ConditionalLoopVectorizationPolicy ConditionalLoopVectorization = ConditionalLoopVectorizationPolicy.Disabled,
+    // Whether code no value of the program leads to is left out.
+    UntakenBranchEliminationPolicy UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled,
+    // Whether the emitted code checks the optimizer's proofs.
+    ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
+    // Whether vector operations whose contract lets the result depend on the hardware use relaxed SIMD.
+    bool RelaxedSimd = false,
+    // Whether methods with exception regions are inlined.
+    ProtectedMethodInliningPolicy ProtectedMethodInlining = ProtectedMethodInliningPolicy.Disabled,
+    // Whether the types the program allocates are all it will ever have.
+    ProgramTypesPolicy ProgramTypes = ProgramTypesPolicy.Closed,
+    // What a compile served from the last one may add to its module.
+    PatchAppendPolicy PatchAppends = PatchAppendPolicy.Nothing,
+    // The assemblies whose methods no caller may rely on the bodies of; null for none.
+    PatchableAssemblies? PatchableAssemblies = null);

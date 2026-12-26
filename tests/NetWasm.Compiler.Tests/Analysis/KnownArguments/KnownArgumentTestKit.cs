@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -62,6 +63,15 @@ internal static class KnownArgumentTestKit
         return body;
     }
 
+    // The body with one local of the type.
+    internal static CilMethodBody Holding(CilMethodBody body, CliTypeIdentity local)
+    {
+        var stacks = new Validator().Validate(Graphs().Build(body)).InstructionEntryStacks;
+        var holding = body with { Locals = [CliValueKind.ManagedReference], LocalSignatureTypes = [local] };
+        Written(holding, [.. body.Instructions.Select(instruction => stacks[instruction.Offset].Length)]);
+        return holding;
+    }
+
     // Gives a body a rewrite made from a kit body the entry heights the rewrite has.
     internal static void Written(CilMethodBody body, params int[] heights) => Heights.AddOrUpdate(body, heights);
 
@@ -82,7 +92,7 @@ internal static class KnownArgumentTestKit
     internal static StackSlotOriginAnalyzer Origins() => new(new PushedValueCounter(Resolver.Instance));
 
     internal static KnownValueBodyAnalyzer Analyzer() =>
-        new(Graphs(), new Validator(), Origins(), new ReachingStores(StoredSlots.Arguments));
+        new(Graphs(), new Validator(), Origins(), new ReachingStores(StoredSlots.Arguments), StoredSlots.Arguments);
 
     // The body read for its values, following the arguments its copy fixes.
     internal static KnownValueBody Analyzed(CilMethodBody body) =>
@@ -162,9 +172,55 @@ internal static class KnownArgumentTestKit
         Bodies bodies,
         IDispatchTargetResolver? dispatch = null,
         IKnownDelegateCallResolver? delegateCalls = null) =>
-        new(bodies, Analyzer(), new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader()), dispatch ?? new Dispatch(),
-            new KnownArgumentCopyClassifier(new CompilerHandledCallClassifier(new Intrinsics())), delegateCalls ?? new DelegateCalls(),
-            new Constants());
+        new(CalleeUses(bodies), dispatch ?? new Dispatch(), Copies(), delegateCalls ?? new DelegateCalls(), new Constants(), new TypeTests());
+
+    internal static CalleeArgumentUseReader CalleeUses(Bodies bodies) => new(bodies, Analyzer(), new ComparedTypeUseFinder(
+        new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader()),
+        new ComparedTypes()));
+
+    internal static KnownArgumentCopyClassifier Copies() => new(new CompilerHandledCallClassifier(new Intrinsics()));
+
+    internal static ArgumentTypeTestFinder TypeTestFinder(Bodies bodies) =>
+        new(CalleeUses(bodies), Copies(), KnownArgumentUseKind.TypeTest);
+
+    // The call that reads a value's class, which the kit's reader takes as compared with the type its row names.
+    internal static readonly MethodInstanceModel ClassOf = Method("GetType", 73, 0, isStatic: false);
+
+    // A load of the argument whose class is compared with a type; nothing is left on the stack.
+    internal static (CilOperation, CilOperand?, int)[] Compares(CliTypeIdentity type, int argument = 0) =>
+        [Argument(argument, 0), Calls(CilOperation.Call, ClassOf, 1), Row(CilOperation.LoadTypeToken, 1, new CilOperand.TypeIdentity(type)),
+            Row(CilOperation.Pop, 2), Row(CilOperation.Pop, 1)];
+
+    // A call of ClassOf is compared with the type the next row names.
+    internal sealed class ComparedTypes : IComparedTypeReader
+    {
+        public CliTypeIdentity? Read(ImmutableArray<CilInstruction> instructions, int index) =>
+            instructions[index].Operand is CilOperand.MethodInstance { Value: var called } && called.CanonicalName == ClassOf.CanonicalName
+                ? ((CilOperand.TypeIdentity)instructions[index + 1].Operand).Value
+                : null;
+    }
+
+    internal static (CilOperation, CilOperand?, int) Tests(CliTypeIdentity type, int height) =>
+        (CilOperation.IsInstance, new CilOperand.TypeIdentity(type), height);
+
+    internal static KnownTypeAnswers Answers(params (CliTypeIdentity Tested, bool Passes)[] answers) =>
+        new(answers.Select(static answer => new KnownTypeAnswer(answer.Tested, answer.Passes)));
+
+    // A caller whose types no test asks for.
+    internal sealed class NoTypes : ITypeFactBodyAnalyzer
+    {
+        public TypeFactBody Analyze(CilMethodBody body) => throw new InvalidOperationException("The caller's types were read.");
+    }
+
+    // Callees that test no argument's type.
+    internal sealed class NoTests : IArgumentTypeTestFinder, IKnownTypeAnswerReader, IExactArgumentTypeSelector
+    {
+        public ImmutableArray<CliTypeIdentity> Find(MethodInstanceModel callee, int argument) => [];
+
+        public KnownTypeAnswers? Read(Lazy<TypeFactBody> body, int call, MethodInstanceModel callee, int argument, KnownTypeAnswers? held) => null;
+
+        public CliTypeIdentity? Select(Lazy<TypeFactBody> body, int call, MethodInstanceModel callee, int argument) => null;
+    }
 
     // Mode holds 0 to 3 and bool 0 and 1; no other type holds a constant.
     internal sealed class Constants : IKnownConstantDomain
@@ -173,6 +229,15 @@ internal static class KnownArgumentTestKit
             parameterType == Mode && value is >= 0 and <= 3 || parameterType == Bool && value is 0 or 1;
 
         public bool Admits(CliTypeIdentity parameterType) => parameterType == Mode || parameterType == Bool;
+    }
+
+    // Square is an IShape and no Circle; nothing is known of a test for Point.
+    internal sealed class TypeTests : ITypeTestDecider
+    {
+        public TypeTestAnswer Decide(TypeFact fact, CliTypeIdentity target) =>
+            !fact.IsExact || target == Point ? TypeTestAnswer.Unknown
+            : target == fact.Type || target == Shape ? TypeTestAnswer.Always
+            : TypeTestAnswer.Never;
     }
 
     // Reads every body as written: it caches no delegate.
@@ -212,11 +277,13 @@ internal static class KnownArgumentTestKit
     // is given.
     internal sealed class DelegateCalls(params (MethodInstanceModel Method, EntityKey? Target)[] calls) : IKnownDelegateCallResolver
     {
+        internal bool ReadTargets { get; init; } = true;
+
         public KnownDelegateCall? Resolve(KnownDelegateObject value, MethodInstanceModel invoke) =>
             invoke.CanonicalName == Invoke.CanonicalName &&
             calls.FirstOrDefault(call => call.Method.CanonicalName == value.Method.CanonicalName) is { Method: { } method } call
                 ? new(method, call.Target,
-                    call.Target is not null && !method.Definition.IsStatic && method.DeclaringType.IsValueType ? method.DeclaringType : null)
+                    call.Target is not null && !method.Definition.IsStatic && method.DeclaringType.IsValueType ? method.DeclaringType : null, ReadTargets)
                 : null;
     }
 

@@ -8,12 +8,11 @@ using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
-// A field read through a slot holding a managed pointer is read again after a store of a whole value that may overwrite
-// the memory it points to: a struct's store (an element, a field, a static) after any value type's field, a primitive's
-// store (an int element, a class's int field) after a primitive's own field, which is how a `ref int` reads. A
-// primitive's store (a generic struct's field of a primitive type argument too) leaves a struct's field read through a
-// ref, a reference's store any field, and no whole store changes a class's field or a field read through a slot
-// holding a value, which only the slot's own stores change.
+// Memory may be seen as another type (Unsafe.As, MemoryMarshal.Cast), so a field read through a slot holding a managed
+// pointer is read again after any store to an element, a field, a static or through another pointer that may hold what
+// the field does: a number's store leaves a reference and a reference's a number. A class's field is read again only
+// after a store through a pointer. A store through a pointer leaves the other fields read through the same pointer, and
+// a field read through a slot holding a value is changed only by the slot's own stores.
 // The stores take a value, as `= default` initializes in place (initobj), which changes every field. A `ref int` read
 // is an indirect load by the time the reuser runs, which it never reuses, so those rows pin the reads that remain.
 public sealed class FieldLoadReuseOverwriteTests
@@ -22,17 +21,22 @@ public sealed class FieldLoadReuseOverwriteTests
     [InlineData("var x = r.A; pairs[0] = p; return x + r.A;", 2)]
     [InlineData("var x = r.A; box.Inner = p; return x + r.A;", 2)]
     [InlineData("var s = Holder.S; var x = r.A; Holder.P = p; return s + x + r.A;", 2)]
-    [InlineData("var x = r.A; ints[0] = 3; return x + r.A;", 1)]
-    [InlineData("var x = r.A; box.Count = 3; return x + r.A;", 1)]
+    [InlineData("var x = r.A; ints[0] = 3; return x + r.A;", 2)]
+    [InlineData("var x = r.A; box.Count = 3; return x + r.A;", 2)]
     [InlineData("var x = i.GetHashCode(); ints[0] = 3; return x + i.GetHashCode();", 2)]
     [InlineData("var x = i.GetHashCode(); box.Count = 3; return x + i.GetHashCode();", 2)]
     [InlineData("var x = i.GetHashCode(); pairs[0] = p; return x + i.GetHashCode();", 2)]
     [InlineData("var x = w.Value; wrappers[0] = wrapper; return x + w.Value;", 2)]
-    [InlineData("var x = w.Value; ints[0] = 3; return x + w.Value;", 1)]
-    [InlineData("var x = r.A; w.Value = 3; return x + r.A;", 1)]
+    [InlineData("var x = w.Value; ints[0] = 3; return x + w.Value;", 2)]
+    [InlineData("var x = r.A; w.Value = 3; return x + r.A;", 2)]
     [InlineData("var x = i.GetHashCode(); w.Value = 3; return x + i.GetHashCode();", 2)]
     [InlineData("var x = node.X; pairs[0] = p; return x + node.X;", 1)]
     [InlineData("var x = node.X; ints[0] = 3; return x + node.X;", 1)]
+    [InlineData("var x = node.X; w.Value = 3; return x + node.X;", 2)]
+    [InlineData("var x = node.X; pairs[0].B = 3; return x + node.X;", 1)]
+    [InlineData("var x = node.X; box.Inner.B = 3; return x + node.X;", 1)]
+    [InlineData("var x = r.A; r.B = 3; return x + r.A;", 1)]
+    [InlineData("var x = p.A; w.Value = 3; return x + p.A;", 1)]
     [InlineData("var x = r.A; grid[0, 0] = p; return x + r.A;", 2)]
     [InlineData("var x = r.A; nodes[0] = node; return x + r.A;", 1)]
     [InlineData("var x = q.A; pairs[0] = p; return x + q.A;", 2)]

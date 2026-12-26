@@ -3,6 +3,6 @@
 
 namespace NetWasm.Compiler.Analysis.Constants.SpanParameters;
 
-// What the field loads after a span parameter's address read: the position of the _length load, if one of them is, and
-// whether they are the only reads of the address (one field load, or the scalarized copy of both fields).
-internal readonly record struct SpanFieldReads(int? LengthLoad, bool OnlyReads);
+// What the field loads after a span parameter's address read: the positions of the _length load, if one of them is, and
+// of the instruction that pushes the address it alone takes (the ldarga, or the copy's dup), and whether they are the only reads of the address (one field load, or the scalarized copy of both fields).
+internal readonly record struct SpanFieldReads(int? LengthLoad, int? LengthAddress, bool OnlyReads);

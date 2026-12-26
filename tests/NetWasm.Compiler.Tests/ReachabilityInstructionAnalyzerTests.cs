@@ -3,10 +3,12 @@
 
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.IntrinsicTypeRoots;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Tests.Analysis.IntrinsicTypeRoots;
 using System.Collections.Immutable;
 
 using NetWasm.Compiler.IntermediateRepresentation.Calls;
@@ -581,6 +583,66 @@ public sealed class ReachabilityInstructionAnalyzerTests
         Assert.Contains(runtimeType, result.RuntimeTypes);
         Assert.Contains(runtimeType, result.ConstructedTypes);
         Assert.Empty(result.Entities);
+    }
+
+    // An optimization writes the type an object has: its Type object exists, but the program doesn't name the type.
+    [Fact]
+    public void AReadOfAKnownObjectsTypeMakesItsTypeObjectWithoutNamingTheType()
+    {
+        var result = AnalyzeTypeOperand(RootShapes.Node, CilOperation.GetObjectType, new CilOperand.ExactType(RootShapes.Node));
+
+        Assert.Empty(result.RuntimeTypes);
+        Assert.Equal([RootShapes.Node], result.TypeObjects);
+        Assert.Contains(RootShapes.Node, result.ConstructedTypes);
+    }
+
+    [Fact]
+    public void AReadOfAKnownObjectsTypeRunsNoClassConstructor() => OnlyATokenAdds(RootShapes.Node, static handles =>
+        RootShapes.Contribute(new ClassInitializerRootContributor(), RootShapes.Sources(new(RunClassConstructors: true), handles: handles))
+            .InitializedTypes);
+
+    [Fact]
+    public void AReadOfAKnownObjectsTypeCreatesNoUninitializedObject() => OnlyATokenAdds(RootShapes.Node, static handles =>
+        RootShapes.Contribute(
+            new UninitializedObjectRootContributor(new GivenNullables(), new GivenDefinitions((RootShapes.Node, RootShapes.Definition("Node", false)))),
+            RootShapes.Sources(new(AllocateUninitialized: true), handles: handles)).UninitializedObjectTypes);
+
+    [Fact]
+    public void AReadOfAKnownObjectsTypeMarshalsNoStructure() => OnlyATokenAdds(RootShapes.Node, static handles =>
+        new StructMarshallingTypeFinder(new GivenDefinitions()).Find(RootShapes.Sources(new(MarshalStructures: true), handles: handles)));
+
+    // The array's element is an argument of the class the object is of.
+    [Fact]
+    public void AReadOfAKnownObjectsTypeCreatesNoArray() => OnlyATokenAdds(
+        CliTypeIdentity.GenericInstantiation(RootShapes.Named("List", false), [RootShapes.Point]), static handles =>
+        {
+            var arrays = new RecordingArrayCreation();
+            RootShapes.Contribute(new CreatedArrayRootContributor(arrays), RootShapes.Sources(new(CreateArrays: true), handles: handles));
+            return arrays.Elements;
+        });
+
+    // A rule that adds what named types need finds the type in a type token, not in what an optimization found out.
+    private static void OnlyATokenAdds(CliTypeIdentity type, Func<CliTypeIdentity[], IEnumerable<CliTypeIdentity>> added)
+    {
+        Assert.NotEmpty(added([.. AnalyzeTypeOperand(type, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(type)).RuntimeTypes]));
+        Assert.Empty(added([.. AnalyzeTypeOperand(type, CilOperation.GetObjectType, new CilOperand.ExactType(type)).RuntimeTypes]));
+    }
+
+    private static ReachabilityInstructionAnalysis AnalyzeTypeOperand(CliTypeIdentity type, CilOperation operation, CilOperand operand)
+    {
+        var method = Method(34, "Run", new EntityKey(new AssemblyIdentity("in-memory"), 35));
+        var analyzer = new ReachabilityInstructionAnalyzer(
+            new RecordingTypeFinder(),
+            new FixedTypeIdentityResolver(),
+            new UnusedCalledMethodResolver(),
+            new FixedTypeOperandResolver(type),
+            new DispatchSiteKeyBuilder(),
+            new UnusedDelegateMethodClassifier(),
+            new NullableTypeResolver(),
+            new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
+            new NativeCallbackDeclarationValidator(),
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+        return analyzer.Analyze(new(Instance(method, type), new CilMethodBody(method, 1, [], [Instruction(0, operation, operand)])));
     }
 
     [Fact]
@@ -1285,7 +1347,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
     private sealed class RecordingTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             new EntityKey(new AssemblyIdentity("in-memory"), 300),
             "System",
             "Type",
@@ -1307,7 +1369,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
     private sealed class FixedTypeFinder(TypeDefinitionModel type) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Assert.Equal(type.FullName, fullName);
             return type;
@@ -1359,7 +1421,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
     }
 
     private sealed class UnusedTypeIdentityResolver : ITypeIdentityResolver
@@ -1400,6 +1462,20 @@ public sealed class ReachabilityInstructionAnalyzerTests
     {
         public DelegateMethodKind Classify(MethodInstanceModel method) =>
             DelegateMethodKind.None;
+    }
+
+    private sealed class RecordingArrayCreation : IArrayCreationRootPlanner
+    {
+        internal List<CliTypeIdentity> Elements { get; } = [];
+
+        public RuntimeIntrinsicTypeRootPlan Plan(ImmutableArray<CliTypeIdentity> elementSeeds)
+        {
+            Elements.AddRange(elementSeeds);
+            return RuntimeIntrinsicTypeRootPlan.Empty;
+        }
+
+        public RuntimeIntrinsicTypeRootPlan Plan(ImmutableArray<CliTypeIdentity> elementSeeds, ImmutableArray<int> ranks) =>
+            throw new InvalidOperationException("No array of a rank was asked for.");
     }
 
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

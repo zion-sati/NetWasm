@@ -64,7 +64,7 @@ public sealed class ReadHoistingMethodTests
     public void TheMethodKeepsItsBodyLayoutAndFieldEffects()
     {
         var body = Body([Op(CilOperation.Return)]);
-        var effects = new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
+        var effects = new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new FieldStorageClassifier(), FieldStoreFixtures.Places(new Facts(), new Facts()), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
             .Create(body);
 
         var method = Method(body, effects);
@@ -124,10 +124,10 @@ public sealed class ReadHoistingMethodTests
     {
         public int Calls { get; private set; }
 
-        public bool[] Find(int[] targets, bool[] handlers, int jump, int end)
+        public bool[] Find(MethodBranchLayout layout, bool[] handlers, RoslynLoop loop)
         {
             Calls++;
-            return [true, .. new bool[end - jump - 1]];
+            return [true, .. new bool[loop.End - loop.Jump - 1]];
         }
     }
 }

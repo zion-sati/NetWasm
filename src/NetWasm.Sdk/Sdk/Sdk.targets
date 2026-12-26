@@ -5,6 +5,21 @@
     <_NetWasmPlatformFramework Condition="$(TargetFramework.ToLowerInvariant().Contains('-netwasm'))">true</_NetWasmPlatformFramework>
     <NetWasmGuestFramework Condition="'$(TargetFramework)' == 'netwasm0.1' OR '$(_NetWasmPlatformFramework)' == 'true'">true</NetWasmGuestFramework>
   </PropertyGroup>
+  <!-- A barebones project has no core library, so it takes none of NetWasm.App, implicit usings or generated assembly
+       attributes, and NetWasm.Barebones.targets builds its module. -->
+  <PropertyGroup Condition="'$(NetWasmBarebones)' == 'true' AND '$(NetWasmGuestFramework)' == 'true'">
+    <_NetWasmBarebones>true</_NetWasmBarebones>
+    <_NetWasmBarebonesOutputType>$(OutputType)</_NetWasmBarebonesOutputType>
+    <_NetWasmBarebonesModule Condition="'$(OutputType)' == 'CoreModule'">true</_NetWasmBarebonesModule>
+    <OutputType>Library</OutputType>
+    <NetWasmRequiresHostTools>true</NetWasmRequiresHostTools>
+    <DisableImplicitNetWasmAppReference>true</DisableImplicitNetWasmAppReference>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <!-- C# takes it from the core library, which a project that declares its own System types has none of. -->
+    <RuntimeMetadataVersion Condition="'$(RuntimeMetadataVersion)' == ''">v4.0.30319</RuntimeMetadataVersion>
+  </PropertyGroup>
   <!-- JsModule and worker projects compile as ordinary libraries. Normalize
        before stock SDK evaluation derives executable metadata from OutputType. -->
   <PropertyGroup Condition="'$(OutputType)' == 'WitWebWorker'">
@@ -90,11 +105,22 @@
     <NetWasmDebugInfo Condition="'$(NetWasmDebugInfo)' == ''">false</NetWasmDebugInfo>
     <!-- Runtime async: Roslyn compiles async methods to runtime-async IL (no state machine per method), which NetWasm
          lowers onto CoreLib's RuntimeAsync, as CoreLib's own are. It runs as fast as state machines or faster and is
-         smaller, so every project takes it; .NET 10's compiler emits it too. Features the project sets are kept. -->
-    <Features>$(Features);runtime-async=on</Features>
+         smaller, so every project takes it; .NET 10's compiler emits it too. SDK 10.0.303's leaves the mark of a runtime
+         async method off a partial one, whose IL is then invalid: there, async methods compile to state machines.
+         Features the project sets are kept. -->
+    <_NetWasmRuntimeAsync Condition="'$(NETCoreSdkVersion)' == '' OR $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0.400'))">true</_NetWasmRuntimeAsync>
+    <Features Condition="'$(_NetWasmRuntimeAsync)' == 'true'">$(Features);runtime-async=on</Features>
     <!-- Raw mode emits core and materialized runtime modules while leaving
          componentization to an external linker or qualification harness. -->
     <NetWasmRawWasm Condition="'$(NetWasmRawWasm)' == ''">false</NetWasmRawWasm>
+    <!-- dotnet watch waits for the .NET runtime of the process it starts to connect to it, unless the project says it has
+         no startup hooks, and takes no edit meanwhile. A NetWasm program has none: each edit builds the project again,
+         and a build that ends restarts the run without asking. The path of its MSBuild is all dotnet watch leaves in a
+         build's environment. -->
+    <_NetWasmMSBuildPath>$([System.Environment]::GetEnvironmentVariable('MSBUILD_EXE_PATH'))</_NetWasmMSBuildPath>
+    <_NetWasmWatched Condition="$(_NetWasmMSBuildPath.Contains('dotnet-watch'))">true</_NetWasmWatched>
+    <StartupHookSupport Condition="'$(StartupHookSupport)' == '' AND '$(_NetWasmWatched)' == 'true'">false</StartupHookSupport>
+    <HotReloadAutoRestart Condition="'$(HotReloadAutoRestart)' == '' AND '$(_NetWasmWatched)' == 'true'">true</HotReloadAutoRestart>
     <!-- Feature switch defaults, no more than Blazor WebAssembly's: Microsoft.NET.Sdk turns each into a Trim="true"
          RuntimeHostConfigurationOption, which the compiler folds and AppContext reads. A project sets any of them
          as it would for Blazor. Libraries built to answer with resource keys do, so their string tables stay out of
@@ -103,11 +129,11 @@
     <!-- DefaultValueAttribute(Type, string) converts its string only where the switch allows it; off, as in a trimmed
          Blazor WebAssembly app, reading such an attribute's Value throws ArgumentException. -->
     <_DefaultValueAttributeSupport Condition="'$(_DefaultValueAttributeSupport)' == ''">false</_DefaultValueAttributeSupport>
-    <!-- LINQ's size-optimized mode trades speed for code size, so it follows the optimization preset: the speed
-         presets (O1, O2 and O3) take the speed-optimized iterators, as desktop .NET does, and the size presets and
-         O0 the size-optimized ones, as Blazor does. -->
-    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == '' AND ('$(NetWasmOptimization)' == 'O1' OR '$(NetWasmOptimization)' == 'O2' OR '$(NetWasmOptimization)' == 'O3')">false</UseSizeOptimizedLinq>
-    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">true</UseSizeOptimizedLinq>
+    <!-- The optimizing presets take LINQ's speed-optimized iterators, as desktop .NET does: the compiler turns a query a
+         method makes and enumerates itself into a loop, which it cannot do with the size-optimized ones. O0 and None, which
+         do not, take the size-optimized ones, as Blazor does. A preset left out is O0 in Debug and Oz otherwise. -->
+    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == '' AND ('$(NetWasmOptimization)' == 'None' OR '$(NetWasmOptimization)' == 'O0' OR ('$(NetWasmOptimization)' == '' AND '$(Configuration)' == 'Debug'))">true</UseSizeOptimizedLinq>
+    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">false</UseSizeOptimizedLinq>
     <Http3Support Condition="'$(Http3Support)' == ''">false</Http3Support>
     <EnableUnsafeUTF7Encoding Condition="'$(EnableUnsafeUTF7Encoding)' == ''">false</EnableUnsafeUTF7Encoding>
     <!-- System.Text.Json resolves metadata from source-generated contexts only, as in a trimmed or Native AOT app:
@@ -143,7 +169,14 @@
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.Sdk.Tfm.props"
           Condition="'$(TargetFramework)' == '' AND '$(TargetFrameworks)' != ''" />
 
-  <Import Project="$(MSBuildSDKsPath)/Microsoft.NET.Sdk/Sdk/Sdk.targets" />
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+  <!-- MSBuild on .NET runs the SDK's tasks in its own process. MSBuild on .NET Framework, as Visual
+       Studio's is, runs these .NET tasks in a .NET task host, as does a build that sets
+       NetWasmIsolateBuildTasks=true. -->
+  <PropertyGroup>
+    <_NetWasmBuildTaskFactory Condition="'$(MSBuildRuntimeType)' != 'Core' OR '$(NetWasmIsolateBuildTasks)' == 'true'">TaskHostFactory</_NetWasmBuildTaskFactory>
+  </PropertyGroup>
 
   <!-- The SDK deliberately admits standard assets and validates their reached
        requirements during compilation. Suppress only the fallback warning for
@@ -165,6 +198,9 @@
        package-wide build/ or buildTransitive/ file counts as one: such a package (Serilog, Humanizer) would restore
        without its library. The SDK selects that package's nearest .NET Standard library, as the fallback would. -->
   <UsingTask TaskName="NetWasm.Sdk.Pack.Restore.ResolveStandardFallbackAssetsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmSdkCustomProfileEnabled)' == 'true' AND Exists('$(NetWasmSdkPackTaskAssemblyFile)')" />
   <Target Name="NetWasmResolveStandardFallbackAssets"
@@ -210,10 +246,15 @@
        component/runtime input contract after stock target evaluation. -->
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.Toolchain.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)NetWasm.Toolchain.targets')" />
+  <Import Project="$(MSBuildThisFileDirectory)NetWasm.Barebones.targets"
+          Condition="'$(_NetWasmBarebones)' == 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.HttpService.targets"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DisableImplicitNetWasmAppReference)' != 'true'" />
 
   <UsingTask TaskName="NetWasm.Sdk.Pack.Restore.CanonicalRestoreGraphMsBuildTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmSdkCustomProfileEnabled)' == 'true'" />
 

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Constants.SpanLengths;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -33,9 +34,10 @@ public sealed class CallArgumentConstantCollectorTests
     [Fact]
     public void RejectsMissingResolverAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader())));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!, new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader())));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!, new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), null!, new DefaultSpanReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), null!, new NewObjectTypes()));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(null!, NonNullCalls.None));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(Managed(), null!));
     }
@@ -356,6 +358,26 @@ public sealed class CallArgumentConstantCollectorTests
         Assert.Equal([new ScalarConstant.NonNull(), null, new ScalarConstant.Null()], calls[^1].Arguments);
     }
 
+    // The store pops more than the heights say there is, so its effect is not trusted; the next height is none, so nothing stays.
+    [Fact]
+    public void AnEffectThatPopsMoreThanTheValidatedHeightIsNotTrusted()
+    {
+        var target = Method(2);
+        var caller = Method();
+        var body = Body(
+            Instruction(0, CilOperation.LoadNull),
+            Instruction(1, CilOperation.StoreField),
+            Instruction(2, CilOperation.LoadNull),
+            Instruction(3, CilOperation.LoadNull),
+            Instruction(4, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(5, CilOperation.Return)) with
+        { Method = caller.Definition, MethodInstance = caller };
+
+        var call = Assert.Single(AsCollector(Collector()).Collect(Managed(caller, body, [0, 1, 0, 1, 2, 1]), NonNullCalls.None));
+
+        Assert.Equal([new ScalarConstant.Null(), new ScalarConstant.Null()], call.Arguments);
+    }
+
     [Fact]
     public void RejectsAStackShorterThanAReceiverOfACallThatReturnsNoNull()
     {
@@ -397,43 +419,40 @@ public sealed class CallArgumentConstantCollectorTests
         Assert.Equal(constrained ? string.Empty : $"{caller.CanonicalName}@00000003", call.DispatchSite);
     }
 
-    // "" converted to ReadOnlySpan<char> passes an empty span. Another string, a value no ldstr loaded, or a call the
-    // resolver cannot name (its stack is unmodeled until the next validated entry) passes nothing known.
+    // An instruction that pushes a span of a known length passes that length, in place of what it pops; the entry below
+    // it keeps its own fact. A span no reader knows passes nothing.
     [Theory]
-    [InlineData("empty")]
-    [InlineData("another string")]
-    [InlineData("not a string")]
-    [InlineData("unresolved")]
-    public void OnlyTheEmptyStringConvertedToASpanPassesAnEmptySpan(string shape)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASpanAReaderKnowsPassesItsLength(bool known)
     {
-        var span = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System", "ReadOnlySpan`1", true),
-            [CliTypeIdentity.Primitive("char", CliValueKind.I4)]);
         var convertSignature = MethodSignatureModel.Create(CliValueKind.ValueType, CliValueKind.ManagedReference);
-        var convert = Method(3) with { DeclaringType = span, Signature = convertSignature };
-        convert = convert with { Definition = convert.Definition with { Name = "op_Implicit", Signature = convertSignature } };
-        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ValueType);
+        var convert = Method(3) with { Signature = convertSignature };
+        convert = convert with { Definition = convert.Definition with { Signature = convertSignature } };
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4, CliValueKind.ValueType);
         var target = Method(2) with { Signature = signature };
         target = target with { Definition = target.Definition with { Signature = signature } };
         var caller = Method();
         var body = Body(
-            shape switch
-            {
-                "another string" => Instruction(0, CilOperation.LoadString, new CilOperand.UserString("x")),
-                "not a string" => Instruction(0, CilOperation.LoadNull),
-                _ => Instruction(0, CilOperation.LoadString, new CilOperand.UserString("")),
-            },
-            Instruction(1, CilOperation.Call, shape == "unresolved" ? new CilOperand.None() : new CilOperand.MethodInstance(convert)),
-            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(target)),
-            Instruction(3, CilOperation.Return)) with
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
+            Instruction(1, CilOperation.LoadString, new CilOperand.UserString("abc")),
+            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(convert)),
+            Instruction(3, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(4, CilOperation.Return)) with
         { Method = caller.Definition, MethodInstance = caller };
-        var nonNull = new NonNullCalls(ImmutableHashSet<string>.Empty, ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
+        var collector = AsCollector(new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
+            new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()),
+            new SpanPushedAt(2, known ? new SpanLengthSource(1, 3) : null), new NewObjectTypes()));
 
-        var calls = AsCollector(Collector()).Collect(Managed(caller, body, [0, 1, 1, 1]), nonNull);
+        var calls = collector.Collect(Managed(caller, body, [0, 1, 2, 2, 1]), NonNullCalls.None);
 
-        var argument = Assert.Single(calls.Single(call => call.Method == target).Arguments);
-        if (shape == "empty") Assert.IsType<ScalarConstant.EmptySpan>(argument);
-        else Assert.Null(argument);
+        Assert.Equal([new ScalarConstant.Int32(7), known ? new ScalarConstant.SpanLength(3) : null],
+            calls.Single(call => call.Method == target).Arguments);
+    }
+
+    private sealed class SpanPushedAt(int position, SpanLengthSource? source) : ISpanLengthSourceReader
+    {
+        public SpanLengthSource? Read(ImmutableArray<CilInstruction> block, int at, MethodInstanceModel? target) => at == position ? source : null;
     }
 
     // A method of one return, for argument checks.
@@ -486,9 +505,42 @@ public sealed class CallArgumentConstantCollectorTests
         Assert.All(call.Arguments, Assert.Null);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnObjectTheCallerMakesCarriesItsClassWhereThatIsKnown(bool known)
+    {
+        var made = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
+        var target = Method(2);
+        var caller = Method();
+        var body = Body(
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("abc")),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
+            Instruction(2, CilOperation.Box, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive("int32", CliValueKind.I4, isValueType: true))),
+            Instruction(3, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(4, CilOperation.Return)) with
+        { Method = caller.Definition, MethodInstance = caller };
+        var collector = AsCollector(new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
+            new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()),
+            new DefaultSpanReader(), new NewObjectTypes(known ? made : null)));
+
+        var call = Assert.Single(collector.Collect(Managed(caller, body, [0, 1, 2, 2, 0]), NonNullCalls.None));
+
+        // The box of a value whose class is not known may be a nullable one's, which can be null.
+        Assert.Equal(known ? [new ScalarConstant.ExactObject(made), new ScalarConstant.ExactObject(made)] : [new ScalarConstant.NonNull(), null],
+            call.Arguments);
+    }
+
+    [Fact]
+    public void ANewObjectReaderIsRequired()
+    {
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
+            new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), null!));
+    }
+
     private static ICallArgumentConstantCollector AsCollector(ICallArgumentConstantCollector collector) => collector;
 
-    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()));
+    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes());
 
     private static StackEffectResolver Effects() => new(new MethodFacts());
 

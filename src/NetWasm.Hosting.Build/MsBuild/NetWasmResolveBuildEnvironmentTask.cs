@@ -78,6 +78,7 @@ public sealed class NetWasmResolveBuildEnvironmentTask : Microsoft.Build.Utiliti
     [Output] public string BinaryenPath { get; private set; } = string.Empty;
     [Output] public string BinaryenWasmOptPath { get; private set; } = string.Empty;
     [Output] public string BinaryenWasmMergePath { get; private set; } = string.Empty;
+    [Output] public string BinaryenWasmCtorEvalPath { get; private set; } = string.Empty;
     [Output] public string NativeBinaryenWasmOptPath { get; private set; } = string.Empty;
     [Output] public string NativeBinaryenWasmOptVersion { get; private set; } = string.Empty;
     [Output] public string BinaryenWasmOptImplementation { get; private set; } = string.Empty;
@@ -120,6 +121,7 @@ public sealed class NetWasmResolveBuildEnvironmentTask : Microsoft.Build.Utiliti
         (nameof(BinaryenPath), task => task.BinaryenPath, (task, value) => task.BinaryenPath = value),
         (nameof(BinaryenWasmOptPath), task => task.BinaryenWasmOptPath, (task, value) => task.BinaryenWasmOptPath = value),
         (nameof(BinaryenWasmMergePath), task => task.BinaryenWasmMergePath, (task, value) => task.BinaryenWasmMergePath = value),
+        (nameof(BinaryenWasmCtorEvalPath), task => task.BinaryenWasmCtorEvalPath, (task, value) => task.BinaryenWasmCtorEvalPath = value),
         (nameof(NativeBinaryenWasmOptPath), task => task.NativeBinaryenWasmOptPath, (task, value) => task.NativeBinaryenWasmOptPath = value),
         (nameof(NativeBinaryenWasmOptVersion), task => task.NativeBinaryenWasmOptVersion, (task, value) => task.NativeBinaryenWasmOptVersion = value),
         (nameof(BinaryenWasmOptImplementation), task => task.BinaryenWasmOptImplementation, (task, value) => task.BinaryenWasmOptImplementation = value),
@@ -187,6 +189,7 @@ public sealed class NetWasmResolveBuildEnvironmentTask : Microsoft.Build.Utiliti
             BinaryenPath = result.Toolchain.RawInspection.BinaryenModulePath;
             BinaryenWasmOptPath = result.Toolchain.RawInspection.WasmOptPath;
             BinaryenWasmMergePath = result.Toolchain.RawInspection.WasmMergePath;
+            BinaryenWasmCtorEvalPath = result.Toolchain.RawInspection.WasmCtorEvalPath;
             BinaryenPortableVersion = result.Toolchain.RawInspection.BinaryenVersion;
             NativeBinaryenWasmOptPath =
                 result.Binaryen.WasmOpt?.Executable.AbsolutePath ?? string.Empty;

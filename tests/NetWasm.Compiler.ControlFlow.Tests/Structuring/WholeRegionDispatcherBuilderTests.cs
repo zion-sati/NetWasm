@@ -70,6 +70,21 @@ public sealed class WholeRegionDispatcherBuilderTests
         Assert.Empty(result.Exits);
     }
 
+    // A dispatcher around a protected block owns none of its blocks, so one that starts with it starts at an exit.
+    [Fact]
+    public void BuildMakesAnEntryItDoesNotOwnAnExit()
+    {
+        var state = CreateUnconditionalState();
+        var entry = state.Graph.Entry.Index;
+        var owned = Assert.Single(state.Graph.Successors[entry]);
+
+        var result = Build(new WholeRegionDispatcherBuilder(new CilConditionalBranchClassifier()), state, entry, [owned]);
+
+        Assert.Equal(entry, result.EntryBlock);
+        Assert.Equal(owned, Assert.Single(result.Blocks).Block.Index);
+        Assert.Equal(entry, Assert.Single(result.Exits).TargetBlock);
+    }
+
     [Fact]
     public void ConstructorRejectsANullClassifier()
     {

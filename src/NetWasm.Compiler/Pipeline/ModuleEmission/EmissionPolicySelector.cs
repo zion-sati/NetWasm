@@ -9,8 +9,10 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Pipeline.ModuleEmission;
 
-internal sealed class EmissionPolicySelector : IEmissionPolicySelector
+internal sealed class EmissionPolicySelector(IStartupSnapshotSelector snapshots) : IEmissionPolicySelector
 {
+    private readonly IStartupSnapshotSelector _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
+
     public WasmEmissionRequest Select(WasmEmissionRequest request, WasmOptimizationSettings settings)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -34,12 +36,16 @@ internal sealed class EmissionPolicySelector : IEmissionPolicySelector
             EliminateArrayStoreChecks =
                 settings.ArrayStoreCheckElimination ==
                 ArrayStoreCheckEliminationPolicy.ExactElementTypes,
+            // A barebones module has no runtime to report a wrong proof or a bad access to.
+            VerifyProofs = !request.Barebones && settings.CheckedMode != ManagedCheckedMode.Disabled,
+            CheckAccesses = !request.Barebones && settings.CheckedMode == ManagedCheckedMode.Memory,
             EnableScalarCallPreservation =
                 settings.ScalarCallPreservation ==
                 ScalarCallPreservationPolicy.Conservative,
             InlineSmallBlockOperations =
                 settings.SmallBlockOperations ==
                 SmallBlockOperationPolicy.Inline,
+            RelaxedSimd = settings.RelaxedSimd,
             InlineArrayData =
                 settings.InlineArrayData ==
                 InlineArrayDataPolicy.Inline,
@@ -51,12 +57,16 @@ internal sealed class EmissionPolicySelector : IEmissionPolicySelector
             InlineMulticastDispatch =
                 settings.MulticastDispatch ==
                 MulticastDispatchPolicy.Inline,
+            // A check that traps calls no throw function a shared block could call for it.
             FoldImplicitThrows =
+                !request.Barebones &&
                 settings.ImplicitThrowFolding ==
                 ImplicitThrowFoldingPolicy.SharedBlocks,
             OutlineSuspendPaths =
                 settings.SuspendPathOutlining ==
                 SuspendPathOutliningPolicy.Outlined,
+            PatchReserve = settings.ProgramTypes == ProgramTypesPolicy.Open ? PatchReserve.HotReload : PatchReserve.None,
+            SnapshotStartup = _snapshots.Selects(settings.StartupSnapshot, request.RegisteredTypeCount),
         };
     }
 }

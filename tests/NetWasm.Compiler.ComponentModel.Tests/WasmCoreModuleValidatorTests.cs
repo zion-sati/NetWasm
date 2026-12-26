@@ -40,6 +40,21 @@ public sealed class WasmCoreModuleValidatorTests
         Assert.Equal(["validate", "linked.wasm", "--features", features], operations.Arguments);
     }
 
+    // A module compiled with relaxed SIMD may use it; any other module that does stops the build.
+    [Theory]
+    [InlineData(false, ",relaxed-simd")]
+    [InlineData(true, ",function-references,relaxed-simd")]
+    public void AllowsRelaxedSimdOnlyWhenAsked(bool functionReferences, string added)
+    {
+        var operations = new RecordingOperations();
+
+        new WasmCoreModuleValidator(operations).Validate(
+            "linked.wasm", ComponentTarget.Wasm32Wasi02, functionReferences, relaxedSimd: true);
+
+        Assert.Equal("mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
+            "multi-value,bulk-memory,exceptions,multi-memory,simd" + added, operations.Arguments[3]);
+    }
+
     [Fact]
     public void PropagatesValidationFailure()
     {

@@ -402,11 +402,11 @@ public sealed class GenericMethodDispatchCompilationTests
             baseTypes,
             new TypePairMemo());
         var enumeratorDefinition = identities.GetTypeIdentity(typeFinder.FindType(
-            "System.Collections.Generic.List`1+Enumerator").Key);
+            "System.Collections.Generic.List`1+Enumerator", "a test").Key);
         var interfaceDefinition = identities.GetTypeIdentity(typeFinder.FindType(
-            "System.Collections.Generic.IEnumerator`1").Key);
-        var stringType = identities.GetTypeIdentity(typeFinder.FindType("System.String").Key);
-        var objectType = identities.GetTypeIdentity(typeFinder.FindType("System.Object").Key);
+            "System.Collections.Generic.IEnumerator`1", "a test").Key);
+        var stringType = identities.GetTypeIdentity(typeFinder.FindType("System.String", "a test").Key);
+        var objectType = identities.GetTypeIdentity(typeFinder.FindType("System.Object", "a test").Key);
 
         var enumerator = CliTypeIdentity.GenericInstantiation(
             enumeratorDefinition,
@@ -453,19 +453,19 @@ public sealed class GenericMethodDispatchCompilationTests
             baseTypes,
             new TypePairMemo());
         var both = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.Both").Key);
+            "VariantAssignabilityFixture.Both", "a test").Key);
         var derived = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.Derived").Key);
+            "VariantAssignabilityFixture.Derived", "a test").Key);
         var baseType = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.Base").Key);
+            "VariantAssignabilityFixture.Base", "a test").Key);
         var objectType = identities.GetTypeIdentity(typeFinder.FindType(
-            "System.Object").Key);
+            "System.Object", "a test").Key);
         var valueOutput = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.ValueOutput").Key);
+            "VariantAssignabilityFixture.ValueOutput", "a test").Key);
         var input = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.IInput`1").Key);
+            "VariantAssignabilityFixture.IInput`1", "a test").Key);
         var output = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.IOutput`1").Key);
+            "VariantAssignabilityFixture.IOutput`1", "a test").Key);
 
         Assert.True(relationships.Classify(
             both,
@@ -497,11 +497,11 @@ public sealed class GenericMethodDispatchCompilationTests
             }
             public static class EntryPoint
             {
-                public static int Run(int input)
-                {
-                    object value = new Both();
-                    return ((IInput<Derived>)value).Read(new Derived());
-                }
+                public static int Run(int input) => ((IInput<Derived>)Create()).Read(new Derived());
+
+                // Not inlined, so the cast does not know the object's class and stays.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static object Create() => new Both();
             }
             """);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
@@ -566,7 +566,7 @@ public sealed class GenericMethodDispatchCompilationTests
             Assert.Equal(
                 CliGenericVariance.Covariant,
                 Assert.Single(typeFinder.FindType(
-                    "VariantExplicitDispatchFixture.IProducer`1")
+                    "VariantExplicitDispatchFixture.IProducer`1", "a test")
                     .GenericParameterVariances));
 
         }
@@ -603,6 +603,8 @@ public sealed class GenericMethodDispatchCompilationTests
 
             public static class EntryPoint
             {
+                // Not inlined, or both mappers become locals of Run and no dispatch is left.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
                 private static int Read(IMapper mapper, int input) =>
                     mapper.Map<int>(input) + mapper.Map<string>("abc").Length;
 
@@ -623,13 +625,14 @@ public sealed class GenericMethodDispatchCompilationTests
             OptimizationOverrides = new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
         });
 
+        Assert.Equal(48, ExecuteWithNode(result.ApplicationModule, assets.Directory, 41));
+
         Assert.Contains(result.Program.MethodInstances.Values, method =>
             method.Definition.Name.Contains("Map", StringComparison.Ordinal) &&
             method.MethodArguments.Any(argument => argument.CanonicalName == "primitive:i4"));
         Assert.Contains(result.Program.MethodInstances.Values, method =>
             method.Definition.Name.Contains("Map", StringComparison.Ordinal) &&
             method.MethodArguments.Any(argument => argument.CanonicalName == "primitive:string"));
-        Assert.Equal(48, ExecuteWithNode(result.ApplicationModule, assets.Directory, 41));
     }
 
     [Fact]

@@ -3,9 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -71,7 +74,7 @@ public sealed class BoxedValueTypeValidatorTests
         var validator = new BoxedValueTypeValidator(
             layouts,
             new StorageResolver(storages),
-            new ImplicitExceptionEmitter(exceptionLayouts), new KeyedDispatchEmitter());
+            new ImplicitExceptionEmitter(exceptionLayouts), new KeyedDispatchEmitter(new ProgramNumberOrderer()));
         var writer = new RecordingInstructionWriter();
 
         ((IBoxedValueTypeValidator)validator).Validate(writer, 3, targetType, OptionalFunctionIndex.At(7));
@@ -116,7 +119,7 @@ public sealed class BoxedValueTypeValidatorTests
         CliTypeIdentity enumType,
         CliTypeIdentity underlyingType,
         int typeId) => new(
-            typeId,
+            Numbers.Type(typeId),
             enumType,
             underlyingType,
             new ValueLayout(underlyingType, 4, 4, []),
@@ -133,8 +136,8 @@ public sealed class BoxedValueTypeValidatorTests
 
     private sealed class TypeLayouts(bool primitiveLayoutReachable) : ITypeLayoutProvider
     {
-        public int StringTypeId => 31;
-        public int TypeTypeId => 32;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 31);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 32);
 
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) =>
             new(type.Equals(FirstEnum) ? 11 :

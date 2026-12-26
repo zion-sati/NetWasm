@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -30,7 +31,7 @@ internal sealed class ArrayCreateInstanceIntrinsicEmitter(
         addresses.Emit(code, 0);
         Set(code, result);
         // The element's type id picks the vector type to allocate, searched among the program's vectors' elements.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
         {
             if (descriptor.Type.Shape != CliTypeShape.SzArray || descriptor.Type.ContainsGenericParameters)
@@ -48,8 +49,8 @@ internal sealed class ArrayCreateInstanceIntrinsicEmitter(
             cases.Add((typeId, () =>
             {
                 Get(code, request.Local(1, CliValueKind.I4));
-                I32(code, descriptor.TypeId);
-                I32(code, typeId);
+                code.Write(WasmInstruction.Constant(descriptor.TypeId, wide: false));
+                code.Write(WasmInstruction.Constant(typeId, wide: false));
                 var import = RuntimeImportSymbol.AllocateReferenceArray;
                 if (element.StackKind != CliValueKind.ManagedReference)
                 {
@@ -69,7 +70,7 @@ internal sealed class ArrayCreateInstanceIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(elementId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(elementId, false, cases, () => { }));
     }
 
     private static void Get(IWasmInstructionWriter code, int local) => code.Write(

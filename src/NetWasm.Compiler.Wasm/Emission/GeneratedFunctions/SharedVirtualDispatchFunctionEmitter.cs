@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -92,15 +93,14 @@ internal sealed class SharedVirtualDispatchFunctionEmitter(
         if (count == 1)
         {
             var dispatchCase = dispatchCases[start];
-            if (dispatchCase.LowTypeId == dispatchCase.HighTypeId)
+            if (dispatchCase.LowTypeId.Equals(dispatchCase.HighTypeId))
             {
                 EmitComparison(code, typeIdLocal, dispatchCase.LowTypeId, WasmOpcodes.I32Equal);
             }
             else
             {
                 EmitComparison(code, typeIdLocal, dispatchCase.LowTypeId, WasmOpcodes.I32Subtract);
-                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant,
-                    WasmInstructionOperand.Signed(dispatchCase.HighTypeId - dispatchCase.LowTypeId + 1)));
+                code.Write(WasmInstruction.LengthConstant(dispatchCase.LowTypeId, dispatchCase.HighTypeId, wide: false));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
             }
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
@@ -119,10 +119,10 @@ internal sealed class SharedVirtualDispatchFunctionEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    private static void EmitComparison(IWasmInstructionWriter code, int typeIdLocal, int typeId, byte comparison)
+    private static void EmitComparison(IWasmInstructionWriter code, int typeIdLocal, ProgramNumber typeId, byte comparison)
     {
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(typeId)));
+        code.Write(WasmInstruction.Constant(typeId, wide: false));
         code.Write(WasmInstruction.NoOperand(comparison));
     }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Correctness;
@@ -92,6 +93,23 @@ public sealed class CorpusCompilerRequestFactoryTests
         Assert.Equal(expected, request.GarbageCollector);
     }
 
+    [Theory]
+    [InlineData(null, false, ManagedCheckedMode.Disabled)]
+    [InlineData("0", false, ManagedCheckedMode.Disabled)]
+    [InlineData("1", false, ManagedCheckedMode.Memory)]
+    [InlineData(null, true, ManagedCheckedMode.Memory)]
+    public void CreateChecksMemoryWhereTheRunOrTheFixtureAsks(string? run, bool fixture, ManagedCheckedMode expected)
+    {
+        var factory = new CorpusCompilerRequestFactory(CreateEnvironment(), new StubRegistry(
+            ImmutableDictionary<string, string>.Empty), new LinkedCorpusToolEnvironment(null, null, null, CheckMemory: run));
+        var compilation = CreateCompilation();
+
+        var request = factory.Create(compilation with { Fixture = compilation.Fixture with { ChecksMemory = fixture } },
+            WasmTarget.Wasm32, null, "module", null, []);
+
+        Assert.Equal(expected, request.CheckedMode);
+    }
+
     // A fixture's feature switches reach the compile, as an SDK project's do; a fixture without any passes none.
     [Fact]
     public void CreatePassesTheFixturesFeatureSwitches()
@@ -104,6 +122,45 @@ public sealed class CorpusCompilerRequestFactoryTests
         var request = factory.Create(compilation with { Fixture = compilation.Fixture with { FeatureSwitches = switches } },
             WasmTarget.Wasm32, null, "module", null, []);
         Assert.Equal(switches, request.FeatureSwitches);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CreatePassesWhetherTheFixtureInlinesProtectedMethods(bool inlines)
+    {
+        var compilation = CreateCompilation();
+        var request = CreateFactory().Create(
+            compilation with { Fixture = compilation.Fixture with { InlineProtectedMethods = inlines } },
+            WasmTarget.Wasm32, null, "module", null, []);
+
+        Assert.Equal(inlines, request.InlineProtectedMethods);
+    }
+
+    [Theory]
+    [InlineData(false, CompilerEntryPointKind.RawFunction)]
+    [InlineData(true, CompilerEntryPointKind.ManagedExecutable)]
+    public void CreateLiftsTheEntryOfAFixtureWithACallbackEntry(bool callbackEntry, CompilerEntryPointKind expected)
+    {
+        var compilation = CreateCompilation();
+        var request = CreateFactory().Create(
+            compilation with { Fixture = compilation.Fixture with { CallbackEntry = callbackEntry } },
+            WasmTarget.Wasm32, null, "module", null, []);
+
+        Assert.Equal(expected, request.EntryPointKind);
+    }
+
+    // A fixture can ask for the platform world without needing the reactor's host.
+    [Fact]
+    public void CreateGivesAPlatformWorldFixtureItsWorld()
+    {
+        var compilation = CreateCompilation();
+        var request = CreateFactory().Create(
+            compilation with { Fixture = compilation.Fixture with { PlatformWorld = true } },
+            WasmTarget.Wasm32, null, "module", null, []);
+
+        Assert.Equal(Path.Combine("repository", "wit", "netwasm-platform-1.0.0"), request.WitPath);
+        Assert.Equal("netwasm:platform/platform@1.0.0", request.WitWorld);
     }
 
     [Fact]

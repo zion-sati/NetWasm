@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline;
@@ -15,4 +16,10 @@ internal sealed record EarlyCutoffEmission(byte[]? Module, int Patched, string A
 
     public UnitKeptCompile? Kept { get; init; }
     public KeptCompilationFacts? Facts { get; init; }
+
+    // What the edit wrote into the module, for a program that runs the last compile's.
+    public PatchContent? Content { get; init; }
+
+    // Why a program that runs the last compile's module has to start again; null where none does.
+    public string? RestartReason { get; init; }
 }

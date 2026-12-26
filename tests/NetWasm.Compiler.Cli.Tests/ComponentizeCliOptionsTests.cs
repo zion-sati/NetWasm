@@ -18,7 +18,7 @@ public sealed class ComponentizeCliOptionsTests
         var options = Parse([
             .. Required, "-runtimemodule:runtime.wasm", "-world:example:test/main", "-platform:wasm64",
             "-interopmanifest:interop.json", "-jcoversion:1.2.3", "-preview3shimversion:4.5.6", "-optimize:none",
-            "-managedinlininghints:Preserve", "-converge+", "-lowmemoryunused-", "-mergesimilarfunctions+",
+            "-managedinlininghints:Preserve", "-converge+", "-lowmemoryunused-", "-mergesimilarfunctions+", "-relaxedsimd+",
         ]);
 
         Assert.Equal("application.wasm", options.CoreModule);
@@ -34,6 +34,8 @@ public sealed class ComponentizeCliOptionsTests
         Assert.True(options.Converge);
         Assert.False(Parse([.. Required]).Converge);
         Assert.True(options.MergeSimilarFunctions);
+        Assert.True(options.RelaxedSimd);
+        Assert.False(Parse([.. Required]).RelaxedSimd);
         Assert.False(Parse([.. Required]).MergeSimilarFunctions);
         Assert.False(options.LowMemoryUnused);
         Assert.True(Parse([.. Required, "-lowmemoryunused"]).LowMemoryUnused);

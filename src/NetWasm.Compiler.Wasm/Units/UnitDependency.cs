@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO.Hashing;
 using System.Runtime.InteropServices;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -24,11 +25,11 @@ internal enum UnitQueryKind
     StaticFieldOfDefinition,
     StringLayout,
     StaticDataEnd,
-    StaticRootAddresses,
+    StaticRootTable,
     DataSegments,
     TypeTable,
     TypeObjectAddress,
-    TypeObjectTable,
+    TypeObjectCache,
     MethodDescriptorAddress,
     FieldDescriptorAddress,
     MemberDescriptorOffsets,
@@ -59,27 +60,38 @@ internal enum UnitQueryKind
     // The runtime type data tables the descriptor source publishes with its descriptors.
     StructMarshalling,
     UninitializedObjectTypes,
+    // Where the static strings start and end.
+    StringLiterals,
+    // The module's plans whose entries name the program's own methods, read by the calls and bodies that need them.
+    HostCallback,
+    JavaScriptAsyncBinding,
+    ObjectArrayDelegateAdapter,
+    MemberExecution,
+    NativeImport,
+    NativeCallback,
+    // What a test for a type compares with; the types it matches are in the site's answer.
+    TypeTestRuns,
 }
 
 /// <summary>
-/// One query a unit's emission made, a fingerprint of the answer it got and the answer
+/// One query a unit's emission made, what tells the answer it got from others and the answer
 /// itself: the value the provider returned, or, for a unit read back from a store, the
 /// value as the store encoded it (<see cref="UnitEncodedValue"/>).
 /// </summary>
-internal readonly record struct UnitDependency(UnitQueryKind Kind, string Key, UnitFingerprint Answer)
+internal readonly record struct UnitDependency(UnitQueryKind Kind, string Key, UnitAnswer Answer)
 {
     public object? Value { get; init; }
 }
 
-/// <summary>An answer as a store encoded it.</summary>
-internal sealed record UnitEncodedValue(byte[] Bytes);
+/// <summary>An answer as a store encoded it, and where its numbers are.</summary>
+internal sealed record UnitEncodedValue(byte[] Bytes, ImmutableArray<UnitEncodedNumber> Numbers);
 
 /// <summary>A keyed lookup's answer: whether the key was found, and what it found.</summary>
 internal readonly record struct UnitLookup<T>(bool Found, T? Value);
 
 internal interface IUnitDependencyRecorder
 {
-    void Record(UnitQueryKind kind, string key, UnitFingerprint answer, object? value = null);
+    void Record(UnitQueryKind kind, string key, UnitAnswer answer, object? value = null);
 }
 
 /// <summary>
@@ -90,9 +102,9 @@ internal sealed class UnitDependencyLog : IUnitDependencyRecorder
 {
     // One table, cleared for each method, so its capacity is grown once per worker. A query already recorded is found
     // with one lookup.
-    private readonly Dictionary<(UnitQueryKind Kind, string Key), (UnitFingerprint Answer, object? Value)> _table =
+    private readonly Dictionary<(UnitQueryKind Kind, string Key), (UnitAnswer Answer, object? Value)> _table =
         new(UnitQueryKeyComparer.Instance);
-    private Dictionary<(UnitQueryKind Kind, string Key), (UnitFingerprint Answer, object? Value)>? _answers;
+    private Dictionary<(UnitQueryKind Kind, string Key), (UnitAnswer Answer, object? Value)>? _answers;
 
     // The sort keys of End, grown once per worker like the table: only the answers are kept.
     private DependencyOrder[] _order = [];
@@ -142,7 +154,7 @@ internal sealed class UnitDependencyLog : IUnitDependencyRecorder
     // What the last recorded method asked, kept after End.
     internal ImmutableArray<UnitDependency> Answers { get; private set; } = [];
 
-    public void Record(UnitQueryKind kind, string key, UnitFingerprint answer, object? value = null)
+    public void Record(UnitQueryKind kind, string key, UnitAnswer answer, object? value = null)
     {
         // Outside a recorded method (planning, generated helpers) queries are not unit inputs.
         if (_answers is null) return;

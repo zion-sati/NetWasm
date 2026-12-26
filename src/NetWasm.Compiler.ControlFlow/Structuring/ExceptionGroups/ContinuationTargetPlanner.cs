@@ -21,6 +21,9 @@ internal sealed class ContinuationTargetPlanner(
         // A group laid out as a part of its parent's protected code has no sequence to fall through into: its
         // first continuation runs inside it.
         var isPart = placement is { Scope.Kind: ExceptionScopeKind.Protected } && !inputs.OneRangeGroups.Contains(placement.Parent);
+        // A leave on through its parent, to one of the parent's own leave targets, goes on in the parent's continuation: this
+        // group's has no code. A copy here would be of code outside the parent, and nothing would run it.
+        var passedOn = placement is null ? [] : inputs.LeaveTargets[placement.Parent];
         return [.. inputs.LeaveTargets[group].Select(Target)];
 
         ContinuationTarget Target(int target, int index)
@@ -30,7 +33,7 @@ internal sealed class ContinuationTargetPlanner(
             // inside the loop may leave its first continuation empty; the
             // loop's exit needs an explicit break.
             var fallsIntoLoop = index == 0 && !isPart && loop is not null && loop.Exit != graph.GetBlockAtOffset(target).Index;
-            return new(target, loop, fallsIntoLoop ? null : End(target));
+            return new(target, loop, fallsIntoLoop || passedOn.Contains(target) ? null : End(target));
         }
 
         // A leave from the scope its parent holds it in to a target in that scope runs on in the scope: code after the scope

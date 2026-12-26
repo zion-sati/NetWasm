@@ -1,0 +1,185 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace NativeMule;
+
+internal struct Flags { public int A; public bool On; }
+internal struct Pair { public int X; public long Y; }
+internal struct Operations { public int Tag; public Add? First; public bool On; public Add? Second; }
+
+internal delegate int Add(int a, int b);
+internal delegate double Scale(double a, float b, long c);
+internal delegate int Length(string? text);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)] internal delegate int First16(string text);
+internal delegate int IsOne(bool value);
+internal delegate bool Truth(int value);
+internal delegate void Bump(ref int value);
+internal delegate int Total([In, Out] int[] values, int count);
+internal delegate int TakeFlags(Flags value);
+internal delegate Pair Swap(Pair value);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl, SetLastError = true)] internal delegate int Fail(int error);
+internal delegate IntPtr Name();
+internal delegate void Touch();
+internal delegate int Touched();
+internal delegate T Open<T>(T value);
+internal delegate int Visit(int index, IntPtr data);
+internal delegate void Catalog([In, Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] string?[] names, int count,
+    ref string? title, [MarshalAs(UnmanagedType.LPArray, SizeConst = 2)] int[] sizes);
+internal delegate string Describe(string text, bool on, ref Flags flags);
+
+internal sealed class Visitor(int factor) { public int Visit(int index, IntPtr data) => index * factor + (int)data; }
+
+public static class EntryPoint
+{
+    [DllImport("mule", EntryPoint = "mule_function")]
+    private static extern IntPtr Function(int index);
+
+    [DllImport("mule", EntryPoint = "mule_apply")]
+    private static extern int Apply(IntPtr function, int a, int b);
+
+    [DllImport("mule", EntryPoint = "mule_apply")]
+    private static extern int ApplyTo(Add? function, int a, int b);
+
+    [DllImport("mule", EntryPoint = "mule_function")]
+    private static extern Add AddFunction(int index);
+
+    [DllImport("mule", EntryPoint = "mule_swap")]
+    private static extern Pair Swapped(IntPtr function, Pair value);
+
+    [DllImport("mule", EntryPoint = "mule_describe")]
+    private static extern int Described(IntPtr function, int on);
+
+    [DllImport("mule", EntryPoint = "mule_operate")]
+    private static extern int Operate(ref Operations operations, int value);
+
+    [DllImport("mule", EntryPoint = "mule_catalog")]
+    private static extern unsafe int Cataloged(Catalog function, byte* output);
+
+    [DllImport("mule", EntryPoint = "mule_keep")]
+    private static extern void Keep(IntPtr function);
+
+    [DllImport("mule", EntryPoint = "mule_fire")]
+    private static extern int Fire(IntPtr data);
+
+    private static unsafe string? CatalogOf(Catalog function)
+    {
+        var output = stackalloc byte[128];
+        Cataloged(function, output);
+        return Marshal.PtrToStringUTF8((IntPtr)output);
+    }
+
+    private static T Of<T>(int index) => Marshal.GetDelegateForFunctionPointer<T>(Function(index));
+
+    private static bool Refused<TException>(Action action) where TException : ArgumentException
+    {
+        try { action(); return false; }
+        catch (TException) { return true; }
+    }
+
+    public static int Run(int input)
+    {
+        var add = Of<Add>(0);
+        if (add(2, 40) != 42) return 1;
+        if (Of<Scale>(1)(1.5, 2f, 10) != 13) return 2;
+        var length = Of<Length>(2);
+        if (length("h\u00e9llo") != 6 || length(null) != -1 || length("") != 0) return 3;
+        if (Of<First16>(3)("\u00e9") != 0xe9) return 4;
+        if (Of<IsOne>(4)(true) != 7 || Of<IsOne>(4)(false) != 0) return 5;
+        if (!Of<Truth>(5)(3) || Of<Truth>(5)(0)) return 6;
+        var value = 10;
+        Of<Bump>(6)(ref value);
+        if (value != 15) return 7;
+        int[] values = [1, 2, 3];
+        if (Of<Total>(7)(values, 3) != 6 || values[0] != -1 || values[2] != -3) return 8;
+        if (Of<TakeFlags>(8)(new Flags { A = 9, On = true }) != 9 || Of<TakeFlags>(8)(new Flags { A = 9 }) != -9) return 9;
+        var pair = Of<Swap>(9)(new Pair { X = 3, Y = 4 });
+        if (pair.X != 4 || pair.Y != 3) return 10;
+        if (Of<Fail>(10)(17) != -1 || Marshal.GetLastPInvokeError() != 17) return 11;
+        if (Marshal.PtrToStringUTF8(Of<Name>(11)()) != "native name") return 12;
+
+        // Two delegates over one function are equal and have no managed target, and each gives its pointer back.
+        var other = Of<Add>(0);
+        if (!add.Equals(other) || add != other || add.GetHashCode() != other.GetHashCode() || add.Target is not null) return 13;
+        if (Marshal.GetFunctionPointerForDelegate(add) != Function(0)) return 14;
+
+        // With a managed delegate in one invocation list, and removed from it by an equal one.
+        var managed = 0;
+        var touched = Of<Touched>(13)();
+        var both = Of<Touch>(12);
+        both += () => managed++;
+        both += Of<Touch>(12);
+        both();
+        both -= Of<Touch>(12);
+        both!();
+        if (Of<Touched>(13)() - touched != 3 || managed != 2 || both.GetInvocationList().Length != 2) return 15;
+
+        // The delegate keeps its pointer across collections.
+        for (var round = 0; round < 3; round++)
+        {
+            GC.Collect();
+            if (add(round, 1) != round + 1) return 16;
+        }
+
+        if (!Refused<ArgumentNullException>(() => Marshal.GetDelegateForFunctionPointer<Add>(IntPtr.Zero))) return 17;
+        if (!Refused<ArgumentException>(() => Of<Open<int>>(0)) || !Refused<ArgumentException>(() => Of<string>(0))) return 18;
+
+        // Native code calls a managed delegate through its pointer, and any other function of the same signature through its own.
+        var bias = 100;
+        Add biased = (a, b) => a + b + bias;
+        var pointer = Marshal.GetFunctionPointerForDelegate(biased);
+        if (Apply(pointer, 2, 3) != 105 || Apply(Function(0), 2, 3) != 5) return 19;
+        bias = 1;
+        if (Apply(pointer, 2, 3) != 6 || Marshal.GetFunctionPointerForDelegate(biased) != pointer) return 20;
+        if (!ReferenceEquals(Marshal.GetDelegateForFunctionPointer<Add>(pointer), biased)) return 21;
+        Swap swap = value => new Pair { X = (int)value.Y, Y = value.X };
+        var swapped = Swapped(Marshal.GetFunctionPointerForDelegate(swap), new Pair { X = 5, Y = 6 });
+        if (swapped.X != 6 || swapped.Y != 5) return 22;
+
+        // What native code passes converts into the delegate's types, and what it returns or changes converts back.
+        Describe describe = (string text, bool on, ref Flags flags) =>
+        {
+            flags = new Flags { A = flags.A + 1, On = !flags.On };
+            return text + (on ? "yes" : "n");
+        };
+        var described = Marshal.GetFunctionPointerForDelegate(describe);
+        if (Described(described, 1) != 660 || Described(described, 0) != 461) return 24;
+
+        // A P/Invoke takes and returns delegates themselves.
+        if (ApplyTo((a, b) => a * b + input, 4, 5) != 20 + input || ApplyTo(biased, 1, 1) != 3 || ApplyTo(AddFunction(0), 4, 5) != 9) return 25;
+
+        // So does a struct, whose fields native code reads and changes.
+        var operations = new Operations { Tag = 7, First = biased, On = true };
+        if (Operate(ref operations, 2) != 512 || operations.First is not null || !ReferenceEquals(operations.Second, biased)) return 26;
+        if (Operate(ref operations, 2) != 5 || operations.First!(3, 4) != 7 || operations.Second is not null || operations.Tag != 9) return 27;
+
+        // An array native code passes has the size its [MarshalAs] gives, and it and a ref string come back in new memory.
+        var seen = "";
+        var changed = CatalogOf((string?[] names, int count, ref string? title, int[] sizes) =>
+        {
+            seen = $"{names.Length}{names[0]}{names[1] ?? "-"}{title}{sizes.Length}{sizes[1]}";
+            names[1] = names[0] + count;
+            names[0] = null;
+            sizes[0] = 99;
+            title = "new \u00e9";
+        });
+        if (seen != "2one-t\u00e924" || changed != "null|one2|new \u00e9") return 28;
+        if (CatalogOf((string?[] _, int _, ref string? title, int[] _) => title = null) != "one|null|null") return 29;
+
+        // On wasm32 an int and a pointer are one C type, so these share Add's signature there. Native code keeps them all.
+        var visits = new Visit[1000];
+        var expected = 0;
+        for (var index = 0; index < visits.Length; index++)
+        {
+            visits[index] = new Visitor(index % 7).Visit;
+            Keep(Marshal.GetFunctionPointerForDelegate(visits[index]));
+            expected += index * (index % 7) + 3;
+        }
+        GC.Collect();
+        if (Fire(3) != expected) return 23;
+        GC.KeepAlive(visits);
+        GC.KeepAlive(biased);
+        GC.KeepAlive(swap);
+        GC.KeepAlive(describe);
+        return 42;
+    }
+}

@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.ComponentModel.Merging;
 
 // Positional reading of a core module's bytes, for the merger, which keeps offsets into each
 // input to copy what it does not change.
-internal static class WasmMergeRead
+internal static partial class WasmMergeRead
 {
     public static byte Byte(ReadOnlySpan<byte> bytes, ref int at) =>
         at < bytes.Length ? bytes[at++] : throw Invalid("a core module is truncated");
@@ -23,6 +23,19 @@ internal static class WasmMergeRead
                 throw Invalid("a core module holds an unsigned LEB128 value out of range");
             value |= (uint)(next & 0x7f) << shift;
             if ((next & 0x80) == 0) return value;
+        }
+    }
+
+    // A signed LEB128 value of up to 64 bits.
+    public static long Signed(ReadOnlySpan<byte> bytes, ref int at)
+    {
+        long value = 0;
+        for (var shift = 0; ; shift += 7)
+        {
+            var current = Byte(bytes, ref at);
+            value |= (long)(current & 0x7F) << shift;
+            if ((current & 0x80) != 0) continue;
+            return shift + 7 < 64 && (current & 0x40) != 0 ? value | (-1L << (shift + 7)) : value;
         }
     }
 
@@ -66,17 +79,12 @@ internal static class WasmMergeRead
         return true;
     }
 
-    public static Core.CompilerException TypedReferences() =>
-        Invalid("a core module uses typed references, which the merger does not renumber");
-
     public static void Limits(ReadOnlySpan<byte> bytes, ref int at)
     {
         var flags = Byte(bytes, ref at);
         Skip(bytes, ref at);
         if ((flags & 1) != 0) Skip(bytes, ref at);
     }
-
-    public static Core.CompilerException Invalid(string message) => ComponentException.Invalid(message);
 }
 
 // A growing byte buffer the merger writes the module into.

@@ -4,14 +4,14 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Splitting;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Tests.Splitting;
 
@@ -44,7 +44,7 @@ public sealed class CodeSplittingPlannerTests
     [Fact]
     public void AnalyzesTheProgramWithoutEachPiecesLambdas()
     {
-        var facts = new ProgramFactAnswers(true, false, []);
+        var facts = new ProgramFactAnswers(true, false, true, []);
         var program = Program([1, 2, 3, 4, 5], []) with { Facts = facts };
         _reachability.Without[3] = _reachability.Without[4] = new([1, 2], []);
 
@@ -84,7 +84,7 @@ public sealed class CodeSplittingPlannerTests
             Exports = [new("export", SplittingFixtures.Key(5))],
             ModuleInitializers = [SplittingFixtures.Key(6)],
             NativeCallbacks = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("callback", Instance(7)),
-            HostCallbacks = [new(SplittingFixtures.Key(8), 0, Instance(9), "invoke")],
+            HostCallbacks = [new(SplittingFixtures.Key(8), 0, Instance(9))],
             GeneratedCallees = [Instance(10).CanonicalName, constructed.Method.CanonicalName],
         };
 
@@ -184,7 +184,7 @@ public sealed class CodeSplittingPlannerTests
                 root => root.Lambdas.Select(SplittingFixtures.Key).ToImmutableSortedSet(Rows), StringComparer.Ordinal));
 
     private CodeSplittingPlanner Planner(ILogger<CodeSplittingPlanner> logger) =>
-        new(_reachability, _reachability, _reachability, LargeStackWorkRunner.Shared, logger);
+        new(_reachability, _reachability, _reachability, LargeStackWorkRunnerFactory.Shared, logger);
 
     private static readonly Comparer<EntityKey> Rows = Comparer<EntityKey>.Create((x, y) => Row(x).CompareTo(Row(y)));
 

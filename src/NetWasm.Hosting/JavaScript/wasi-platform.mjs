@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { disposable } from "./disposable-promise.mjs";
 import { readInputSource, validateInputSource } from "./input-source.mjs";
 import { dropGuestStream, validateOutputSink, writeStreamToSink } from "./output-sink-stream.mjs";
 
@@ -19,7 +20,6 @@ const nanosecondsPerMillisecond = 1_000_000;
 const exitBrand = Symbol.for("netwasm.wasi.exit");
 // The keys a component runtime disposes a discarded host result by: Symbol.dispose where the
 // engine has it, and the registered symbol jco's runtime uses where it does not.
-const disposeKeys = [Symbol.dispose, Symbol.for("dispose")].filter(key => typeof key === "symbol");
 
 // A guest's wasi:cli/exit call: the host unwinds the guest and completes the execution
 // with the status code.
@@ -79,8 +79,7 @@ export function createWasiPlatform(services) {
         }
         settle?.();
       };
-      for (const key of disposeKeys) waiting[key] = dispose;
-      return waiting;
+      return disposable(waiting, dispose);
     };
 
     // Every read-via-stream reads the same standard input, opened on the guest's first read.

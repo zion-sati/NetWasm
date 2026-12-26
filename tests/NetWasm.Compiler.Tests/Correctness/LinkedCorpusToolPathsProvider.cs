@@ -9,6 +9,7 @@ internal sealed record LinkedCorpusToolEnvironment(
     string? WasmToolsPath,
     string? Collector = null,
     string? GcStress = null,
+    string? CheckMemory = null,
     string? BashPath = null);
 
 // What each linked collector gives a fixture. Bump never collects, finalizes or
@@ -54,13 +55,23 @@ internal sealed class LinkedCorpusToolPathsProvider(
             "1" => true,
             _ => throw new InvalidOperationException("NETWASM_CORPUS_GC_STRESS must be 0 or 1"),
         };
+        // NETWASM_CORPUS_CHECK_MEMORY=1 compiles every fixture in the checked mode's Memory setting, whose check only the
+        // stress runtime has.
+        gcStress |= environment.CheckMemory switch
+        {
+            null or "" or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("NETWASM_CORPUS_CHECK_MEMORY must be 0 or 1"),
+        };
         if (gcStress && collector == "bump")
         {
-            throw new InvalidOperationException("NETWASM_CORPUS_GC_STRESS requires a collecting collector");
+            throw new InvalidOperationException(
+                "NETWASM_CORPUS_GC_STRESS and NETWASM_CORPUS_CHECK_MEMORY require a collecting collector");
         }
         return new(
             emsdk,
             Path.Combine(emsdk, "upstream", "bin", "wasm-merge"),
+            Path.Combine(emsdk, "upstream", "bin", "wasm-ctor-eval"),
             Path.Combine(emsdk, "upstream", "bin", "wasm-opt"),
             wasmTools,
             node,

@@ -10,8 +10,8 @@ const [repository, target, manifestPath, modulePath, responsePath, callbackName]
 assert.ok(repository && (target === "wasm32" || target === "wasm64"));
 assert.ok(manifestPath && modulePath && responsePath && callbackName);
 
-const { instantiateNetWasm } = await import(
-  pathToFileURL(`${repository}/src/NetWasm.Runtime/browser-host.mjs`));
+const { openLinkedModule } = await import(
+  pathToFileURL(`${repository}/tests/NetWasm.Runtime.Tests/linked-module-host.mjs`));
 const { createRuntimeContractImports } = await import(
   pathToFileURL(`${repository}/tests/NetWasm.Runtime.Tests/runtime-contract-imports.mjs`));
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
@@ -23,14 +23,14 @@ assert(!imports.some(value => value.module === "wasi_snapshot_preview1" ||
 
 let managed;
 const events = [];
-managed = await instantiateNetWasm({
+managed = await openLinkedModule({
   module,
   manifest,
   runtimeModules: createRuntimeContractImports(
     target,
     () => managed.instance.exports.memory,
   ),
-  managedExceptionReporting: { reportImmediate: event => events.push(event) },
+  reportImmediate: event => events.push(event),
 });
 try {
   assert.throws(() => managed.instance.exports[callbackName](11), WebAssembly.RuntimeError);

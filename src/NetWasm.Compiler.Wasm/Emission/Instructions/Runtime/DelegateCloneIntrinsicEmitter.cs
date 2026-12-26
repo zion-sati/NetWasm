@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -19,20 +20,19 @@ internal sealed class DelegateCloneIntrinsicEmitter(
     IRuntimeObjectLayout objects,
     IRuntimeImportResolver runtimeImports,
     IImplicitExceptionEmitter exceptions,
-    IKeyedDispatchEmitter keyedDispatch) : IRuntimeIntrinsicEmitter
+    IKeyedDispatchEmitter keyedDispatch,
+    IProgramNumberOrderer numbers) : IRuntimeIntrinsicEmitter
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var source = request.Local(0, CliValueKind.ManagedReference);
         var delegates = request.Instruction.Target.DelegateTypes.Read()
             .Select(type => types.GetObjectLayout(type))
-            .Select(layout => (Id: layout.TypeId, layout.Size))
-            .Distinct()
-            .OrderBy(entry => entry.Id)
-            .ToArray();
+            .Select(layout => (Id: layout.TypeId, layout.Size));
         var runs = new List<(KeyRange Range, int Size)>();
-        foreach (var (id, size) in delegates)
+        foreach (var ((id, size), step) in numbers.Order(delegates, static entry => entry.Id))
         {
+            if (step == NumberStep.Same) continue;
             if (runs.Count != 0 && runs[^1].Size == size)
             {
                 runs[^1] = (runs[^1].Range with { High = id }, size);
@@ -46,7 +46,7 @@ internal sealed class DelegateCloneIntrinsicEmitter(
         WriteLocalGet(code, source);
         WriteI32Load(code, 0);
         WriteLocalSet(code, typeIdLocal);
-        keyedDispatch.Emit(code, new(
+        keyedDispatch.Emit(code, new KeyedDispatch(
             typeIdLocal,
             wide: false,
             [.. runs.Select(run => run.Range)],

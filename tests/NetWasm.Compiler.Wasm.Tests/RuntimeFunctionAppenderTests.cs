@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -22,7 +23,7 @@ public sealed class RuntimeFunctionAppenderTests
         var result = appender.Append(functions, 4, [],
             ImmutableDictionary<int, int>.Empty, null,
             TestRuntimeInitialization.Create(256), WasmEntryPointProfile.None,
-            null, new Dictionary<string, int>(), new FixedFunctionIndexResolver(), boundaries);
+            false, null, new Dictionary<string, int>(), new FixedFunctionIndexResolver(), boundaries);
 
         Assert.Equal(2, functions.Count);
         Assert.Equal(4, result.FilterDispatcherIndex);
@@ -36,7 +37,7 @@ public sealed class RuntimeFunctionAppenderTests
             ImmutableDictionary<int, int>.Empty,
             new FakeProgram().GetMethod(EmitterTestSupport.EntryKey),
             TestRuntimeInitialization.Create(256), WasmEntryPointProfile.None,
-            null, new Dictionary<string, int>(), new FixedFunctionIndexResolver(), boundaries));
+            false, null, new Dictionary<string, int>(), new FixedFunctionIndexResolver(), boundaries));
         Assert.Equal(before, functions.Count);
     }
 
@@ -76,6 +77,7 @@ public sealed class RuntimeFunctionAppenderTests
             method,
             TestRuntimeInitialization.Create(256),
             entryPointProfile,
+            hasFinalizers,
             null,
             new Dictionary<string, int>(),
             new FixedFunctionIndexResolver(),
@@ -86,7 +88,6 @@ public sealed class RuntimeFunctionAppenderTests
             result.FilterDispatcherIndex,
             result.FinalizerDispatcherIndex,
             result.EntryPointIndex));
-        Assert.Equal(hasFinalizers, result.HasFinalizers);
         Assert.Equal(expectedBoundaryCount, boundaries.Count);
         Assert.Equal(hasFinalizers, entries.HasFinalizers);
         Assert.Equal(entryPointProfile == WasmEntryPointProfile.Process,
@@ -109,28 +110,28 @@ public sealed class RuntimeFunctionAppenderTests
 
         Assert.Throws<ArgumentNullException>(() => appender.Append(
             null!, 0, filters, filterIndices, method, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, helpers, functionIndices, boundaries));
+            WasmEntryPointProfile.Process, false, null, helpers, functionIndices, boundaries));
         Assert.Throws<ArgumentOutOfRangeException>(() => appender.Append(
             functions, -1, filters, filterIndices, method, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, helpers, functionIndices, boundaries));
+            WasmEntryPointProfile.Process, false, null, helpers, functionIndices, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
             functions, 0, filters, null!, method, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, helpers, functionIndices, boundaries));
+            WasmEntryPointProfile.Process, false, null, helpers, functionIndices, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
             functions, 0, filters, filterIndices, null!, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, helpers, functionIndices, boundaries));
+            WasmEntryPointProfile.Process, false, null, helpers, functionIndices, boundaries));
         Assert.Throws<ArgumentOutOfRangeException>(() => appender.Append(
             functions, 0, filters, filterIndices, method, TestRuntimeInitialization.Create(-1),
-            WasmEntryPointProfile.Process, null, helpers, functionIndices, boundaries));
+            WasmEntryPointProfile.Process, false, null, helpers, functionIndices, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
             functions, 0, filters, filterIndices, method, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, null!, functionIndices, boundaries));
+            WasmEntryPointProfile.Process, false, null, null!, functionIndices, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
             functions, 0, filters, filterIndices, method, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, helpers, null!, boundaries));
+            WasmEntryPointProfile.Process, false, null, helpers, null!, boundaries));
         Assert.Throws<ArgumentNullException>(() => appender.Append(
             functions, 0, filters, filterIndices, method, TestRuntimeInitialization.Create(0),
-            WasmEntryPointProfile.Process, null, helpers, functionIndices, null!));
+            WasmEntryPointProfile.Process, false, null, helpers, functionIndices, null!));
     }
 
     [Fact]
@@ -188,6 +189,7 @@ public sealed class RuntimeFunctionAppenderTests
             method,
             TestRuntimeInitialization.Create(0),
             WasmEntryPointProfile.Process,
+            false,
             binding,
             helperIndices,
             new FixedFunctionIndexResolver(),
@@ -255,6 +257,7 @@ public sealed class RuntimeFunctionAppenderTests
             method,
             TestRuntimeInitialization.Create(0),
             WasmEntryPointProfile.Process,
+            false,
             binding,
             helperIndices,
             new FixedFunctionIndexResolver(),
@@ -365,6 +368,7 @@ public sealed class RuntimeFunctionAppenderTests
 
         public byte[] Emit(
             FinalizerDispatchPlan[] finalizableTypes,
+            RuntimeImportSelection runtimeImports,
             IFunctionIndexResolver functionIndices)
         {
             TypeIds = [.. finalizableTypes.Select(type => type.TypeId)];
@@ -450,6 +454,8 @@ public sealed class RuntimeFunctionAppenderTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

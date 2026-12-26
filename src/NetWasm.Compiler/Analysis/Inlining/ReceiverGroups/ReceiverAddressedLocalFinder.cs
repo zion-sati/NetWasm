@@ -4,17 +4,20 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Inlining.Requests;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Inlining.ReceiverGroups;
 
 // The locals of a body whose address the body takes only as the receiver of a value type's instance call, or to read,
-// store or clear its fields in place (ldfld, stfld and initobj on the address). While one of those calls stays a call
-// the local lives in memory; once every one is inlined the local splits into plain locals, so the calls are weighed
-// together (ManagedInliningRequest.ReceiverCalls).
-internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receivers) : IReceiverAddressedLocalFinder
+// store or clear its fields in place (ldfld, stfld and initobj on the address), or drops, as an inlined call's null check
+// does. While one of those calls stays a call the local lives in memory; once every one is inlined the local splits into
+// plain locals, so the calls are weighed together (ManagedInliningRequest.ReceiverCalls).
+internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receivers, ILoopConditionCallDecider loopConditions)
+    : IReceiverAddressedLocalFinder
 {
     private readonly IReceiverLocalReader _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
+    private readonly ILoopConditionCallDecider _loopConditions = loopConditions ?? throw new ArgumentNullException(nameof(loopConditions));
 
     public ImmutableDictionary<int, LocalReceiverCalls> Find(StackSlotProducers producers)
     {
@@ -25,7 +28,8 @@ internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receiver
             return ImmutableDictionary<int, LocalReceiverCalls>.Empty;
         }
         var instructions = producers.Body.Instructions;
-        var calls = new Dictionary<int, List<(CilInstruction Call, MethodInstanceModel Method)>>();
+        var loops = LoopSpans.Of(producers.Body);
+        var calls = new Dictionary<int, List<LocalReceiverCall>>();
         for (var index = 0; index < instructions.Length; index++)
         {
             if (index > 0 && instructions[index - 1].Operation == CilOperation.Constrained ||
@@ -37,7 +41,11 @@ internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receiver
             {
                 calls[local] = received = [];
             }
-            received.Add((instructions[index], ((CilOperand.MethodInstance)instructions[index].Operand).Value));
+            received.Add(new(instructions[index], ((CilOperand.MethodInstance)instructions[index].Operand).Value)
+            {
+                InLoop = LoopSpans.Contain(loops, instructions[index].Offset),
+                ConditionsLoop = _loopConditions.ConditionsLoop(producers.Body, index),
+            });
         }
         var locals = ImmutableDictionary.CreateBuilder<int, LocalReceiverCalls>();
         foreach (var (local, received) in calls)
@@ -50,7 +58,7 @@ internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receiver
         return locals.ToImmutable();
     }
 
-    // The addresses taken of each local, less those a field access or initobj consumes in place.
+    // The addresses taken of each local, less those a field access or initobj consumes in place or a pop drops.
     private static Dictionary<int, int> AddressesPassedOn(StackSlotProducers producers)
     {
         var instructions = producers.Body.Instructions;
@@ -65,10 +73,10 @@ internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receiver
         if (addresses.Count == 0) return addresses;
         for (var index = 0; index < instructions.Length; index++)
         {
-            // The address is the top operand of ldfld and initobj, and the one below the value of stfld.
+            // The address is the top operand of ldfld, initobj and pop, and the one below the value of stfld.
             var below = instructions[index].Operation switch
             {
-                CilOperation.LoadField or CilOperation.InitializeObject => 1,
+                CilOperation.LoadField or CilOperation.InitializeObject or CilOperation.Pop => 1,
                 CilOperation.StoreField => 2,
                 _ => 0,
             };

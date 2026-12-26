@@ -48,6 +48,7 @@ public sealed class MetadataCompilationLease : IMetadataCompilationLease
             referenceAssemblyAliases)
         {
             OriginalContractAssemblies = originalContracts,
+            EntryAssemblyTokens = entryAssembly.Tokens,
         };
     }
 

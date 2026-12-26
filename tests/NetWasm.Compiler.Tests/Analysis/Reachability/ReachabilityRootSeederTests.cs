@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Reachability;
@@ -44,6 +45,22 @@ public sealed class ReachabilityRootSeederTests
         Assert.Empty(_closure.Ledger.ImplicitExceptions);
     }
 
+    // A program that runs may hold objects of a type that no method makes any more.
+    [Fact]
+    public void AnAllocatedTypeKeepsItsFinalizer()
+    {
+        var (_, plain) = World.Define("Test.Plain");
+        var (key, finalized) = World.Define("Test.Finalized", 0, "Finalize");
+        var finalizer = new MethodInstanceModel(Method("Finalize", "Test.Finalized"), finalized, [], MethodSignatureModel.Create(CliValueKind.Void));
+        World.Finalizers.Add(finalized, finalizer);
+
+        Seeder().Seed(_closure.Session, null, ReachabilityRoots.Empty with { AllocatedTypes = [plain, finalized] }, []);
+
+        Assert.Equal([KeyValuePair.Create(finalized, finalizer)], _closure.Ledger.Finalizers);
+        Assert.Equal(["Finalize"], _closure.Ledger.Pending.Select(method => method.Definition.Name));
+        Assert.Contains(key, _closure.Ledger.Types);
+    }
+
     [Fact]
     public void SeedsNothingWithoutRoots()
     {
@@ -83,7 +100,7 @@ public sealed class ReachabilityRootSeederTests
 
         Assert.True(_closure.Ledger.ImplicitExceptions.SetEquals([ManagedExceptionKind.JSException, ManagedExceptionKind.OutOfMemory]));
         Assert.True(_closure.Ledger.AllocatedTypes.SetEquals([Identity($"{JavaScript}.JSException"), Identity("System.OutOfMemoryException")]));
-        Assert.DoesNotContain(World.FindType("System.Array").Key, _closure.Ledger.Types);
+        Assert.DoesNotContain(World.FindType("System.Array", "a test").Key, _closure.Ledger.Types);
     }
 
     [Fact]
@@ -93,7 +110,7 @@ public sealed class ReachabilityRootSeederTests
         var hostObject = Identity($"{JavaScript}.JSObject");
         Export(isJavaScript: true, Void, hostObject, hostObject);
 
-        Assert.Contains(World.FindType($"{JavaScript}.JSObject").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType($"{JavaScript}.JSObject", "a test").Key, _closure.Ledger.Types);
         Assert.Contains(hostObject, _closure.Ledger.AllocatedTypes);
     }
 
@@ -105,8 +122,8 @@ public sealed class ReachabilityRootSeederTests
 
         Assert.Contains(Bytes, _closure.Ledger.ConstructedTypes);
         Assert.Contains(Bytes, _closure.Ledger.AllocatedTypes);
-        Assert.Contains(World.FindType("System.Array").Key, _closure.Ledger.Types);
-        Assert.Contains(World.FindType("System.Byte").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType("System.Array", "a test").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType("System.Byte", "a test").Key, _closure.Ledger.Types);
     }
 
     [Fact]
@@ -115,7 +132,7 @@ public sealed class ReachabilityRootSeederTests
         DefineBoundary();
         Export(isJavaScript: true, Identity($"{JavaScript}.JSObject"), Int32);
 
-        Assert.Contains(World.FindType($"{JavaScript}.JSObject").Key, _closure.Ledger.Types);
+        Assert.Contains(World.FindType($"{JavaScript}.JSObject", "a test").Key, _closure.Ledger.Types);
         Assert.Empty(_closure.Ledger.AllocatedTypes);
         Assert.Empty(_closure.Ledger.ImplicitExceptions);
     }
@@ -166,9 +183,9 @@ public sealed class ReachabilityRootSeederTests
     }
 
     private MethodDefinitionModel Method(string name, string type = "Test.Program") =>
-        World.FindType(type).Methods.Select(World.GetMethod).Single(method => method.Name == name);
+        World.FindType(type, "a test").Methods.Select(World.GetMethod).Single(method => method.Name == name);
 
-    private CliTypeIdentity Identity(string fullName) => World.GetTypeIdentity(World.FindType(fullName).Key);
+    private CliTypeIdentity Identity(string fullName) => World.GetTypeIdentity(World.FindType(fullName, "a test").Key);
 
     private ReachabilityRootSeeder Seeder() => new(World, World, World, World);
 }

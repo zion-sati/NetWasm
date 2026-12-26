@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
+using System.Reflection.Metadata.Ecma335;
+
+namespace NetWasm.Compiler.Metadata.Inputs.Definitions;
+
+internal sealed class KeptDefinitionReader : IKeptDefinitionReader
+{
+    private readonly IOrdinalOwnerFinderFactory _owners;
+    private readonly IImageDefinitionReader _definitions;
+    private readonly IDefinitionNameReader _names;
+    private readonly IObjectFieldFingerprinter _objectFields;
+
+    public KeptDefinitionReader(IOrdinalOwnerFinderFactory owners, IImageDefinitionReader definitions, IDefinitionNameReader names,
+        IObjectFieldFingerprinter objectFields)
+    {
+        _owners = owners ?? throw new ArgumentNullException(nameof(owners));
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _names = names ?? throw new ArgumentNullException(nameof(names));
+        _objectFields = objectFields ?? throw new ArgumentNullException(nameof(objectFields));
+    }
+
+    public FrozenDictionary<DefinitionIdentity, KeptDefinition> Read(ManagedAssembly assembly, AssemblyInputDetail? last)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        // A compile by its image's tokens starts anew: the last one's may name other definitions now.
+        var kept = last is null || assembly.Tokens.AreImages
+            ? new Dictionary<DefinitionIdentity, KeptDefinition>()
+            : new Dictionary<DefinitionIdentity, KeptDefinition>(last.Definitions);
+        foreach (var (imageToken, definition) in _definitions.Read(assembly.Reader,
+            _owners.Create(assembly.PortableExecutableReader, assembly.Reader)))
+        {
+            var handle = MetadataTokens.EntityHandle(imageToken);
+            var name = assembly.Names.Of(handle, _names.Read(assembly.Reader, handle).Name);
+            var token = assembly.Tokens.OfImage(imageToken);
+            kept[definition.Identity] = new(token, name.StartsWith('<') ? name : null,
+                _objectFields.Fingerprint(assembly, handle, definition.Shape.Shape))
+            {
+                Annotations = definition.Shape.Annotations,
+                IsBesideObject = assembly.Fields.TryGetValue(token, out var field) && field.IsBesideObject,
+            };
+        }
+        return kept.ToFrozenDictionary();
+    }
+}

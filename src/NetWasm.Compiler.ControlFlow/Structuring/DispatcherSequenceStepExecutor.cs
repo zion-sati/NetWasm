@@ -139,6 +139,8 @@ internal sealed class DispatcherSequenceStepExecutor(
         {
             retainedActiveBlocks = _activeBlockRetention.Select(state, loop);
         }
+        // A break may have built the condition exit's code as its own copy: the loop's natural way out still needs it.
+        var retainedForExit = retainedActiveBlocks.Union(loop.ConditionExitComponent);
         var target = state.Graph.Successors[condition][0];
         var branchSelectsBody = loop.CoreComponent.Contains(target);
         // CreateLoop establishes that the condition has a conditional branch
@@ -195,7 +197,7 @@ internal sealed class DispatcherSequenceStepExecutor(
                 _allowedBlocks.Clip(
                     loop.ConditionExitComponent.Within(allowed),
                     activeBlocks,
-                    retainedActiveBlocks),
+                    retainedForExit),
                 []));
             regions.Add(new StructuredLoopDraft(
                 conditionBlock,
@@ -251,7 +253,7 @@ internal sealed class DispatcherSequenceStepExecutor(
                 _allowedBlocks.Clip(
                     loop.ConditionExitComponent.Within(allowed),
                     activeBlocks,
-                    retainedActiveBlocks),
+                    retainedForExit),
                 []));
             regions.Add(new StructuredPostTestLoopDraft(
                 loopBody,

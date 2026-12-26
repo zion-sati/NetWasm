@@ -61,6 +61,17 @@ namespace System.Runtime.InteropServices
             }
         }
 
+        // A hot-reload build's patch calls this with the names of the types an edit adds, in the format of the type-symbols
+        // file. The compiler keeps it in no other program. One whose host mounted no file reads type#<id> of them all.
+        internal static void AddTypeSymbols(nint file, int length)
+        {
+            LoadTypeSymbols();
+            if (TypeSymbols.Installed is { } installed)
+            {
+                TypeSymbols.Install(new SymbolSidecarMerger().Merge(installed, new ReadOnlySpan<byte>((void*)file, length)));
+            }
+        }
+
         internal static void LoadMethodSymbols()
         {
             if (!PlatformWorld.ProvidesWasi() || !PlatformWorld.ImportsEventLoop())

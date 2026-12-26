@@ -368,11 +368,16 @@ public sealed class ArrayAddressInductionCorpusTests(CorrectnessTestRunner runne
     // The loops each level rewrites, the helpers' fill loops among them. ForeachLocal, SumDownShorts, Gated and
     // BreakAtLength catch the null array's exception, so they hold a protected region. Element range versioning copies
     // BreakAtLengthCore's loop behind a test that its array is not null and holds the loop's range; only that copy is
-    // rewritten, and a null array runs the other. GatedCore's loop with its two-part condition is not a candidate, and
-    // SkipsTheUpdate's `continue` skips the update, so neither is rewritten. At O3 the unroller and loop versioning have
+    // rewritten, and a null array runs the other. GatedCore compares its index with the array's length right before each
+    // read, which proves the read: at O3 its copy for an array that is not null is rewritten, and at Oz neither copy is.
+    // SkipsTheUpdate's `continue` skips the update, so it is not rewritten. At O3 the unroller and loop versioning have
     // already reshaped AddOne's, Doubles', ForeachField's, Longs', Shorts' and SumUpThenAllocate's loops.
     private static string[] Expected(FinalWasmOptimization optimization) => optimization == FinalWasmOptimization.O3
-        ? ["BreakAtLengthCore", "DescendingThenCollect", "Ints", "LargeStepThenCollect", "Neighbors", "StepByTwo", "SumDown", "SumDownShortsCore", "SumUp"]
+        ?
+        [
+            "BreakAtLengthCore", "DescendingThenCollect", "GatedCore", "Ints", "LargeStepThenCollect", "Neighbors", "StepByTwo", "SumDown",
+            "SumDownShortsCore", "SumUp",
+        ]
         :
         [
             "AddOne", "BreakAtLengthCore", "DescendingThenCollect", "Doubles", "ForeachField", "Ints", "LargeStepThenCollect", "Longs", "Neighbors", "Shorts",

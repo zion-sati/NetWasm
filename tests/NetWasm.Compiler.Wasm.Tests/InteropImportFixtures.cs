@@ -46,7 +46,7 @@ internal static class InteropImportFixtures
 
     // A host callback whose target takes the given parameters.
     public static HostCallbackDeclaration Callback(params CliTypeIdentity[] parameters) =>
-        new(Key(0x06000030), 0, Instance(Method(0x06000041, VoidType, parameters)), "callback");
+        new(Key(0x06000030), 0, Instance(Method(0x06000041, VoidType, parameters)));
 
     // A request of the given imports, callbacks and exports; each export is a method of the given result and parameters.
     public static WasmEmissionRequest Request(

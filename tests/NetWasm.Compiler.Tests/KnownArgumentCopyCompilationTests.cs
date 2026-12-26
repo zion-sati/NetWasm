@@ -63,31 +63,37 @@ public sealed class KnownArgumentCopyCompilationTests
         }
         """;
 
-    // The whole-program reductions go on to fold each Guarded copy's call to its answer (-1, and 4 from the Square the
-    // call allocates), so only the Total copies stay; without inlining and constant arguments, the Guarded copies do too.
+    // Without inlining and constant arguments every copy stays. With them the whole-program reductions fold each Guarded
+    // copy's call to its answer (-1, and 4 from the Square the call allocates), and Total comes into Run at every level, as
+    // it takes a shape made for it, so the shape becomes locals.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, false)]
     [InlineData(FinalWasmOptimization.O1, true)]
     [InlineData(FinalWasmOptimization.O3, false)]
     [InlineData(FinalWasmOptimization.Os, false)]
     [InlineData(FinalWasmOptimization.Oz, false)]
-    public void TheCopyingPresetsCallCopiesWithTheValuesFixed(FinalWasmOptimization optimization, bool guardedCopiesStay)
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void TheCopyingPresetsCallCopiesWithTheValuesFixed(FinalWasmOptimization optimization, bool copiesOnly)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, optimization, overrides: guardedCopiesStay
+        var result = Compile(assets, optimization, overrides: copiesOnly
             ? KnownConstantCopyCompilationTests.CopiesOnly
             : null);
         var copies = Copies(result);
 
         Assert.Equal(
-            [
-                .. guardedCopiesStay
-                    ? ["EntryPoint::Guarded[0=exact:Fixture::Square]", "EntryPoint::Guarded[0=null]"]
-                    : Array.Empty<string>(),
-                "EntryPoint::Total[0=exact:Fixture::Circle]",
-                "EntryPoint::Total[0=exact:Fixture::Square]",
-            ],
+            copiesOnly
+                ?
+                [
+                    "EntryPoint::Guarded[0=exact:Fixture::Square]", "EntryPoint::Guarded[0=null]",
+                    "EntryPoint::Total[0=exact:Fixture::Circle]", "EntryPoint::Total[0=exact:Fixture::Square]",
+                ]
+                : Array.Empty<string>(),
             copies.Keys.Where(static name => !name.Contains("=delegate:", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        var run = Assert.Single(result.Program.Methods.Values, static body => body.Method.Definition.Name == "Run").Body;
+        Assert.Equal(copiesOnly, run.Instructions.Any(static instruction =>
+            instruction.Operation == CilOperation.NewObject &&
+            instruction.Operand is CilOperand.MethodInstance { Value.DeclaringType.FullName: "Square" or "Circle" }));
         foreach (var (name, body) in copies)
         {
             Assert.DoesNotContain(body.Instructions, instruction =>
@@ -99,9 +105,8 @@ public sealed class KnownArgumentCopyCompilationTests
     }
 
     // Each Repeat copy fixes its delegate, the two C# caches included: its Invoke calls Tripled or Doubled directly, and
-    // each lambda directly with the delegate's target (the closure, or the cache's instance) as its this. The inliner goes
-    // on to inline the call, after which only the closure's lambda reads its instance: the cache's lambda reads nothing
-    // from it, so the read of the delegate's target is dead and goes, which it does not with dead values switched off.
+    // each lambda directly. The closure's lambda takes the delegate's target, the closure, as its this. The cache's lambda
+    // never reads its this, so the delegate's target is not read for it, at any setting.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled, ManagedDeadValueElimination.Auto)]
@@ -131,9 +136,7 @@ public sealed class KnownArgumentCopyCompilationTests
             Assert.Equal(inlining == ManagedMethodInlining.Disabled, body.Instructions.Any(instruction =>
                 instruction.Operation == CilOperation.Call &&
                 instruction.Operand is CilOperand.MethodInstance { Value: var method } && method.CanonicalName == bound.Method.CanonicalName));
-            var readsTarget = !bound.Method.Definition.IsStatic && (inlining == ManagedMethodInlining.Disabled ||
-                deadValues == ManagedDeadValueElimination.Disabled ||
-                bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true);
+            var readsTarget = bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true;
             Assert.Equal(readsTarget, body.Instructions.Any(static instruction => instruction.Operation == CilOperation.LoadField));
         }
         Assert.Equal(280, CompilerTestSupport.ExecuteWithNode(result.ApplicationModule, assets.Directory, 5));
@@ -303,7 +306,9 @@ public sealed class KnownArgumentCopyCompilationTests
         Assert.Equal(2, counts.Length);
         Assert.Contains(counts, static copy => copy.Key == "EntryPoint::Count[2=null]");
         Assert.Contains(counts, static copy => copy.Key.EndsWith("StringEqualityComparer]", StringComparison.Ordinal));
-        var sequences = copies.Where(static copy => copy.Key.Contains("::SequenceEqual[2=null]", StringComparison.Ordinal)).ToArray();
+        // LINQ's also tests its sources for ICollection, which their declared types answer, so its copies fix that too.
+        var sequences = copies.Where(static copy => copy.Key.Contains("::SequenceEqual[", StringComparison.Ordinal) &&
+            copy.Key.EndsWith("2=null]", StringComparison.Ordinal)).ToArray();
         Assert.Contains(sequences, static copy => copy.Key.StartsWith("System.MemoryExtensions::", StringComparison.Ordinal));
         Assert.Contains(sequences, static copy => copy.Key.StartsWith("System.Linq.Enumerable::", StringComparison.Ordinal));
         Assert.All([.. counts, .. sequences], static copy => Assert.DoesNotContain(copy.Value.Instructions, static instruction =>

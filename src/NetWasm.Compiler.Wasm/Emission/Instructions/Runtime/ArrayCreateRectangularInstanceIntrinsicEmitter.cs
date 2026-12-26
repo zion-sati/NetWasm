@@ -3,8 +3,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -22,7 +25,8 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
     IRootPublicationEmitter roots,
     IAddressInstructionEmitter addresses,
     IRectangularArrayFailureEmitter failures,
-    IKeyedDispatchEmitter keyedDispatch) : IRuntimeIntrinsicEmitter
+    IKeyedDispatchEmitter keyedDispatch,
+    IProgramNumberOrderer numbers) : IRuntimeIntrinsicEmitter
 {
     // By failure (IRectangularArrayFailureEmitter). CoreLib throws for a negative length before it calls.
     private static readonly ManagedExceptionKind[] Failures =
@@ -51,7 +55,7 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64Or));
         Set(code, key);
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber ElementType, int Rank, Action Emit)>();
         foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
         {
             if (descriptor.Type.Shape != CliTypeShape.Array || descriptor.Type.ContainsGenericParameters)
@@ -61,7 +65,7 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
             if (element.StackKind == CliValueKind.ManagedReference)
                 continue;
             var typeId = types.GetObjectLayout(element).TypeId;
-            cases.Add(((long)typeId << 32 | (uint)descriptor.Type.ArrayRank, () =>
+            cases.Add((typeId, descriptor.Type.ArrayRank, () =>
             {
                 Get(code, request.Local(3, CliValueKind.I4));
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.If,
@@ -81,7 +85,15 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(key, true, cases, () => { }));
+        var ordered = new List<(ProgramNumber ElementType, int Rank, Action Emit)>();
+        foreach (var (item, step) in numbers.Order(cases.OrderBy(static item => item.Rank), static item => item.ElementType))
+        {
+            // Of the cases with one key the first is taken.
+            if (step != NumberStep.Same || ordered[^1].Rank != item.Rank) ordered.Add(item);
+        }
+        keyedDispatch.Emit(code, new KeyedDispatch(key, wide: true,
+            [.. ordered.Select(static item => new KeyRange(DispatchKey.UpperHalf(item.ElementType, (uint)item.Rank)))],
+            index => ordered[index].Emit(), () => { }));
     }
 
     private void Allocate(
@@ -89,15 +101,15 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
         IWasmInstructionWriter code,
         ConstructedTypeDescriptorLayout descriptor,
         CliTypeIdentity element,
-        int elementTypeId,
+        ProgramNumber elementTypeId,
         int rank,
         RuntimeImportSymbol import)
     {
         // The element is a value: an array of references is the shared array of its rank.
         Get(code, rank);
         Get(code, request.Local(2, CliValueKind.NativeInt));
-        I32(code, descriptor.TypeId);
-        I32(code, elementTypeId);
+        code.Write(WasmInstruction.Constant(descriptor.TypeId, wide: false));
+        code.Write(WasmInstruction.Constant(elementTypeId, wide: false));
         I32(code, values.GetValueLayout(element).Size);
         I32(code, 0);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,

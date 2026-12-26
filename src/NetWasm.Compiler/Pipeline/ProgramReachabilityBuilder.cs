@@ -152,7 +152,7 @@ internal sealed class ProgramReachabilityBuilder(
             methodInstances,
             symbols);
 
-        var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods);
+        var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods, preparation.OptimizationSettings.RelaxedSimd);
         // The answers the fact reducers give, which a partition analysis is held to (IProgramFactRecorder).
         var facts = _programFacts.Create(stubs?.HeldFacts);
         var analyzed = _analyzers.Create(
@@ -178,6 +178,7 @@ internal sealed class ProgramReachabilityBuilder(
             preparation.ReceiverFlowAuditFailure,
             preparation.VerifiesRoundReuse,
             preparation.ClosureOrderSeed,
+            preparation.AuditsValueSets,
             facts).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,

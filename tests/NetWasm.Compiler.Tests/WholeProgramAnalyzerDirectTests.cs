@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.GenericCycles;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -580,7 +581,7 @@ public sealed class WholeProgramAnalyzerDirectTests
         var fixture = new ClosureFixture();
         fixture.CreateBuilder();
 
-        Assert.Equal(27, fixture.Constructions.Count);
+        Assert.Equal(28, fixture.Constructions.Count);
         foreach (var (type, arguments) in fixture.Constructions)
         {
             var constructor = Assert.Single(type.GetConstructors());
@@ -1129,7 +1130,7 @@ public sealed class WholeProgramAnalyzerDirectTests
             Constructions.Clear();
             var sessions = Make<ReachabilitySessionFactory>(
                 ledgers,
-                new GenericCycleSessionFactory(typeFinder, methods, methodInstances, symbols, new NoCalleeBodies()),
+                new GenericCycleSessionFactory(typeFinder, methods, methodInstances, symbols, new NamedParameterReader(new NoCalleeBodies())),
                 new SynchronousReachableMethodAnalysisSessionFactory(
                     methodAnalyzer,
                     new RecordingReachableMethodBatchObserver()),
@@ -1151,7 +1152,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)));
+                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)),
+                false);
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
                 typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
             var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities);
@@ -1181,8 +1183,9 @@ public sealed class WholeProgramAnalyzerDirectTests
                         VerifiesRoundReuse),
                     UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
-                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
-                    new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
+                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution),
+                    Make<MemberDispatchTargetExpander>(_dispatchTargets,
+                        new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics()), new NoSharedObjectDispatch())),
                 Make<TypeFactsReachabilityExpander>(typeFacts, typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
             return Make<ReachabilityClosureBuilder>(
@@ -1198,7 +1201,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 new NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser(hasProcess: false,
                     new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0,
                     growth: 0,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
+                NetWasm.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
                 new TypeDispatchReceiverFlows(),
                 FoldedTypes is { } folded ? new FixedTypeSwitchFolds(folded) : new NoTypeSwitchFolds(),
                 TypeSwitchCheck ?? new NetWasm.Compiler.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzer(typeFacts));
@@ -1341,7 +1344,7 @@ public sealed class WholeProgramAnalyzerDirectTests
 
     private sealed class FixedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             Key(fullName),
             fullName.Contains('.') ? fullName[..fullName.LastIndexOf('.')] : "",
             fullName.Contains('.') ? fullName[(fullName.LastIndexOf('.') + 1)..] : fullName,
@@ -1855,7 +1858,7 @@ internal sealed class TypeDispatchReceiverFlows : NetWasm.Compiler.Analysis.Rece
     public NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow Create(ReachabilityLedger ledger,
         MethodDefinitionModel? entryPoint, IEnumerable<ProgramExport> exports, ReachabilityRoots roots) =>
         NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.Replay(
-            new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
+            new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
                 new Dictionary<string, NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.MethodCalls>()),
             static (_, _) => false, ledger,
             NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall,

@@ -31,8 +31,14 @@
                       BuildReference="true"
                       PrivateAssets="all" />
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Its generator writes the activations of the services this project registers, and NuGet gives a package's generators
+         only to the projects that reference the package themselves. -->
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Build.Utilities.Core"
                       PrivateAssets="all"

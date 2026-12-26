@@ -11,6 +11,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -37,6 +38,7 @@ internal ref struct UnitFingerprintBuilder
     private Stage _stage;
     private int _staged;
     private XxHash128? _hash;
+    private ImmutableArray<ProgramNumber>.Builder? _numbers;
 
     // A type test site's matching types and a dispatch site's targets, fingerprinted once for each array: every site
     // testing one target, or dispatching through one slot use, shares its array, and adding the members again for each
@@ -59,6 +61,15 @@ internal ref struct UnitFingerprintBuilder
         if (_staged > StageLength - sizeof(long)) Flush();
         BinaryPrimitives.WriteInt64LittleEndian(((Span<byte>)_stage)[_staged..], value);
         _staged += sizeof(long);
+    }
+
+    // A number the program may move: what it is of and whether there is one are content, which one it is is kept apart.
+    public void Add(ProgramNumber number)
+    {
+        Add((int)number.Kind);
+        Add(number.IsNone);
+        Add(number.Offset);
+        (_numbers ??= ImmutableArray.CreateBuilder<ProgramNumber>(1)).Add(new(number.Kind, number.Value));
     }
 
     public void Add(string? value)
@@ -109,6 +120,15 @@ internal ref struct UnitFingerprintBuilder
     public void Add(MethodInstanceModel? method) => Add(method?.CanonicalName);
 
     public void Add(FieldInstanceModel? field) => Add(field?.CanonicalName);
+
+    public void Add(WasmFunctionImport import)
+    {
+        Add(import.Module);
+        Add(import.Name);
+        Add(import.Type.Parameters.Length);
+        foreach (var parameter in import.Type.Parameters) Add((int)parameter);
+        Add((int)import.Type.Result);
+    }
 
     public void Add(EntityKey key)
     {
@@ -349,6 +369,7 @@ internal ref struct UnitFingerprintBuilder
         Add(site.Declaration.CanonicalName);
         Add(site.SharesObjectDispatch);
         Add(site.PreciseTargets);
+        Add(site.OpenReceivers);
         Add(s_targets.GetValue(
             ImmutableCollectionsMarshal.AsArray(site.Targets) ??
                 throw new ArgumentException("A dispatch site names no targets.", nameof(site)),
@@ -396,8 +417,16 @@ internal ref struct UnitFingerprintBuilder
         Add((long)value.Second);
     }
 
-    // The fingerprint of everything added so far; adding more and finishing again fingerprints all of it.
-    public UnitFingerprint Finish()
+    // Everything added so far, as an answer: its fingerprint and the numbers it holds.
+    public UnitAnswer Answer() => new(Digest(), _numbers?.ToImmutable() ?? []);
+
+    // The fingerprint of everything added so far; adding more and finishing again fingerprints all of it. It would not tell
+    // two numbers apart, so content that holds some is an answer.
+    public UnitFingerprint Finish() => _numbers is null
+        ? Digest()
+        : throw new InvalidOperationException("A fingerprint alone does not hold the program's numbers; finish an answer.");
+
+    private UnitFingerprint Digest()
     {
         UInt128 digest;
         if (_hash is null)

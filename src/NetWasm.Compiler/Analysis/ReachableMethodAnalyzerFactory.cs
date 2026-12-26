@@ -7,8 +7,8 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -72,7 +72,9 @@ internal sealed class ReachableMethodAnalyzerFactory(
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
-        IReachabilityInstructionAnalyzer instructionAnalyzer) =>
+        IReachabilityInstructionAnalyzer instructionAnalyzer,
+        Constants.IPureReferenceComparisonClassifier comparisons,
+        CalleeFacts.ICallerViewFingerprinter callerViews) =>
         new DiagnosticReachableMethodAnalyzer(
             ReachableMethodAnalyzerComposition.Create(
             methodBodies,
@@ -91,10 +93,12 @@ internal sealed class ReachableMethodAnalyzerFactory(
             instructionAnalyzer,
             new TypeSwitches.TypeSwitchPartitioner(
                 new TypeSwitches.TypeComparisonSiteFinder(calledMethods,
-                    new Constants.PureReferenceComparisonClassifier(new CalleeMethodBodyReader(methodBodies),
-                        calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics), new NonFallthroughEntryFinder()),
+                    comparisons, new NonFallthroughEntryFinder()),
                 new TypeSwitches.ExceptionalDominanceAnalyzer(new DominatorTreeBuilder()),
-                new TypeSwitches.TypeComparisonGuardFinder(), new TypeSwitches.TypeSwitchRegionAssigner())),
+                new TypeSwitches.TypeComparisonGuardFinder(), new TypeSwitches.TypeSwitchRegionAssigner()),
+            MethodContributionComposition.CreateFingerprinter(settings.PatchAppends,
+                ReplaceableMethodClassifierFactory.Create(settings.PatchableAssemblies), callerViews),
+            MethodContributionComposition.CreateItemFingerprinter(settings.PatchAppends)),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
     // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a
@@ -119,7 +123,11 @@ internal sealed class ReachableMethodAnalyzerFactory(
             _arrayBounds.Create(graphBuilder, stackValidator, dominance, intrinsics, settings,
                 new Arrays.ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
             _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods,
-                new FieldLoadEffectsFactory(calledMethods, new PureMathCallClassifier(), marks, fields, new OverwrittenContainerFinder(),
+                new FieldLoadEffectsFactory(calledMethods, new PureAddressCallClassifier(new PureMathCallClassifier(), intrinsics), marks, fields,
+                    new FieldStorageClassifier(),
+                    new FieldStorePlaceFinder(new FieldDeclaringTypeReader(types, fields),
+                        new AddressedTypeReader(fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())), new NonFallthroughEntryFinder(),
+                        new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
                     staticInitializers, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), marks, settings),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),

@@ -28,7 +28,7 @@ internal sealed class DecliningEarlyCutoffEmitter(IEarlyCutoffEmitter inner) : I
         }
         catch (InvalidDataException damaged)
         {
-            return EarlyCutoffEmission.Declined($"the kept compile is damaged: {damaged.Message}");
+            return EarlyCutoffEmission.Declined($"the kept compile is damaged: {damaged}");
         }
     }
 }

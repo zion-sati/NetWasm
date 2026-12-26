@@ -18,6 +18,7 @@ internal sealed class HostCallbackFunctionAppender(
         int importCount,
         IDictionary<string, int> indices,
         HostCallbackDeclaration callback,
+        string exportName,
         FunctionIndexMap functionIndices,
         RuntimeInitializationPlan initialization,
         InteropImportPlan interopImports,
@@ -28,15 +29,16 @@ internal sealed class HostCallbackFunctionAppender(
         ArgumentOutOfRangeException.ThrowIfNegative(importCount);
         ArgumentNullException.ThrowIfNull(indices);
         ArgumentNullException.ThrowIfNull(callback);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exportName);
         ArgumentNullException.ThrowIfNull(functionIndices);
         ArgumentNullException.ThrowIfNull(initialization);
         ArgumentNullException.ThrowIfNull(interopImports);
         ArgumentNullException.ThrowIfNull(boundaryEntries);
 
         var callbackIndex = importCount + functions.Count;
-        indices.Add(callback.ExportName, callbackIndex);
+        indices.Add(exportName, callbackIndex);
         functions.Add(new WasmFunctionDefinition(
-            callback.ExportName,
+            exportName,
             functionTypes.Resolve(callback.Invoke),
             callbacks.Emit(
                 callback,
@@ -48,7 +50,7 @@ internal sealed class HostCallbackFunctionAppender(
             [.. functions],
             importCount,
             callbackIndex,
-            callback.ExportName,
+            exportName,
             ManagedBoundaryKind.HostCallback,
             true)));
     }

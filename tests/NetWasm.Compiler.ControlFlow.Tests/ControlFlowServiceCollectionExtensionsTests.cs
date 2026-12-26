@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow.Structuring;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.ControlFlow.Tests;
 
@@ -40,8 +40,8 @@ public sealed class ControlFlowServiceCollectionExtensionsTests
         using var provider = services.BuildServiceProvider();
         Assert.NotNull(provider.GetRequiredService<IStackTypeCompatibilityValidator>());
         Assert.NotNull(provider.GetRequiredService<IReachableSetOverlapClassifier>());
-        Assert.NotNull(provider.GetRequiredService<ITypedStackValidatorFactory>());
-        Assert.NotNull(provider.GetRequiredService<IControlFlowGraphBuilderFactory>());
+        Assert.IsType<RememberingTypedStackValidatorFactory>(provider.GetRequiredService<ITypedStackValidatorFactory>());
+        Assert.IsType<RememberingControlFlowGraphBuilderFactory>(provider.GetRequiredService<IControlFlowGraphBuilderFactory>());
         Assert.NotNull(provider.GetRequiredService<IControlFlowGraphAnalyzerFactory>());
         Assert.NotNull(provider.GetRequiredService<IValidatedStructuredMethodBuilderFactory>());
     }

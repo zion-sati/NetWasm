@@ -5,10 +5,10 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -72,10 +72,10 @@ internal sealed record CompileCliOptions(
     {
         "out", "reference", "r", "metadatareference", "originalcontract", "referenceorigin", "target", "entry", "export", "platform", "optimize", "pathmap", "source", "interopmanifest", "runtimelayout", "compilermetadata",
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
-        "nativelibrary", "nativearchive", "linkednativeonly", "missingapierror", "javascriptinteroperror",
-        "receiverflowaudit", "featureswitch", "runtimeproperty",
-        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "structureddiagnostics",
-        "compiledunits", "verifycompiledunits", "codesplitting", "timings",
+        "nativelibrary", "nativearchive", "callreplacements", "linkednativeonly", "missingapierror", "javascriptinteroperror",
+        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "featureswitch", "runtimeproperty", "barebones",
+        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "structureddiagnostics",
+        "compiledunits", "verifycompiledunits", "codesplitting", "relaxedsimd", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
         "wasmtoolsmodule", "managedloopinvariantfieldhoisting", "managedstaticdataviewelimination",
         "managedaddresstakenvaluepromotion", "managedmethodinlining", "managedbranchprefixduplication",
@@ -91,7 +91,9 @@ internal sealed record CompileCliOptions(
         "managednewobjectnullcheckelimination", "managedloopstrengthreduction", "managedrangebranchfolding",
         "managedunwrittenstaticfieldfolding", "managedconditionalselects", "managedbyrefnullcheckelimination",
         "managedknownargumentspecialization", "manageddeadloopdeletion", "managedtailrecursionelimination",
-        "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding",
+        "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding", "startupsnapshot",
+        "managedconditionalloopvectorization", "manageduntakenbranchelimination",
+        "managedcheckedmode",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public FinalWasmOptimization Optimization { get; init; } = FinalWasmOptimization.Oz;
@@ -127,10 +129,19 @@ internal sealed record CompileCliOptions(
     // A program no JavaScript host runs fails the compile if it reaches JavaScript interop, rather than throwing when
     // called.
     public bool JavaScriptInteropError { get; init; }
+    // -barebones+: a program without exceptions, whose failed checks trap.
+    public bool Barebones { get; init; }
     // -receiverflowaudit+: precise dispatch sites check their receivers against the receiver flow analysis's sets.
     public bool ReceiverFlowAudit { get; init; }
+
+    // -valuesetaudit+: code no value was found to run fails where it starts.
+    public bool ValueSetAudit { get; init; }
+    // -hotreloadassembly:name: an assembly whose methods a patch may replace in the running program.
+    public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
     // -nativearchive:library=path: a native archive the program links, for its library.
     public ImmutableArray<(string Library, string Path)> NativeArchives { get; init; } = [];
+    // -callreplacements:path: a list of the program's calls that call another method instead (CallReplacementListReader).
+    public string? CallReplacements { get; init; }
     // -featureswitch:name=true|false: a feature switch the compiler folds.
     public ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
     // -runtimeproperty:name=value: a host property AppContext reads, as from runtimeconfig.json.
@@ -139,6 +150,7 @@ internal sealed record CompileCliOptions(
     public string? DiagnosticLog { get; init; }
     public LogLevel? DiagnosticLogLevel { get; init; }
     public bool UseJavaScriptExportBoundary { get; init; }
+    public bool HostFilesAnswerAtOnce { get; init; }
     public bool StructuredDiagnostics { get; init; }
     // Keep and reuse compiled units in the intermediate directory; on by default.
     // Absent: on at O0 (and no optimization), off at the optimizing levels.
@@ -146,6 +158,9 @@ internal sealed record CompileCliOptions(
     public bool VerifyCompiledUnits { get; init; }
     // Cut the code only NetWasm.Splitting.LazyModule.LoadAsync bodies reach into lazily loaded pieces.
     public bool CodeSplitting { get; init; }
+
+    // Lower the vector operations whose results may depend on the hardware to relaxed SIMD.
+    public bool RelaxedSimd { get; init; }
     // -timings+: one line with the time each compiler stage took, after the compile.
     public bool Timings { get; init; }
     public string? ProjectDirectory { get; init; }
@@ -199,6 +214,11 @@ internal sealed record CompileCliOptions(
     public string? ManagedDeadValueElimination { get; init; }
     public string? ManagedStaticPreinitialization { get; init; }
     public string? ManagedConstantMathFolding { get; init; }
+    public string? ManagedConditionalLoopVectorization { get; init; }
+    public string? ManagedUntakenBranchElimination { get; init; }
+    public string? ManagedCheckedMode { get; init; }
+
+    public string? StartupSnapshot { get; init; }
 
     public static CompileCliOptions Parse(NwcArguments arguments)
     {
@@ -258,18 +278,24 @@ internal sealed record CompileCliOptions(
             LinkedNativeOnly = options.Toggle("linkednativeonly"),
             MissingApiError = options.Toggle("missingapierror"),
             JavaScriptInteropError = options.Toggle("javascriptinteroperror"),
+            Barebones = options.Toggle("barebones"),
             ReceiverFlowAudit = options.Toggle("receiverflowaudit"),
+            ValueSetAudit = options.Toggle("valuesetaudit"),
+            HotReloadAssemblies = options.Many("hotreloadassembly"),
             NativeArchives = ParseNativeArchives(options.Many("nativearchive")),
+            CallReplacements = options.Single("callreplacements"),
             FeatureSwitches = ParseFeatureSwitches(options.Many("featureswitch")),
             RuntimeProperties = ParseRuntimeProperties(options.Many("runtimeproperty")),
             DiagnosticTrace = options.Single("diagnostictrace"),
             DiagnosticLog = options.Single("diagnosticlog"),
             DiagnosticLogLevel = ParseLogLevel(options.Single("diagnosticloglevel")),
             UseJavaScriptExportBoundary = options.Toggle("jsexportboundary"),
+            HostFilesAnswerAtOnce = options.Toggle("hostfilesatonce"),
             StructuredDiagnostics = options.Toggle("structureddiagnostics"),
             CompiledUnits = options.Toggle("compiledunits", absent: null),
             VerifyCompiledUnits = options.Toggle("verifycompiledunits"),
             CodeSplitting = options.Toggle("codesplitting"),
+            RelaxedSimd = options.Toggle("relaxedsimd"),
             Timings = options.Toggle("timings"),
             ProjectDirectory = options.Single("projectdirectory"),
             IntermediateDirectory = options.Single("intermediatedirectory"),
@@ -322,6 +348,10 @@ internal sealed record CompileCliOptions(
             ManagedDeadValueElimination = options.Single("manageddeadvalueelimination"),
             ManagedStaticPreinitialization = options.Single("managedstaticpreinitialization"),
             ManagedConstantMathFolding = options.Single("managedconstantmathfolding"),
+            StartupSnapshot = options.Single("startupsnapshot"),
+            ManagedConditionalLoopVectorization = options.Single("managedconditionalloopvectorization"),
+            ManagedUntakenBranchElimination = options.Single("manageduntakenbranchelimination"),
+            ManagedCheckedMode = options.Single("managedcheckedmode"),
         };
     }
 
@@ -398,7 +428,7 @@ internal sealed record CompileCliOptions(
         _ => throw CliOptionException.Create("-platform must be 'wasm32' or 'wasm64'"),
     };
 
-    // The levels by Microsoft.Extensions.Logging's names, exactly as spelled there.
+    // The levels by NetWasm.Extensions.Logging's names, exactly as spelled there.
     private static readonly ImmutableArray<LogLevel> LogLevels =
         [LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
 
@@ -464,7 +494,7 @@ internal sealed record ComponentizeCliOptions(
     {
         "coremodule", "runtimemodule", "wit", "world", "out", "manifest", "platform",
         "interopmanifest", "jcoversion", "preview3shimversion", "optimize", "managedinlininghints",
-        "converge", "entryassembly", "plaincoremodule", "lowmemoryunused", "mergesimilarfunctions",
+        "converge", "entryassembly", "plaincoremodule", "lowmemoryunused", "mergesimilarfunctions", "relaxedsimd",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public string? ManagedInliningHints { get; init; }
@@ -477,6 +507,7 @@ internal sealed record ComponentizeCliOptions(
 
     // Merge functions that differ only in constants and call targets (typed function references).
     public bool MergeSimilarFunctions { get; init; }
+    public bool RelaxedSimd { get; init; }
 
     // Write the linked core module itself, a plain core module without WASI, instead of a
     // component; it has no component manifest.
@@ -512,6 +543,7 @@ internal sealed record ComponentizeCliOptions(
             ManagedInliningHints = options.Single("managedinlininghints"),
             Converge = options.Toggle("converge"),
             MergeSimilarFunctions = options.Toggle("mergesimilarfunctions"),
+            RelaxedSimd = options.Toggle("relaxedsimd"),
             EntryAssembly = options.Single("entryassembly"),
             PlainCoreModule = plainCoreModule,
             LowMemoryUnused = options.Toggle("lowmemoryunused", absent: null),

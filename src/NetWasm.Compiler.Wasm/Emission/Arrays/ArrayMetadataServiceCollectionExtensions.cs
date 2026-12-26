@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
@@ -24,6 +25,11 @@ internal static class ArrayMetadataServiceCollectionExtensions
         services.AddSingleton<IExactArrayStoreAnalysis, ExactArrayStoreAnalysis>();
         services.AddSingleton<IArrayStoreCheckPlanner, ArrayStoreCheckPlanner>();
         services.AddSingleton<IArrayMetadataSnapshotEmitter, ArrayMetadataSnapshotEmitter>();
+        services.AddSingleton<IHeldArraySnapshotFinder>(provider =>
+            new HeldArraySnapshotFinder(new LastingCallClassifier(
+                CallingInstructionClassifier.Instance, provider.GetRequiredService<IRuntimeIntrinsicRegistry>())));
+        services.AddSingleton<IArrayLoopEntrySnapshotPlanner, ArrayLoopEntrySnapshotPlanner>();
+        services.AddSingleton<IArrayLoopEntrySnapshotEmitter, ArrayLoopEntrySnapshotEmitter>();
         services.AddSingleton<IArrayLoopEntryNullCheckEmitter, ArrayLoopEntryNullCheckEmitter>();
         services.AddSingleton<IArrayElementAddressEmitter, ArrayElementAddressEmitter>();
         return services;

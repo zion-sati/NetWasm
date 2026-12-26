@@ -116,6 +116,41 @@ public sealed class ElementwiseBodyParserTests
         _ => Assign([.. Element(0), Local(2), I(CilOperation.Add)]),
     }));
 
+    // A test ahead of a loop around this one marks the addresses it covered.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASpanElementKnowsWhetherItsAddressWasTested(bool marked)
+    {
+        var item = marked ? new[] { SpanItem, Marked } : [SpanItem];
+        var body = Parse(Assign([Local(1), Argument(0), Counter(), .. item, I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add)]))!;
+
+        Assert.Equal(marked, Assert.IsType<Element>(Assert.Single(body.Folds).Value).Span!.NonZero);
+    }
+
+    // The mark is no other call on an element's address, nor is an address the loop does not compute marked.
+    [Fact]
+    public void OnlyTheMarkGivesAnAddressBack()
+    {
+        Assert.Null(Parse(Assign([Local(1), Argument(0), Counter(), SpanItem, CoreLib("NonZeroAddress", "Else", 1), I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add)])));
+        Assert.Null(Parse(Assign([Local(1), Argument(0), Counter(), SpanItem, CoreLib("Unsafe", "Of", 1), I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add)])));
+        Assert.Null(Parse(Assign([Local(1), Argument(0), Counter(), SpanItem, I(CilOperation.Call), I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add)])));
+        Assert.Null(Parse(Assign([Local(1), Argument(0), Marked, I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add)])));
+    }
+
+    private static readonly CilInstruction SpanItem = CoreLib("Unsafe", "Add", 2);
+    private static readonly CilInstruction Marked = CoreLib("NonZeroAddress", "Of", 1);
+
+    private static CilInstruction CoreLib(string type, string name, int parameters)
+    {
+        var assembly = new AssemblyIdentity("NetWasm.CoreLib");
+        var reference = CliTypeIdentity.ManagedByReference(Int32);
+        var signature = new MethodSignatureModel(reference, [.. new[] { reference, Int32 }.Take(parameters)]);
+        return I(CilOperation.Call, new CilOperand.MethodInstance(new(
+            new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001), name, true, signature, 1),
+            CliTypeIdentity.Named(assembly, "System.Runtime.CompilerServices", type, isValueType: false), [Int32], signature)));
+    }
+
     private static ElementwiseBody? Parse(CilInstruction[] body) =>
         new ElementwiseBodyParser(new OperandCalledMethodResolver(), new PureMathCallClassifier()).Parse(body, 0, [0, 1, 2]);
 

@@ -5,19 +5,22 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline.HotReload;
 
 namespace NetWasm.Compiler.Pipeline;
 
 /// <summary>Where a compile keeps its compiled units and inputs, when it keeps them.</summary>
 internal static class CompiledUnitPolicy
 {
-    // Units serve every level; the hosts turn them on by default at O0 only.
+    // Units serve every level; the hosts turn them on by default at O0 only. A barebones program keeps none: an edit
+    // that adds a construct it may not use must reach the check of the whole program, which the early cutoff skips.
     public static string? DirectoryFor(CompilerOptions options) =>
-        options.CompiledUnits && options.DiagnosticTracePath is null
+        options.CompiledUnits && options.DiagnosticTracePath is null && !options.Barebones
             ? options.IntermediateOutputPath
             : null;
 
@@ -36,13 +39,14 @@ internal sealed record CompilationInputObservation(
     // defaults run no analysis across methods (inlining, constant arguments, call folding),
     // so a method's code depends on its own body alone.
     public bool MethodLocalAnalysis { get; init; } = true;
+    // Whether the program starts again with this compile's code, so that no call of the last one's still waits.
+    public bool StartsAgain { get; init; }
 }
 
 internal interface ICompilationInputDetector
 {
-    // Fingerprints the inputs and compares them with the last compile's; null when the
-    // compile keeps no units.
-    CompilationInputObservation? Detect(CompilerOptions options, MetadataCompilationSnapshot metadata);
+    // Fingerprints the inputs and compares them with the last compile's.
+    CompilationInputObservation Detect(CompilerOptions options, MetadataCompilationSnapshot metadata, LastCompilationInputs last);
 }
 
 internal interface ICompilationInputRecorder
@@ -58,13 +62,11 @@ internal interface ICompilationInputRecorder
 
 internal sealed class CompilationInputDetector(
     ICompilationInputReader inputs,
-    NetWasm.Compiler.Wasm.Units.IUnitInputsLoader loader,
     ICompilationInputComparer comparer,
     IInputChangeReportWriter reports,
     IManagedOptimizationModeResolver optimizationModes) : ICompilationInputDetector
 {
     private readonly ICompilationInputReader _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
-    private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
     private readonly ICompilationInputComparer _comparer = comparer ?? throw new ArgumentNullException(nameof(comparer));
     private readonly IInputChangeReportWriter _reports = reports ?? throw new ArgumentNullException(nameof(reports));
     private readonly IManagedOptimizationModeResolver _optimizationModes =
@@ -77,20 +79,16 @@ internal sealed class CompilationInputDetector(
         (options.OptimizationOverrides is null ||
          options.OptimizationOverrides == new WasmOptimizationOverrides());
 
-    public CompilationInputObservation? Detect(CompilerOptions options, MetadataCompilationSnapshot metadata)
+    public CompilationInputObservation Detect(CompilerOptions options, MetadataCompilationSnapshot metadata, LastCompilationInputs last)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(metadata);
-        if (CompiledUnitPolicy.DirectoryFor(options) is not { } directory)
-            return null;
+        ArgumentNullException.ThrowIfNull(last);
         var started = Stopwatch.GetTimestamp();
-        var previous = _loader.Load(directory) is { } kept
-            ? CompilationInputsFormat.Read(kept)
-            : CompilationInputs.Empty;
-        var current = _inputs.Read(metadata, previous);
-        var changes = _comparer.Compare(previous, current);
+        var current = _inputs.Read(metadata, last.Inputs, options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal));
+        var changes = _comparer.Compare(last.Inputs, current);
         var elapsed = Stopwatch.GetElapsedTime(started);
-        return new(directory, previous, current, changes)
+        return new(last.Directory, last.Inputs, current, changes)
         {
             MethodLocalAnalysis = AnalysesMethodsLocally(options),
             Report = _reports.Write(changes) + "read in " +
@@ -103,7 +101,8 @@ internal sealed class CompilationInputRecorder(
     NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter committer,
     IMethodContributionAttacher contributions,
     IContributionReportWriter contributionReports,
-    IEarlyCutoffJudge cutoffs) : ICompilationInputRecorder
+    IEarlyCutoffJudge cutoffs,
+    IKeptSuspensionReader suspensions) : ICompilationInputRecorder
 {
     private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter _committer =
         committer ?? throw new ArgumentNullException(nameof(committer));
@@ -112,11 +111,17 @@ internal sealed class CompilationInputRecorder(
     private readonly IContributionReportWriter _contributionReports =
         contributionReports ?? throw new ArgumentNullException(nameof(contributionReports));
     private readonly IEarlyCutoffJudge _cutoffs = cutoffs ?? throw new ArgumentNullException(nameof(cutoffs));
+    private readonly IKeptSuspensionReader _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
 
     public void Record(CompilationInputObservation observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        var current = observation.Current with { Contributions = observation.Previous.Contributions };
+        var current = observation.Current with
+        {
+            Contributions = observation.Previous.Contributions,
+            Items = observation.Previous.Items,
+            Suspensions = observation.Previous.Suspensions,
+        };
         _committer.Commit(observation.Directory, CompilationInputsFormat.Write(current), observation.Report);
     }
 
@@ -125,7 +130,10 @@ internal sealed class CompilationInputRecorder(
         ArgumentNullException.ThrowIfNull(program);
         if (observation is null)
             return;
-        var current = _contributions.Attach(observation.Current, program);
+        var current = _contributions.Attach(observation.Current, program) with
+        {
+            Suspensions = _suspensions.Read(observation, program),
+        };
         _committer.Commit(observation.Directory, CompilationInputsFormat.Write(current),
             observation.Report +
             _contributionReports.Describe(observation.Previous, current, observation.Changes) +

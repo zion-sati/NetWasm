@@ -65,6 +65,8 @@ internal readonly ref struct UnitRecord
     public int ParameterCount => BinaryPrimitives.ReadUInt16LittleEndian(_bytes[30..]);
     // The results after the first, stored after the parameters.
     public int MoreResultCount => _bytes[84];
+    // The program's numbers in the body, as the unit was compiled.
+    public UnitCodeNumbers Numbers => UnitCodeNumbersCodec.Read(Ref(96) is not 0 and var numbers ? _segment.Blob(numbers) : default, _segment.Order);
     public ReadOnlySpan<char> FunctionName => _segment.String(Ref(32));
     public ReadOnlySpan<char> EnvironmentKey => _segment.String(Ref(40));
     public ReadOnlySpan<byte> Body => _segment.Blob(Ref(48));

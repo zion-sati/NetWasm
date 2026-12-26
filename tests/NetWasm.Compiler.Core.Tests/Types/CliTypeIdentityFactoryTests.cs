@@ -153,6 +153,10 @@ public sealed class CliTypeIdentityFactoryTests
     }
 
     [Fact]
+    public void AStackKindsOwnIdentityHasThatKind() =>
+        Assert.All(Enum.GetValues<CliValueKind>(), static kind => Assert.Equal(kind, CliTypeIdentity.FromStackKind(kind).StackKind));
+
+    [Fact]
     public void ScopedGenericParametersPreserveShapeAndOwnerIdentity()
     {
         var first = CliTypeIdentity.ScopedGenericParameter("first", false, 0);
@@ -174,5 +178,110 @@ public sealed class CliTypeIdentityFactoryTests
             CliTypeIdentity.ScopedGenericParameter("", false, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             CliTypeIdentity.ScopedGenericParameter("owner", false, -1));
+    }
+
+    // Each maker of an identity from another. Two calls with equal inputs must give one object: an instantiation is found by its
+    // arguments' references, so one made of a new object each time would be another entry, kept for the life of the process.
+    public static TheoryData<string> Makers => [.. Made.Keys];
+
+    private static readonly Dictionary<string, Func<CliTypeIdentity, CliTypeIdentity>> Made = new()
+    {
+        ["array"] = CliTypeIdentity.SzArray,
+        ["array of rank one"] = static type => CliTypeIdentity.Array(type, 1),
+        ["array of rank two"] = static type => CliTypeIdentity.Array(type, 2),
+        ["by reference"] = CliTypeIdentity.ManagedByReference,
+        ["pointer"] = CliTypeIdentity.UnmanagedPointer,
+        ["required modifier"] = static type => CliTypeIdentity.Modified(type, Modifier, isRequired: true),
+        ["optional modifier"] = static type => CliTypeIdentity.Modified(type, Modifier, isRequired: false),
+        ["another modifier"] = static type => CliTypeIdentity.Modified(type, CliTypeIdentity.SzArray(Modifier), isRequired: false),
+        ["stack kind"] = static type => type.WithStackKind(CliValueKind.I4),
+        ["another stack kind"] = static type => type.WithStackKind(CliValueKind.F8),
+        ["storage"] = static type => type.WithStackStorageType(CliTypeIdentity.Primitive("u2", CliValueKind.I4)),
+        ["another storage"] = static type => type.WithStackStorageType(CliTypeIdentity.Primitive("i8", CliValueKind.I8)),
+    };
+
+    private static CliTypeIdentity Modifier => CliTypeIdentity.Named(CoreLibrary, "Example", "Modifier", false);
+
+    [Fact]
+    public void AFunctionPointerIsMadeOnceForItsSignature()
+    {
+        var type = CliTypeIdentity.Named(CoreLibrary, "Example", "Element", true);
+        CliTypeIdentity Make(CliTypeIdentity parameter) => CliTypeIdentity.FunctionPointer(new(9, 0, 1, new(type, [parameter])));
+
+        Assert.Same(Make(type), Make(type));
+        Assert.Same(Make(type), Make(CliTypeIdentity.GenericParameter(method: false, 0)).Substitute([type]));
+        Assert.NotSame(Make(type), Make(type.WithStackKind(CliValueKind.I4)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Makers))]
+    public void AnIdentityMadeFromAnotherIsMadeOnce(string maker)
+    {
+        var type = CliTypeIdentity.Named(CoreLibrary, "Example", "Element", true);
+        var list = CliTypeIdentity.Named(CoreLibrary, "Example", "List`1", false);
+
+        var made = Made[maker](type);
+
+        Assert.Same(made, Made[maker](type));
+        Assert.Same(CliTypeIdentity.GenericInstantiation(list, [made]), CliTypeIdentity.GenericInstantiation(list, [Made[maker](type)]));
+        Assert.All(Made.Where(other => other.Key != maker), other => Assert.NotSame(made, other.Value(type)));
+    }
+
+    [Theory]
+    [InlineData(false, 0, "!0")]
+    [InlineData(false, 3, "!3")]
+    [InlineData(true, 0, "!!0")]
+    [InlineData(true, 3, "!!3")]
+    public void AGenericParameterIsMadeOnce(bool method, int index, string name)
+    {
+        var parameter = CliTypeIdentity.GenericParameter(method, index);
+
+        Assert.Same(parameter, CliTypeIdentity.GenericParameter(method, index));
+        Assert.Equal(name, parameter.CanonicalName);
+        Assert.Equal(index, parameter.GenericParameterIndex);
+        Assert.Equal(method ? CliTypeShape.GenericMethodParameter : CliTypeShape.GenericTypeParameter, parameter.Shape);
+    }
+
+    [Fact]
+    public void AGenericParameterHasNoNegativeIndex() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => CliTypeIdentity.GenericParameter(method: false, -1));
+
+    [Fact]
+    public void AVariantThatChangesNothingIsTheTypeItself()
+    {
+        var type = CliTypeIdentity.Named(CoreLibrary, "Example", "Element", true);
+        var storage = CliTypeIdentity.Primitive("u2", CliValueKind.I4);
+        var stored = type.WithStackStorageType(storage);
+
+        Assert.Same(type, type.WithStackKind(CliValueKind.ValueType));
+        Assert.Same(stored, stored.WithStackStorageType(storage));
+        // Storage another stack kind overrides is a change.
+        var overridden = stored.WithStackKind(CliValueKind.I8);
+        Assert.Equal(CliValueKind.I4, overridden.WithStackStorageType(storage).StackKind);
+    }
+
+    // Threads that make the same identity at once all get the one that was kept.
+    [Fact]
+    public async Task ThreadsThatMakeAnIdentityAtOnceShareIt()
+    {
+        const int Threads = 4;
+        const int Types = 2000;
+        var made = new CliTypeIdentity[Threads, Types];
+        using var together = new Barrier(Threads);
+
+        var threads = Enumerable.Range(0, Threads).Select(thread => Task.Factory.StartNew(() =>
+        {
+            for (var index = 0; index < Types; index++)
+            {
+                var type = CliTypeIdentity.Named(CoreLibrary, "Race", $"Element{index}", true);
+                Assert.True(together.SignalAndWait(TimeSpan.FromMinutes(1)));
+                made[thread, index] = CliTypeIdentity.SzArray(type);
+            }
+        }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+        await Task.WhenAll(threads);
+
+        for (var index = 0; index < Types; index++)
+            for (var thread = 1; thread < Threads; thread++)
+                Assert.Same(made[0, index], made[thread, index]);
     }
 }

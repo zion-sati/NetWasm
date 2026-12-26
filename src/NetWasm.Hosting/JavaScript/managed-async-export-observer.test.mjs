@@ -117,8 +117,10 @@ test("failed payload resolution preserves the original failure and reports clean
 
 test("preserves traps and wraps status, result and scheduler failures", async () => {
   const trap = new WebAssembly.RuntimeError("trap");
+  const exhausted = new RangeError("Maximum call stack size exceeded");
   for (const [overrides, cause, preserve] of [
     [{ readStatus() { throw trap; } }, trap, true],
+    [{ readStatus() { throw exhausted; } }, exhausted, true],
     [{ readStatus() { throw new Error("status"); } }, null, false],
     [{ readStatus: () => 1, readResult() { throw new Error("result"); } }, null, false],
     [{ schedule() { throw new Error("scheduler"); } }, null, false],

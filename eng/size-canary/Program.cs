@@ -3,12 +3,12 @@
 
 using System.Collections.Immutable;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 
 if (args is ["compile", var repository, var input, var application, var layout,
         .. var compileOptions])

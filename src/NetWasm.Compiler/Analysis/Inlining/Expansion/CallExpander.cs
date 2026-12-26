@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Inlining.ArgumentUses;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
+using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Inlining.Expansion;
@@ -16,7 +17,9 @@ internal sealed class CallExpander(
     IForwardedArgumentFinder forwarding,
     ITerminalContinuationInliningPlanner terminalContinuations,
     ICalleeWriter callees,
-    ICalleeWriter continuedCallees) : ICallExpander
+    ICalleeWriter continuedCallees,
+    IProtectedCallSiteReader protectedSites,
+    ICalleeWriter protectedCallees) : ICallExpander
 {
     private readonly IArgumentWriteDecider _argumentWrites = argumentWrites ?? throw new ArgumentNullException(nameof(argumentWrites));
     private readonly IConstructedInstancePlacer _instances = instances ?? throw new ArgumentNullException(nameof(instances));
@@ -26,6 +29,8 @@ internal sealed class CallExpander(
         terminalContinuations ?? throw new ArgumentNullException(nameof(terminalContinuations));
     private readonly ICalleeWriter _callees = callees ?? throw new ArgumentNullException(nameof(callees));
     private readonly ICalleeWriter _continuedCallees = continuedCallees ?? throw new ArgumentNullException(nameof(continuedCallees));
+    private readonly IProtectedCallSiteReader _protectedSites = protectedSites ?? throw new ArgumentNullException(nameof(protectedSites));
+    private readonly ICalleeWriter _protectedCallees = protectedCallees ?? throw new ArgumentNullException(nameof(protectedCallees));
 
     public CallExpansion? Expand(InliningCaller caller, int call, ManagedInliningPlan plan, InliningOutput output)
     {
@@ -34,12 +39,15 @@ internal sealed class CallExpander(
         ArgumentNullException.ThrowIfNull(output);
         var body = caller.Body;
         var instruction = body.Instructions[call];
+        // Read first: a call that stays leaves nothing written.
+        var site = plan.Body.ExceptionRegions.IsEmpty ? null : _protectedSites.Read(caller, call, plan);
+        if (site is null && !plan.Body.ExceptionRegions.IsEmpty) return null;
         CilInstruction? receiver = null;
         ConstructedInstance? instance = null;
         if (instruction.Operation == CilOperation.NewObject)
         {
             if (_argumentWrites.IsWritten(plan.Body, 0)) return null;
-            instance = _instances.Place(caller.Producers, call, plan.Method.DeclaringType, output);
+            instance = _instances.Place(caller, call, plan.Method.DeclaringType, output);
         }
         else if (!plan.Method.Definition.IsStatic && plan.Method.DeclaringType.IsValueType)
         {
@@ -48,7 +56,9 @@ internal sealed class CallExpander(
             if (receiver is not null) output.Drop(receiver);
         }
 
-        var forwarded = _forwarding.Find(caller, call, plan, receiver is not null || instance is not null, instance?.Local);
+        // A load whose value waited in a local while an earlier callee ran stays, as that callee's body takes the value.
+        var found = _forwarding.Find(caller, call, plan, receiver is not null || instance is not null, instance?.Local);
+        var forwarded = found.RemoveRange(found.Where(load => output.Holds(load.Value)).Select(static load => load.Key));
         foreach (var load in forwarded.Values)
         {
             output.Drop(load);
@@ -59,6 +69,7 @@ internal sealed class CallExpander(
             Receiver = receiver,
             Forwarded = forwarded,
             Instance = instance,
+            Site = site,
             TryFollows = body.ExceptionRegions.Any(region => region.TryOffset == instruction.NextOffset),
         };
         // The body reaches a constructed value by address.
@@ -68,14 +79,15 @@ internal sealed class CallExpander(
         }
         // A continuation would move caller instructions across exception region boundaries, and would not push a
         // constructed value.
-        else if (body.ExceptionRegions.IsEmpty)
+        else if (site is null && body.ExceptionRegions.IsEmpty)
         {
             inlined = inlined with
             {
                 Continuation = _terminalContinuations.Plan(new(body, call, plan, caller.Producers.Stacks)),
             };
         }
-        (inlined.Continuation is null ? _callees : _continuedCallees).Write(inlined, output);
+        var writer = site is not null ? _protectedCallees : inlined.Continuation is null ? _callees : _continuedCallees;
+        writer.Write(inlined, output);
         return new(
             inlined.Continuation?.ConsumedThroughIndex ?? call,
             instance?.Store,

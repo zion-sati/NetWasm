@@ -8,10 +8,12 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Inlining.Expansion;
 
 // The callee's returns branch to the code after the call.
-internal sealed class CalleeWriter(ICalleeEntryWriter entries, ICalleeInstructionRewriter instructions) : ICalleeWriter
+internal sealed class CalleeWriter(
+    ICalleeEntryWriter entries, ICalleeInstructionRewriter instructions, ICalleeRegionImporter regions) : ICalleeWriter
 {
     private readonly ICalleeEntryWriter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly ICalleeInstructionRewriter _instructions = instructions ?? throw new ArgumentNullException(nameof(instructions));
+    private readonly ICalleeRegionImporter _regions = regions ?? throw new ArgumentNullException(nameof(regions));
 
     public void Write(InlinedCall call, InliningOutput output)
     {
@@ -21,6 +23,7 @@ internal sealed class CalleeWriter(ICalleeEntryWriter entries, ICalleeInstructio
         var body = call.Plan.Body;
         var offsets = Landings(body, output.Instructions.Count);
         var end = offsets[body.Instructions[^1].NextOffset];
+        _regions.Import(body.ExceptionRegions, locals, offsets, output);
         foreach (var instruction in body.Instructions[..^1])
         {
             output.Add(instruction.Operation == CilOperation.Return

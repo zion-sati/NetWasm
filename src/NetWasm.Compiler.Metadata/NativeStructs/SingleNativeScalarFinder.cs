@@ -16,6 +16,9 @@ internal sealed class SingleNativeScalarFinder : ISingleNativeScalarFinder
             return null;
         if (field.Conversion is { } form)
             return form.Native;
+        // A pointer, not a native-sized integer: that is how a signature takes the address of a struct's native copy.
+        if (field.Reference is not null)
+            return CliTypeIdentity.UnmanagedPointer(CliTypeIdentity.FromStackKind(CliValueKind.Void));
         if (field.Nested is { } nested)
             return nested.Scalar;
         return field.Type.Shape is CliTypeShape.Primitive or CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer

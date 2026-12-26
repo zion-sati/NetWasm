@@ -49,7 +49,7 @@ internal sealed class ValueTypeEqualsEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Load,
             WasmInstructionOperand.Memory(2, 0)));
-        WriteI32(code, boxed.TypeId);
+        code.Write(WasmInstruction.Constant(boxed.TypeId, wide: false));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         BranchIf(code, 0);

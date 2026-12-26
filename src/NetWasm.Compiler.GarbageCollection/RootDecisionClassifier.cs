@@ -112,7 +112,8 @@ public sealed class RootDecisionClassifier(
         var dispatchKey = $"{caller}@{instruction.Offset:x8}";
         if (_dispatchCallSites.TryGetValue(dispatchKey, out var dispatch))
         {
-            return dispatch.Targets.Any(target =>
+            // A type a patch adds may bring a method that collects.
+            return dispatch.OpenReceivers || dispatch.Targets.Any(target =>
                 IsAllocatingMethodInitialization(target.Method.Definition, target.Method.DeclaringType, request) ||
                 _runtimeSafepoints.Classify(target.Method) ||
                 (target.Method.IsConstructed

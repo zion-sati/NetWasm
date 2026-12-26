@@ -6,22 +6,22 @@ import { createServer } from "node:http";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { extname, relative, resolve, sep } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
+import { createHttpCaseServer, isHttpCase } from "./behavior/http-server.mjs";
 
 const [directory, kind, output, profile] = process.argv.slice(2);
-const kinds = ["command", "worker", "wit", "page", "hosts", "timezone",
-  "issue89-method-group", "issue89-finalization", "issue89-static-roots", "split", "islands"];
+const kinds = ["command", "command-runs", "worker", "wit", "page", "hosts", "behavior", "timezone",
+  "issue89-method-group", "issue89-finalization", "issue89-static-roots", "split", "islands", "shim"];
 assert.ok(directory && kinds.includes(kind) && output,
   `usage: run-browser.mjs <publish-directory> <${kinds.join("|")}> <result.json>`);
-// The JsModule and run() fixtures are served under the strict policy the docs
-// recommend, so a host change that needs more fails here.
-const contentSecurityPolicy = ["page", "hosts", "timezone", "split", "islands"].includes(kind)
-  ? "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'"
-  : null;
+// The fixtures are served under the strict policy the docs recommend for their kind of app, so a host change that needs
+// more fails here. A component's page and worker import the modules they checked from blob: URLs.
+const generatedHost = ["command", "command-runs", "page", "worker", "hosts", "behavior", "split", "islands", "shim"].includes(kind);
+const contentSecurityPolicy = `default-src 'self'; script-src 'self' ${generatedHost ? "" : "blob: "}'wasm-unsafe-eval'`;
 // Issue #139: the generated hosts work outside a secure context, where
 // browsers have no crypto.subtle. These kinds load as http://netwasm.test/
 // through a proxy to the server, which is not a secure context; the others'
 // pages hash the deployment manifest with crypto.subtle themselves.
-const insecure = ["page", "worker", "wit", "hosts", "timezone", "split", "islands"].includes(kind);
+const insecure = ["command", "command-runs", "page", "worker", "wit", "hosts", "behavior", "timezone", "split", "islands", "shim"].includes(kind);
 const root = resolve(directory);
 // Code splitting: each lazily loaded piece requested of the server while one browser runs, in order. Counted here, not
 // from the page's requests, so that a worker's fetches count in every browser.
@@ -31,8 +31,10 @@ let pieceRequests = [];
 let requests = [];
 const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript",
   ".wasm": "application/wasm", ".json": "application/json", ".css": "text/css" };
+const answerHttpCase = createHttpCaseServer();
 const server = createServer(async (request, response) => {
   try {
+    if (isHttpCase(request.url)) return await answerHttpCase(request, response);
     let pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     requests.push(pathname);
     const piece = /\.([a-z0-9-]+)\.lazy\.wasm$/u.exec(pathname)?.[1];
@@ -49,10 +51,9 @@ const server = createServer(async (request, response) => {
     const bytes = await readFile(file);
     if (tampered && file.endsWith(".tz-info")) bytes[bytes.length - 1] ^= 0xff;
     const headers = { "content-type": types[extname(file)] ?? "application/octet-stream",
-      "cache-control": "no-store" };
-    if (contentSecurityPolicy !== null && extname(file) === ".html") {
-      headers["content-security-policy"] = contentSecurityPolicy;
-    }
+      "cache-control": "no-store",
+      // On every file, as a worker has the policy of its own script.
+      "content-security-policy": contentSecurityPolicy };
     response.writeHead(200, headers);
     response.end(bytes);
   } catch {
@@ -76,8 +77,13 @@ for (const file of await readdir(root, { recursive: true })) {
   const manifest = JSON.parse(await readFile(resolve(root, file), "utf8"));
   const artifacts = (manifest.artifacts ?? [])
     .map(artifact => ({ ...artifact, path: `${directory}${artifact.relativePath}` }));
+  // <App>.mjs, or a worker's client, gives a host the build generated its files, the program among them.
+  const folder = resolve(root, file, "..");
+  const modules = (await readdir(folder)).filter(name => name.endsWith(".mjs"));
+  const generated = (await Promise.all(modules.map(name => readFile(resolve(folder, name), "utf8"))))
+    .some(text => /kind:\s?["`]program["`]/u.test(text));
   for (const prefix of ["", "/tampered", "/absent"]) {
-    deployments.push({ manifestPath: `${prefix}${manifestPath}`,
+    deployments.push({ generated, manifestPath: `${prefix}${manifestPath}`,
       artifacts: artifacts.map(artifact => ({ ...artifact, path: `${prefix}${artifact.path}` })) });
   }
 }
@@ -110,7 +116,10 @@ try {
       page.on("console", message => {
         if (message.type() !== "error") return;
         // The browser logs the 404 of the type-symbols file the /absent/ copy withholds on purpose.
-        if (/\/absent\/.+\.type-symbols$/u.test(message.location()?.url ?? "")) return;
+        const url = message.location()?.url ?? "";
+        if (/\/absent\/.+\.type-symbols$/u.test(url)) return;
+        // And the request a behavior case lets the server break off.
+        if (URL.canParse(url) && isHttpCase(url)) return;
         entry.consoleErrors.push(message.text());
       });
       page.on("response", response => {
@@ -124,7 +133,10 @@ try {
         worker.on("console", message => entry.workerMessages.push(`${message.type()}: ${message.text()}`));
       });
       entry.stage = "navigation";
-      await page.goto(`${insecure ? "http://netwasm.test/" : address}?profile=${encodeURIComponent(profile ?? "")}`,
+      // Playwright's WebKit for macOS starts the behavior app in 9 s, where every other browser takes well under one, and
+      // the fixture starts it for each case. WebKit runs them all on Linux and Windows.
+      const engineCases = kind === "behavior" && name === "webkit" && process.platform === "darwin" ? "&engine-cases" : "";
+      await page.goto(`${insecure ? "http://netwasm.test/" : address}?profile=${encodeURIComponent(profile ?? "")}${engineCases}`,
         { waitUntil: "domcontentloaded" });
       entry.secureContext = await page.evaluate(() => globalThis.isSecureContext);
       assert.equal(entry.secureContext, !insecure, `${kind}/${name} loaded in the wrong kind of context`);
@@ -137,7 +149,13 @@ try {
           await page.locator("#deliver").click();
       }
       entry.stage = "completion";
-      await page.waitForFunction(() => ["passed", "failed"].includes(document.body.dataset.state));
+      // The behavior page shows each case as it starts, so there the guard is for one case.
+      for (let shown = ""; shown !== true;) {
+        shown = await (await page.waitForFunction(([last, watched]) => {
+          const text = document.querySelector("#result")?.textContent;
+          return ["passed", "failed"].includes(document.body.dataset.state) || (watched && text !== last && text);
+        }, [shown, kind === "behavior"])).jsonValue();
+      }
       entry.state = await page.locator("body").getAttribute("data-state");
       entry.testCase = await page.locator("body").getAttribute("data-test-case");
       entry.result = await page.locator("#result").textContent();
@@ -166,6 +184,16 @@ try {
       for (const deployment of deployments) {
         const listed = new Set(deployment.artifacts.map(artifact => artifact.path)
           .filter(path => !path.endsWith(".mjs") && !path.endsWith(".js")));
+        // A host the build generated for the program never reads the manifest. Each startup reads the program, so no
+        // other file may be read more often than that.
+        if (deployment.generated) {
+          const reads = path => hostRequests.filter(request => request === path).length;
+          const program = deployment.artifacts.find(artifact => artifact.role === "application")?.path;
+          for (const path of [deployment.manifestPath, ...listed]) {
+            assert.ok(reads(path) <= reads(program), `${kind}/${name} read ${path} more often than ${program}`);
+          }
+          continue;
+        }
         let startup = new Set();
         for (const path of hostRequests) {
           if (path === deployment.manifestPath) startup = new Set();

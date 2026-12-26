@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.ModuleEncoding;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -95,7 +95,7 @@ public sealed class FunctionLimitRecompilationTests
     private static CompilationResult Compile(TestAssets assets, string assembly, WasmFunctionLimits limits)
     {
         using var services = new ServiceCollection().AddSingleton(limits).AddNetWasmCompiler().BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(new CompilerOptions(
+        return NetWasmCompiler.Compile(services, new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: WasmTarget.Wasm32, Optimization: FinalWasmOptimization.O3));
     }

@@ -48,11 +48,12 @@ internal sealed class ReachableMethodApplier(
         }
         _catchTypes.Apply(session, analysis.ReachableRegions);
         session.State.Contributions[analysis.Method.CanonicalName] = new(analysis.Method.Definition.Key, analysis.Contribution);
+        session.State.Items.UnionWith(analysis.Items);
         session.State.AddBody(analysis.Method, analysis.Body);
         _instructions.Apply(session, analysis.Instructions);
         _exportFailures.Record(session, analysis.Method);
         _lazyPieceStops.Record(session, analysis.Method);
-        session.State.RequiredTypes.UnionWith(analysis.RequiredTypes);
+        session.AddRequiredTypes(analysis.RequiredTypes);
         if (analysis.OptimizedAgain) session.State.OptimizedAgain.Add(analysis.Method.CanonicalName);
         if (!analysis.Body.Body.InlinedMethods.IsEmpty)
             session.State.InlinedMethods[analysis.Method.CanonicalName] = analysis.Body.Body.InlinedMethods;

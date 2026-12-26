@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Wasm.Tests.Batches;
 
@@ -52,11 +53,12 @@ internal static class BatchFixtures
     internal static ManagedBodyWorker Worker(UnitDependencyLog? dependencies = null, ICompiledUnitRestorer? restorer = null,
         bool verifies = false, ManagedBodyReplay? replay = null, ILogger<WasmModuleEmitterFactory>? logger = null,
         IDisposable? owner = null, IManagedDefinitionFunctionAppender? ordinary = null,
-        IConstructedMethodFunctionAppender? constructed = null) =>
-        new(owner ?? new Owner(), ordinary!, constructed!,
+        IConstructedMethodFunctionAppender? constructed = null,
+        ISharedVirtualDispatchFunctionAppender? sharedDispatches = null) =>
+        new(owner ?? new Owner(), ordinary!, constructed!, sharedDispatches!,
             new MethodBufferedLogger(logger ?? NullLogger<WasmModuleEmitterFactory>.Instance))
         {
-            Dependencies = dependencies,
+            Recording = dependencies is null ? null : new(dependencies, new(), new()),
             Restorer = restorer,
             VerifiesUnits = verifies,
             Replay = replay,

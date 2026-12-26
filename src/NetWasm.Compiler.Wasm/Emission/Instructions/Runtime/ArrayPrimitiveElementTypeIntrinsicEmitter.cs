@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -37,9 +38,8 @@ internal sealed class ArrayPrimitiveElementTypeIntrinsicEmitter(
         Set(code, element);
         I32(code, ElementTypeClass);
         Set(code, result);
-        var compared = new HashSet<int>();
         // The element type's id picks its primitive kind, searched among the program's arrays' elements.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
         {
             if (descriptor.Type.Shape is not (CliTypeShape.SzArray or CliTypeShape.Array) ||
@@ -50,19 +50,14 @@ internal sealed class ArrayPrimitiveElementTypeIntrinsicEmitter(
             {
                 continue;
             }
-            var elementId = elementLayout.TypeId;
-            if (!compared.Add(elementId))
-            {
-                continue;
-            }
-            cases.Add((elementId, () =>
+            cases.Add((elementLayout.TypeId, () =>
             {
                 I32(code, kind);
                 Set(code, result);
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(element, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(element, false, cases, () => { }));
     }
 
     // CorElementType of a primitive, or of an enum's underlying primitive (from its definition where the identity

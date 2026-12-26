@@ -95,7 +95,7 @@ public sealed class CodeSplittingPartitionerTests
     {
         public ITypeFinder Create(MetadataCompilationSnapshot snapshot) => this;
 
-        public TypeDefinitionModel FindType(string fullName) => fullName switch
+        public TypeDefinitionModel FindType(string fullName, string feature) => fullName switch
         {
             "NetWasm.Splitting.LazyModule" => Type(2, "LazyModule", 1, 2, 3),
             "NetWasm.Splitting.LazyModuleHost" => Type(3, "LazyModuleHost", 4, 5),

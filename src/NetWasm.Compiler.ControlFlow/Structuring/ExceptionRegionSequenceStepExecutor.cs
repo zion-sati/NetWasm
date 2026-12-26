@@ -17,7 +17,8 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     ICommonReachableBlockFinder joins,
     IReachableBlockFinder reachableBlocks,
     IDispatcherFallthroughExitClassifier fallthroughExits,
-    IContinuationDispatcherBuilder continuationDispatchers) : IStructuredSequenceStepExecutor
+    IContinuationDispatcherBuilder continuationDispatchers,
+    IExceptionGroupEntryFinder exceptionGroupEntries) : IStructuredSequenceStepExecutor
 {
     private readonly IReachableSetOverlapClassifier _reachableSetOverlaps =
         reachableSetOverlaps ?? throw new ArgumentNullException(nameof(reachableSetOverlaps));
@@ -31,6 +32,8 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
         fallthroughExits ?? throw new ArgumentNullException(nameof(fallthroughExits));
     private readonly IContinuationDispatcherBuilder _continuationDispatchers =
         continuationDispatchers ?? throw new ArgumentNullException(nameof(continuationDispatchers));
+    private readonly IExceptionGroupEntryFinder _exceptionGroupEntries =
+        exceptionGroupEntries ?? throw new ArgumentNullException(nameof(exceptionGroupEntries));
 
     public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
@@ -43,7 +46,7 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     {
         int? current = currentBlockOffset;
 
-        if (state.ExceptionGroupsByEntry.TryGetValue(current.Value, out var exceptionGroup))
+        if (_exceptionGroupEntries.Find(state, current.Value) is { } exceptionGroup)
         {
             yield return HeapCall.Call(Placed(structuredControlFlowBuilder, state, exceptionGroup));
             exceptionGroup = state.Returned<StructuredExceptionGroupDraft>();
@@ -66,10 +69,13 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                     .Select(continuation => continuation.Index)
                     .ToImmutableHashSet()
                 : [];
+            // A dispatcher that holds the protected block too takes its continuation on itself. One that starts after the
+            // block is laid out there, as any other code after it is: the continuation's own copy ends where the next
+            // protected block starts, which may be inside that dispatcher.
             var fallthroughContinuation = fallthroughTarget is int target &&
                 allowed.Contains(target) &&
                 !path.Contains(target) &&
-                !state.DispatchersByNode.ContainsKey(target) &&
+                !(state.DispatchersByNode.TryGetValue(target, out var holding) && holding.Contains(current.Value)) &&
                 !dispatcherContinuations.Contains(0)
                     ? 0
                     : (int?)null;
@@ -123,10 +129,13 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                     inRegionExits,
                     stop,
                     allowed);
+            // Exits that never meet, as when one throws, go no farther than the sequence does: past its stop, a loop's
+            // back edge, they would reach the code before the dispatcher and take it in a second time.
+            var exitsEnd = join ?? stop;
             var dispatcherComponent = _reachableSetOverlaps.Overlaps(
                 [.. inRegionExits.Select(exit =>
-                    _reachableBlocks.Find(state, exit, join, allowed))])
-                ? _reachableBlocks.Find(state, current.Value, join, allowed)
+                    _reachableBlocks.Find(state, exit, exitsEnd, allowed))])
+                ? _reachableBlocks.Find(state, current.Value, exitsEnd, allowed)
                 : dispatcher;
             yield return HeapCall.Call(structuredControlFlowBuilder.Structure(
                 state,

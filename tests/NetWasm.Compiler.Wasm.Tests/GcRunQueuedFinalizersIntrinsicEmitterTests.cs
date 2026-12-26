@@ -10,9 +10,9 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class GcRunQueuedFinalizersIntrinsicEmitterTests
 {
-    // With finalizable types, the intrinsic calls the runtime's finalizer safepoint and keeps the exception it returns.
+    // With finalizable types, the intrinsic calls the runtime's finalizer safepoint.
     [Fact]
-    public void EmitCallsTheFinalizerSafepointAndKeepsItsResult()
+    public void EmitCallsTheFinalizerSafepoint()
     {
         var runtimeImports = WasmRuntimeImports.CreateCatalog();
         var emitter = RuntimeIntrinsicEmitterTestFactory.Create(RuntimeIntrinsic.GcRunQueuedFinalizers, runtimeImports);
@@ -21,25 +21,18 @@ public sealed class GcRunQueuedFinalizersIntrinsicEmitterTests
 
         emitter.Emit(request, writer);
 
-        Assert.Collection(
-            writer.Instructions,
-            call =>
-            {
-                Assert.Equal(WasmOpcodes.Call, call.Opcode);
-                Assert.Equal(
-                    (uint)runtimeImports.Resolve(
-                        RuntimeImportSymbol.FinalizerSafepoint,
-                        request.Instruction.Target.RuntimeImportSelection),
-                    call.Operand!.UnsignedValue);
-            },
-            store => Assert.Equal(WasmOpcodes.LocalSet, store.Opcode));
+        var call = Assert.Single(writer.Instructions);
+        Assert.Equal(WasmOpcodes.Call, call.Opcode);
+        Assert.Equal(
+            (uint)runtimeImports.Resolve(
+                RuntimeImportSymbol.FinalizerSafepoint,
+                request.Instruction.Target.RuntimeImportSelection),
+            call.Operand!.UnsignedValue);
     }
 
-    // Without one, nothing can be queued: the result is null, a pointer-sized zero, and the runtime is not called.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EmitYieldsNullWhenNoFinalizableTypeExists(bool memory64)
+    // Without one, nothing can be queued.
+    [Fact]
+    public void EmitWritesNothingWhenNoFinalizableTypeExists()
     {
         var runtimeImports = WasmRuntimeImports.CreateCatalog();
         var emitter = RuntimeIntrinsicEmitterTestFactory.Create(RuntimeIntrinsic.GcRunQueuedFinalizers, runtimeImports);
@@ -59,17 +52,12 @@ public sealed class GcRunQueuedFinalizersIntrinsicEmitterTests
                     },
                 },
             },
-            Target = memory64 ? WasmTargetLayout.Wasm64 : WasmTargetLayout.Wasm32,
         };
         var writer = new RecordingWriter();
 
         emitter.Emit(request, writer);
 
-        Assert.Equal(
-            [memory64 ? WasmOpcodes.I64Constant : WasmOpcodes.I32Constant, WasmOpcodes.LocalSet],
-            writer.Instructions.Select(static instruction => instruction.Opcode));
-        Assert.Equal(0, memory64 ? writer.Instructions[0].Operand!.Signed64Value : writer.Instructions[0].Operand!.SignedValue);
-        Assert.Equal((uint)request.Local(0, CliValueKind.ManagedReference), writer.Instructions[1].Operand!.UnsignedValue);
+        Assert.Empty(writer.Instructions);
     }
 
     private sealed class RecordingWriter : IWasmInstructionWriter

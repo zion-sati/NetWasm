@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -45,26 +47,37 @@ internal sealed partial record ManagedStaticData
 
     public int MemberDescriptorRequiresDeclaringTypeOffset { get; init; }
 
+    // Each piece of the data and where it is.
+    public ImmutableArray<KeyValuePair<StaticDataKey, StaticDataPlacement>> Placements { get; init; } = [];
+
     public int TypeTableAddress { get; init; }
+
+    // The type IDs and static roots the program has room for, where edits may add some.
+    public int? TypeCapacity { get; init; }
+    public int? StaticRootCapacity { get; init; }
+
+    // The static data that only the runtime's setup reads.
+    public ImmutableArray<MemoryRegion> SetupOnlyData { get; init; } = [];
 
     // The assemblies Type.Assembly can report, at their type table index - 1; empty where unreachable.
     public ImmutableArray<AssemblyIdentity> RuntimeAssemblies { get; init; } = [];
 
-    // Static Type objects by type canonical name, contiguous from the table address.
+    // Static Type objects by type canonical name.
     public ImmutableDictionary<string, int> TypeObjects { get; init; } =
         ImmutableDictionary<string, int>.Empty;
 
-    public int TypeObjectTableAddress { get; init; }
+    // The runs those objects lie in.
+    public ImmutableArray<TypeObjectRun> TypeObjectRuns { get; init; } = [];
 
     public int TypeObjectCacheAddress { get; init; }
 
-    public int TypeObjectCount { get; init; }
-
-    public int TypeObjectSize { get; init; }
-
     // The shared arrays' cast table (SharedArrayTargetDataBuilder), and its entries after the shapes; 0 without one.
+    public int StringLiteralsStart { get; init; }
+    public int StringLiteralsEnd { get; init; }
     public int SharedArrayTargetsAddress { get; init; }
 
     public int SharedArrayTargetCount { get; init; }
 
+    // The table of StaticRootAddresses the runtime reads (StaticRootTableBuilder); 0 without any.
+    public int StaticRootTableAddress { get; init; }
 }

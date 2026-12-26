@@ -71,7 +71,9 @@ internal sealed class ByRefReadFinder(IRuntimeIntrinsicRegistry intrinsics, ISto
             // overload's source is no reference.
             var parameters = ByRefInstructions.Method(instructions[add]).Signature.ParameterTypes;
             var offset = parameters[1];
-            if (parameters[0] != CliValueKind.ManagedAddress || targets.Contains(instructions[add + 1].Offset))
+            if (parameters[0] != CliValueKind.ManagedAddress || targets.Contains(instructions[add + 1].Offset) ||
+                // Marked already: a version of a loop around this one, or a vector loop ahead of it, tested the address.
+                ByRefInstructions.Intrinsic(_intrinsics, instructions[add + 1]) == RuntimeIntrinsic.NonZeroAddress)
             {
                 continue;
             }

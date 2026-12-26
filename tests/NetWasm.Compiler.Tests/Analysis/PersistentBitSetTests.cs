@@ -41,8 +41,11 @@ public sealed class PersistentBitSetTests
                 case 2:
                     var (start, end) = Range(random, capacity);
                     var removed = new List<int>();
-                    next = set.Without(start, end, removed);
-                    var expected = model.Where(number => number >= start && number < end).Order().ToArray();
+                    var (spared, sparedModel) = states[random.Next(states.Count)];
+                    var spares = random.Next(2) == 0;
+                    next = set.Without(start, end, removed, spares ? spared : null);
+                    var expected = model.Where(number => number >= start && number < end && !(spares && sparedModel.Contains(number)))
+                        .Order().ToArray();
                     Assert.Equal(expected, removed.Order());
                     changed.ExceptWith(expected);
                     break;

@@ -65,7 +65,7 @@ public sealed class IntrinsicHelperResolverTests
     {
         public System.Collections.Generic.List<string> Asked { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Asked.Add(fullName);
             var split = fullName.LastIndexOf('.');

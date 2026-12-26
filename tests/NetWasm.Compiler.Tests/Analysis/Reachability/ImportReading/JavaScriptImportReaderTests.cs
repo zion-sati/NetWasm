@@ -98,7 +98,7 @@ public sealed class JavaScriptImportReaderTests
         void IHostCallbackReader.Read(MethodDefinitionModel method, ReachabilityRequirements into)
         {
             Read.Add(method);
-            if (Invoke is not null) into.HostCallbacks.Add(new(method.Key, 0, Invoke, "callback"));
+            if (Invoke is not null) into.HostCallbacks.Add(new(method.Key, 0, Invoke));
         }
     }
 

@@ -685,6 +685,7 @@ namespace System.Runtime.InteropServices
 
         [RequiresDynamicCode("Marshalling code for the delegate might not be available. Use the GetDelegateForFunctionPointer<TDelegate> overload instead.")]
         [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.NoInlining)] // The build warns for each call of it (NW1029).
         public static Delegate GetDelegateForFunctionPointer(IntPtr ptr, Type t)
         {
             ArgumentNullException.ThrowIfNull(t);
@@ -697,15 +698,24 @@ namespace System.Runtime.InteropServices
         {
             ArgumentNullException.ThrowIfNull(ptr);
 
-            throw new PlatformNotSupportedException(SR.PlatformNotSupported_DelegateMarshalling);
+            if (NativeDelegatePointer.CanExist() && NativeDelegatePointer.Find(ptr) is { } target)
+            {
+                return (TDelegate)(object)target;
+            }
+            return NativeFunctionPointerWrapper.CreateDelegate<TDelegate>(NativeFunctionPointerWrapper.Of(ptr));
         }
 
         [RequiresDynamicCode("Marshalling code for the delegate might not be available. Use the GetFunctionPointerForDelegate<TDelegate> overload instead.")]
         [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.NoInlining)] // The build warns for each call of it (NW1029).
         public static IntPtr GetFunctionPointerForDelegate(Delegate d)
         {
             ArgumentNullException.ThrowIfNull(d);
 
+            if (NativeFunctionPointerWrapper.CanExist() && d.GetNativeFunctionPointerWrapper() is { } wrapper)
+            {
+                return wrapper.NativeFunctionPointer;
+            }
             throw new PlatformNotSupportedException(SR.PlatformNotSupported_DelegateMarshalling);
         }
 
@@ -713,7 +723,14 @@ namespace System.Runtime.InteropServices
             Justification = "AOT compilers can see the T.")]
         public static IntPtr GetFunctionPointerForDelegate<TDelegate>(TDelegate d) where TDelegate : notnull
         {
-            return GetFunctionPointerForDelegate((Delegate)(object)d);
+            Delegate target = (Delegate)(object)d;
+            ArgumentNullException.ThrowIfNull(target, nameof(d));
+
+            if (NativeFunctionPointerWrapper.CanExist() && target.GetNativeFunctionPointerWrapper() is { } wrapper)
+            {
+                return wrapper.NativeFunctionPointer;
+            }
+            return NativeDelegatePointer.Create<TDelegate>(target);
         }
 
         public static int GetHRForLastWin32Error()

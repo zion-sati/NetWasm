@@ -95,6 +95,9 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
     [Required]
     public string BinaryenWasmMergePath { get; set; } = string.Empty;
 
+    [Required]
+    public string BinaryenWasmCtorEvalPath { get; set; } = string.Empty;
+
     public string NativeBinaryenWasmOptPath { get; set; } = string.Empty;
 
 
@@ -113,6 +116,9 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
 
     // Has wasm-opt merge functions that differ only in constants and call targets.
     public bool OptimizerMergeSimilarFunctions { get; set; }
+
+    // Whether the core module may use relaxed SIMD.
+    public bool RelaxedSimd { get; set; }
 
     // A plain core module (OutputType CoreModule): the linked core module itself, without WASI,
     // and no component manifest.
@@ -158,7 +164,7 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             var optimization = ParseOptimization();
             var optimizationOverrides = OptimizerOverridesParser.Apply(
                 _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused,
-                OptimizerMergeSimilarFunctions);
+                OptimizerMergeSimilarFunctions, RelaxedSimd);
             var inputs = _manifestInputs.Read(new(
                 InteropManifestPath,
                 Target,
@@ -223,6 +229,7 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             WasmToolsNodePath,
             BinaryenWasmOptPath,
             BinaryenWasmMergePath,
+            BinaryenWasmCtorEvalPath,
             NullIfEmpty(NativeBinaryenWasmOptPath));
 
     private TaskItem CreateComponentItem(ComponentManifest manifest)

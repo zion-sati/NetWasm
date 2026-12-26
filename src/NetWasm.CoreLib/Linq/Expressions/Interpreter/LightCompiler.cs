@@ -2,16 +2,15 @@
 // deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 // Licensed to the .NET Foundation under one or more agreements. The .NET
 // Foundation licenses this file to you under the MIT license.
-// NetWasm adaptation: a lambda of up to 16 parameters, with a result or void, runs; the interpreter
-// executes the operator nodes for the primitive types its value
-// profile admits, with nullable lifting, and operator nodes that carry an expression-executable,
-// non-lifted MethodInfo as calls, and type tests, reference, boxing and unboxing conversions on the runtime type
-// table. Other valid trees (decimal, lifted user-defined operators,
-// user-defined conditional logic, enum arithmetic, New with a constructor) are rejected while
-// compiling, before any application code runs.
+// NetWasm adaptation: a lambda of up to 16 parameters, with a result or void, runs. Values are held boxed, a nullable as
+// null or its underlying value's box. The operator nodes run for the types upstream's do, lifted or not, and those that
+// carry an expression-executable MethodInfo run it as a call; fields, properties, methods and constructors run through
+// the member execution layer. Trees outside the profile (user-defined conditional logic, by-ref parameters, a runtime
+// class's New(Type), dynamic nodes) are rejected while compiling, before any application code runs.
 
 using System.Dynamic.Utils;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace System.Linq.Expressions.Interpreter
 {
@@ -20,16 +19,13 @@ namespace System.Linq.Expressions.Interpreter
         private readonly InstructionList _instructions = new();
         private readonly LocalVariables _locals = new();
 
-        // Each label target's branch label, and the local a typed label's value passes through.
-        private readonly System.Collections.Generic.Dictionary<LabelTarget, (BranchLabel Label, int? ValueLocal)> _labels = new();
+        // The labels of the lambda being compiled, and the scope of the code being compiled, which decides the labels a
+        // goto may jump to. A lambda compiled in place has its own.
+        private System.Collections.Generic.Dictionary<LabelTarget, LabelInfo> _treeLabels = new();
+        private LabelScopeInfo _labelBlock = new(parent: null, LabelScopeKind.Lambda);
 
-        // Try regions, the catches a rethrow may refer to (innermost last), and how many finally or fault blocks
-        // enclose the code being compiled, which a goto may not leave.
-        private readonly System.Collections.Generic.List<TryRegion> _regions = new();
-        private readonly System.Collections.Generic.List<int> _catchExceptions = new();
-        private int _finallyDepth;
-        private readonly System.Collections.Generic.Dictionary<LabelTarget, int> _labelFinallyDepths = new();
-        private readonly System.Collections.Generic.List<(LabelTarget Target, int FinallyDepth)> _gotos = new();
+        // The local of the exception each enclosing catch took, innermost last, which a rethrow throws again.
+        private readonly System.Collections.Generic.List<int> _exceptionsForRethrow = new();
 
         // The variables nested lambdas and quotes capture, whose locals hold a StrongBox from their definition, and
         // this lambda's own closure: the boxes of the enclosing frames' variables it captures, by position.
@@ -91,20 +87,25 @@ namespace System.Linq.Expressions.Interpreter
             }
 
             compiler.Compile(lambda.Body, asVoid: !returnsValue);
-            // A goto may not leave a finally or fault block's protection, which would skip it.
-            foreach (var (target, finallyDepth) in compiler._gotos)
-            {
-                if (compiler._labelFinallyDepths.TryGetValue(target, out var labelDepth) && labelDepth != finallyDepth)
-                {
-                    throw Unsupported();
-                }
-            }
+            compiler.ValidateLabels();
             var instructions = compiler._instructions.ToArray(
                 expectedStackDepth: returnsValue ? 1 : 0);
-            return new Interpreter(instructions, compiler._locals.LocalCount, returnsValue, [.. compiler._regions]);
+            return new Interpreter(instructions, compiler._locals.LocalCount, returnsValue);
         }
 
+        internal BranchLabel MakeLabel() => _instructions.MakeLabel();
+
         private void Compile(Expression expression, bool asVoid)
+        {
+            var pushedLabelBlock = TryPushLabelBlock(expression);
+            CompileNoLabelPush(expression, asVoid);
+            if (pushedLabelBlock)
+            {
+                PopLabelBlock();
+            }
+        }
+
+        private void CompileNoLabelPush(Expression expression, bool asVoid)
         {
             if (expression.Type != typeof(void))
             {
@@ -199,14 +200,14 @@ namespace System.Linq.Expressions.Interpreter
                     CompileThrow((UnaryExpression)expression, asVoid);
                     return;
                 case ExpressionType.Label:
-                    CompileLabel((LabelExpression)expression, asVoid);
-                    return;
+                    CompileLabel((LabelExpression)expression);
+                    break;
                 case ExpressionType.Goto:
-                    CompileGoto((GotoExpression)expression, asVoid);
-                    return;
+                    CompileGoto((GotoExpression)expression);
+                    break;
                 case ExpressionType.Loop:
-                    CompileLoop((LoopExpression)expression, asVoid);
-                    return;
+                    CompileLoop((LoopExpression)expression);
+                    break;
                 case ExpressionType.Switch:
                     CompileSwitch((SwitchExpression)expression, asVoid);
                     return;
@@ -242,6 +243,12 @@ namespace System.Linq.Expressions.Interpreter
                 case ExpressionType.Quote:
                     CompileQuote((UnaryExpression)expression);
                     break;
+                case ExpressionType.RuntimeVariables:
+                    CompileRuntimeVariables((RuntimeVariablesExpression)expression);
+                    break;
+                case ExpressionType.DebugInfo:
+                    // The interpreter has no debugger to give the sequence point to.
+                    break;
                 case ExpressionType.Invoke:
                     CompileInvoke((InvocationExpression)expression, asVoid);
                     return;
@@ -266,6 +273,56 @@ namespace System.Linq.Expressions.Interpreter
         {
             ValidateValue(expression.Type);
             EmitLoadVariable(expression);
+            EmitCopyHeldValue(expression.Type);
+        }
+
+        private void EmitCopyValueType(Type valueType)
+        {
+            if (MaybeMutableValueType(valueType))
+            {
+                // loading a value type on the stack has copy semantics unless
+                // we are specifically loading the address of the object, so we
+                // emit a copy here if we don't know the type is immutable.
+                _instructions.Emit(new ValueTypeCopyInstruction());
+            }
+        }
+
+        // NetWasm: a variable, a default or an unwrapped nullable is in a box only the interpreter holds, because a
+        // conversion to or from an object copies. So only a member the tree runs can change it.
+        private void EmitCopyHeldValue(Type valueType)
+        {
+            if (RuntimeMemberExecution.MembersMayChangeStructs())
+            {
+                EmitCopyValueType(valueType);
+            }
+        }
+
+        // NetWasm: a struct is held in a box whether it is a value, a nullable's value or an object, so boxing, unboxing
+        // and unwrapping give it a box of its own, as compiled code copies it.
+        private void EmitCopyBoxedValue(Type typeFrom, Type typeTo) =>
+            EmitCopyValueType((typeTo.IsValueType ? typeTo : typeFrom).GetNonNullableType());
+
+        // NetWasm: a decimal and a date are known not to change either, and nothing changes a nullable's value in place.
+        private static bool MaybeMutableValueType(Type type) =>
+            type.IsValueType && !type.IsNullable && !type.IsEnum && Type.GetTypeCode(type) == TypeCode.Object;
+
+        // The object a member is read, assigned or called on. A struct variable's own box stands for its address, so
+        // the member changes the variable.
+        private void CompileReceiver(Expression receiver)
+        {
+            if (receiver is ParameterExpression variable)
+            {
+                ValidateValue(variable.Type);
+                EmitLoadVariable(variable);
+                return;
+            }
+            // Unbox is the address of the value in the box.
+            if (receiver is UnaryExpression { NodeType: ExpressionType.Unbox } unbox)
+            {
+                CompileUnboxedReceiver(unbox);
+                return;
+            }
+            Compile(receiver, asVoid: false);
         }
 
         // A variable of this lambda, boxed when a nested lambda or quote captures it, or one its closure holds.
@@ -335,10 +392,112 @@ namespace System.Linq.Expressions.Interpreter
             throw new InvalidOperationException("A parameter expression is referenced outside its defining scope.");
         }
 
+        // A receiver that a call or an assignment may change. A struct in a field or an array element is read into a box of
+        // its own, so the box is stored back afterwards, by EmitStoreChange with what this returns: the locals that hold
+        // the field's object or the array and its indexes, each evaluated once, and the box.
+        private StructChange? CompileChangedReceiver(Expression receiver)
+        {
+            if (!RuntimeMemberExecution.MembersMayChangeStructs() || !MaybeMutableValueType(receiver.Type))
+            {
+                CompileReceiver(receiver);
+                return null;
+            }
+            switch (receiver)
+            {
+                case MemberExpression { Member: FieldInfo { IsInitOnly: false, IsLiteral: false } field } member:
+                    ValidateValue(field.FieldType);
+                    if (field.IsStatic != (member.Expression is null))
+                    {
+                        throw Unsupported();
+                    }
+                    StructChange? ownerChange = null;
+                    LocalDefinition[] owner = [];
+                    if (member.Expression is not null)
+                    {
+                        ownerChange = CompileChangedReceiver(member.Expression);
+                        owner = [KeepInLocal()];
+                    }
+                    _instructions.EmitLoadField(field);
+                    return new StructChange(owner, KeepInLocal(), field, ownerChange);
+                case IndexExpression { Indexer: null } element:
+                    return CompileChangedElement(element.Object!, element.Arguments);
+                case BinaryExpression { NodeType: ExpressionType.ArrayIndex } element:
+                    return CompileChangedElement(element.Left, [element.Right]);
+                default:
+                    CompileReceiver(receiver);
+                    return null;
+            }
+        }
+
+        private StructChange CompileChangedElement(
+            Expression array,
+            System.Collections.Generic.IReadOnlyList<Expression> indexes)
+        {
+            var address = new LocalDefinition[indexes.Count + 1];
+            Compile(array, asVoid: false);
+            address[0] = KeepInLocal();
+            for (var index = 0; index < indexes.Count; index++)
+            {
+                Compile(indexes[index], asVoid: false);
+                address[index + 1] = KeepInLocal();
+            }
+            _instructions.Emit(new ArrayGetInstruction(indexes.Count));
+            return new StructChange(address, KeepInLocal(), field: null, ownerChange: null);
+        }
+
+        // The value on the stack stays there and in a new local.
+        private LocalDefinition KeepInLocal()
+        {
+            var local = _locals.Define(Expression.Variable(typeof(object)));
+            _instructions.EmitAssignLocal(local.Index);
+            return local;
+        }
+
+        private void EmitStoreChange(StructChange? change)
+        {
+            for (; change is not null; change = change.OwnerChange)
+            {
+                foreach (var part in change.Address)
+                {
+                    _instructions.EmitLoadLocal(part.Index);
+                }
+                _instructions.EmitLoadLocal(change.Box.Index);
+                _instructions.Emit(change.Field is { } field
+                    ? new StoreFieldInstruction(field, preservesValue: false)
+                    : new ArraySetInstruction(change.Address.Length - 1, preservesValue: false));
+                _locals.Undefine(change.Box);
+                for (var index = change.Address.Length - 1; index >= 0; index--)
+                {
+                    _locals.Undefine(change.Address[index]);
+                }
+            }
+        }
+
+        private sealed class StructChange(
+            LocalDefinition[] address,
+            LocalDefinition box,
+            FieldInfo? field,
+            StructChange? ownerChange)
+        {
+            internal LocalDefinition[] Address { get; } = address;
+
+            internal LocalDefinition Box { get; } = box;
+
+            internal FieldInfo? Field { get; } = field;
+
+            internal StructChange? OwnerChange { get; } = ownerChange;
+        }
+
         private void CompileConstant(ConstantExpression expression)
         {
             ValidateValue(expression.Type);
             _instructions.EmitLoad(expression.Value);
+            // NetWasm: code outside the tree may hold the constant's box and change the struct in it. The question comes first: the
+            // compiler answers it, and the test of the type goes with it where no such box reaches a constant.
+            if (RuntimeMemberExecution.IsChangeableStruct(expression.Value) && MaybeMutableValueType(expression.Type))
+            {
+                _instructions.Emit(new ValueTypeCopyInstruction());
+            }
         }
 
         private void CompileDefault(DefaultExpression expression)
@@ -349,26 +508,27 @@ namespace System.Linq.Expressions.Interpreter
             }
             ValidateValue(expression.Type);
             _instructions.EmitLoad(GetDefaultValue(expression.Type));
+            EmitCopyHeldValue(expression.Type);
         }
 
-        // A field, or a property's getter, of an object or a struct (on its box), or static. A nullable's members
-        // are not compiled: its value is held as the underlying value's box, not as a Nullable<T>.
+        // A field, or a property's getter, of an object or a struct (on its box), or static, or of a nullable.
         private void CompileMember(MemberExpression expression)
         {
             ValidateValue(expression.Type);
             var receiver = expression.Expression;
-            if (receiver is not null && receiver.Type.IsNullable)
-            {
-                throw Unsupported();
-            }
             switch (expression.Member)
             {
                 case FieldInfo field when !field.IsLiteral && field.IsStatic == (receiver is null):
                     if (receiver is not null)
                     {
-                        Compile(receiver, asVoid: false);
+                        CompileReceiver(receiver);
                     }
                     _instructions.EmitLoadField(field);
+                    if (field.FieldType != expression.Type)
+                    {
+                        // NetWasm: a quoted variable, whose own box the field holds.
+                        EmitCopyHeldValue(expression.Type);
+                    }
                     return;
                 case PropertyInfo property:
                     var getter = property.GetGetMethod(nonPublic: true);
@@ -378,7 +538,7 @@ namespace System.Linq.Expressions.Interpreter
                     {
                         if (receiver is not null)
                         {
-                            Compile(receiver, asVoid: false);
+                            CompileReceiver(receiver);
                         }
                         _instructions.EmitCall(getter, argumentCount: 0);
                         return;
@@ -415,21 +575,28 @@ namespace System.Linq.Expressions.Interpreter
                     throw Unsupported();
                 }
             }
-            else if (expression.Object is null ||
-                expression.Object.Type.IsNullable)
+            else if (expression.Object is null)
             {
                 throw Unsupported();
             }
 
+            StructChange? change = null;
             if (expression.Object is not null)
             {
-                Compile(expression.Object, asVoid: false);
+                change = CompileChangedReceiver(expression.Object);
             }
             foreach (var argument in expression.Arguments)
             {
                 Compile(argument, asVoid: false);
             }
+            if (expression.Object is { Type.IsNullable: true } && method.DeclaringType == typeof(object))
+            {
+                _instructions.Emit(new NullableObjectCallInstruction(
+                    method, new CallInstruction(method, parameters.Length, producesValue: true)));
+                return;
+            }
             _instructions.EmitCall(method, parameters.Length, producesValue: !returnsVoid);
+            EmitStoreChange(change);
         }
 
         private void CompileBinaryOperator(BinaryExpression expression)
@@ -505,8 +672,7 @@ namespace System.Linq.Expressions.Interpreter
                 return;
             }
             if (expression.Left.Type != expression.Right.Type ||
-                !ExpressionValidation.IsSupportedInterpreterEqualityOperand(
-                    expression.Left.Type))
+                !ExpressionValidation.IsSupportedInterpreterValue(expression.Left.Type))
             {
                 throw Unsupported();
             }
@@ -521,56 +687,144 @@ namespace System.Linq.Expressions.Interpreter
 
         private void CompileLogical(BinaryExpression expression)
         {
-            if (expression.Method is not null ||
-                expression.Left.Type != typeof(bool) ||
-                expression.Right.Type != typeof(bool))
+            if (expression.Method is not null || !expression.Left.Type.IsBool() ||
+                expression.Left.Type != expression.Right.Type)
             {
                 throw Unsupported();
+            }
+            var isAndAlso = expression.NodeType == ExpressionType.AndAlso;
+            if (expression.Left.Type.IsNullable)
+            {
+                CompileLiftedLogical(expression, isAndAlso);
+                return;
             }
 
             // AndAlso skips the right operand when the left is false, OrElse when it is true.
             var shortCircuitLabel = _instructions.MakeLabel();
             var endLabel = _instructions.MakeLabel();
             Compile(expression.Left, asVoid: false);
-            if (expression.NodeType == ExpressionType.OrElse)
-            {
-                _instructions.EmitUnaryOperator(ExpressionType.Not, typeof(bool));
-            }
-            _instructions.EmitBranchFalse(shortCircuitLabel);
+            EmitShortCircuitBranch(shortCircuitLabel, isAndAlso);
             Compile(expression.Right, asVoid: false);
             _instructions.EmitBranch(endLabel, preservesValue: true);
             _instructions.MarkLabel(shortCircuitLabel);
-            _instructions.EmitLoad(expression.NodeType == ExpressionType.OrElse);
+            _instructions.EmitLoad(!isAndAlso);
             _instructions.MarkLabel(endLabel);
+        }
+
+        private void EmitShortCircuitBranch(BranchLabel label, bool isAndAlso)
+        {
+            if (isAndAlso)
+            {
+                _instructions.EmitBranchFalse(label);
+            }
+            else
+            {
+                _instructions.EmitBranchTrue(label);
+            }
+        }
+
+        // The three-valued logic of bool?: an operand that decides the result alone (false for AndAlso, true for OrElse)
+        // gives it whatever the other is, and is the only one that skips the right operand; otherwise a null gives null.
+        private void CompileLiftedLogical(BinaryExpression expression, bool isAndAlso)
+        {
+            var computeRight = _instructions.MakeLabel();
+            var returnShortCircuit = _instructions.MakeLabel();
+            var returnNull = _instructions.MakeLabel();
+            var returnValue = _instructions.MakeLabel();
+            var left = _locals.Define(Expression.Variable(expression.Left.Type));
+            Compile(expression.Left, asVoid: false);
+            _instructions.EmitStoreLocal(left.Index);
+            _instructions.EmitLoadLocal(left.Index);
+            _instructions.EmitBranchNull(computeRight);
+            _instructions.EmitLoadLocal(left.Index);
+            EmitShortCircuitBranch(returnShortCircuit, isAndAlso);
+
+            _instructions.MarkLabel(computeRight);
+            var right = _locals.Define(Expression.Variable(expression.Right.Type));
+            Compile(expression.Right, asVoid: false);
+            _instructions.EmitStoreLocal(right.Index);
+            _instructions.EmitLoadLocal(right.Index);
+            _instructions.EmitBranchNull(returnNull);
+            _instructions.EmitLoadLocal(right.Index);
+            EmitShortCircuitBranch(returnShortCircuit, isAndAlso);
+
+            // The right operand decides nothing, so the left's null does.
+            _instructions.EmitLoadLocal(left.Index);
+            _instructions.EmitBranchNull(returnNull);
+            _instructions.EmitLoad(isAndAlso);
+            _instructions.EmitBranch(returnValue, preservesValue: true);
+
+            _instructions.MarkLabel(returnShortCircuit);
+            _instructions.EmitLoad(!isAndAlso);
+            _instructions.EmitBranch(returnValue, preservesValue: true);
+
+            _instructions.MarkLabel(returnNull);
+            _instructions.EmitLoad(null);
+            _instructions.MarkLabel(returnValue);
+            _locals.Undefine(right);
+            _locals.Undefine(left);
         }
 
         private void CompileCoalesce(BinaryExpression expression)
         {
-            // The interpreter keeps a nullable as null or its boxed value, so only coalesces whose
-            // operands need no numeric or user-defined conversion to the result type execute.
-            if (expression.Conversion is not null ||
-                !IsRepresentationPreserving(expression.Left.Type, expression.Type) ||
-                !IsRepresentationPreserving(expression.Right.Type, expression.Type))
-            {
-                throw Unsupported();
-            }
-            var endLabel = _instructions.MakeLabel();
+            Type leftType = expression.Left.Type;
+            // A reference needs no conversion, as the interpreter holds every value as an object, and a non-nullable
+            // value type can't be on the left; a nullable may have an implicit numeric conversion to the result.
+            var hasImplicitConversion = expression.Conversion is null && leftType.IsNullable &&
+                expression.Type != (expression.Type.IsNullable ? leftType : leftType.GetNonNullableType());
+
+            var leftNotNull = _instructions.MakeLabel();
             Compile(expression.Left, asVoid: false);
-            _instructions.EmitCoalescingBranch(endLabel);
+            _instructions.EmitCoalescingBranch(leftNotNull);
             Compile(expression.Right, asVoid: false);
-            _instructions.MarkLabel(endLabel);
+            if (expression.Conversion is null && !hasImplicitConversion)
+            {
+                // The right operand may widen to the left's type.
+                if (expression.Right.Type.IsValueType && expression.Right.Type != expression.Type)
+                {
+                    CompileWidening(expression.Right.Type, expression.Type);
+                }
+                _instructions.MarkLabel(leftNotNull);
+                EmitCopyHeldValue(expression.Type);
+                return;
+            }
+
+            // The right operand skips the left's conversion.
+            var end = _instructions.MakeLabel();
+            _instructions.EmitBranch(end, preservesValue: true);
+            // The left operand is on the stack there again.
+            _instructions.Emit(new StackBalanceInstruction(consumed: 0, produced: 1));
+            _instructions.MarkLabel(leftNotNull);
+            if (expression.Conversion is { } conversion)
+            {
+                EmitCopyHeldValue(conversion.Parameters[0].Type);
+                CompileInlinedLambda(conversion, asVoid: false);
+            }
+            else
+            {
+                CompileWidening(leftType.GetNonNullableType(), expression.Type);
+            }
+            _instructions.MarkLabel(end);
         }
 
-        private static bool IsRepresentationPreserving(Type source, Type target) =>
-            TypeUtils.AreEquivalent(source.GetNonNullableType(), target.GetNonNullableType()) ||
-            !source.IsValueType && TypeUtils.AreReferenceAssignable(target, source);
+        // A coalesce's implicit numeric conversion. Only here does a conversion to decimal have no method.
+        private void CompileWidening(Type typeFrom, Type typeTo)
+        {
+            var from = typeFrom.GetNonNullableType();
+            if (typeTo.GetNonNullableType() == typeof(decimal) && from != typeof(decimal))
+            {
+                _instructions.Emit(new NumberToDecimalInstruction(Type.GetTypeCode(from), typeTo.IsNullable));
+                return;
+            }
+            CompileConvertToType(typeFrom, typeTo, isChecked: true);
+        }
 
         private void CompileUnaryOperator(UnaryExpression expression)
         {
-            if (DecimalOperators.Classify(expression.Method) is { } decimalOperator and not DecimalOperatorKind.Convert)
+            if (expression.Method is DecimalOperatorMethod decimalOperator)
             {
                 Compile(expression.Operand, asVoid: false);
-                _instructions.Emit(new DecimalUnaryInstruction(decimalOperator));
+                _instructions.Emit(new DecimalUnaryInstruction(decimalOperator.Kind));
                 return;
             }
             if (expression.Method is not null)
@@ -677,28 +931,30 @@ namespace System.Linq.Expressions.Interpreter
         {
             Compile(expression.Operand, asVoid: false);
             _instructions.Emit(new TypeAsInstruction(expression.Type));
+            EmitCopyBoxedValue(expression.Operand.Type, expression.Type);
         }
 
         // Unbox reads a boxed value as its value type; the interpreter already holds it boxed, so only the type is
         // checked.
         private void CompileUnbox(UnaryExpression expression)
         {
+            CompileUnboxedReceiver(expression);
+            EmitCopyBoxedValue(expression.Operand.Type, expression.Type);
+        }
+
+        private void CompileUnboxedReceiver(UnaryExpression expression)
+        {
             Compile(expression.Operand, asVoid: false);
             _instructions.Emit(new CastInstruction(expression.Type));
         }
 
-        // Throw: the exception, then nothing, though a throw typed as a value keeps the stack's shape. A rethrow
-        // needs a catch, which the interpreter does not compile.
+        // Throw: the exception, then nothing, though a throw typed as a value keeps the stack's shape.
         private void CompileThrow(UnaryExpression expression, bool asVoid)
         {
             if (expression.Operand is null)
             {
-                // A rethrow throws the innermost enclosing catch's exception again.
-                if (_catchExceptions.Count == 0)
-                {
-                    throw Unsupported();
-                }
-                _instructions.Emit(new RethrowInstruction(_catchExceptions[^1]));
+                CheckRethrow();
+                _instructions.Emit(new RethrowInstruction(_exceptionsForRethrow[^1]));
             }
             else
             {
@@ -711,97 +967,222 @@ namespace System.Linq.Expressions.Interpreter
             }
         }
 
-        private (BranchLabel Label, int? ValueLocal) ResolveLabel(LabelTarget target)
+        private void CompileLabel(LabelExpression expression)
         {
-            if (!_labels.TryGetValue(target, out var label))
+            // If we're an immediate child of a block, our label will already
+            // be defined. If not, we need to define our own block so this
+            // label isn't exposed except to its own child expression.
+            LabelInfo? label = null;
+            if (_labelBlock.Kind == LabelScopeKind.Block)
             {
-                int? valueLocal = null;
-                if (target.Type != typeof(void))
+                _labelBlock.TryGetLabelInfo(expression.Target, out label);
+
+                // We're in a block but didn't find our label, try switch
+                if (label is null && _labelBlock.Parent!.Kind == LabelScopeKind.Switch)
                 {
-                    ValidateValue(target.Type);
-                    valueLocal = _locals.Define(Expression.Variable(target.Type)).Index;
+                    _labelBlock.Parent.TryGetLabelInfo(expression.Target, out label);
                 }
-                label = (_instructions.MakeLabel(), valueLocal);
-                _labels.Add(target, label);
             }
-            return label;
+            label ??= DefineLabel(expression.Target);
+
+            // A typed label's value is on the stack at its mark: its default, or what a goto carries.
+            if (expression.DefaultValue is not null)
+            {
+                Compile(expression.DefaultValue, asVoid: expression.Target.Type == typeof(void));
+            }
+            _instructions.MarkLabel(label.GetLabel(this));
         }
 
-        // A label: a typed one first stores its default value, which a goto carrying a value replaces, then its
-        // value is read after the mark.
-        private void CompileLabel(LabelExpression expression, bool asVoid)
+        private void CompileGoto(GotoExpression expression)
         {
-            var (label, valueLocal) = ResolveLabel(expression.Target);
-            if (valueLocal is { } local)
-            {
-                if (expression.DefaultValue is not null)
-                {
-                    Compile(expression.DefaultValue, asVoid: false);
-                }
-                else
-                {
-                    _instructions.EmitLoad(GetDefaultValue(expression.Target.Type));
-                }
-                _instructions.EmitStoreLocal(local);
-            }
-            else if (expression.DefaultValue is not null)
-            {
-                Compile(expression.DefaultValue, asVoid: true);
-            }
-            _labelFinallyDepths[expression.Target] = _finallyDepth;
-            _instructions.MarkLabel(label);
-            if (valueLocal is { } value && !asVoid)
-            {
-                _instructions.EmitLoadLocal(value);
-            }
-        }
-
-        // Goto, Break, Continue and Return branch to the label, carrying a typed label's value in its local. The code
-        // after a goto is unreachable; a goto typed as a value keeps the stack's shape.
-        private void CompileGoto(GotoExpression expression, bool asVoid)
-        {
-            var (label, valueLocal) = ResolveLabel(expression.Target);
-            _gotos.Add((expression.Target, _finallyDepth));
+            var labelInfo = ReferenceLabel(expression.Target);
+            var hasValue = expression.Value is not null && expression.Value.Type != typeof(void);
             if (expression.Value is not null)
             {
-                Compile(expression.Value, asVoid: valueLocal is null);
-                if (valueLocal is { } local)
-                {
-                    _instructions.EmitStoreLocal(local);
-                }
+                Compile(expression.Value, asVoid: false);
             }
-            _instructions.EmitBranch(label, preservesValue: false);
-            if (!asVoid && expression.Type != typeof(void))
-            {
-                _instructions.EmitLoad(null);
-            }
+            _instructions.EmitGoto(
+                labelInfo.GetLabel(this),
+                hasResult: expression.Type != typeof(void),
+                hasValue,
+                labelTargetGetsValue: expression.Target.Type != typeof(void));
         }
 
         // A loop runs its body until a goto leaves it: Continue returns to the start, Break to after the loop, whose
         // value a typed break label carries.
-        private void CompileLoop(LoopExpression expression, bool asVoid)
+        private void CompileLoop(LoopExpression expression)
         {
-            if (expression.ContinueLabel is { } continueLabel)
-            {
-                _labelFinallyDepths[continueLabel] = _finallyDepth;
-            }
-            if (expression.BreakLabel is { } breakLabel)
-            {
-                _labelFinallyDepths[breakLabel] = _finallyDepth;
-            }
-            var start = expression.ContinueLabel is { } continueTarget
-                ? ResolveLabel(continueTarget).Label
-                : _instructions.MakeLabel();
-            _instructions.MarkLabel(start);
+            PushLabelBlock(LabelScopeKind.Statement);
+            var breakLabel = DefineLabel(expression.BreakLabel);
+            var continueLabel = DefineLabel(expression.ContinueLabel);
+            _instructions.MarkLabel(continueLabel.GetLabel(this));
             Compile(expression.Body, asVoid: true);
-            _instructions.EmitBranch(start, preservesValue: false);
-            if (expression.BreakLabel is { } breakTarget)
+            _instructions.EmitBranch(continueLabel.GetLabel(this), preservesValue: false);
+            if (expression.Type != typeof(void))
             {
-                var (label, valueLocal) = ResolveLabel(breakTarget);
-                _instructions.MarkLabel(label);
-                if (valueLocal is { } value && !asVoid)
+                // Only a break gets past the branch, with the loop's value.
+                _instructions.Emit(new StackBalanceInstruction(consumed: 0, produced: 1));
+            }
+            _instructions.MarkLabel(breakLabel.GetLabel(this));
+            PopLabelBlock();
+        }
+
+        private void PushLabelBlock(LabelScopeKind kind) => _labelBlock = new LabelScopeInfo(_labelBlock, kind);
+
+        private void PopLabelBlock() => _labelBlock = _labelBlock.Parent!;
+
+        private LabelInfo EnsureLabel(LabelTarget node)
+        {
+            if (!_treeLabels.TryGetValue(node, out var result))
+            {
+                _treeLabels[node] = result = new LabelInfo(node);
+            }
+            return result;
+        }
+
+        private LabelInfo ReferenceLabel(LabelTarget node)
+        {
+            var result = EnsureLabel(node);
+            result.Reference(_labelBlock);
+            return result;
+        }
+
+        private LabelInfo DefineLabel(LabelTarget? node)
+        {
+            if (node is null)
+            {
+                return new LabelInfo(null);
+            }
+            var result = EnsureLabel(node);
+            result.Define(_labelBlock);
+            return result;
+        }
+
+        private void ValidateLabels()
+        {
+            foreach (var label in _treeLabels.Values)
+            {
+                label.ValidateFinish();
+            }
+        }
+
+        private bool TryPushLabelBlock(Expression node)
+        {
+            // Anything that is "statement-like" -- e.g. has no associated
+            // stack state can be jumped into, with the exception of try-blocks
+            // We indicate this by a "Block"
+            //
+            // Otherwise, we push an "Expression" to indicate that it can't be
+            // jumped into
+            switch (node.NodeType)
+            {
+                default:
+                    if (_labelBlock.Kind != LabelScopeKind.Expression)
+                    {
+                        PushLabelBlock(LabelScopeKind.Expression);
+                        return true;
+                    }
+                    return false;
+                case ExpressionType.Label:
+                    // LabelExpression is a bit special, if it's directly in a
+                    // block it becomes associate with the block's scope. Same
+                    // thing if it's in a switch case body.
+                    if (_labelBlock.Kind == LabelScopeKind.Block)
+                    {
+                        var label = ((LabelExpression)node).Target;
+                        if (_labelBlock.ContainsTarget(label))
+                        {
+                            return false;
+                        }
+                        if (_labelBlock.Parent!.Kind == LabelScopeKind.Switch &&
+                            _labelBlock.Parent.ContainsTarget(label))
+                        {
+                            return false;
+                        }
+                    }
+                    PushLabelBlock(LabelScopeKind.Statement);
+                    return true;
+                case ExpressionType.Block:
+                    PushLabelBlock(LabelScopeKind.Block);
+                    // Labels defined immediately in the block are valid for
+                    // the whole block.
+                    if (_labelBlock.Parent!.Kind != LabelScopeKind.Switch)
+                    {
+                        DefineBlockLabels(node);
+                    }
+                    return true;
+                case ExpressionType.Switch:
+                    PushLabelBlock(LabelScopeKind.Switch);
+                    // Define labels inside of the switch cases so they are in
+                    // scope for the whole switch. This allows "goto case" and
+                    // "goto default" to be considered as local jumps.
+                    var @switch = (SwitchExpression)node;
+                    foreach (var switchCase in @switch.Cases)
+                    {
+                        DefineBlockLabels(switchCase.Body);
+                    }
+                    DefineBlockLabels(@switch.DefaultBody);
+                    return true;
+
+                // Remove this when Convert(Void) goes away.
+                case ExpressionType.Convert:
+                    if (node.Type != typeof(void))
+                    {
+                        // treat it as an expression
+                        goto default;
+                    }
+                    PushLabelBlock(LabelScopeKind.Statement);
+                    return true;
+
+                case ExpressionType.Conditional:
+                case ExpressionType.Loop:
+                case ExpressionType.Goto:
+                    PushLabelBlock(LabelScopeKind.Statement);
+                    return true;
+            }
+        }
+
+        private void DefineBlockLabels(Expression? node)
+        {
+            if (node is not BlockExpression block)
+            {
+                return;
+            }
+            foreach (var expression in block.Expressions)
+            {
+                if (expression is LabelExpression label)
                 {
-                    _instructions.EmitLoadLocal(value);
+                    DefineLabel(label.Target);
+                }
+            }
+        }
+
+        private void CheckRethrow()
+        {
+            // Rethrow is only valid inside a catch.
+            for (LabelScopeInfo? scope = _labelBlock; scope is not null; scope = scope.Parent)
+            {
+                if (scope.Kind == LabelScopeKind.Catch)
+                {
+                    return;
+                }
+                if (scope.Kind == LabelScopeKind.Finally)
+                {
+                    // Rethrow from inside finally is not verifiable
+                    break;
+                }
+            }
+            throw Error.RethrowRequiresCatch();
+        }
+
+        private void CheckTry()
+        {
+            // Try inside a filter is not verifiable
+            for (LabelScopeInfo? scope = _labelBlock; scope is not null; scope = scope.Parent)
+            {
+                if (scope.Kind == LabelScopeKind.Filter)
+                {
+                    throw Error.TryNotAllowedInFilter();
                 }
             }
         }
@@ -842,8 +1223,7 @@ namespace System.Linq.Expressions.Interpreter
                         {
                             _instructions.Emit(new ValueEqualsInstruction());
                         }
-                        _instructions.EmitUnaryOperator(ExpressionType.Not, typeof(bool));
-                        _instructions.EmitBranchFalse(caseLabels[index]);
+                        _instructions.EmitBranchTrue(caseLabels[index]);
                     }
                 }
                 var defaultLabel = _instructions.MakeLabel();
@@ -868,112 +1248,142 @@ namespace System.Linq.Expressions.Interpreter
             }
         }
 
-        // A try: its body, then its catch handlers, each storing the exception it takes, then a finally block that
-        // both paths run (an exceptional entry rethrows at its end) or a fault block that only an exception runs.
-        // Catch filters are outside the profile.
         private void CompileTry(TryExpression expression, bool asVoid)
         {
-            foreach (var handler in expression.Handlers)
-            {
-                if (handler.Filter is not null)
-                {
-                    throw Unsupported();
-                }
-            }
+            CheckTry();
             var hasValue = !asVoid && expression.Type != typeof(void);
-            LocalDefinition? result = hasValue ? _locals.Define(Expression.Variable(expression.Type)) : null;
-            var protects = expression.Finally is not null || expression.Fault is not null;
-            var region = new TryRegion
+            if (expression.Fault is not null)
             {
-                TryStart = _instructions.Count,
-                StackDepth = _instructions.CurrentStackDepth,
-            };
-            var afterHandlers = _instructions.MakeLabel();
-            var catches = new System.Collections.Generic.List<CatchHandler>();
-            if (protects)
-            {
-                _finallyDepth++;
+                CompileTryFault(expression, hasValue);
+                return;
             }
-            try
+
+            var end = _instructions.MakeLabel();
+            var gotoEnd = _instructions.MakeLabel();
+            var tryStart = _instructions.Count;
+            var startOfFinally = _instructions.MakeLabel();
+            var enterTry = new EnterTryCatchFinallyInstruction(
+                _instructions.EnsureLabelIndex(startOfFinally), hasFinally: expression.Finally is not null);
+            _instructions.Emit(enterTry, continuations: expression.Finally is not null ? 1 : 0);
+
+            PushLabelBlock(LabelScopeKind.Try);
+            Compile(expression.Body, asVoid: !hasValue);
+            var tryEnd = _instructions.Count;
+
+            // The handlers jump here, with the result on the stack.
+            _instructions.MarkLabel(gotoEnd);
+            _instructions.EmitGoto(end, hasValue, hasValue, hasValue);
+
+            var handlers = new ExceptionHandler[expression.Handlers.Count];
+            for (var index = 0; index < handlers.Length; index++)
             {
-                Compile(expression.Body, asVoid: !hasValue);
-                if (result is { } bodyResult)
-                {
-                    _instructions.EmitStoreLocal(bodyResult.Index);
-                }
-                _instructions.EmitBranch(afterHandlers, preservesValue: false);
-                region.TryEnd = _instructions.Count;
-                foreach (var handler in expression.Handlers)
-                {
-                    var variable = handler.Variable ?? Expression.Variable(typeof(Exception));
-                    // A captured catch variable is a box copied from the exception the handler takes, whose own
-                    // local rethrow keeps reading.
-                    var captured = _captured.Contains(variable);
-                    var exceptionLocal = _locals.Define(captured ? Expression.Variable(typeof(Exception)) : variable);
-                    LocalDefinition? boxedLocal = captured ? _locals.Define(variable) : null;
-                    catches.Add(new CatchHandler(handler.Test, _instructions.Count, exceptionLocal.Index));
-                    _catchExceptions.Add(exceptionLocal.Index);
-                    try
-                    {
-                        if (boxedLocal is { } boxed)
-                        {
-                            _instructions.Emit(new CopyToBoxedLocalInstruction(exceptionLocal.Index, boxed.Index));
-                        }
-                        Compile(handler.Body, asVoid: !hasValue);
-                        if (result is { } handlerResult)
-                        {
-                            _instructions.EmitStoreLocal(handlerResult.Index);
-                        }
-                        _instructions.EmitBranch(afterHandlers, preservesValue: false);
-                    }
-                    finally
-                    {
-                        _catchExceptions.RemoveAt(_catchExceptions.Count - 1);
-                        if (boxedLocal is { } boxed)
-                        {
-                            _locals.Undefine(boxed);
-                        }
-                        _locals.Undefine(exceptionLocal);
-                    }
-                }
-                region.HandlersEnd = _instructions.Count;
+                handlers[index] = CompileCatch(expression.Handlers[index], gotoEnd, hasValue);
             }
-            finally
+
+            var finallyStart = TryCatchFinallyHandler.NoFinally;
+            _instructions.MarkLabel(startOfFinally);
+            if (expression.Finally is not null)
             {
-                if (protects)
-                {
-                    _finallyDepth--;
-                }
+                PushLabelBlock(LabelScopeKind.Finally);
+                finallyStart = _instructions.Count;
+                _instructions.Emit(
+                    new EnterFinallyInstruction(_instructions.EnsureLabelIndex(startOfFinally)), continuations: -1);
+                Compile(expression.Finally, asVoid: true);
+                _instructions.Emit(new LeaveFinallyInstruction());
+                PopLabelBlock();
             }
-            region.Catches = [.. catches];
-            _instructions.MarkLabel(afterHandlers);
-            if (protects)
+            enterTry.SetTryHandler(new TryCatchFinallyHandler(
+                tryStart, tryEnd, gotoEnd.TargetIndex, finallyStart, _instructions.Count, handlers));
+            _instructions.MarkLabel(end);
+            PopLabelBlock();
+        }
+
+        private ExceptionHandler CompileCatch(CatchBlock handler, BranchLabel gotoEnd, bool hasValue)
+        {
+            var variable = handler.Variable ?? Expression.Variable(handler.Test);
+            var reservedFrom = handler.Filter is null ? (int?)null : _locals.Reserve();
+            var exceptionLocal = _locals.Define(Expression.Variable(typeof(Exception)));
+            var variableLocal = _locals.Define(variable);
+            ExceptionFilter? filter = null;
+            if (handler.Filter is not null)
             {
-                var pending = _locals.Define(Expression.Variable(typeof(Exception)));
-                region.PendingLocal = pending.Index;
-                var afterFault = _instructions.MakeLabel();
-                if (expression.Finally is not null)
-                {
-                    // The normal path enters with no pending exception.
-                    _instructions.EmitLoad(null);
-                    _instructions.EmitStoreLocal(pending.Index);
-                }
-                else
-                {
-                    _instructions.EmitBranch(afterFault, preservesValue: false);
-                }
-                region.FinallyStart = _instructions.Count;
-                Compile(expression.Finally ?? expression.Fault!, asVoid: true);
-                _instructions.Emit(new EndFinallyInstruction(pending.Index));
-                region.FinallyEnd = _instructions.Count;
-                _instructions.MarkLabel(afterFault);
+                PushLabelBlock(LabelScopeKind.Filter);
+                _instructions.Emit(new StackBalanceInstruction(consumed: 0, produced: 1));
+                var filterLabel = _instructions.MarkRuntimeLabel();
+                var filterStart = _instructions.Count;
+                EmitStoreException(variable, variableLocal);
+                Compile(handler.Filter, asVoid: false);
+                // The variable's own local, which is its box when it is captured: the handler shares the box.
+                _instructions.EmitLoadLocal(variableLocal.Index);
+                filter = new ExceptionFilter(filterLabel, filterStart, _instructions.Count);
+                _instructions.Emit(new StackBalanceInstruction(consumed: 2, produced: 0));
+                PopLabelBlock();
             }
-            _regions.Add(region);
-            if (result is { } value)
+
+            PushLabelBlock(LabelScopeKind.Catch);
+            _exceptionsForRethrow.Add(exceptionLocal.Index);
+            _instructions.Emit(new StackBalanceInstruction(consumed: hasValue ? 1 : 0, produced: 1));
+            var handlerLabel = _instructions.MarkRuntimeLabel();
+            var handlerStart = _instructions.Count;
+            if (filter is null)
             {
-                _instructions.EmitLoadLocal(value.Index);
-                _locals.Undefine(value);
+                EmitStoreException(variable, variableLocal);
             }
+            else
+            {
+                _instructions.EmitStoreLocal(variableLocal.Index);
+            }
+            Compile(handler.Body, asVoid: !hasValue);
+            _exceptionsForRethrow.RemoveAt(_exceptionsForRethrow.Count - 1);
+            _instructions.Emit(new LeaveExceptionHandlerInstruction(_instructions.EnsureLabelIndex(gotoEnd), hasValue));
+            PopLabelBlock();
+
+            _locals.Undefine(variableLocal);
+            _locals.Undefine(exceptionLocal);
+            if (reservedFrom is { } reserved)
+            {
+                _locals.Restore(reserved);
+            }
+            return new ExceptionHandler(
+                handlerLabel, handlerStart, _instructions.Count, handler.Test, exceptionLocal.Index, filter);
+        }
+
+        // The exception on the stack becomes the catch variable's value, in a new box when it is captured.
+        private void EmitStoreException(ParameterExpression variable, LocalDefinition local)
+        {
+            _instructions.EmitStoreLocal(local.Index);
+            if (_captured.Contains(variable))
+            {
+                _instructions.Emit(new BoxLocalInstruction(local.Index));
+            }
+        }
+
+        private void CompileTryFault(TryExpression expression, bool hasValue)
+        {
+            var tryStart = _instructions.Count;
+            var end = _instructions.MakeLabel();
+            var enterTry = new EnterTryFaultInstruction(_instructions.EnsureLabelIndex(end));
+            _instructions.Emit(enterTry, continuations: 1);
+
+            PushLabelBlock(LabelScopeKind.Try);
+            Compile(expression.Body, asVoid: !hasValue);
+            var tryEnd = _instructions.Count;
+
+            // Jump out of the try block to the end of the fault. If we got
+            // This far, then the fault block shouldn't be run.
+            _instructions.EmitGoto(end, hasValue, hasValue, hasValue);
+
+            // The scope kind used is the same as for finally blocks, which matches the compiled form.
+            PushLabelBlock(LabelScopeKind.Finally);
+            var startOfFault = _instructions.MakeLabel();
+            _instructions.MarkLabel(startOfFault);
+            _instructions.Emit(new EnterFaultInstruction(_instructions.EnsureLabelIndex(startOfFault)));
+            Compile(expression.Fault!, asVoid: true);
+            _instructions.Emit(new LeaveFaultInstruction(), continuations: -1);
+            enterTry.SetTryHandler(new TryFaultHandler(tryStart, tryEnd, startOfFault.TargetIndex, _instructions.Count));
+            PopLabelBlock();
+            PopLabelBlock();
+            _instructions.MarkLabel(end);
         }
 
         // ArrayIndex reads one element of a one-dimensional array.
@@ -1019,73 +1429,82 @@ namespace System.Linq.Expressions.Interpreter
                 : new NewArrayBoundsInstruction(elementType));
         }
 
-        // Decimal's binary operators, which the interpreter runs itself, lifted as the node is.
+        // A decimal operator the factories describe, which the interpreter runs itself, lifted as the node is.
         private bool TryCompileDecimalBinary(BinaryExpression expression)
         {
-            if (DecimalOperators.Classify(expression.Method) is not { } decimalOperator ||
-                decimalOperator is DecimalOperatorKind.Negate or DecimalOperatorKind.UnaryPlus or
-                    DecimalOperatorKind.Increment or DecimalOperatorKind.Decrement or DecimalOperatorKind.Convert)
+            if (expression.Method is not DecimalOperatorMethod decimalOperator)
             {
                 return false;
             }
             Compile(expression.Left, asVoid: false);
             Compile(expression.Right, asVoid: false);
-            _instructions.Emit(new DecimalBinaryInstruction(decimalOperator, expression.IsLiftedToNull));
+            _instructions.Emit(new DecimalBinaryInstruction(decimalOperator.Kind, expression.IsLiftedToNull));
             return true;
         }
 
         private void CompileConvert(UnaryExpression expression)
         {
-            if (DecimalOperators.Classify(expression.Method) == DecimalOperatorKind.Convert)
-            {
-                Compile(expression.Operand, asVoid: false);
-                _instructions.Emit(new DecimalConvertInstruction(
-                    Type.GetTypeCode(expression.Operand.Type.GetNonNullableType()),
-                    Type.GetTypeCode(expression.Type.GetNonNullableType()),
-                    expression.Type.IsNullable));
-                return;
-            }
             if (expression.Method is not null)
             {
                 CompileOperatorCall(expression, expression.Method, expression.IsLifted, expression.Operand);
                 return;
             }
-            Type source = expression.Operand.Type;
-            Type target = expression.Type;
-            // Reference, boxing and unboxing conversions keep the value's representation: widening ones need no
-            // check, and narrowing ones (a downcast, an interface cast, unboxing) check the runtime type.
-            if (!source.IsValueType || !target.IsValueType)
+            if (expression.Type == typeof(void))
             {
-                Compile(expression.Operand, asVoid: false);
-                if (!target.IsAssignableFrom(source))
-                {
-                    _instructions.Emit(new CastInstruction(target));
-                }
+                Compile(expression.Operand, asVoid: true);
                 return;
             }
-            Type fromType = Nullable.GetUnderlyingType(source) ?? source;
-            Type toType = Nullable.GetUnderlyingType(target) ?? target;
-            if (fromType != toType &&
-                (!IsPrimitiveNumeric(fromType) || !IsPrimitiveNumeric(toType)))
+            Compile(expression.Operand, asVoid: false);
+            CompileConvertToType(
+                expression.Operand.Type, expression.Type, expression.NodeType == ExpressionType.ConvertChecked);
+        }
+
+        // The value on the stack from one type to another by a built-in conversion.
+        private void CompileConvertToType(Type typeFrom, Type typeTo, bool isChecked)
+        {
+            if (typeFrom == typeTo)
+            {
+                return;
+            }
+            // Reference, boxing and unboxing conversions keep the value's representation: widening ones need no
+            // check, and narrowing ones (a downcast, an interface cast, unboxing) check the runtime type.
+            if (!typeFrom.IsValueType || !typeTo.IsValueType)
+            {
+                if (!typeTo.IsAssignableFrom(typeFrom))
+                {
+                    _instructions.Emit(new CastInstruction(typeTo));
+                }
+                EmitCopyBoxedValue(typeFrom, typeTo);
+                return;
+            }
+
+            Type nonNullableFrom = typeFrom.GetNonNullableType();
+            Type nonNullableTo = typeTo.GetNonNullableType();
+            var from = Type.GetTypeCode(nonNullableFrom);
+            var to = Type.GetTypeCode(nonNullableTo);
+            if (nonNullableFrom == nonNullableTo || from == to && nonNullableTo.IsEnum)
+            {
+                // The number doesn't change, so an unwrapped nullable is only checked for null, and a wrapped value
+                // is already in the form a nullable has.
+                if (typeFrom.IsNullable && !typeTo.IsNullable)
+                {
+                    _instructions.EmitNullableValue();
+                    EmitCopyHeldValue(typeTo);
+                }
+            }
+            else if (!nonNullableFrom.IsConvertible() || !nonNullableTo.IsConvertible())
             {
                 throw Unsupported();
             }
-            Compile(expression.Operand, asVoid: false);
-            // The interpreter stores a nullable as null or its boxed underlying value.
-            // Wrapping is therefore an identity operation; unwrapping must still check null.
-            if (fromType == toType)
+            else
             {
-                if (source.IsNullable && !target.IsNullable)
-                {
-                    _instructions.EmitNullableValue();
-                }
-                return;
+                // An enum's value converts as its underlying type's, also to that type itself.
+                _instructions.EmitNumericConvert(from, to, typeTo.IsNullable, isChecked);
             }
-            _instructions.EmitNumericConvert(
-                Type.GetTypeCode(fromType),
-                Type.GetTypeCode(toType),
-                target.IsNullable,
-                expression.NodeType == ExpressionType.ConvertChecked);
+            if (nonNullableTo.IsEnum && nonNullableFrom != nonNullableTo)
+            {
+                _instructions.Emit(new CastToEnumInstruction(nonNullableTo));
+            }
         }
 
         private void CompileAssign(BinaryExpression expression, bool asVoid)
@@ -1114,6 +1533,10 @@ namespace System.Linq.Expressions.Interpreter
             ValidateValue(target.Type);
             Compile(expression.Right, asVoid: false);
             EmitStoreVariable(target, preservesValue: !asVoid);
+            if (!asVoid)
+            {
+                EmitCopyHeldValue(target.Type);
+            }
         }
 
         // A field, or a property through its setter, of an object or a struct (changed in its box), or static. The
@@ -1126,16 +1549,23 @@ namespace System.Linq.Expressions.Interpreter
                 throw Unsupported();
             }
             ValidateValue(member.Type);
+            StructChange? change = null;
             switch (member.Member)
             {
-                case FieldInfo field when !field.IsLiteral && !field.IsInitOnly && !field.FieldType.IsNullable &&
+                case FieldInfo field when !field.IsLiteral && !field.IsInitOnly &&
                     field.IsStatic == (receiver is null):
                     if (receiver is not null)
                     {
-                        Compile(receiver, asVoid: false);
+                        change = CompileChangedReceiver(receiver);
                     }
                     Compile(value, asVoid: false);
                     _instructions.Emit(new StoreFieldInstruction(field, preservesValue: !asVoid));
+                    EmitStoreChange(change);
+                    if (!asVoid && field.FieldType != member.Type)
+                    {
+                        // NetWasm: a quoted variable now holds the assigned value's own box.
+                        EmitCopyHeldValue(member.Type);
+                    }
                     return;
                 case PropertyInfo property:
                     var setter = property.GetSetMethod(nonPublic: true);
@@ -1146,10 +1576,11 @@ namespace System.Linq.Expressions.Interpreter
                     {
                         if (receiver is not null)
                         {
-                            Compile(receiver, asVoid: false);
+                            change = CompileChangedReceiver(receiver);
                         }
                         Compile(value, asVoid: false);
                         _instructions.Emit(new StorePropertyInstruction(setter, preservesValue: !asVoid));
+                        EmitStoreChange(change);
                         return;
                     }
                     break;
@@ -1157,8 +1588,8 @@ namespace System.Linq.Expressions.Interpreter
             throw Unsupported();
         }
 
-        // New, then each binding on the new object (a struct's in its box): an assignment, a nested binding on a
-        // member that holds a reference, or a collection member's Add calls.
+        // New, then each binding on the new object (a struct's in its box): an assignment, a member's own bindings, or a
+        // collection member's Add calls.
         private void CompileMemberInit(MemberInitExpression expression)
         {
             CompileNew(expression.NewExpression);
@@ -1175,19 +1606,53 @@ namespace System.Linq.Expressions.Interpreter
                     case MemberAssignment assignment:
                         CompileBindingAssign(assignment);
                         break;
-                    case MemberMemberBinding nested when !MemberType(nested.Member).IsValueType:
-                        CompileMemberRead(nested.Member);
+                    case MemberMemberBinding nested:
+                        if (nested.Member is PropertyInfo { PropertyType.IsValueType: true })
+                        {
+                            throw Error.CannotAutoInitializeValueTypeMemberThroughProperty(nested.Member);
+                        }
+                        var structMember = BeginMemberBinding(nested.Member);
                         CompileBindings(nested.Bindings);
-                        _instructions.EmitPop();
+                        EndMemberBinding(structMember);
                         break;
-                    case MemberListBinding list when !MemberType(list.Member).IsValueType:
-                        CompileMemberRead(list.Member);
+                    case MemberListBinding list:
+                        if (list.Member is PropertyInfo { PropertyType.IsValueType: true })
+                        {
+                            throw Error.CannotAutoInitializeValueTypeElementThroughProperty(list.Member);
+                        }
+                        var structList = BeginMemberBinding(list.Member);
                         CompileElementInits(list.Initializers);
-                        _instructions.EmitPop();
+                        EndMemberBinding(structList);
                         break;
                     default:
                         throw Unsupported();
                 }
+            }
+        }
+
+        // The object is on the stack; the member a nested binding changes replaces it. A struct field's value is a copy in
+        // a box of its own, so the object stays under it for the changed copy to be stored back in, by
+        // EndMemberBinding with the field this returns; a read-only field's copy is dropped, as compiled code's is.
+        private FieldInfo? BeginMemberBinding(MemberInfo member)
+        {
+            var structField = member is FieldInfo { FieldType.IsValueType: true, IsInitOnly: false } field ? field : null;
+            if (structField is not null)
+            {
+                _instructions.Emit(DupInstruction.Instance);
+            }
+            CompileMemberRead(member);
+            return structField;
+        }
+
+        private void EndMemberBinding(FieldInfo? structField)
+        {
+            if (structField is null)
+            {
+                _instructions.EmitPop();
+            }
+            else
+            {
+                _instructions.Emit(new StoreFieldInstruction(structField, preservesValue: false));
             }
         }
 
@@ -1196,8 +1661,7 @@ namespace System.Linq.Expressions.Interpreter
         {
             switch (assignment.Member)
             {
-                case FieldInfo field when !field.IsStatic && !field.IsLiteral && !field.IsInitOnly &&
-                    !field.FieldType.IsNullable:
+                case FieldInfo field when !field.IsStatic && !field.IsLiteral && !field.IsInitOnly:
                     Compile(assignment.Expression, asVoid: false);
                     _instructions.Emit(new StoreFieldInstruction(field, preservesValue: false));
                     return;
@@ -1227,13 +1691,6 @@ namespace System.Linq.Expressions.Interpreter
             }
             throw Unsupported();
         }
-
-        private static Type MemberType(MemberInfo member) => member switch
-        {
-            FieldInfo field => field.FieldType,
-            PropertyInfo property => property.PropertyType,
-            _ => throw Unsupported(),
-        };
 
         // New, then the collection's Add for each element.
         private void CompileListInit(ListInitExpression expression)
@@ -1350,6 +1807,17 @@ namespace System.Linq.Expressions.Interpreter
             _instructions.Emit(new QuoteInstruction(quote.Operand, variables));
         }
 
+        private void CompileRuntimeVariables(RuntimeVariablesExpression expression)
+        {
+            var casts = new CastInstruction[expression.Variables.Count];
+            for (var index = 0; index < casts.Length; index++)
+            {
+                EmitLoadBox(expression.Variables[index]);
+                casts[index] = new CastInstruction(expression.Variables[index].Type);
+            }
+            _instructions.Emit(new NewRuntimeVariablesInstruction(casts));
+        }
+
         // Invoke of a lambda (Expression.Invoke takes no other delegate expression on NetWasm, whose delegate type
         // only the run knows) runs its body in place: the arguments, in order, become its parameters. A label
         // outside the lambda is out of reach, as it is from a lambda compiled on its own.
@@ -1360,6 +1828,12 @@ namespace System.Linq.Expressions.Interpreter
             {
                 Compile(argument, asVoid: false);
             }
+            CompileInlinedLambda(lambda, asVoid);
+        }
+
+        // Runs a lambda's body in place, its arguments being on the stack.
+        private void CompileInlinedLambda(LambdaExpression lambda, bool asVoid)
+        {
             var parameters = new LocalDefinition[lambda.Parameters.Count];
             for (var index = 0; index < parameters.Length; index++)
             {
@@ -1371,31 +1845,25 @@ namespace System.Linq.Expressions.Interpreter
                 ValidateValue(parameter.Type);
                 parameters[index] = _locals.Define(parameter);
             }
-            var outerLabels = new System.Collections.Generic.Dictionary<LabelTarget, (BranchLabel Label, int? ValueLocal)>(_labels);
-            _labels.Clear();
-            try
+            var outerLabels = _treeLabels;
+            var outerBlock = _labelBlock;
+            _treeLabels = new();
+            _labelBlock = new LabelScopeInfo(parent: null, LabelScopeKind.Lambda);
+            for (var index = parameters.Length - 1; index >= 0; index--)
             {
-                for (var index = parameters.Length - 1; index >= 0; index--)
+                _instructions.EmitStoreLocal(parameters[index].Index);
+                if (_captured.Contains(lambda.Parameters[index]))
                 {
-                    _instructions.EmitStoreLocal(parameters[index].Index);
-                    if (_captured.Contains(lambda.Parameters[index]))
-                    {
-                        _instructions.Emit(new BoxLocalInstruction(parameters[index].Index));
-                    }
+                    _instructions.Emit(new BoxLocalInstruction(parameters[index].Index));
                 }
-                Compile(lambda.Body, asVoid || lambda.ReturnType == typeof(void));
             }
-            finally
+            Compile(lambda.Body, asVoid || lambda.ReturnType == typeof(void));
+            ValidateLabels();
+            _treeLabels = outerLabels;
+            _labelBlock = outerBlock;
+            for (var index = parameters.Length - 1; index >= 0; index--)
             {
-                _labels.Clear();
-                foreach (var (target, label) in outerLabels)
-                {
-                    _labels.Add(target, label);
-                }
-                for (var index = parameters.Length - 1; index >= 0; index--)
-                {
-                    _locals.Undefine(parameters[index]);
-                }
+                _locals.Undefine(parameters[index]);
             }
         }
 
@@ -1429,16 +1897,8 @@ namespace System.Linq.Expressions.Interpreter
             }
         }
 
-        private static bool IsPrimitiveNumeric(Type type) =>
-            !type.IsEnum && Type.GetTypeCode(type) is
-                TypeCode.SByte or TypeCode.Byte or
-                TypeCode.Int16 or TypeCode.UInt16 or
-                TypeCode.Int32 or TypeCode.UInt32 or
-                TypeCode.Int64 or TypeCode.UInt64 or
-                TypeCode.Single or TypeCode.Double;
-
         private static bool IsSupportedMethodParameter(Type type) =>
-            !type.IsByRef && !type.IsNullable &&
+            !type.IsByRef &&
             ExpressionValidation.IsSupportedInterpreterValue(type);
 
         private static object? GetDefaultValue(Type type)

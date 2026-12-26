@@ -49,11 +49,11 @@ internal sealed class AssemblyDefinitionReader : IAssemblyDefinitionReader
     {
         ArgumentNullException.ThrowIfNull(tables);
         var reader = tables.Reader;
-        var definitions = new AssemblyDefinitions(reader, tables.Identity, tables.Signatures);
+        var definitions = new AssemblyDefinitions(reader, tables.Identity, tables.Tokens, tables.Names, tables.Signatures);
         foreach (var handle in reader.TypeDefinitions)
         {
             var definition = reader.GetTypeDefinition(handle);
-            var key = new EntityKey(tables.Identity, MetadataTokens.GetToken(handle));
+            var key = new EntityKey(tables.Identity, tables.Tokens.Of(handle));
             var fields = ReadFields(definition, key);
             var methods = ReadMethods(definition, new(key,
                 _attributes.Find(reader, definition.GetCustomAttributes(), "System.Diagnostics.StackTraceHiddenAttribute") is not null,
@@ -84,7 +84,7 @@ internal sealed class AssemblyDefinitionReader : IAssemblyDefinitionReader
             var keys = ImmutableArray.CreateBuilder<EntityKey>(handles.Count);
             foreach (var handle in handles)
             {
-                keys.Add(new EntityKey(tables.Identity, MetadataTokens.GetToken(handle)));
+                keys.Add(new EntityKey(tables.Identity, tables.Tokens.Of(handle)));
                 foreach (var method in _methods.Read(tables, type, handle)) definitions.Methods.Add(method.Key.MetadataToken, method);
             }
             return keys.MoveToImmutable();

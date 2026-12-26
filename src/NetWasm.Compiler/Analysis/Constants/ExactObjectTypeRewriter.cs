@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -20,7 +21,7 @@ internal sealed class ExactObjectTypeRewriter(
     IControlFlowGraphBuilder graphs,
     ICalledMethodResolver calledMethods,
     IFieldRepository fields,
-    ITypeDefinitionResolver typeDefinitions,
+    ISoleRuntimeTypeClassifier soleTypes,
     INullableTypeResolver nullableTypes) : IMethodRewriteRule
 {
     private static readonly CliTypeIdentity StringType =
@@ -29,7 +30,7 @@ internal sealed class ExactObjectTypeRewriter(
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly ISoleRuntimeTypeClassifier _soleTypes = soleTypes ?? throw new ArgumentNullException(nameof(soleTypes));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -109,26 +110,7 @@ internal sealed class ExactObjectTypeRewriter(
                 _calledMethods.Resolve(receiver)?.Signature.ReturnSignatureType,
             _ => null,
         };
-        return type is null || Closed(type, body) is not { } closed || !IsSealedClass(closed) ? null : closed;
-    }
-
-    // A sealed delegate instantiation is exact only when variance cannot apply: a Func<IServiceProvider, object>
-    // can hold a Func<IServiceProvider, MemoryStream>, but variance never relates value-type arguments.
-    private bool IsSealedClass(CliTypeIdentity type) =>
-        type.Equals(StringType) ||
-        type is { IsValueType: false, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation } &&
-        _typeDefinitions.ResolveTypeIdentity(type) is { IsSealed: true, IsInterface: false, IsValueType: false } definition &&
-        !HasVariantReferenceArgument(type, definition);
-
-    private static bool HasVariantReferenceArgument(CliTypeIdentity type, TypeDefinitionModel definition)
-    {
-        if (type.Shape != CliTypeShape.GenericInstantiation) return false;
-        for (var index = 0; index < definition.GenericParameterVariances.Length && index < type.TypeArguments.Length; index++)
-        {
-            if (definition.GenericParameterVariances[index] != CliGenericVariance.Invariant && !type.TypeArguments[index].IsValueType)
-                return true;
-        }
-        return false;
+        return type is null || Closed(type, body) is not { } closed || !_soleTypes.IsSole(closed) ? null : closed;
     }
 
     private static CliTypeIdentity? Closed(CliTypeIdentity type, CilMethodBody body)

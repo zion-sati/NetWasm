@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -17,10 +18,11 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class NativeCallbackThunkEmitter(
     ITargetLayout layouts,
-    IRuntimeImportResolver runtimeImports,
+    IValueFrameAllocator frames,
+    IValueFrameReleaser releasedFrames,
     IAddressInstructionEmitter addresses,
     IStaticInitializationEmitter staticInitialization,
-    IManagedTerminalExceptionBoundaryEmitter terminalExceptions,
+    INativeCallbackBoundaryEmitter boundaries,
     IGeneratedFunctionWriterFactory writers,
     IValueTypeArgumentConventionFactory argumentConventions,
     IValueTypeResultConventionFactory resultConventions) : INativeCallbackThunkEmitter
@@ -34,24 +36,16 @@ internal sealed class NativeCallbackThunkEmitter(
         ArgumentNullException.ThrowIfNull(callback);
         ArgumentNullException.ThrowIfNull(moduleData);
         ArgumentNullException.ThrowIfNull(functionIndices);
-        var readinessAddress = moduleData.NativeCallbackReadinessAddress ??
-            throw new InvalidOperationException(
-                "Native callback emission requires a planned readiness word.");
         var signature = callback.Abi.PhysicalSignature;
         var code = writers.Create();
         var hasResult = signature.ReturnType != CliValueKind.Void;
         var resultLocal = signature.ParameterTypes.Length;
-        var exceptionLocal = resultLocal + (hasResult ? 1 : 0);
-        var rootFrameLocal = exceptionLocal + 1;
-        var typeIdLocal = rootFrameLocal + 1;
-        var messageLocal = typeIdLocal + 1;
-        var messageLengthLocal = messageLocal + 1;
-        var stackTraceLocal = messageLengthLocal + 1;
-        var stackTraceLengthLocal = stackTraceLocal + 1;
+        // The boundary's seven locals: the exception, its root frame, and what is reported of it.
+        var firstBoundaryLocal = resultLocal + (hasResult ? 1 : 0);
         // Struct values the C ABI passes as a scalar, or not at all, and a struct result it returns as a scalar or
         // nothing, live in a value frame the call holds; the C ABI's own copies pass by their addresses.
         var scratch = Scratch(callback.Abi, out var scratchSize);
-        var frameLocal = stackTraceLengthLocal + 1;
+        var frameLocal = firstBoundaryLocal + 7;
         var vectorAddressLocal = frameLocal + 1;
         var vectorValueLocal = vectorAddressLocal + 1;
         // A struct the managed method returns in results is stored where it would have written it, through locals
@@ -80,34 +74,9 @@ internal sealed class NativeCallbackThunkEmitter(
             layouts.Target);
         var vectors = new VectorScratch(vectorAddressLocal, vectorValueLocal);
 
-        addresses.Emit(code.Instructions, readinessAddress);
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Load,
-            WasmInstructionOperand.Memory(2, 0)));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-
-        terminalExceptions.Emit(
+        boundaries.Emit(
             code.Instructions,
-            exceptionLocal,
-            rootFrameLocal,
-            typeIdLocal,
-            messageLocal,
-            messageLengthLocal,
-            stackTraceLocal,
-            stackTraceLengthLocal,
-            signature.ReturnType,
-            resultLocal,
-            runtimeImports.Resolve(
-                RuntimeImportSymbol.ManagedTerminalExceptionReport,
-                runtimeImportSelection),
-            runtimeImports.Resolve(
-                RuntimeImportSymbol.ManagedTerminalExceptionRaise,
-                runtimeImportSelection),
+            new(moduleData, runtimeImportSelection, firstBoundaryLocal, signature.ReturnType, resultLocal),
             () =>
             {
                 staticInitialization.Emit(
@@ -120,10 +89,7 @@ internal sealed class NativeCallbackThunkEmitter(
                     functionIndices);
                 if (scratchSize != 0)
                 {
-                    addresses.Emit(code.Instructions, scratchSize);
-                    code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(
-                        (uint)runtimeImports.Resolve(RuntimeImportSymbol.ValueFrameEnter, runtimeImportSelection))));
-                    Local(WasmOpcodes.LocalSet, frameLocal);
+                    frames.Allocate(code.Instructions, scratchSize, frameLocal);
                 }
                 var result = callback.Abi.Result;
                 var structResult = result.LogicalType.StackKind is CliValueKind.ValueType or CliValueKind.V128;
@@ -201,9 +167,7 @@ internal sealed class NativeCallbackThunkEmitter(
                 }
                 if (scratchSize != 0)
                 {
-                    Local(WasmOpcodes.LocalGet, frameLocal);
-                    code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(
-                        (uint)runtimeImports.Resolve(RuntimeImportSymbol.ValueFrameLeave, runtimeImportSelection))));
+                    releasedFrames.Release(code.Instructions, frameLocal, scratchSize);
                 }
             });
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Return));

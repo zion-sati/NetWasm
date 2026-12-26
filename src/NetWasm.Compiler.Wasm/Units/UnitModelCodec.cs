@@ -7,8 +7,8 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
-using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -34,8 +34,22 @@ internal sealed class UnitModelWriter
     [ThreadStatic]
     private static int t_spareCount;
 
-    private ArrayBufferWriter<byte> _bytes = new(256);
+    private ArrayBufferWriter<byte> _bytes;
     private Dictionary<CliTypeIdentity, int> _types = new(UnitTypeComparer.Instance);
+    private readonly List<UnitEncodedNumber> _numbers = [];
+    private readonly IUnitStringWriter _strings;
+    private readonly IUnitWriterRoom _room;
+
+    internal UnitModelWriter() : this(UnitWholeStringWriter.Instance, UnitGrowingRoom.Instance, 256)
+    {
+    }
+
+    internal UnitModelWriter(IUnitStringWriter strings, IUnitWriterRoom room, int capacity)
+    {
+        _strings = strings ?? throw new ArgumentNullException(nameof(strings));
+        _room = room ?? throw new ArgumentNullException(nameof(room));
+        _bytes = new(capacity);
+    }
 
     // An empty writer for one encoding on this thread: a new writer for every answer grew a new buffer and type table
     // each time, about 20 GB of the issue-253 three-app's O0 emission. An encoding inside another rents its own, and
@@ -63,48 +77,61 @@ internal sealed class UnitModelWriter
             writer._types = new(UnitTypeComparer.Instance);
         else
             writer._types.Clear();
+        writer.Shared = default;
+        writer._numbers.Clear();
         var spares = t_spares ??= new UnitModelWriter?[KeptSpares];
         if (t_spareCount < spares.Length) spares[t_spareCount++] = writer;
     }
 
+    // Without the shared list, which follows it.
     internal byte[] ToArray() => _bytes.WrittenSpan.ToArray();
+
+    // The list the encoding ends in, which others may share; empty without one.
+    internal ReadOnlyMemory<byte> Shared { get; private set; }
+
+    // Where the encoding holds numbers of the program.
+    internal ImmutableArray<UnitEncodedNumber> Numbers => [.. _numbers];
 
     // The bytes written so far.
     internal int Length => _bytes.WrittenCount;
 
-    internal void Int(int value)
+    // The next bytes, for the caller to fill.
+    internal Span<byte> Claim(int count)
     {
-        BinaryPrimitives.WriteInt32LittleEndian(_bytes.GetSpan(4), value);
-        _bytes.Advance(4);
+        if (_bytes.FreeCapacity < count) _room.Make(_bytes);
+        var claimed = _bytes.GetSpan(count)[..count];
+        _bytes.Advance(count);
+        return claimed;
     }
 
-    internal void Long(long value)
+    // Leaves the last bytes to the room.
+    internal void Finish() => _room.Make(_bytes);
+
+    internal void Int(int value) => BinaryPrimitives.WriteInt32LittleEndian(Claim(sizeof(int)), value);
+
+    // A number the program may move, so a later compile writes its own in the same place.
+    internal void Number(ProgramNumber number)
     {
-        BinaryPrimitives.WriteInt64LittleEndian(_bytes.GetSpan(8), value);
-        _bytes.Advance(8);
+        _numbers.Add(new(Length, number));
+        Int(number.Value);
     }
+
+    internal void Long(long value) => BinaryPrimitives.WriteInt64LittleEndian(Claim(sizeof(long)), value);
 
     internal void Bool(bool value) => Byte(value ? (byte)1 : (byte)0);
 
-    internal void Byte(byte value)
-    {
-        _bytes.GetSpan(1)[0] = value;
-        _bytes.Advance(1);
-    }
+    internal void Byte(byte value) => Claim(1)[0] = value;
 
     internal void String(string? value)
     {
         if (value is null)
-        {
             Int(-1);
-            return;
-        }
-        Int(value.Length);
-        _bytes.Write(MemoryMarshal.AsBytes(value.AsSpan()));
+        else
+            _strings.Write(this, value);
     }
 
-    // Bytes another writer wrote, as they are: no length precedes them.
-    internal void Raw(ReadOnlySpan<byte> values) => _bytes.Write(values);
+    // Ends the encoding with a list another writer wrote, which others may share: it is not copied, and no length precedes it.
+    internal void EndWith(byte[] shared) => Shared = shared;
 
     // What was written from the start offset on.
     internal ReadOnlySpan<byte> WrittenFrom(int start) => _bytes.WrittenSpan[start..];
@@ -112,7 +139,7 @@ internal sealed class UnitModelWriter
     internal void Bytes(ReadOnlySpan<byte> values)
     {
         Int(values.Length);
-        _bytes.Write(values);
+        values.CopyTo(Claim(values.Length));
     }
 
     internal void Ints(ImmutableArray<int> values)
@@ -248,12 +275,23 @@ internal sealed class UnitModelWriter
             case KnownExactObject exact:
                 Type(exact.Type);
                 break;
+            case KnownObjectOrNull maybe:
+                Type(maybe.Type);
+                break;
             case KnownDelegateObject bound:
                 Type(bound.Type);
                 Method(bound.Method);
                 break;
             case KnownInt32 constant:
                 Int(constant.Value);
+                break;
+            case KnownTypeAnswers tests:
+                Int(tests.Answers.Length);
+                foreach (var answer in tests.Answers)
+                {
+                    Type(answer.Tested);
+                    Byte(answer.Passes ? (byte)1 : (byte)0);
+                }
                 break;
         }
     }
@@ -284,22 +322,41 @@ internal sealed class UnitTypeComparer : IEqualityComparer<CliTypeIdentity>
 }
 
 /// <summary>Reads what <see cref="UnitModelWriter"/> wrote, resolving definitions by key.</summary>
-internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodRepository methods, IFieldRepository fields)
+internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IUnitByteSource source, IUnitStringReader strings, IMethodRepository methods,
+    IFieldRepository fields)
 {
     private readonly List<CliTypeIdentity> _types = [];
+    private ReadOnlyMemory<byte> _bytes = bytes;
     private int _at;
 
-    internal bool AtEnd => _at == bytes.Length;
-
-    private ReadOnlySpan<byte> Take(int count)
+    internal UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodRepository methods, IFieldRepository fields)
+        : this(bytes, UnitWholeByteSource.Instance, UnitWholeStringReader.Instance, methods, fields)
     {
-        if (count < 0 || _at + count > bytes.Length) throw new InvalidDataException("A unit value is truncated.");
-        var span = bytes.Span.Slice(_at, count);
+    }
+
+    internal bool AtEnd => !Has(1);
+
+    // Whether so many bytes are left to read.
+    private bool Has(int count)
+    {
+        if (count <= _bytes.Length - _at) return true;
+        (_bytes, _at) = (source.Extend(_bytes[_at..], count), 0);
+        return count <= _bytes.Length;
+    }
+
+    internal ReadOnlySpan<byte> Take(int count) => TakeMemory(count).Span;
+
+    private ReadOnlyMemory<byte> TakeMemory(int count)
+    {
+        if (count < 0 || !Has(count)) throw new InvalidDataException("A unit value is truncated.");
+        var taken = _bytes.Slice(_at, count);
         _at += count;
-        return span;
+        return taken;
     }
 
     internal int Int() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+
+    internal ProgramNumber Number(ProgramNumberKind kind) => new(kind, Int());
 
     internal long Long() => BinaryPrimitives.ReadInt64LittleEndian(Take(8));
 
@@ -307,13 +364,12 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
 
     internal bool Bool() => Byte() != 0;
 
-    internal string? String()
-    {
-        var length = Int();
-        return length < 0 ? null : new string(MemoryMarshal.Cast<byte, char>(Take(checked(length * 2))));
-    }
+    internal string? String() => strings.Read(this);
 
     internal ReadOnlySpan<byte> Bytes() => Take(Int());
+
+    // The same bytes, for a reader that decodes them later.
+    internal ReadOnlyMemory<byte> Section() => TakeMemory(Int());
 
     internal ImmutableArray<int> Ints()
     {
@@ -423,10 +479,10 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
     // Every type ends with its value kind and stack kind. A primitive's and a named type's
     // factories take them, and nothing of these shapes comes between their name and them.
     private bool PeekValueType() =>
-        _at < bytes.Length ? bytes.Span[_at] != 0 : throw new InvalidDataException("A unit value is truncated.");
+        Has(1) ? _bytes.Span[_at] != 0 : throw new InvalidDataException("A unit value is truncated.");
 
     private CliValueKind PeekStackKind() =>
-        _at + 1 < bytes.Length ? (CliValueKind)bytes.Span[_at + 1] : throw new InvalidDataException("A unit value is truncated.");
+        Has(2) ? (CliValueKind)_bytes.Span[_at + 1] : throw new InvalidDataException("A unit value is truncated.");
 
     private CliTypeIdentity Required() => Type() ?? throw new InvalidDataException("A unit type lacks a part.");
 
@@ -494,8 +550,20 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
         KnownValueKind.ExactObject => new KnownExactObject(Required()),
         KnownValueKind.Delegate => new KnownDelegateObject(Required(), Method()),
         KnownValueKind.Constant => new KnownInt32(Int()),
+        KnownValueKind.TypeAnswers => new KnownTypeAnswers(TypeAnswers()),
+        KnownValueKind.ObjectOrNull => new KnownObjectOrNull(Required()),
         var kind => throw new InvalidDataException($"Unknown known-value kind {kind} in a compiled unit."),
     };
+
+    private KnownTypeAnswer[] TypeAnswers()
+    {
+        var answers = new KnownTypeAnswer[Int()];
+        for (var index = 0; index < answers.Length; index++)
+        {
+            answers[index] = new(Required(), Byte() != 0);
+        }
+        return answers;
+    }
 
     internal FieldInstanceModel Field()
     {

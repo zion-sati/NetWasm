@@ -344,6 +344,16 @@ test("accepts the import modules a compiled layout records", async () => {
 // Issue #128: a project may declare modules its native archives could import
 // from, but only those the final module imports are supplied, so a module for
 // a feature trimming removed is neither bundled nor required.
+test("gives the program's pieces, each read and checked when it is loaded", async () => {
+  const values = content().set("lazy-piece", new Uint8Array(application));
+  const list = [...artifacts(values), artifact("publish/app.charts.lazy.wasm", "lazy-piece", "application/wasm", values.get("lazy-piece"), 1)];
+  const loaded = await loadRawArtifacts(createRequest({ artifacts: list, readArtifact: async value => values.get(value.role) }));
+  assert.deepEqual(loaded.pieces.map(piece => piece.name), ["publish/app.charts.lazy.wasm"]);
+  assert.ok(await loaded.loadPiece(loaded.pieces[0]) instanceof WebAssembly.Module);
+  values.set("lazy-piece", Uint8Array.of(1));
+  await assert.rejects(() => loaded.loadPiece(loaded.pieces[0]), /integrity check failed/);
+});
+
 test("supplies only the declared import modules the module imports", async () => {
   const loaded = await loadRawArtifacts(requestWithContent("interop-manifest", encoder.encode(JSON.stringify({
     ...interop,
@@ -406,6 +416,7 @@ test("accepts and freezes schema-four compiler callback evidence", async () => {
     temporaryApplicationExports: [callbacks[0].applicationExportName],
     temporaryRuntimeExports: [callbacks[0].runtimeGetterExportName, "netwasm_calli_ii"],
     trampolines: ["netwasm_calli_ii"],
+    askingTrampolines: ["netwasm_calli_ii"],
   };
   // Issue 226: an object may define only unmanaged calli trampolines.
   const trampolinesOnly = {
@@ -453,6 +464,7 @@ test("rejects incomplete or contradictory schema-four callback evidence before l
     temporaryApplicationExports: [callback.applicationExportName],
     temporaryRuntimeExports: [callback.runtimeGetterExportName],
     trampolines: [],
+    askingTrampolines: [],
   };
   const invalidSupport = [
     null,
@@ -460,6 +472,8 @@ test("rejects incomplete or contradictory schema-four callback evidence before l
     { ...support, sha256: "A".repeat(64) },
     { ...support, callbacks: [], temporaryApplicationExports: [], temporaryRuntimeExports: [] },
     { ...support, trampolines: null },
+    { ...support, askingTrampolines: null },
+    { ...support, askingTrampolines: ["netwasm_calli_v"] },
     { ...support, trampolines: ["netwasm_calli_v"] },
     { ...support, trampolines: [""], temporaryRuntimeExports: [callback.runtimeGetterExportName, ""] },
     {

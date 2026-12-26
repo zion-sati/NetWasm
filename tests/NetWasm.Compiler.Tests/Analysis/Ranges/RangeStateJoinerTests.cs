@@ -17,7 +17,7 @@ public sealed class RangeStateJoinerTests
 {
     private static readonly IntegerRange?[] Bounds = [IntegerRange.Int32, null, R(0, 255)];
 
-    private static RangeState State(IntegerRange?[] slots, params RangeValue[] stack) => new(slots, ImmutableList.CreateRange(stack));
+    private static RangeState State(RangeSlots slots, params RangeValue[] stack) => new(slots, ImmutableList.CreateRange(stack));
 
     private static RangeState Join(RangeState previous, RangeState next, RangeWidening widening, params CliValueKind[] kinds) =>
         new RangeStateJoiner().Join(previous, next, Bounds, [.. kinds], widening);
@@ -34,6 +34,17 @@ public sealed class RangeStateJoinerTests
         Assert.Equal("[0,9] ? [0,30]", Show(joined.Slots));
         Assert.Equal("[0,2]@0 [1,3]@-1", Show(joined.Stack));
         Assert.All(joined.Stack, value => Assert.Null(value.Test));
+    }
+
+    // A native integer has a range only as an array's length, so where another meets it there is none.
+    [Fact]
+    public void AValueWithARangeOnOnlyOneSideHasNone()
+    {
+        var (length, native) = (State([null, null, null], Value(0, 9)), State([null, null, null], new RangeValue(null, -1)));
+
+        Assert.Equal("?@-1", Show(Join(length, native, RangeWidening.Limits, CliValueKind.NativeInt).Stack));
+        Assert.Equal("?@-1", Show(Join(native, length, RangeWidening.Limits, CliValueKind.NativeInt).Stack));
+        Assert.Equal("[0,9]@-1", Show(Join(length, length, RangeWidening.Limits, CliValueKind.NativeInt).Stack));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Encoding;
 using System;
@@ -122,7 +123,7 @@ internal sealed class StaticFieldInstructionEmitter(
         request.Stack.Add(CliValueKind.ManagedAddress);
     }
 
-    private (CliTypeIdentity Type, int Address) Resolve(CilInstruction instruction)
+    private (CliTypeIdentity Type, ProgramNumber Address) Resolve(CilInstruction instruction)
     {
         if (instruction.Operand is CilOperand.FieldInstance instance)
         {

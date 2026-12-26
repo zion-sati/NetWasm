@@ -10,10 +10,15 @@ internal sealed record LinkedCorpusBuildStepResult(LinkedCorpusBuildStep Step, Q
 internal sealed class LinkedCorpusBuildException(
     LinkedCorpusBuildStage stage,
     ImmutableArray<LinkedCorpusBuildStepResult> completed) :
-    Exception($"linked corpus build failed at {stage}", completed[^1].Result.LaunchException)
+    Exception(Describe(stage, completed[^1].Result), completed[^1].Result.LaunchException)
 {
     public LinkedCorpusBuildStage Stage { get; } = stage;
     public ImmutableArray<LinkedCorpusBuildStepResult> Completed { get; } = completed;
+
+    // With what the tool printed: a run on another machine leaves only this message.
+    private static string Describe(LinkedCorpusBuildStage stage, QualifiedProcessResult result) =>
+        $"linked corpus build failed at {stage}: {result.Completion}, exit code {result.ExitCode}, after " +
+        $"{result.Elapsed.TotalSeconds:F1} s\n{result.StandardError}\n{result.StandardOutput}";
 }
 
 internal interface ILinkedCorpusBuildExecutor
@@ -22,10 +27,14 @@ internal interface ILinkedCorpusBuildExecutor
         LinkedCorpusBuildPlan plan, CancellationToken cancellationToken = default);
 }
 
-internal sealed class LinkedCorpusBuildExecutor(IQualifiedProcessRunner processes) : ILinkedCorpusBuildExecutor
+internal sealed class LinkedCorpusBuildExecutor(
+    IQualifiedProcessRunner processes,
+    ILinkedRuntimeCallRedirector runtimeCalls) : ILinkedCorpusBuildExecutor
 {
     private readonly IQualifiedProcessRunner _processes =
         processes ?? throw new ArgumentNullException(nameof(processes));
+    private readonly ILinkedRuntimeCallRedirector _runtimeCalls =
+        runtimeCalls ?? throw new ArgumentNullException(nameof(runtimeCalls));
 
     public ImmutableArray<LinkedCorpusBuildStepResult> Execute(
         LinkedCorpusBuildPlan plan, CancellationToken cancellationToken = default)
@@ -41,6 +50,9 @@ internal sealed class LinkedCorpusBuildExecutor(IQualifiedProcessRunner processe
             completed.Add(new(step, result));
             if (!result.Succeeded)
                 throw new LinkedCorpusBuildException(step.Stage, completed.ToImmutable());
+            // Before the merge, which encodes the calls anew.
+            if (step.Stage == LinkedCorpusBuildStage.NativeRuntime)
+                _runtimeCalls.Redirect(plan.RuntimeModulePath, plan.RuntimeLayoutPath);
         }
         return completed.ToImmutable();
     }

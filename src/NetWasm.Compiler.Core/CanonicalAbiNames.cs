@@ -46,6 +46,10 @@ public static class CanonicalAbiNames
                 : function.FunctionName,
             target);
 
+    // An asynchronous function's callback-lifted start: its world key and version in full, for either target.
+    public static string AsyncExport(string interfaceName, string functionName) =>
+        interfaceName.Length == 0 ? $"[async-lift]{functionName}" : $"[async-lift]{interfaceName}#{functionName}";
+
     public static string PostReturn(
         CanonicalAbiFunction function,
         WasmTarget target) => $"{Export(function, target)}_post";
@@ -63,6 +67,9 @@ public static class CanonicalAbiNames
     public static string Reallocate(WasmTarget target) => $"{Prefix(target)}_realloc";
 
     public static string Initialize(WasmTarget target) => $"{Prefix(target)}_initialize";
+
+    // The export the build evaluates for a startup snapshot; the evaluation removes it, so no shipped module has it.
+    public static string StartupSnapshot(WasmTarget target) => $"{Prefix(target)}_startup_snapshot";
 
     public static string ModulePrefix(WasmTarget target) => Prefix(target);
 

@@ -110,7 +110,7 @@ public sealed class ConstantCompositeFormatRewriterTests
 
         public CliTypeIdentity? Resolve(CliTypeIdentity type) => throw new NotSupportedException();
 
-        public TypeDefinitionModel FindType(string fullName) => throw new NotSupportedException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new NotSupportedException();
 
         public MethodDefinitionModel GetMethod(EntityKey key) => throw new NotSupportedException();
 

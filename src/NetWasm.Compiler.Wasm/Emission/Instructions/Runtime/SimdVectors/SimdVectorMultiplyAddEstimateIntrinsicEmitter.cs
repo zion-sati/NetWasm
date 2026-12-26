@@ -9,7 +9,7 @@ using static NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors.Sim
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
 
-// MultiplyAddEstimate: the product rounds before the addend is added.
+// MultiplyAddEstimate: the product rounds before the addend is added, unless relaxed SIMD lets the engine fuse them.
 internal sealed class SimdVectorMultiplyAddEstimateIntrinsicEmitter(ISimdVectorLaneGuard lanes) : IRuntimeIntrinsicEmitter
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
@@ -19,7 +19,16 @@ internal sealed class SimdVectorMultiplyAddEstimateIntrinsicEmitter(ISimdVectorL
             return;
         }
         var lane = resolved.Lane;
-        // Wasm SIMD has no fused multiply-add, so the product rounds before
+        if (request.Instruction.Target.RelaxedSimd && lane.Shape is SimdLaneShape.F32 or SimdLaneShape.F64)
+        {
+            Operand(request, code, 0, lane);
+            Operand(request, code, 1, lane);
+            Load(request, code, 2);
+            Simd(code, lane.Shape == SimdLaneShape.F32 ? F32x4RelaxedMultiplyAdd : F64x2RelaxedMultiplyAdd);
+            Set(code, request.Local(0, CliValueKind.V128));
+            return;
+        }
+        // Fixed-width SIMD has no fused multiply-add, so the product rounds before
         // the addend is added, as upstream's estimate does on hardware
         // without FMA and as Mono computes it.
         Product(request, code, lane);

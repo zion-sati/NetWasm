@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -15,17 +16,22 @@ internal sealed class ModuleImportCollector(
     ITargetLayout layouts,
     IJavaScriptImportParameterTypeResolver javaScriptParameterTypes,
     ICanonicalAbiFunctionTypePlanner canonicalTypes,
-    IComponentBuiltInImportResolver builtIns) : IModuleImportCollector
+    IComponentBuiltInImportResolver builtIns,
+    IJavaScriptImportLinkNamer javaScriptNames) : IModuleImportCollector
 {
+    private readonly IJavaScriptImportLinkNamer _javaScriptNames = javaScriptNames ??
+        throw new ArgumentNullException(nameof(javaScriptNames));
+
     public ImmutableArray<WasmFunctionImport> Collect(
         ModuleImportCollectionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var emission = request.Emission;
+        var javaScriptNames = _javaScriptNames.Name(emission.JSImportMethods, request.NativeImports.UnchangedImports);
         var imports = request.RuntimeImports.Concat(request.InteropImports)
             .Concat(emission.JSImportMethods.Select(method => new WasmFunctionImport(
                 method.JSImport!.ModuleName ?? RuntimeAbi.HostModule,
-                method.JSImport.FunctionName,
+                javaScriptNames[method.Key],
                 JSImportType(request, method)))).ToArray();
         var canonicalImports = emission.ComponentContract.Imports
             .ToImmutableDictionary(function => function.Identity);

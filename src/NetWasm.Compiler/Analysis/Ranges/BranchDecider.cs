@@ -17,7 +17,7 @@ internal sealed class BranchDecider(IBranchNarrower narrower) : IBranchDecider
         if (RangeComparisons.Of(operation, true) is not { } taken) return null;
         var operands = operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse ? 1 : 2;
         var compared = stack.Skip(stack.Length - operands).Select(static range => new RangeValue(range, -1)).ToArray();
-        var target = _narrower.Narrow([], compared, taken);
-        return target == _narrower.Narrow([], compared, RangeComparisons.Of(operation, false)!.Value) ? null : target;
+        var target = _narrower.Narrow(new([]), compared, taken);
+        return target == _narrower.Narrow(new([]), compared, RangeComparisons.Of(operation, false)!.Value) ? null : target;
     }
 }

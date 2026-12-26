@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 
@@ -100,6 +101,9 @@ public sealed class StaticTypeObjectRewriterTests
     [InlineData("sealed field")]
     [InlineData("new object")]
     [InlineData("sealed field definition")]
+    [InlineData("sealed instance field")]
+    [InlineData("sealed result")]
+    [InlineData("sealed local")]
     public void GetTypeOnAReceiverOfOneTypeNamesIt(string receiver)
     {
         var facts = new MethodFacts { Definition = new(TypeKey, "Fixture", "Leaf", false, [], []) { IsSealed = true } };
@@ -111,9 +115,14 @@ public sealed class StaticTypeObjectRewriterTests
             "string" => (Instruction(0, CilOperation.LoadString, new CilOperand.UserString("text")), Text),
             "sealed field" => (Instruction(0, CilOperation.LoadStaticField, new CilOperand.FieldInstance(Field(Leaf))), Leaf),
             "sealed field definition" => (Instruction(0, CilOperation.LoadStaticField, new CilOperand.Entity(Field(Leaf).Definition.Key)), Leaf),
+            "sealed instance field" => (Instruction(0, CilOperation.LoadField, new CilOperand.FieldInstance(Field(Leaf))), Leaf),
+            "sealed result" => (Instruction(0, CilOperation.Call, new CilOperand.MethodInstance(new(Method(3).Definition, Owner, [],
+                MethodSignatureModel.Create(CliValueKind.ManagedReference) with { ReturnSignatureType = Leaf }))), Leaf),
+            "sealed local" => (Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(0)), Leaf),
             _ => (Instruction(0, CilOperation.NewObject, new CilOperand.MethodInstance(constructor)), Leaf),
         };
-        var body = Body(load, Instruction(1, CilOperation.GetObjectType), Instruction(2, CilOperation.Return));
+        var body = Body(load, Instruction(1, CilOperation.GetObjectType), Instruction(2, CilOperation.Return)) with
+        { LocalSignatureTypes = [Leaf] };
 
         var result = Rule(body, facts).Rewrite(body);
 
@@ -209,10 +218,44 @@ public sealed class StaticTypeObjectRewriterTests
         Assert.True(new ExceptionalTransferClassifier().MayTransfer(exact));
     }
 
+    // A generic method's local is typed by the instantiation, and a body without GetType is returned as it is.
+    [Fact]
+    public void GetTypeInAGenericMethodNamesTheInstantiationsType()
+    {
+        var facts = new MethodFacts { Definition = new(TypeKey, "Fixture", "Leaf", false, [], []) { IsSealed = true } };
+        var body = Body(Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(0)), Instruction(1, CilOperation.GetObjectType),
+            Instruction(2, CilOperation.Return)) with
+        {
+            LocalSignatureTypes = [CliTypeIdentity.GenericParameter(method: true, 0)],
+            MethodInstance = Method() with { MethodArguments = [Leaf] },
+        };
+        var plain = Body(Instruction(0, CilOperation.Return));
+
+        Assert.Equal(new CilOperand.ExactType(Leaf), Rule(body, facts).Rewrite(body).Instructions[1].Operand);
+        Assert.Same(plain, Rule(plain, facts).Rewrite(plain));
+    }
+
+    [Fact]
+    public void ItsServicesAndBodyAreRequired()
+    {
+        var body = Body(new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None()));
+        var graphs = Graph(body);
+        var facts = new MethodFacts();
+        var soleTypes = new SoleRuntimeTypeClassifier(facts);
+        var nullables = new NullableTypeResolver();
+
+        Assert.Throws<ArgumentNullException>(() => new ExactObjectTypeRewriter(null!, facts, facts, soleTypes, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ExactObjectTypeRewriter(graphs, null!, facts, soleTypes, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ExactObjectTypeRewriter(graphs, facts, null!, soleTypes, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ExactObjectTypeRewriter(graphs, facts, facts, null!, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ExactObjectTypeRewriter(graphs, facts, facts, soleTypes, null!));
+        Assert.Throws<ArgumentNullException>(() => Rule(body, facts).Rewrite(null!));
+    }
+
     private static ExactObjectTypeRewriter Rule(CilMethodBody body, MethodFacts? facts = null)
     {
         facts ??= new MethodFacts();
-        return new(Graph(body), facts, facts, facts, new NullableTypeResolver());
+        return new(Graph(body), facts, facts, new SoleRuntimeTypeClassifier(facts), new NullableTypeResolver());
     }
 
     private static FieldInstanceModel Field(CliTypeIdentity type) => new(

@@ -15,12 +15,12 @@ public sealed class MemberMethodSupportCheckerTests
 {
     private readonly ExecutionPlannerFixture _f = new();
 
-    private bool Check(MethodInstanceModel method, bool parameters = true, bool constructible = true, bool owner = true, bool result = true) =>
+    private bool Check(MethodInstanceModel method, bool parameters = true, bool constructible = true, bool receiver = true, bool result = true) =>
         new MemberMethodSupportChecker(
-            _f, _f, new TypeAnswers(parameters), new TypeAnswers(constructible), new TypeAnswers(owner), new TypeAnswers(result)).Check(method);
+            _f, _f, new TypeAnswers(parameters), new TypeAnswers(constructible), new TypeAnswers(receiver), new TypeAnswers(result)).Check(method);
 
     [Fact]
-    public void AnOrdinaryInstanceMethodOfASupportedOwnerIsSupported() =>
+    public void AnOrdinaryInstanceMethodOfASupportedReceiverIsSupported() =>
         Assert.True(Check(_f.Method(1, "Run")));
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class MemberMethodSupportCheckerTests
     [InlineData(true)]
     [InlineData(false)]
     public void AConstructorIsSupportedWhenItsTypeIsConstructible(bool constructible) =>
-        Assert.Equal(constructible, Check(_f.Method(1, ".ctor", result: Void_), constructible: constructible, owner: false, result: false));
+        Assert.Equal(constructible, Check(_f.Method(1, ".ctor", result: Void_), constructible: constructible, receiver: false, result: false));
 
     [Theory]
     [InlineData(false, false, true)]
@@ -64,12 +64,12 @@ public sealed class MemberMethodSupportCheckerTests
         Assert.Equal(supported, Check(_f.Method(1, "Run", isAbstract: isAbstract, isVirtual: isVirtual)));
 
     [Fact]
-    public void AStaticMethodNeedsNoSupportedOwner() =>
-        Assert.True(Check(_f.Method(1, "Run", isStatic: true), owner: false));
+    public void AStaticMethodNeedsNoSupportedReceiver() =>
+        Assert.True(Check(_f.Method(1, "Run", isStatic: true), receiver: false));
 
     [Fact]
-    public void AnInstanceMethodNeedsASupportedOwner() =>
-        Assert.False(Check(_f.Method(1, "Run"), owner: false));
+    public void AnInstanceMethodNeedsASupportedReceiver() =>
+        Assert.False(Check(_f.Method(1, "Run"), receiver: false));
 
     [Fact]
     public void AMethodThatReturnsNothingNeedsNoSupportedResult() =>

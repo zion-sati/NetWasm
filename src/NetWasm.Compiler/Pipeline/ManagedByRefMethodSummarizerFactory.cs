@@ -8,6 +8,7 @@ namespace NetWasm.Compiler.Pipeline;
 
 internal sealed class ManagedByRefMethodSummarizerFactory : IManagedByRefMethodSummarizerFactory
 {
-    public IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics) =>
-        ManagedByRefAnalysisFactory.CreateSummarizer(methods, intrinsics);
+    public IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics,
+        IReplaceableMethodClassifier replaceable) =>
+        ManagedByRefAnalysisFactory.CreateSummarizer(methods, intrinsics, replaceable);
 }

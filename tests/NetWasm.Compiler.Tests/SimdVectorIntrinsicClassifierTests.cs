@@ -134,6 +134,10 @@ public sealed class SimdVectorIntrinsicClassifierTests
         { Vector128, "Asinh", true, 0, Floats, [Floats], null },
         { "System.Numerics.Vector", "Asin", true, 0, VectorOf(Single), [VectorOf(Single)], null },
         { Vector128, "AsHalf", true, 1, Floats, [Vector], null },
+        { Vector128, "MinNative", true, 1, Vector, [Vector, Vector], RuntimeIntrinsic.SimdMinimumNative },
+        { "System.Numerics.Vector", "MaxNative", true, 1, VectorOf(Single), [VectorOf(Single), VectorOf(Single)], RuntimeIntrinsic.SimdMaximumNative },
+        { Vector128, "MinNative", true, 1, Vector, [Vector, Int32], null },
+        { Vector128, "MaxNative", true, 1, Vector, [Vector], null },
         { Vector128, "ConvertToInt32Native", true, 0, Vector, [Floats], RuntimeIntrinsic.SimdConvert },
         { Vector128, "ConvertToHalf", true, 0, Floats, [Floats], null },
         // A Vector128's Vector64 halves, as .NET's JIT names them: each is one 64-bit lane.

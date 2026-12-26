@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
@@ -17,8 +18,8 @@ internal sealed class TypeLayoutProvider(
     private readonly ManagedLayoutSnapshot _snapshot = snapshot ??
         throw new ArgumentNullException(nameof(snapshot));
 
-    public int StringTypeId => _snapshot.StringTypeId;
-    public int TypeTypeId => _snapshot.TypeTypeId;
+    public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, _snapshot.StringTypeId);
+    public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, _snapshot.TypeTypeId);
 
     public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
     {

@@ -103,6 +103,8 @@ internal static class SimdVectorIntrinsicClassifier
             "Abs" when Unary(method) => RuntimeIntrinsic.SimdAbsolute,
             "Min" when Binary(method) => RuntimeIntrinsic.SimdMinimum,
             "Max" when Binary(method) => RuntimeIntrinsic.SimdMaximum,
+            "MinNative" when Binary(method) => RuntimeIntrinsic.SimdMinimumNative,
+            "MaxNative" when Binary(method) => RuntimeIntrinsic.SimdMaximumNative,
             "Equals" when Binary(method) => RuntimeIntrinsic.SimdEquals,
             "GreaterThan" when Binary(method) => RuntimeIntrinsic.SimdGreaterThan,
             "GreaterThanOrEqual" when Binary(method) => RuntimeIntrinsic.SimdGreaterThanOrEqual,
@@ -114,7 +116,7 @@ internal static class SimdVectorIntrinsicClassifier
                 RuntimeIntrinsic.SimdConditionalSelect,
             // Shuffle(Vector128<float>, Vector128<int>) and the rest take indices of
             // the vector's lane width; ShuffleNative may read anything for an index
-            // past the last lane, and reads zero as Shuffle does.
+            // past the last lane: zero, as Shuffle does, unless relaxed SIMD is on.
             "Shuffle" or "ShuffleNative" when IsVector(method.Signature.ReturnSignatureType) &&
                 method.Signature.ParameterSignatureTypes is [var vector, var indices] &&
                 IsVector(vector) && IsVector(indices) =>

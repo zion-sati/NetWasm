@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -40,7 +41,7 @@ public sealed class ElementTypeCheckEmitterTests
             [
                 Get(10),
                 Memory(WasmOpcodes.I32Load, 2, 0),
-                I32(77),
+                WasmInstruction.Constant(Numbers.Type(77), wide: false),
                 Op(WasmOpcodes.I32Equal),
                 Op(WasmOpcodes.I32EqualZero),
                 Throw(ManagedExceptionKind.ArrayTypeMismatch),

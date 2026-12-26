@@ -32,7 +32,7 @@ internal sealed class ArrayMetadataSnapshotEmitter(
         ArgumentNullException.ThrowIfNull(context);
         if (context.ArrayMetadata.RectangularSlots.TryGetValue(slot, out var rectangular))
         {
-            Emit(code, slot.Local(context), rectangular);
+            Emit(code, context, slot.Local(context), rectangular);
             return;
         }
         if (!context.ArrayMetadata.Slots.TryGetValue(slot, out var snapshot)) return;
@@ -57,14 +57,18 @@ internal sealed class ArrayMetadataSnapshotEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    // An array's shape and data never change once it is allocated.
-    private void Emit(IWasmInstructionWriter code, int reference, RectangularArraySnapshotLocals snapshot)
+    // An array's shape and data never change once it is allocated. Nothing reads the lower bounds' locals in a program
+    // whose arrays have none.
+    private void Emit(IWasmInstructionWriter code, MethodEmissionContext context, int reference, RectangularArraySnapshotLocals snapshot)
     {
         var shape = rectangularLayouts.Provide();
         foreach (var dimension in snapshot.Dimensions)
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
-            Set(code, dimension.LowerBound);
+            if (context.CreatesBoundedArrays)
+            {
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
+                Set(code, dimension.LowerBound);
+            }
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
             Set(code, dimension.Length);
         }
@@ -77,11 +81,14 @@ internal sealed class ArrayMetadataSnapshotEmitter(
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         for (var dimension = 0; dimension < snapshot.Dimensions.Length; dimension++)
         {
-            Get(code, reference);
-            ManagedMemoryEmitter.EmitReferenceLoad(code, layouts.Target, shape.ShapePointerOffset);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(
-                2, (uint)shape.LowerBoundOffset(snapshot.Dimensions.Length, dimension))));
-            Set(code, snapshot.Dimensions[dimension].LowerBound);
+            if (context.CreatesBoundedArrays)
+            {
+                Get(code, reference);
+                ManagedMemoryEmitter.EmitReferenceLoad(code, layouts.Target, shape.ShapePointerOffset);
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(
+                    2, (uint)shape.LowerBoundOffset(snapshot.Dimensions.Length, dimension))));
+                Set(code, snapshot.Dimensions[dimension].LowerBound);
+            }
             Get(code, reference);
             ManagedMemoryEmitter.EmitReferenceLoad(code, layouts.Target, shape.ShapePointerOffset);
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(

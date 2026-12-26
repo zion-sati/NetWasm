@@ -39,6 +39,7 @@ internal sealed class StackTraceFramePlanner(IStackTraceMethodPlanBuilder method
                 .Select(static method => method.Definition.Key))
             .Distinct()
             .ToImmutableArray();
-        return _methods.Build(request.EmitStackTrace, directMethods, constructedMethods, request.SourceLocations);
+        return _methods.Build(request.EmitStackTrace, directMethods, constructedMethods, request.SourceLocations,
+            request.Numbers.StackTraces);
     }
 }

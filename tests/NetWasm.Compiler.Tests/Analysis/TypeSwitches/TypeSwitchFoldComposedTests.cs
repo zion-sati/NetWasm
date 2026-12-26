@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.TypeSwitches;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Contradictions;
 using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantRewriteTestSupport;
 using static NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport;
 
@@ -155,22 +156,23 @@ public sealed class TypeSwitchFoldComposedTests
     }
 
     [Fact]
-    public void ABodyAReductionRewroteAfterItsFoldKeepsTheFoldAndFailsOnceTheTypeCanBeMade()
+    public void ABodyAReductionRewroteAfterItsFoldKeepsTheFoldAndSaysSoOnceTheTypeCanBeMade()
     {
         var analysis = Analyzed(1, Switch(X, CilOperation.BranchIfFalse), site => [Closed(site)]);
         var name = analysis.Method.CanonicalName;
-        var folder = Folder(new Rounds());
+        var contradictions = new RecordingContradictions();
+        var folder = Folder(new Rounds(), contradictions);
         folder.Fold(new Bodies().Request(Finished([], analysis)));
 
         // The next build analyzes the body a reduction rewrote from the folded one: it keeps the fold while the type
-        // cannot be made, and a later build that can make it fails.
+        // cannot be made, and a later build that can make it contradicts the fold.
         var rewritten = ImmutableDictionary<string, CilMethodBody>.Empty.Add(name, analysis.Body.Body with { });
         folder.Fold(new Bodies().Request(Made(Y), rewritten));
-        var failure = Assert.Throws<CompilerException>(() => folder.Fold(new Bodies().Request(Made(X), rewritten)));
+        Assert.Empty(contradictions.Found);
+        folder.Fold(new Bodies().Request(Made(X), rewritten));
 
-        Assert.Equal(DiagnosticCode.CompilerInvariant, failure.Diagnostic.Code);
         Assert.Contains($"rewrote {name} after a comparison in it with typeof({X.CanonicalName}) was folded",
-            failure.Message, StringComparison.Ordinal);
+            Assert.Single(contradictions.Found), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -308,8 +310,8 @@ public sealed class TypeSwitchFoldComposedTests
         return new(method, Managed(method, body), [], [], Facts()) { ReachableRegions = [], TypeSwitchGroups = [.. groups(site)] };
     }
 
-    private static TypeSwitchFolder Folder(Rounds rounds) => new(
-        new KeptFoldVerifier(),
+    private static TypeSwitchFolder Folder(Rounds rounds, RecordingContradictions? contradictions = null) => new(
+        new KeptFoldVerifier(contradictions ?? new()),
         new TypeSwitchClosedGroupFinder(),
         new TypeSwitchBodyFolder(
             new ControlFlowGraphBuilderFactory().Create(),

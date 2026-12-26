@@ -152,6 +152,11 @@ internal sealed class WasmModulePlanInvariantValidator :
             ref expected,
             indices,
             "managed rethrow function");
+        if (plan.FunctionIndices.FirstRuledOutThrow.IsPresent)
+        {
+            for (var ruledOut = RuledOutExceptions.None + 1; ruledOut <= RuledOutExceptions.All; ruledOut++)
+                RequireIndex(plan.FunctionIndices.GetRuledOutThrow(ruledOut).Value, expected++, indices, "ruled-out throw function");
+        }
         foreach (var invoke in plan.DelegateInvokes)
         {
             var index = plan.FunctionIndices.GetDelegateInvokeHelper(

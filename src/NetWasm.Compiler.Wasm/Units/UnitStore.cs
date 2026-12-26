@@ -18,21 +18,24 @@ internal sealed class UnitStore : IDisposable
     private readonly int _index;
     private readonly UnitSegment?[] _segments;
     private readonly int[] _unitsAtWrite;
+    private readonly int[] _asked;
 
-    // The manifest's index is at the given offset, as UnitStoreReader checked it.
+    // The manifest's index is at the given offset, and each segment's asked queries at theirs, as UnitStoreReader
+    // checked them.
     internal UnitStore(byte[] manifest, int slots, int index, UnitSegment?[] segments, int[] unitsAtWrite,
-        int count, int nextSequence)
+        int[] asked, int count, int nextSequence)
     {
         _manifest = manifest;
         _slots = slots;
         _index = index;
         _segments = segments;
         _unitsAtWrite = unitsAtWrite;
+        _asked = asked;
         Count = count;
         NextSequence = nextSequence;
     }
 
-    internal static UnitStore Empty => new([], 0, 0, [], [], 0, 1);
+    internal static UnitStore Empty => new([], 0, 0, [], [], [], 0, 1);
 
     internal int Count { get; }
     internal int NextSequence { get; }
@@ -52,6 +55,21 @@ internal sealed class UnitStore : IDisposable
                 continue;
             yield return new(ordinal, (int)BinaryPrimitives.ReadUInt32LittleEndian(entry[12..]));
         }
+    }
+
+    // A query a unit of the last compile asked, or nothing.
+    internal bool TryFindQuery(UnitQueryKind kind, ReadOnlySpan<char> key, out UnitQuery query)
+    {
+        for (var ordinal = 0; ordinal < _segments.Length; ordinal++)
+        {
+            if (_segments[ordinal] is not { } segment || segment.FindQuery(kind, key) is not { } id ||
+                !UnitQueryBits.Contains(_manifest.AsSpan(_asked[ordinal]), id))
+                continue;
+            query = segment.Query(id);
+            return true;
+        }
+        query = default;
+        return false;
     }
 
     internal UnitLocation? Find(ReadOnlySpan<char> identity)

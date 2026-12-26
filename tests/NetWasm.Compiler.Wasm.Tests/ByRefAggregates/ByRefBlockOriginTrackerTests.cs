@@ -26,7 +26,7 @@ public sealed class ByRefBlockOriginTrackerTests
         var scan = ByRefFixture.Scan();
         var request = new ManagedByRefAggregatePromotionRequest(method, AggregateFixture.Caller,
             Lookups.Of(ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite>.Empty), true);
-        new ByRefBlockOriginTracker(steps, steps, steps, steps).Track(scan, request, method.Blocks[method.EntryBlock]);
+        new ByRefBlockOriginTracker(steps, steps, steps, steps, steps).Track(scan, request, method.Blocks[method.EntryBlock]);
         return scan;
     }
 
@@ -71,6 +71,18 @@ public sealed class ByRefBlockOriginTrackerTests
     public void APureCallDoesNot() =>
         Assert.Empty(Track(new Steps { Pure = true }, Body((At(0, CilOperation.Call), 0))).Rejected);
 
+    [Theory]
+    [InlineData(CilOperation.StoreArrayElement)]
+    [InlineData(CilOperation.StoreField)]
+    public void AChangeOfOtherMemoryRejectsEveryCandidateUnlessItIsAProjection(CilOperation operation)
+    {
+        var body = Body((At(0, operation), 0));
+
+        Assert.Equal([0], Track(new Steps { Changes = operation, TakesFields = true }, body).Rejected);
+        Assert.Empty(Track(new Steps { TakesFields = true }, body).Rejected);
+        Assert.Empty(Track(new Steps { Changes = operation, Projects = true }, body).Rejected);
+    }
+
     [Fact]
     public void ADepthThatDoesNotMatchEscapesWhatWasThereAndSoDoesTheEnd()
     {
@@ -106,20 +118,29 @@ public sealed class ByRefBlockOriginTrackerTests
     public void RejectsMissingCollaborators()
     {
         var s = new Steps();
-        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(null!, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, null!, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, s, null!, s));
-        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, s, s, null!));
+        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(null!, s, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, null!, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, s, null!, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, s, s, null!, s));
+        Assert.Throws<ArgumentNullException>(() => new ByRefBlockOriginTracker(s, s, s, s, null!));
     }
 
-    private sealed class Steps : IByRefFieldOriginApplier, IByRefObjectOriginApplier, IByRefCallPurityDecider, IUnmodeledInstructionApplier
+    private sealed class Steps : IByRefFieldOriginApplier, IByRefObjectOriginApplier, IByRefCallPurityDecider,
+        IByRefMemoryChangeDecider, IUnmodeledInstructionApplier
     {
         public bool Pure { get; init; }
         public bool TakesFields { get; init; }
+        public bool Projects { get; init; }
+        public CilOperation? Changes { get; init; }
         public string Seen { get; private set; } = "";
 
-        public bool Apply(ByRefOriginScan scan, CilInstruction instruction, List<ImmutableHashSet<ByRefOrigin>> origins) =>
-            TakesFields && instruction.Operation == CilOperation.LoadField;
+        public bool Decide(CilInstruction instruction) => instruction.Operation == Changes;
+
+        public bool Apply(ByRefOriginScan scan, CilInstruction instruction, List<ImmutableHashSet<ByRefOrigin>> origins)
+        {
+            if (Projects) scan.Projections.Add(instruction.Offset, Lane().Projection!);
+            return Projects || TakesFields && instruction.Operation is CilOperation.LoadField or CilOperation.StoreField;
+        }
 
         public bool Apply(ByRefOriginScan scan, StructuredMethodHeader header, CilInstruction instruction,
             List<ImmutableHashSet<ByRefOrigin>> origins) => TakesFields && instruction.Operation == CilOperation.LoadObject;

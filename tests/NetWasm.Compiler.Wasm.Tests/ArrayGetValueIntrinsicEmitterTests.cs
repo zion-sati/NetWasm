@@ -3,10 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -36,7 +38,7 @@ public sealed class ArrayGetValueIntrinsicEmitterTests
         var exceptions = new RecordingExceptions();
         var imports = WasmRuntimeImports.CreateCatalog();
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(
-            new ArrayGetValueIntrinsicEmitter(receiver, imports, addresses, exceptions, descriptors, new NullableTypeResolver(), layout, layout, layout, new KeyedDispatchEmitter()));
+            new ArrayGetValueIntrinsicEmitter(receiver, imports, addresses, exceptions, descriptors, new NullableTypeResolver(), layout, layout, layout, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayGetValue,
             [CliValueKind.ManagedReference, CliValueKind.I4]) with
         { Target = WasmTargetLayout.For(target) };
@@ -74,7 +76,7 @@ public sealed class ArrayGetValueIntrinsicEmitterTests
         var addresses = new RecordingAddresses();
         var emitter = new ArrayGetValueIntrinsicEmitter(new RecordingReceiver(), WasmRuntimeImports.CreateCatalog(),
             addresses, new RecordingExceptions(), new Descriptors(true, 0),
-            new NullableTypeResolver(), new UnboxedLayouts(layout), layout, layout, new KeyedDispatchEmitter());
+            new NullableTypeResolver(), new UnboxedLayouts(layout), layout, layout, new KeyedDispatchEmitter(new ProgramNumberOrderer()));
         var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayGetValue,
             [CliValueKind.ManagedReference, CliValueKind.I4]);
         var writer = new RecordingInstructionWriter();
@@ -94,8 +96,8 @@ public sealed class ArrayGetValueIntrinsicEmitterTests
             return false;
         }
         public ObjectLayout GetObjectLayout(EntityKey type) => layouts.GetObjectLayout(type);
-        public int StringTypeId => layouts.StringTypeId;
-        public int TypeTypeId => layouts.TypeTypeId;
+        public ProgramNumber StringTypeId => layouts.StringTypeId;
+        public ProgramNumber TypeTypeId => layouts.TypeTypeId;
     }
 
     private sealed class Descriptors(bool nullable, int elementShape) : ITypeDescriptorSource
@@ -129,6 +131,8 @@ public sealed class ArrayGetValueIntrinsicEmitterTests
 
     private sealed class RecordingAddresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public List<AddressOperation> Operations { get; } = [];
 

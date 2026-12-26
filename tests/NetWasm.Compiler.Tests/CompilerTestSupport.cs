@@ -3,12 +3,12 @@
 
 using System.Collections.Immutable;
 using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 using NetWasm.Compiler.Layout;
@@ -233,7 +233,7 @@ internal static class CompilerTestSupport
         int? expectedEnvironmentReadsBeforeRun = null,
         WasmTarget target = WasmTarget.Wasm32,
         bool inputIsInt64 = false,
-        bool assertStaticRootsRegisterOnce = false,
+        bool assertStateRegistersOnce = false,
         int? expectedEnvironmentReadsAfterRun = null)
     {
         var path = Path.Combine(directory, "application.wasm");
@@ -247,7 +247,7 @@ internal static class CompilerTestSupport
             System.Globalization.CultureInfo.InvariantCulture) ?? "null";
         var expectedEnvironmentReadsAfterRunText = expectedEnvironmentReadsAfterRun?.ToString(
             System.Globalization.CultureInfo.InvariantCulture) ?? "null";
-        var assertStaticRootsRegisterOnceText = assertStaticRootsRegisterOnce ? "true" : "false";
+        var assertStateRegistersOnceText = assertStateRegistersOnce ? "true" : "false";
         var pages = DataSegmentPages(module).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var memoryDescriptorText = target == WasmTarget.Wasm64
             ? $"{{initial:{pages}n,address:'i64'}}"
@@ -259,7 +259,7 @@ internal static class CompilerTestSupport
             "const fs=require('node:fs');" +
             $"const {{readRuntimeTypeTable}}=require({typeTablePath});" +
             $"const memory=new WebAssembly.Memory({memoryDescriptorText});" +
-            "let heap=16;let initialized=false;let environmentReads=0;let staticRootRegistrations=0;" +
+            "let heap=16;let initialized=false;let environmentReads=0;let staticRootRegistrations=0;let typeRegistrations=0;" +
             "let lastException=0;" +
             "let terminalExceptionType=0;let terminalExceptionMessage=null;" +
             "let departedExceptionFrame=null;" +
@@ -446,7 +446,7 @@ internal static class CompilerTestSupport
             "else accepted=isAssignable(exception,v.getInt32(f.metadata+clause*4,true));" +
             "if(accepted){f.targetClause=clause+1;return;}}}};" +
             "const runtime={memory,initialize:staticEnd=>{" +
-            "if(!initialized){heap=(Number(staticEnd)+3)&~3;initialized=true;}},allocate," +
+            "if(initialized)return 0;heap=(Number(staticEnd)+3)&~3;initialized=true;return 1;},allocate," +
             "allocate_finalizable:allocate,allocate_object:allocate," +
             // No runs: address zero holds an exhausted run (the first KiB is unused).
             $"allocation_run:()=>{zeroAddressText},allocation_slot:size=>size,allocation_runs_enabled:z," +
@@ -456,12 +456,12 @@ internal static class CompilerTestSupport
             "native_alloc:nativeAlloc,native_realloc:nativeRealloc,native_free:p=>nativeSizes.delete(p)," +
             "native_aligned_alloc:nativeAlignedAlloc,native_aligned_realloc:nativeAlignedRealloc," +
             "native_aligned_free:p=>nativeSizes.delete(p)," +
-            "register_types:table=>{for(const e of readRuntimeTypeTable(new Uint8Array(memory.buffer),Number(table))){" +
+            "register_types:table=>{typeRegistrations++;for(const e of readRuntimeTypeTable(new Uint8Array(memory.buffer),Number(table))){" +
             "typeBases.set(e.type,e.base);typeSizes.set(e.type,e.size);typeAssignable.set(e.type,e.assignable);" +
             "if(e.isInterface)typeInterfaces.add(e.type);typeReferences.set(e.type,e.references);" +
             "if(e.value){valueTypeSizes.set(e.type,e.value.size);valueTypePayloadOffsets.set(e.type,e.value.payload);valueTypeReferences.set(e.type,e.value.references);}}}," +
             "type_base_id:type=>typeBases.get(type)||0,type_is_assignable:isTypeAssignable," +
-            "register_static_root:()=>{staticRootRegistrations++;},root_frame_enter:rootEnter,root_frame_leave:rootLeave," +
+            "register_static_roots:()=>{staticRootRegistrations++;},root_frame_enter:rootEnter,root_frame_leave:rootLeave," +
             "value_frame_enter:valueEnter,value_frame_enter_mapped:valueEnterMapped,value_frame_leave:valueLeave," +
             "value_frame_leave_mapped:valueLeave," +
             "handle_new:()=>0,handle_get:()=>0,handle_release:z," +
@@ -560,21 +560,20 @@ internal static class CompilerTestSupport
             "'cm32p2|wasi:filesystem/types@0.3':unusedWasiFilesystem," +
             "'wasi:filesystem/types@0.3.2':unusedWasiFilesystem})" +
             ".then(x=>{application=x.instance;" +
+            "x.instance.exports.cm32p2_startup_snapshot?.();" +
             "const initialize=x.instance.exports.cm32p2_initialize;" +
             "if(typeof initialize==='function')initialize();" +
             "const expectedEnvironmentReads=" + expectedEnvironmentReadsText + ";" +
             "if(expectedEnvironmentReads!==null&&environmentReads!==expectedEnvironmentReads)" +
             "throw Error(`expected ${expectedEnvironmentReads} environment reads before run, got ${environmentReads}`);" +
-            "let result=0,firstEntryStaticRoots=null;for(let i=0;i<" + invocationCountText + ";i++){" +
+            "let result=0;for(let i=0;i<" + invocationCountText + ";i++){" +
             "result=x.instance.exports[" + System.Text.Json.JsonSerializer.Serialize(exportName) + "](" +
-            inputText + ");if(i===0)firstEntryStaticRoots=staticRootRegistrations;}" +
+            inputText + ");}" +
             "const expectedEnvironmentReadsAfterRun=" + expectedEnvironmentReadsAfterRunText + ";" +
             "if(expectedEnvironmentReadsAfterRun!==null&&environmentReads!==expectedEnvironmentReadsAfterRun)" +
             "throw Error(`expected ${expectedEnvironmentReadsAfterRun} environment reads after run, got ${environmentReads}`);" +
-            "if(" + assertStaticRootsRegisterOnceText + "){" +
-            "if(!(firstEntryStaticRoots>0))throw Error('no static roots were registered by the first entry');" +
-            "if(staticRootRegistrations!==firstEntryStaticRoots)" +
-            "throw Error(`static roots re-registered: ${firstEntryStaticRoots} after the first entry, ${staticRootRegistrations} in total`);}" +
+            "if(" + assertStateRegistersOnceText + "&&(typeRegistrations!==1||staticRootRegistrations!==1))" +
+            "throw Error(`types were registered ${typeRegistrations} times and static roots ${staticRootRegistrations}`);" +
             "process.stdout.write(String(result));})" +
             ".catch(e=>{if(e instanceof ProcessExit){process.stdout.write(String(e.code));return;}" +
             "const type=lastException?new DataView(memory.buffer).getInt32(lastException,true):0;" +
@@ -706,6 +705,28 @@ internal static class CompilerTestSupport
             splitPieces: pieces,
             splitPiecesLinked: piecesLinked).GetProperty("value").GetInt32();
 
+    // Runs a hot-reload build's entry, then gives the running instance each patch in turn and runs the entry again.
+    // Returns every run's value.
+    internal static int[] ExecutePatchedWithStandardWasiNode(
+        byte[] module,
+        IReadOnlyList<byte[]> patches,
+        string directory,
+        int input,
+        WasmTarget target,
+        int staticDataEnd,
+        byte[]? methodSymbols = null) =>
+        [.. ExecuteWithStandardWasiNodeCore(
+            module,
+            directory,
+            input.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            target,
+            staticDataEnd,
+            ImmutableDictionary<string, string>.Empty,
+            null,
+            methodSymbols,
+            hotReloadPatches: patches).GetProperty("value").GetString()!.Split(',')
+            .Select(value => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture))];
+
     // Runs a program code splitting cut with no piece linked, where a stand-in's piece is never loaded: the host names
     // the piece and the program stops with a trap, which no catch or finally sees. Returns the host's standard error.
     internal static string ExecuteSplitWithStandardWasiNodeExpectingStop(
@@ -797,7 +818,8 @@ internal static class CompilerTestSupport
         bool splitPiecesLinked = true,
         IReadOnlyList<string>? splitPieceNames = null,
         string expectedKind = "value",
-        Action<string>? standardError = null)
+        Action<string>? standardError = null,
+        IReadOnlyList<byte[]>? hotReloadPatches = null)
     {
         var modulePath = Path.Combine(directory, $"application-{target}.wasm");
         var configurationPath = Path.Combine(directory, $"wasi-host-{target}.json");
@@ -818,8 +840,15 @@ internal static class CompilerTestSupport
             File.WriteAllBytes(path, bytes);
             return path;
         }).ToArray();
+        var patchPaths = hotReloadPatches?.Select((bytes, number) =>
+        {
+            var path = Path.Combine(directory, $"application-{target}.patch{number}.wasm");
+            File.WriteAllBytes(path, bytes);
+            return path;
+        }).ToArray();
         File.WriteAllText(configurationPath, System.Text.Json.JsonSerializer.Serialize(new
         {
+            hotReloadPatches = patchPaths,
             splitPieces = splitPiecePaths,
             splitPiecesLinked,
             splitPieceNames,

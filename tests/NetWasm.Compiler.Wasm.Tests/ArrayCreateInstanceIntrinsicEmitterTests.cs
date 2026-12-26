@@ -3,8 +3,10 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -28,7 +30,7 @@ public sealed class ArrayCreateInstanceIntrinsicEmitterTests
         var roots = new RecordingRoots(); var addresses = new RecordingAddresses(); var exceptions = new RecordingExceptions();
         var imports = WasmRuntimeImports.CreateCatalog();
         var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayCreateInstance, [CliValueKind.I4, CliValueKind.I4]) with { Target = WasmTargetLayout.For(target) };
-        var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new ArrayCreateInstanceIntrinsicEmitter(descriptors, layout, layout, imports, roots, addresses, exceptions, new KeyedDispatchEmitter()));
+        var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new ArrayCreateInstanceIntrinsicEmitter(descriptors, layout, layout, imports, roots, addresses, exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var writer = new RecordingInstructionWriter();
         emitter.Emit(request, writer);
         var code = writer.ToInstructions();
@@ -54,7 +56,7 @@ public sealed class ArrayCreateInstanceIntrinsicEmitterTests
         var writer = new RecordingInstructionWriter();
         new ArrayCreateInstanceIntrinsicEmitter(new Descriptors(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, false)),
             layout, layout, WasmRuntimeImports.CreateCatalog(), new RecordingRoots(), new RecordingAddresses(),
-            new RecordingExceptions(), new KeyedDispatchEmitter()).Emit(request, writer);
+            new RecordingExceptions(), new KeyedDispatchEmitter(new ProgramNumberOrderer())).Emit(request, writer);
 
         var code = writer.ToInstructions();
         Assert.DoesNotContain(code, i => i.Opcode == WasmOpcodes.Call);
@@ -74,7 +76,7 @@ public sealed class ArrayCreateInstanceIntrinsicEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var writer = new RecordingInstructionWriter();
         new ArrayCreateInstanceIntrinsicEmitter(new Descriptors(element, hidden), types, layout, imports,
-            new RecordingRoots(), new RecordingAddresses(), new RecordingExceptions(), new KeyedDispatchEmitter()).Emit(request, writer);
+            new RecordingRoots(), new RecordingAddresses(), new RecordingExceptions(), new KeyedDispatchEmitter(new ProgramNumberOrderer())).Emit(request, writer);
         var code = writer.ToInstructions();
 
         Assert.Single(code.Where(i => i.Opcode == WasmOpcodes.Call));
@@ -95,8 +97,8 @@ public sealed class ArrayCreateInstanceIntrinsicEmitterTests
             return layouts.GetObjectLayout(type, out layout);
         }
         public ObjectLayout GetObjectLayout(EntityKey type) => layouts.GetObjectLayout(type);
-        public int StringTypeId => layouts.StringTypeId;
-        public int TypeTypeId => layouts.TypeTypeId;
+        public ProgramNumber StringTypeId => layouts.StringTypeId;
+        public ProgramNumber TypeTypeId => layouts.TypeTypeId;
     }
 
     private sealed class Descriptors(CliTypeIdentity element, CliTypeIdentity? unlaidOut = null) : ITypeDescriptorSource
@@ -126,6 +128,8 @@ public sealed class ArrayCreateInstanceIntrinsicEmitterTests
 
     private sealed class RecordingAddresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public List<AddressOperation> Operations { get; } = [];
 

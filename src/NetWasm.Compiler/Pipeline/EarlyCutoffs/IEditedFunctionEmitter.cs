@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IEditedFunctionEmitter
 {
     // The edited methods' functions, emitted against the last compile, or why one has no place in its module.
-    CutoffFinding<EditedMethodPatch> Emit(EditedMethods analyzed, WasmMethodLoweringResult lowering,
-        IReadOnlyDictionary<string, MethodRootMap> rootMaps, UnitReplay replay, UnitFunctionIndices functions,
+    CutoffFinding<EditedMethodPatch> Emit(WrittenMethods written, WasmMethodLoweringResult lowering,
+        IReadOnlyDictionary<string, MethodRootMap> rootMaps, UnitReplay replay, KeptCompilation kept,
         ProgramMetadataServices metadata, WasmTarget target);
 }

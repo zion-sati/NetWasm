@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -209,7 +210,7 @@ public sealed class TerminalBranchValueFrameEmitterTests
             {
                 ValueLayout = new(0, [], [], [], []),
                 RootMap = defersRoots ? roots with { Slots = [] } : roots,
-                StackTraceMethodId = 17,
+                StackTraceMethod = new(default, null, Numbers.TracedMethod(17)),
                 AddressTakenScalarPromotions = new(new(ImmutableDictionary<int, CliTypeIdentity>.Empty.Add(0, type), []),
                     ImmutableDictionary<int, int>.Empty.Add(0, 101)),
             };

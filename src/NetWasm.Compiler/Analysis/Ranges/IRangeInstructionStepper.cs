@@ -10,6 +10,6 @@ namespace NetWasm.Compiler.Analysis.Ranges;
 internal interface IRangeInstructionStepper
 {
     // What one instruction that is not a branch does to the slots and the stack.
-    void Step(CilInstruction instruction, IntegerRange?[] slots, ImmutableList<RangeValue>.Builder stack,
+    void Step(CilInstruction instruction, RangeSlotsBuilder slots, ImmutableList<RangeValue>.Builder stack,
         ValidatedControlFlowGraph controlFlow, RangeSlotPlan plan);
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Reflection;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 
@@ -12,6 +13,12 @@ namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 // through StubHelpers with the import's best-fit and unmappable-character settings; a UTF-16 char not at all.
 internal sealed record NativeScalarConversions(NativeMarshallingMembers Members, bool BestFit, bool ThrowOnUnmappableChar)
 {
+    // With the best-fit and unmappable-character settings of a declaration's attributes.
+    public static NativeScalarConversions For(NativeMarshallingMembers members, MethodImportAttributes attributes) => new(members,
+        BestFit: (attributes & MethodImportAttributes.BestFitMappingMask) != MethodImportAttributes.BestFitMappingDisable,
+        ThrowOnUnmappableChar: (attributes & MethodImportAttributes.ThrowOnUnmappableCharMask) ==
+            MethodImportAttributes.ThrowOnUnmappableCharEnable);
+
     public ImmutableArray<CilBodyElement> ToNative(NativeScalarForm form) => form.Conversion switch
     {
         NativeScalarConversion.Boolean => NotZero(),

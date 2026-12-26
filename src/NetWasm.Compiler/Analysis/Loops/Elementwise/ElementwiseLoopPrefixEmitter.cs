@@ -12,11 +12,14 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseNodes;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver methods, IElementwiseHazardFinder hazards) :
-    IElementwiseLoopPrefixEmitter
+internal sealed class ElementwiseLoopPrefixEmitter(
+    IVectorLoopMethodResolver methods,
+    IElementwiseHazardFinder hazards,
+    IElementwiseHazardTestEmitter hazardTests) : IElementwiseLoopPrefixEmitter
 {
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IElementwiseHazardFinder _hazards = hazards ?? throw new ArgumentNullException(nameof(hazards));
+    private readonly IElementwiseHazardTestEmitter _hazardTests = hazardTests ?? throw new ArgumentNullException(nameof(hazardTests));
 
     public List<CilInstruction> Emit(
         int test,
@@ -33,19 +36,16 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
         var lanes = code.Lanes;
         var testTarget = new CilOperand.BranchTarget(test);
         var stores = loop.Stores;
-        var accesses = stores.Select(static store => (store.Array, store.Offset))
-            .Concat(stores.SelectMany(static store => Elements(store.Value)).Select(static element => (element.Array, element.Offset)))
-            .Concat(loop.Folds.SelectMany(static fold => Elements(fold.Value)).Select(static element => (element.Array, element.Offset)))
-            .Concat(loop.Copies.Values.Select(static copy => (copy.Array, copy.Offset)))
+        var accesses = Accesses(loop).Where(static element => element.Span is null)
+            .Select(static element => (element.Array, element.Offset))
             .DistinctBy(static access => (access.Array.Operation, access.Array.Operand, access.Offset))
-            .Where(access => !SpanReferences(loop).Any(span => SameArray(span, access.Array)))
             .ToArray();
         var arrays = accesses.Select(static access => access.Array)
             .DistinctBy(static array => (array.Operation, array.Operand))
             .ToArray();
 
         // i < end, the arrays non-null, every access at i and at end - 1 within
-        // its array, and arrays that would depend on one another different.
+        // its array, and no accesses that would depend on one another.
         code.Counter(0);
         code.Emit(loop.End);
         code.Add(CilOperation.BranchIfGreaterThanOrEqualSigned, testTarget);
@@ -70,7 +70,7 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
             code.Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, testTarget);
         }
         // Every span index check holds from i to end - 1.
-        foreach (var check in loop.Checks)
+        foreach (var check in loop.Checks.DistinctBy(static check => (check.Offset, check.Length.Operation, check.Length.Operand)))
         {
             code.Counter(check.Offset);
             code.Constant(0);
@@ -81,13 +81,13 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
             prefix.Add(Copy(check.Length));
             code.Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, testTarget);
         }
-        // The vector loop reads a span's elements without the checks O0 makes, so it runs only where none of the
-        // elements the loop reads, from i to end - 1 at each of the span's offsets, is at address 0; elsewhere the loop
-        // runs itself and throws where O0 does.
-        foreach (var elements in loop.Folds.SelectMany(static fold => Elements(fold.Value)).Concat(loop.Copies.Values)
-                     .Where(static element => element.Span is not null)
+        // The vector loop reads and writes a span's elements without the checks O0 makes, so it runs only where none of
+        // the elements the loop accesses, from i to end - 1 at each of the span's offsets, is at address 0; elsewhere the
+        // loop runs itself and throws where O0 does. A version of a loop around this one may have tested them already.
+        foreach (var elements in Accesses(loop).Where(static element => element.Span is not null)
                      .GroupBy(static element => (element.Array.Operation, element.Array.Operand)))
         {
+            if (elements.All(static element => element.Span!.NonZero)) continue;
             var element = elements.First();
             var low = elements.Min(static element => element.Offset);
             var high = elements.Max(static element => element.Offset);
@@ -111,12 +111,7 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
                 element.Type,
                 testTarget);
         }
-        foreach (var (first, second) in _hazards.Find(stores, loop.Folds, loop.Copies.Values)!)
-        {
-            prefix.Add(Copy(first));
-            prefix.Add(Copy(second));
-            code.Add(CilOperation.BranchIfEqual, testTarget);
-        }
+        _hazardTests.Emit(code, _hazards.Find(stores, loop.Folds, loop.Copies)!, testTarget);
 
         foreach (var store in stores) code.Hoist(store.Value);
         foreach (var fold in loop.Folds) code.Hoist(fold.Value);
@@ -138,10 +133,7 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
         foreach (var store in stores)
         {
             code.Value(store.Value);
-            prefix.Add(Copy(store.Array));
-            code.Call(_methods.Resolve(VectorLoopMethod.ArrayData, store.Type));
-            code.Counter(store.Offset);
-            code.Add(CilOperation.ConvertNativeUInt);
+            code.Address(store.Array, store.Offset, store.Type, store.Span);
             code.Call(_methods.Resolve(VectorLoopMethod.Store, code.Lane));
         }
         code.Fold(folded);

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Constants.SpanLengths;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -12,6 +13,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 
 using NetWasm.Compiler.Analysis.ManagedCallSites;
 using NetWasm.Compiler.Analysis.Delegates;
@@ -89,11 +91,12 @@ internal sealed class WholeProgramAnalyzerFactory(
         bool reportsReceiverFlow = false,
         EntityKey? receiverFlowAuditFailure = null,
         bool verifiesRoundReuse = false,
-        int? closureOrderSeed = null) =>
+        int? closureOrderSeed = null,
+        bool auditsValueSets = false) =>
         ((IWholeProgramAnalyzerFactory)this).Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             javaScriptAsyncBindings, intrinsics, optimizationSettings, world, inliningExcludedCallers, reportsReceiverFlow,
-            receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed, _programFactRecorders.Unrecorded);
+            receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed, auditsValueSets, _programFactRecorders.Unrecorded);
 
     IWholeProgramAnalyzer IWholeProgramAnalyzerFactory.Create(
         MetadataCompilationSnapshot metadata,
@@ -118,6 +121,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         EntityKey? receiverFlowAuditFailure,
         bool verifiesRoundReuse,
         int? closureOrderSeed,
+        bool auditsValueSets,
         IProgramFactRecorder programFacts)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -160,7 +164,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         var parts = MethodAnalysisParts.Build(
             new(calledMethods, typeOperands, specializers, optimizers, attributeQueries, dispatchTargets,
                 typeRelationships, typeRelationshipKeys, delegateTypes, instructionAnalyzers, methodAnalyzers,
-                exceptionDiscoveries, baseTypeResolvers, delegateMethodClassifiers, dispatchSiteKeys, graphBuilders),
+                exceptionDiscoveries, baseTypeResolvers, delegateMethodClassifiers, dispatchSiteKeys, graphBuilders, stackValidators),
             metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             intrinsics, optimizationSettings, world, inliningExcludedCallers);
@@ -173,10 +177,18 @@ internal sealed class WholeProgramAnalyzerFactory(
         var calls = parts.Calls;
         var types = parts.Types;
         IMethodRewriteRule ConstantCalls() => parts.ConstantCalls();
+        // Folds what a query of the program (IProgramFactQueries) decides, once its calls load the answer.
+        MethodSpecializer FoldedAnswers() =>
+            new([ConstantCalls(), ConstantBranchFoldingFactory.Create(graphBuilders.Create())]);
         var constantCallFolding = parts.ConstantCallFolding;
         IReachableProgramReducer RuntimeTypeMethodLookups()
         {
-            var associatedProperty = typeFinder.FindType("System.Reflection.MethodInfo").Methods
+            if (!new MethodDeclarationDetector(methodRepository)
+                    .Detect(metadata.Types, MethodLookups.MethodLookupApis.OwnerTypes, MethodLookups.MethodLookupApis.Operations))
+            {
+                return Attributes.EmptyProgramReducer.Instance;
+            }
+            var associatedProperty = typeFinder.FindType("System.Reflection.MethodInfo", "Type.GetMethod, GetProperty or GetField").Methods
                 .Select(methodRepository.GetMethod)
                 .Single(method => method.Name == "get_AssociatedProperty" && !method.IsStatic);
             return MethodLookups.RuntimeTypeMethodLookupReducerFactory.Create(calls, new ControlFlowGraphBuilderFactory().Create(),
@@ -190,12 +202,15 @@ internal sealed class WholeProgramAnalyzerFactory(
                     associatedProperty.Key.MetadataToken, associatedProperty.Name, 0));
         }
         var reducers = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
-        // The optimizations whose choices the others' analyses read, a stage before them (ReachableProgramReductionChain).
-        var choosing = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
         // The calls the one-method rewrite renames, which the receiver flow's replays match to the first build's.
         var renamedCalls = new ReceiverFlow.RenamedCalls();
         // The queries a fact reducer answers, whose as-written returns no return analysis reads.
         var factQueries = new ProgramFactQueries(typeFinder, methodRepository);
+        var builtWithoutIL = new BuiltWithoutILBaseTypes(
+            world.Barebones ? BuiltWithoutILBaseTypes.BarebonesNames : BuiltWithoutILBaseTypes.EveryName,
+            typeFinder, typeIdentities, new BaseTypeChainReader(baseTypes, typeDefinitions));
+        var suspendPaths = new SuspendPathMarkerClassifier(typeRepository);
+        var nativeDelegates = new NativeDelegateTypeFinder(typeDefinitions, methodRepository);
         // A reducing closure builds the program again after each reduction, so the analyzers
         // share a memo and analyze again only the bodies a reduction rewrote.
         var reducerMemo = new ReachableMethodAnalysisMemo();
@@ -212,6 +227,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Both attribute lowerings allocate objects the first closure build's receiver flow never saw and pass them into
         // code it had settled, so a change by either runs the flow again (ReceiverFlowRestart).
         var receiverFlowRestart = new ReceiverFlow.ReceiverFlowRestart();
+        // The checks of what earlier rounds changed the program by share one recorder, which the rounds' reducer answers.
+        var pendingContradiction = new Contradictions.PendingContradiction();
+        var contradictions = new Contradictions.ProgramContradictionRecorder(pendingContradiction);
         growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.RuntimeTypeAttributeQueries, receiverFlowRestart));
         // Correctness too: DataAnnotations' validation table answers from the run-time types, which the same rewrites
         // change.
@@ -227,16 +245,18 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness too: a program that allocates a class implementing IDynamicInterfaceCastable has its interface
         // casts, array stores and calls ask such an object, as .NET's runtime does.
         if (metadata.Types.FirstOrDefault(type => type.FullName == "System.Runtime.InteropServices.IDynamicInterfaceCastable" &&
-                type.Key.Assembly == typeFinder.FindType("System.Object").Key.Assembly) is { } castableType)
+                type.Key.Assembly == typeFinder.FindType("System.Object", "the root of every type").Key.Assembly) is { } castableType)
         {
             var castable = typeIdentities.GetTypeIdentity(castableType.Key);
-            growing.Add(new DynamicInterfaceCastableProgramReducer(parts.Relationships, calls, symbols,
+            var castHelpers = new DynamicCastHelperResolver(typeFinder, methodRepository, methodInstances, symbols);
+            growing.Add(new DynamicInterfaceCastableProgramReducer(parts.Relationships, symbols,
                 new DynamicCastBodyRewriter(types, calls, typeDefinitions,
                     new DynamicImplementationInterfaceFinder(metadata, typeIdentities, implementedInterfaces,
                         new CustomAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities),
                         parts.Relationships),
                     parts.DispatchTargets,
-                    new DynamicCastHelperResolver(typeFinder, methodRepository, methodInstances, symbols),
+                    castHelpers,
+                    new AskedInstructionClassifier(castHelpers),
                     castable),
                 castable));
         }
@@ -245,8 +265,18 @@ internal sealed class WholeProgramAnalyzerFactory(
             var effects = new StackEffectResolver(calls);
             var nonNullValues = NonNullValueFlowFactory.Create(calls, effects);
             reducers.Add(ConstantArgumentProgramReducerFactory.Create(
-                new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects, new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader())),
-                new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries)),
+                new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects,
+                    new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader()),
+                    new SpanLengthSourceReaders(
+                    [
+                        new DefaultSpanReader(),
+                        new EmptySpanPropertyReader(),
+                        new EmptyStringSpanReader(),
+                        new AssembledSpanReader(),
+                        new ConstantDataSpanReader(),
+                    ]),
+                    new NewObjectTypeReader(new TypeFacts.CreatedTypeReader(calls, new NullableTypeResolver()), new NullableTypeResolver())),
+                new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries, suspendPaths)),
                 new MethodSpecializer(
                 [
                     ConstantCalls(),
@@ -255,36 +285,23 @@ internal sealed class WholeProgramAnalyzerFactory(
                 ]),
                 new MemoizingReachableMethodAnalyzer(parts.CreateAnalyzer(), reducerMemo),
                 calls,
-                new ReachingStores(StoredSlots.Arguments)));
+                new ReachingStores(StoredSlots.Arguments),
+                contradictions));
             // The fields every store fills with a reference that is not null, whose loads then need no null check
             // (List<T>._items in a loop over a list), from the same value flow as the calls that return no null.
             var runtimeFields = new ReceiverFlow.RuntimeWrittenFields(typeRepository);
             var chains = new BaseTypeChainReader(baseTypes, typeDefinitions);
-            var unsetFields = new UnsetFieldFailer();
-            var constructorAccesses = new ConstructorFieldAccessRecorder();
-            var constructorEscapes = new ConstructorEscapeRecorder(unsetFields);
-            var constructorCalls = new ConstructorCallReader();
-            var constructorWalk = new ConstructorFieldWalk(effects, calls, unsetFields, constructorEscapes);
-            var instanceConstructorFlow =
-                new InstanceConstructorFieldFlow(constructorWalk,
-                    new InstanceConstructorStepFactory(new BaseConstructedFieldReader(fieldRepository, chains),
-                        constructorAccesses, constructorEscapes, constructorCalls));
             reducers.Add(new NeverNullFieldProgramReducer(new NeverNullFieldFinder(
                 new NeverNullFieldCandidateFinder(
                     fieldRepository,
                     new InstanceFieldDefaults(typeIdentities, typeDefinitions, baseTypes, runtimeFields,
                         new ConstantFieldStorageReader(typeDefinitions)),
                     runtimeFields,
-                    new BuiltWithoutILBaseTypes(typeFinder, typeIdentities, chains),
+                    builtWithoutIL,
                     chains),
-                new InitializedFieldFinder(
-                    new InstanceConstructorFieldStores(instanceConstructorFlow),
-                    new ConstructorObjectKeeping(instanceConstructorFlow),
-                    new ClassConstructorFieldStores(constructorWalk,
-                        new ClassConstructorStep(fieldRepository, constructorAccesses, constructorEscapes, constructorCalls)),
-                    chains),
+                InitializedFieldFinderFactory.Create(effects, calls, fieldRepository, chains),
                 new NonNullStoredFieldFinder(nonNullValues,
-                    new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries))))));
+                    new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries, suspendPaths))))));
         }
         if (constantCallFolding is not null)
         {
@@ -346,7 +363,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                     ConstantCalls(),
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
                 ]),
-                programFacts));
+                programFacts,
+                contradictions));
             // A call to a method every return of which returns the same constant keeps the call and reads the constant,
             // so what the result decides folds in the caller (System.Text.Json's polymorphism options once no type
             // declares any). At every level, as the field folds that leave such methods behind, unless constant call
@@ -356,7 +374,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 reducers.Add(new ConstantReturnProgramReducer(
                     new ConstantReturnFinder(graphBuilders.Create(),
                         new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
-                        new RunningBodyClassifier(intrinsics, factQueries),
+                        new RunningBodyClassifier(intrinsics, factQueries, suspendPaths),
                         new ReachedInstructionFinder()),
                     new MethodSpecializer(
                     [
@@ -365,11 +383,14 @@ internal sealed class WholeProgramAnalyzerFactory(
                         ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
                     ])));
             }
-            // A virtual call nothing the program allocates implements throws.
-            reducers.Add(new UnimplementedVirtualCallProgramReducer(delegateTypeRecognizer,
-                new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())]),
-                new BranchTargetFinder(),
-                auditsReceivers: receiverFlowAuditFailure is not null));
+            // A virtual call nothing the program allocates implements throws, unless a patch may bring a receiver.
+            if (optimizationSettings.ProgramTypes == ProgramTypesPolicy.Closed)
+            {
+                reducers.Add(new UnimplementedVirtualCallProgramReducer(delegateTypeRecognizer,
+                    new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())]),
+                    new BranchTargetFinder(),
+                    auditsReceivers: receiverFlowAuditFailure is not null));
+            }
             // A call whose receivers all run one method that only its type runs names it, for the inliner. Not in an
             // audit build, whose calls keep their declarations to check their receivers, nor where nothing inlines.
             if (receiverFlowAuditFailure is null &&
@@ -381,35 +402,61 @@ internal sealed class WholeProgramAnalyzerFactory(
             // An isinst no allocated type passes reads null, as its emitted test does.
             reducers.Add(new UnmatchedTypeTestProgramReducer(
                 new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())])));
-            // GetType() of a value the program allocates one type for names that type.
-            reducers.Add(new SoleAllocatedTypeProgramReducer(
-                new GetTypeSiteFinder(new ReceiverStaticTypeReader(new ArgumentTypeReader()), new BranchTargetFinder()),
-                new SoleAllocatedTypeResolver(relationships, relationshipKeys),
-                new TypeComparisonFolder(),
-                new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())])));
+            // GetType() of a value the program allocates one type for names that type, unless a patch may add another.
+            if (optimizationSettings.ProgramTypes == ProgramTypesPolicy.Closed)
+            {
+                reducers.Add(new SoleAllocatedTypeProgramReducer(
+                    new GetTypeSiteFinder(new ReceiverStaticTypeReader(new ArgumentTypeReader()), new BranchTargetFinder()),
+                    new SoleAllocatedTypeResolver(relationships, relationshipKeys),
+                    new TypeComparisonFolder(),
+                    new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())])));
+            }
+            // The name of a type the program knows here, one the reductions above just named included, is text. The Type no
+            // longer reaches the code that would have printed it, which only a new run of the receiver flow can see.
+            if (constantCallFolding is not null)
+            {
+                reducers.AddRange(TypeNames.KnownTypeNameRuleFactory.Create(calls, symbols, parts.ClosedTypeNames, graphBuilders.Create(),
+                    stackValidators.Create(typeRepository, fieldRepository, methodRepository), typeFinder, methodRepository, methodInstances)
+                    .Select(rule => new ReceiverFlow.ReceiverFlowRestartingReducer(new ConstantCallProgramReducer(rule), receiverFlowRestart)));
+                // An audit build's calls keep their declarations to check their receivers, and a patch may add a type.
+                if (receiverFlowAuditFailure is null && optimizationSettings.ProgramTypes == ProgramTypesPolicy.Closed)
+                {
+                    reducers.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(new TypeNames.PrintedReceiverProgramReducer(
+                        new TypeNames.PrintedReceiverTypeReader(symbols), parts.ClosedTypeNames,
+                        new TypeNames.KnownTypeTextResolver(typeFinder, methodRepository, methodInstances, symbols)), receiverFlowRestart));
+                }
+            }
             // The same fact about every write answers whether the program can change an ambient context, which decides
             // whether a direct runtime-async call needs its callee's catch.
+            var contextQuery = new ProgramQueryCallClassifier(typeFinder, methodRepository,
+                "System.Runtime.CompilerServices.RuntimeAsync", "ContextsMayChange", "a runtime async method");
             reducers.Add(new RuntimeAsync.ContextChangeFactProgramReducer(
                 new FieldWriteCollector(fieldRepository, new FieldWriteFinder(new ControlTargetFinder())),
                 typeFinder,
                 fieldRepository,
-                methodRepository,
-                new MethodSpecializer(
-                [
-                    ConstantCalls(),
-                    ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
-                ]),
+                new ProgramQueryCallFinder(contextQuery),
+                new ProgramQueryAnswerer(contextQuery, FoldedAnswers()),
                 programFacts));
+            // Whether a member an expression tree names may change the struct it runs on, which decides whether the
+            // interpreter stores a changed struct back.
+            var structQuery = new ProgramQueryCallClassifier(typeFinder, methodRepository,
+                "System.Runtime.CompilerServices.RuntimeMemberExecution", "MembersMayChangeStructs", "an expression tree's member");
+            reducers.Add(new MemberExecution.StructChangeFactProgramReducer(
+                new ProgramQueryCallFinder(structQuery),
+                new ProgramQueryAnswerer(structQuery, FoldedAnswers()),
+                new MemberExecution.StructChangeClassifier(new NullableTypeResolver()),
+                programFacts,
+                contradictions));
             // In the speed mode, a callee only a few calls in the whole program make, each outside its caller's loops,
-            // inlines at all of them, as Binaryen inlines a function with one caller. First among the optimizations, a
-            // stage of its own since the constant argument reduction's analyzer inlines what it chooses, and its
-            // changes a round always takes (ReachableProgramReductionChain): a call is chosen once, so its caller's
-            // change must not wait behind another optimization's change to the same method. Only the speed policy's
-            // resolver takes a chosen call, so no other mode pays for the reduction or its callers' second round.
+            // inlines at all of them, as Binaryen inlines a function with one caller. It settles before the cut of code no
+            // value leads to and before every optimization: a fact one of them derived from the program is checked again on
+            // the program they leave, and inlining a callee after that can hide the values the fact was read from. Only the
+            // speed policy's resolver takes a chosen call, so no other mode pays for the reduction or its callers' second
+            // round.
             if (optimizationSettings.ManagedMethodInlining == ManagedMethodInliningPolicy.Speed)
             {
-                choosing.Add(new FewCallSiteInliningProgramReducer(parts.ProgramInlining,
-                    new CompilerHandledCallClassifier(intrinsics)));
+                growing.Add(new SettlingProgramReducer(new FewCallSiteInliningProgramReducer(parts.ProgramInlining,
+                    new CompilerHandledCallClassifier(intrinsics))));
             }
         }
         // The methods whose calls do nothing but return, which the dead value and dead loop passes may then drop where
@@ -421,7 +468,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new DeadValues.EffectFreeBodyReader(
                     new InstructionEffectClassifier(intrinsics, new PureMathCallClassifier(), new VersionMarkReader(intrinsics),
                         new IntegerConstantReader()),
-                    new RunningBodyClassifier(intrinsics, factQueries),
+                    new RunningBodyClassifier(intrinsics, factQueries, suspendPaths),
                     new MethodInitializationTriggerClassifier(typeRepository, new PreciseStaticConstructorClassifier(methodRepository)),
                     new Loops.FiniteBodyProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new Loops.LoopNestForestBuilder(),
                         new Loops.LoopFinishReaderFactory().Create(calls), new Loops.LoopMethodBuilder()),
@@ -429,7 +476,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         }
         // Only optimizations analyze bodies again so often that every analysis is worth keeping: a compile without one
         // keeps no memo, as before, and analyzes again only if a run-time Type query needs another round.
-        var optimizations = reducers.Count + choosing.Count;
+        var optimizations = reducers.Count;
         var concurrency = SelectConcurrency(
             OperatingSystem.IsBrowser(), Environment.ProcessorCount);
         var methodAnalyzerWorkers =
@@ -463,19 +510,14 @@ internal sealed class WholeProgramAnalyzerFactory(
         var objectDispatchSharing = new ObjectDispatchSharing(optimizationSettings.ObjectDispatch);
         var exportFailureRooter = new JavaScriptExportFailureRooter(
             new JavaScriptConversionResolver(typeFinder, methodRepository, methodInstances, symbols));
+        var replaceable = ReplaceableMethodClassifierFactory.Create(optimizationSettings.PatchableAssemblies);
         var programBuilder = new RequiredTypeDependencyProgramBuilder(new StaticAccessInitializerAgreementProgramBuilder(
             programBuilders.Create(
-                allocationCapabilities.Create(
-                    typeRepository,
-                    fieldRepository,
-                    methodRepository,
-                    intrinsics,
-                    typeClassifiers.Create(metadata)),
-                byRefEffects.Create(methodRepository, intrinsics),
                 delegateBindingPlanners.Create(relationships),
                 objectDispatchSharing,
                 new DispatchSiteTargetSelector(relationships, relationshipKeys),
                 parts.PreinitializedTypes,
+                optimizationSettings.ProgramTypes,
                 verifiesRoundReuse),
             methodRepository, parts.StaticAccessInitializers),
             new RequiredTypeDependencyValidator(typeDefinitions, baseTypeIdentities, implementedInterfaces, genericConstraints),
@@ -493,10 +535,11 @@ internal sealed class WholeProgramAnalyzerFactory(
             baseTypes);
         var flowBaseTypes = new ReceiverFlow.ReceiverFlowBaseTypes(typeDefinitions, baseTypes);
         var receiverFlowServices = new ReceiverFlow.ReceiverFlowServices(
-            new ReceiverFlow.ReceiverFlowSummarizerFactory(calls, types, fieldRepository, delegateTypeRecognizer, dispatchSiteKeys,
+            new ReceiverFlow.ReceiverFlowBatchSummarizerFactory(new ReceiverFlow.ReceiverFlowSummarizerFactory(calls, types,
+                fieldRepository, delegateTypeRecognizer, dispatchSiteKeys,
                 new ReceiverFlow.RuntimeWrittenFields(typeRepository),
                 new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities), typeIdentities,
-                new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository)),
+                new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository))),
             new ReceiverFlow.AddressCallClassifier(), delegateTypeRecognizer, relationships, relationshipKeys, intrinsics,
             parts.TypeNumbering, new ReceiverFlow.ReceiverFlowFieldLayouts(typeDefinitions, fieldRepository, flowBaseTypes), flowBaseTypes,
             new ReceiverFlow.ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
@@ -508,11 +551,11 @@ internal sealed class WholeProgramAnalyzerFactory(
                 : null;
         // What a body's instructions reach, applied for the body and for each comparison's group as it opens.
         var instructionApplier = new ReachabilityInstructionApplier(typeIdentities);
-        var closure = new ReachabilityClosureBuilder(
+        IReachabilityClosureBuilder closure = new ReachabilityClosureBuilder(
             new ReachabilitySessionFactory(
                 ledgers,
                 new GenericCycleSessionFactory(typeFinder, methodRepository, methodInstances, symbols,
-                    new CalleeMethodBodyReader(methodBodies)),
+                    parts.CalleeReaders.NamedParameters),
                 methodBatchAnalyzer,
                 new DispatchCandidateIndexFactory(relationships, relationshipKeys, parts.RememberedRelationships),
                 delegateTypeRecognizer,
@@ -535,8 +578,12 @@ internal sealed class WholeProgramAnalyzerFactory(
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                parts.TypeInitializers),
-            new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder),
+                parts.TypeInitializers,
+                world.Barebones),
+            optimizationSettings.PatchAppends == PatchAppendPolicy.Missing
+                ? new RuntimeExceptionRootSeeder(new RunningDelegateRootSeeder(
+                    new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder), new DelegateMethodClassifier(delegateTypeRecognizer)))
+                : new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder),
             ReachabilityQueueDrainerFactory.Create(
                 new ReachableMethodApplier(instructionApplier,
                     new JavaScriptErrorConstructorRecorder(typeFinder, methodRepository, exportFailureRooter),
@@ -559,6 +606,10 @@ internal sealed class WholeProgramAnalyzerFactory(
                     RuntimeIntrinsicTypeRootPlannerFactory.Create(intrinsics, nullableTypes, typeDefinitions,
                         new ArrayCreationRootPlanner(typeDefinitions),
                         new StructureMarshallingClosure(typeDefinitions, fieldRepository, baseTypes),
+                        new MarshallableDelegateResolver(
+                            new NativeDelegateMarshallerResolver(typeFinder, typeDefinitions, methodRepository),
+                            nativeDelegates, new NativeCallbackFinder(nativeDelegates, methodRepository), methodRepository,
+                            new CalleeFacts.RecordingCalleeMethodBodyReader(new CalleeMethodBodyReader(methodBodies), parts.EvaluatedMethods)),
                         new SharedArrayShapeResolver(typeFinder)),
                     new SharedArrayTypeOfResolver(typeFinder, methodRepository, methodInstances, symbols),
                     typeDefinitions,
@@ -588,18 +639,23 @@ internal sealed class WholeProgramAnalyzerFactory(
                         methodInstances,
                         symbols,
                         nullableTypes,
-                        typeDefinitions),
-                    dispatchTargetResolver,
-                    new DispatchTargetBodyClassifier(intrinsics)),
+                        typeDefinitions,
+                        fieldRepository),
+                    new Reachability.Expansion.MemberDispatchTargetExpander(
+                        dispatchTargetResolver,
+                        new DispatchTargetBodyClassifier(intrinsics),
+                        new SharedObjectDispatchResolver(typeFinder, methodRepository, methodInstances, symbols))),
                 new TypeFactsReachabilityExpander(typeFactsClosure, typeIdentities, verifiesRoundReuse),
                 steps),
             programBuilder,
             delegateTypeRecognizer,
-            typeTestPlanners.Create(types, relationships, relationshipKeys),
+            typeTestPlanners.Create(types, relationships, relationshipKeys, optimizationSettings.ProgramTypes),
             new ModuleInitializerOrderer(BuildModuleDependencies(metadata)),
             steps,
             memory,
-            new ReceiverFlow.ClosureReceiverFlowFactory(receiverFlowServices,
+            optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
+                ? new ReceiverFlow.NoReceiverFlowFactory()
+                : new ReceiverFlow.ClosureReceiverFlowFactory(receiverFlowServices,
                 optimizationSettings.ReceiverFlowDispatch, failOnUnreachedBodies: receiverFlowAuditFailure is not null,
                 flowSummaries is null ? ReceiverFlow.IgnoredReceiverFlowSummaries.Instance : flowSummaries,
                 // A check's graph has a memo of its own, or a check would read the pairs it checks.
@@ -612,7 +668,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             // A comparison with typeof(X) answers false where nothing the program reaches can make X's Type object, so a
             // type switch loses its arms for such types at every level, in each closure build.
             new TypeSwitches.TypeSwitchFolder(
-                new TypeSwitches.KeptFoldVerifier(),
+                new TypeSwitches.KeptFoldVerifier(contradictions),
                 new TypeSwitches.TypeSwitchClosedGroupFinder(),
                 new TypeSwitches.TypeSwitchBodyFolder(graphBuilders.Create(),
                     stackValidators.Create(typeRepository, fieldRepository, methodRepository),
@@ -620,12 +676,71 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new TypeSwitches.BodyProofCarrier(), new UnreachableCodeEraser(new UnreachableInstructionEraser())),
                 typeSwitchFolds),
             new TypeSwitches.TypeObjectProducibilityAnalyzer(typeFactsClosure));
+        ValueSets.IValueFlowRunner ValueFlows(int variableAllowance) =>
+            ValueSets.ValueFlowRunnerFactory.Create(receiverFlowServices, calls, types, typeDefinitions, typeIdentities, typeRepository,
+                fieldRepository, baseTypes, dispatchSiteKeys, delegateTypeRecognizer, intrinsics, factQueries,
+                new RunningBodyClassifier(intrinsics, factQueries, suspendPaths), builtWithoutIL, variableAllowance);
+        ValueSets.Cuts.WithheldCodeCutter Cutter() => new(new UnreachableInstructionRewriter(graphBuilders.Create(), new UnreachableInstructionEraser()));
+        ValueSets.IValueFlowRunner? valueFlows = null;
+        ValueSets.IValueFlowRunner? closerValueFlows = null;
+        // Where nothing is cut, no cut code can be back: what contradicts a fact fails the compile.
+        IReachableProgramReducer repeatedCut = Attributes.EmptyProgramReducer.Instance;
+        var leavesOutUntakenBranches = optimizationSettings.UntakenBranchElimination == UntakenBranchEliminationPolicy.WholeProgram;
+        // Value sets follow the whole program, so not where each method is analyzed alone. A compile that writes a trace reports
+        // them. The code no value runs is cut, or audited, once the program has stopped growing: what is found is what the
+        // program's values are, which no later reduction changes.
+        if (optimizationSettings.Mode != ManagedOptimizationMode.Development)
+        {
+            valueFlows = ValueFlows(ValueSets.BodyWalks.TrackedVariables.Allowance);
+            if (reportsReceiverFlow && receiverFlowAuditFailure is null)
+            {
+                closure = new ValueSets.ValueSetReportingClosureBuilder(closure,
+                    new ValueSets.ValueSetAnalyzer(valueFlows, new ValueSets.ValueSetRunReporter(new ValueSets.WithheldArmFinder())),
+                    steps);
+            }
+            IReachableProgramReducer? withheld = auditsValueSets
+                ? new ValueSets.Audit.ValueSetAuditReducer(valueFlows,
+                    new ValueSets.Audit.AuditStopFinder(new ValueSets.WithheldArmFinder(), new ValueSets.WithheldRestFinder()),
+                    new ValueSets.Audit.AuditStopInserter(new ValueSets.Audit.AuditMethodFinder(typeFinder, methodRepository, "Fail")),
+                    new ValueSets.Audit.AuditReturnChecker(new ValueSets.Audit.AuditMethodFinder(typeFinder, methodRepository, "Check")))
+                : leavesOutUntakenBranches ? new ValueSets.Cuts.WithheldCodeReducer(valueFlows,
+                    new ValueSets.WithheldArmFinder(), new ValueSets.WithheldRestFinder(), Cutter())
+                : null;
+            if (leavesOutUntakenBranches && !auditsValueSets)
+            {
+                var boxQuery = new ProgramQueryCallClassifier(typeFinder, methodRepository,
+                    "System.Runtime.CompilerServices.RuntimeMemberExecution", "IsChangeableStruct", "an expression tree's constant");
+                growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(
+                    new ValueSets.Cuts.StructBoxQueryReducer(valueFlows, new ProgramQueryCallFinder(boxQuery), boxQuery,
+                        new ProgramQueryAnswerer(boxQuery, FoldedAnswers())),
+                    receiverFlowRestart));
+                closerValueFlows = ValueFlows(ValueSets.BodyWalks.TrackedVariables.CloserAllowance);
+                repeatedCut = new ReceiverFlow.ReceiverFlowRestartingReducer(new RecordedProgramReducer("repeated cut",
+                    new ValueSets.Cuts.WithheldCodeReducer(closerValueFlows,
+                        new ValueSets.Cuts.UncutArmFinder(new ValueSets.WithheldArmFinder()), new ValueSets.WithheldRestFinder(), Cutter()), steps), receiverFlowRestart);
+            }
+            if (withheld is not null)
+                growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(new OnceProgramReducer(withheld), receiverFlowRestart));
+        }
         IReachabilityClosureBuilder reduced = new ReducingReachabilityClosureBuilder(closure,
-            new ReachableProgramReductionChain(Recorded(growing),
-                choosing.Count == 0 ? [Recorded(reducers)] : [Recorded(choosing), Recorded(reducers)]),
+            new Contradictions.ContradictionResolvingReducer(
+                new ReachableProgramReductionChain(Recorded(growing), Recorded(reducers)), pendingContradiction, repeatedCut),
             steps,
             memory,
             reachabilityRoundObserver);
+        if (valueFlows is not null && closerValueFlows is not null)
+            reduced = new ValueSets.Cuts.WithheldCodeVerifyingClosureBuilder(reduced,
+                new ValueSets.Cuts.WithheldCodeVerifier(valueFlows, closerValueFlows), steps);
+        reduced = new CollectionFactsClosureBuilder(reduced,
+            allocationCapabilities.Create(
+                typeRepository,
+                fieldRepository,
+                methodRepository,
+                intrinsics,
+                typeClassifiers.Create(metadata),
+                replaceable),
+            byRefEffects.Create(methodRepository, intrinsics, replaceable),
+            steps);
         // Each analyzed method's contribution covers what it gives the flow on the program the rounds settle on.
         reduced = new ReceiverFlow.FlowContributionRecordingClosureBuilder(reduced,
             flowSummaries is null
@@ -635,6 +750,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         if (optimizationSettings.UnwrittenStaticFieldFolding == UnwrittenStaticFieldFoldingPolicy.WholeProgram)
             reduced = new WrittenFieldRecordingClosureBuilder(reduced, new FieldWriteCollector(fieldRepository, new FieldWriteFinder(new ControlTargetFinder())),
                 new InstantiationFieldWriteCollector(fieldRepository, new FieldWriteFinder(new ControlTargetFinder())));
+        reduced = new CalleeFacts.EvaluatedMethodRecordingClosureBuilder(reduced, parts.EvaluatedMethods);
         // The queries the reductions leave to their run-time paths are known once the program settles.
         reduced = new Attributes.UnplannedAttributeQueryClosureBuilder(reduced, parts.UnplannedAttributeQueries);
         if (reportsReceiverFlow || receiverFlowAuditFailure is not null)

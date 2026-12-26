@@ -107,14 +107,15 @@ internal sealed record RuntimeNativeCallbackDescriptor(
     RuntimeNativeValueType? ReturnType);
 
 // The object's unmanaged calli trampolines (Trampolines) follow its callback getters among the
-// temporary runtime exports.
+// temporary runtime exports. Native code's indirect calls with the signature of an asking one are sent through it.
 internal sealed record RuntimeNativeCallbackSupport(
     string FileName,
     string Sha256,
     ImmutableArray<RuntimeNativeCallbackDescriptor> Callbacks,
     ImmutableArray<string> TemporaryApplicationExports,
     ImmutableArray<string> TemporaryRuntimeExports,
-    ImmutableArray<string> Trampolines);
+    ImmutableArray<string> Trampolines,
+    ImmutableArray<string> AskingTrampolines);
 
 internal sealed record RuntimeMemoryLayoutRequest(
     RuntimePackTarget Target,

@@ -34,9 +34,10 @@ internal sealed class NativeVariadicDeclarationReader : INativeVariadicDeclarati
         _stubs = stubs ?? throw new ArgumentNullException(nameof(stubs));
     }
 
-    public NativeImportDeclarations Read(MetadataReader reader, SignatureTypeProvider signatures)
+    public NativeImportDeclarations Read(MetadataReader reader, DefinitionTokens tokens, SignatureTypeProvider signatures)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(signatures);
         var read = new Dictionary<int, NativeImportDeclaration>();
         var declarations = new List<(int Token, NativeImportDeclaration Import, MethodSignatureModel Native)>();
@@ -44,12 +45,12 @@ internal sealed class NativeVariadicDeclarationReader : INativeVariadicDeclarati
         {
             var method = reader.GetMethodDefinition(handle);
             if (_nativeImports.Read(reader, method) is not { } import) continue;
-            read[MetadataTokens.GetToken(handle)] = import;
+            read[tokens.Of(handle)] = import;
             if (import is not { IsVarArg: false, HasWasmImportLinkage: false } || !_binder.Binds(import))
                 continue;
             var signature = method.DecodeSignature(signatures, genericContext: null);
             var model = new MethodSignatureModel(signature.ReturnType, signature.ParameterTypes);
-            declarations.Add((MetadataTokens.GetToken(handle), import, _stubs.Plan(model, import: null, structs: null) ?? model));
+            declarations.Add((tokens.Of(handle), import, _stubs.Plan(model, import: null, structs: null) ?? model));
         }
         var calls = new Dictionary<int, NativeVariadicCall>();
         foreach (var group in declarations.GroupBy(declaration => (declaration.Import.LibraryName, declaration.Import.EntryPoint)))

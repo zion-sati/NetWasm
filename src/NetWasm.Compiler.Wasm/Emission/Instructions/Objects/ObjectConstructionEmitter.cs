@@ -125,13 +125,14 @@ internal sealed class ObjectConstructionEmitter(
         var layout = isConstructed
             ? typeLayouts.GetObjectLayout(declaringType)
             : typeLayouts.GetObjectLayout(constructor.DeclaringType);
-        return !request.Target.FinalizableTypeIds.Contains(layout.TypeId);
+        return !request.Target.FinalizableTypes.Contains(new(declaringType, layout.TypeId));
     }
 
     // Allocates the object into the object temporary, throwing when memory is
     // exhausted; with deferred roots, the bump's fallback publishes them first.
     private void EmitAllocation(
         InstructionEmissionRequest request, IWasmInstructionWriter code,
+        CliTypeIdentity declaringType,
         ObjectLayout layout,
         bool deferRoots)
     {
@@ -141,10 +142,10 @@ internal sealed class ObjectConstructionEmitter(
             runAllocations.Emit(request, code, layout);
             return;
         }
-        if (request.Target.FinalizableTypeIds.Contains(layout.TypeId))
+        if (request.Target.FinalizableTypes.Contains(new(declaringType, layout.TypeId)))
         {
             addresses.Emit(code, layout.Size);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(layout.TypeId)));
+            code.Write(WasmInstruction.Constant(layout.TypeId, wide: false));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(
                 RuntimeImportSymbol.AllocateFinalizable,
                 request.Target.RuntimeImportSelection)))));
@@ -183,7 +184,7 @@ internal sealed class ObjectConstructionEmitter(
             exceptions.Emit(code, ManagedExceptionKind.Argument, request.Context.ManagedThrowFunction);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         }
-        EmitAllocation(request, code, typeLayouts.GetObjectLayout(delegateType), deferRoots);
+        EmitAllocation(request, code, delegateType, typeLayouts.GetObjectLayout(delegateType), deferRoots);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)target)));
         ManagedMemoryEmitter.EmitStoreBySize(
@@ -272,7 +273,7 @@ internal sealed class ObjectConstructionEmitter(
         var layout = isConstructed
             ? typeLayouts.GetObjectLayout(declaringType)
             : typeLayouts.GetObjectLayout(constructor.DeclaringType);
-        EmitAllocation(request, code, layout, deferRoots);
+        EmitAllocation(request, code, declaringType, layout, deferRoots);
         roots.Emit(request, code, constructorCall: true);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         EmitArguments(request, code, signature, argumentBase);

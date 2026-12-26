@@ -43,6 +43,58 @@ public sealed class WasmCoreModuleMergerTests
             Section(10, Vec(Body([], [0x10, 2], [0x41, 1, 0x10, 0], [0x10, 1]), Body([], [0x10, 1])))), merged);
     }
 
+    // A linked library answers the program under its own name, takes the program's functions from the module a linker names,
+    // and starts with a function it exports. What it exports is not the merged module's.
+    [Fact]
+    public void AnInputCanBeAnotherOnesLibrary()
+    {
+        var library = Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(2, Vec(ImportFunction("env", "callback", 0), ImportFunction("env", "host", 0), ImportFunction("other", "callback", 0),
+                ImportMemory("env", "callback", 1))),
+            Section(3, Vec(U(0), U(0))),
+            Section(7, Vec(Export("callback", 0, 3), Export("start", 0, 4))),
+            Section(10, Vec(Body([], [0x10, 0], [0x10, 1], [0x10, 2]), Body([]))));
+        var program = Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(2, Vec(ImportFunction("library", "callback", 0))),
+            Section(3, Vec(U(0))),
+            Section(7, Vec(Export("callback", 0, 1))),
+            Section(10, Vec(Body([], [0x10, 0]))));
+
+        var merged = Merger.Merge(
+        [
+            new("library", library)
+            {
+                HasInternalExports = true,
+                StartExport = "start",
+                Redirection = new("env", ["callback"], "program"),
+            },
+            new("program", program),
+        ]);
+
+        Assert.Equal(Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(2, Vec(ImportFunction("env", "host", 0), ImportFunction("other", "callback", 0), ImportMemory("env", "callback", 1))),
+            Section(3, Vec(U(0), U(0), U(0))),
+            Section(7, Vec(Export("callback", 0, 4))),
+            Section(8, U(3)),
+            Section(10, Vec(Body([], [0x10, 4], [0x10, 0], [0x10, 1]), Body([]), Body([], [0x10, 2])))), merged);
+    }
+
+    [Fact]
+    public void AStartExportHasToExist()
+    {
+        var module = Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(3, Vec(U(0))),
+            Section(7, Vec(Export("run", 0, 0))),
+            Section(10, Vec(Body([]))));
+
+        var error = Assert.ThrowsAny<Exception>(() => Merger.Merge([new("library", module) { StartExport = "start" }]));
+        Assert.Contains("'library' does not export the function 'start'", error.Message, StringComparison.Ordinal);
+    }
+
     // A diagnostic twin names the merged functions as its inputs do: a definition keeps its
     // name, an import that another input defines takes that definition's, and an import that
     // stays one the first name an input gives it. A product merge keeps no names.

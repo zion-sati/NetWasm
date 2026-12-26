@@ -31,6 +31,9 @@ public sealed class NwcCompilerSessionTests
             FunctionImports = [new("host", "read", WasmFunctionType.Create(CliValueKind.I4))],
             NativeImports = [new("library", "compute", [WasmValueType.F64], WasmValueType.I64)],
             NativeCallbackSupport = callbacks,
+            Patch = [5],
+            RestartReason = "gone",
+            HotReloadBuild = new("App", "b2", "b1"),
         };
         var compiler = new RecordingCompiler(result);
         var options = Options(target);
@@ -48,6 +51,9 @@ public sealed class NwcCompilerSessionTests
         Assert.Equal(result.FunctionImports, actual.FunctionImports);
         Assert.Equal(result.NativeImports, actual.NativeImports);
         Assert.Same(callbacks, actual.NativeCallbackSupport);
+        Assert.Same(result.Patch, actual.Patch);
+        Assert.Equal("gone", actual.RestartReason);
+        Assert.Same(result.HotReloadBuild, actual.HotReloadBuild);
         Assert.Null(actual.EntryPoint);
         Assert.True(actual.SynchronousEntry);
     }

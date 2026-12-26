@@ -57,10 +57,62 @@ public sealed class NativeParameterFactsReaderTests
         Assert.False(facts.HasMarshalling);
     }
 
-    // A descriptor longer than one native type (an array of I4 here), or of a type no stub knows (an interface), is
+    // An array's descriptor is recorded with the element type it names, whatever sizes follow; NATIVE_TYPE_MAX (0x50),
+    // or nothing, names none.
+    [Theory]
+    [InlineData(new byte[] { 0x2A }, null)]
+    [InlineData(new byte[] { 0x2A, 0x50 }, null)]
+    [InlineData(new byte[] { 0x2A, 0x05 }, UnmanagedType.I2)]
+    [InlineData(new byte[] { 0x2A, 0x15, 0x01, 0x04, 0x01 }, UnmanagedType.LPWStr)]
+    public void AnArraysDescriptorIsRecordedWithItsElementType(byte[] descriptor, UnmanagedType? element)
+    {
+        using var image = new PEReader(ImmutableArray.Create(Image(first: descriptor)));
+        var metadata = image.GetMetadataReader();
+
+        var facts = _reader.Read(metadata, Method(metadata), 2);
+
+        Assert.False(facts.HasMarshalling);
+        Assert.Equal([UnmanagedType.LPArray, null], facts.MarshalAs.Parameters);
+        Assert.Equal(element, facts.MarshalAs.ArrayElement(0));
+        Assert.Null(facts.MarshalAs.ArrayElement(1));
+    }
+
+    // ParamNum and NumElem, and the flags whose first bit says ParamNum was given, as Roslyn writes them: SizeParamIndex
+    // is 0 with the bit clear when only SizeConst is given.
+    [Theory]
+    [InlineData(new byte[] { 0x2A }, 1, null)]
+    [InlineData(new byte[] { 0x2A, 0x50 }, 1, null)]
+    [InlineData(new byte[] { 0x2A, 0x50, 0x01 }, 0, 1)]
+    [InlineData(new byte[] { 0x2A, 0x50, 0x01, 0x04 }, 4, 1)]
+    [InlineData(new byte[] { 0x2A, 0x50, 0x01, 0x04, 0x01 }, 4, 1)]
+    [InlineData(new byte[] { 0x2A, 0x50, 0x00, 0x04, 0x00 }, 4, null)]
+    [InlineData(new byte[] { 0x2A, 0x50, 0x00, 0x00, 0x01 }, 0, 0)]
+    public void AnArraysDescriptorIsRecordedWithItsSize(byte[] descriptor, int constant, int? parameter)
+    {
+        using var image = new PEReader(ImmutableArray.Create(Image(first: descriptor)));
+        var metadata = image.GetMetadataReader();
+
+        var marshalAs = _reader.Read(metadata, Method(metadata), 2).MarshalAs;
+
+        Assert.Equal(new NativeArraySize(constant, parameter), marshalAs.ArraySize(0));
+        Assert.Equal(NativeArraySize.Unspecified, marshalAs.ArraySize(1));
+        Assert.Equal(constant == 1 && parameter is null ? 0 : 2, marshalAs.ArraySizes.Length);
+    }
+
+    // A result is never an array desktop .NET's runtime marshalling returns.
+    [Fact]
+    public void AnArrayResultIsMarshalling()
+    {
+        using var image = new PEReader(ImmutableArray.Create(Image(result: [0x2A, 0x07])));
+        var metadata = image.GetMetadataReader();
+
+        Assert.True(_reader.Read(metadata, Method(metadata), 2).HasMarshalling);
+    }
+
+    // A descriptor longer than one native type (a custom marshaler here), or of a type no stub knows (an interface), is
     // marshalling NetWasm cannot express.
     [Theory]
-    [InlineData(new byte[] { 0x2A, 0x07 })]
+    [InlineData(new byte[] { 0x2C, 0x00, 0x00, 0x01, 0x41, 0x00 })]
     [InlineData(new byte[] { 0x1C })]
     public void ADescriptorBeyondTheStubsIsMarshalling(byte[] descriptor)
     {

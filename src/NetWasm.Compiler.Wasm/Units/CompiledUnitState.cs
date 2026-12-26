@@ -26,6 +26,8 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     internal string? Directory { get; } = directory;
     // Whether restored methods are emitted as well and compared.
     internal bool Verifies { get; init; }
+    // The assemblies whose edits the running program takes, which need all the compile's layouts kept; none in most compiles.
+    internal IReadOnlySet<string> PatchableAssemblies { get; init; } = ImmutableHashSet<string>.Empty;
     // The pipeline's structuring, for outlines whose units turn out stale.
     internal IWasmMethodLowerer? Structuring { get; init; }
     // What each unit's input is made of.
@@ -51,6 +53,8 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     internal InstructionModuleTarget? Target { get; set; }
     // The compile to keep once its result's facts are known (they are empty until then).
     internal UnitKeptCompile? Kept { get; set; }
+    // Why it cannot be kept, where it cannot.
+    internal string? KeepObstacle { get; set; }
     // The last compile to replay each emitted method against, when verification checks the
     // early cutoff's replay; set only when the cutoff applies.
     internal UnitReplay? Replay { get; set; }
@@ -62,6 +66,8 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     internal Lazy<UnitQueryArguments>? Program { get; set; }
     // Methods restored from their units in this compile.
     internal int Restored;
+    // Those of them whose code took other numbers than the unit holds.
+    internal int Renumbered;
     // Methods emitted in this compile while units were on.
     internal int Emitted;
     // Methods not structured before planning.
@@ -81,6 +87,8 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     internal int ProviderFailures;
     internal int ChangedAnswers;
     internal int CorruptUnits;
+    // Units whose answers hold but whose code cannot take the numbers they have now, by why.
+    internal ConcurrentDictionary<UnitRenumberingFailure, int> FailedRenumberings { get; } = new();
     internal ConcurrentDictionary<UnitQueryKind, int> UnbuildableKinds { get; } = new();
     // How many recorded queries of each kind answered differently, once per segment query.
     internal ConcurrentDictionary<UnitQueryKind, int> ChangedKinds { get; } = new();

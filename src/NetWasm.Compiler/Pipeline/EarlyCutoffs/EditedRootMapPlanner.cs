@@ -34,8 +34,7 @@ internal sealed class EditedRootMapPlanner(
         {
             var map = analyzer.Analyze(new RootMapAnalysisRequest(method.Body, allocating, allocatingConstructed));
             rootMaps[method.Method.CanonicalName] = map;
-            edited.ByQuery[(UnitQueryKind.RootMap, ManagedMethodBodyKey.Resolve(
-                lowering.Methods[method.Method.Definition.Key]))] = new UnitLookup<MethodRootMap>(true, map);
+            edited.ByQuery[(UnitQueryKind.RootMap, ManagedMethodBodyKey.Resolve(lowering.Of(method.Method)))] = new UnitLookup<MethodRootMap>(true, map);
         }
         return rootMaps;
     }

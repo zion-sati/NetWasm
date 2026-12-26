@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
@@ -11,11 +13,9 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 internal interface IReceiverFlowSummaryMemo
 {
     // The body's summary: one remembered for the same body and guards whose calls are each still a dispatch site or still
-    // not one, else the one make gives, which is remembered. asked: each call make's summary asked about and whether it
-    // was a dispatch site, filled as make runs.
-    ReceiverFlowSummaryRecall Recall(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded,
-        Func<string, bool> isDispatchSite, Func<ReceiverFlowSummary> make,
-        IReadOnlyCollection<(string Key, bool IsSite)> asked);
+    // not one, else the one make gives, which is remembered. Asked from several threads at once, each for its own body.
+    ReceiverFlowSummaryRecall Recall(ReceiverFlowSummaryRequest request, Func<string, bool> isDispatchSite,
+        Func<MadeReceiverFlowSummary> make);
 }
 
 // A body's summary, and whether it was made now rather than remembered.
@@ -30,12 +30,11 @@ internal sealed class NoReceiverFlowSummaryMemo : IReceiverFlowSummaryMemo
     {
     }
 
-    public ReceiverFlowSummaryRecall Recall(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded,
-        Func<string, bool> isDispatchSite, Func<ReceiverFlowSummary> make,
-        IReadOnlyCollection<(string Key, bool IsSite)> asked)
+    public ReceiverFlowSummaryRecall Recall(ReceiverFlowSummaryRequest request, Func<string, bool> isDispatchSite,
+        Func<MadeReceiverFlowSummary> make)
     {
         ArgumentNullException.ThrowIfNull(make);
-        return new(make(), Made: true);
+        return new(make().Summary, Made: true);
     }
 }
 
@@ -52,35 +51,31 @@ internal sealed class ReceiverFlowSummaryMemo(bool verifies = false) : IReceiver
     private sealed record Entry(
         ValidatedControlFlowGraph ControlFlow,
         IReadOnlyDictionary<int, int>? Guarded,
-        (string Key, bool IsSite)[] Asked,
+        ImmutableArray<(string Key, bool IsSite)> Asked,
         ReceiverFlowSummary Summary);
 
-    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
-    public ReceiverFlowSummaryRecall Recall(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded,
-        Func<string, bool> isDispatchSite, Func<ReceiverFlowSummary> make,
-        IReadOnlyCollection<(string Key, bool IsSite)> asked)
+    public ReceiverFlowSummaryRecall Recall(ReceiverFlowSummaryRequest request, Func<string, bool> isDispatchSite,
+        Func<MadeReceiverFlowSummary> make)
     {
-        ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(isDispatchSite);
         ArgumentNullException.ThrowIfNull(make);
-        ArgumentNullException.ThrowIfNull(asked);
-        var name = body.Method.CanonicalName;
-        if (_entries.TryGetValue(name, out var entry) && Holds(entry, body, guarded, isDispatchSite))
+        var name = request.Body.Method.CanonicalName;
+        if (_entries.TryGetValue(name, out var entry) && Holds(entry, request, isDispatchSite))
         {
-            if (verifies && ReceiverFlowFingerprint.Of(name, make()) != ReceiverFlowFingerprint.Of(name, entry.Summary))
+            if (verifies && ReceiverFlowFingerprint.Of(name, make().Summary) != ReceiverFlowFingerprint.Of(name, entry.Summary))
                 throw new InvalidOperationException($"a remembered receiver flow summary differs from a fresh one: {name}");
             return new(entry.Summary, Made: false);
         }
-        var summary = make();
-        _entries[name] = new(body.ControlFlow, guarded, [.. asked], summary);
-        return new(summary, Made: true);
+        var made = make();
+        _entries[name] = new(request.Body.ControlFlow, request.Guarded, made.Asked, made.Summary);
+        return new(made.Summary, Made: true);
     }
 
-    private static bool Holds(Entry entry, ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded,
-        Func<string, bool> isDispatchSite)
+    private static bool Holds(Entry entry, ReceiverFlowSummaryRequest request, Func<string, bool> isDispatchSite)
     {
-        if (!ReferenceEquals(entry.ControlFlow, body.ControlFlow) || !SameGuards(entry.Guarded, guarded)) return false;
+        if (!ReferenceEquals(entry.ControlFlow, request.Body.ControlFlow) || !SameGuards(entry.Guarded, request.Guarded)) return false;
         foreach (var (key, isSite) in entry.Asked)
         {
             if (isDispatchSite(key) != isSite) return false;

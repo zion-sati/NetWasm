@@ -14,9 +14,9 @@ internal sealed class DescriptorTypeIdResolver(ManagedTypeLayouts types) : IDesc
     {
         ArgumentNullException.ThrowIfNull(type);
         return _types.ConstructedObjects.TryGetValue(type, out var constructed)
-            ? constructed.TypeId
+            ? constructed.TypeId.Value
             : _types.ObjectIdentities.TryGetValue(type, out var named)
-                ? named.TypeId
+                ? named.TypeId.Value
                 : throw new CompilerException(new CompilerDiagnostic(
                     DiagnosticCode.RuntimeContract,
                     $"object layout for descriptor type '{type.CanonicalName}' was not generated"));

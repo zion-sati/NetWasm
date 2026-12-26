@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Diagnostics;
 
@@ -89,6 +89,7 @@ internal static class DiagnosticsServiceCollectionExtensions
         services.AddSingleton<ICompilerProgramDiagnosticArtifactWriter,
             CompilerProgramDiagnosticArtifactWriter>();
         services.AddSingleton<ICompilerReceiverFlowReportWriter, CompilerReceiverFlowReportWriter>();
+        services.AddSingleton<ICompilerValueSetReportWriter, CompilerValueSetReportWriter>();
         services.AddSingleton<ICompilerLayoutDiagnosticArtifactWriter,
             CompilerLayoutDiagnosticArtifactWriter>();
         services.AddSingleton<ICompilerRootMapDiagnosticArtifactWriter,

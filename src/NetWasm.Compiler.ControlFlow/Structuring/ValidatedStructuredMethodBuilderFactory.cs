@@ -74,13 +74,10 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var subgraphCycles = new ControlFlowSubgraphCycleClassifier(
             _components,
             cycles);
-        var branchJoins = new TerminalBranchJoinSelector(new BranchJoinSelector(
-            joins,
-            reachableBlocks,
-            distances,
-            branchOverlaps,
-            subgraphCycles,
-            branchPrefixDuplication));
+        var branchJoins = new TerminalBranchJoinSelector(new BudgetedBranchJoinSelector(
+            new BranchJoinSelector(joins, reachableBlocks, distances, branchOverlaps, subgraphCycles, branchPrefixDuplication),
+            new BranchJoinSelector(joins, reachableBlocks, distances, branchOverlaps, subgraphCycles,
+                BranchPrefixDuplicationPolicy.Disabled)));
         var domains = new ControlFlowDomainFinder(reachableBlocks, new OutermostFirstExceptionRegionOrderer());
         var exitExtensions = new LoopExitExtensionCollector();
         var exitPartitions = new LoopExitPartitioner(exitExtensions, _reachableSetOverlaps);
@@ -130,7 +127,8 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         joins,
                         reachableBlocks,
                         new DispatcherFallthroughExitClassifier(),
-                        new ContinuationDispatcherBuilder(reachableBlocks)),
+                        new ContinuationDispatcherBuilder(reachableBlocks),
+                        new ExceptionGroupEntryFinder()),
                     new DispatcherSequenceStepExecutor(
                         new ActiveControlFlowBlockClipper(),
                         activeBlockRetention),
@@ -148,8 +146,9 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         new ElseIfChainFinder(conditionalArms, regionTerminals, reservedBlocks, closedRegions),
                         new ElseIfChainStructurer(new ElseIfChainAssembler(elseIfChains, conditionalDrafts, orderedArms, orderedNesting)),
                         conditionalDrafts)]));
+        var exceptionContinuations = new ExceptionContinuationGraphProjector(continuations);
         var stateBuilder = new ControlFlowStructuringStateBuilder(
-            new ExceptionContinuationGraphProjector(continuations),
+            exceptionContinuations,
             _components,
             _naturalLoops,
             domains,
@@ -169,8 +168,12 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             new TerminalContinuationFinder(),
             new ContinuationExtentFinder(reachableBlocks));
         var finalValidator = new Final.StructuredMethodValidatorFactory().Create();
-        return new ValidatedStructuredMethodBuilder(
-            stateBuilder,
+        return new DispatchedLayoutFallbackBuilder(
+            Builder(stateBuilder),
+            Builder(new ScopeDispatcherStateBuilder(exceptionContinuations, domains)));
+
+        ValidatedStructuredMethodBuilder Builder(IControlFlowStructuringStateBuilder states) => new(
+            states,
             exceptionGroups,
             structuredControlFlow,
             new PlacedExceptionGroupSelector(new Draft.ExceptionGroupCollector()),

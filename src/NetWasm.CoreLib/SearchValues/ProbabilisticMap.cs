@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/SearchValues/ProbabilisticMap.cs
+// ContainsMask16Chars uses PackedSimd.Shuffle, as in dotnet/runtime b48d9e4e4bafd1e6776b28d6d6a430b287768087 (.NET 12).
 
 using System.Diagnostics;
 using System.Numerics;
@@ -242,8 +243,10 @@ namespace System.Buffers
             }
             else if (PackedSimd.IsSupported)
             {
-                sourceLower = PackedSimd.ConvertNarrowingSaturateUnsigned((source0 & Vector128.Create((ushort)255)).AsInt16(), (source1 & Vector128.Create((ushort)255)).AsInt16());
-                sourceUpper = PackedSimd.ConvertNarrowingSaturateUnsigned((source0 >>> 8).AsInt16(), (source1 >>> 8).AsInt16());
+                sourceLower = PackedSimd.Shuffle(source0.AsByte(), source1.AsByte(),
+                    Vector128.Create((byte)0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30));
+                sourceUpper = PackedSimd.Shuffle(source0.AsByte(), source1.AsByte(),
+                    Vector128.Create((byte)1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31));
             }
             else
             {

@@ -8,6 +8,8 @@ code (`NW` followed by four digits), see [compiler diagnostics](diagnostics.md).
 **`NWSDK086`: the .NET SDK is too old.** NetWasm needs SDK 10.0.303 or newer.
 Linux distributions package only the 10.0.1xx SDK; install Microsoft's
 instead, as [install .NET](sdk-quickstart.md#1-install-net) describes.
+Visual Studio 2022 cannot load a newer SDK, installed or not: use Visual Studio
+2026.
 
 **`NWSDK041` on Linux.** The development tools need glibc. Musl-based
 distributions such as Alpine are not supported build hosts.

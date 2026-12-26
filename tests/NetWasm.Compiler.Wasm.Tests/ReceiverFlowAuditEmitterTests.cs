@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Tests.Evaluation;
 
@@ -39,7 +40,7 @@ public sealed class ReceiverFlowAuditEmitterTests
         };
         var writer = new EmitterTestSupport.RecordingInstructionWriter();
 
-        new ReceiverFlowAuditEmitter(layout, layout, layout, new KeyedDispatchEmitter())
+        new ReceiverFlowAuditEmitter(layout, layout, layout, new KeyedDispatchEmitter(new ProgramNumberOrderer()))
             .Emit(writer, site, ReceiverLocal, TypeIdLocal, EmitterTestSupport.CreateFunctionIndexResolver());
 
         var failures = new List<(int Message, int TypeId)>();
@@ -56,7 +57,7 @@ public sealed class ReceiverFlowAuditEmitterTests
         run.SetAddress(ReceiverLocal, Receiver);
         run.Run();
         Assert.Equal(fails, run.Stopped);
-        Assert.Equal(fails ? [(layout.GetStringLayout("the call").Address, typeId)] : [], failures);
+        Assert.Equal(fails ? [(layout.GetStringLayout("the call").Address.Value, typeId)] : [], failures);
         Assert.Equal(typeId, run.I32(TypeIdLocal));
     }
 
@@ -64,7 +65,7 @@ public sealed class ReceiverFlowAuditEmitterTests
     public void ACallThatIsNotAuditedWritesNothing()
     {
         var layout = new RecordingLayoutProvider();
-        var emitter = new ReceiverFlowAuditEmitter(layout, layout, layout, new KeyedDispatchEmitter());
+        var emitter = new ReceiverFlowAuditEmitter(layout, layout, layout, new KeyedDispatchEmitter(new ProgramNumberOrderer()));
         var audited = Site() with { AuditedReceivers = [Type("A")], AuditMessage = "the call", AuditFailure = Method() };
         var indices = EmitterTestSupport.CreateFunctionIndexResolver();
         var writer = new EmitterTestSupport.RecordingInstructionWriter();
@@ -80,7 +81,7 @@ public sealed class ReceiverFlowAuditEmitterTests
     public void NullArgumentsAreRejected()
     {
         var layout = new RecordingLayoutProvider();
-        var dispatch = new KeyedDispatchEmitter();
+        var dispatch = new KeyedDispatchEmitter(new ProgramNumberOrderer());
         Assert.Throws<ArgumentNullException>("layouts", () => new ReceiverFlowAuditEmitter(null!, layout, layout, dispatch));
         Assert.Throws<ArgumentNullException>("typeLayouts", () => new ReceiverFlowAuditEmitter(layout, null!, layout, dispatch));
         Assert.Throws<ArgumentNullException>("staticData", () => new ReceiverFlowAuditEmitter(layout, layout, null!, dispatch));

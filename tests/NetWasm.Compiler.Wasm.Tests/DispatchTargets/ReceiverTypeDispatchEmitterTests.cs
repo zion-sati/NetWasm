@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
@@ -34,13 +36,13 @@ public sealed class ReceiverTypeDispatchEmitterTests
         var (keyed, targets, exceptions, code) = (new Keyed(), new Targets(), new Exceptions(), new RecordingInstructionWriter());
 
         new ReceiverTypeDispatchEmitter(keyed, targets, exceptions).Emit(
-            Call(request), [new(first, 3, 5), new(second, 8, 8)], hasFallback ? fallback : null, code, CreateFunctionIndexResolver());
+            Call(request), [new(first, Numbers.Type(3), Numbers.Type(5)), new(second, Numbers.Type(8), Numbers.Type(8))], hasFallback ? fallback : null, code, CreateFunctionIndexResolver());
 
         var typeId = request.Instruction.Context.NumericTemporaryI4;
         Assert.Equal([$"get {ReceiverLocal}", $"op {WasmOpcodes.I32Load} align 2", $"set {typeId}", "i32 300", "i32 300", hasFallback ? "i32 300" : "i32 400"],
             Written(code));
         Assert.Equal((typeId, false), (keyed.Dispatch!.KeyLocal, keyed.Dispatch.Wide));
-        Assert.Equal([new(3, 5), new(8, 8)], keyed.Dispatch.Ranges);
+        Assert.Equal([new(Numbers.Type(3), Numbers.Type(5)), new(Numbers.Type(8))], keyed.Dispatch.Ranges);
         Assert.Equal(hasFallback ? [first, second, fallback] : [first, second], targets.Emitted.Select(static item => item.Target));
         Assert.Equal(!hasFallback, exceptions.Thrown == (ManagedExceptionKind.DispatchMiss, request.Instruction.Context.ManagedThrowFunction));
     }
@@ -77,6 +79,10 @@ public sealed class ReceiverTypeDispatchEmitterTests
             for (var index = 0; index < dispatch.Ranges.Length; index++) dispatch.EmitCase(index);
             dispatch.EmitFallback();
         }
+
+        public void Emit(IWasmInstructionWriter code, NumberedDispatch dispatch) => throw new NotSupportedException();
+
+        public void Emit(IWasmInstructionWriter code, NumberMembership membership) => throw new NotSupportedException();
     }
 
     private sealed class Exceptions : IImplicitExceptionEmitter

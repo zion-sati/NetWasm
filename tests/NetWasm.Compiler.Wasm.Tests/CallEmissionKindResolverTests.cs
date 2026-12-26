@@ -233,12 +233,12 @@ public sealed class CallEmissionKindResolverTests
             {
                 Instruction = request.Instruction with
                 {
-                    Target = request.Instruction.Target with
+                    Target = request.Instruction.Target.With(new()
                     {
                         JavaScriptAsyncBindings = ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty.Add(
                             EntryKey,
                             null!),
-                    },
+                    }),
                 },
             };
         }

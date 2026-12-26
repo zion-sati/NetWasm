@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli.Tests.TestSupport;
 
@@ -64,11 +65,13 @@ internal static class NwcTestArguments
         return read;
     }
 
-    public static ILogger<T> ConsoleLogger<T>(IConsole console)
+    // Resolved from a container, as nwc does: a logger's category comes from its generated activation.
+    public static ILogger<CompilerCli> ConsoleLogger(IConsole console)
     {
-        var factory = LoggerFactory.Create(logging => logging
+        var services = new ServiceCollection();
+        services.AddLogging(logging => logging
             .SetMinimumLevel(LogLevel.Trace)
             .AddProvider(new NwcConsoleLoggerProvider(console)));
-        return factory.CreateLogger<T>();
+        return services.BuildServiceProvider().GetRequiredService<ILogger<CompilerCli>>();
     }
 }

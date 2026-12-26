@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
 using NetWasm.Compiler.Symbols;
@@ -29,4 +30,10 @@ internal sealed record ManagedModuleCompilation(
     public bool SynchronousEntry { get; init; } = true;
     // The lazily loaded pieces code splitting cut from the core module, by number (docs/code-splitting.md).
     public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
+    // What a program running the last hot-reload build needs to become this one, or null where it has to start again.
+    public byte[]? Patch { get; init; }
+    // Why that program has to start again, or null where it need not or where there was no last build.
+    public string? RestartReason { get; init; }
+    // Which hot-reload build the core module is, and which one the patch applies to; null in any other build.
+    public HotReloadBuild? HotReloadBuild { get; init; }
 }

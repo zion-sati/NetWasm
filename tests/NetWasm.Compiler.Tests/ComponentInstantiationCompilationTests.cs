@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.ManagedExecutableAsyncMainCompilationTests;
 
@@ -74,7 +74,7 @@ public sealed class ComponentInstantiationCompilationTests
     public async Task ALibraryComponentReadsLocalTimeOnlyWhenItsCodeDoes(string? timeZone)
     {
         using var assets = TestAssets.Create();
-        var component = await PackageLibrary(assets);
+        var component = await PackageLibrary(assets, LibraryWorld, "local", LibrarySource, "LocalExports");
         string[] environment = timeZone is null ? [] : ["--env", $"TZ={timeZone}"];
 
         var (exitCode, output, error) = await RunWasmtimeWithOutput(
@@ -88,6 +88,161 @@ public sealed class ComponentInstantiationCompilationTests
         Assert.True(localExitCode == 0, $"exit code {localExitCode}: {localError}");
         Assert.Equal("0", localOutput.Trim());
     }
+
+    // A world may have only asynchronous functions, whichever way they go.
+    [Theory]
+    [InlineData("export answer: async func() -> u32;")]
+    [InlineData("import source: interface { load: async func() -> u32; } export answer: async func() -> u32;")]
+    public async Task AWorldMayHaveOnlyAsynchronousFunctions(string items)
+    {
+        var imports = items.StartsWith("import", StringComparison.Ordinal);
+        using var assets = TestAssets.Create();
+
+        var component = await PackageLibrary(assets, $"package netwasm:probe@1.0.0; world waits {{ {items} }}", "waits", $$"""
+            using System.Threading.Tasks;
+
+            namespace NetWasm.Wit.Netwasm.Probe._1._0._0;
+
+            public static partial class WaitsExports
+            {
+                public static async partial Task<uint> Answer()
+                {
+                    await Task.Yield();
+                    return {{(imports ? "await SourceImports.Load()" : "42")}};
+                }
+
+                public static int Run(int value) => value;
+
+                public static void Main()
+                {
+                }
+            }
+            """, "WaitsExports");
+
+        // wasmtime has no source to offer a world that imports one.
+        if (!imports)
+        {
+            var (exitCode, output, error) = await RunWasmtimeWithOutput(assets.Root, ["--invoke", "answer()", component]);
+            Assert.True(exitCode == 0, $"exit code {exitCode}: {error}");
+            Assert.Equal("42", output.Trim());
+        }
+    }
+
+    // A library an application references may implement the world's asynchronous functions, the world's own and an
+    // interface's.
+    [Theory]
+    [InlineData("answer(41)", "42")]
+    [InlineData("greet(\"wit\")", "\"hello wit\"")]
+    public async Task AReferencedLibraryImplementsAsynchronousExports(string call, string expected)
+    {
+        using var assets = TestAssets.Create();
+        var component = await PackagePlugin(assets);
+
+        var (exitCode, output, error) = await RunWasmtimeWithOutput(assets.Root, ["--invoke", call, component]);
+
+        Assert.True(exitCode == 0, $"exit code {exitCode}: {error}");
+        Assert.Equal(expected, output.Trim());
+    }
+
+    // A resource's methods need a caller that holds the resource, so another component calls them.
+    [Fact]
+    public async Task AnotherComponentAwaitsAReferencedLibrarysResource()
+    {
+        using var assets = TestAssets.Create();
+        using var callerAssets = TestAssets.Create();
+        var caller = await PackageLibrary(callerAssets, HooksPackage + """
+            world caller {
+                import hooks;
+                export total: async func(start: u32) -> u32;
+            }
+            """, "caller", """
+            namespace NetWasm.Wit.Netwasm.Probe._1._0._0;
+
+            public static partial class CallerExports
+            {
+                public static async partial System.Threading.Tasks.Task<uint> Total(uint start)
+                {
+                    using var counter = HooksImports.CreateCounter(start);
+                    await HooksImports.Add(counter, 5);
+                    return await HooksImports.Add(counter, 7);
+                }
+
+                public static int Run(int value) => value;
+
+                public static void Main()
+                {
+                }
+            }
+            """, "CallerExports");
+        // wasm-tools names a dependency by its file.
+        var plugin = Path.Combine(assets.Directory, "plugin.wasm");
+        File.Move(await PackagePlugin(assets), plugin);
+        var composed = Path.Combine(assets.Directory, "composed.wasm");
+        await RunComponentTool("wasm-tools", assets.Root, "compose", caller, "-d", plugin, "-o", composed);
+
+        var (exitCode, output, error) = await RunWasmtimeWithOutput(assets.Root, ["--invoke", "total(30)", composed]);
+
+        Assert.True(exitCode == 0, $"exit code {exitCode}: {error}");
+        Assert.Equal("42", output.Trim());
+    }
+
+    private const string HooksPackage = """
+        package netwasm:probe@1.0.0;
+
+        interface hooks {
+            greet: async func(name: string) -> string;
+            resource counter {
+                constructor(start: u32);
+                add: async func(value: u32) -> u32;
+            }
+        }
+
+
+        """;
+
+    // A component of an application whose referenced library implements every export.
+    private static Task<string> PackagePlugin(TestAssets assets) => PackageLibrary(assets, HooksPackage + """
+        world plugin {
+            export answer: async func(value: u32) -> u32;
+            export hooks;
+        }
+        """, "plugin", """
+
+        public sealed class Total(uint start)
+        {
+            public uint Value = start;
+        }
+
+        public static partial class PluginExports
+        {
+            public static async partial System.Threading.Tasks.Task<uint> Answer(uint value)
+            {
+                await System.Threading.Tasks.Task.Yield();
+                return value + 1;
+            }
+
+            public static async partial System.Threading.Tasks.Task<string> Greet(string name)
+            {
+                await System.Threading.Tasks.Task.Yield();
+                return "hello " + name;
+            }
+
+            public static partial Counter CreateCounter(uint start) => Counter.Create(new Total(start));
+
+            public static async partial System.Threading.Tasks.Task<uint> Add(Counter self, uint value)
+            {
+                await System.Threading.Tasks.Task.Yield();
+                return ((Total)self.State).Value += value;
+            }
+        }
+        """, "Application", """
+        namespace NetWasm.Wit.Netwasm.Probe._1._0._0;
+
+        public static class Application
+        {
+            public static int Run(int value) => value;
+        }
+        """);
 
     private const string LibraryWorld = """
         package netwasm:probe@1.0.0;
@@ -135,38 +290,43 @@ public sealed class ComponentInstantiationCompilationTests
         }
         """;
 
-    private static async Task<string> PackageLibrary(TestAssets assets)
+    private static async Task<string> PackageLibrary(
+        TestAssets assets, string wit, string world, string source, string entryType, string? application = null)
     {
-        var wit = Path.Combine(assets.Directory, "wit");
-        Directory.CreateDirectory(wit);
-        File.WriteAllText(Path.Combine(wit, "world.wit"), LibraryWorld);
+        var witPath = Path.Combine(assets.Directory, "wit");
+        var worldName = $"netwasm:probe/{world}@1.0.0";
+        Directory.CreateDirectory(witPath);
+        File.WriteAllText(Path.Combine(witPath, "world.wit"), wit);
         foreach (var package in new[] { "cli", "clocks", "filesystem", "random", "sockets" })
         {
             CopyWitDirectory(
                 Path.Combine(assets.Root, "wit", "wasi-0.3.2", package),
-                Path.Combine(wit, "deps", $"wasi-{package}"));
+                Path.Combine(witPath, "deps", $"wasi-{package}"));
         }
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var document = services.GetRequiredService<IWitDocumentReader>().Read(wit);
-        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "netwasm:probe/local@1.0.0");
-        var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create().Generate(document, world);
-        var assembly = CompileExecutable(assets, true, LibrarySource, bindings);
+        var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
+        var selected = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, worldName);
+        var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create().Generate(document, selected);
+        string[] libraries = application is null ? [] : [assets.CompileSource("PluginLibrary", bindings + source)];
+        var assembly = application is null
+            ? CompileExecutable(assets, true, source, bindings)
+            : assets.CompileSource("PluginApplication", application, libraries);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "NetWasm.Wit.Netwasm.Probe._1._0._0.LocalExports", "Run", [],
-            WasmTarget.Wasm32, WitPath: wit, WitWorld: "netwasm:probe/local@1.0.0"));
-        var application = Path.Combine(assets.Directory, "application.wasm");
+            assembly, [assets.CoreLib, .. libraries], $"NetWasm.Wit.Netwasm.Probe._1._0._0.{entryType}", "Run", [],
+            WasmTarget.Wasm32, WitPath: witPath, WitWorld: worldName));
+        var module = Path.Combine(assets.Directory, "application.wasm");
         var runtime = Path.Combine(assets.Directory, "runtime.wasm");
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
         var component = Path.Combine(assets.Directory, "library.component.wasm");
-        File.WriteAllBytes(application, compilation.ApplicationModule);
+        File.WriteAllBytes(module, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
         await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
         services.GetRequiredService<IComponentPackager>().Package(new(
-            application, wit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
+            module, witPath, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(selected), component,
             ComponentTarget.Wasm32Wasi02, runtime, Optimization: FinalWasmOptimization.None));
         return component;
     }

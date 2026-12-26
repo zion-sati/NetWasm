@@ -147,6 +147,9 @@ public enum CilOperation
     // -> the operand's 16 bytes (VectorBytes) as a vector (v128), as Wasm's v128.const: the compiler's form of a
     // Vector128.Create of constants (ConstantVectorRewriter).
     LoadVector128,
+    // lower (v128), upper (v128) -> the two vectors' bytes picked by the operand's bytes, each 0 to 31 (VectorBytes), as
+    // Wasm's i8x16.shuffle: the compiler's form of a PackedSimd.Shuffle whose indices are constants (ConstantShuffleRewriter).
+    ShufflePairConstant,
 }
 
 public abstract record CilOperand
@@ -171,7 +174,13 @@ public abstract record CilOperand
     public sealed record ExactType(CliTypeIdentity Value) : CilOperand;
     // A throw that never runs: the one after a call to a method that never returns, which ends the call's block
     // (NonReturningCallRewriter). It lowers to Wasm's unreachable.
-    public sealed record NeverRuns : CilOperand;
+    public sealed record NeverRuns : CilOperand
+    {
+        // The stop in place of code that only values the program never has would run (WithheldCodeCutter). The finished
+        // program is checked again for a value that leads to it.
+        public bool RuledOut { get; init; }
+    }
+
     // A calli's signature. An unmanaged one (delegate* unmanaged) calls native code through the
     // C ABI, with its arguments lowered as a DllImport's (issue 226).
     public sealed record CallSite(MethodSignatureModel Signature, bool Unmanaged = false) : CilOperand;
@@ -253,6 +262,9 @@ public sealed record CilMethodBody(
     // The instructions that are not nops: a nop emits nothing, being what a rewrite left of code it removed, so this is
     // the body's size wherever a bound weighs it.
     public int NonNopInstructionCount => Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
+
+    // Where a call of an async method lowered onto a frame (RuntimeAsyncBodyBuilder) can wait, in the order of the code.
+    public ImmutableArray<SuspensionPoint> SuspensionPoints { get; init; } = [];
 
     public ArrayBoundsProof? ArrayBoundsProof { get; init; }
 

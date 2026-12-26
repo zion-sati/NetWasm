@@ -64,7 +64,7 @@ public sealed class DelegateInvokeFinderTests
 
         var invokes = Find(program, Request() with
         {
-            HostCallbacks = [new(EntryKey, 0, second, "invoke")],
+            HostCallbacks = [new(EntryKey, 0, second)],
             MemberExecution = MemberExecutionPlan.Empty with
             {
                 DelegateInvocation = new(ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("first", first), [], second, second, second, second),

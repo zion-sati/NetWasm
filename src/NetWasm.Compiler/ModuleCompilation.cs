@@ -3,8 +3,10 @@
 
 using System;
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.StackTraces;
@@ -40,6 +42,24 @@ public sealed record ModuleCompilationResult(
     // Whether the early cutoff served the compile by patching the last compile's module.
     public bool PatchedLastCompile { get; init; }
 
+    // In a hot-reload build, the functions the module calls through its table, by index.
+    public ImmutableArray<int> SlottedFunctions { get; init; } = [];
+
+    // In a hot-reload build served from the last compile, the module that gives a program running that compile's module
+    // what changed (PatchModuleWriter); null where the program has to start again.
+    public byte[]? Patch { get; init; }
+
+    // In a hot-reload build, why a program running the last compile's module has to start again; null where it takes the
+    // patch, and where there is no last compile.
+    public string? RestartReason { get; init; }
+
+    // Which hot-reload build the application module is, and which one the patch applies to; null in any other build.
+    public HotReloadBuild? HotReloadBuild { get; init; }
+
+    internal PatchLedger? PatchLedger { get; init; }
+
+    internal PatchContent? PatchContent { get; init; }
+
     // The lazily loaded pieces code splitting cut from the application module, by number
     // (docs/code-splitting.md); empty without code splitting.
     public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
@@ -57,6 +77,9 @@ public sealed record ModuleCompilationResult(
             TypeSymbols = result.TypeSymbols,
             MethodSymbols = result.MethodSymbols,
             Pieces = result.Pieces,
+            SlottedFunctions = result.SlottedFunctions,
+            PatchLedger = result.PatchLedger,
+            PatchContent = result.PatchContent,
             EntryPointToken = entry?.Key.MetadataToken,
             // An asynchronous Main is a callback-lifted wasi:cli/run.
             SynchronousEntry = entry is null ||
@@ -77,7 +100,7 @@ public interface INetWasmModuleCompiler
 
 internal sealed class NetWasmModuleCompilationPipeline(
     ICompilationPipelineExecutor executor,
-    Microsoft.Extensions.Logging.ILogger<CompilerDiagnosticCompilationDecorator> logger,
+    NetWasm.Extensions.Logging.ILogger<CompilerDiagnosticCompilationDecorator> logger,
     ICompilerDiagnosticLogPathResolver logPaths,
     ICompilerMemoryWatch memory) : INetWasmModuleCompiler
 {

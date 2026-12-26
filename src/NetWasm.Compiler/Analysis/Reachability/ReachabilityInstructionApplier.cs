@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -37,7 +38,7 @@ internal sealed class ReachabilityInstructionApplier(ITypeIdentityResolver typeI
         session.State.RequiresManifestResources |= analysis.RequiresManifestResources;
         session.State.RequiresAssemblyNames |= analysis.RequiresAssemblyNames;
         session.State.RequiresAssemblyEnumeration |= analysis.RequiresAssemblyEnumeration;
-        foreach (var type in analysis.RuntimeTypes)
+        foreach (var type in analysis.RuntimeTypes.Concat(analysis.TypeObjects))
         {
             session.AddRuntimeType(type);
         }

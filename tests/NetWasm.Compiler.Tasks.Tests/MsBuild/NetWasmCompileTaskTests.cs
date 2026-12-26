@@ -47,10 +47,12 @@ public sealed class NetWasmCompileTaskTests
         task.DiagnosticLogPath = "compiler.jsonl";
         task.DiagnosticLogLevel = "Information";
         task.UseJavaScriptExportBoundary = true;
+        task.HostFilesAnswerAtOnce = true;
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "false";
         task.VerifyCompiledUnits = true;
         task.CodeSplitting = true;
+        task.RelaxedSimd = true;
         task.ProjectDirectory = "/project";
         task.PathMap = "/project=/_/";
         task.NativeWasmToolsPath = "native/wasm-tools";
@@ -71,6 +73,9 @@ public sealed class NetWasmCompileTaskTests
         task.ManagedRangeBranchFolding = "Enabled";
         task.ManagedUnwrittenStaticFieldFolding = "Disabled";
         task.ManagedConstantMathFolding = "Enabled";
+        task.ManagedConditionalLoopVectorization = "Enabled";
+        task.ManagedUntakenBranchElimination = "Disabled";
+        task.StartupSnapshot = "Disabled";
 
         Assert.Equal(
             [
@@ -84,9 +89,9 @@ public sealed class NetWasmCompileTaskTests
                 "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
                 "-gc:NetWasmGen", "-wit:app.wit",
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
+                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+",
                 "-structureddiagnostics+", "-compiledunits-", "-verifycompiledunits+",
-                "-codesplitting+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
+                "-codesplitting+", "-relaxedsimd+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
                 "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
                 "-wasmtools:native/wasm-tools",
                 "-managedmethodinlining:Disabled", "-managedlooprotation:Enabled", "-managedloopvectorization:Disabled",
@@ -103,6 +108,9 @@ public sealed class NetWasmCompileTaskTests
                 "-managedrangebranchfolding:Enabled",
                 "-managedunwrittenstaticfieldfolding:Disabled",
                 "-managedconstantmathfolding:Enabled",
+                "-managedconditionalloopvectorization:Enabled",
+                "-manageduntakenbranchelimination:Disabled",
+                "-startupsnapshot:Disabled",
             ],
             Lines(task.ResponseFileCommands));
     }
@@ -132,11 +140,13 @@ public sealed class NetWasmCompileTaskTests
         task.CompiledUnits = "true";
         task.VerifyCompiledUnits = true;
         task.CodeSplitting = true;
+        task.RelaxedSimd = true;
         task.ProjectDirectory = "/project";
         task.PathMap = "/project=/_/";
         task.NativeWasmToolsPath = "native/wasm-tools";
         task.ManagedMethodInlining = "Disabled";
         task.LinkedNativeOnly = true;
+        task.CallReplacementsPath = "obj/call-replacements.txt";
         task.MissingApiAsError = true;
         task.JavaScriptInteropAsError = true;
         var archive = new TaskItem("native/libExample.a");
@@ -163,6 +173,7 @@ public sealed class NetWasmCompileTaskTests
         }
 
         Assert.Contains("-nativearchive:libExample=native/libExample.a", Lines(task.ResponseFileCommands));
+        Assert.Contains("-callreplacements:obj/call-replacements.txt", Lines(task.ResponseFileCommands));
         Assert.Contains("-missingapierror+", Lines(task.ResponseFileCommands));
         Assert.Contains("-javascriptinteroperror+", Lines(task.ResponseFileCommands));
         Assert.Empty(arguments.Errors);
@@ -184,6 +195,38 @@ public sealed class NetWasmCompileTaskTests
             Lines(task.ResponseFileCommands));
     }
 
+    // Neither diagnostic report is asked for unless a build turns it on, nor is a program without exceptions.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesTheTimingsReceiverFlowReportAndBarebones(bool report)
+    {
+        var task = CreateTask();
+        task.Timings = report;
+        task.ReceiverFlowAudit = report;
+        task.ValueSetAudit = report;
+        task.Barebones = report;
+
+        var lines = Lines(task.ResponseFileCommands);
+
+        Assert.Equal(report, lines.Contains("-timings+"));
+        Assert.Equal(report, lines.Contains("-receiverflowaudit+"));
+        Assert.Equal(report, lines.Contains("-valuesetaudit+"));
+        Assert.Equal(report, lines.Contains("-barebones+"));
+    }
+
+    [Fact]
+    public void PassesEachAssemblyAPatchMayEdit()
+    {
+        var task = CreateTask();
+        Assert.DoesNotContain(Lines(task.ResponseFileCommands), static line => line.StartsWith("-hotreloadassembly:", StringComparison.Ordinal));
+
+        task.HotReloadAssemblies = [new TaskItem("App"), new TaskItem("Shared.Parts")];
+
+        Assert.Equal(["-hotreloadassembly:App", "-hotreloadassembly:Shared.Parts"], Lines(task.ResponseFileCommands).Where(
+            static line => line.StartsWith("-hotreloadassembly:", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void PassesFoldedFeatureSwitchesAndTheTargetsLinkedLibraries()
     {
@@ -196,6 +239,7 @@ public sealed class NetWasmCompileTaskTests
             Option("System.Globalization.Invariant", "true", trim: false),
             Option("System.Diagnostics.Metrics.Meter.IsSupported", "true", trim: true),
             Option("System.Diagnostics.Metrics.Meter.IsSupported", "False", trim: true),
+            Option("Example.Feature.IsSupported", "true", trim: true),
         ];
         task.LinkedNativeOnly = true;
         task.NativeLibraries =
@@ -207,6 +251,7 @@ public sealed class NetWasmCompileTaskTests
 
         Assert.Equal(
             [
+                "-featureswitch:Example.Feature.IsSupported=true",
                 "-featureswitch:System.Diagnostics.Metrics.Meter.IsSupported=false",
                 "-featureswitch:System.Diagnostics.Tracing.EventSource.IsSupported=false",
             ],
@@ -214,6 +259,7 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal(
             [
                 "-runtimeproperty:Example.Data=text",
+                "-runtimeproperty:Example.Feature.IsSupported=true",
                 "-runtimeproperty:System.Diagnostics.Metrics.Meter.IsSupported=False",
                 "-runtimeproperty:System.Diagnostics.Tracing.EventSource.IsSupported=false",
                 "-runtimeproperty:System.Globalization.Invariant=true",

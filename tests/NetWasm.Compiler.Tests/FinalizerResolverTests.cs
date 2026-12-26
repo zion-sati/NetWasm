@@ -132,6 +132,21 @@ public sealed class FinalizerResolverTests
         Assert.Null(resolver.Resolve(identity));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AnArrayHasNoFinalizer(int rank)
+    {
+        var owner = Type(2, "Fixtures", "Owner");
+        var finalizer = Finalizer(owner.Key, 20);
+        owner = owner with { Methods = [finalizer.Key] };
+        var identity = Identity(owner);
+
+        Assert.Null(Create([(identity, owner)], [finalizer], []).Resolve(rank == 1
+            ? CliTypeIdentity.SzArray(identity)
+            : CliTypeIdentity.Array(identity, rank)));
+    }
+
     [Fact]
     public void ResolvePreservesClosedGenericBaseIdentity()
     {

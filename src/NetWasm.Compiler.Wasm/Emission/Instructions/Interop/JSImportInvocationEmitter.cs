@@ -48,7 +48,7 @@ internal sealed class JSImportInvocationEmitter(
                 invocation.ArgumentBase + index,
                 invocation.Stack[invocation.ArgumentBase + index],
                 layouts.Target);
-            if (invocation.Target.HostCallbacks.TryGetValue(
+            if (invocation.Target.MethodPlans.HostCallbacks.TryGetValue(
                     (invocation.Method.Definition.Key, index),
                     out var value))
             {

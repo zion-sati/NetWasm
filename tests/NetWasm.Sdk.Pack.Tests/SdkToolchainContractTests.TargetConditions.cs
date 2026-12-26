@@ -15,12 +15,7 @@ public sealed partial class SdkToolchainContractTests
     [Fact]
     public void NoTargetConditionReadsWhatItsDependenciesProduce()
     {
-        var documents = Directory.EnumerateFiles(Path.Combine(FindRepositoryRoot(), "src"), "*", SearchOption.AllDirectories)
-            .Where(static path => path.EndsWith(".targets", StringComparison.Ordinal) ||
-                path.EndsWith(".props", StringComparison.Ordinal))
-            .Where(static path => !path.Split(Path.DirectorySeparatorChar).Any(static part => part is "bin" or "obj"))
-            .Select(static path => XDocument.Load(path).Root!)
-            .ToArray();
+        var documents = BuildFiles();
         var properties = documents
             .SelectMany(static root => root.Elements().Where(static element => element.Name.LocalName == "PropertyGroup"))
             .SelectMany(static group => group.Elements())
@@ -63,6 +58,58 @@ public sealed partial class SdkToolchainContractTests
 
         Assert.Empty(violations);
     }
+
+    // MSBuild sorts every list an item's metadata names by the metadata it reads without a list's name, each into its own
+    // batches. A native library is no .wasm, so the .wasm of a site named none of the libraries linked into it.
+    [Fact]
+    public void NoMetadataSortsAnotherList()
+    {
+        var violations = BuildFiles()
+            .SelectMany(static root => root.Elements().Where(static element => element.Name.LocalName == "Target"))
+            .SelectMany(static target => target.Descendants().Where(static element => element.Name.LocalName == "ItemGroup"))
+            .SelectMany(static group => group.Elements())
+            .SelectMany(static item => item.Elements(), static (item, metadata) => (Name: $"{item.Name.LocalName}.{metadata.Name.LocalName}", Text: (string?)metadata.Attribute("Condition") + metadata.Value))
+            .Where(static metadata => Regex.IsMatch(metadata.Text, @"@\(\w+") &&
+                Regex.IsMatch(Regex.Replace(metadata.Text, @"@\([^()]*(\([^()]*\)[^()]*)*\)", ""), @"%\(\w+\)"))
+            .Select(static metadata => metadata.Name);
+
+        Assert.Empty(violations);
+    }
+
+    // dotnet watch starts a build for the files of its evaluation only. The request is the one a page's files and native
+    // libraries start theirs with, and a build that did not take it back would be followed by another.
+    [Fact]
+    public void ABuildTakesTheRequestThatDotnetWatchKnows()
+    {
+        var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
+        var watched = targets.Elements().Where(static element => element.Name.LocalName == "ItemGroup")
+            .SelectMany(static group => group.Elements()).Where(static item => item.Name.LocalName == "Watch")
+            .Select(static item => (string?)item.Attribute("Include"));
+        Assert.Equal(["@(NativeLibrary)", "$(NetWasmSiteMap).request"], watched);
+
+        var take = Assert.Single(targets.Elements(), static element => (string?)element.Attribute("Name") == "_NetWasmTakeBuildRequest");
+        Assert.Equal("PrepareForBuild", (string?)take.Attribute("BeforeTargets"));
+        Assert.Equal("$(NetWasmSiteMap).request", (string?)Assert.Single(take.Elements()).Attribute("Files"));
+    }
+
+    // An archive decides what the calls into it are compiled for, so a build after its change alone compiles again.
+    [Fact]
+    public void ANativeLibraryThatChangesCompilesAgain()
+    {
+        var compiles = BuildFiles().SelectMany(static root => root.Descendants())
+            .Where(static element => element.Name.LocalName == "NetWasmCompileTask" && element.Attribute("NativeLibraries") is not null)
+            .Select(static element => (string?)element.Parent!.Attribute("Inputs")).ToArray();
+
+        Assert.Equal(2, compiles.Length);
+        Assert.All(compiles, static inputs => Assert.Contains("@(NativeLibrary)", inputs, StringComparison.Ordinal));
+    }
+
+    private static XElement[] BuildFiles() =>
+        [.. Directory.EnumerateFiles(Path.Combine(FindRepositoryRoot(), "src"), "*", SearchOption.AllDirectories)
+            .Where(static path => path.EndsWith(".targets", StringComparison.Ordinal) ||
+                path.EndsWith(".props", StringComparison.Ordinal))
+            .Where(static path => !path.Split(Path.DirectorySeparatorChar).Any(static part => part is "bin" or "obj"))
+            .Select(static path => XDocument.Load(path).Root!)];
 
     // The targets a DependsOnTargets list names, with the lists the properties it names hold.
     private static IEnumerable<string> TargetNames(string list, ILookup<string, string> properties, int depth = 0)

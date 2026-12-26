@@ -41,8 +41,7 @@ internal sealed class BoxedValueTypeValidator(
             compatibleTypeIds = compatibleTypeIds.Append(underlyingLayout.TypeId);
         }
 
-        keyedDispatch.Emit(code, KeyedDispatch.Membership(
-            objectLocal,
+        keyedDispatch.Emit(code, new NumberMembership(
             compatibleTypeIds,
             whenIn: () => { },
             whenOut: () => exceptions.Emit(code, mismatchException, throwFunction),

@@ -47,10 +47,21 @@ internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader 
             ? null
             : RootFactFlow.Solve(method, _predecessors.Read(method), none, entry,
                 (left, right) => left.Intersect(right), (left, right) => left.SetEquals(right),
-                (block, zero) => Transfer(block, zero, record: false));
+                (block, zero) => Transfer(block, zero, record: false),
+                context.LoopRoots.ByRegion.Count == 0 ? null : Entering);
         foreach (var (id, block) in method.Blocks)
             Transfer(block, entries?[id] ?? none, record: true);
         return recorded;
+
+        // A slot written before a loop is not zero in it.
+        RootSlotSet Entering(StructuredBlockId from, StructuredBlockId to, RootSlotSet zero)
+        {
+            foreach (var loop in context.LoopRoots.ByBlock[to])
+            {
+                foreach (var root in loop.Roots) zero = zero.Remove(root.Slot);
+            }
+            return zero;
+        }
 
         RootSlotSet Transfer(StructuredBlockDefinition block, RootSlotSet zero, bool record)
         {

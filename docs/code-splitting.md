@@ -147,10 +147,16 @@ build wrote and this build did not cut, so a deployment never ships a stale piec
 `LazyModule.LoadAsync` asks the host whether the piece is loaded. If it is not,
 the host:
 
-1. reads the piece through the deployment's own artifact reader, as it reads the
-   application module;
-2. checks its SHA-256 against `deployment.json`, and fails the load if it differs;
+1. reads the piece as it reads the application module;
+2. checks its SHA-256 against the build's, and fails the load if it differs;
 3. compiles it and instantiates it against the main module's exports.
+
+A [custom host](javascript-interop.md#load-the-module-yourself) gets the compiled
+piece from your `loadPiece` function instead, and checks no digest. The build puts
+one id in the main module and its pieces, in the custom section `netwasm.build`.
+The host of a JavaScript module refuses a piece whose id differs: a piece calls
+the main module's functions by number, so one of another build could call the
+wrong ones.
 
 Instantiation fills the piece's slots in the main module's split table, and then
 the body runs. These rules apply to every load:
@@ -259,6 +265,7 @@ splitting on therefore compiles every method on every build.
 | Worker JavaScript module (`NetWasmJavaScriptHosts` `worker`) | Supported. End to end in the three browsers, with and without splitting (kind `worker`). |
 | Browser command (`Exe` with `NetWasmRawWasm` and `NetWasmPublishTarget` `browser`) | Supported. End to end in the three browsers, with and without splitting (kind `command`). |
 | Node.js, raw-module command (`Exe` with `NetWasmRawWasm`, `dotnet run` or the published folder) and JavaScript module (`NetWasmJavaScriptHosts` `node`) | Supported. End to end under Node.js on Linux, macOS and Windows (`tests/end-to-end/code-splitting`). |
+| Your own loader (`NetWasmJavaScriptHosts` `custom`) | Supported, through `loadPiece`. End to end in Node.js and the three browsers (kind `behavior`). |
 | WASI command or Component (Wasmtime, jco, Spin, wasmCloud), WIT worker, plain core module | Not supported: these hosts link one module. The build stops with error `NW1024`. |
 
 ## Diagnostics

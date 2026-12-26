@@ -9,7 +9,7 @@ namespace NetWasm.Hosting.Deployment;
 /// <summary>Emits an alias-free adapter over the exact pinned jco output shape.</summary>
 public sealed class CanonicalComponentAdapterWriter : ICanonicalComponentAdapterWriter
 {
-    public const string SupportedJcoVersion = "1.41.0+netwasm.7";
+    public const string SupportedJcoVersion = "1.44.0+netwasm.1";
     public const string CommandContract = "wasi-command@0.3.2";
 
     public byte[] Write(CanonicalComponentAdapterRequest request)
@@ -32,7 +32,6 @@ public sealed class CanonicalComponentAdapterWriter : ICanonicalComponentAdapter
 
         export function createAdapter(generatedModule) {
           const instantiateGenerated = bindGeneratedModule(generatedModule);
-          const isComponentError = generatedModule._util?.isComponentError;
           return Object.freeze({
             contractKey,
             async instantiate(request = {}) {
@@ -42,6 +41,8 @@ public sealed class CanonicalComponentAdapterWriter : ICanonicalComponentAdapter
               if (command === null || typeof command !== "object" || typeof command.run !== "function") {
                 throw new TypeError("pinned jco command export is unavailable");
               }
+              // Each instance recognizes the errors that its own exports declare.
+              const isComponentError = root._util?.isComponentError;
               const diagnosticCommand = root["netwasm:diagnostics/command@1.0.0"];
               if (diagnosticCommand !== undefined && (diagnosticCommand === null
                   || typeof diagnosticCommand !== "object" || typeof diagnosticCommand.run !== "function")) {

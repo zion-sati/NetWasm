@@ -19,13 +19,14 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
 // Cranelift lowers a swizzle to a one-register tbl whose indices, a constant, stay in a register across a loop, but
 // any other immediate shuffle to a two-register tbl that moves its operands into a register pair and loads its
 // immediate at every use; on x64 the swizzle costs one saturating add (an ALU operation off the shuffle port) before
-// the pshufb the immediate shuffle would also run.
+// the pshufb the immediate shuffle would also run. A shuffle of two vectors is always the i8x16.shuffle it was written as.
 internal sealed class ConstantVectorEmitter(ITargetLayout layouts) : InstructionCommandProvider
 {
     public override ImmutableArray<InstructionCommand> Commands =>
     [
         new(CilOperation.LoadVector128, InstructionFamily.Numeric, EmitConstant),
         new(CilOperation.ShuffleConstant, InstructionFamily.Numeric, EmitShuffle),
+        new(CilOperation.ShufflePairConstant, InstructionFamily.Numeric, EmitPairShuffle),
     ];
 
     private void EmitConstant(InstructionEmissionRequest request, IWasmInstructionWriter code)
@@ -64,5 +65,19 @@ internal sealed class ConstantVectorEmitter(ITargetLayout layouts) : Instruction
             Simd(code, I8x16Swizzle);
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(local)));
+    }
+
+    private void EmitPairShuffle(InstructionEmissionRequest request, IWasmInstructionWriter code)
+    {
+        var lanes = (CilOperand.VectorBytes)request.Instruction.Operand;
+        var upper = (uint)WasmLocalLayoutPlanner.GetEvaluationStackLocal(
+            request.Context.StackLocals, request.Stack.Count - 1, CliValueKind.V128, layouts.Target);
+        var lower = (uint)WasmLocalLayoutPlanner.GetEvaluationStackLocal(
+            request.Context.StackLocals, request.Stack.Count - 2, CliValueKind.V128, layouts.Target);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(lower)));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(upper)));
+        Shuffle(code, [.. Enumerable.Range(0, 16).Select(lane => lanes[lane])]);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(lower)));
+        request.Stack.RemoveAt(request.Stack.Count - 1);
     }
 }

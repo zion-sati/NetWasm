@@ -24,7 +24,7 @@ internal sealed class IntrinsicHelperResolver(ITypeFinder typeFinder, IMethodRep
 
     private MethodInstanceModel ResolveObjectEquals()
     {
-        var objectType = _typeFinder.FindType("System.Object");
+        var objectType = _typeFinder.FindType("System.Object", "Equals or GetHashCode on a struct that does not override it");
         var method = objectType.Methods
             .Select(_methods.GetMethod)
             .ContractMember(candidate =>
@@ -42,7 +42,7 @@ internal sealed class IntrinsicHelperResolver(ITypeFinder typeFinder, IMethodRep
 
     private MethodInstanceModel ResolveValueTypeHashCode()
     {
-        var objectType = _typeFinder.FindType("System.Object");
+        var objectType = _typeFinder.FindType("System.Object", "Equals or GetHashCode on a struct that does not override it");
         var method = objectType.Methods
             .Select(_methods.GetMethod)
             .ContractMember(candidate =>
@@ -60,7 +60,7 @@ internal sealed class IntrinsicHelperResolver(ITypeFinder typeFinder, IMethodRep
 
     private MethodInstanceModel ResolveEnumFormat()
     {
-        var algorithmsType = _typeFinder.FindType("System.EnumAlgorithms");
+        var algorithmsType = _typeFinder.FindType("System.EnumAlgorithms", "an enum's ToString or Format");
         var method = algorithmsType.Methods
             .Select(_methods.GetMethod)
             .ContractMember(candidate =>

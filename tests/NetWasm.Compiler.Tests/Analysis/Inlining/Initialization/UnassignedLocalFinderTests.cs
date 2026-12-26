@@ -44,6 +44,12 @@ public sealed class UnassignedLocalFinderTests
         Assert.Equal([1], _finder.Find(body));
     }
 
+    [Fact]
+    public void APathMayRunToTheEndOfTheCode() => Assert.Equal([1], _finder.Find(Body([Integer, Integer],
+    [
+        I(0, CilOperation.LoadLocal, Local(1)), I(1, CilOperation.StoreLocal, Local(0)), I(2, CilOperation.Nop),
+    ])));
+
     // Paths merge to what every one of them assigned: a store on one arm leaves the local unassigned after the join,
     // stores on both arms do not.
     [Theory]
@@ -95,6 +101,37 @@ public sealed class UnassignedLocalFinderTests
         ]);
 
         Assert.Equal([0], _finder.Find(body));
+    }
+
+    // `0: ldc 1; 1: stloc 0; 2: ldc 1; 3: stloc 1; 4: leave 9; 5: pop; 6: ldloc 0; 7: ldloc 1; 8: leave 9; 9: ldloc 1; ret`,
+    // whose try block starts at 0, 2 or 4: an exception may come before any store of the block, so the handler, and the
+    // code after it, may read what the block stores.
+    [Theory]
+    [InlineData(0, false, new[] { 0, 1 })]
+    [InlineData(2, false, new[] { 1 })]
+    [InlineData(4, false, new int[0])]
+    [InlineData(2, true, new[] { 1 })]
+    public void AHandlerStartsWithWhatWasAssignedBeforeItsBlock(int tryOffset, bool filtered, int[] expected)
+    {
+        var body = Body([Integer, Integer],
+        [
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), I(1, CilOperation.StoreLocal, Local(0)),
+            I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), I(3, CilOperation.StoreLocal, Local(1)),
+            I(4, CilOperation.Leave, Target(9)),
+            I(5, CilOperation.Pop), I(6, CilOperation.LoadLocal, Local(0)), I(7, CilOperation.LoadLocal, Local(1)),
+            I(8, filtered ? CilOperation.EndFilter : CilOperation.Leave, filtered ? null : Target(9)),
+            I(9, CilOperation.LoadLocal, Local(1)), I(10, CilOperation.Return),
+        ]) with
+        {
+            ExceptionRegions =
+            [
+                filtered
+                    ? new(CilExceptionRegionKind.Filter, tryOffset, 5 - tryOffset, 9, 2, null, 5)
+                    : new(CilExceptionRegionKind.Catch, tryOffset, 5 - tryOffset, 5, 4, null, null),
+            ],
+        };
+
+        Assert.Equal(expected, _finder.Find(body));
     }
 
     // Code that ends in no transfer, as a finally's does, ends the walk.

@@ -30,10 +30,25 @@ internal static class UnitStoreReader
         var nextSequence = BinaryPrimitives.ReadInt32LittleEndian(span[24..]);
         var index = UnitStoreFormat.ManifestHeaderSize + (long)segmentCount * UnitStoreFormat.ManifestSegmentSize;
         if (segmentCount is < 0 or >= UnitStoreFormat.EmptySlot || count < 0 || slots < 0 ||
-            (slots & (slots - 1)) != 0 || index + (long)slots * UnitStoreFormat.SlotSize != span.Length)
+            (slots & (slots - 1)) != 0 || index + (long)slots * UnitStoreFormat.SlotSize > span.Length)
         {
             return UnitStore.Empty;
         }
+        var asked = new int[segmentCount];
+        var numbers = new ReadOnlyMemory<byte>[segmentCount];
+        var end = index + (long)slots * UnitStoreFormat.SlotSize;
+        for (var ordinal = 0; ordinal < segmentCount; ordinal++)
+        {
+            var counts = span[(UnitStoreFormat.ManifestHeaderSize + ordinal * UnitStoreFormat.ManifestSegmentSize + 16)..];
+            var queries = BinaryPrimitives.ReadInt32LittleEndian(counts);
+            var moved = (long)BinaryPrimitives.ReadInt32LittleEndian(counts[4..]) * UnitStoreFormat.NumberValueSize;
+            if (queries < 0 || moved < 0 || end + UnitQueryBits.Length(queries) + moved > span.Length) return UnitStore.Empty;
+            asked[ordinal] = (int)end;
+            end += UnitQueryBits.Length(queries);
+            numbers[ordinal] = manifest.AsMemory((int)end, (int)moved);
+            end += moved;
+        }
+        if (end != span.Length) return UnitStore.Empty;
         var segments = new UnitSegment?[segmentCount];
         var unitsAtWrite = new int[segmentCount];
         for (var ordinal = 0; ordinal < segmentCount; ordinal++)
@@ -60,8 +75,14 @@ internal static class UnitStoreReader
                 memory.Dispose();
                 continue;
             }
-            segments[ordinal] = UnitSegmentReader.Read(sequence, memory);
+            var segment = UnitSegmentReader.Read(sequence, memory, numbers[ordinal]);
+            if (segment is not null && segment.QueryCount != BinaryPrimitives.ReadInt32LittleEndian(entry[16..]))
+            {
+                segment.Dispose();
+                continue;
+            }
+            segments[ordinal] = segment;
         }
-        return new(manifest, slots, (int)index, segments, unitsAtWrite, count, nextSequence);
+        return new(manifest, slots, (int)index, segments, unitsAtWrite, asked, count, nextSequence);
     }
 }

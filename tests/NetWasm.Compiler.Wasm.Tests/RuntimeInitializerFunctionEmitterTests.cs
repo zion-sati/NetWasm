@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -30,7 +31,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             Call(runtimeImports.Resolve(RuntimeImportSymbol.RegisterTypes)),
             Calls(wasm32));
         Assert.Contains(
-            Call(runtimeImports.Resolve(RuntimeImportSymbol.RegisterStaticRoot)),
+            Call(runtimeImports.Resolve(RuntimeImportSymbol.RegisterStaticRoots)),
             Calls(wasm32));
     }
 
@@ -52,7 +53,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             IncludeFinalization: includeFinalization);
 
         new InitializerHarness(
-            new FixedStaticDataLayout([]),
+            new FixedStaticDataLayout(0),
             imports,
             new RecordingAddressEmitter(),
             new RecordingRuntimeCoreInitializer()).Initialize(
@@ -83,7 +84,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             IncludeTerminalExceptionReporter: true);
 
         new InitializerHarness(
-            new FixedStaticDataLayout([]) { TypeObjectTableAddress = 640, TypeObjectCount = count, TypeObjectSize = 8 },
+            new FixedStaticDataLayout(0) { TypeObjectRuns = count == 0 ? [] : [new(640, count, 8)] },
             imports,
             new RecordingAddressEmitter(),
             new RecordingRuntimeCoreInitializer()).Initialize(
@@ -107,10 +108,110 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             instructions[(call - 2)..call]);
     }
 
+    // Objects an edit of a running program added lie apart from the first ones.
     [Fact]
-    public void RegistersEveryTypeThroughOneTableCallAndEachStaticRoot()
+    public void RegistersEachRunOfStaticTypeObjects()
     {
-        var staticData = new FixedStaticDataLayout([200, 204]) { TypeTableAddress = 300 };
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+        var addresses = new RecordingAddressEmitter();
+        var code = new GeneratedFunctionWriterFactory().Create();
+        var selection = new RuntimeImportSelection(
+            WasmModuleProfile.CoreApplication,
+            IncludeTerminalExceptionReporter: true);
+
+        new InitializerHarness(
+            new FixedStaticDataLayout(0) { TypeObjectRuns = [new(640, 3, 8), new(4096, 1, 8)] },
+            imports,
+            addresses,
+            new RecordingRuntimeCoreInitializer()).Initialize(
+                new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer),
+                TestRuntimeInitialization.Create(512, selection));
+
+        var register = WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(
+            (uint)imports.Resolve(RuntimeImportSymbol.RegisterTypeObjects, selection)));
+        Assert.Equal(2, writer.ToInstructions().Count(instruction => instruction == register));
+        Assert.Contains(640, addresses.Constants);
+        Assert.Contains(4096, addresses.Constants);
+    }
+
+    // The shared arrays' cast table: its address, then its entry count.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(720)]
+    public void RegistersTheSharedArrayTargetsWhenThereIsATable(int table)
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+        var addresses = new RecordingAddressEmitter();
+        var code = new GeneratedFunctionWriterFactory().Create();
+        var selection = new RuntimeImportSelection(
+            WasmModuleProfile.CoreApplication,
+            IncludeTerminalExceptionReporter: true,
+            IncludeSharedArrays: true);
+
+        new InitializerHarness(
+            new FixedStaticDataLayout(0) { SharedArrayTargetsAddress = table, SharedArrayTargetCount = 5 },
+            imports,
+            addresses,
+            new RecordingRuntimeCoreInitializer()).Initialize(
+                new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer),
+                TestRuntimeInitialization.Create(512, selection));
+
+        var instructions = writer.ToInstructions().ToArray();
+        var register = Array.IndexOf(instructions, WasmInstruction.WithOperand(
+            WasmOpcodes.Call,
+            WasmInstructionOperand.Unsigned(
+                (uint)imports.Resolve(RuntimeImportSymbol.RegisterSharedArrays, selection))));
+        Assert.Equal(table != 0, register >= 0);
+        Assert.Equal(table != 0, addresses.Constants.Contains(720));
+        if (table != 0)
+        {
+            Assert.Equal(
+                WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(5)),
+                instructions[register - 1]);
+        }
+    }
+
+    // The word GetType reads holds the address of the runtime's cache, so it is as wide as an address.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, 0, 0)]
+    [InlineData(WasmTarget.Wasm32, 740, WasmOpcodes.I32Store)]
+    [InlineData(WasmTarget.Wasm64, 740, WasmOpcodes.I64Store)]
+    public void StoresTheTypeObjectCacheInItsWordWhenThereIsOne(WasmTarget target, int word, byte store)
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+        var addresses = new RecordingAddressEmitter();
+        var code = new GeneratedFunctionWriterFactory().Create();
+        var plan = TestRuntimeInitialization.Create(512);
+
+        new InitializerHarness(
+            new FixedStaticDataLayout(0) { TypeObjectCacheAddress = new(ProgramNumberKind.TypeObjectCache, word) },
+            imports,
+            addresses,
+            new RecordingRuntimeCoreInitializer(),
+            WasmTargetLayout.For(target)).Initialize(
+                new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer),
+                plan);
+
+        var instructions = writer.ToInstructions().ToArray();
+        var cache = Array.IndexOf(instructions, WasmInstruction.WithOperand(
+            WasmOpcodes.Call,
+            WasmInstructionOperand.Unsigned(
+                (uint)imports.Resolve(RuntimeImportSymbol.TypeObjectCache, plan.RuntimeImportSelection))));
+        Assert.Equal(word != 0, cache >= 0);
+        Assert.Equal(word != 0, addresses.Constants.Contains(740));
+        if (word != 0)
+        {
+            Assert.Equal(store, instructions[cache + 1].Opcode);
+        }
+    }
+
+    [Fact]
+    public void RegistersEveryTypeAndEveryStaticRootThroughOneTableCallEach()
+    {
+        var staticData = new FixedStaticDataLayout(200) { TypeTableAddress = new(ProgramNumberKind.TypeTable, 300) };
         var imports = new RecordingRuntimeImportResolver();
         var addresses = new RecordingAddressEmitter();
         var core = new RecordingRuntimeCoreInitializer();
@@ -121,11 +222,25 @@ public sealed class RuntimeInitializerFunctionEmitterTests
 
         Assert.Equal(512, core.StaticDataEnd);
         Assert.Single(imports.Symbols, symbol => symbol == RuntimeImportSymbol.RegisterTypes);
-        Assert.Equal(2, imports.Symbols.Count(symbol =>
-            symbol == RuntimeImportSymbol.RegisterStaticRoot));
+        Assert.Single(imports.Symbols, symbol => symbol == RuntimeImportSymbol.RegisterStaticRoots);
         Assert.Contains(300, addresses.Constants);
         Assert.Contains(200, addresses.Constants);
-        Assert.Contains(204, addresses.Constants);
+    }
+
+    [Fact]
+    public void AProgramWithoutStaticRootsRegistersNone()
+    {
+        var imports = new RecordingRuntimeImportResolver();
+
+        new InitializerHarness(
+            new FixedStaticDataLayout(0),
+            imports,
+            new RecordingAddressEmitter(),
+            new RecordingRuntimeCoreInitializer()).Initialize(
+                new GeneratedFunctionWriterFactory().Create(),
+                TestRuntimeInitialization.Create(512));
+
+        Assert.DoesNotContain(RuntimeImportSymbol.RegisterStaticRoots, imports.Symbols);
     }
 
     [Fact]
@@ -148,7 +263,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
             code.Snapshots,
             instructionWriter);
         new InitializerHarness(
-            new FixedStaticDataLayout([]),
+            new FixedStaticDataLayout(0),
             imports,
             addresses,
             new RecordingRuntimeCoreInitializer()).Initialize(
@@ -198,7 +313,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         var addresses = new RecordingAddressEmitter();
         var code = new GeneratedFunctionWriterFactory().Create();
         new InitializerHarness(
-            new FixedStaticDataLayout([]),
+            new FixedStaticDataLayout(0),
             WasmRuntimeImports.CreateCatalog(),
             addresses,
             new RecordingRuntimeCoreInitializer(),
@@ -229,15 +344,18 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         var plan = TestRuntimeInitialization.Create(512) with
         {
             ModuleInitializers = [new ModuleInitializerCall(256, 37)],
+            TypeCapacity = 4099,
         };
+        var core = new RecordingRuntimeCoreInitializer();
 
         new InitializerHarness(
-            new FixedStaticDataLayout([]),
+            new FixedStaticDataLayout(0),
             WasmRuntimeImports.CreateCatalog(),
             addresses,
-            new RecordingRuntimeCoreInitializer()).Initialize(recordingCode, plan);
+            core).Initialize(recordingCode, plan);
         var instructions = instructionWriter.ToInstructions();
 
+        Assert.Equal(4099, core.TypeCapacity);
         Assert.DoesNotContain(256, addresses.Constants);
         Assert.DoesNotContain(instructions, instruction =>
             instruction.Opcode == WasmOpcodes.Call &&
@@ -265,7 +383,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         };
 
         new InitializerHarness(
-            new FixedStaticDataLayout([200]),
+            new FixedStaticDataLayout(200),
             imports,
             new AddressInstructionEmitter(layouts),
             new RecordingRuntimeCoreInitializer()).Initialize(recordingCode, plan);
@@ -274,12 +392,11 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         var rootRegistration = Enumerable.Range(0, instructions.Length).Single(index =>
             instructions[index].Opcode == WasmOpcodes.Call &&
             instructions[index].Operand.UnsignedValue == (uint)imports.Resolve(
-                RuntimeImportSymbol.RegisterStaticRoot));
+                RuntimeImportSymbol.RegisterStaticRoots));
         var readinessStore = Enumerable.Range(0, instructions.Length).Single(index =>
             instructions[index].Opcode == WasmOpcodes.I32Store);
 
         Assert.True(rootRegistration < readinessStore);
-        Assert.DoesNotContain(instructions, instruction => instruction.Opcode == WasmOpcodes.If);
         Assert.Equal(WasmOpcodes.I32Constant, instructions[readinessStore - 1].Opcode);
         Assert.Equal(1, instructions[readinessStore - 1].Operand.SignedValue);
         var address = instructions[readinessStore - 2];
@@ -298,69 +415,31 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         }
     }
 
-    [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void PlannedStateRegistrationGuardLimitsRegistrationsToTheFirstEntry(
-        WasmTarget target)
+    // A component's instantiation and its entry point both call this function, as does each call of an export.
+    [Fact]
+    public void EverythingAfterTheRuntimeCoreRunsOnlyWhenThatCallInitializedIt()
     {
         var code = new GeneratedFunctionWriterFactory().Create();
         var writer = new EmitterTestSupport.RecordingInstructionWriter();
-        var recordingCode = new GeneratedFunctionWriterLease(
-            code.Bytes,
-            code.Snapshots,
-            writer);
-        var imports = WasmRuntimeImports.CreateCatalog();
-        var plan = TestRuntimeInitialization.Create(512) with
-        {
-            StateRegistrationGuardAddress = 320,
-            NativeCallbackReadinessAddress = 300,
-        };
+        var core = new RecordingRuntimeCoreInitializer();
 
         new InitializerHarness(
-            new FixedStaticDataLayout([200, 204]) { TypeTableAddress = 280 },
-            imports,
-            new AddressInstructionEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target))),
-            new RecordingRuntimeCoreInitializer()).Initialize(recordingCode, plan);
+            new FixedStaticDataLayout(200) { TypeTableAddress = new(ProgramNumberKind.TypeTable, 280) },
+            WasmRuntimeImports.CreateCatalog(),
+            new RecordingAddressEmitter(),
+            core).Initialize(
+                new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer),
+                TestRuntimeInitialization.Create(512) with { NativeCallbackReadinessAddress = 300 });
 
+        // The core initializer, which the test's double leaves out, puts the condition on the stack.
         var instructions = writer.ToInstructions();
-        int IndexOf(Func<WasmInstruction, bool> predicate) =>
-            Enumerable.Range(0, instructions.Length).Single(index => predicate(instructions[index]));
-        int[] CallsTo(RuntimeImportSymbol symbol) =>
-        [
-            .. Enumerable.Range(0, instructions.Length).Where(index =>
-                instructions[index].Opcode == WasmOpcodes.Call &&
-                instructions[index].Operand.UnsignedValue == (uint)imports.Resolve(symbol)),
-        ];
-        bool IsAddress(WasmInstruction instruction, int value) => target == WasmTarget.Wasm32
-            ? instruction.Opcode == WasmOpcodes.I32Constant && instruction.Operand.SignedValue == value
-            : instruction.Opcode == WasmOpcodes.I64Constant && instruction.Operand.Signed64Value == value;
-
-        var load = IndexOf(instruction => instruction.Opcode == WasmOpcodes.I32Load);
-        var guardIf = IndexOf(instruction => instruction.Opcode == WasmOpcodes.If);
-        var ends = Enumerable.Range(0, instructions.Length)
-            .Where(index => instructions[index].Opcode == WasmOpcodes.End)
-            .ToArray();
-        Assert.Equal([instructions.Length - 1], ends[1..]);
-        var guardEnd = ends[0];
-        var stores = Enumerable.Range(0, instructions.Length)
-            .Where(index => instructions[index].Opcode == WasmOpcodes.I32Store)
-            .ToArray();
-        var registrations = CallsTo(RuntimeImportSymbol.RegisterTypes)
-            .Concat(CallsTo(RuntimeImportSymbol.RegisterStaticRoot))
-            .ToArray();
-
-        Assert.True(IsAddress(instructions[load - 1], 320));
-        Assert.Equal(WasmOpcodes.I32EqualZero, instructions[load + 1].Opcode);
-        Assert.Equal(load + 2, guardIf);
-        Assert.Equal(3, registrations.Length);
-        Assert.All(registrations, index => Assert.InRange(index, guardIf + 1, stores[0] - 1));
-        Assert.Equal(2, stores.Length);
-        Assert.True(IsAddress(instructions[stores[0] - 2], 320));
-        Assert.Equal(1, instructions[stores[0] - 1].Operand.SignedValue);
-        Assert.Equal(stores[0] + 1, guardEnd);
-        Assert.True(IsAddress(instructions[stores[1] - 2], 300));
-        Assert.True(guardEnd < stores[1]);
+        Assert.Equal(512, core.StaticDataEnd);
+        Assert.Equal(WasmOpcodes.If, instructions[0].Opcode);
+        Assert.Equal(1, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.If));
+        Assert.Equal([WasmOpcodes.End, WasmOpcodes.End], instructions[^2..].Select(instruction => instruction.Opcode));
+        Assert.Equal(2, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.End));
+        Assert.Equal(2, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.Call));
+        Assert.Equal(1, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.I32Store));
     }
 
     private static byte[] Emit(
@@ -406,15 +485,16 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         public GeneratedFunctionWriterLease Create() => code;
     }
 
-    private sealed class FixedStaticDataLayout(ImmutableArray<int> roots) : IStaticDataLayout
+    private sealed class FixedStaticDataLayout(int rootTable) : IStaticDataLayout
     {
         public int StaticDataEnd => 0;
-        public ImmutableArray<int> StaticRootAddresses => roots;
+        public int StaticRootTableAddress => rootTable;
         public ImmutableArray<DataSegment> DataSegments => [];
-        public int TypeTableAddress { get; init; }
-        public int TypeObjectTableAddress { get; init; }
-        public int TypeObjectCount { get; init; }
-        public int TypeObjectSize { get; init; }
+        public ProgramNumber TypeTableAddress { get; init; }
+        public ImmutableArray<TypeObjectRun> TypeObjectRuns { get; init; } = [];
+        public ProgramNumber TypeObjectCacheAddress { get; init; }
+        public int SharedArrayTargetsAddress { get; init; }
+        public int SharedArrayTargetCount { get; init; }
 
         public StringLayout GetStringLayout(string value) =>
             throw new NotSupportedException();
@@ -438,6 +518,8 @@ public sealed class RuntimeInitializerFunctionEmitterTests
 
     private sealed class RecordingAddressEmitter : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
 
         public void Emit(IWasmInstructionWriter code, int constant) =>
@@ -451,7 +533,9 @@ public sealed class RuntimeInitializerFunctionEmitterTests
     {
         public int? StaticDataEnd { get; private set; }
 
-        public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd) =>
-            StaticDataEnd = staticDataEnd;
+        public int? TypeCapacity { get; private set; }
+
+        public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, int? typeCapacity) =>
+            (StaticDataEnd, TypeCapacity) = (staticDataEnd, typeCapacity);
     }
 }

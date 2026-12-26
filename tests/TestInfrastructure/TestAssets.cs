@@ -36,7 +36,7 @@ public sealed class TestAssets : IDisposable
     public string CoreLib { get; }
 
     // CoreLib and NetWasm.App's assemblies: what a fixture compiled through the Roslyn API references.
-    public IReadOnlyList<string> Framework => [CoreLib, .. FrameworkAssemblies(Root)];
+    public IReadOnlyList<string> Framework => [CoreLib, .. FrameworkReferences(Root)];
     public string Library { get; }
     public string Application { get; }
 
@@ -88,22 +88,23 @@ public sealed class TestAssets : IDisposable
 
     // Embeds the given files as manifest resources under the given names, as an ILLink.Substitutions.xml is.
     public string CompileSourceWithResources(
-        string assemblyName, string source, IReadOnlyList<(string Path, string Name)> resources)
+        string assemblyName, string source, IReadOnlyList<(string Path, string Name)> resources, bool optimize = false)
     {
         var sourcePath = Path.Combine(Directory, assemblyName + ".cs");
         var output = Path.Combine(Directory, assemblyName + ".dll");
         File.WriteAllText(sourcePath, source);
-        Compile(Root, CoreLib, output, [sourcePath], allowUnsafe: false, optimize: false, [], resources: resources);
+        Compile(Root, CoreLib, output, [sourcePath], allowUnsafe: false, optimize, [], resources: resources);
         return output;
     }
 
     // Runs the given analyzers, such as source generators, as a consumer build does.
-    public string CompileSourceWithAnalyzers(string assemblyName, string source, IReadOnlyList<string> analyzers)
+    public string CompileSourceWithAnalyzers(
+        string assemblyName, string source, IReadOnlyList<string> analyzers, bool optimize = false)
     {
         var sourcePath = Path.Combine(Directory, assemblyName + ".cs");
         var output = Path.Combine(Directory, assemblyName + ".dll");
         File.WriteAllText(sourcePath, source);
-        Compile(Root, CoreLib, output, [sourcePath], allowUnsafe: false, optimize: false, [], analyzers: analyzers);
+        Compile(Root, CoreLib, output, [sourcePath], allowUnsafe: false, optimize, [], analyzers: analyzers);
         return output;
     }
 
@@ -118,6 +119,16 @@ public sealed class TestAssets : IDisposable
             optimize,
             sourceLinkJson: null,
             references);
+
+    // Compiles the files under their own names, as a project's.
+    public string CompileFilesWithPortablePdb(string assemblyName, bool optimize, params (string Name, string Source)[] files)
+    {
+        var output = Path.Combine(Directory, assemblyName + ".dll");
+        string[] paths = [.. files.Select(file => Path.Combine(Directory, file.Name))];
+        foreach (var (path, file) in paths.Zip(files)) File.WriteAllText(path, file.Source);
+        Compile(Root, CoreLib, output, paths, allowUnsafe: false, optimize, [], emitPortablePdb: true);
+        return output;
+    }
 
     public string CompileSourceWithPortablePdbAndSourceLink(
         string assemblyName,
@@ -400,6 +411,16 @@ public sealed class TestAssets : IDisposable
         return output;
     }
 
+    // Compiles source that declares its own System types, or references the assembly that does (-nostdlib).
+    public string CompileSourceWithoutCoreLib(string assemblyName, string source, params string[] references)
+    {
+        var sourcePath = Path.Combine(Directory, assemblyName + ".cs");
+        var output = Path.Combine(Directory, assemblyName + ".dll");
+        File.WriteAllText(sourcePath, source);
+        Compile(Root, null, output, [sourcePath], allowUnsafe: true, optimize: true, references: references);
+        return output;
+    }
+
     private string CompileSourceCore(
         string assemblyName,
         string source,
@@ -555,7 +576,7 @@ public sealed class TestAssets : IDisposable
         if (frameworkReferences && coreLib is not null && Path.GetFileName(coreLib) == "NetWasm.CoreLib.dll")
         {
             var explicitNames = references.Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.Ordinal);
-            foreach (var framework in FrameworkAssemblies(root).Where(path => !explicitNames.Contains(Path.GetFileNameWithoutExtension(path))))
+            foreach (var framework in FrameworkReferences(root).Where(path => !explicitNames.Contains(Path.GetFileNameWithoutExtension(path))))
             {
                 start.ArgumentList.Add("-reference:" + framework);
             }
@@ -597,22 +618,29 @@ public sealed class TestAssets : IDisposable
     public static string StandardFacade(string root) =>
         Path.Combine(root, "src", "NetWasm.App.Ref", "bin", "Release", "net10.0", "standard-facade", "netstandard.dll");
 
-    // NetWasm.App's assemblies, as src/NetWasm.App.Runtime collects them: fixtures compile against them as an
-    // application compiles against the framework.
-    public static IReadOnlyList<string> FrameworkAssemblies(string root)
-    {
-        var directory = Path.Combine(root, "src", "NetWasm.App.Runtime", "bin", "Release", "net10.0", "framework");
-        return System.IO.Directory.Exists(directory)
+    // NetWasm.App's assemblies, as src/NetWasm.App.Runtime collects them.
+    public static IReadOnlyList<string> FrameworkAssemblies(string root) =>
+        AssembliesIn(Path.Combine(root, "src", "NetWasm.App.Runtime", "bin", "Release", "net10.0", "framework"));
+
+    // NetWasm.App.Ref's framework facades, which its build generates: .NET's names for the assemblies NetWasm.App does not
+    // ship, each forwarding to CoreLib or the library that owns the type.
+    public static IReadOnlyList<string> FrameworkFacades(string root) =>
+        AssembliesIn(Path.Combine(root, "src", "NetWasm.App.Ref", "bin", "Release", "net10.0", "framework-facades"));
+
+    // What an application compiles against.
+    public static IReadOnlyList<string> FrameworkReferences(string root) => [.. FrameworkAssemblies(root), .. FrameworkFacades(root)];
+
+    private static IReadOnlyList<string> AssembliesIn(string directory) =>
+        System.IO.Directory.Exists(directory)
             ? [.. System.IO.Directory.GetFiles(directory, "*.dll").Order(StringComparer.Ordinal)]
             : [];
-    }
 
     // The references a compile needs: the given ones, plus each NetWasm.App assembly they reach, as the SDK
     // passes the framework's assemblies with an application's own.
     public static IReadOnlyList<string> WithFrameworkReferences(string entryAssembly, IEnumerable<string> references)
     {
         var result = references.ToList();
-        var framework = FrameworkAssemblies(FindRepositoryRoot())
+        var framework = FrameworkReferences(FindRepositoryRoot())
             .ToDictionary(path => Path.GetFileNameWithoutExtension(path)!, StringComparer.Ordinal);
         var present = result.Select(path => Path.GetFileNameWithoutExtension(path)!).ToHashSet(StringComparer.Ordinal);
         var pending = new Queue<string>([entryAssembly, .. result]);

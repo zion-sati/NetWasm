@@ -56,15 +56,17 @@ MAX_CLOSURE_EXPANDED_BYTES = 1_000_000_000
 MAX_PATCH_INPUT_BYTES = 16_000_000
 PATCH_SCHEMA_VERSION = 2
 PATCH_PROVENANCE_NAME = "patch-provenance.json"
-# The patched bindgen module, the bindings generated beside it and jco-transpile's compiled API are built together:
-# the module's results and the code that reads them change together, so all three are replaced or none.
+# The patched bindgen's core modules and the bindings that instantiate them are one build: the compiler decides the
+# order of the modules' imports, so all are replaced or none.
 BINDGEN_PATCH_TARGETS = (
     "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm",
-    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.js",
-    "node_modules/@bytecodealliance/jco-transpile/dist/transpile.js",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core2.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core3.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core4.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component-instantiation.js",
 )
-PATCHED_JCO_VERSION = "1.41.0+netwasm.7"
-UPSTREAM_JCO_VERSION = "1.41.0"
+PATCHED_JCO_VERSION = "1.44.0+netwasm.1"
+UPSTREAM_JCO_VERSION = "1.44.0"
 ACCEPTED_INVOCATION = [
     "transpile",
     "<component>",

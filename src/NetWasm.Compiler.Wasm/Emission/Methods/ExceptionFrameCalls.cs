@@ -97,14 +97,7 @@ internal sealed class ExceptionFrameCallEmitter(
     private void Clauses(IWasmInstructionWriter code, ExceptionFrameRequest request)
     {
         var metadata = Metadata(request);
-        if (layouts.Target.UsesMemory64)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(metadata.Address)));
-        }
-        else
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(metadata.Address)));
-        }
+        code.Write(WasmInstruction.Constant(metadata.Address, layouts.Target.UsesMemory64));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(metadata.ClauseCount)));
     }
 

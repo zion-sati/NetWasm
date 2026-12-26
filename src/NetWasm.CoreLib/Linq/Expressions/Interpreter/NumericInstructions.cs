@@ -475,6 +475,8 @@ namespace System.Linq.Expressions.Interpreter
 
         private object Convert(object value) => _from switch
         {
+            TypeCode.Boolean => ConvertInt32((bool)value ? 1 : 0),
+            TypeCode.Char => ConvertInt32((char)value),
             TypeCode.SByte => ConvertInt32((sbyte)value),
             TypeCode.Byte => ConvertInt32((byte)value),
             TypeCode.Int16 => ConvertInt32((short)value),
@@ -494,6 +496,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -515,6 +518,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -536,6 +540,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -557,6 +562,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -574,6 +580,8 @@ namespace System.Linq.Expressions.Interpreter
 
         private object ConvertChecked(object value) => _from switch
         {
+            TypeCode.Boolean => ConvertInt32Checked((bool)value ? 1 : 0),
+            TypeCode.Char => ConvertInt32Checked((char)value),
             TypeCode.SByte => ConvertInt32Checked((sbyte)value),
             TypeCode.Byte => ConvertInt32Checked((byte)value),
             TypeCode.Int16 => ConvertInt32Checked((short)value),
@@ -593,6 +601,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -614,6 +623,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -635,6 +645,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,
@@ -656,6 +667,7 @@ namespace System.Linq.Expressions.Interpreter
             {
                 return _to switch
                 {
+                    TypeCode.Char => (object)(char)value,
                     TypeCode.SByte => (object)(sbyte)value,
                     TypeCode.Byte => (object)(byte)value,
                     TypeCode.Int16 => (object)(short)value,

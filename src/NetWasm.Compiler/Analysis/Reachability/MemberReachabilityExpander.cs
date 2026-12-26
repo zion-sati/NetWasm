@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
+using NetWasm.Compiler.Analysis.Reachability.Expansion;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
@@ -20,8 +21,7 @@ internal sealed class MemberReachabilityExpander(
     IMemberDescriptorPlanner memberDescriptors,
     IMemberExecutionDemandClassifier memberExecutionDemands,
     IMemberExecutionPlanner memberExecutions,
-    IDispatchTargetResolver dispatchTargets,
-    IDispatchTargetBodyClassifier dispatchTargetBodies) : IMemberReachabilityExpander
+    IMemberDispatchTargetExpander dispatchTargets) : IMemberReachabilityExpander
 {
     private readonly IMemberDescriptorPlanner _memberDescriptors = memberDescriptors ??
         throw new ArgumentNullException(nameof(memberDescriptors));
@@ -29,10 +29,8 @@ internal sealed class MemberReachabilityExpander(
         throw new ArgumentNullException(nameof(memberExecutionDemands));
     private readonly IMemberExecutionPlanner _memberExecutions = memberExecutions ??
         throw new ArgumentNullException(nameof(memberExecutions));
-    private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ??
+    private readonly IMemberDispatchTargetExpander _dispatchTargets = dispatchTargets ??
         throw new ArgumentNullException(nameof(dispatchTargets));
-    private readonly IDispatchTargetBodyClassifier _dispatchTargetBodies = dispatchTargetBodies ??
-        throw new ArgumentNullException(nameof(dispatchTargetBodies));
 
     public void Expand(ReachabilitySession session)
     {
@@ -113,22 +111,9 @@ internal sealed class MemberReachabilityExpander(
             }
             else
             {
-                var targets = session.State.AllocatedTypes
-                    .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)
-                    .Select(type => _dispatchTargets.Resolve(method, type))
-                    .Where(target => target is not null && _dispatchTargetBodies.RunsAsBody(target.Method))
-                    .Select(target => target!)
-                    .DistinctBy(target => (
-                        target.ReceiverType.CanonicalName,
-                        target.Method.CanonicalName))
-                    .ToImmutableArray();
-                foreach (var target in targets)
-                {
-                    session.VisitGenerated(CilOperation.CallVirtual, target.Method);
-                }
                 plannedExecutions[pair.Key] = execution with
                 {
-                    Targets = targets,
+                    Targets = _dispatchTargets.Expand(session, method),
                 };
             }
             foreach (var parameter in method.Signature.ParameterSignatureTypes)

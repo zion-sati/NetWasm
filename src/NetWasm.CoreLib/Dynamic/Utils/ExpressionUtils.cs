@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 // NetWasm adaptation: the subset the ported expression types use. TryQuote delegates to NetWasm's
-// existing ExpressionValidation.TryQuote, so lambdas quote the same way through ported and existing
+// existing ExpressionValidation.QuoteLambda, so lambdas quote the same way through ported and existing
 // factories; parameters are read with MethodBase.GetParameters().
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -154,7 +154,12 @@ namespace System.Dynamic.Utils
             // We used to allow quoting of any expression, but the behavior of
             // quote (produce a new tree closed over parameter values), only
             // works consistently for lambdas
-            return ExpressionValidation.TryQuote(parameterType, ref argument);
+            if (ExpressionValidation.QuoteLambda(parameterType, argument) is { } quoted)
+            {
+                argument = quoted;
+                return true;
+            }
+            return false;
         }
 
         internal static ParameterInfo[] GetParametersForValidation(MethodBase method, ExpressionType nodeKind)

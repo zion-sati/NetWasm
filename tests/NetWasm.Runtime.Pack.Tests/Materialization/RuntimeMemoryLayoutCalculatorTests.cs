@@ -40,13 +40,13 @@ public sealed class RuntimeMemoryLayoutCalculatorTests
         var result = new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(
             RuntimePackTestData.Target("wasm32"),
             65_536,
-            16,
+            65_540,
             0,
             1_048_576));
 
-        Assert.Equal(16, result.RuntimeGlobalBase);
-        Assert.Equal(91_984, result.HeapBase);
-        Assert.Equal(131_072, result.InitialMemorySizeBytes);
+        Assert.Equal(65_552, result.RuntimeGlobalBase);
+        Assert.Equal(157_520, result.HeapBase);
+        Assert.Equal(196_608, result.InitialMemorySizeBytes);
         Assert.Equal(1_048_576, result.MaximumMemorySizeBytes);
     }
 
@@ -56,24 +56,24 @@ public sealed class RuntimeMemoryLayoutCalculatorTests
     public void AGlobalBaseAlignmentThatDoesNotFitTheInitialMemoryIsNotAskedFor()
     {
         var calculator = new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder());
-        var request = new RuntimeMemoryLayoutRequest(RuntimePackTestData.Target("wasm32"), 65_536, 16, 0, 1_048_576)
+        var request = new RuntimeMemoryLayoutRequest(RuntimePackTestData.Target("wasm32"), 65_536, 65_540, 0, 1_048_576)
         {
             GlobalBaseAlignmentBytes = 65_536,
         };
-        Assert.Equal(65_536, calculator.Calculate(request).RuntimeGlobalBase);
+        Assert.Equal(131_072, calculator.Calculate(request).RuntimeGlobalBase);
 
-        var tight = calculator.Calculate(request with { MaximumMemorySizeBytes = 131_072 });
-        Assert.Equal(16, tight.RuntimeGlobalBase);
-        Assert.Equal(131_072, tight.InitialMemorySizeBytes);
+        var tight = calculator.Calculate(request with { MaximumMemorySizeBytes = 196_608 });
+        Assert.Equal(65_552, tight.RuntimeGlobalBase);
+        Assert.Equal(196_608, tight.InitialMemorySizeBytes);
     }
 
     [Theory]
-    [InlineData(-1L, 65_536L, null, null)]
-    [InlineData(0L, 0L, null, null)]
-    [InlineData(0L, 65_536L, -1L, null)]
-    [InlineData(0L, 65_536L, null, 0L)]
-    [InlineData(0L, 65_536L, null, 65_537L)]
-    [InlineData(0L, 65_536L, null, 2_147_549_184L)]
+    [InlineData(65_535L, 65_536L, null, null)]
+    [InlineData(65_536L, 0L, null, null)]
+    [InlineData(65_536L, 65_536L, -1L, null)]
+    [InlineData(65_536L, 65_536L, null, 0L)]
+    [InlineData(65_536L, 65_536L, null, 65_537L)]
+    [InlineData(65_536L, 65_536L, null, 2_147_549_184L)]
     public void RejectsInvalidRequests(
         long staticDataEnd,
         long pageSize,

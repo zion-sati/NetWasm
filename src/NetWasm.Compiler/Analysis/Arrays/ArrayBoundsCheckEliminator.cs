@@ -14,12 +14,14 @@ internal sealed class ArrayBoundsCheckEliminator(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IArrayBoundsCheckEliminationPlanner planner,
+    GuardedIndexes.IGuardedElementAccessFinder guarded,
     bool enabled,
     IArrayLoopVersioner? versioner = null) : IArrayBoundsCheckEliminator
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IArrayBoundsCheckEliminationPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+    private readonly GuardedIndexes.IGuardedElementAccessFinder _guarded = guarded ?? throw new ArgumentNullException(nameof(guarded));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -29,19 +31,27 @@ internal sealed class ArrayBoundsCheckEliminator(
         // A loop whose checks a test before it can prove runs a copy without them when the test passes.
         var (versioned, held) = versioner?.Version(clean) ?? (clean, ImmutableHashSet<int>.Empty);
         clean = versioned;
-        var proven = _planner.Plan(_stacks.Validate(_graphs.Build(clean))).Union(held);
+        var validated = _stacks.Validate(_graphs.Build(clean));
+        var proven = _planner.Plan(validated).Union(held);
         // A proven index check's branch goes one way, so its operands are
         // dropped and the throw it skips is unreachable; the element accesses'
         // proof then describes the folded body.
         if (Checks(clean, proven).Any())
         {
             clean = Fold(clean, proven);
-            proven = _planner.Plan(_stacks.Validate(_graphs.Build(clean)));
+            validated = _stacks.Validate(_graphs.Build(clean));
+            proven = _planner.Plan(validated);
         }
-        var accesses = proven.Except(Checks(clean, proven));
+        var guardedAccesses = _guarded.Find(validated, proven);
+        var accesses = proven.Except(Checks(clean, proven)).Union(guardedAccesses.Select(static access => access.Offset));
         return accesses.IsEmpty ? clean : clean with
         {
-            ArrayBoundsProof = new(clean.Instructions, clean.Locals, clean.LocalSignatureTypes, accesses),
+            ArrayBoundsProof = new(clean.Instructions, clean.Locals, clean.LocalSignatureTypes, accesses)
+            {
+                IndexOffsets = guardedAccesses
+                    .Where(static access => access is { ElementOffset: > 0, Index.IsArgument: false })
+                    .ToImmutableDictionary(static access => access.Offset, static access => new ArrayIndexOffset(access.Index.Index, access.ElementOffset)),
+            },
         };
     }
 

@@ -11,9 +11,11 @@ internal sealed class ImplicitExceptionDiscoveryFactory : IImplicitExceptionDisc
     public IImplicitExceptionDiscovery Create(
         IMethodRepository methods,
         ISymbolFormatter symbols,
-        IRuntimeIntrinsicRegistry intrinsics) =>
-        new ImplicitExceptionDiscovery(
+        IRuntimeIntrinsicRegistry intrinsics,
+        bool failedChecksTrap) => failedChecksTrap
+        ? new TrappingCheckDiscovery()
+        : new ImplicitExceptionDiscovery(
             methods,
             symbols,
-            new RuntimeIntrinsicExceptionRequirementProvider(intrinsics));
+            new RuntimeIntrinsicExceptionRequirementProvider(intrinsics), new VectorCallClassifier());
 }

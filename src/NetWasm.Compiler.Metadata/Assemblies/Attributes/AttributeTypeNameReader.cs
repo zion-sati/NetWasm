@@ -34,7 +34,7 @@ internal sealed class AttributeTypeNameReader : IAttributeTypeNameReader
 
     private string DefinitionName(MetadataReader reader, TypeDefinitionHandle handle)
     {
-        var (typeNamespace, name) = _definitions.Read(reader, handle);
+        var (typeNamespace, name) = _definitions.Read(reader, DefinitionNames.Image, handle);
         return Qualify(typeNamespace, name);
     }
 

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -78,7 +78,11 @@ public sealed class UnitQueryKindTests
             public static int Run(int input) =>
                 Dispatch(input) + Boxes(input) + Arrays(input) + Enums(input) + Types(input) + Statics() +
                 References() + Delegates(input) + Pointers(input) + Exceptions(input) + Filtered(input) +
-                Quietly(input) + Anchored(input) + Resources() + RuntimeData(input);
+                Quietly(input) + Anchored(input) + Resources() + RuntimeData(input) + Interned(input);
+
+            // Where the program's string literals lie.
+            private static int Interned(int input) =>
+                string.IsInterned(new string('t', input & 1) + "ext") is null ? 0 : 1;
 
             private static int Dispatch(int input)
             {
@@ -265,20 +269,21 @@ public sealed class UnitQueryKindTests
         asked.UnionWith(Asked(assets, handles, "MemberHandles.EntryPoint", target));
         asked.UnionWith(Asked(assets, assets.CompileOptimizedSource("UnitBase", CompiledUnitRestoreTests.BaseSource),
             "EntryPoint", target));
+        asked.UnionWith(Asked(assets, assets.CompileOptimizedUnsafeSource("UnitPlanned", PlanNamedProgram.Source()), "EntryPoint", target));
 
         var missing = Enum.GetValues<UnitQueryKind>().Where(kind => !asked.Contains(kind) && !Unasked.Contains(kind)).ToArray();
         Assert.True(missing.Length == 0, "never asked: " + string.Join(", ", missing));
         Assert.False(asked.Overlaps(Unasked), "asked a kind listed as unasked: " + string.Join(", ", asked.Intersect(Unasked)));
     }
 
-    // Kinds no body of these programs asks: the whole program's static data, root addresses
+    // Kinds no body of these programs asks: the whole program's static data, root table
     // and data segments, which module code reads; a method's
     // root map, which only a filter funclet reads, of a method kept only when its filters
     // capture nothing; and a definition's object layout, which a construction asks only when
     // it names its constructor by definition. A unit still records them when a body asks.
     private static readonly HashSet<UnitQueryKind> Unasked =
     [
-        UnitQueryKind.StaticDataEnd, UnitQueryKind.StaticRootAddresses, UnitQueryKind.DataSegments,
+        UnitQueryKind.StaticDataEnd, UnitQueryKind.StaticRootTable, UnitQueryKind.DataSegments,
         UnitQueryKind.RootMap, UnitQueryKind.ObjectLayoutOfDefinition,
     ];
 
@@ -316,7 +321,7 @@ public sealed class UnitQueryKindTests
         (UnitQueryKind Kind, object Value)[] answers =
         [
             (UnitQueryKind.StaticDataEnd, layouts.StaticDataEnd),
-            (UnitQueryKind.StaticRootAddresses, layouts.StaticRootAddresses),
+            (UnitQueryKind.StaticRootTable, layouts.StaticData.StaticRootTableAddress),
             (UnitQueryKind.DataSegments, layouts.DataSegments),
             (UnitQueryKind.RootMap, new UnitLookup<MethodRootMap>(true, rootMap)),
             (UnitQueryKind.RootMap, new UnitLookup<MethodRootMap>(false, null)),
@@ -325,9 +330,9 @@ public sealed class UnitQueryKindTests
         Assert.Equal(Unasked, answers.Select(answer => answer.Kind).ToHashSet());
         foreach (var (kind, value) in answers)
         {
-            var bytes = UnitAnswerCodec.Encode(kind, "", value);
+            var bytes = WholeUnitAnswers.Encode(kind, "", value);
             Assert.NotNull(bytes);
-            Assert.Equal(bytes, UnitAnswerCodec.Encode(kind, "", UnitAnswerCodec.Decode(kind, "", bytes, methods, fields)));
+            Assert.Equal(bytes, WholeUnitAnswers.Encode(kind, "", UnitAnswerCodec.Decode(kind, "", bytes, methods, fields)));
         }
     }
 
@@ -344,7 +349,7 @@ public sealed class UnitQueryKindTests
             CompiledUnits = true,
         };
         using var provider = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
-        provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(provider, options);
 
         using var lease = provider.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath,
             options.ReferencePaths, options.ReferenceAssemblyAliases);
@@ -362,7 +367,7 @@ public sealed class UnitQueryKindTests
                 if (query.Value.IsEmpty) continue;
                 var key = query.Key.ToString();
                 var value = UnitAnswerCodec.Decode(query.Kind, key, query.Value, methods, fields);
-                var again = UnitAnswerCodec.Encode(query.Kind, key, value);
+                var again = WholeUnitAnswers.Encode(query.Kind, key, value);
                 Assert.True(again is not null && query.Value.SequenceEqual(again), $"{query.Kind} '{key}' reads back differently");
             }
         }

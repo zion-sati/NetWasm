@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -44,7 +45,7 @@ public sealed class FinalizationPlanBuilderTests
         Assert.False(plan.RequiresRuntime);
         Assert.False(plan.UsesExplicitFinalizationApi);
         Assert.Empty(plan.FinalizableTypeIds);
-        Assert.False(plan.FinalizableTypeIds.Contains(7));
+        Assert.False(plan.FinalizableTypeIds.Contains(Numbers.Type(7)));
     }
 
     [Fact]
@@ -69,9 +70,9 @@ public sealed class FinalizationPlanBuilderTests
 
         Assert.True(plan.RequiresRuntime);
         Assert.False(plan.UsesExplicitFinalizationApi);
-        Assert.Equal([7, 11], plan.FinalizableTypeIds.Order());
-        Assert.True(plan.FinalizableTypeIds.Contains(7));
-        Assert.True(plan.FinalizableTypeIds.Contains(11));
+        Assert.Equal([7, 11], plan.FinalizableTypeIds.Select(type => type.Value).Order());
+        Assert.True(plan.FinalizableTypeIds.Contains(Numbers.Type(7)));
+        Assert.True(plan.FinalizableTypeIds.Contains(Numbers.Type(11)));
     }
 
     [Theory]

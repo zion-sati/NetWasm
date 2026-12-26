@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace NetWasm.Sdk.Pack.Tests;
@@ -8,6 +9,14 @@ namespace NetWasm.Sdk.Pack.Tests;
 public sealed partial class SdkToolchainContractTests
 {
     private static readonly string[] RuntimeTargets = ["wasm32", "wasm64"];
+
+    // NWSDK060 and NWSDK109 are one failure that several tasks can find. The others each name two failures and shipped
+    // that way. A new failure takes a new code, not a place in this list.
+    private static readonly string[] SharedCodes =
+    [
+        "NWSDK003", "NWSDK031", "NWSDK040", "NWSDK041", "NWSDK042", "NWSDK043", "NWSDK044", "NWSDK060", "NWSDK069", "NWSDK079",
+        "NWSDK109",
+    ];
 
     [Fact]
     public void CompilerTaskCarriesPathMapIntoStackTraceIdentity()
@@ -102,6 +111,7 @@ public sealed partial class SdkToolchainContractTests
         Assert.Contains("NetWasmWasmToolsModulePath", source, StringComparison.Ordinal);
         Assert.Contains("NetWasmBinaryenWasmOptPath", source, StringComparison.Ordinal);
         Assert.Contains("NetWasmBinaryenWasmMergePath", source, StringComparison.Ordinal);
+        Assert.Contains("NetWasmBinaryenWasmCtorEvalPath", source, StringComparison.Ordinal);
         Assert.Contains("NetWasmJcoPath", source, StringComparison.Ordinal);
         Assert.Contains("NetWasmNodePath", source, StringComparison.Ordinal);
         Assert.Contains("$(NETWASM_NODE_PATH)", source, StringComparison.Ordinal);
@@ -192,7 +202,7 @@ public sealed partial class SdkToolchainContractTests
         // Issue #140: a browser project serves the site its staged publish writes.
         var browser = Assert.Single(runArguments, element => element.Value.Contains("netwasm-serve.mjs", StringComparison.Ordinal));
         Assert.Contains("--site", browser.Value, StringComparison.Ordinal);
-        Assert.Contains("$(_NetWasmSiteMapPath)", browser.Value, StringComparison.Ordinal);
+        Assert.Contains("$(NetWasmSiteMap)", browser.Value, StringComparison.Ordinal);
         Assert.Equal(2, runArguments.Length);
     }
 
@@ -221,6 +231,30 @@ public sealed partial class SdkToolchainContractTests
             Array.Empty<Microsoft.Build.Framework.ILogger>()));
         Assert.Equal([applicationName, "configured value", "semi;colon"],
             instance.GetItems("_NetWasmExecutionArgument").Select(item => item.EvaluatedInclude));
+    }
+
+    // Each generated host checks its id against its module's, and a raw program always has one: its local launcher.
+    [Theory]
+    [InlineData("Exe", "true", "", "", "7")]
+    [InlineData("Exe", "false", "", "", "")]
+    [InlineData("Library", "true", "jsexport", "true", "7")]
+    [InlineData("Library", "true", "jsexport", "", "")]
+    public void AModuleWithAGeneratedHostGetsItsInterfaceId(
+        string outputType, string raw, string workerKind, string generatedHost, string expected)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/developer/msbuild/2003";
+        var versions = LoadSdkTarget("NetWasm.Toolchain.targets").Descendants(ns + "_NetWasmModuleHostVersion");
+        var project = new XDocument(new XElement(ns + "Project", new XElement(ns + "PropertyGroup",
+            new XElement(ns + "OutputType", outputType),
+            new XElement(ns + "NetWasmRawWasm", raw),
+            new XElement(ns + "_NetWasmWorkerKind", workerKind),
+            new XElement(ns + "_NetWasmJavaScriptGeneratedHost", generatedHost),
+            new XElement(ns + "NetWasmHostingPackageVersion", "7"),
+            versions.Select(version => new XElement(version)))));
+        using var reader = project.CreateReader();
+        using var projects = new Microsoft.Build.Evaluation.ProjectCollection();
+        Assert.Equal(expected, new Microsoft.Build.Evaluation.Project(reader, null, null, projects)
+            .GetPropertyValue("_NetWasmModuleHostVersion"));
     }
 
     // A deployment carries the Node.js network providers its wasi:http and wasi:sockets imports
@@ -424,6 +458,7 @@ public sealed partial class SdkToolchainContractTests
         {
             FindSdkFile("Sdk.targets"),
             FindSdkFile("NetWasm.Toolchain.targets"),
+            FindSdkFile("NetWasm.Barebones.targets"),
             Path.Combine(
                 repositoryRoot,
                 "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"),
@@ -447,6 +482,54 @@ public sealed partial class SdkToolchainContractTests
         Assert.DoesNotContain(codes
             .GroupBy(code => code, StringComparer.Ordinal)
 , group => group.Count() > 1);
+    }
+
+    // The build tasks' codes and the targets' warnings too, which features written side by side can give the same number.
+    [Fact]
+    public void ABuildTaskAndTheTargetsShareNoNewDiagnosticCode()
+    {
+        var source = Path.Combine(FindRepositoryRoot(), "src");
+        string[] projects = ["NetWasm.Sdk", "NetWasm.Compiler.Tasks", "NetWasm.Hosting.Build", "NetWasm.Runtime.Pack"];
+        var uses = projects
+            .SelectMany(project => Directory.EnumerateFiles(Path.Combine(source, project), "*", SearchOption.AllDirectories))
+            .Where(static file => Path.GetExtension(file) is ".cs" or ".targets" &&
+                !file.Split(Path.DirectorySeparatorChar).Any(static part => part is "obj" or "bin"))
+            .SelectMany(static file => Regex
+                .Matches(File.ReadAllText(file), Path.GetExtension(file) == ".cs" ? "\"(NWSDK[0-9]{3})" : " Code=\"(NWSDK[0-9]{3})\"")
+                .Select(match => (Code: match.Groups[1].Value, File: Path.GetFileName(file))))
+            .Distinct();
+
+        Assert.Equal(
+            SharedCodes,
+            uses.GroupBy(static use => use.Code, StringComparer.Ordinal)
+                .Where(static group => group.Count() > 1)
+                .Select(static group => group.Key)
+                .Order(StringComparer.Ordinal));
+    }
+
+    // The package carries the barebones System library where the SDK looks for it, and its own path runs nwc and Node.js only.
+    [Fact]
+    public void BarebonesProjectsCompileAgainstThePackagesOwnSystemLibrary()
+    {
+        var root = FindRepositoryRoot();
+        var package = XDocument.Load(Path.Combine(root, "src/NetWasm.Sdk/NetWasm.Sdk.csproj"));
+        var targets = XDocument.Load(FindSdkFile("NetWasm.Barebones.targets"));
+        var ns = targets.Root!.Name.Namespace;
+
+        Assert.Contains(package.Descendants("None"), item => (string?)item.Attribute("PackagePath") == "barebones/NetWasm.CoreLib.dll");
+        Assert.Contains(package.Descendants("None"), item => (string?)item.Attribute("PackagePath") == "Sdk/NetWasm.Barebones.targets");
+        Assert.Contains(targets.Descendants(ns + "_NetWasmBarebonesLibrary"),
+            library => library.Value == "$(NetWasmSdkPackageRoot)/barebones/NetWasm.CoreLib.dll");
+        var compile = Assert.Single(targets.Descendants(ns + "NetWasmCompileTask"));
+        Assert.Equal("true", (string?)compile.Attribute("Barebones"));
+        Assert.Equal("true", (string?)compile.Attribute("CompileAsLibrary"));
+        Assert.Null(compile.Attribute("WitPath"));
+        // The program's archives, with those of the projects it references, are linked into its module and rebuild it.
+        Assert.Equal("@(NativeLibrary)", (string?)compile.Attribute("NativeLibraries"));
+        Assert.Contains("@(NativeLibrary)", (string?)compile.Parent!.Attribute("Inputs"), StringComparison.Ordinal);
+        Assert.Contains(targets.Descendants(ns + "Target"), target => (string?)target.Attribute("DependsOnTargets") == "NetWasmGetNativeLibraries"
+            && target.Elements(ns + "Error").Any(error => (string?)error.Attribute("Code") == "NWSDK122"));
+        Assert.Equal("$(NetWasmNodePath)", Assert.Single(targets.Descendants(ns + "RunCommand")).Value);
     }
 
     [Fact]
@@ -523,26 +606,21 @@ public sealed partial class SdkToolchainContractTests
             StringComparison.Ordinal);
     }
 
-    // MSBuild on .NET runs the compiler's and the runtime pack's .NET tasks in its own process: a
+    // MSBuild on .NET runs NetWasm's .NET tasks in its own process: a
     // task host of their own for each task cost a process start, many times in every build. MSBuild
     // on .NET Framework (Visual Studio's) cannot load them, so it, or a build that asks, keeps the
     // .NET task host.
     [Theory]
     [InlineData("src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets")]
     [InlineData("src/NetWasm.Runtime.Pack/buildTransitive/NetWasm.Runtime.Pack.targets")]
+    [InlineData("src/NetWasm.Hosting.Build/buildTransitive/NetWasm.Hosting.Build.targets")]
+    [InlineData("src/NetWasm.Sdk/Sdk/Sdk.targets")]
     public void BuildTasksRunInMsBuildOnDotNetAndInATaskHostElsewhere(string path)
     {
         var targetNamespace = XNamespace.Get(
             "http://schemas.microsoft.com/developer/msbuild/2003");
         var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), path));
-        var tasks = targets.Root!.Elements(targetNamespace + "UsingTask").ToArray();
-        Assert.NotEmpty(tasks);
-        Assert.All(tasks, task =>
-        {
-            Assert.Equal("$(_NetWasmBuildTaskFactory)", (string?)task.Attribute("TaskFactory"));
-            Assert.Equal("NET", (string?)task.Attribute("Runtime"));
-        });
-        var factory = Assert.Single(targets.Root.Elements(targetNamespace + "PropertyGroup")
+        var factory = Assert.Single(targets.Root!.Elements(targetNamespace + "PropertyGroup")
             .Elements(targetNamespace + "_NetWasmBuildTaskFactory"));
         Assert.Equal("TaskHostFactory", factory.Value);
         Assert.Equal("'$(MSBuildRuntimeType)' != 'Core' OR '$(NetWasmIsolateBuildTasks)' == 'true'",
@@ -607,6 +685,74 @@ public sealed partial class SdkToolchainContractTests
             (string?)item.Attribute("Remove") == "@(_NetWasmDisplacedProgramAssembly)");
         Assert.Contains(validation.Descendants(targetNamespace + "_NetWasmValidationManagedLinkReference"), item =>
             (string?)item.Attribute("Remove") == "@(_NetWasmDisplacedProgramAssembly)");
+    }
+
+    // A running app holds objects of an assembly after the edit that removes its last use, so hot-reload builds select what
+    // the build before selected as well.
+    [Fact]
+    public void HotReloadBuildsKeepTheFrameworkAssembliesOfTheBuildBefore()
+    {
+        var targetNamespace = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
+        var selection = Assert.Single(XDocument.Load(Path.Combine(
+            FindRepositoryRoot(), "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"))
+            .Descendants(targetNamespace + "Target"), target => (string?)target.Attribute("Name") == "NetWasmSelectFrameworkAssemblies");
+        var steps = selection.Elements().ToList();
+        XElement Step(string name) => Assert.Single(steps, step => step.Name.LocalName == name);
+        var (read, select, write) = (Step("ReadLinesFromFile"), Step("NetWasmSelectFrameworkAssembliesTask"), Step("WriteLinesToFile"));
+
+        Assert.Equal((string?)read.Attribute("File"), (string?)write.Attribute("File"));
+        Assert.Equal("@(_NetWasmKeptFrameworkAssembly)", (string?)select.Attribute("KeptAssemblies"));
+        Assert.Equal("_NetWasmKeptFrameworkAssembly", (string?)Assert.Single(read.Elements()).Attribute("ItemName"));
+        Assert.Equal("@(_NetWasmFrameworkLinkReference->'%(Filename)')", (string?)write.Attribute("Lines"));
+        Assert.All(new[] { read, write }, step => Assert.Equal("'$(NetWasmHotReload)' == 'true'", (string?)step.Attribute("Condition")));
+        Assert.True(steps.IndexOf(read) < steps.IndexOf(select) && steps.IndexOf(select) < steps.IndexOf(write));
+    }
+
+    // Constant regex patterns become an assembly of generated code and a list of calls that use it, at O1 to Oz and unless
+    // the project says NetWasmBuildTimeRegex=false. Both reach the compile and its up-to-date check, and the compilation's
+    // identity says so; a program without such a pattern builds as it does without the step.
+    [Fact]
+    public void CompilerGetsTheCodeOfConstantRegexPatterns()
+    {
+        var targetNamespace = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
+        var compilerTargets = XDocument.Load(Path.Combine(
+            FindRepositoryRoot(), "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"));
+        XElement Target(string name) => Assert.Single(compilerTargets.Descendants(targetNamespace + "Target"),
+            target => (string?)target.Attribute("Name") == name);
+        string[] Dependencies(string name) => ((string?)Target(name).Attribute("DependsOnTargets"))!.Split(';');
+        XElement Property(string name) => Assert.Single(compilerTargets.Descendants(targetNamespace + name));
+
+        Assert.Equal(("true", "'$(NetWasmBuildTimeRegex)' == ''"),
+            (Property("NetWasmBuildTimeRegex").Value, (string?)Property("NetWasmBuildTimeRegex").Attribute("Condition")));
+        Assert.Equal("'$(NetWasmBuildTimeRegex)' == 'true' AND '$(_NetWasmCanonicalOptimization)' != 'O0' AND '$(_NetWasmCanonicalOptimization)' != 'None'",
+            (string?)Property("_NetWasmCompilesConstantRegexes").Attribute("Condition"));
+        var generate = Target("NetWasmGenerateConstantRegexes");
+        Assert.Contains("'$(_NetWasmCompilesConstantRegexes)' == 'true'", (string?)generate.Attribute("Condition"), StringComparison.Ordinal);
+        Assert.Contains("'$(DesignTimeBuild)' != 'true'", (string?)generate.Attribute("Condition"), StringComparison.Ordinal);
+        Assert.Equal(["NetWasmWriteConstantRegexDeclarations", "NetWasmCompileConstantRegexes"], Dependencies("NetWasmGenerateConstantRegexes"));
+        Assert.Contains("NetWasmGenerateConstantRegexes", Dependencies("NetWasmWriteCompilationIdentity"));
+        Assert.Contains("NetWasmWriteRegexCallReplacements", Dependencies("NetWasmCompileCoreModule"));
+        Assert.Contains(compilerTargets.Descendants(targetNamespace + "_NetWasmCompilationIdentityLine"), line =>
+            (string?)line.Attribute("Include") == "callReplacements=$(_NetWasmRegexCallReplacements)" &&
+            (string?)line.Attribute("Condition") == "'$(_NetWasmRegexCallReplacements)' != ''");
+        Assert.Contains("$(_NetWasmRegexAssembly);$(_NetWasmRegexCallReplacements)",
+            (string?)Target("NetWasmCompileCoreModule").Attribute("Inputs"), StringComparison.Ordinal);
+        Assert.Equal("$(_NetWasmRegexCallReplacements)",
+            (string?)Assert.Single(compilerTargets.Descendants(targetNamespace + "NetWasmCompileTask")).Attribute("CallReplacementsPath"));
+        foreach (var item in new[] { "_NetWasmManagedLinkReference", "_NetWasmValidationManagedLinkReference", "_NetWasmProgramAssembly" })
+            Assert.Contains(compilerTargets.Descendants(targetNamespace + item),
+                reference => (string?)reference.Attribute("Include") == "$(_NetWasmRegexAssembly)");
+        // A package's copy of a framework assembly that the framework's version replaces is not in the program.
+        Assert.Contains(Target("NetWasmWriteRegexCallReplacements").Descendants(targetNamespace + "_NetWasmRegexCaller"), item =>
+            (string?)item.Attribute("Remove") == "$(_NetWasmRegexAssembly);@(_NetWasmDisplacedProgramAssembly)");
+        // .NET's own generator, from the framework reference pack, and the project's compiler.
+        var compiler = Assert.Single(Target("NetWasmCompileConstantRegexes").Descendants(targetNamespace + "Csc"));
+        Assert.Equal("@(_NetWasmRegexGenerator)", (string?)compiler.Attribute("Analyzers"));
+        Assert.Equal("$(CscToolPath)", (string?)compiler.Attribute("ToolPath"));
+        Assert.Equal("true", (string?)compiler.Attribute("Deterministic"));
+        foreach (var task in new[] { "NetWasmWriteConstantRegexDeclarationsTask", "NetWasmWriteRegexCallReplacementsTask" })
+            Assert.Contains(compilerTargets.Descendants(targetNamespace + "UsingTask"),
+                usingTask => (string?)usingTask.Attribute("TaskName") == "NetWasm.Compiler.Tasks.MsBuild." + task);
     }
 
     // The compiler's metadata facades are the framework reference views and NetWasm.App.Ref's facades: its assemblies

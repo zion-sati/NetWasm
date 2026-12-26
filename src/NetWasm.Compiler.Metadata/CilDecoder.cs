@@ -144,7 +144,7 @@ internal sealed class CilDecoder(
                     SignatureTypeProviderFactory.Create(
                         assembly.Identity,
                         assembly.Reader,
-                        assembly.Metadata.AssemblyIdentityAliases),
+                        assembly.Metadata.AssemblyIdentityAliases, names: assembly.Names),
                     genericContext);
         var pinnedLocals = body.LocalSignature.IsNil
             ? []
@@ -500,7 +500,7 @@ internal sealed class CilDecoder(
         // analysis decodes the constructed method and requires a closed type.
         var catchIdentity = region.CatchType.IsNil
             ? null
-            : _typeSignatures.Resolve(assembly.Metadata, MetadataTokens.GetToken(region.CatchType), genericContext);
+            : _typeSignatures.Resolve(assembly.Metadata, assembly.Tokens.Of(region.CatchType), genericContext);
         EntityKey? catchType = catchIdentity is null || catchIdentity.ContainsGenericParameters
             ? null
             : _typeEntities.Resolve(assembly.Metadata, region.CatchType, genericContext);
@@ -525,7 +525,7 @@ internal sealed class CilDecoder(
         ref int position,
         int offset)
     {
-        var token = ReadInt32(bytes, ref position, method, offset);
+        var token = assembly.Tokens.OfImage(ReadInt32(bytes, ref position, method, offset));
         return ResolveMethod(assembly, genericContext, method, offset, token);
     }
 
@@ -549,7 +549,7 @@ internal sealed class CilDecoder(
         ref int position,
         int offset)
     {
-        var token = ReadInt32(bytes, ref position, method, offset);
+        var token = assembly.Tokens.OfImage(ReadInt32(bytes, ref position, method, offset));
         return ResolveField(assembly, genericContext, method, offset, token);
     }
 
@@ -592,8 +592,8 @@ internal sealed class CilDecoder(
         ref int position,
         int offset)
     {
-        var token = ReadInt32(bytes, ref position, method, offset);
-        var handle = MetadataTokens.EntityHandle(token);
+        var token = assembly.Tokens.OfImage(ReadInt32(bytes, ref position, method, offset));
+        var handle = assembly.Tokens.Handle(token);
         if (handle.Kind is not (
             HandleKind.TypeDefinition or
             HandleKind.TypeReference or
@@ -617,7 +617,7 @@ internal sealed class CilDecoder(
         ref int position,
         int offset)
     {
-        var token = ReadInt32(bytes, ref position, method, offset);
+        var token = assembly.Tokens.OfImage(ReadInt32(bytes, ref position, method, offset));
         return new CilOperand.TypeIdentity(
             _typeSignatures.Resolve(assembly.Metadata, token, genericContext));
     }
@@ -664,8 +664,8 @@ internal sealed class CilDecoder(
         ref int position,
         int offset)
     {
-        var token = ReadInt32(bytes, ref position, method, offset);
-        var handle = MetadataTokens.EntityHandle(token);
+        var token = assembly.Tokens.OfImage(ReadInt32(bytes, ref position, method, offset));
+        var handle = assembly.Tokens.Handle(token);
         switch (handle.Kind)
         {
             case HandleKind.TypeDefinition:

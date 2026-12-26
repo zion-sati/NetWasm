@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -17,18 +18,22 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // call of the query then loads false, and the code it decides folds: entering and exiting a monitor only check their
 // arguments, and the list of entered objects goes. A program that names either keeps the call, which returns true. The
 // fact needs the program to have stopped growing, as any fact about all of it does, so it runs with the optimizations.
-// Once folded it cannot be taken back, so a later round that finds either named fails the compile. An analysis held to
-// a whole program's answers (IProgramFactRecorder.Held) folds only where that program did.
+// Once folded it cannot be taken back, so a later round that finds either named has that resolved
+// (ContradictionResolvingReducer). An analysis held to a whole program's answers (IProgramFactRecorder.Held) folds only
+// where that program did.
 internal sealed class MonitorOwnershipFactProgramReducer(
     ITypeFinder types,
     IMethodRepository methods,
     IMethodSpecializer rewrites,
-    IProgramFactRecorder facts) : IReachableProgramReducer
+    IProgramFactRecorder facts,
+    IProgramContradictionRecorder contradictions) : IReachableProgramReducer
 {
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
     private readonly IProgramFactRecorder _facts = facts ?? throw new ArgumentNullException(nameof(facts));
+    private readonly IProgramContradictionRecorder _contradictions =
+        contradictions ?? throw new ArgumentNullException(nameof(contradictions));
     private MonitorMembers? _members;
     private bool _folded;
 
@@ -45,7 +50,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         var observed = _facts.Held?.OwnershipObserved == true || bodies.Any(body => body.Body.Instructions.Any(Names));
         if (observed && _folded)
         {
-            throw new InvalidOperationException(
+            _contradictions.Record(
                 "The program names Monitor.Exit or Monitor.IsEntered after its monitors stopped recording which objects are entered.");
         }
         if (observed || asking.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
@@ -91,7 +96,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
     private MonitorMembers Members()
     {
         if (_members is not null) return _members;
-        var monitor = _types.FindType("System.Threading.Monitor").Methods.Select(_methods.GetMethod)
+        var monitor = _types.FindType("System.Threading.Monitor", "a lock statement").Methods.Select(_methods.GetMethod)
             .Where(method => method.IsStatic).ToArray();
         return _members = new MonitorMembers(
             monitor.ContractMember(method => method.Name == "OwnershipObserved", "System.Threading.Monitor", "OwnershipObserved",

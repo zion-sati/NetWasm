@@ -285,7 +285,7 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
     // AsyncHelpers.Await(Task).
     private MethodInstanceModel AwaitTask()
     {
-        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers");
+        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers", "a test");
         var await = helpers.Methods.Select(_methods.GetMethod).Single(method => method.Name == "Await" &&
             method.GenericArity == 0 && method.Signature.ParameterSignatureTypes is [{ FullName: "System.Threading.Tasks.Task" }]);
         return new(await, CliTypeIdentity.FromDefinition(helpers), [], await.Signature);
@@ -294,12 +294,12 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
     // Task.get_CompletedTask.
     private MethodInstanceModel CompletedTask()
     {
-        var task = _types.FindType("System.Threading.Tasks.Task");
+        var task = _types.FindType("System.Threading.Tasks.Task", "a test");
         var getter = task.Methods.Select(_methods.GetMethod).Single(method => method.Name == "get_CompletedTask");
         return new(getter, CliTypeIdentity.FromDefinition(task), [], getter.Signature);
     }
 
-    private CliTypeIdentity Identity(string fullName) => CliTypeIdentity.FromDefinition(_types.FindType(fullName));
+    private CliTypeIdentity Identity(string fullName) => CliTypeIdentity.FromDefinition(_types.FindType(fullName, "a test"));
 
     private sealed class Repository(MethodDefinitionModel method, MethodDefinitionModel body) : IMethodRepository
     {

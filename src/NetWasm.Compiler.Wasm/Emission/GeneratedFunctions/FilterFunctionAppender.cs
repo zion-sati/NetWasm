@@ -42,7 +42,7 @@ internal sealed class FilterFunctionAppender(
             environment,
             rootMap,
             sequence,
-            target.MemberExecution,
+            target.MethodPlans.MemberExecution,
             target.FunctionIndices.ManagedThrowFunctionIndex);
         functions.Add(new WasmFunctionDefinition(
             $"filter.{filter.Id}",

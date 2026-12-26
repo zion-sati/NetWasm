@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Analysis.Fusion;
+
+// Each object is planned alone, against what is left of the bound after the ones before it.
+internal sealed class FusionPlanner(
+    INonFallthroughEntryFinder entries,
+    IReplaceableAllocationFinder allocations,
+    IObjectReplacementMethodReader methods,
+    IObjectFusionPlanner objects,
+    IPlannedCallMeasurer measurer,
+    int maximumInstructions) : IFusionPlanner
+{
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+    private readonly IReplaceableAllocationFinder _allocations = allocations ?? throw new ArgumentNullException(nameof(allocations));
+    private readonly IObjectReplacementMethodReader _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IObjectFusionPlanner _objects = objects ?? throw new ArgumentNullException(nameof(objects));
+    private readonly IPlannedCallMeasurer _measurer = measurer ?? throw new ArgumentNullException(nameof(measurer));
+
+    public ImmutableArray<ObjectCall> Plan(MethodInstanceModel method, CilMethodBody body)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(body);
+        if (!body.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject)) return [];
+        var entries = _entries.Find(body);
+        var allocations = _allocations.Find(body, entries);
+        if (allocations.Count == 0) return [];
+        var facts = _methods.Read(body, entries);
+        var planned = new Dictionary<int, ObjectCall>();
+        var left = maximumInstructions;
+        foreach (var allocation in allocations)
+        {
+            if (_objects.Plan(facts, allocation) is not { IsDefaultOrEmpty: false } calls ||
+                Measured(method, calls, allocation.Type, left) is not { } instructions)
+            {
+                continue;
+            }
+            left -= instructions;
+            foreach (var call in calls) planned.TryAdd(call.Call, call);
+        }
+        return [.. planned.Values.OrderBy(static call => call.Call)];
+    }
+
+    private int? Measured(MethodInstanceModel method, ImmutableArray<ObjectCall> calls, CliTypeIdentity type, int limit)
+    {
+        var instructions = 0;
+        foreach (var call in calls)
+        {
+            if (_measurer.Measure(method, call, type, limit - instructions) is not { } more) return null;
+            instructions += more;
+        }
+        return instructions;
+    }
+}

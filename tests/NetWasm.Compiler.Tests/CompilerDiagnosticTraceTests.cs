@@ -305,6 +305,7 @@ public sealed class CompilerDiagnosticTraceTests
             new New.StructuredDispatcherContinue(block.Id),
             new New.StructuredLabeledBlock(block.Id, leaf),
             new New.StructuredLabeledLoop(block.Id, new([new New.StructuredLabelBranch(block.Id)])),
+            new New.StructuredSwitch(owner, [], [block.Id, block.Id], block.Id),
         ]);
 
         var formatter = new CompilerStructuredMethodFormatter();
@@ -317,15 +318,92 @@ public sealed class CompilerDiagnosticTraceTests
                 .Add(inner.Id, inner),
         });
 
+        var start = $"IL_{block.StartOffset:x4}";
         string[] contracts =
         [
             "if ", "loop ", "loop unconditional", "post-loop ", "exception-region ", "protected code",
             "nested try=", "handler Catch", "filter ", "continuation ",
             "group already described", "dispatcher entry=", "exit block=", "break",
             "continue", "dispatcher-continue", "labeled-block next=", "labeled-loop header=", "label-branch block=",
+            $"switch {start} to {start}, {start}, {start}\n",
         ];
         Assert.All(contracts, contract => Assert.Contains(contract, text));
         Assert.DoesNotContain('\r', text);
+    }
+
+    // A method on the slower layout says so, with the reason. None of CoreLib's that an ordinary program reaches does.
+    [Fact]
+    public void AMethodLaidOutThroughDispatchersIsNamed()
+    {
+        const string Dispatched = "dispatched, no layout in place: ";
+        var formatter = new CompilerStructuredMethodFormatter();
+        var method = CreateStructuredMethod();
+        Assert.StartsWith(
+            "  " + Dispatched + "why\n",
+            formatter.FormatStructure(method with { RejectedLayout = "why" }),
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(Dispatched, formatter.FormatStructure(method), StringComparison.Ordinal);
+
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource(
+            "DispatchedMethodTraceFixture",
+            """
+            using System;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using System.Threading.Tasks;
+
+            namespace DispatchedMethodTraceFixture;
+
+            public static class EntryPoint
+            {
+                private static async Task<int> Total(Dictionary<string, double> values)
+                {
+                    var total = 0.0;
+                    foreach (var pair in values)
+                    {
+                        await Task.Yield();
+                        total += pair.Value;
+                    }
+                    return (int)total;
+                }
+
+                private static int MeetInALoop(int count)
+                {
+                    var total = 0;
+                    while (count-- > 0)
+                    {
+                        try { total += int.Parse(count % 2 == 0 ? "x" : "1", CultureInfo.InvariantCulture); }
+                        catch (FormatException) { if (count % 4 == 0) goto Next; }
+                        total += 10;
+                    Next:
+                        total += 100;
+                        try { total += int.Parse("2", CultureInfo.InvariantCulture); }
+                        catch (FormatException) { total = 0; }
+                    }
+                    return total;
+                }
+
+                public static int Run(int input)
+                {
+                    var values = new Dictionary<string, double>();
+                    for (var i = 0; i < input; i++)
+                        values[$"{i:D4}/{i * 1.5:F2}"] = double.Parse($"{i}.25", CultureInfo.InvariantCulture);
+                    var total = Total(values);
+                    return MeetInALoop(input) + (total.IsCompleted ? total.Result : string.Join(',', values.Keys).Length);
+                }
+            }
+            """);
+        var path = Path.Combine(assets.Directory, "dispatched.trace");
+        NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "DispatchedMethodTraceFixture.EntryPoint", "Run", [], DiagnosticTracePath: path));
+
+        var methods = File.ReadAllText(path).Split("[method ").Skip(1).ToArray();
+        Assert.InRange(methods.Length, 400, int.MaxValue);
+        Assert.StartsWith(
+            "DispatchedMethodTraceFixture.EntryPoint::MeetInALoop",
+            Assert.Single(methods, method => method.Contains(Dispatched, StringComparison.Ordinal)),
+            StringComparison.Ordinal);
     }
 
     [Fact]

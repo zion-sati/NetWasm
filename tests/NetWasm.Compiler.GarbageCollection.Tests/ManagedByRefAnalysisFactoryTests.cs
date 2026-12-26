@@ -22,7 +22,7 @@ public sealed class ManagedByRefAnalysisFactoryTests
     [Fact]
     public void TheProgramsAnalysisFindsAMethodsWrites()
     {
-        var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(new Methods(), new NoIntrinsics(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), 1).Analyze(new(
+        var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(new Methods(), new NoIntrinsics(), new NoReplaceableMethods(), new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), 1).Analyze(new(
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
             ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Clear", Clear),
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
@@ -33,11 +33,30 @@ public sealed class ManagedByRefAnalysisFactoryTests
     [Fact]
     public void OneMethodsSummaryFindsThemToo()
     {
-        var summary = ManagedByRefAnalysisFactory.CreateSummarizer(new Methods(), new NoIntrinsics()).Summarize(new(
+        var summary = ManagedByRefAnalysisFactory.CreateSummarizer(new Methods(), new NoIntrinsics(), new NoReplaceableMethods()).Summarize(new(
             "Clear", Clear, new HashSet<string> { "Clear" }, ImmutableDictionary<EntityKey, string>.Empty,
             ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty, ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
 
         AssertEffects(summary.Effects, [0], [], []);
+        Assert.Empty(summary.Callees);
+    }
+
+    // Its next body may do anything with any argument, so its callers and an edit of it both find the same.
+    [Fact]
+    public void AMethodAPatchMayReplaceDoesAllWithEachArgument()
+    {
+        var replaceable = new AssemblyMethodClassifier(new HashSet<string> { Clear.Method.Definition.Key.Assembly.Name });
+        var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(new Methods(), new NoIntrinsics(), replaceable,
+            new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), 1).Analyze(new(
+            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
+            ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Clear", Clear),
+            ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
+        var summary = ManagedByRefAnalysisFactory.CreateSummarizer(new Methods(), new NoIntrinsics(), replaceable).Summarize(new(
+            "Clear", Clear, new HashSet<string> { "Clear" }, ImmutableDictionary<EntityKey, string>.Empty,
+            ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty, ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
+
+        AssertEffects(effects.Methods["Clear"], [0], [0], [0]);
+        AssertEffects(summary.Effects, [0], [0], [0]);
         Assert.Empty(summary.Callees);
     }
 

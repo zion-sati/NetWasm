@@ -7,7 +7,7 @@ using System.Linq;
 namespace NetWasm.Compiler.Analysis.Ranges;
 
 // The ranges a method's slots and evaluation stack hold at one point.
-internal sealed record RangeState(IntegerRange?[] Slots, ImmutableList<RangeValue> Stack)
+internal sealed record RangeState(RangeSlots Slots, ImmutableList<RangeValue> Stack)
 {
-    public bool Holds(RangeState other) => Slots.SequenceEqual(other.Slots) && Stack.SequenceEqual(other.Stack);
+    public bool Holds(RangeState other) => Slots.SameAs(other.Slots) && Stack.SequenceEqual(other.Stack);
 }

@@ -9,6 +9,8 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
 
@@ -22,7 +24,16 @@ public readonly record struct InputFingerprint(ulong First, ulong Second);
 /// </summary>
 public sealed record AssemblyInputDetail(
     InputFingerprint Shape,
-    FrozenDictionary<int, InputFingerprint> Bodies);
+    FrozenDictionary<int, InputFingerprint> Bodies)
+{
+    // For an assembly a running program may be patched from, its definitions by what they are called, with those earlier
+    // compiles of the program had; none for another.
+    public FrozenDictionary<DefinitionIdentity, KeptDefinition> Definitions { get; init; } =
+        FrozenDictionary<DefinitionIdentity, KeptDefinition>.Empty;
+
+    // The shape without definitions and references.
+    public InputFingerprint ModuleShape { get; init; }
+}
 
 /// <summary>An input assembly: its bytes' fingerprint, and its detail once it has been read.</summary>
 public sealed record AssemblyInputs(string Name, InputFingerprint Content, AssemblyInputDetail? Detail)
@@ -53,6 +64,14 @@ public sealed record CompilationInputs(ImmutableArray<AssemblyInputs> Assemblies
     public FrozenDictionary<string, MethodContributionRecord> Contributions { get; init; } =
         FrozenDictionary<string, MethodContributionRecord>.Empty;
 
+    // Everything any analyzed method adds to the program, one fingerprint an item; only a hot-reload build records it.
+    public FrozenSet<InputFingerprint> Items { get; init; } = FrozenSet<InputFingerprint>.Empty;
+
+    // Where calls of the program's methods can wait, by the method's canonical name, those an edit took away included: a
+    // call of one may still wait. Only a method that can wait is here, and only of an assembly a program may be patched from.
+    public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Suspensions { get; init; } =
+        FrozenDictionary<string, ImmutableArray<SuspensionPoint>>.Empty;
+
     public AssemblyInputs? Find(string name)
     {
         foreach (var assembly in Assemblies)
@@ -68,30 +87,30 @@ public enum AssemblyInputChange
     Unchanged,
     // Only method bodies changed; the changed bodies are listed.
     BodiesChanged,
+    // Definitions were added, and perhaps bodies changed; both are listed. Every other definition kept its shape or is gone.
+    Extended,
+    // As Extended or BodiesChanged, and the C# compiler moved the nullability annotations of definitions that were there.
+    Reannotated,
     // Types, members, signatures, references, attributes or data changed.
     ShapeChanged,
-    // Added, or changed without a recorded detail to compare with.
+    // Changed without a recorded detail to compare with.
     Unknown,
+    // The last compile's program had no such assembly.
+    Joined,
 }
 
-public sealed record AssemblyInputDelta(string Name, AssemblyInputChange Change, ImmutableArray<int> ChangedBodies);
+public sealed record AssemblyInputDelta(string Name, AssemblyInputChange Change, ImmutableArray<int> ChangedBodies)
+{
+    // The added definitions' tokens.
+    public ImmutableArray<int> Added { get; init; } = [];
+}
 
 /// <summary>How a compile's inputs differ from the last compile's.</summary>
 public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> Assemblies, int Removed)
 {
     // Whether every input is the same, or differs only in method bodies.
-    public bool IsBodiesOnly
-    {
-        get
-        {
-            if (Removed != 0) return false;
-            foreach (var assembly in Assemblies)
-            {
-                if (assembly.Change is AssemblyInputChange.ShapeChanged or AssemblyInputChange.Unknown) return false;
-            }
-            return true;
-        }
-    }
+    public bool IsBodiesOnly => Removed == 0 && Assemblies.All(static assembly =>
+        assembly.Change is AssemblyInputChange.Unchanged or AssemblyInputChange.BodiesChanged);
 }
 
 /// <summary>
@@ -101,7 +120,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 3;
+    private const int Version = 8;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -125,6 +144,18 @@ public static class CompilationInputsFormat
                     writer.Write(token);
                     Write(writer, body);
                 }
+                Write(writer, detail.ModuleShape);
+                writer.Write(detail.Definitions.Count);
+                foreach (var (identity, definition) in detail.Definitions.OrderBy(static pair => pair.Value.Token))
+                {
+                    Write(writer, identity.Name);
+                    writer.Write(identity.Alike);
+                    writer.Write(definition.Token);
+                    writer.Write(definition.GeneratedName ?? "");
+                    Write(writer, definition.Shape);
+                    Write(writer, definition.Annotations);
+                    writer.Write(definition.IsBesideObject);
+                }
             }
             writer.Write(inputs.Contributions.Count);
             foreach (var (name, contribution) in inputs.Contributions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
@@ -139,6 +170,20 @@ public static class CompilationInputsFormat
                 {
                     writer.Write(site.Offset);
                     writer.Write(site.Declaration);
+                }
+            }
+            writer.Write(inputs.Items.Count);
+            foreach (var item in inputs.Items.OrderBy(static item => item.First).ThenBy(static item => item.Second)) Write(writer, item);
+            writer.Write(inputs.Suspensions.Count);
+            foreach (var (name, points) in inputs.Suspensions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+            {
+                writer.Write(name);
+                writer.Write(points.Length);
+                foreach (var point in points)
+                {
+                    writer.Write(point.State);
+                    writer.Write(point.Place);
+                    writer.Write(point.Kept);
                 }
             }
         }
@@ -178,7 +223,25 @@ public static class CompilationInputsFormat
                         var token = reader.ReadInt32();
                         bodies[token] = ReadFingerprint(reader);
                     }
-                    detail = new(shape, bodies.ToFrozenDictionary());
+                    var moduleShape = ReadFingerprint(reader);
+                    var definitionCount = reader.ReadInt32();
+                    if (definitionCount < 0) return CompilationInputs.Empty;
+                    var definitions = new Dictionary<DefinitionIdentity, KeptDefinition>();
+                    for (var definition = 0; definition < definitionCount; definition++)
+                    {
+                        var identity = new DefinitionIdentity(ReadFingerprint(reader), reader.ReadInt32());
+                        definitions[identity] = new(reader.ReadInt32(), reader.ReadString() is { Length: > 0 } generated ? generated : null,
+                            ReadFingerprint(reader))
+                        {
+                            Annotations = ReadFingerprint(reader),
+                            IsBesideObject = reader.ReadBoolean(),
+                        };
+                    }
+                    detail = new(shape, bodies.ToFrozenDictionary())
+                    {
+                        Definitions = definitions.ToFrozenDictionary(),
+                        ModuleShape = moduleShape,
+                    };
                 }
                 assemblies.Add(new(name, content, detail));
             }
@@ -195,9 +258,27 @@ public static class CompilationInputsFormat
                 for (var site = 0; site < siteCount; site++) sites.Add(new(reader.ReadInt32(), reader.ReadString()));
                 contributions[name] = contribution with { FlowSites = sites.MoveToImmutable() };
             }
+            var itemCount = reader.ReadInt32();
+            if (itemCount < 0) return CompilationInputs.Empty;
+            var items = new HashSet<InputFingerprint>();
+            for (var index = 0; index < itemCount; index++) items.Add(ReadFingerprint(reader));
+            var waiting = reader.ReadInt32();
+            if (waiting < 0) return CompilationInputs.Empty;
+            var suspensions = new Dictionary<string, ImmutableArray<SuspensionPoint>>(StringComparer.Ordinal);
+            for (var index = 0; index < waiting; index++)
+            {
+                var name = reader.ReadString();
+                var pointCount = reader.ReadInt32();
+                if (pointCount < 0) return CompilationInputs.Empty;
+                var points = ImmutableArray.CreateBuilder<SuspensionPoint>();
+                for (var point = 0; point < pointCount; point++) points.Add(new(reader.ReadInt32(), reader.ReadString(), reader.ReadString()));
+                suspensions[name] = points.ToImmutable();
+            }
             return new(assemblies.MoveToImmutable())
             {
                 Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal),
+                Items = items.ToFrozenSet(),
+                Suspensions = suspensions.ToFrozenDictionary(StringComparer.Ordinal),
             };
         }
         catch (EndOfStreamException)

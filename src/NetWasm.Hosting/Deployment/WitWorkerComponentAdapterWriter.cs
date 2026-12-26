@@ -62,11 +62,6 @@ public sealed class WitWorkerComponentAdapterWriter(
         AppendLine(source);
         AppendLine(source, "export function createAdapter(generatedModule) {");
         AppendLine(source, "  const instantiateGenerated = bindGeneratedModule(generatedModule);");
-        if (contract.Exports.Any(export => IsDeclaredResult(export!.Result, contract, layouts)))
-        {
-            AppendLine(source, "  const isComponentError = generatedModule._util?.isComponentError;");
-            AppendLine(source, "  if (typeof isComponentError !== 'function') throw new TypeError('pinned jco declared-error identity is unavailable');");
-        }
         AppendLine(source, "  return Object.freeze({");
         AppendLine(source, "    contractKey,");
         AppendLine(source, "    async instantiate(request = {}) {");
@@ -75,6 +70,12 @@ public sealed class WitWorkerComponentAdapterWriter(
         AppendLine(source, "      if (root === null || typeof root !== \"object\") {");
         AppendLine(source, "        throw new TypeError(\"pinned jco WIT worker exports are unavailable\");");
         AppendLine(source, "      }");
+        if (contract.Exports.Any(export => IsDeclaredResult(export!.Result, contract, layouts)))
+        {
+            // Each instance recognizes the errors that its own exports declare.
+            AppendLine(source, "      const isComponentError = root._util?.isComponentError;");
+            AppendLine(source, "      if (typeof isComponentError !== 'function') throw new TypeError('pinned jco declared-error identity is unavailable');");
+        }
         AppendLine(source, "      const exports = Object.create(null);");
         for (var index = 0; index < contract.Exports.Length; index++)
         {

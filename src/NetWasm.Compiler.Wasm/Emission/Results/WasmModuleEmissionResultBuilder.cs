@@ -68,33 +68,25 @@ internal sealed class WasmModuleEmissionResultBuilder(
                     callback.GetterName!), .. trampolines])
             {
                 Trampolines = trampolines,
+                AskingTrampolines = [.. request.NativeImports.CallSites.Trampolines
+                    .Where(trampoline => trampoline.DelegateStubFinder is not null)
+                    .Select(trampoline => trampoline.Symbol)],
             };
         return new(
-            modules.Build(
-                module.FunctionImports,
-                module.MemoryImportModule,
-                module.MemoryImportName,
-                module.Functions,
-                module.Exports,
-                module.DataSegments,
-                module.IncludeManagedExceptionTag,
-                module.Target,
-                module.IncludeNameSection),
+            modules.Build(module),
             request.StaticDataEnd,
             metrics.Project(request.ManagedMethodEmissions),
             request.StackTraceSymbols)
         {
             FunctionImports = [.. module.FunctionImports],
             NativeImports = nativeImports,
-            ImportModules = [.. request.NativeImports.Methods
-                .Where(import => import.Abi.Import.HasWasmImportLinkage)
-                .Select(import => import.Abi.Import.LibraryName)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)],
+            UnchangedImports = request.NativeImports.UnchangedImports,
             RuntimeFeatures = request.RuntimeFeatures,
             NativeCallbackSupport = callbackSupport,
             BuildId = request.BuildId,
             FunctionIndices = request.FunctionIndices,
+            Parts = request.Parts,
+            FunctionCount = module.FunctionImports.Count + module.Functions.Count,
         };
     }
 }

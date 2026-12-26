@@ -24,8 +24,8 @@ public sealed class CompilationAnalysisBuilderTests
 
     private readonly StageCapabilities _capabilities = new();
 
-    // Each check gets the reached program, and the receiver flow report comes first: a compile that fails validation
-    // still leaves it.
+    // Each check gets the reached program, and the reports come first: a compile that fails validation still leaves
+    // them.
     [Fact]
     public void ReportsOnAndValidatesTheReachedProgramBeforeItIsProven()
     {
@@ -36,29 +36,31 @@ public sealed class CompilationAnalysisBuilderTests
         Assert.Same(NonNull, analysis.Program);
         Assert.Equal(
             [
-                typeof(IProgramReachabilityBuilder), typeof(ICompilerReceiverFlowReportWriter),
+                typeof(IProgramReachabilityBuilder), typeof(ICompilerReceiverFlowReportWriter), typeof(ICompilerValueSetReportWriter),
                 typeof(IReachabilityInvariantValidator), typeof(IPlainCoreModuleValidator), typeof(IComponentReachabilityValidator),
                 typeof(IFieldAttributeDescriptorReaderFactory), typeof(IJsonEnumMemberNameValidator),
                 typeof(IUnlinkedNativeImportReporter), typeof(IMissingMemberReporter), typeof(IJavaScriptHostRequirementReporter),
                 typeof(IUnplannedAttributeQueryReporter), typeof(IGenericRecursionReporter),
-                typeof(IUndefinedUnsafeAccessorReporter), typeof(IReceiverProverFactory), typeof(IReceiverProver),
+                typeof(IUndefinedUnsafeAccessorReporter), typeof(IUntypedDelegateMarshallingReporter), typeof(IReceiverProverFactory), typeof(IReceiverProver),
             ],
             _capabilities.Calls.Select(call => call.Capability));
         Assert.Equal([EmissionFixtures.Snapshot, preparation, null], _capabilities.ArgumentsOf<IProgramReachabilityBuilder>());
         Assert.Equal([EmissionFixtures.Options, Reached.ReceiverFlow], _capabilities.ArgumentsOf<ICompilerReceiverFlowReportWriter>());
-        foreach (var call in _capabilities.Calls.Skip(2).Where(call => !call.Capability.Name.EndsWith("Factory", StringComparison.Ordinal)))
+        Assert.Equal([EmissionFixtures.Options, Reached.ValueSets], _capabilities.ArgumentsOf<ICompilerValueSetReportWriter>());
+        foreach (var call in _capabilities.Calls.Skip(3).Where(call => !call.Capability.Name.EndsWith("Factory", StringComparison.Ordinal)))
             Assert.Contains(Reached, call.Arguments);
         var javaScript = _capabilities.ArgumentsOf<IJavaScriptHostRequirementReporter>();
         Assert.Equal([preparation.World.JavaScriptHost, true], javaScript[2..]);
     }
 
-    // Without options there is no artifact directory to write the report to.
+    // Without options there is no artifact directory to write a report to.
     [Fact]
-    public void ACompileWithoutOptionsWritesNoReceiverFlowReport()
+    public void ACompileWithoutOptionsWritesNoReport()
     {
         Builder().Analyze(EmissionFixtures.Snapshot, Preparation(options: null));
 
-        Assert.DoesNotContain(_capabilities.Calls, call => call.Capability == typeof(ICompilerReceiverFlowReportWriter));
+        Assert.DoesNotContain(_capabilities.Calls, call =>
+            call.Capability == typeof(ICompilerReceiverFlowReportWriter) || call.Capability == typeof(ICompilerValueSetReportWriter));
     }
 
     [Theory]
@@ -118,8 +120,10 @@ public sealed class CompilationAnalysisBuilderTests
         _capabilities.Of<IUnplannedAttributeQueryReporter>(),
         _capabilities.Of<IGenericRecursionReporter>(),
         _capabilities.Of<IUndefinedUnsafeAccessorReporter>(),
+        _capabilities.Of<IUntypedDelegateMarshallingReporter>(),
         _capabilities.Of<IYoungConstructorProverFactory>(_capabilities.Of<IYoungConstructorProver>(Young)),
         _capabilities.Of<ICompilerReceiverFlowReportWriter>(),
+        _capabilities.Of<ICompilerValueSetReportWriter>(),
         _capabilities.Of<IJsonEnumMemberNameValidator>(),
         _capabilities.Of<IFieldAttributeDescriptorReaderFactory>(_capabilities.Of<IFieldAttributeDescriptorReader>()));
 }

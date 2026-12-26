@@ -157,6 +157,7 @@ public sealed class CompilerArtifactWriterComposedTests
         {
             TemporaryRuntimeExports = ["callback_address", "netwasm_calli_ii"],
             Trampolines = ["netwasm_calli_ii"],
+            AskingTrampolines = ["netwasm_calli_ii"],
         };
 
         CreateWriter(files).Write(new(
@@ -185,6 +186,9 @@ public sealed class CompilerArtifactWriterComposedTests
         Assert.Equal(
             "netwasm_calli_ii",
             Assert.Single(callbacks.GetProperty("trampolines").EnumerateArray()).GetString());
+        Assert.Equal(
+            support.AskingTrampolines,
+            callbacks.GetProperty("askingTrampolines").EnumerateArray().Select(value => value.GetString()));
         var callback = Assert.Single(callbacks.GetProperty("callbacks").EnumerateArray());
         Assert.Equal("runtime_callback", callback.GetProperty("runtimeImportSymbol").GetString());
         Assert.Equal(addressName, callback.GetProperty("parameters")[1].GetString());

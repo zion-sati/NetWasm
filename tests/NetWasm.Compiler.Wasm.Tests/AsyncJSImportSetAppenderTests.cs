@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -43,6 +44,7 @@ public sealed class AsyncJSImportSetAppenderTests
 
         Assert.Equal([low.Method, high.Method], leaf.Methods);
         Assert.Equal([4, 4], leaf.ImportCounts);
+        Assert.Equal(["name 06000010", "name 06000020"], leaf.ImportNames);
     }
 
     [Fact]
@@ -72,10 +74,18 @@ public sealed class AsyncJSImportSetAppenderTests
             request, resolver, plan, null!));
     }
 
+    [Fact]
+    public void RejectsMissingCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>("helpers", () => new AsyncJSImportSetAppender(null!, new TokenNamer()));
+        Assert.Throws<ArgumentNullException>("names",
+            () => new AsyncJSImportSetAppender(new RecordingAsyncJSImportHelperAppender(), null!));
+    }
+
     private static IAsyncJSImportSetAppender CreateAppender(
         IAsyncJSImportHelperAppender leaf) => new[]
     {
-        new AsyncJSImportSetAppender(leaf),
+        new AsyncJSImportSetAppender(leaf, new TokenNamer()),
     }.Cast<IAsyncJSImportSetAppender>().Single();
 
     private static JavaScriptAsyncMethodBinding CreateBinding(
@@ -91,21 +101,30 @@ public sealed class AsyncJSImportSetAppenderTests
     private static MethodDefinitionModel Import(MethodDefinitionModel method) =>
         method with { JSImport = new("invoke", null) };
 
+    private sealed class TokenNamer : IJavaScriptImportNamer
+    {
+        public ImmutableDictionary<EntityKey, string> Name(ImmutableArray<MethodDefinitionModel> imports) =>
+            imports.ToImmutableDictionary(method => method.Key, method => $"name {method.Key.MetadataToken:x8}");
+    }
+
     private sealed class RecordingAsyncJSImportHelperAppender :
         IAsyncJSImportHelperAppender
     {
         public List<EntityKey> Methods { get; } = [];
         public List<int> ImportCounts { get; } = [];
+        public List<string> ImportNames { get; } = [];
 
         public void Append(IList<WasmFunctionDefinition> functions, int importCount,
             ImmutableDictionary<string, int>.Builder indices,
             JavaScriptAsyncMethodBinding binding,
+            string importName,
             IFunctionIndexResolver functionIndices,
             InteropImportPlan interopImports,
             IList<ManagedBoundaryPlanEntry> boundaryEntries)
         {
             Methods.Add(binding.Method);
             ImportCounts.Add(importCount);
+            ImportNames.Add(importName);
         }
     }
 }

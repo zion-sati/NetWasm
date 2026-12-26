@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
@@ -27,7 +28,7 @@ public sealed class RunAllocationEmitterTests
         var request = CreateInstructionRequest(CilOperation.NewObject, []);
         var (runtime, words) = (new Runtime(request), new RecordingInstructionWriter());
 
-        Emitter(layouts, runtime).Emit(request, words, layouts.GetObjectLayout(TypeKey) with { Size = 24, TypeId = 7 });
+        Emitter(layouts, runtime).Emit(request, words, layouts.GetObjectLayout(TypeKey) with { Size = 24, TypeId = Numbers.Type(7) });
 
         string[] run = [$"{address} 24", "i32 7", $"i32 {references}", "AllocationRun"];
         string[] slot = [$"{address} 24", "AllocationSlot", $"{address}.add"];

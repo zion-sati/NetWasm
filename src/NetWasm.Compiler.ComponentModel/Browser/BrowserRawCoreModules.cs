@@ -35,10 +35,15 @@ public static class BrowserRawCoreModules
         var inline = new BrowserLinkInlineCapture(recorder);
         var execution = new RawModuleLinkExecution(new EmscriptenEnvironmentShimWriter(new BrowserLinkTextCapture(recorder)),
             new ComponentCoreModuleMergeRunner(tools, inline, new BrowserLinkExportCapture(recorder)),
+            new BrowserLinkStartupSnapshotSkip(),
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
                 new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
-                new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip()),
-            new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));
+                new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip(),
+                new BrowserLinkTrapBranchSplitSkip()),
+            new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()),
+            new ModuleInterfaceSectionWriter(
+                new WasmFunctionImportReader(), new InteropManifestContentReader(), new ModuleInterfaceIdWriter()),
+            new ModuleBuildSectionWriter());
         execution.Run(request, new ComponentPackageWorkspace(new BrowserLinkDirectoryCleanupCapture(workspace.TemporaryDirectory),
             workspace.TemporaryDirectory, workspace.LinkedModulePath,
             Path.Combine(workspace.TemporaryDirectory, "unused-embedded.wasm"),

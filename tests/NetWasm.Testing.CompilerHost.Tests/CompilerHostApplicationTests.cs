@@ -6,6 +6,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using NetWasm.Compiler;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Layout;
@@ -144,6 +146,36 @@ public sealed class CompilerHostApplicationTests
 
         Assert.Equal(collector, compiler.Options!.Collector?.Name);
         Assert.Equal(records, compiler.Options.Collector?.HasGenerations ?? false);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, ManagedCheckedMode.Disabled, ManagedStartupSnapshot.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedCheckedMode.Disabled, ManagedStartupSnapshot.Enabled)]
+    [InlineData(FinalWasmOptimization.O2, ManagedCheckedMode.Disabled, ManagedStartupSnapshot.Enabled)]
+    [InlineData(FinalWasmOptimization.O3, ManagedCheckedMode.Memory, ManagedStartupSnapshot.Enabled)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedCheckedMode.Memory, ManagedStartupSnapshot.Auto)]
+    public void CompilesInTheCheckedModeTheRequestNamesAndWithASnapshotAtTheSpeedLevels(
+        FinalWasmOptimization level, ManagedCheckedMode mode, ManagedStartupSnapshot snapshot)
+    {
+        using var files = new HostTestFiles();
+        var compiler = new OptionRecordingCompiler();
+
+        Assert.Equal(0, CreateApplication(compiler, new RecordingMetadataLoader())
+            .Run(Request(files.ModulePath) with { Optimization = level, CheckedMode = mode }, files.ResponsePath));
+
+        Assert.Equal(new WasmOptimizationOverrides(StartupSnapshot: snapshot, CheckedMode: mode), compiler.Options!.OptimizationOverrides);
+    }
+
+    // Fails in an audit run that does not audit the corpus.
+    [Fact]
+    public void ACorpusCaseIsAuditedInTheAuditRun()
+    {
+        using var files = new HostTestFiles();
+        var compiler = new OptionRecordingCompiler();
+
+        Assert.Equal(0, CreateApplication(compiler, new RecordingMetadataLoader()).Run(Request(files.ModulePath), files.ResponsePath));
+
+        Assert.Equal(Environment.GetEnvironmentVariable("NETWASM_TEST_VALUE_SET_AUDIT") == "1", compiler.Options!.ValueSetAudit);
     }
 
     [Fact]
@@ -319,7 +351,8 @@ public sealed class CompilerHostApplicationTests
             IEnumerable<string>? originalContractReferencePaths = null,
             NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding = null,
             NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics = null,
-            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null)
+            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null,
+            IDefinitionAssigner? definitions = null)
         {
             Calls++;
             ReceivedAliases = aliases;

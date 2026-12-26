@@ -16,9 +16,9 @@ public sealed class FieldLoadEffectsTests
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
 
     [Theory]
-    [InlineData(false, "Primitive")]
-    [InlineData(true, "Struct")]
-    public void AStoreIntoAnExplicitLayoutOverwritesAsATypeNotKnown(bool explicitLayout, string overwrites)
+    [InlineData(false, "Values")]
+    [InlineData(true, "Either")]
+    public void AStoreIntoAnExplicitLayoutOverwritesAsATypeNotKnown(bool explicitLayout, string stored)
     {
         var field = new FieldDefinitionModel(new(ValidationTestData.Assembly, 0x04000001), Type, "X", Int32, false)
         {
@@ -27,13 +27,37 @@ public sealed class FieldLoadEffectsTests
 
         var effect = Effects(new OneField(field)).Create(Body([(CilOperation.StoreField, new CilOperand.Entity(field.Key))])).Of(0);
 
-        Assert.Equal(new FieldLoadEffect.FieldStore(field.Key) { Overwrites = Enum.Parse<FieldContainer>(overwrites) }, effect);
+        Assert.Equal(new FieldLoadEffect.FieldStore(field.Key) { Overwrites = Named(stored) }, effect);
     }
+
+    // A value type's field stored through a slot's pointer may be any object's field or static of what it stores, but for
+    // the other fields of the type reached through that slot; stored through a pointer nothing names, it spares none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStoreThroughAPointerMayChangeObjectsFields(bool fromSlot)
+    {
+        var field = new FieldDefinitionModel(new(ValidationTestData.Assembly, 0x04000001), Type, "X", Int32, false);
+        var body = Body([fromSlot ? (CilOperation.LoadArgument, new CilOperand.Index(0)) : (CilOperation.LoadNull, new CilOperand.None()),
+            (CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), (CilOperation.StoreField, new CilOperand.Entity(field.Key))]);
+
+        var effect = Effects(new OneField(field), structs: true).Create(body).Of(2);
+
+        Assert.Equal(new FieldLoadEffect.FieldStore(field.Key)
+        {
+            Overwrites = new FieldOverwrite(FieldContainer.Object, FieldStorage.Values)
+            {
+                Spared = fromSlot ? new FieldOwner((true, 0), Type) : null,
+            },
+        }, effect);
+    }
+
+    private static FieldOverwrite Named(string stored) => new(FieldContainer.Pointed, Enum.Parse<FieldStorage>(stored));
 
     // A managed pointer may point into a slot whose address the method takes, so a store to it is a store through one.
     [Theory]
     [InlineData(false, null)]
-    [InlineData(true, "Primitive")]
+    [InlineData(true, "Values")]
     public void AStoreToAnAddressTakenSlotOverwritesWhatItsTypeHolds(bool addressTaken, string? overwrites)
     {
         (CilOperation, CilOperand)[] address = [(CilOperation.LoadLocalAddress, new CilOperand.Index(0)), (CilOperation.Pop, new CilOperand.None())];
@@ -46,7 +70,7 @@ public sealed class FieldLoadEffectsTests
 
         Assert.Equal(new FieldLoadEffect.SlotStore((false, 0))
         {
-            Overwrites = overwrites is null ? null : Enum.Parse<FieldContainer>(overwrites),
+            Overwrites = overwrites is null ? null : Named(overwrites),
         }, effect);
     }
 
@@ -81,7 +105,7 @@ public sealed class FieldLoadEffectsTests
         var stores = operation == CilOperation.StoreStaticField;
         Assert.Equal(new FieldLoadEffect.StaticAccess(Type.ToString(), stores ? field.Key : null, runs)
         {
-            Overwrites = stores ? FieldContainer.Primitive : null,
+            Overwrites = stores ? Named("Values") : null,
         }, effect);
         Assert.Equal([Type], classifier.Asked);
         Assert.Equal(runs, effect.ChangesReferenceElements);
@@ -102,7 +126,7 @@ public sealed class FieldLoadEffectsTests
             signature);
 
         var effect = new FieldLoadEffectsFactory(new OneCall(target), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(),
-                new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
+                new FieldStorageClassifier(), FieldStoreFixtures.Places(new OneType(), new NoFields()), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
             .Create(Body([(operation, new CilOperand.Entity(definition.Key))])).Of(0);
 
         Assert.Same(changesNone ? FieldLoadEffect.None.Instance : FieldLoadEffect.Everything.Instance, effect);
@@ -123,7 +147,7 @@ public sealed class FieldLoadEffectsTests
             signature);
 
         var effect = new FieldLoadEffectsFactory(new OneCall(target), new PureMathCallClassifier(),
-                new VersionMarkReader(new OneIntrinsic(definition.Key, intrinsic)), new NoFields(), new OverwrittenContainerFinder(),
+                new VersionMarkReader(new OneIntrinsic(definition.Key, intrinsic)), new NoFields(), new FieldStorageClassifier(), FieldStoreFixtures.Places(new OneType(), new NoFields()),
                 FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
             .Create(Body([(CilOperation.Call, new CilOperand.Entity(definition.Key))])).Of(0);
 
@@ -141,19 +165,19 @@ public sealed class FieldLoadEffectsTests
     public void AnElementStoreOverwritesWhatItsElementHolds(string store, bool mayStoreReference)
     {
         var reference = CliTypeIdentity.Named(ValidationTestData.Assembly, "Fixtures", "Node", isValueType: false);
-        var (operation, operand, element) = store switch
+        var (operation, operand) = store switch
         {
-            "element" => (CilOperation.StoreArrayElement, (CilOperand)new CilOperand.TypeIdentity(Int32), Int32),
-            "reference element" => (CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(reference), reference),
-            "rectangular" => (CilOperation.StoreRectangularArrayElement, new CilOperand.TypeIdentity(CliTypeIdentity.Array(Int32, 2)), Int32),
-            _ => (CilOperation.StoreArrayElementReference, new CilOperand.None(), (CliTypeIdentity?)null),
+            "element" => (CilOperation.StoreArrayElement, (CilOperand)new CilOperand.TypeIdentity(Int32)),
+            "reference element" => (CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(reference)),
+            "rectangular" => (CilOperation.StoreRectangularArrayElement, new CilOperand.TypeIdentity(CliTypeIdentity.Array(Int32, 2))),
+            _ => (CilOperation.StoreArrayElementReference, new CilOperand.None()),
         };
 
         var effect = Effects(new NoFields()).Create(Body([(operation, operand)])).Of(0);
 
         Assert.Equal(new FieldLoadEffect.ElementStore
         {
-            Overwrites = element is null ? null : new OverwrittenContainerFinder().Find(element),
+            Overwrites = Named(mayStoreReference ? "References" : "Values"),
             MayStoreReference = mayStoreReference,
         }, effect);
         Assert.Equal(mayStoreReference, effect.ChangesReferenceElements);
@@ -181,15 +205,15 @@ public sealed class FieldLoadEffectsTests
     [Fact]
     public void RejectsAMissingMarkReader() =>
         Assert.Throws<ArgumentNullException>(() => new FieldLoadEffectsFactory(new OneCall(null), new PureMathCallClassifier(), null!,
-            new NoFields(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()));
+            new NoFields(), new FieldStorageClassifier(), FieldStoreFixtures.Places(new OneType(), new NoFields()), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()));
 
     [Fact]
     public void TheEffectsRejectAMissingMarkReader() =>
         Assert.Throws<ArgumentNullException>(() => new FieldLoadEffects(new OneCall(null), new PureMathCallClassifier(), null!,
-            new NoFields(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), Body([]), []));
+            new NoFields(), new FieldStorageClassifier(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), Body([]), [], new Dictionary<int, FieldStorePlace>()));
 
-    private static FieldLoadEffectsFactory Effects(IFieldRepository fields, IStaticAccessInitializerClassifier? initializers = null) =>
-        new(new OneCall(null), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(),
+    private static FieldLoadEffectsFactory Effects(IFieldRepository fields, IStaticAccessInitializerClassifier? initializers = null, bool structs = false) =>
+        new(new OneCall(null), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new FieldStorageClassifier(), FieldStoreFixtures.Places(new OneType(structs), fields),
             initializers ?? FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 
     private static CilMethodBody Body((CilOperation Operation, CilOperand Operand)[] code) =>
@@ -197,6 +221,11 @@ public sealed class FieldLoadEffectsTests
                 MethodSignatureModel.Create(CliValueKind.Void), 1),
             2, [CliValueKind.I4], [.. code.Select(static (instruction, offset) =>
                 new CilInstruction(offset, offset + 1, instruction.Operation, instruction.Operand))]);
+
+    private sealed class OneType(bool isValueType = false) : ITypeRepository
+    {
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => new(key, "Fixture", "Type", isValueType, [], []);
+    }
 
     private sealed class OneIntrinsic(EntityKey key, RuntimeIntrinsic value) : IRuntimeIntrinsicRegistry
     {

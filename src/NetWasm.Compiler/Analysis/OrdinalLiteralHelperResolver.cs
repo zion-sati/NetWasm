@@ -38,7 +38,7 @@ internal sealed class OrdinalLiteralHelperResolver(
     private MethodInstanceModel Find(int chunkBytes)
     {
         var name = $"OrdinalLiteral{chunkBytes}";
-        var found = _types.FindType(_declaringType).Methods.Select(_methods.GetMethod)
+        var found = _types.FindType(_declaringType, "a string comparison with a literal").Methods.Select(_methods.GetMethod)
             .Where(method => method.IsStatic && method.Name == name).Take(2).ToArray();
         if (found is not [var helper])
         {

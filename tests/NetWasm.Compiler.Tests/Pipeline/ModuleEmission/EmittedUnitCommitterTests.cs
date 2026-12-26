@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -10,6 +11,7 @@ public sealed class EmittedUnitCommitterTests
 {
     private readonly List<string> _steps = [];
     private readonly List<object?[]> _commits = [];
+    private Exception? _failure;
 
     [Fact]
     public void ACompileWithoutUnitsKeepsNothing()
@@ -47,10 +49,25 @@ public sealed class EmittedUnitCommitterTests
         Assert.Null(units.Kept);
     }
 
+    // The module is made by now: a store that takes nothing more costs the next build its reuse, not this one its output.
+    [Fact]
+    public void AStoreThatCannotBeWrittenIsAnObstacle()
+    {
+        _failure = new IOException("No space left on device");
+        using var units = new CompiledUnitState("units") { Change = new([], null, new HashSet<int>(), "nothing") };
+
+        Commit(units);
+
+        Assert.Equal("No space left on device", units.KeepObstacle);
+        _failure = new InvalidOperationException("a defect");
+        Assert.Throws<InvalidOperationException>(() => Commit(units));
+    }
+
     private void Commit(CompiledUnitState? units) => new EmittedUnitCommitter(
         EmissionFixtures.Fake<IUnitStoreCommitter>((_, arguments) =>
         {
             _commits.Add(arguments);
-            return null;
-        }), new NamedSteps(_steps)).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program());
+            return _failure is null ? null : throw _failure;
+        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
+        NetWasm.Compiler.Core.Numbering.ProgramNumbers.None);
 }

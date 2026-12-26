@@ -4,6 +4,7 @@
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.ComponentModel.Worlds;
+using NetWasm.Hosting.Generator.WasiTypes;
 
 namespace NetWasm.Hosting.Generator;
 
@@ -28,6 +29,7 @@ internal static class Program
                 new WasiCapabilityClassifier(),
                 new Sha256TextHasher()),
             new HostingPlatformCatalogJavaScriptWriter(),
+            WasiTypesWriterFactory.Create(),
             new TextFileWriter(),
             new WitWorldSelector(new WitWorldSpecifierFormatter()));
     }

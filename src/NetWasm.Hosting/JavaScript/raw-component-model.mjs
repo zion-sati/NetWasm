@@ -10,7 +10,9 @@
 // that waits synchronously for an event that has not happened yet fails, since a raw host
 // runs without JavaScript Promise Integration.
 
+import { readByteChunk } from "./byte-chunk.mjs";
 import { guestUnsigned } from "./guest-unsigned.mjs";
+import { readSource } from "./stream-source.mjs";
 import { readSyncFuture, syncDrainKey } from "./sync-values.mjs";
 
 const subtaskStarted = 1;
@@ -24,10 +26,6 @@ const copyCompleted = 0;
 const copyDropped = 1;
 const copyCancelled = 2;
 const blocked = 0xffffffff;
-const callbackExit = 0;
-const callbackYield = 1;
-const callbackWait = 2;
-const callbackPoll = 3;
 const codecKeys = ["align", "bytes", "lift", "lower", "size"];
 
 export function createRawComponentModel(options) {
@@ -38,8 +36,6 @@ export function createRawComponentModel(options) {
   let nextHandle = 1;
   let failure = null;
   let closed = false;
-  let woken = false;
-  const hostTurn = createHostTurn();
   const waiters = new Set();
   const contexts = [0, 0];
 
@@ -92,11 +88,25 @@ export function createRawComponentModel(options) {
     waitable.event = null;
     return event;
   };
-  // Ends what a waitable has in progress without an event: a subtask's result is not delivered, and
-  // a read's data stays with its stream or future for the next read.
+  // Ends a subtask that has not returned: its result is not delivered and its work stops.
+  const endSubtask = subtask => {
+    if (subtask.state !== subtaskStarted) return;
+    subtask.state = cancelledBeforeReturned;
+    subtask.stop?.();
+  };
+  // Ends what a waitable has in progress without an event: a read's data stays with its stream or future for the next read.
   const abandon = waitable => {
-    if (waitable.kind === "subtask") waitable.state = cancelledBeforeReturned;
+    if (waitable.kind === "subtask") endSubtask(waitable);
     else if (waitable.kind.endsWith("-readable")) waitable.pending = null;
+  };
+  // Ends a read. One whose event the guest has not taken is done, and gives that event's result.
+  const cancelRead = readable => {
+    const { event } = readable;
+    abandon(readable);
+    if (event === null) return copyCancelled;
+    readable.event = null;
+    if (readable.set !== null) table.get(readable.set).ready.delete(readable);
+    return event.payload;
   };
   const writeEvent = (address, event) => {
     const view = new DataView(memory().buffer);
@@ -156,10 +166,8 @@ export function createRawComponentModel(options) {
     },
     "[subtask-cancel]"(handle) {
       const subtask = get(handle, ["subtask"]);
-      if (subtask.state === subtaskReturned) return subtaskReturned;
-      subtask.state = cancelledBeforeReturned;
-      subtask.event = null;
-      return cancelledBeforeReturned;
+      endSubtask(subtask);
+      return subtask.state;
     },
     // A raw host cannot suspend the guest, so a yield returns at once, not cancelled (0), as it
     // does where the task cannot block.
@@ -171,7 +179,8 @@ export function createRawComponentModel(options) {
   });
 
   // An async-lowered import: its result reaches the guest at once, or later through the
-  // subtask's RETURNED event. A rejected host call fails the instance, as a trap would.
+  // subtask's RETURNED event. A rejected host call fails the instance, as a trap would. A promise
+  // with a dispose method has its work stopped by it when the guest cancels the call or the instance closes.
   function callAsync(start, deliver) {
     throwIfFailed();
     const value = start();
@@ -179,7 +188,8 @@ export function createRawComponentModel(options) {
       deliver(value);
       return subtaskReturned;
     }
-    const subtask = { kind: "subtask", state: subtaskStarted, set: null, event: null };
+    const stop = value[Symbol.dispose] ?? value[Symbol.for("dispose")];
+    const subtask = { kind: "subtask", state: subtaskStarted, set: null, event: null, stop: stop?.bind(value) };
     const handle = add(subtask);
     value.then(result => {
       if (subtask.state !== subtaskStarted || closed) return;
@@ -191,7 +201,9 @@ export function createRawComponentModel(options) {
       }
       subtask.state = subtaskReturned;
       raise(subtask, eventSubtask, subtaskReturned);
-    }, fail);
+    }, error => {
+      if (subtask.state === subtaskStarted) fail(error);
+    });
     return (handle << 4) | subtaskStarted;
   }
 
@@ -230,9 +242,10 @@ export function createRawComponentModel(options) {
     },
     cancelRead(handle) {
       const readable = get(handle, ["stream-readable"]);
-      if (readable.pending === null) throw new WebAssembly.RuntimeError("no stream read is pending");
-      readable.pending = null;
-      return copyCancelled;
+      if (readable.pending === null && readable.event === null) {
+        throw new WebAssembly.RuntimeError("no stream read is pending");
+      }
+      return cancelRead(readable);
     },
     cancelWrite(handle) {
       get(handle, ["stream-writable"]);
@@ -271,9 +284,7 @@ export function createRawComponentModel(options) {
       return blocked;
     },
     cancelRead(handle) {
-      const readable = get(handle, ["future-readable"]);
-      readable.pending = null;
-      return copyCancelled;
+      return cancelRead(get(handle, ["future-readable"]));
     },
     cancelWrite(handle) {
       get(handle, ["future-writable"]);
@@ -315,15 +326,32 @@ export function createRawComponentModel(options) {
     shared.pulling = true;
     Promise.resolve().then(() => shared.next()).then(result => {
       shared.pulling = false;
-      accept(shared, result);
-      settleRead(readable);
+      try {
+        accept(shared, result);
+        settleRead(readable);
+      } catch (error) {
+        // An item of the wrong type: the guest's read can't complete, so the instance fails with the reason.
+        fail(error);
+        endSource(shared);
+        return;
+      }
       if (readable.pending !== null && !shared.ended) pump(readable);
     }, error => {
+      // A source reports an expected failure through the future that comes with its stream. One that throws has a fault,
+      // which fails the instance as a rejected host call does, unless the guest has stopped reading.
       shared.pulling = false;
       shared.ended = true;
-      shared.error = error;
-      settleRead(readable);
+      shared.source = undefined;
+      if (table.has(readable.handle)) fail(error);
     });
+  }
+
+  // Ends the source of a stream that already failed; that it fails to end as well changes nothing.
+  function endSource(shared) {
+    const { source } = shared;
+    shared.ended = true;
+    shared.source = undefined;
+    new Promise(resolve => resolve(source.return?.())).catch(() => {});
   }
 
   function settleRead(readable) {
@@ -448,48 +476,6 @@ export function createRawComponentModel(options) {
     }, fail);
   }
 
-  // Runs a callback-lifted export to completion: each WAIT hands the callback the next
-  // event of the set the export waits on. A YIELD waits for a turn of the host's own event
-  // loop, then hands the callback an event of the set it names, if one is ready, or none.
-  async function drive(code, callback) {
-    for (;;) {
-      throwIfFailed();
-      const kind = code & 0xf;
-      const set = code >>> 4;
-      if (kind === callbackExit) return;
-      let event;
-      if (kind === callbackWait) event = await nextEvent(set);
-      else if (kind === callbackPoll) event = takeEvent(set) ?? { code: eventNone, index: 0, payload: 0 };
-      else if (kind === callbackYield) {
-        await hostTurn();
-        event = (set === 0 ? null : takeEvent(set)) ?? { code: eventNone, index: 0, payload: 0 };
-      } else {
-        throw new WebAssembly.RuntimeError(`invalid callback code ${code}`);
-      }
-      code = callback(event.code, event.index, event.payload);
-    }
-  }
-
-  function nextEvent(set) {
-    return new Promise((resolve, reject) => {
-      const attempt = () => {
-        if (failure !== null || closed) {
-          waiters.delete(attempt);
-          reject(failure ?? new Error("the raw Component Model instance is closed"));
-          return;
-        }
-        const event = takeEvent(set) ?? (woken ? { code: eventNone, index: 0, payload: 0 } : null);
-        if (event !== null) {
-          woken = false;
-          waiters.delete(attempt);
-          resolve(event);
-        }
-      };
-      waiters.add(attempt);
-      attempt();
-    });
-  }
-
   return Object.freeze({
     root,
     callAsync,
@@ -499,18 +485,21 @@ export function createRawComponentModel(options) {
     lowerStream,
     liftFuture,
     lowerFuture,
-    drive,
-    // Gives a waiting callback a turn without an event, such as after the host ran guest
-    // code that queued work.
-    wake() {
-      woken = true;
-      notify();
+    // For a host whose own loop runs the program: an event of a set, or undefined, and being told when there may be one
+    // or that a call of the instance failed.
+    take(set) {
+      const event = takeEvent(set);
+      return event === null ? undefined : [event.code, event.index, event.payload];
     },
-    // Ends what the guest left open: host reads of its streams finish and waits reject.
+    observe(deliver, onFailure) {
+      waiters.add(() => failure === null ? deliver() : onFailure(failure));
+    },
+    // Ends what the guest left open: host reads of its streams finish, and its calls stop.
     close() {
       if (closed) return;
       closed = true;
       for (const entry of table.values()) {
+        if (entry.kind === "subtask") endSubtask(entry);
         if (entry.shared?.source) entry.shared.source.return?.();
         entry.shared?.wake?.();
       }
@@ -518,34 +507,6 @@ export function createRawComponentModel(options) {
       table.clear();
     },
   });
-}
-
-// A turn of the host's event loop, after which the page has rendered, handled input and run its
-// timers if they were due: Node.js's setImmediate, else a MessageChannel message. Some hosts
-// (WebKit's workers) run every pending message before their timers, so at least once a frame the
-// turn is a zero-delay timer instead. A timer for every turn would be clamped to 4 ms once timers
-// nest, and scheduler.yield() runs its continuation ahead of the page's other tasks, so a loop of
-// yields would starve the page's timers.
-const timerTurnMilliseconds = 16;
-
-export function createHostTurn(host = globalThis, now = () => performance.now()) {
-  if (typeof host.setImmediate === "function") return () => new Promise(resolve => host.setImmediate(resolve));
-  if (typeof host.MessageChannel === "function") {
-    const channel = new host.MessageChannel();
-    const turns = [];
-    channel.port1.onmessage = () => turns.shift()?.();
-    let timerTurnAt = now();
-    return () => new Promise(resolve => {
-      if (now() - timerTurnAt >= timerTurnMilliseconds) {
-        timerTurnAt = now();
-        host.setTimeout(resolve, 0);
-        return;
-      }
-      turns.push(resolve);
-      channel.port2.postMessage(null);
-    });
-  }
-  return () => new Promise(resolve => host.setTimeout(resolve, 0));
 }
 
 function readCodec(codec) {
@@ -618,27 +579,9 @@ function accept(shared, result) {
   // A byte stream's source yields chunks of bytes; any other source yields one element at a
   // time, since an element may itself be an array.
   if (shared.codec.bytes) {
-    const bytes = value instanceof Uint8Array ? value : Uint8Array.from(value);
+    const bytes = readByteChunk(value);
     if (bytes.length !== 0) enqueue(shared.buffer, bytes);
   } else {
     enqueue(shared.buffer, [value]);
   }
-}
-
-// A host source is an array or other iterable (read synchronously), an async iterable,
-// or a WHATWG ReadableStream.
-function readSource(source) {
-  if (source !== null && typeof source === "object" && typeof source.getReader === "function") {
-    const reader = source.getReader();
-    return { next: () => reader.read(), return: () => reader.cancel().catch(() => {}) };
-  }
-  // A source with both iterators is a synchronous provider's: the raw host pulls it at once.
-  if (source !== null && typeof source === "object" && typeof source[Symbol.iterator] === "function") {
-    const iterator = source[Symbol.iterator]();
-    return { sync: true, next: () => iterator.next(), return: () => iterator.return?.() };
-  }
-  if (source !== null && typeof source === "object" && typeof source[Symbol.asyncIterator] === "function") {
-    return source[Symbol.asyncIterator]();
-  }
-  throw new TypeError("raw Component Model stream source is not iterable");
 }

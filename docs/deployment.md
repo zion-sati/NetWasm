@@ -51,8 +51,9 @@ The publish directory is a static site:
 | `browser/<AssemblyName>.wasm` | The program |
 | `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
-| `browser/deployment.json`, `interop.json`, `runtime-layout.json` | The deployment manifest and what it describes |
-| `browser/netwasm.*.mjs`, `browser/<AssemblyName>.raw-adapter.mjs` | NetWasm's JavaScript host, split into chunks, and the program's adapter to it |
+| `browser/deployment.json` | A list of the deployment's files with their digests, for your own tools. Only the page of a component loads it |
+| `browser/netwasm.page.mjs` | The JavaScript host of a module that a page opens with `open()`: written for the program, with only what it uses |
+| `browser/netwasm.*.mjs` of a component | NetWasm's JavaScript host for components, split into chunks |
 | `browser/workers/<Name>/` | Each worker's own files |
 
 Deploy the whole directory. Some host chunks load only when a page needs them,
@@ -90,13 +91,12 @@ Under a Content Security Policy, see [security](security.md).
 
 ## Caching
 
-The `netwasm.runtime.*.mjs` files are named after their content, so a server can
-let browsers cache them for as long as it likes. The other files keep their
-names from one build to the next. Serve them so browsers revalidate (for
+The files keep their names from one build to the next, except the host chunks of
+a component, which are named after their content. Serve them so browsers revalidate (for
 example `Cache-Control: no-cache` with an `ETag`), because startup checks each
-file against the digests of the deployment it belongs to: a page that loads a
-new `deployment.json` and an old cached `.wasm` file stops with an integrity
-error instead of running mismatched code.
+file against the digests of the build the page module belongs to: a page that
+loads a new `<AssemblyName>.mjs` and an old cached `.wasm` file stops with an
+error that names the file instead of running mismatched code.
 
 ## Compression
 

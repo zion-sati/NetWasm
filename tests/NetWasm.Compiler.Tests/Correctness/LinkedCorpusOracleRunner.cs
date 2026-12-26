@@ -35,6 +35,7 @@ internal sealed class LinkedCorpusOracleRunner(
     ICorpusExportFactory exports,
     ICorpusCompilerRequestFactory compilerRequests,
     ICorpusApplicationCompiler compiler,
+    ICorpusStartupSnapshotPolicy snapshots,
     ILinkedCorpusBuildPlanFactory buildPlans,
     ILinkedCorpusBuildExecutor builds,
     ICorpusArtifactFingerprint fingerprints,
@@ -97,7 +98,8 @@ internal sealed class LinkedCorpusOracleRunner(
         var buildPlan = buildPlans.Create(new(
             environment.RepositoryRoot, compilation.Directory, applicationPath,
             runtimeLayoutPath, cell.Target, cell.Form, selectedTools, timeout,
-            compilation.Fixture.CollectsAtEveryAllocation));
+            compilation.Fixture.CollectsAtEveryAllocation || compilation.Fixture.ChecksMemory,
+            snapshots.Uses(compilerRequest.Optimization)));
         var buildSteps = builds.Execute(buildPlan, cancellationToken);
         var runtimeLayoutHash = fingerprints.Compute(runtimeLayoutPath);
         var manifestHash = fingerprints.Compute(manifestPath);

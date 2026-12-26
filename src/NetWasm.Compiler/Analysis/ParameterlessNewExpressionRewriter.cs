@@ -99,7 +99,7 @@ internal sealed class ParameterlessNewExpressionRewriter(
         {
             return _helper;
         }
-        var helpers = types.FindType("System.Linq.Expressions.Expression").Methods
+        var helpers = types.FindType("System.Linq.Expressions.Expression", "a new T() in an expression tree").Methods
             .Select(methods.GetMethod)
             .Where(method => method.IsStatic && method.Name == "NewParameterless")
             .Take(2)

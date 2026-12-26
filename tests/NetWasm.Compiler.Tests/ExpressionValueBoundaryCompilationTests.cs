@@ -49,7 +49,7 @@ public sealed class ExpressionValueBoundaryCompilationTests
     [InlineData(false, WasmTarget.Wasm64)]
     [InlineData(true, WasmTarget.Wasm32)]
     [InlineData(true, WasmTarget.Wasm64)]
-    public void InterpreterValueBoundaryIsFailClosed(
+    public void InterpreterRunsEveryKindOfValue(
         bool optimized,
         WasmTarget target)
     {
@@ -115,8 +115,6 @@ public sealed class ExpressionValueBoundaryCompilationTests
                 if (!LambdaExpression.CanInterpret || LambdaExpression.CanCompileToIL)
                     return 8;
 
-                var rejected = 0;
-
                 // Any value type is a value: a struct, DateTime and their nullable forms run as parameters, results,
                 // locals and defaults.
                 var unsupported = Expression.Parameter(typeof(Unsupported?), "value");
@@ -153,73 +151,45 @@ public sealed class ExpressionValueBoundaryCompilationTests
                     return 12;
 
                 Expression<Func<Model, Unsupported?>> member = model => model.Value;
-                try
-                {
-                    _ = member.Compile();
-                }
-                catch (NotSupportedException)
-                {
-                    rejected++;
-                }
+                var readMember = member.Compile();
+                if (readMember(new Model()) is not null ||
+                    readMember(new Model { Value = new Unsupported(input) }) is not { Value: var read } || read != input)
+                    return 13;
 
                 Expression<Func<int, int>> nullableArgument = value =>
                     AcceptNullable(value);
-                try
-                {
-                    _ = nullableArgument.Compile();
-                }
-                catch (NotSupportedException)
-                {
-                    rejected++;
-                }
+                if (nullableArgument.Compile()(input) != input)
+                    return 14;
 
-                // Enum equality builds, as upstream; the interpreter rejects it.
+                // An enum compares by value, without an operator method.
                 var code = Expression.Parameter(typeof(Code), "code");
-                try
-                {
-                    _ = Expression.Lambda<Func<Code, bool>>(
-                        Expression.Equal(code, code),
-                        code).Compile();
-                }
-                catch (NotSupportedException)
-                {
-                    rejected++;
-                }
+                var isHigh = Expression.Lambda<Func<Code, bool>>(
+                    Expression.Equal(code, Expression.Constant(Code.High)),
+                    code).Compile();
+                if (!isHigh(Code.High) || isHigh(default))
+                    return 15;
 
                 var nullableCode = Expression.Parameter(typeof(Code?), "code");
-                try
-                {
-                    _ = Expression.Lambda<Func<Code?, bool>>(
-                        Expression.Equal(nullableCode, nullableCode),
-                        nullableCode).Compile();
-                }
-                catch (NotSupportedException)
-                {
-                    rejected++;
-                }
+                var isNullableHigh = Expression.Lambda<Func<Code?, bool>>(
+                    Expression.Equal(nullableCode, Expression.Constant(Code.High, typeof(Code?))),
+                    nullableCode).Compile();
+                if (!isNullableHigh(Code.High) || isNullableHigh(default(Code)) || isNullableHigh(null))
+                    return 16;
 
                 Expression<Func<int, bool>> nullableMethodCarrier = value =>
                     SameNullable(value, value);
                 var nullableMethod =
                     ((MethodCallExpression)nullableMethodCarrier.Body).Method;
                 var nullableInteger = Expression.Convert(integer, typeof(int?));
-                try
-                {
-                    _ = Expression.Lambda<Func<int, bool>>(
-                        Expression.Equal(
-                            nullableInteger,
-                            nullableInteger,
-                            liftToNull: false,
-                            nullableMethod),
-                        integer).Compile();
-                }
-                catch (NotSupportedException)
-                {
-                    rejected++;
-                }
-
-                if (rejected != 5)
-                    return 1;
+                var sameNullable = Expression.Lambda<Func<int, bool>>(
+                    Expression.Equal(
+                        nullableInteger,
+                        Expression.Constant(input, typeof(int?)),
+                        liftToNull: false,
+                        nullableMethod),
+                    integer).Compile();
+                if (!sameNullable(input) || sameNullable(input + 1))
+                    return 17;
 
                 Expression<Func<Code, Code>> enumIdentity = value => value;
                 if (enumIdentity.Compile()(Code.High) != Code.High)

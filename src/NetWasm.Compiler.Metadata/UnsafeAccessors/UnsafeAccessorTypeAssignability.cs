@@ -74,7 +74,8 @@ internal sealed class UnsafeAccessorTypeAssignability(
                             return ArrayElement(from.ElementType!, to.TypeArguments[0], active);
                     }
 
-                    return Assignable(CliTypeIdentity.FromDefinition(types.FindType("System.Array")), to, active);
+                    return Assignable(CliTypeIdentity.FromDefinition(types.FindType("System.Array",
+                        "an [UnsafeAccessor] method over an array")), to, active);
                 }
 
                 if (from.Shape is not (CliTypeShape.Named or CliTypeShape.Primitive or CliTypeShape.GenericInstantiation))

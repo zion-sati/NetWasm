@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -13,6 +14,12 @@ internal sealed record FilterFunclet(
     StructuredExceptionClause Clause);
 
 internal readonly record struct ExceptionGroupMetadata(
-    int Address,
+    ProgramNumber Address,
     int ClauseCount,
-    bool HasFilters);
+    bool HasFilters)
+{
+    public ExceptionGroupMetadata(int address, int clauseCount, bool hasFilters)
+        : this(new ProgramNumber(ProgramNumberKind.ExceptionClauses, address), clauseCount, hasFilters)
+    {
+    }
+}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -23,16 +24,18 @@ public sealed class InputChangeReportWriter : IInputChangeReportWriter
                 continue;
             }
             text.Append(assembly.Name).Append(": ").Append(assembly.Change);
-            if (assembly.Change == AssemblyInputChange.BodiesChanged)
-            {
-                text.Append(' ').Append(assembly.ChangedBodies.Length).Append(" (")
-                    .AppendJoin(", ", assembly.ChangedBodies.Select(token => "0x" + token.ToString("x8", CultureInfo.InvariantCulture)))
-                    .Append(')');
-            }
+            if (assembly.Change is AssemblyInputChange.BodiesChanged or AssemblyInputChange.Extended or AssemblyInputChange.Reannotated)
+                text.Append(' ').Append(List(assembly.ChangedBodies));
+            if (assembly.Change is AssemblyInputChange.Extended or AssemblyInputChange.Reannotated) text.Append(", added ").Append(List(assembly.Added));
             text.Append('\n');
         }
         text.Append(unchanged).Append(" unchanged, ").Append(changes.Removed).Append(" removed; ")
-            .Append(changes.IsBodiesOnly ? "bodies only" : "shape changed").Append('\n');
+            .Append(changes.IsBodiesOnly ? "bodies only"
+                : changes.Removed == 0 && changes.Assemblies.All(static assembly => assembly.Change is not
+                    (AssemblyInputChange.ShapeChanged or AssemblyInputChange.Unknown or AssemblyInputChange.Joined)) ? "extended" : "shape changed").Append('\n');
         return text.ToString();
     }
+
+    private static string List(ImmutableArray<int> tokens) =>
+        $"{tokens.Length} ({string.Join(", ", tokens.Select(static token => "0x" + token.ToString("x8", CultureInfo.InvariantCulture)))})";
 }

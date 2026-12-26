@@ -21,18 +21,4 @@ public sealed record InlineChain(string Method, InlineChain? Outer)
         ArgumentNullException.ThrowIfNull(outer);
         return brought is null ? outer : new(brought.Method, Behind(brought.Outer, outer));
     }
-
-    // Whether the method is on the chain.
-    public static bool Contains(InlineChain? chain, string method)
-    {
-        ArgumentNullException.ThrowIfNull(method);
-        for (var link = chain; link is not null; link = link.Outer)
-        {
-            if (string.Equals(link.Method, method, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 }

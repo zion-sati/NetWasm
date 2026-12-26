@@ -78,6 +78,7 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
     {
         var item = CreateFunction(import.Name, import.Parameters, import.Result, import.AsyncReturn);
         item.SetMetadata("Module", import.Module);
+        item.SetMetadata("Function", import.Function ?? import.Name);
         item.SetMetadata("DeclaringAssembly", import.DeclaringAssembly ?? string.Empty);
         return item;
     }

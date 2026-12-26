@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
@@ -26,7 +29,7 @@ internal interface ICompiledUnitRestorer
 /// <summary>
 /// Reuses a method's unit when its emission input fingerprints the same, every query it
 /// recorded answers the same, and every symbol its body calls exists in this module; the
-/// body is then copied out of the segment with its indices rebound. The unit is read in
+/// body is then copied out of the segment with its indices rebound and the program's numbers as they are now. The unit is read in
 /// place: only the body and the names emission needs become managed values. A segment's
 /// queries are checked once per compile, by whichever worker first needs each one. One per
 /// worker: checking asks the worker's own providers.
@@ -34,10 +37,9 @@ internal interface ICompiledUnitRestorer
 internal sealed class CompiledUnitRestorer(
     CompiledUnitState state,
     IUnitQueryReplayer replayer,
-    IWasmIndexOperandRewriter rewriter) : ICompiledUnitRestorer
+    IUnitCodeRenumberer renumberer,
+    IUnitBodyRewriter rewriter) : ICompiledUnitRestorer
 {
-    private static readonly IdentityRemapping Identity = new();
-
     public ManagedBodyEmission? Restore(
         string identity,
         string recordIdentity,
@@ -68,36 +70,49 @@ internal sealed class CompiledUnitRestorer(
         var unit = segment.Record(location.Offset);
         if (state.Inputs.Of(identity, rootMap) is not { } input || input != unit.Input)
             return Miss(ref state.InputChanged);
-        var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>(unit.RelocationCount);
+        var edits = new List<UnitBodyEdit>(unit.RelocationCount);
         for (var index = 0; index < unit.RelocationCount; index++)
         {
             var relocation = unit.Relocation(index);
             if (!TryResolve(relocation.Space, unit.RelocationSymbol(index), out var resolved))
                 return Miss(ref state.UnresolvedSymbols);
-            operands.Add(new(relocation.Offset, relocation.Length, relocation.Space, resolved,
-                relocation.IsSigned33));
+            edits.Add(UnitBodyEdit.Of(new WasmIndexOperand(relocation.Offset, relocation.Length, relocation.Space, resolved,
+                relocation.IsSigned33)));
         }
         UnitQueryArguments? arguments = null;
+        var renumbered = false;
         for (var index = 0; index < unit.QueryCount; index++)
         {
             var id = unit.QueryId(index);
-            var query = segment.Query(id);
             ref var slot = ref segment.Marks.Of(id);
             var status = Volatile.Read(ref slot);
             if (status == UnitQueryMarks.Unknown)
             {
-                status = Check(query, identity, method, target, ref arguments);
+                status = Check(segment, id, identity, method, target, ref arguments);
                 Volatile.Write(ref slot, status);
             }
             switch (status)
             {
                 case UnitQueryMarks.Valid: continue;
+                case UnitQueryMarks.Renumbered: renumbered = true; continue;
                 case UnitQueryMarks.Unbuildable: return Miss(ref state.UnbuildableQueries);
                 case UnitQueryMarks.Failed: return Miss(ref state.ProviderFailures);
                 default: return Miss(ref state.ChangedAnswers);
             }
         }
-        var body = rewriter.Rewrite(unit.Body, operands.MoveToImmutable(), Identity);
+        if (renumbered)
+        {
+            var renumbering = renumberer.Renumber(segment, unit);
+            if (renumbering.Numbers is not { } numbers)
+            {
+                state.FailedRenumberings.AddOrUpdate(renumbering.Failure, 1, static (_, count) => count + 1);
+                return null;
+            }
+            Interlocked.Increment(ref state.Renumbered);
+            edits.AddRange(numbers.Places.Select(UnitBodyEdit.Of));
+            edits.Sort(static (left, right) => left.Offset.CompareTo(right.Offset));
+        }
+        var body = rewriter.Rewrite(unit.Body, CollectionsMarshal.AsSpan(edits)).Body;
         var parameters = ImmutableArray.CreateBuilder<CliValueKind>(unit.ParameterCount);
         for (var index = 0; index < unit.ParameterCount; index++) parameters.Add(unit.Parameter(index));
         var moreResults = ImmutableArray.CreateBuilder<CliValueKind>(unit.MoreResultCount);
@@ -131,9 +146,10 @@ internal sealed class CompiledUnitRestorer(
 
     // Whether a query's recorded answer holds in this compile. Its argument is rebuilt from
     // the identities this method names, then from the program's.
-    private int Check(UnitQuery query, string identity, StructuredMethod method, InstructionModuleTarget target,
+    private int Check(UnitSegment segment, int id, string identity, StructuredMethod method, InstructionModuleTarget target,
         ref UnitQueryArguments? arguments)
     {
+        var query = segment.Query(id);
         var key = query.Key.ToString();
         arguments ??= UnitQueryArguments.Of(state.Inputs.Bodies[identity]);
         var answer = replayer.Replay(query.Kind, key, arguments, target);
@@ -142,8 +158,8 @@ internal sealed class CompiledUnitRestorer(
         switch (answer.Status)
         {
             case UnitQueryStatus.Answered:
-                if (answer.Fingerprint == query.Answer)
-                    return UnitQueryMarks.Valid;
+                if (segment.Take(id, answer.Answer) is not UnitQueryMarks.Changed and var held)
+                    return held;
                 state.ChangedKinds.AddOrUpdate(query.Kind, 1, static (_, count) => count + 1);
                 return UnitQueryMarks.Changed;
             case UnitQueryStatus.Unbuildable:
@@ -173,10 +189,5 @@ internal sealed class CompiledUnitRestorer(
         var separator = symbol.IndexOf(':');
         return uint.TryParse(symbol[(separator + 1)..], NumberStyles.None,
             CultureInfo.InvariantCulture, out index);
-    }
-
-    private sealed class IdentityRemapping : IWasmIndexRemapping
-    {
-        public uint Remap(WasmIndexSpace space, uint index) => index;
     }
 }

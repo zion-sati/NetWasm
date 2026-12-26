@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Ranges;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
@@ -10,7 +11,8 @@ internal static class IntegerRangeAnalysisFactory
 {
     public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared) => new(
         new RangeSlotPlanner(new UntrackedSlotFinder()),
-        new BackEdgeFinder(),
+        new BlockWalker(),
+        new RangeBlockOrderer(new LoopHeaderFinder()),
         new RangeBlockRunner(
             new RangeInstructionStepper(effects, declared, new RangeCalculator(), new IdentityOperandReader(),
                 new ComparisonTestReader()),

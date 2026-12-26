@@ -4,9 +4,11 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -18,18 +20,17 @@ public sealed class NativeCallbackThunkEmitterTests
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void TrapsBeforeBoundaryThenInitializesAndCallsManagedBody(
+    public void InitializesAndCallsTheManagedBodyInsideTheBoundary(
         WasmTarget target)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var imports = WasmRuntimeImports.CreateCatalog();
         var initialization = new RecordingStaticInitializationEmitter();
-        var terminal = new RecordingTerminalBoundaryEmitter();
+        var boundary = new RecordingBoundaryEmitter();
         var writers = new RecordingWriterFactory();
         var callback = CallbackPlan();
         var moduleData = ModuleDataPlan.Empty with
         {
-            NativeCallbackReadinessAddress = 256,
             StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add("guard", new(240, null, "guard")),
         };
         var selection = new RuntimeImportSelection(
@@ -38,10 +39,11 @@ public sealed class NativeCallbackThunkEmitterTests
         var emitter = Assert.IsAssignableFrom<INativeCallbackThunkEmitter>(
             new NativeCallbackThunkEmitter(
                 layouts,
-                imports,
+                new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports),
+                new RuntimeValueFrameReleaser(imports),
                 new AddressInstructionEmitter(layouts),
                 initialization,
-                terminal,
+                boundary,
                 writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()));
 
         emitter.Emit(
@@ -51,17 +53,7 @@ public sealed class NativeCallbackThunkEmitterTests
             new FixedFunctionIndexResolver());
 
         var instructions = writers.Instructions.ToInstructions();
-        Assert.Equal(6, terminal.EntryInstructionCount);
-        Assert.Equal(
-            target == WasmTarget.Wasm32
-                ? WasmOpcodes.I32Constant
-                : WasmOpcodes.I64Constant,
-            instructions[0].Opcode);
-        Assert.Equal(WasmOpcodes.I32Load, instructions[1].Opcode);
-        Assert.Equal(WasmOpcodes.I32EqualZero, instructions[2].Opcode);
-        Assert.Equal(WasmOpcodes.If, instructions[3].Opcode);
-        Assert.Equal(WasmOpcodes.Unreachable, instructions[4].Opcode);
-        Assert.Equal(WasmOpcodes.End, instructions[5].Opcode);
+        Assert.Equal(new NativeCallbackBoundary(moduleData, selection, FirstLocal: 3, CliValueKind.I4, ResultLocal: 2), boundary.Boundary);
         Assert.True(initialization.Request!.Guards.TryGetValue("guard", out var guard));
         Assert.Same(moduleData.StaticInitializerGuards["guard"], guard);
         Assert.True(initialization.Request.IsMethodInvocation);
@@ -69,58 +61,32 @@ public sealed class NativeCallbackThunkEmitterTests
         Assert.Contains(instructions, instruction =>
             instruction.Opcode == WasmOpcodes.Call &&
             instruction.Operand.UnsignedValue == 44);
-        Assert.Equal(
-            imports.Resolve(
-                RuntimeImportSymbol.ManagedTerminalExceptionReport,
-                selection),
-            terminal.ReportFunctionIndex);
-        Assert.Equal(CliValueKind.I4, terminal.ResultType);
         Assert.Equal(WasmOpcodes.Return, instructions[^2].Opcode);
         Assert.Equal(WasmOpcodes.End, instructions[^1].Opcode);
-    }
-
-    [Fact]
-    public void MissingReadinessPlanRejectsBeforeEnteringBoundary()
-    {
-        var layouts = new RecordingLayoutProvider();
-        var terminal = new RecordingTerminalBoundaryEmitter();
-        var emitter = Assert.IsAssignableFrom<INativeCallbackThunkEmitter>(
-            new NativeCallbackThunkEmitter(
-                layouts,
-                WasmRuntimeImports.CreateCatalog(),
-                new AddressInstructionEmitter(layouts),
-                new RecordingStaticInitializationEmitter(),
-                terminal,
-                new RecordingWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()));
-
-        Assert.Throws<InvalidOperationException>(() => emitter.Emit(
-            CallbackPlan(),
-            ModuleDataPlan.Empty,
-            new(WasmModuleProfile.CoreApplication, true),
-            new FixedFunctionIndexResolver()));
-        Assert.False(terminal.Entered);
     }
 
     [Fact]
     public void VoidCallbackDoesNotAllocateAResultLocal()
     {
         var layouts = new RecordingLayoutProvider();
-        var terminal = new RecordingTerminalBoundaryEmitter();
+        var boundary = new RecordingBoundaryEmitter();
+        var imports = WasmRuntimeImports.CreateCatalog();
         var emitter = new NativeCallbackThunkEmitter(
             layouts,
-            WasmRuntimeImports.CreateCatalog(),
+            new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports),
+            new RuntimeValueFrameReleaser(imports),
             new AddressInstructionEmitter(layouts),
             new RecordingStaticInitializationEmitter(),
-            terminal,
+            boundary,
             new RecordingWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
 
         emitter.Emit(
             CallbackPlan(CliValueKind.Void),
-            ModuleDataPlan.Empty with { NativeCallbackReadinessAddress = 256 },
+            ModuleDataPlan.Empty,
             new(WasmModuleProfile.CoreApplication, true),
             new FixedFunctionIndexResolver());
 
-        Assert.Equal(CliValueKind.Void, terminal.ResultType);
+        Assert.Equal((CliValueKind.Void, 2, 2), (boundary.Boundary!.ResultType, boundary.Boundary.ResultLocal, boundary.Boundary.FirstLocal));
     }
 
     // Struct values the C ABI passes by address, as a scalar, or not at all, and vectors, reach the managed method as
@@ -137,10 +103,12 @@ public sealed class NativeCallbackThunkEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var writers = new RecordingWriterFactory();
         var selection = new RuntimeImportSelection(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: true);
-        var emitter = new NativeCallbackThunkEmitter(layouts, imports, new AddressInstructionEmitter(layouts),
-            new RecordingStaticInitializationEmitter(), new RecordingTerminalBoundaryEmitter(), writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+        var emitter = new NativeCallbackThunkEmitter(layouts,
+            new RuntimeValueFrameAllocator(new AddressInstructionEmitter(layouts), imports),
+            new RuntimeValueFrameReleaser(imports), new AddressInstructionEmitter(layouts),
+            new RecordingStaticInitializationEmitter(), new RecordingBoundaryEmitter(), writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
 
-        emitter.Emit(AggregatePlan(resultKind, vectorResult), ModuleDataPlan.Empty with { NativeCallbackReadinessAddress = 256 },
+        emitter.Emit(AggregatePlan(resultKind, vectorResult), ModuleDataPlan.Empty,
             selection, new FixedFunctionIndexResolver());
 
         var instructions = writers.Instructions.ToInstructions();
@@ -267,35 +235,13 @@ public sealed class NativeCallbackThunkEmitterTests
         }
     }
 
-    private sealed class RecordingTerminalBoundaryEmitter :
-        IManagedTerminalExceptionBoundaryEmitter
+    private sealed class RecordingBoundaryEmitter : INativeCallbackBoundaryEmitter
     {
-        public bool Entered { get; private set; }
-        public int EntryInstructionCount { get; private set; }
-        public int ReportFunctionIndex { get; private set; }
-        public CliValueKind ResultType { get; private set; }
+        public NativeCallbackBoundary? Boundary { get; private set; }
 
-        public void Emit(
-            IWasmInstructionWriter code,
-            int exceptionLocal,
-            int rootFrameLocal,
-            int typeIdLocal,
-            int messageLocal,
-            int messageLengthLocal,
-            int stackTraceLocal,
-            int stackTraceLengthLocal,
-            CliValueKind resultType,
-            int resultLocal,
-            int reportFunctionIndex,
-            int? raiseFunctionIndex,
-            Action emitBody,
-            int? exceptionObserverFunctionIndex = null)
+        public void Emit(IWasmInstructionWriter code, NativeCallbackBoundary boundary, Action emitBody)
         {
-            Entered = true;
-            EntryInstructionCount = ((EmitterTestSupport.RecordingInstructionWriter)code)
-                .ToInstructions().Length;
-            ReportFunctionIndex = reportFunctionIndex;
-            ResultType = resultType;
+            Boundary = boundary;
             emitBody();
         }
     }
@@ -303,6 +249,8 @@ public sealed class NativeCallbackThunkEmitterTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

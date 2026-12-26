@@ -37,6 +37,7 @@ public sealed class BitArrayCompatibilityCorpusTests(CorrectnessTestRunner runne
                     13 => ZeroShiftInvalidation(),
                     14 => SameLengthInvalidation(),
                     15 => MarshalBytes(),
+                    16 => EveryLengthAcrossVectorBlocks(),
                     _ => Failures(),
                 };
 
@@ -255,6 +256,45 @@ public sealed class BitArrayCompatibilityCorpusTests(CorrectnessTestRunner runne
                         : -1;
                 }
 
+                // The constructor from bools, CopyTo(bool[]) and the operations work in vector blocks and finish bit by bit.
+                private static int EveryLengthAcrossVectorBlocks()
+                {
+                    int hash = 17;
+                    for (int length = 0; length <= 200; length++)
+                    {
+                        var leftValues = new bool[length];
+                        var rightValues = new bool[length];
+                        for (int index = 0; index < length; index++)
+                        {
+                            leftValues[index] = (index * 7 + length) % 5 < 2;
+                            rightValues[index] = (index * 11 + length) % 3 == 0;
+                        }
+                        var left = new BitArray(leftValues);
+                        var right = new BitArray(rightValues);
+                        var results = new[] { new BitArray(left).And(right), new BitArray(left).Or(right), new BitArray(left).Xor(right), new BitArray(left).Not() };
+                        for (int result = 0; result < results.Length; result++)
+                        {
+                            var copy = new bool[length + 3];
+                            copy[0] = copy[length + 2] = true;
+                            results[result].CopyTo(copy, 1);
+                            if (!copy[0] || copy[length + 1] || !copy[length + 2]) return -1;
+                            for (int index = 0; index < length; index++)
+                            {
+                                bool expected = result switch
+                                {
+                                    0 => leftValues[index] & rightValues[index],
+                                    1 => leftValues[index] | rightValues[index],
+                                    2 => leftValues[index] ^ rightValues[index],
+                                    _ => !leftValues[index],
+                                };
+                                if (copy[index + 1] != expected || results[result][index] != expected) return -2 - length;
+                            }
+                            hash = unchecked(hash * 31 + Checksum(results[result]) + results[result].PopCount());
+                        }
+                    }
+                    return hash;
+                }
+
                 private static int Failures()
                 {
                     int score = 0;
@@ -310,7 +350,7 @@ public sealed class BitArrayCompatibilityCorpusTests(CorrectnessTestRunner runne
                 public static int Trace() => 0;
             }
             """,
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
         {
             CaptureCompilerDiagnostics = true,
             ExecuteWasm64 = true,

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Pipeline;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -12,11 +13,14 @@ namespace NetWasm.Compiler.Tests.Units;
 public sealed class CompilationOptionsFingerprinterTests
 {
     private static readonly CompilerOptions Base = new("app.dll", ["corelib.dll"], "EntryPoint", "Run", []);
+    private static readonly CallReplacement Replacement = new(
+        new("app", Guid.NewGuid(), 0x06000001), 5, new("other", Guid.NewGuid(), 0x06000002));
 
     public static TheoryData<string> Changes => new()
     {
-        "export", "entry token", "diagnostic trace", "world", "source", "alias", "import module", "stack trace",
-        "feature switch", "runtime property", "native library", "collector with generations",
+        "export", "entry token", "diagnostic trace", "world", "alias", "import module", "stack trace",
+        "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly", "reference",
+        "host files",
     };
 
     [Fact]
@@ -36,17 +40,69 @@ public sealed class CompilationOptionsFingerprinterTests
             "entry token" => Base with { EntryMethodToken = 0x06000001 },
             "diagnostic trace" => Base with { DiagnosticTracePath = "trace.json" },
             "world" => Base with { WitWorld = "app" },
-            "source" => Base with { SourcePaths = ["Program.cs"] },
             "alias" => Base with { ReferenceAssemblyAliases = ImmutableDictionary<string, string>.Empty.Add("System.Runtime", "NetWasm.CoreLib") },
             "import module" => Base with { ImportModules = ["host"] },
             "feature switch" => Base with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("Feature", true) },
             "runtime property" => Base with { RuntimeProperties = [("Name", "Value")] },
             "collector with generations" => Base with { Collector = RuntimeCollector.NetWasmGen },
+            "call replacement" => Base with { CallReplacements = [Replacement] },
+            "hot-reload assembly" => Base with { HotReloadAssemblies = ["app"] },
+            "reference" => Base with { ReferencePaths = ["corelib.dll", "library.dll"] },
+            "host files" => Base with { HostFilesAnswerAtOnce = true },
             "native library" => Base with { LinkedNativeLibraries = ["libz"] },
             _ => Base with { EmitStackTrace = true },
         };
 
         Assert.NotEqual(Of(Base), Of(changed));
+    }
+
+    // A new class usually comes in a new file: the module shows the class, and nothing in it reads the list.
+    [Fact]
+    public void TheListOfSourceFilesIsNoOption()
+    {
+        Assert.Equal(Of(Base), Of(Base with { SourcePaths = ["Program.cs"] }));
+        Assert.Equal(Of(Base with { SourcePaths = ["Program.cs"] }), Of(Base with { SourcePaths = ["Program.cs", "Added.cs"] }));
+    }
+
+    // An edit may move the entry point's row, which KeptCompilationReader compares by what the last compile knew it as.
+    [Fact]
+    public void AHotReloadBuildsEntryRowIsNoOption()
+    {
+        var reloading = Base with { HotReloadAssemblies = ["app"] };
+
+        Assert.Equal(Of(reloading with { EntryMethodToken = 0x06000001 }), Of(reloading with { EntryMethodToken = 0x06000002 }));
+    }
+
+    // An edit may be the first to use a library; the comparison of the assemblies sees the rest (RunningProgramReader).
+    [Fact]
+    public void AHotReloadBuildsReferencesAreNoOption()
+    {
+        var reloading = Base with { HotReloadAssemblies = ["app"] };
+
+        Assert.Equal(Of(reloading), Of(reloading with { ReferencePaths = ["corelib.dll", "library.dll"] }));
+    }
+
+    // A replaced call is taken by its place and the exact builds of both assemblies.
+    [Fact]
+    public void ACallReplacementIsTakenWhole()
+    {
+        var first = Of(Base with { CallReplacements = [Replacement] });
+
+        Assert.Equal(first, Of(Base with { CallReplacements = [Replacement with { }] }));
+        Assert.NotEqual(first, Of(Base with { CallReplacements = [Replacement with { IlOffset = 6 }] }));
+        Assert.NotEqual(first, Of(Base with { CallReplacements = [Replacement with { Caller = Replacement.Caller with { ModuleVersion = Guid.NewGuid() } }] }));
+        Assert.NotEqual(first, Of(Base with { CallReplacements = [Replacement with { Target = Replacement.Target with { MetadataToken = 0x06000003 } }] }));
+        Assert.Equal(Of(Base), Of(Base with { CallReplacements = default }));
+    }
+
+    // Verification alone changes no module, but a verified hot-reload build takes over none that edits have added to.
+    [Fact]
+    public void VerificationTellsHotReloadBuildsApart()
+    {
+        var reloading = Base with { HotReloadAssemblies = ["app"] };
+
+        Assert.Equal(Of(Base), Of(Base with { VerifyCompiledUnits = true }));
+        Assert.NotEqual(Of(reloading), Of(reloading with { VerifyCompiledUnits = true }));
     }
 
     // An archive gives a variadic function's stubs their type, so it is taken by its size and time: missing, present

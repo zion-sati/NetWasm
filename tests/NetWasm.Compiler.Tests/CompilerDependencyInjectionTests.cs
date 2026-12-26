@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.DependencyInjection;
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Diagnostics;
@@ -13,6 +13,7 @@ using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Loading;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.HotReload;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -47,7 +48,7 @@ public sealed class CompilerDependencyInjectionTests
             services.GetRequiredService<IManagedWasmEmitterFactory>());
         Assert.IsType<WasmModuleEmitterFactory>(
             services.GetRequiredService<IWasmModuleEmitterFactory>());
-        Assert.IsType<FunctionLimitRecompilingExecutor>(
+        Assert.IsType<FunctionSlottingExecutor>(
             services.GetRequiredService<ICompilationPipelineExecutor>());
         Assert.IsType<CompilationPipelineExecutor>(services.GetRequiredService<CompilationPipelineExecutor>());
         Assert.IsType<CompilationMetadataStage>(
@@ -62,6 +63,18 @@ public sealed class CompilerDependencyInjectionTests
             services.GetRequiredService<IComponentExportMerger>());
         Assert.IsType<ComponentReachabilityValidator>(
             services.GetRequiredService<IComponentReachabilityValidator>());
+    }
+
+    // A service made by a factory resolves its parts only when it is first asked for, which no other check sees.
+    [Fact]
+    public void EveryRegisteredServiceCanBeMade()
+    {
+        var collection = new ServiceCollection();
+        collection.AddNetWasmCompiler();
+        using var services = collection.BuildServiceProvider();
+
+        Assert.All(collection.Select(static service => service.ServiceType).Where(static type => !type.IsGenericTypeDefinition).Distinct(),
+            type => Assert.NotNull(services.GetRequiredService(type)));
     }
 
     [Fact]
@@ -87,7 +100,6 @@ public sealed class CompilerDependencyInjectionTests
         collection.AddNetWasmCompiler();
         collection.AddSingleton<IMetadataCompilationLoader, RecordingMetadataLoader>();
         using var services = collection.BuildServiceProvider();
-        var compiler = services.GetRequiredService<INetWasmCompiler>();
         var options = new CompilerOptions(
             "entry.dll",
             [],
@@ -96,7 +108,7 @@ public sealed class CompilerDependencyInjectionTests
             []);
 
         var exception = Assert.Throws<StageReplacementObservedException>(() =>
-            compiler.Compile(options));
+            NetWasmCompiler.Compile(services, options));
 
         Assert.Equal("entry.dll", exception.EntryAssemblyPath);
     }
@@ -138,7 +150,7 @@ public sealed class CompilerDependencyInjectionTests
         Assert.Throws<ArgumentNullException>(() => NetWasmCompiler.Compile(null!));
     }
 
-    private sealed class RecordingMetadataLoader : IMetadataCompilationLoader
+    internal sealed class RecordingMetadataLoader : IMetadataCompilationLoader
     {
         IMetadataCompilationLease IMetadataCompilationLoader.Load(
             string entryAssemblyPath,
@@ -148,7 +160,8 @@ public sealed class CompilerDependencyInjectionTests
             IEnumerable<string>? originalContractReferencePaths,
             NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding,
             NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics,
-            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding) =>
+            NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding,
+            IDefinitionAssigner? definitions) =>
             throw new StageReplacementObservedException(entryAssemblyPath);
     }
 

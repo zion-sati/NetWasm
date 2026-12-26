@@ -4,6 +4,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -22,7 +23,8 @@ internal static class UnitManifestFormat
             while (slots < entries.Count * 2) slots <<= 1;
         }
         var index = UnitStoreFormat.ManifestHeaderSize + segments.Count * UnitStoreFormat.ManifestSegmentSize;
-        var bytes = new byte[index + slots * UnitStoreFormat.SlotSize];
+        var asked = index + slots * UnitStoreFormat.SlotSize;
+        var bytes = new byte[asked + segments.Sum(static segment => segment.AskedQueries.Length + segment.Numbers.Length)];
         var span = bytes.AsSpan();
         BinaryPrimitives.WriteUInt32LittleEndian(span, UnitStoreFormat.Magic);
         BinaryPrimitives.WriteInt32LittleEndian(span[4..], UnitStoreFormat.Version);
@@ -37,6 +39,12 @@ internal static class UnitManifestFormat
             BinaryPrimitives.WriteInt32LittleEndian(entry, segments[ordinal].Sequence);
             BinaryPrimitives.WriteInt32LittleEndian(entry[4..], segments[ordinal].UnitsAtWrite);
             BinaryPrimitives.WriteInt64LittleEndian(entry[8..], segments[ordinal].Length);
+            BinaryPrimitives.WriteInt32LittleEndian(entry[16..], segments[ordinal].QueryCount);
+            BinaryPrimitives.WriteInt32LittleEndian(entry[20..], segments[ordinal].Numbers.Length / UnitStoreFormat.NumberValueSize);
+            segments[ordinal].AskedQueries.CopyTo(span[asked..]);
+            asked += segments[ordinal].AskedQueries.Length;
+            segments[ordinal].Numbers.CopyTo(span[asked..]);
+            asked += segments[ordinal].Numbers.Length;
         }
         for (var slot = 0; slot < slots; slot++)
             BinaryPrimitives.WriteUInt16LittleEndian(span[(index + slot * UnitStoreFormat.SlotSize + 8)..], UnitStoreFormat.EmptySlot);

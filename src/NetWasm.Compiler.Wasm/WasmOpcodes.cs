@@ -18,12 +18,15 @@ internal static class WasmOpcodes
     internal const byte BranchTable = 0x0e;
     internal const byte Return = 0x0f;
     internal const byte Call = 0x10;
+    internal const byte CallIndirect = 0x11;
     internal const byte TryTable = 0x1f;
     internal const byte Drop = 0x1a;
     internal const byte Select = 0x1b;
     internal const byte LocalGet = 0x20;
     internal const byte LocalSet = 0x21;
     internal const byte LocalTee = 0x22;
+    internal const byte GlobalGet = 0x23;
+    internal const byte GlobalSet = 0x24;
     internal const byte I32Load = 0x28;
     internal const byte I64Load = 0x29;
     internal const byte F32Load = 0x2a;

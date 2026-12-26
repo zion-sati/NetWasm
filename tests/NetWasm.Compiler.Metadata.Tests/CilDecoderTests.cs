@@ -608,7 +608,7 @@ public sealed class CilDecoderTests
             instruction.Operation == CilOperation.LoadArrayElementReference);
         Assert.Contains(body.Instructions, instruction =>
             instruction.Operation == CilOperation.LoadArrayLength);
-        Assert.Equal("System.Array", typeFinder.FindType("System.Array").FullName);
+        Assert.Equal("System.Array", typeFinder.FindType("System.Array", "a test").FullName);
 
     }
 

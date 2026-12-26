@@ -176,6 +176,8 @@ internal static class WasmSimdOpcodes
     internal const uint F32x4Divide = 0xe7;
     internal const uint F32x4Minimum = 0xe8;
     internal const uint F32x4Maximum = 0xe9;
+    internal const uint F32x4PseudoMinimum = 0xea;
+    internal const uint F32x4PseudoMaximum = 0xeb;
     internal const uint F64x2Absolute = 0xec;
     internal const uint F64x2Negate = 0xed;
     internal const uint F64x2SquareRoot = 0xef;
@@ -185,9 +187,22 @@ internal static class WasmSimdOpcodes
     internal const uint F64x2Divide = 0xf3;
     internal const uint F64x2Minimum = 0xf4;
     internal const uint F64x2Maximum = 0xf5;
+    internal const uint F64x2PseudoMinimum = 0xf6;
+    internal const uint F64x2PseudoMaximum = 0xf7;
 
     internal const uint I32x4TruncateSaturateF32x4Signed = 0xf8;
     internal const uint I32x4TruncateSaturateF32x4Unsigned = 0xf9;
     internal const uint F32x4ConvertI32x4Signed = 0xfa;
     internal const uint F32x4ConvertI32x4Unsigned = 0xfb;
+
+    // Relaxed SIMD: each engine picks one of the results the instruction allows.
+    internal const uint I8x16RelaxedSwizzle = 0x100;
+    internal const uint I32x4RelaxedTruncateF32x4Signed = 0x101;
+    internal const uint I32x4RelaxedTruncateF32x4Unsigned = 0x102;
+    internal const uint F32x4RelaxedMultiplyAdd = 0x105;
+    internal const uint F64x2RelaxedMultiplyAdd = 0x107;
+    internal const uint F32x4RelaxedMinimum = 0x10d;
+    internal const uint F32x4RelaxedMaximum = 0x10e;
+    internal const uint F64x2RelaxedMinimum = 0x10f;
+    internal const uint F64x2RelaxedMaximum = 0x110;
 }

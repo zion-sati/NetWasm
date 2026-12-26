@@ -11,7 +11,8 @@ using static NetWasm.Compiler.Tests.Analysis.Constants.SoleAllocatedTypeFixtures
 
 namespace NetWasm.Compiler.Tests.Analysis.DynamicCasts;
 
-// Only a program that allocates a class implementing IDynamicInterfaceCastable has its bodies rewritten, each once.
+// Only a program that allocates a class implementing IDynamicInterfaceCastable has its bodies rewritten, the helpers' own
+// excepted.
 public sealed class DynamicInterfaceCastableProgramReducerTests
 {
     private static readonly CliTypeIdentity Castable = Named("Castable");
@@ -47,18 +48,11 @@ public sealed class DynamicInterfaceCastableProgramReducerTests
     }
 
     [Fact]
-    public void AHelperAndABodyThatCallsOneAreLeftAlone()
+    public void AHelperIsLeftAloneAndABodyThatCallsOneIsNot()
     {
         var helper = Method(2) with { Definition = Method(2).Definition with { DeclaringType = Helpers } };
         AssertLeftAlone(Allocating(Proxy, Managed(helper, Instruction(0, CilOperation.Return))));
-        AssertLeftAlone(Allocating(Proxy, Calling(new CilOperand.MethodInstance(helper))));
-    }
-
-    [Fact]
-    public void ABodyThatCallsAnyOtherMethodIsRewritten()
-    {
-        Assert.Single(Reducer(new()).Reduce(Allocating(Proxy, Calling(new CilOperand.MethodInstance(Method(3)))), ReachabilityRoots.Empty));
-        Assert.Single(Reducer(new()).Reduce(Allocating(Proxy, Calling(new CilOperand.None())), ReachabilityRoots.Empty));
+        Assert.Single(Reducer(new()).Reduce(Allocating(Proxy, Calling(new CilOperand.MethodInstance(helper))), ReachabilityRoots.Empty));
     }
 
     [Fact]
@@ -82,7 +76,7 @@ public sealed class DynamicInterfaceCastableProgramReducerTests
     }
 
     private static DynamicInterfaceCastableProgramReducer Reducer(Rewriter rewriter) =>
-        new(new PairsAssignable([(Proxy, Castable)]), new MethodFacts(), new Names(), rewriter, Castable);
+        new(new PairsAssignable([(Proxy, Castable)]), new Names(), rewriter, Castable);
 
     private sealed class Rewriter(bool changes = true) : IDynamicCastBodyRewriter
     {

@@ -46,7 +46,7 @@ internal sealed class DefaultComparerSelector(
         {
             return null;
         }
-        var definition = _types.FindType(choice.ComparerName);
+        var definition = _types.FindType(choice.ComparerName, "EqualityComparer<T>.Default or Comparer<T>.Default");
         var type = choice.TypeArguments.IsEmpty
             ? CliTypeIdentity.FromDefinition(definition)
             : CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(definition), choice.TypeArguments);
@@ -96,7 +96,7 @@ internal sealed class DefaultComparerSelector(
 
     private bool Implements(CliTypeIdentity comparedType, string interfaceName)
     {
-        var interfaceDefinition = _types.FindType(interfaceName);
+        var interfaceDefinition = _types.FindType(interfaceName, "EqualityComparer<T>.Default or Comparer<T>.Default");
         var interfaceType = CliTypeIdentity.GenericInstantiation(
             CliTypeIdentity.FromDefinition(interfaceDefinition),
             [comparedType]);

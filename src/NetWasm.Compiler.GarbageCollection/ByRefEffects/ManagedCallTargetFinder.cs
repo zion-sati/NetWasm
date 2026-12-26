@@ -15,7 +15,7 @@ internal sealed class ManagedCallTargetFinder : IManagedCallTargetFinder
         {
             var dispatchKey = $"{request.Identity}@{instruction.Offset:x8}";
             return request.DispatchCallSites.TryGetValue(dispatchKey, out var dispatch) &&
-                   !dispatch.Targets.IsEmpty
+                   !dispatch.Targets.IsEmpty && !dispatch.OpenReceivers
                 ? [.. dispatch.Targets.Select(target => target.Method.CanonicalName)]
                 : null;
         }

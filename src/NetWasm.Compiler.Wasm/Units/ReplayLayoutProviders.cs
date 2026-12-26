@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -13,9 +14,9 @@ namespace NetWasm.Compiler.Wasm.Units;
 
 internal sealed class ReplayTypeLayoutProvider(UnitAnswers answers) : ITypeLayoutProvider
 {
-    public int StringTypeId => answers.Get<int>(UnitQueryKind.StringTypeId, "");
+    public ProgramNumber StringTypeId => answers.Get<ProgramNumber>(UnitQueryKind.StringTypeId, "");
 
-    public int TypeTypeId => answers.Get<int>(UnitQueryKind.TypeTypeId, "");
+    public ProgramNumber TypeTypeId => answers.Get<ProgramNumber>(UnitQueryKind.TypeTypeId, "");
 
     public ObjectLayout GetObjectLayout(CliTypeIdentity type) =>
         answers.Get<ObjectLayout>(UnitQueryKind.ObjectLayout, type.CanonicalName);
@@ -39,8 +40,11 @@ internal sealed class ReplayValueLayoutProvider(UnitAnswers answers) : IValueLay
 
 internal sealed class ReplayInstanceFieldLayoutProvider(UnitAnswers answers) : IInstanceFieldLayoutProvider
 {
+    // A field of a type that is no instantiation has its definition's layout, which is what a compile keeps of it.
     public FieldLayout GetFieldLayout(FieldInstanceModel field) =>
-        answers.Get<FieldLayout>(UnitQueryKind.InstanceField, field.CanonicalName);
+        field.IsConstructed || answers.Holds(UnitQueryKind.InstanceField, field.CanonicalName)
+            ? answers.Get<FieldLayout>(UnitQueryKind.InstanceField, field.CanonicalName)
+            : GetFieldLayout(field.Definition.Key);
 
     public FieldLayout GetFieldLayout(EntityKey field) =>
         answers.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(field));
@@ -52,7 +56,9 @@ internal sealed class ReplayStaticFieldLayoutProvider(UnitAnswers answers) : ISt
         answers.Get<StaticFieldLayout>(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field));
 
     public StaticFieldLayout GetStaticFieldLayout(FieldInstanceModel field) =>
-        answers.Get<StaticFieldLayout>(UnitQueryKind.StaticField, field.CanonicalName);
+        field.IsConstructed || answers.Holds(UnitQueryKind.StaticField, field.CanonicalName)
+            ? answers.Get<StaticFieldLayout>(UnitQueryKind.StaticField, field.CanonicalName)
+            : GetStaticFieldLayout(field.Definition.Key);
 }
 
 internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataLayout
@@ -61,32 +67,33 @@ internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataL
 
     public int StaticDataEnd => answers.Get<int>(UnitQueryKind.StaticDataEnd, "");
 
-    public ImmutableArray<int> StaticRootAddresses => answers.Get<ImmutableArray<int>>(UnitQueryKind.StaticRootAddresses, "");
+    public int StaticRootTableAddress => answers.Get<int>(UnitQueryKind.StaticRootTable, "");
 
     public ImmutableArray<DataSegment> DataSegments => answers.Get<ImmutableArray<DataSegment>>(UnitQueryKind.DataSegments, "");
 
-    public int TypeTableAddress => answers.Get<int>(UnitQueryKind.TypeTable, "address");
+    public ProgramNumber TypeTableAddress =>
+        answers.Get<ProgramNumber>(UnitQueryKind.TypeTable, "address");
 
+    public IEntryLookup<string, ProgramNumber> TypeObjectAddresses { get; } =
+        new ReplayLookup<string, ProgramNumber>(answers, UnitQueryKind.TypeObjectAddress, static key => key);
 
-    public IEntryLookup<string, int> TypeObjectAddresses { get; } =
-        new ReplayLookup<string, int>(answers, UnitQueryKind.TypeObjectAddress, static key => key);
+    public ProgramNumber StringLiteralsStart =>
+        answers.Get<ProgramNumber>(UnitQueryKind.StringLiterals, "start");
 
-    public int TypeObjectTableAddress => answers.Get<int>(UnitQueryKind.TypeObjectTable, "address");
+    public ProgramNumber StringLiteralsEnd =>
+        answers.Get<ProgramNumber>(UnitQueryKind.StringLiterals, "end");
 
-    public int TypeObjectCacheAddress => answers.Get<int>(UnitQueryKind.TypeObjectTable, "cache");
-
-    public int TypeObjectCount => answers.Get<int>(UnitQueryKind.TypeObjectTable, "count");
-
-    public int TypeObjectSize => answers.Get<int>(UnitQueryKind.TypeObjectTable, "size");
+    public ProgramNumber TypeObjectCacheAddress =>
+        answers.Get<ProgramNumber>(UnitQueryKind.TypeObjectCache, "");
 }
 
 internal sealed class ReplayMemberDescriptorLayout(UnitAnswers answers) : IMemberDescriptorLayout
 {
-    public int GetDescriptorAddress(MethodInstanceModel method) =>
-        answers.Get<int>(UnitQueryKind.MethodDescriptorAddress, method.CanonicalName);
+    public ProgramNumber GetDescriptorAddress(MethodInstanceModel method) =>
+        answers.Get<ProgramNumber>(UnitQueryKind.MethodDescriptorAddress, method.CanonicalName);
 
-    public int GetDescriptorAddress(FieldInstanceModel field) =>
-        answers.Get<int>(UnitQueryKind.FieldDescriptorAddress, field.CanonicalName);
+    public ProgramNumber GetDescriptorAddress(FieldInstanceModel field) =>
+        answers.Get<ProgramNumber>(UnitQueryKind.FieldDescriptorAddress, field.CanonicalName);
 
     public int DeclaringTypeIdOffset => answers.Get<int>(UnitQueryKind.MemberDescriptorOffsets, "declaring-type-id");
 
@@ -96,7 +103,8 @@ internal sealed class ReplayMemberDescriptorLayout(UnitAnswers answers) : IMembe
 
 internal sealed class ReplayManagedExceptionObjectProvider(UnitAnswers answers) : IManagedExceptionObjectProvider
 {
-    public int GetExceptionObject(ManagedExceptionKind kind) => answers.Get<int>(UnitQueryKind.ExceptionObject, kind.ToString());
+    public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) =>
+        answers.Get<ProgramNumber>(UnitQueryKind.ExceptionObject, kind.ToString());
 }
 
 internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers) :

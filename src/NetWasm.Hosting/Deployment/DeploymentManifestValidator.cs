@@ -219,7 +219,7 @@ public sealed class DeploymentManifestValidator : IDeploymentManifestValidator
         foreach (var function in functions)
         {
             ArgumentNullException.ThrowIfNull(function);
-            ValidateVersionedIdentifier(function.Interface);
+            ValidateInterface(function.Interface);
             ValidateFunctionName(function.Name);
             if (!identities.Add(string.Concat(function.Interface, "\0", function.Name)))
             {
@@ -278,6 +278,21 @@ public sealed class DeploymentManifestValidator : IDeploymentManifestValidator
         }
     }
 
+    // The world's own functions, an interface the world declares in place and one of a package without a version have none.
+    // An import's interface has one: it is a required import module.
+    private static void ValidateInterface(string value)
+    {
+        ValidateText(value);
+        if (value.Contains('@'))
+        {
+            ValidateVersionedIdentifier(value);
+        }
+        else
+        {
+            ValidateIdentifierName(value);
+        }
+    }
+
     private static void ValidateVersionedIdentifier(string value)
     {
         ValidateText(value);
@@ -287,17 +302,21 @@ public sealed class DeploymentManifestValidator : IDeploymentManifestValidator
             throw new ArgumentException("Deployment contract and interface identities must include one exact version.", nameof(value));
         }
 
-        foreach (var character in value.AsSpan(0, separator))
+        ValidateIdentifierName(value.AsSpan(0, separator));
+        if (!ExactSemanticVersion.IsValid(value[(separator + 1)..]))
+        {
+            throw new ArgumentException("Deployment contract and interface identities require an exact numeric version.", nameof(value));
+        }
+    }
+
+    private static void ValidateIdentifierName(ReadOnlySpan<char> value)
+    {
+        foreach (var character in value)
         {
             if (!(char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character is '-' or '.' or ':' or '/'))
             {
                 throw new ArgumentException("Deployment contract and interface identities must use canonical lowercase syntax.", nameof(value));
             }
-        }
-
-        if (!ExactSemanticVersion.IsValid(value[(separator + 1)..]))
-        {
-            throw new ArgumentException("Deployment contract and interface identities require an exact numeric version.", nameof(value));
         }
     }
 

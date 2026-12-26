@@ -47,13 +47,12 @@ internal sealed class HostCallbackReader(
             into.HostCallbacks.Add(new(
                 method.Key,
                 parameterIndex,
-                new MethodInstanceModel(invoke, parameter, [], invokeSignature),
-                $"netwasm.callback.{method.Key.MetadataToken:x8}.{parameterIndex}"));
+                new MethodInstanceModel(invoke, parameter, [], invokeSignature)));
             foreach (var callbackParameter in invokeSignature.ParameterSignatureTypes)
             {
                 if (callbackParameter.CanonicalName == "primitive:string")
                 {
-                    into.Types.Add(_typeFinder.FindType("System.String").Key);
+                    into.Types.Add(_typeFinder.FindType("System.String", "an import's callback that takes a string").Key);
                     into.Exceptions.Add(new(ManagedExceptionKind.OutOfMemory, "System.OutOfMemoryException"));
                 }
                 // The callback wrapper wraps a JSObject argument without a CIL newobj.

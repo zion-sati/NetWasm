@@ -17,6 +17,7 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
     private readonly MetadataReader? _owningReader;
     private readonly AssemblyIdentityAliases _assemblyIdentityAliases;
     private readonly bool _preserveCustomModifiers;
+    private readonly DefinitionNames _names;
     private readonly ITypeDefinitionNameReader _definitions;
     private readonly ITypeReferenceIdentityReader _references;
     private readonly IEnumBaseChecker _enums;
@@ -26,12 +27,14 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
         MetadataReader? owningReader,
         AssemblyIdentityAliases assemblyIdentityAliases,
         bool preserveCustomModifiers,
+        DefinitionNames names,
         ITypeDefinitionNameReader definitions,
         ITypeReferenceIdentityReader references,
         IEnumBaseChecker enums)
     {
         _preserveCustomModifiers = preserveCustomModifiers;
         _assemblyIdentityAliases = assemblyIdentityAliases;
+        _names = names ?? throw new ArgumentNullException(nameof(names));
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _references = references ?? throw new ArgumentNullException(nameof(references));
         _enums = enums ?? throw new ArgumentNullException(nameof(enums));
@@ -112,7 +115,7 @@ internal sealed class SignatureTypeProvider : ISignatureTypeProvider<CliTypeIden
         byte rawTypeKind)
     {
         var definition = reader.GetTypeDefinition(handle);
-        var (typeNamespace, typeName) = _definitions.Read(reader, handle);
+        var (typeNamespace, typeName) = _definitions.Read(reader, _names, handle);
         // A nested type has no namespace of its own: its name is its outermost type's full name on.
         if (!definition.GetDeclaringType().IsNil)
             (typeNamespace, typeName) = ("", Qualify(typeNamespace, typeName));

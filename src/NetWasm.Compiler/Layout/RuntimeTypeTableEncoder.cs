@@ -16,7 +16,7 @@ namespace NetWasm.Compiler.Layout;
 //
 // Header, 20 32-bit fields:
 //   0 format                              10 offset of the layouts
-//   1 capacity N (largest type ID + 1)    11 widths: size | bitmap index << 6 | payload offset << 12
+//   1 capacity N (type IDs, 0 included)   11 widths: size | bitmap index << 6 | payload offset << 12
 //   2 widths: type ID | shape index << 6 | 12 bitmap pool size P (index 0 means no references)
 //     flag index << 12 | layout index << 18 | shape << 24
 //   3 widths: assignable count | generic   13 offset of the pool's entry offsets (P fields)
@@ -97,7 +97,12 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
                 throw new ArgumentException($"Type {entry.TypeId} sets flags the table reserves.", nameof(request));
             }
         }
-        var capacity = entries.Length == 0 ? 1 : entries[^1].TypeId + 1;
+        var described = entries.Length == 0 ? 1 : entries[^1].TypeId + 1;
+        var capacity = request.Capacity ?? described;
+        if (capacity < described)
+        {
+            throw new ArgumentException($"Type ID {described - 1} is past the {capacity} the table has room for.", nameof(request));
+        }
         foreach (var entry in entries)
         {
             CheckReference(entry.BaseTypeId, capacity, byId, entry.TypeId, "base type");

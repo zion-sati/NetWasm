@@ -25,64 +25,48 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     [Required] public string OutputPath { get; set; } = string.Empty;
     public ITaskItem[] Imports { get; set; } = [];
     public ITaskItem[] ImportModules { get; set; } = [];
-    // The modules the program's JSHost.ImportAsync calls name: each is bound whole, as the import hands the program
-    // the module itself.
+    // The modules the program's JSHost.ImportAsync calls name.
     public ITaskItem[] ModuleImports { get; set; } = [];
     public ITaskItem[] Modules { get; set; } = [];
     public ITaskItem[] Arguments { get; set; } = [];
     public ITaskItem[] EnvironmentVariables { get; set; } = [];
-    public ITaskItem[] Clocks { get; set; } = [];
-    [Required] public string Network { get; set; } = string.Empty;
-    public bool Randomness { get; set; }
-    public ITaskItem[] RequiredImportModules { get; set; } = [];
-    public bool ValidateDeploymentManifest { get; set; } = true;
+    // The module NetWasmWriteHostProgramTask generated.
+    [Required] public string ProgramPath { get; set; } = string.Empty;
+    // Whether that program uses files, which the page then mounts.
+    public bool FileMounts { get; set; }
+    // Whether it is the host of a hot-reload build, whose program takes edits while it runs.
+    public bool HotReload { get; set; }
 
     public override bool Execute()
     {
         try
         {
-            var importModules = ImportModules.Concat(ModuleImports).Select(item => item.ItemSpec).ToHashSet(StringComparer.Ordinal);
             var requiredModules = Imports.Select(item => RequiredMetadata(item, "Module"))
-                .Concat(importModules)
-                .ToHashSet(StringComparer.Ordinal);
+                .Concat(ImportModules.Concat(ModuleImports).Select(item => item.ItemSpec))
+                .Distinct(StringComparer.Ordinal);
             // A declared module that no import uses, such as one for a feature
             // trimming removed, is left out: the worker pays for what it uses.
             var modules = Modules.ToDictionary(
                 item => RequiredMetadata(item, "Module"),
                 item => Path.GetFullPath(item.ItemSpec),
                 StringComparer.Ordinal);
-            var functions = Imports.GroupBy(
-                    item => RequiredMetadata(item, "Module"),
-                    StringComparer.Ordinal)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.Select(item => RequiredMetadata(item, "Name")).ToImmutableArray(),
-                    StringComparer.Ordinal);
-            var imports = requiredModules.Order(StringComparer.Ordinal)
-                .Select(module => new WorkerJavaScriptImport(
-                    module,
-                    modules.TryGetValue(module, out var path)
-                        ? path
-                        : throw new ArgumentException(
-                            $"Worker JavaScript module '{module}' has no source binding."),
-                    functions.GetValueOrDefault(module, []))
-                {
-                    BindsModule = importModules.Contains(module),
-                })
-                .ToImmutableArray();
             _writer.WriteHost(new(
                 Path.GetFullPath(HostingJavaScriptRoot),
                 Path.GetFullPath(OutputPath),
-                imports,
+                [.. requiredModules.Select(module => new BrowserJavaScriptModule(
+                    module,
+                    modules.TryGetValue(module, out var path)
+                        ? path
+                        : throw new ArgumentException($"Worker JavaScript module '{module}' has no source binding.")))],
                 [.. Arguments.Select(item => item.ItemSpec)],
                 [.. EnvironmentVariables.Select(item => new WorkerEnvironmentVariable(
                     item.ItemSpec,
                     item.GetMetadata("Value")))],
-                [.. Clocks.Select(item => item.ItemSpec)],
-                Network,
-                Randomness,
-                [.. RequiredImportModules.Select(item => item.ItemSpec)],
-                ValidateDeploymentManifest));
+                Path.GetFullPath(ProgramPath))
+            {
+                FileMounts = FileMounts,
+                HotReload = HotReload,
+            });
             return true;
         }
         catch (Exception exception)
@@ -191,21 +175,27 @@ public sealed class NetWasmWriteWitWorkerClientEntryTask : Microsoft.Build.Utili
 public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilities.Task
 {
     private readonly IWorkerEntryWriter _writer;
+    private readonly IPageHostFileSelector _files;
 
-    public NetWasmWriteWorkerClientEntryTask() : this(new WorkerEntryWriter()) { }
+    public NetWasmWriteWorkerClientEntryTask() : this(new WorkerEntryWriter(), new PageHostFileSelector()) { }
 
-    internal NetWasmWriteWorkerClientEntryTask(IWorkerEntryWriter writer)
+    internal NetWasmWriteWorkerClientEntryTask(IWorkerEntryWriter writer, IPageHostFileSelector files)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _files = files ?? throw new ArgumentNullException(nameof(files));
     }
 
+    [Required] public string HostingJavaScriptRoot { get; set; } = string.Empty;
     [Required] public string WorkerFileName { get; set; } = string.Empty;
-    [Required] public string BuildFingerprint { get; set; } = string.Empty;
-    [Required] public string ManifestSha256 { get; set; } = string.Empty;
     [Required] public string OutputPath { get; set; } = string.Empty;
     [Required] public string DeclarationPath { get; set; } = string.Empty;
     [Required] public ITaskItem[] Exports { get; set; } = [];
-    public ITaskItem[] RequiredImportModules { get; set; } = [];
+    // Of a hot-reload build, whose edits replace the site's files under the page.
+    public bool OpensLatestBuild { get; set; }
+    // The published files (RelativePath, Role, Sha256 and Size), which the client lists for its host.
+    [Required] public ITaskItem[] PublishedFiles { get; set; } = [];
+    // Whether the program uses files, which the page then mounts.
+    public bool FileMounts { get; set; }
 
     public override bool Execute()
     {
@@ -213,16 +203,15 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
         {
             var exports = JavaScriptExportItems.Read(Exports);
             _writer.WriteClient(new(
+                Path.GetFullPath(HostingJavaScriptRoot),
                 WorkerFileName,
-                BuildFingerprint,
-                ManifestSha256,
                 Path.GetFullPath(OutputPath),
                 Path.GetFullPath(DeclarationPath),
-                exports)
+                exports,
+                _files.Select(PublishedFiles))
             {
-                // A worker that links a file system interface takes the page's file mounts (#142).
-                FileMounts = RequiredImportModules.Any(item =>
-                    item.ItemSpec.StartsWith("wasi:filesystem/", StringComparison.Ordinal)),
+                FileMounts = FileMounts,
+                OpensLatestBuild = OpensLatestBuild,
             });
             return true;
         }

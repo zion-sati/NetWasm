@@ -1,14 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Diagnostics;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using System.Runtime.Loader;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Layout;
@@ -16,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.ComponentModel;
@@ -150,14 +143,14 @@ public sealed class LoopBranchLayoutCompilationTests
             assembly, [assets.CoreLib], "Program", "Main", [], WasmTarget.Wasm32,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform/platform@1.0.0",
-            EntryMethodToken: MainToken(assembly),
+            EntryMethodToken: FinalModules.MainToken(assembly),
             EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
             Optimization: FinalWasmOptimization.O3));
         var application = Path.Combine(assets.Directory, "application.wasm");
         var runtime = Path.Combine(assets.Directory, "runtime.wasm");
         var component = Path.Combine(assets.Directory, "loops.component.wasm");
         File.WriteAllBytes(application, compiled.ApplicationModule);
-        await BuildRuntime(assets, compiled, runtime);
+        await FinalModules.BuildRuntime(assets, compiled, runtime);
         var counts = new List<WasmLoopBranchLayoutCounts>();
         using var services = Services(counts);
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
@@ -169,10 +162,10 @@ public sealed class LoopBranchLayoutCompilationTests
                 ManagedExecutableCompletionShape.Synchronous),
             FinalWasmOptimization.O3));
 
-        var (exitCode, output) = await RunWasmtime(assets.Root, "run", component);
+        var (exitCode, output) = await FinalModules.RunWasmtime(assets.Root, "run", component);
 
         Assert.True(exitCode == 0, output);
-        Assert.Equal(Desktop(), output.TrimEnd('\n'));
+        Assert.Equal(FinalModules.Desktop(Source, "Loops"), output.TrimEnd('\n'));
         var laidOut = Assert.Single(counts);
         Assert.True(
             laidOut.Exits > 0 && laidOut.ValueExits > 0 && laidOut.CopiedTests > 0 && laidOut.TrapExits > 0,
@@ -194,7 +187,7 @@ public sealed class LoopBranchLayoutCompilationTests
         var linked = Path.Combine(assets.Directory, "linked.wasm");
         File.WriteAllBytes(application, compiled.ApplicationModule);
         File.WriteAllBytes(symbols, compiled.MethodSymbols!.Bytes);
-        await BuildRuntime(assets, compiled, runtime);
+        await FinalModules.BuildRuntime(assets, compiled, runtime);
         var counts = new List<WasmLoopBranchLayoutCounts>();
         using var services = Services(counts);
 
@@ -207,9 +200,9 @@ public sealed class LoopBranchLayoutCompilationTests
         Assert.True(Assert.Single(counts).Changed > 0, counts[0].ToString());
         var dwarfdump = Path.Combine(Environment.GetEnvironmentVariable("NETWASM_EMSDK_ROOT")!, "upstream", "bin",
             "llvm-dwarfdump");
-        var verify = await RunTool(dwarfdump, "--verify", linked);
+        var verify = await FinalModules.RunTool(dwarfdump, "--verify", linked);
         Assert.True(verify.ExitCode == 0, verify.Output);
-        var lineTable = (await RunTool(dwarfdump, "--debug-line", linked)).Output;
+        var lineTable = (await FinalModules.RunTool(dwarfdump, "--debug-line", linked)).Output;
         Assert.Contains("name: \"LoopBranchLayoutDebug.cs\"", lineTable, StringComparison.Ordinal);
         var lines = lineTable.Split('\n')
             .Select(line => System.Text.RegularExpressions.Regex.Match(line, @"^0x[0-9a-f]+\s+(\d+)\s+\d+\s+\d+\s"))
@@ -224,7 +217,7 @@ public sealed class LoopBranchLayoutCompilationTests
             .ToArray();
         Assert.Equal(4, searchLines.Length);
         Assert.True(searchLines.Intersect(lines).Count() >= 3, lineTable);
-        var printed = (await RunTool("wasm-tools", "print", linked)).Output;
+        var printed = (await FinalModules.RunTool("wasm-tools", "print", linked)).Output;
         Assert.Contains("(func $Loops.Search ", printed, StringComparison.Ordinal);
         Assert.Contains("(func $Loops.Steps ", printed, StringComparison.Ordinal);
     }
@@ -237,70 +230,6 @@ public sealed class LoopBranchLayoutCompilationTests
                     provider.GetRequiredService<IByteFileWriter>(), provider.GetRequiredService<IWasmLoopBranchLayout>()),
                 counts))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-
-    // The same source, as desktop runs it.
-    private static string Desktop()
-    {
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("LoopBranchLayout.Desktop", [CSharpSyntaxTree.ParseText(Source)],
-            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release));
-        using var stream = new MemoryStream();
-        var emitted = compilation.Emit(stream);
-        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
-        stream.Position = 0;
-        var context = new AssemblyLoadContext("LoopBranchLayout.Desktop", isCollectible: true);
-        try
-        {
-            return (string)context.LoadFromStream(stream).GetType("Loops")!.GetMethod("Run")!.Invoke(null, [])!;
-        }
-        finally
-        {
-            context.Unload();
-        }
-    }
-
-    private static async Task BuildRuntime(TestAssets assets, CompilationResult compiled, string runtime)
-    {
-        var layout = Path.Combine(assets.Directory, "runtime-layout.json");
-        RuntimeLayoutFiles.Write(layout, compiled);
-        var built = await RunTool(TestBash.Executable, Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
-            "--runtime-layout", layout, "--output", runtime, "--target", "wasm32", "--configuration", "release");
-        Assert.True(built.ExitCode == 0, built.Output);
-    }
-
-    private static int MainToken(string assembly)
-    {
-        using var portableExecutable = new PEReader(File.OpenRead(assembly));
-        var metadata = portableExecutable.GetMetadataReader();
-        return MetadataTokens.GetToken(metadata.MethodDefinitions.Single(handle =>
-            metadata.GetString(metadata.GetMethodDefinition(handle).Name) == "Main"));
-    }
-
-    private static Task<(int ExitCode, string Output)> RunWasmtime(string workingDirectory, params string[] arguments) =>
-        RunTool("wasmtime", arguments, workingDirectory);
-
-    private static Task<(int ExitCode, string Output)> RunTool(string executable, params string[] arguments) =>
-        RunTool(executable, arguments, null);
-
-    private static async Task<(int ExitCode, string Output)> RunTool(
-        string executable, string[] arguments, string? workingDirectory)
-    {
-        var start = new ProcessStartInfo(executable)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        if (workingDirectory is not null) start.WorkingDirectory = workingDirectory;
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException($"{executable} did not start.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await ProcessExits.WithinLimit(process, executable + " " + string.Join(' ', arguments));
-        return (process.ExitCode, await output + await error);
-    }
 
     private sealed class RecordingLayout(IWasmCoreModuleLoopBranchLayoutEditor inner, List<WasmLoopBranchLayoutCounts> counts)
         : IWasmCoreModuleLoopBranchLayoutEditor

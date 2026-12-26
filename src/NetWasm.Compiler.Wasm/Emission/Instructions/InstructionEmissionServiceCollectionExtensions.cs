@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
@@ -10,7 +8,10 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
 using NetWasm.Compiler.Wasm.Emission.Instructions.NativeIntegers;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Exceptions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions;
 
@@ -35,6 +36,8 @@ internal static class InstructionEmissionServiceCollectionExtensions
             new SmallValueCopyEmitter(provider.GetRequiredService<BulkValueCopyEmitter>()));
         services.AddSingleton<IImplicitExceptionEmitter, ImplicitExceptionEmitter>();
         services.AddSingleton<IReceiverNullProver, ReceiverNullProver>();
+        services.AddSingleton<IRuledOutExceptionReader, RuledOutExceptionReader>();
+        services.AddSingleton<IProofVerificationRequestFactory, ProofVerificationRequestFactory>();
         services.AddSingleton<IRectangularArrayFailureEmitter, RectangularArrayFailureEmitter>();
         services.AddSingleton<IExceptionPayloadBlockEmitter,
             ExceptionPayloadBlockEmitter>();
@@ -47,6 +50,7 @@ internal static class InstructionEmissionServiceCollectionExtensions
             ManagedTerminalExceptionBoundaryEmitter>();
         services.AddSingleton<IManagedTerminalTrapBoundaryEmitter,
             ManagedTerminalTrapBoundaryEmitter>();
+        services.AddSingleton<IUnhandledExceptionBoundaryEmitter, UnhandledExceptionBoundaryEmitter>();
         services.AddSingleton<IInstructionCommandFactory,
             InstructionCommandFactory>();
         services.AddSingleton<ICheckedBinaryEmitter, CheckedBinaryEmitter>();

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -78,6 +79,7 @@ public sealed class RequestedExportFunctionAppenderTests
         Assert.Equal(expectedKind, Assert.Single(boundaries).Kind);
         Assert.Equal(asynchronous ? 1 : 0, wrappers.Count);
         Assert.Equal(asynchronous ? 1 : 0, asyncHelpers.Count);
+        Assert.Equal(asynchronous ? "netwasm.async.export.status.run" : null, asyncHelpers.Names?.Status);
         Assert.Equal(asynchronous ? 0 : 1, entries.Count);
         if (!asynchronous)
         {
@@ -249,6 +251,7 @@ public sealed class RequestedExportFunctionAppenderTests
     private sealed class RecordingAsyncHelperAppender : IAsyncJSExportHelperAppender
     {
         public int Count { get; private set; }
+        public ManagedAsyncBoundaryNames? Names { get; private set; }
 
         public void Append(
             IList<WasmFunctionDefinition> functions,
@@ -259,7 +262,11 @@ public sealed class RequestedExportFunctionAppenderTests
             ManagedAsyncBoundaryKinds kinds,
             ICollection<ManagedBoundaryPlanEntry> boundaryEntries,
             AsyncTaskCompletionPlan completion,
-            InteropImportPlan? interopImports = null) => Count++;
+            InteropImportPlan? interopImports = null)
+        {
+            Count++;
+            Names = names;
+        }
     }
 
     private sealed class RecordingEntryPointEmitter : IEntryPointEmitter
@@ -299,6 +306,8 @@ public sealed class RequestedExportFunctionAppenderTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

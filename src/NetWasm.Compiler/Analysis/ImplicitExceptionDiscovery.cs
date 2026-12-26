@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Analysis;
 internal sealed class ImplicitExceptionDiscovery(
     IMethodRepository methods,
     ISymbolFormatter symbols,
-    IRuntimeIntrinsicExceptionRequirementProvider runtimeIntrinsics) :
+    IRuntimeIntrinsicExceptionRequirementProvider runtimeIntrinsics,
+    IVectorCallClassifier vectorCalls) :
     IImplicitExceptionDiscovery
 {
     public ImmutableArray<ReachabilityExceptionRequirement> Discover(
@@ -199,7 +200,9 @@ internal sealed class ImplicitExceptionDiscovery(
                 {
                     break;
                 }
-                requirements.AddRange(runtimeIntrinsics.Discover(called));
+                requirements.AddRange(runtimeIntrinsics.Discover(called).Where(requirement =>
+                    requirement.Kind != ManagedExceptionKind.NotSupported ||
+                    !vectorCalls.WorksOnSupportedElements(called, (instruction.Operand as CilOperand.MethodInstance)?.Value)));
                 break;
         }
         // A division, DivRem call, checked operation or checked conversion whose operands the body's integer check

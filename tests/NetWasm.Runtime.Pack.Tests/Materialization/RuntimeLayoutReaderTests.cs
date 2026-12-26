@@ -170,7 +170,7 @@ public sealed class RuntimeLayoutReaderTests
                  "runtimeGetterExportName":"getter_0","parameters":["i32","i64"],"returnType":"f64"}],
                "temporaryApplicationExports":["application_0"],
                "temporaryRuntimeExports":["getter_0","netwasm_calli_ii"],
-               "trampolines":["netwasm_calli_ii"]}}
+               "trampolines":["netwasm_calli_ii"],"askingTrampolines":[]}}
             """);
 
         var layout = new RuntimeLayoutReader().Read(path);
@@ -229,6 +229,7 @@ public sealed class RuntimeLayoutReaderTests
                 temporaryApplicationExports = ApplicationCallbackExports,
                 temporaryRuntimeExports = RuntimeCallbackExports,
                 trampolines = Array.Empty<string>(),
+                askingTrampolines = Array.Empty<string>(),
             },
         });
 
@@ -333,6 +334,24 @@ public sealed class RuntimeLayoutReaderTests
         }
     }
 
+    // The trampolines that ask are some of the object's own, in their order.
+    [Fact]
+    public void TheAskingTrampolinesAreTheObjectsOwn()
+    {
+        using var directory = new TemporaryDirectory();
+        var reader = new RuntimeLayoutReader();
+        string[] all = ["netwasm_calli_i", "netwasm_calli_ii", "netwasm_calli_v"];
+
+        var layout = reader.Read(directory.Write("asking.json", CallbackLayout([], [], all, all, [all[0], all[2]])));
+
+        Assert.Equal([all[0], all[2]], layout.NativeCallbackSupport!.AskingTrampolines.ToArray());
+        foreach (var asking in new string[][] { ["netwasm_calli_d"], [all[2], all[0]], [all[0], all[0]] })
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                reader.Read(directory.Write("wrong.json", CallbackLayout([], [], all, all, asking))));
+        }
+    }
+
     [Fact]
     public void RejectsCallbackSupportOutsideSchemaFour()
     {
@@ -354,6 +373,7 @@ public sealed class RuntimeLayoutReaderTests
     [InlineData("application-exports-kind")]
     [InlineData("runtime-exports-kind")]
     [InlineData("trampolines-kind")]
+    [InlineData("asking-trampolines-kind")]
     [InlineData("callback-missing-field")]
     [InlineData("callback-parameters-kind")]
     public void RejectsMalformedCallbackContractShapes(string defect)
@@ -384,6 +404,9 @@ public sealed class RuntimeLayoutReaderTests
                 break;
             case "trampolines-kind":
                 support["trampolines"] = new JsonObject();
+                break;
+            case "asking-trampolines-kind":
+                support["askingTrampolines"] = new JsonObject();
                 break;
             case "callback-missing-field":
                 callback.Remove("nativeSymbol");
@@ -515,7 +538,8 @@ public sealed class RuntimeLayoutReaderTests
         object[] callbacks,
         string[] temporaryApplicationExports,
         string[] temporaryRuntimeExports,
-        string[]? trampolines = null) => JsonSerializer.Serialize(new
+        string[]? trampolines = null,
+        string[]? askingTrampolines = null) => JsonSerializer.Serialize(new
         {
             schemaVersion = 4,
             target = "wasm32",
@@ -532,6 +556,7 @@ public sealed class RuntimeLayoutReaderTests
                 temporaryApplicationExports,
                 temporaryRuntimeExports,
                 trampolines = trampolines ?? [],
+                askingTrampolines = askingTrampolines ?? [],
             },
         });
 

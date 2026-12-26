@@ -49,7 +49,7 @@ namespace System.Net.Security
             {
                 var connector = _connector ?? throw new InvalidOperationException();
                 _connector = null;
-                var result = await ClientImports.Connect(connector, serverName).WaitAsync(cancellationToken).ConfigureAwait(false);
+                var result = await ClientImports.Connect(connector, serverName, cancellationToken).ConfigureAwait(false);
                 if (!result.IsOk) throw Failure(result.Error);
             }
 

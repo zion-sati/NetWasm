@@ -11,10 +11,9 @@ internal sealed class FieldLoadAvailabilityTransfer : IFieldLoadAvailabilityTran
         FieldLoadAvailability available, FieldLoadAvailability nothing, FieldLoadEffect effect, int? made)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        // A store of a whole value may change a field read through a managed pointer into the memory it writes.
-        if (effect.Overwrites is { } overwritten)
+        if (effect.Overwrites is { } overwrite)
         {
-            available = available.WithoutSlotFieldsFrom(overwritten);
+            available = available.Without(overwrite);
         }
         switch (effect)
         {

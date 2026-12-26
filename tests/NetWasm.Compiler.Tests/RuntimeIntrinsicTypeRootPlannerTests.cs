@@ -606,6 +606,11 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
         public StructureMarshallingReach Reach(IEnumerable<CliTypeIdentity> types) => reach;
     }
 
+    private sealed class NoMarshallers : INativeDelegateMarshallerResolver
+    {
+        public CliTypeIdentity? Resolve(CliTypeIdentity delegateType) => null;
+    }
+
     // The shared shapes over a fixture element standing in for CoreLib's SharedArrayElement.
     private sealed class Shapes : ISharedArrayShapeResolver
     {
@@ -645,7 +650,7 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
 
         internal IRuntimeIntrinsicTypeRootPlanner CreatePlanner(StructureMarshallingReach? reach = null) =>
             ThroughContract(RuntimeIntrinsicTypeRootPlannerFactory.Create(this, new NullableTypeResolver(), this, new ArrayCreationRootPlanner(this),
-                new Closure(reach ?? NoReach), new Shapes()));
+                new Closure(reach ?? NoReach), new NoMarshallers(), new Shapes()));
 
         internal CliTypeIdentity Enum(string name, int genericArity = 0)
         {

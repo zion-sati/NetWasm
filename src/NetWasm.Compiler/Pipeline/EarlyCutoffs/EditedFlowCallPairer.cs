@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 
@@ -25,6 +26,7 @@ internal sealed class EditedFlowCallPairer : IEditedFlowCallPairer
         ArgumentNullException.ThrowIfNull(analyzed);
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(preparation);
+        if (preparation.OptimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall) return new EditedFlowCalls([]);
         var plannedByCaller = analyzed.Sites.DispatchCallSites.Values
             .GroupBy(static site => site.Caller, StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.OrderBy(static site => site.IlOffset).ToArray(),

@@ -131,12 +131,21 @@ for target in wasm32 wasm64; do
       # libc_optz.a supplies the runtime's size-optimized memory functions. Its log, log2 and pow are older, less
       # accurate versions than libc.a's, which Math and MathF call as Mono's WebAssembly runtime does, so they leave.
       for member in log_small.o log2_small.o pow_small.o; do
-        emar t "$packaged_library" | grep -qx "$member" || {
+        grep -qx "$member" <<< "$(emar t "$packaged_library")" || {
           echo "libc_optz.a for '$target' no longer has '$member'; review which math it supplies" >&2
           exit 1
         }
       done
       emar d "$packaged_library" log_small.o log2_small.o pow_small.o
+    fi
+    if [[ "$library" = libc.a ]]; then
+      # The support archive's runtime_environment_publisher.c defines the environment instead, for the programs whose
+      # native code uses it.
+      grep -qx __environ.o <<< "$(emar t "$packaged_library")" || {
+        echo "libc.a for '$target' no longer has '__environ.o'; review what defines environ" >&2
+        exit 1
+      }
+      emar d "$packaged_library" __environ.o
     fi
     system_paths+=("$packaged_library")
   done
@@ -174,9 +183,10 @@ for target in wasm32 wasm64; do
   node "$source_package_root/tools/normalize-archive-paths.mjs" \
     "${system_normalization_arguments[@]}"
 
-  # Support for archives Emscripten built, both lazy so only a program whose native code needs a member links it:
-  # Wasm setjmp/longjmp (with Wasm exception handling) for every output, and stand-ins for Emscripten's JavaScript
-  # functions for components, linked after the project's archives so those can supply their own.
+  # Support for native code, both archives lazy so only a program whose native code needs a member links it: C's
+  # environment and, for archives Emscripten built, Wasm setjmp/longjmp (with Wasm exception handling) for every output,
+  # and stand-ins for Emscripten's JavaScript functions for components, linked after the project's archives so those can
+  # supply their own.
   emscripten_work="$temporary_root/$target-emscripten"
   rm -rf "$emscripten_work"
   mkdir -p "$emscripten_work"
@@ -190,12 +200,15 @@ for target in wasm32 wasm64; do
       "${emscripten_target_args[@]}" -o "$emscripten_work/wasm-longjmp-tag.o"
     emcc src/NetWasm.Runtime/runtime_cxx_personality.c -c -Oz \
       "${emscripten_target_args[@]}" -o "$emscripten_work/cxx-personality.o"
+    emcc src/NetWasm.Runtime/runtime_environment_publisher.c -c -Oz \
+      "${emscripten_target_args[@]}" -o "$emscripten_work/environment-publisher.o"
     emcc src/NetWasm.Runtime/runtime_emscripten_stand_ins.c -c -Oz -ffunction-sections \
       "${emscripten_target_args[@]}" -o "$emscripten_work/emscripten-stand-ins.o"
   )
   rm -f "$target_root/libnetwasm-emscripten-support.a" "$target_root/libnetwasm-emscripten-stand-ins.a"
   emar rcs "$target_root/libnetwasm-emscripten-support.a" \
-    "$emscripten_work/wasm-sjlj.o" "$emscripten_work/wasm-longjmp-tag.o" "$emscripten_work/cxx-personality.o"
+    "$emscripten_work/wasm-sjlj.o" "$emscripten_work/wasm-longjmp-tag.o" "$emscripten_work/cxx-personality.o" \
+    "$emscripten_work/environment-publisher.o"
   emar rcs "$target_root/libnetwasm-emscripten-stand-ins.a" "$emscripten_work/emscripten-stand-ins.o"
   node "$source_package_root/tools/normalize-archive-paths.mjs" \
     --prefix "$repo_root" --prefix "$EMSDK" --prefix "$temporary_root" --prefix "$HOME" \
@@ -238,7 +251,7 @@ for target in wasm32 wasm64; do
     --archive "$collector_root/libnetwasm-runtime-nowasi.a"
 
   footprint=""
-  for base in "$alignment" 123456 67108864; do
+  for base in "$native_stack_size" 123456 67108864; do
     (( base % alignment == 0 )) || {
       echo "runtime footprint proof base '$base' is not aligned" >&2
       exit 1
@@ -251,7 +264,7 @@ for target in wasm32 wasm64; do
       "$collector_root/libgc.a" \
       "${system_paths[@]}" \
       --allow-undefined-file="$target_root/allowed-undefined-symbols.txt" \
-      --no-entry --gc-sections --no-stack-first \
+      --no-entry --gc-sections --stack-first \
       --global-base="$base" -z stack-size="$native_stack_size" \
       --initial-memory="$initial_memory" --max-memory="$maximum_memory" \
       --export-memory --export-table \
@@ -300,8 +313,8 @@ for target in wasm32 wasm64; do
       "${system_paths[@]}" \
       "$target_root/libnetwasm-emscripten-support.a" \
       --allow-undefined-file="$target_root/allowed-undefined-symbols.txt" \
-      --no-entry --gc-sections --no-stack-first \
-      --global-base=1024 -z stack-size="$native_stack_size" \
+      --no-entry --gc-sections --stack-first \
+      --global-base="$native_stack_size" -z stack-size="$native_stack_size" \
       --initial-memory="$initial_memory" --max-memory="$maximum_memory" \
       --export-memory --export-table \
       -mllvm -combiner-global-alias-analysis=false \
@@ -324,8 +337,8 @@ for target in wasm32 wasm64; do
       "$collector_root/libgc.a" \
       "${exception_paths[@]}" "$target_root/libnetwasm-emscripten-support.a" \
       --allow-undefined-file="$target_root/allowed-undefined-symbols.txt" \
-      --no-entry --gc-sections --no-stack-first \
-      --global-base=1024 -z stack-size="$native_stack_size" \
+      --no-entry --gc-sections --stack-first \
+      --global-base="$native_stack_size" -z stack-size="$native_stack_size" \
       --initial-memory="$initial_memory" --max-memory="$maximum_memory" \
       --export-memory --export-table \
       -mllvm -combiner-global-alias-analysis=false \

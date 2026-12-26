@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -26,5 +27,7 @@ internal sealed class ThrowFunctionIndices : Dictionary<EntityKey, int>, IFuncti
     public int Resolve(EntityKey method) => this[method];
     public int Resolve(string method) => throw new NotSupportedException();
     public int Resolve(MethodInstanceModel method) => throw new NotSupportedException();
+    public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
     public int Resolve(InteropImportKey import) => throw new NotSupportedException();
 }

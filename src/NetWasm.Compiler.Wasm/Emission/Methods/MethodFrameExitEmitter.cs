@@ -8,6 +8,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal sealed class MethodFrameExitEmitter(
     IRuntimeImportResolver runtimeImports,
+    IValueFrameReleaser frames,
     IStackTraceFrameExitEmitter stackTraceFrames,
     ILazyRootFrameEmitter lazyRootFrames) : IMethodFrameExitEmitter
 {
@@ -25,18 +26,19 @@ internal sealed class MethodFrameExitEmitter(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(RuntimeImportSymbol.RootFrameLeave))));
         }
-        if (context.ValueLayout.Size != 0)
+        if (context.ValueLayout.Size != 0 && context.ValueFrameReferences.Words.IsEmpty)
         {
-            // A frame that holds references is on the collector's list; one
-            // without leaves by restoring the list it recorded.
+            frames.Release(code, context.ValueFrame, context.ValueLayout.Size);
+        }
+        else if (context.ValueLayout.Size != 0)
+        {
+            // A frame that holds references is on the collector's list, which leaving takes it off.
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.LocalGet,
                 WasmInstructionOperand.Unsigned((uint)context.ValueFrame)));
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(context.ValueFrameReferences.Words.IsEmpty
-                    ? RuntimeImportSymbol.ValueFrameLeave
-                    : RuntimeImportSymbol.ValueFrameLeaveMapped))));
+                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(RuntimeImportSymbol.ValueFrameLeaveMapped))));
         }
         if (context.RootSlotCount != 0 && context.LazyRootFrame is not null)
         {
@@ -51,7 +53,7 @@ internal sealed class MethodFrameExitEmitter(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(RuntimeImportSymbol.RootFrameLeave))));
         }
-        if (context.StackTraceMethodId != 0 && !context.JoinsCallerStackTraceFrame)
+        if (!context.StackTraceMethodId.IsNone && !context.JoinsCallerStackTraceFrame)
         {
             stackTraceFrames.Leave(
                 code,

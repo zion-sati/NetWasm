@@ -3,7 +3,7 @@ using System.Runtime.InteropServices.JavaScript;
 
 public static partial class WorkerExports
 {
-    [JSImport("report", "netwasm:worker-template/notifications@1.0.0")]
+    [JSImport("report", "app:worker-template/notifications@1.0.0")]
     private static extern void Report(int completed, int total);
 
     [JSExport("run")]

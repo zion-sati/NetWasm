@@ -344,7 +344,8 @@ public sealed class ArrayLoopInductionAnalyzerTests
             OptimizationOverrides: new(
                 LoopUnrolling: ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
-                LoopVectorization: ManagedLoopVectorization.Disabled)));
+                LoopVectorization: ManagedLoopVectorization.Disabled,
+                ConditionalLoopVectorization: ManagedConditionalLoopVectorization.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         return new ArrayLoopInductionAnalyzerFactory().Create(dominance)

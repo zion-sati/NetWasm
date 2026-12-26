@@ -1,8 +1,9 @@
 # NetWasm.Templates
 
 This package contains the `dotnet new` templates for a
-NetWasm application, a dual-target library and an HTTP service. The templates use the
-`NetWasm.Sdk` project SDK and the `net10.0-netwasm` target framework.
+NetWasm application, a dual-target library, an HTTP service and a barebones
+module. The templates use the `NetWasm.Sdk` project SDK and the
+`net10.0-netwasm` target framework.
 
 Application templates do not copy reusable JavaScript host files. The SDK
 generates the application-specific descriptors and bootstrap and stages the
@@ -33,6 +34,14 @@ Spin and wasmCloud run as published:
 
 ```bash
 dotnet new netwasm-serverless
+```
+
+Create a module of C# alone, without a core library, garbage collector or
+exceptions, that any WebAssembly engine runs; `dotnet run` calls its exports
+from `run.mjs`:
+
+```bash
+dotnet new netwasm-barebones
 ```
 
 The package follows NetWasm's documented support profile. The application

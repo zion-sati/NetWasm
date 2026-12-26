@@ -15,8 +15,8 @@ internal sealed class LoopReadEffects
     public HashSet<Slot> WrittenSlots { get; } = [];
     // The types whose initializer a static access in the loop may run.
     public HashSet<string> StaticTypes { get; } = [];
-    // The first kind of field a store of a whole value in the loop may change through a managed pointer.
-    public FieldContainer? Overwritten { get; set; }
+    // The fields the loop's stores may change besides those they name, one overwrite for each kind of place and storage.
+    public Dictionary<(FieldContainer From, FieldStorage Stored), FieldOverwrite> Overwrites { get; } = [];
     // Whether the loop may change the reference an array element holds (FieldLoadEffect.ChangesReferenceElements).
     public bool ChangesReferenceElements { get; set; }
 }

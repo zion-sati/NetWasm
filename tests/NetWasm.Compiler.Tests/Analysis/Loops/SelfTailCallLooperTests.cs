@@ -227,13 +227,13 @@ public sealed class SelfTailCallLooperTests
         var reads = new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader()));
         var unchanged = new UnchangedTailArgumentFinder(new StackEffectResolver(new Calls()));
 
-        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(null!, stacks, new Calls(), addresses, reads, unchanged, new Intrinsics(), true));
-        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, null!, new Calls(), addresses, reads, unchanged, new Intrinsics(), true));
+        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(null!, stacks, new SelfTailCallFinder(new Calls()), addresses, reads, unchanged, new Intrinsics(), true));
+        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, null!, new SelfTailCallFinder(new Calls()), addresses, reads, unchanged, new Intrinsics(), true));
         Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, null!, addresses, reads, unchanged, new Intrinsics(), true));
-        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new Calls(), null!, reads, unchanged, new Intrinsics(), true));
-        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new Calls(), addresses, null!, unchanged, new Intrinsics(), true));
-        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new Calls(), addresses, reads, null!, new Intrinsics(), true));
-        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new Calls(), addresses, reads, unchanged, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new SelfTailCallFinder(new Calls()), null!, reads, unchanged, new Intrinsics(), true));
+        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new SelfTailCallFinder(new Calls()), addresses, null!, unchanged, new Intrinsics(), true));
+        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new SelfTailCallFinder(new Calls()), addresses, reads, null!, new Intrinsics(), true));
+        Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(graphs, stacks, new SelfTailCallFinder(new Calls()), addresses, reads, unchanged, null!, true));
         Assert.Throws<ArgumentNullException>(() => Looper().Rewrite(null!));
     }
 
@@ -263,7 +263,7 @@ public sealed class SelfTailCallLooperTests
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new Calls(), new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
+            new SelfTailCallFinder(new Calls()), new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             new UnchangedTailArgumentFinder(new StackEffectResolver(new Calls(unknown: Other))), new Intrinsics(), enabled);
     }
 

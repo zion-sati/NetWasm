@@ -232,7 +232,7 @@ public sealed class ArrayInstructionEmitterTests
             [WasmOpcodes.I32NotEqual, WasmOpcodes.I32Constant, WasmOpcodes.I32NotEqual, WasmOpcodes.I32And, WasmOpcodes.If],
             fastPath[(headerLoad + 1)..].Select(static instruction => instruction.Opcode)
                 .Where(static opcode => opcode is not (WasmOpcodes.LocalGet or WasmOpcodes.I32Load)));
-        Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(objectTypeId)), fastPath);
+        Assert.Contains(WasmInstruction.Constant(objectTypeId, wide: false), fastPath);
     }
 
     [Fact]

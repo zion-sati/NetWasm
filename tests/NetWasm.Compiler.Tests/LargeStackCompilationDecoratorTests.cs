@@ -14,7 +14,7 @@ public sealed class LargeStackCompilationDecoratorTests
         var compiler = new RecordingCompiler();
         var options = Options();
 
-        var result = new LargeStackCompilationDecorator(compiler, Threads, LargeStackWorkRunner.Shared).Compile(options);
+        var result = new LargeStackCompilationDecorator(compiler, Threads, LargeStackWorkRunnerFactory.Shared).Compile(options);
 
         Assert.Same(RecordingCompiler.Result, result);
         Assert.Same(options, compiler.Options);
@@ -29,9 +29,9 @@ public sealed class LargeStackCompilationDecoratorTests
         var compiler = new RecordingCompiler();
 
         var caller = 0;
-        LargeStackWorkRunner.Shared.Run(1, _ =>
+        LargeStackWorkRunnerFactory.Shared.Run(1, _ =>
         {
-            new LargeStackCompilationDecorator(compiler, Threads, LargeStackWorkRunner.Shared).Compile(Options());
+            new LargeStackCompilationDecorator(compiler, Threads, LargeStackWorkRunnerFactory.Shared).Compile(Options());
             caller = Environment.CurrentManagedThreadId;
         });
 
@@ -44,7 +44,7 @@ public sealed class LargeStackCompilationDecoratorTests
     {
         var compiler = new RecordingCompiler();
 
-        new LargeStackCompilationDecorator(compiler, CompilerParallelism.ForHost(isBrowser: true, 8), LargeStackWorkRunner.Shared).Compile(Options());
+        new LargeStackCompilationDecorator(compiler, CompilerParallelism.ForHost(isBrowser: true, 8), LargeStackWorkRunnerFactory.Shared).Compile(Options());
 
         Assert.Equal(Environment.CurrentManagedThreadId, compiler.Thread);
         Assert.False(compiler.OnLargeStack);
@@ -53,11 +53,11 @@ public sealed class LargeStackCompilationDecoratorTests
     [Fact]
     public void ItRejectsMissingCollaboratorsAndOptions()
     {
-        Assert.Throws<ArgumentNullException>(() => new LargeStackCompilationDecorator(null!, Threads, LargeStackWorkRunner.Shared));
+        Assert.Throws<ArgumentNullException>(() => new LargeStackCompilationDecorator(null!, Threads, LargeStackWorkRunnerFactory.Shared));
         Assert.Throws<ArgumentNullException>("threads", () => new LargeStackCompilationDecorator(new RecordingCompiler(), Threads, null!));
-        Assert.Throws<ArgumentNullException>(() => new LargeStackCompilationDecorator(new RecordingCompiler(), null!, LargeStackWorkRunner.Shared));
+        Assert.Throws<ArgumentNullException>(() => new LargeStackCompilationDecorator(new RecordingCompiler(), null!, LargeStackWorkRunnerFactory.Shared));
         Assert.Throws<ArgumentNullException>(() =>
-            new LargeStackCompilationDecorator(new RecordingCompiler(), Threads, LargeStackWorkRunner.Shared).Compile(null!));
+            new LargeStackCompilationDecorator(new RecordingCompiler(), Threads, LargeStackWorkRunnerFactory.Shared).Compile(null!));
     }
 
     private static readonly CompilerParallelism Threads = CompilerParallelism.ForHost(isBrowser: false, 8);

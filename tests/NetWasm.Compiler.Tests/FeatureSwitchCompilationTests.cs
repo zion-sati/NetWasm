@@ -139,6 +139,116 @@ public sealed class FeatureSwitchCompilationTests
             result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
+    // A library compiled as .NET compiles its own passes each key to a lookup that gives the key back under the switch, and
+    // otherwise reads the library's embedded string table. Either way its messages fold as ones SR holds itself do: the
+    // program carries only the string it reads, formats it without string.Join or string.Format, and leaves the table and
+    // the resource reader out. A key the table lacks is still looked up.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void MessagesThroughDotNetsResourceLookupFold(bool usingKeys, bool readsMissing)
+    {
+        using var assets = TestAssets.Create();
+        var substitutions = Path.Combine(assets.Directory, "ILLink.Substitutions.xml");
+        File.WriteAllText(substitutions, """
+            <linker>
+              <assembly fullname="ResourceLookupFixture" feature="System.Resources.UseSystemResourceKeys" featurevalue="true">
+                <type fullname="System.SR">
+                  <method signature="System.Boolean UsingResourceKeys()" body="stub" value="true" />
+                </type>
+              </assembly>
+              <assembly fullname="ResourceLookupFixture" feature="System.Resources.UseSystemResourceKeys" featurevalue="false">
+                <type fullname="System.SR">
+                  <method signature="System.Boolean UsingResourceKeys()" body="stub" value="false" />
+                </type>
+              </assembly>
+            </linker>
+            """);
+        var table = Path.Combine(assets.Directory, "SR.resources");
+        using (var writer = new System.Resources.ResourceWriter(table))
+        {
+            writer.AddResource("Argument_TooLarge", "The value {0} is too large.");
+            writer.AddResource("Argument_Unread", "No program reads this.");
+        }
+        var assembly = assets.CompileSourceWithResources("ResourceLookupFixture", """
+            using System;
+            using System.Resources;
+            namespace FxResources.ResourceLookupFixture
+            {
+                internal static class SR { }
+            }
+            namespace System
+            {
+                internal static class SR
+                {
+                    private static readonly bool s_usingResourceKeys = AppContext.TryGetSwitch("Example.Keys", out var keys) && keys;
+                    internal static bool UsingResourceKeys() => s_usingResourceKeys;
+                    private static ResourceManager? s_resourceManager;
+                    internal static ResourceManager ResourceManager =>
+                        s_resourceManager ?? (s_resourceManager = new ResourceManager(typeof(FxResources.ResourceLookupFixture.SR)));
+                    private static string GetResourceString(string resourceKey)
+                    {
+                        if (UsingResourceKeys())
+                        {
+                            return resourceKey;
+                        }
+                        string? resourceString = null;
+                        try
+                        {
+                            resourceString = ResourceManager.GetString(resourceKey);
+                        }
+                        catch (MissingManifestResourceException) { }
+                        return resourceString!;
+                    }
+                    internal static string Argument_TooLarge => GetResourceString("Argument_TooLarge");
+                    internal static string Argument_Missing => GetResourceString("Argument_Missing");
+                    internal static string Format(string resourceFormat, object? p1)
+                    {
+                        if (UsingResourceKeys())
+                        {
+                            return string.Join(", ", resourceFormat, p1);
+                        }
+                        return string.Format(resourceFormat, p1);
+                    }
+                }
+            }
+            namespace ResourceLookupFixture
+            {
+                public static class EntryPoint
+                {
+                    // "Argument_TooLarge, 41", or "The value 41 is too large."
+                    public static int Message(int input)
+                    {
+                        var message = System.SR.Format(System.SR.Argument_TooLarge, input);
+                        return message.Length == 21 && message[0] == 'A' && message[20] == '1' ||
+                            message.Length == 26 && message[10] == '4' && message[25] == '.' ? 42 : message.Length;
+                    }
+
+                    public static int Missing(int input) => System.SR.Argument_Missing is null ? 42 : input;
+                }
+            }
+            """, [(substitutions, "ILLink.Substitutions.xml"), (table, "FxResources.ResourceLookupFixture.SR.resources")], optimize: true);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib],
+            "ResourceLookupFixture.EntryPoint", readsMissing ? "Missing" : "Message", []) with
+        {
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", usingKeys),
+        });
+
+        Assert.Equal(42, ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, result.StaticDataEnd));
+        Assert.Equal(readsMissing, Reaches(result, "GetResourceString"));
+        Assert.Equal(readsMissing, Reaches(result, "get_ResourceManager"));
+        Assert.Equal(readsMissing, result.ApplicationModule.AsSpan().IndexOf("No program reads this."u8) >= 0);
+        if (!readsMissing)
+        {
+            Assert.False(Reaches(result, "Join"));
+            Assert.DoesNotContain(result.Program.Methods.Values, body =>
+                body.Method.Definition.Name == "Format" && body.Method.DeclaringType.CanonicalName == "primitive:string");
+        }
+    }
+
     // CoreLib's messages answer with their resource keys under System.Resources.UseSystemResourceKeys, as upstream's SR
     // does, SR.Format writing the key and its arguments; the switch folds, and a project that leaves it unset gets its
     // default, false, so the program carries only the strings it reads and no run-time lookup of the switch.

@@ -24,7 +24,7 @@ internal interface IConstantTripLoopUnroller
 // next copy, and the last copy leaves i at k.
 internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoopUnroller
 {
-    private const int MaximumTrips = 8;
+    public const int MaximumTrips = 8;
 
     // The copies together, nops left out.
     private const int MaximumInstructions = 96;

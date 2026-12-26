@@ -7,8 +7,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Inlining.Expansion;
 
-// Callees carry no exception regions, so inlined code stays inside the region of the call it replaces and each boundary
-// maps to its instruction.
+// Each boundary maps to where its instruction landed: inlined code stays inside the region of the call it replaces, and a
+// callee's own regions stay around the code they held.
 internal sealed class ExceptionRegionRemapper(IInstructionOffsetResolver landings) : IExceptionRegionRemapper
 {
     private readonly IInstructionOffsetResolver _landings = landings ?? throw new ArgumentNullException(nameof(landings));

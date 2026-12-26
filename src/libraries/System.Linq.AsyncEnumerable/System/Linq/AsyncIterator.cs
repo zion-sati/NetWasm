@@ -31,6 +31,8 @@ namespace System.Linq
         /// </remarks>
         private abstract class AsyncIterator<TSource> : IAsyncEnumerable<TSource>, IAsyncEnumerator<TSource>
         {
+            private readonly int _threadId = Environment.CurrentManagedThreadId;
+
             private protected int _state;
             private protected TSource _current = default!;
             private protected CancellationToken _cancellationToken;
@@ -66,13 +68,13 @@ namespace System.Linq
             /// Gets the enumerator used to yield values from this iterator.
             /// </summary>
             /// <remarks>
-            /// If <see cref="GetAsyncEnumerator"/> is called for the first time, the result will be
-            /// this iterator. Otherwise, the result will be a shallow copy. The NetWasm profile is
-            /// single-reactor, so no thread identity check is required.
+            /// If <see cref="GetAsyncEnumerator"/> is called for the first time on the same thread
+            /// that created this iterator, the result will be this iterator. Otherwise, the result
+            /// will be a shallow copy of this iterator.
             /// </remarks>
             public IAsyncEnumerator<TSource> GetAsyncEnumerator(CancellationToken cancellationToken = default)
             {
-                AsyncIterator<TSource> enumerator = _state == 0 ? this : Clone();
+                AsyncIterator<TSource> enumerator = _state == 0 && _threadId == Environment.CurrentManagedThreadId ? this : Clone();
                 enumerator._state = 1;
                 enumerator._cancellationToken = cancellationToken;
                 return enumerator;

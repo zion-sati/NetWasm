@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Tasks.Composition;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.Tasks.ComponentModel;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tasks.Tests.ComponentModel;
 
@@ -80,6 +80,8 @@ public sealed class ComponentBuildSessionTests
                 Path.GetFullPath(Path.Combine(Path.GetTempPath(), "wasm-opt"))),
             new(BinaryenToolIds.WasmMerge,
                 Path.GetFullPath(Path.Combine(Path.GetTempPath(), "wasm-merge"))),
+            new(BinaryenToolIds.WasmCtorEval,
+                Path.GetFullPath(Path.Combine(Path.GetTempPath(), "wasm-ctor-eval"))),
         ]);
 
     private sealed class RecordingBuilder : IComponentBuilder
@@ -97,13 +99,13 @@ public sealed class ComponentBuildSessionTests
         }
     }
 
-    private sealed class DisposableProbe : IDisposable
+    internal sealed class DisposableProbe : IDisposable
     {
         public bool IsDisposed { get; private set; }
 
         public void Dispose() => IsDisposed = true;
     }
 
-    private static readonly Microsoft.Extensions.Logging.ILoggerProvider Progress =
-        Microsoft.Extensions.Logging.Abstractions.NullLoggerProvider.Instance;
+    private static readonly NetWasm.Extensions.Logging.ILoggerProvider Progress =
+        NetWasm.Extensions.Logging.Abstractions.NullLoggerProvider.Instance;
 }

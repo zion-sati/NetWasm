@@ -1,0 +1,92 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Hosting.Build.JavaScript;
+
+namespace NetWasm.Hosting.Build.Tests;
+
+public sealed class PageHostChoiceTests
+{
+    private static readonly PageHostEntryRequest Host = new("/hosting", "/entry.mjs", [], [], [], "/program.mjs");
+    private static readonly PageModuleRequest Module =
+        new("netwasm.page.mjs", "/App.mjs", "/App.d.mts", [], [new("App.wasm", "program", "aa", 1)]);
+
+    [Fact]
+    public void TheGeneratedHostIsTheOneForItsPlatform()
+    {
+        var writer = new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>
+        {
+            [PageHostPlatform.Browser] = new Named("browser"),
+            [PageHostPlatform.Custom] = new Named("custom"),
+        });
+        Assert.Equal("browser", writer.Write(Host));
+        Assert.Equal("custom", writer.Write(Host with { Platform = PageHostPlatform.Custom }));
+        Assert.Throws<ArgumentException>("request", () => writer.Write(Host with { Platform = PageHostPlatform.Node }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyAProgramThatUsesFilesGetsAFileSystem(bool fileMounts)
+    {
+        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs"), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
+        Assert.All(writers, writer =>
+        {
+            var source = writer.Write(Host with { FileMounts = fileMounts });
+            string[] lines = ["/browser-file-mounts.mjs\";", "export const { mount, unmount, sync } = fileMounts;", "hostFiles: fileMounts.hostFiles,"];
+            Assert.All(lines, line => Assert.Equal(fileMounts, source.Contains(line, StringComparison.Ordinal)));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyASplitProgramsCustomHostTakesAPieceLoader(bool split)
+    {
+        var source = new CustomHostSourceWriter().Write(Host with { LazyPieces = split });
+        string[] lines = ["import { takePieceLoader } from ", "/host-given-pieces.mjs\";", "  takePieceLoader,"];
+        Assert.All(lines, line => Assert.Equal(split, source.Contains(line, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void APieceIsListedButNotDownloadedAtTheStart()
+    {
+        var build = new ListedPageBuildWriter(new HostFileListWriter()).Write(Module with
+        {
+            HostFiles = [new("App.wasm", "program", "aa", 1), new("App.reports.lazy.wasm", "lazy-piece", "bb", 2)],
+        });
+        Assert.Contains("{ name: \"App.reports.lazy.wasm\", kind: \"lazy-piece\", sha256: \"bb\" }", build.Source, StringComparison.Ordinal);
+        Assert.Equal(["App.wasm"], build.Downloads);
+    }
+
+    [Fact]
+    public void AHotReloadBuildChoosesTheLatestFiles()
+    {
+        var writer = new PageModuleBuildWriter(new Named("listed"), new Named("latest"));
+        Assert.Equal("listed", writer.Write(Module).Name);
+        Assert.Equal("latest", writer.Write(Module with { OpensLatestBuild = true }).Name);
+    }
+
+    [Fact]
+    public void MissingValuesAreRejected()
+    {
+        var named = new Named("a writer");
+        Assert.Throws<ArgumentNullException>("listed", () => new PageModuleBuildWriter(null!, named));
+        Assert.Throws<ArgumentNullException>("latest", () => new PageModuleBuildWriter(named, null!));
+        IPageHostSourceWriter[] hosts = [new GeneratedPageHostWriter("host.mjs"), new CustomHostSourceWriter(),
+            new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>())];
+        Assert.All(hosts, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
+        IPageModuleBuildWriter[] builds =
+            [new PageModuleBuildWriter(named, named), new ListedPageBuildWriter(new HostFileListWriter()), new LatestPageBuildWriter()];
+        Assert.All(builds, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
+        Assert.Throws<ArgumentNullException>("root", () => new GeneratedPageHostWriter(null!));
+        Assert.Throws<ArgumentNullException>("writers", () => new PlatformHostSourceWriter(null!));
+    }
+
+    private sealed class Named(string name) : IPageHostSourceWriter, IPageModuleBuildWriter
+    {
+        string IPageHostSourceWriter.Write(PageHostEntryRequest request) => name;
+
+        PageModuleBuild IPageModuleBuildWriter.Write(PageModuleRequest request) => new("", name, []);
+    }
+}

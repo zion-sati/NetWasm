@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
@@ -55,7 +56,7 @@ public sealed class NativeCallEmitterTests
         var initialization = new RecordingInitialization();
         var writer = new RecordingInstructionWriter();
 
-        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions()))
+        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions())))
             .Emit(new(instruction, method, 1, 5), writer, new RecordingIndices());
 
         var expected = new List<WasmInstruction>();
@@ -119,7 +120,7 @@ public sealed class NativeCallEmitterTests
             logical.ParameterTypes, context: context), method, plan);
         var writer = new RecordingInstructionWriter();
 
-        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new RecordingExceptions()))
+        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions())))
             .Emit(new(instruction, method, 0, 1), writer, new RecordingIndices());
 
         var expected = new List<WasmInstruction>();
@@ -197,7 +198,7 @@ public sealed class NativeCallEmitterTests
             [CliValueKind.ValueType], context: context), method, plan);
         var writer = new RecordingInstructionWriter();
 
-        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new RecordingExceptions()))
+        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions())))
             .Emit(new(instruction, method, 0, 1), writer, new RecordingIndices());
 
         var stackLocal = (uint)WasmLocalLayoutPlanner.GetEvaluationStackLocal(context.StackLocals,
@@ -235,7 +236,7 @@ public sealed class NativeCallEmitterTests
             [CliValueKind.ValueType], context: context), method, plan);
         var writer = new RecordingInstructionWriter();
 
-        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new RecordingExceptions()))
+        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions())))
             .Emit(new(instruction, method, 0, 1), writer, new RecordingIndices());
 
         var emitted = writer.ToInstructions();
@@ -268,7 +269,7 @@ public sealed class NativeCallEmitterTests
         var indices = new RecordingIndices();
         var initialization = new RecordingInitialization();
 
-        var error = Assert.Throws<CompilerException>(() => new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions())).Emit(new(instruction, method, 0, result ? 0 : 1), writer, indices));
+        var error = Assert.Throws<CompilerException>(() => new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions()))).Emit(new(instruction, method, 0, result ? 0 : 1), writer, indices));
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, error.Diagnostic.Code);
         Assert.Empty(writer.ToInstructions());
@@ -304,7 +305,7 @@ public sealed class NativeCallEmitterTests
         var indices = new RecordingIndices();
         var initialization = new RecordingInitialization();
 
-        var error = Assert.Throws<CompilerException>(() => new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions())).Emit(new(instruction, method, 0, 0), writer, indices));
+        var error = Assert.Throws<CompilerException>(() => new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions()))).Emit(new(instruction, method, 0, 0), writer, indices));
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, error.Diagnostic.Code);
         Assert.Empty(writer.ToInstructions());
@@ -324,7 +325,7 @@ public sealed class NativeCallEmitterTests
         var initialization = new RecordingInitialization();
         var indices = new RecordingIndices();
         var writer = new RecordingInstructionWriter();
-        var emitter = new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions()));
+        var emitter = new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions())));
         var changed = method with { Definition = method.Definition with { Name = "Contradictory" } };
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, Assert.Throws<CompilerException>(() =>
@@ -366,7 +367,7 @@ public sealed class NativeCallEmitterTests
             [.. signature.ParameterSignatureTypes.Take(5), CliTypeIdentity.FromStackKind(CliValueKind.NativeInt)]));
         var initialization = new RecordingInitialization();
         var indices = new RecordingIndices();
-        var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions())));
+        var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions()))));
         var instruction = CreateInstructionRequest(CilOperation.Call,
             new[] { CliValueKind.I4 }.Concat(signature.ParameterTypes), maxStack: 8);
         instruction = Publish(instruction, method, plan);
@@ -393,7 +394,7 @@ public sealed class NativeCallEmitterTests
         }
         else
             Assert.Equal([CliValueKind.I4], instruction.Stack);
-        Assert.Same(plan, instruction.Target.NativeImports.ByMethod[method.Definition.Key].Abi);
+        Assert.Same(plan, instruction.Target.Plans.NativeImports.ByMethod[method.Definition.Key].Abi);
         Assert.Same(method, indices.LastMethod);
         Assert.Equal(method.Definition.DeclaringType, initialization.Request!.TypeDefinition);
         Assert.Equal(method.DeclaringType, initialization.Request.DeclaringType);
@@ -414,7 +415,7 @@ public sealed class NativeCallEmitterTests
         var writer = new RecordingInstructionWriter();
         var instruction = CreateInstructionRequest(operation);
         var layouts = new RecordingLayoutProvider();
-        var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions())));
+        var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions()))));
 
         var error = Assert.Throws<CompilerException>(() => emitter.Emit(
             new(instruction, method, argumentBase, consumed), writer, indices));
@@ -436,7 +437,7 @@ public sealed class NativeCallEmitterTests
         var writer = new RecordingInstructionWriter();
         var indices = new RecordingIndices();
         var layouts = new RecordingLayoutProvider();
-        var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions())));
+        var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions()))));
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, Assert.Throws<CompilerException>(() =>
             emitter.Emit(new(instruction, method, 0, 0), writer, indices)).Diagnostic.Code);
@@ -475,7 +476,7 @@ public sealed class NativeCallEmitterTests
         var instruction = Publish(CreateInstructionRequest(CilOperation.Call, [CliValueKind.I4]), method, plan);
         var writer = new RecordingInstructionWriter();
 
-        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), exceptions))
+        new NativeCallEmitter(new NativeAbiCallEmitter(layouts, new RecordingInitialization(), CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, exceptions)))
             .Emit(new(instruction, method, 0, 1), writer, new RecordingIndices());
 
         var emitted = writer.ToInstructions();
@@ -501,7 +502,7 @@ public sealed class NativeCallEmitterTests
         var trampoline = new NativeCallTrampoline("netwasm_calli_vi",
             WasmFunctionType.Create(CliValueKind.Void, CliValueKind.I4, CliValueKind.NativeInt), new(9));
         var initialization = new RecordingInitialization();
-        var calls = new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new RecordingExceptions());
+        var calls = new NativeAbiCallEmitter(layouts, initialization, CreateAddressInstructions(layouts), new HostCallBoundaryEmitter(layouts, new RecordingExceptions()));
         foreach (var (stack, consumed, import, callee) in new (CliValueKind[], int, MethodInstanceModel?, NativeCallTrampoline?)[]
         {
             ([CliValueKind.I4], 1, null, null),
@@ -540,11 +541,11 @@ public sealed class NativeCallEmitterTests
         var initialization = new RecordingInitialization();
         var addresses = CreateAddressInstructions(layouts);
         var exceptions = new RecordingExceptions();
-        var calls = new NativeAbiCallEmitter(layouts, initialization, addresses, exceptions);
+        var calls = new NativeAbiCallEmitter(layouts, initialization, addresses, new HostCallBoundaryEmitter(layouts, exceptions));
         Assert.Throws<ArgumentNullException>(() => new NativeCallEmitter(null!));
-        Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(null!, initialization, addresses, exceptions));
-        Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(layouts, null!, addresses, exceptions));
-        Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(layouts, initialization, null!, exceptions));
+        Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(null!, initialization, addresses, new HostCallBoundaryEmitter(layouts, exceptions)));
+        Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(layouts, null!, addresses, new HostCallBoundaryEmitter(layouts, exceptions)));
+        Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(layouts, initialization, null!, new HostCallBoundaryEmitter(layouts, exceptions)));
         Assert.Throws<ArgumentNullException>(() => new NativeAbiCallEmitter(layouts, initialization, addresses, null!));
         Assert.Throws<ArgumentNullException>(() => calls.Emit(null!, new RecordingInstructionWriter(), new RecordingIndices()));
         var emitter = Assert.IsAssignableFrom<ICallEmitter>(new NativeCallEmitter(calls));
@@ -567,11 +568,11 @@ public sealed class NativeCallEmitterTests
     private static InstructionEmissionRequest Publish(InstructionEmissionRequest instruction,
         MethodInstanceModel method, NativeAbiPlan plan) => instruction with
         {
-            Target = instruction.Target with
+            Target = instruction.Target.With(new()
             {
                 NativeImports = new([new(method, plan, new(RuntimeAbi.RuntimeModule, plan.Import.EntryPoint,
                 new(plan.Signature.ParameterTypes, plan.Signature.ReturnType)))]),
-            },
+            }),
         };
 
     private sealed class RecordingExceptions : IImplicitExceptionEmitter
@@ -593,6 +594,8 @@ public sealed class NativeCallEmitterTests
     private sealed class RecordingIndices(CompilerException? error = null) : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

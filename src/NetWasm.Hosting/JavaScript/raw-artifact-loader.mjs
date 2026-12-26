@@ -3,7 +3,7 @@
 
 import { createContractError } from "./contract-error.mjs";
 import { createRawArtifactPlan } from "./raw-artifact-plan.mjs";
-import { registerLazyPieceSource, selectLazyPieceArtifacts } from "./lazy-piece-loader.mjs";
+import { selectLazyPieceArtifacts } from "./lazy-piece-artifacts.mjs";
 import { runtimeFeatureIds } from "./runtime-feature-ids.mjs";
 import { readOptionalStackTraceSymbols, readOptionalSymbolSidecar } from "./optional-symbol-sidecars.mjs";
 
@@ -39,6 +39,7 @@ const entryPointKeys = ["completionShape", "parameterShape", "returnShape"];
 const callbackLayoutKeys = [...layoutKeys, "nativeCallbackSupport"].sort();
 const nativeImportKeys = ["entryPoint", "libraryName", "parameters", "returnType"];
 const nativeCallbackSupportKeys = [
+  "askingTrampolines",
   "callbacks",
   "fileName",
   "sha256",
@@ -127,8 +128,6 @@ export async function loadRawArtifacts(request = {}) {
   ]);
   throwIfAborted(signal);
   const [module, adapter] = loadedValues;
-  // Pieces are read when the program asks for them, through the same reader, hasher and compiler.
-  registerLazyPieceSource(module, { pieces: lazyPieces, readArtifact, hashBytes, compileModule });
   const inventory = inspectModule(module);
   const contract = supplyImportedModulesOnly(interopManifest, inventory.imports);
   validateAdapterNamespace(adapter);
@@ -147,7 +146,10 @@ export async function loadRawArtifacts(request = {}) {
     adapter,
     diagnosticArtifacts,
     interopManifest: contract,
+    // The program's pieces, which the host loads when the program asks for them.
+    loadPiece: async ({ artifact }) => compileModule((await verify(artifact)).bytes, artifact),
     module,
+    pieces: Object.freeze(lazyPieces.map(({ artifact }) => Object.freeze({ artifact, name: artifact.relativePath }))),
     runtimeLayout,
     stackTraceSymbols,
   });
@@ -276,6 +278,7 @@ function validateNativeCallbackSupport(support) {
       || support.fileName.includes("/") || support.fileName.includes("\\")
       || typeof support.sha256 !== "string" || !digestPattern.test(support.sha256)
       || !Array.isArray(support.callbacks) || !Array.isArray(support.trampolines)
+      || !Array.isArray(support.askingTrampolines)
       || support.callbacks.length === 0 && support.trampolines.length === 0
       || !Array.isArray(support.temporaryApplicationExports)
       || !Array.isArray(support.temporaryRuntimeExports)) {
@@ -311,7 +314,9 @@ function validateNativeCallbackSupport(support) {
       ? []
       : [callback.runtimeGetterExportName]),
   ]).concat(support.trampolines);
-  if (!sameUniqueNames(support.temporaryApplicationExports, applicationExports)
+  const askingTrampolines = support.trampolines.filter(name => support.askingTrampolines.includes(name));
+  if (!sameUniqueNames(support.askingTrampolines, askingTrampolines)
+      || !sameUniqueNames(support.temporaryApplicationExports, applicationExports)
       || !sameUniqueNames(support.temporaryRuntimeExports, runtimeExports)
       || new Set(applicationIdentities).size !== applicationIdentities.length
       || new Set(linkerSymbols).size !== linkerSymbols.length) {

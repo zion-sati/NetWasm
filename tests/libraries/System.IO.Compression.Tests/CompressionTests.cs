@@ -13,7 +13,7 @@ using TUnit.Core;
 namespace NetWasm.System.IO.Compression.Tests;
 
 // DeflateStream, ZLibStream, GZipStream, the .NET 11 encoders, ZIP's Deflate entries and Brotli are upstream's, over
-// the zlib-ng and Brotli releases .NET 11 vendors (2.2.5 and 1.1.0; NetWasm.App.Runtime's
+// the zlib-ng and Brotli releases .NET 11 vendors (2.2.5 and 1.1.1; NetWasm.App.Runtime's
 // libSystem.IO.Compression.Native). The expected
 // fingerprints are desktop .NET 11's output (CompressionCases), so the netwasm lanes compare byte for byte with it.
 public sealed class CompressionTests
@@ -93,7 +93,7 @@ public sealed class CompressionTests
         "gzip decoder Done 14165 50000 True",
         "zlib one-shot True 13124:20C4D93E0855D145");
 
-    // Brotli is upstream's 1.1.0, as .NET 11 vendors it (upstream's own WASM builds leave it out).
+    // Brotli is upstream's 1.1.1, as .NET 11 vendors it (upstream's own WASM builds leave it out).
     [Test]
     public async Task BrotliMatchesDesktop() => await Matches(CompressionCases.Brotli(),
         "stream Optimal 69311:7609143E2703E1EF True",

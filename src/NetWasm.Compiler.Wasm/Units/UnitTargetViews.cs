@@ -7,6 +7,7 @@ using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -20,7 +21,7 @@ internal static class UnitTargetViews
     public static InstructionModuleTarget Recording(
         InstructionModuleTarget target, IUnitDependencyRecorder recorder)
     {
-        // Every method's emission depends on the target's whole-program plans.
+        // Every method's emission depends on the module's policy and imports.
         recorder.Record(UnitQueryKind.TargetPlans, "", UnitTargetFingerprint.Of(target), target);
         return View(target, new RecordingTargetMaps(recorder));
     }
@@ -31,7 +32,7 @@ internal static class UnitTargetViews
         new RecordingFunctionIndexResolver(indices, recorder);
 
     // The target as a compile that replays the last one's answers sees it: its plans as kept,
-    // and each map answered from the units' answers, a guard's function index from the plans.
+    // and each map answered from the units' answers; a guard's function index and the method plans from the plans.
     public static InstructionModuleTarget Replay(InstructionModuleTarget plans, UnitAnswers answers)
     {
         var view = View(plans, new ReplayTargetMaps(answers));
@@ -39,6 +40,8 @@ internal static class UnitTargetViews
         {
             StaticInitializerGuards = new ReplayStaticInitializerGuards(view.StaticInitializerGuards,
                 plans.ModuleData.StaticInitializerFunctions),
+            // The kept plans hold these whole, so the units keep no values for them.
+            MethodPlans = plans.MethodPlans,
         };
     }
 
@@ -48,8 +51,7 @@ internal static class UnitTargetViews
     {
         CallableMethods = maps.Answer(target.CallableMethods, UnitQueryKind.CallableMethods, UnitTargetAnswers.CallableMethods),
         DelegateTypes = maps.Answer(target.DelegateTypes, UnitQueryKind.DelegateTypes, UnitTargetAnswers.DelegateTypes),
-        FinalizableTypeIds = maps.Answer(target.FinalizableTypeIds, UnitQueryKind.Finalizable,
-            static id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+        FinalizableTypes = maps.Answer(target.FinalizableTypes, UnitQueryKind.Finalizable, static type => type.Type.CanonicalName),
         ManagedCallSites = maps.Answer(target.ManagedCallSites, UnitQueryKind.ManagedCallSite,
             static key => $"{key.Caller.CanonicalName}@{key.InstructionOffset:x8}",
             static (ref answer, site) => answer.Add(site)),
@@ -57,26 +59,46 @@ internal static class UnitTargetViews
             static key => key, static (ref answer, site) => answer.Add(site)),
         TypeTestSites = maps.Answer(target.TypeTestSites, UnitQueryKind.TypeTestSite,
             static key => key, static (ref answer, site) => answer.Add(site)),
+        TypeTests = maps.Answer(target.TypeTests, UnitQueryKind.TypeTestRuns, static key => key, UnitTargetAnswers.Add),
         ManagedByRefEffects = maps.Answer(target.ManagedByRefEffects, UnitQueryKind.ByRefEffects,
             static key => key, static (ref answer, effects) => answer.Add(effects)),
         RootMaps = maps.Answer(target.RootMaps, UnitQueryKind.RootMap,
             static key => key, static (ref answer, map) => answer.Add(map)),
         StackTraceLookups = new(
             maps.Answer(target.StackTraceLookups.DirectMethodIds, UnitQueryKind.StackTraceDirectMethodId,
-                UnitQueryKeys.Of, static (ref answer, id) => answer.Add(id)),
+                UnitQueryKeys.Of, static (ref answer, id) => answer.Add(new ProgramNumber(ProgramNumberKind.TracedMethod, id))),
             maps.Answer(target.StackTraceLookups.ConstructedMethodIds, UnitQueryKind.StackTraceConstructedMethodId,
-                static key => key, static (ref answer, id) => answer.Add(id)),
+                static key => key, static (ref answer, id) => answer.Add(new ProgramNumber(ProgramNumberKind.TracedMethod, id))),
             maps.Answer(target.StackTraceLookups.LocationSymbols, UnitQueryKind.StackTraceLocationSymbols,
-                static key => key.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                UnitTargetKeys.TracedMethod,
                 static (ref answer, symbols) =>
                 {
                     answer.Add(symbols.Length);
                     foreach (var symbol in symbols)
                     {
                         answer.Add(symbol.Offset);
-                        answer.Add(symbol.SymbolId);
+                        answer.Add(new ProgramNumber(ProgramNumberKind.TracedLocation, symbol.SymbolId));
                     }
                 })),
+        MethodPlans = new(
+            maps.Answer(target.MethodPlans.HostCallbacks, UnitQueryKind.HostCallback,
+                UnitTargetKeys.HostCallback, UnitTargetAnswers.Add),
+            maps.Answer(target.MethodPlans.JavaScriptAsyncBindings, UnitQueryKind.JavaScriptAsyncBinding,
+                UnitQueryKeys.Of, UnitTargetAnswers.Add),
+            maps.Answer(target.MethodPlans.ObjectArrayDelegateAdapters, UnitQueryKind.ObjectArrayDelegateAdapter,
+                static key => key, UnitTargetAnswers.Add),
+            target.MethodPlans.MemberExecution with
+            {
+                Plan = maps.Answer(target.MethodPlans.MemberExecution.Plan, UnitQueryKind.MemberExecution,
+                    UnitTargetAnswers.MemberExecution),
+            },
+            target.MethodPlans.NativeImports with
+            {
+                ByMethod = maps.Answer(target.MethodPlans.NativeImports.ByMethod, UnitQueryKind.NativeImport,
+                    UnitQueryKeys.Of, UnitTargetAnswers.Add),
+            },
+            maps.Answer(target.MethodPlans.NativeCallbacks, UnitQueryKind.NativeCallback,
+                static key => key, UnitTargetAnswers.Add)),
         StaticInitializerGuards = maps.Answer(target.StaticInitializerGuards, UnitQueryKind.StaticInitializerGuard,
             static key => key, static (ref answer, guard) =>
             {

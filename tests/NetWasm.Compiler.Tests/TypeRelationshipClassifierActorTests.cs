@@ -711,7 +711,7 @@ public sealed class TypeRelationshipClassifierActorTests
 
     private sealed class ArrayTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             Definition(Named("Array"), 20);
     }
 

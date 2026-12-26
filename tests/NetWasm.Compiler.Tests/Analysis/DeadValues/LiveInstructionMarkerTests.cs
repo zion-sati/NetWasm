@@ -13,8 +13,8 @@ namespace NetWasm.Compiler.Tests.Analysis.DeadValues;
 
 // What stays of a body: a value nothing live reads goes with the instructions that computed it, a store no live load
 // reads goes, and a live instruction whose value only removed ones read gets a pop. A call, a division that may throw,
-// a static field read, a store to a local whose address is taken or that is pinned, a value crossing a branch or meeting
-// another at a join, control flow, a nop and code no path reaches stay. A field read or an array's length through a
+// a static field read, a store to a local whose address is taken or that is pinned, a value meeting another at a join,
+// control flow, a nop and code no path reaches stay. A value that only crosses branches goes when nothing live reads it. A field read or an array's length through a
 // reference goes only where the body's null check proof finds the reference non-null: after a test of it or an access
 // that checked it, the slot unchanged since, and without a volatile prefix.
 public sealed class LiveInstructionMarkerTests
@@ -109,7 +109,35 @@ public sealed class LiveInstructionMarkerTests
         ["store to an unpinned local beside a pinned one"] = (Body(code => code.Local(CilOperation.LoadArgument, 0)
             .Local(CilOperation.StoreLocal, 0).Zero(), pinned: [1]), "LoadInt32 Return"),
         ["value crossing a branch"] = (Body(code => code.Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadArgument, 0)
-            .Branch(CilOperation.BranchIfFalse, "store").Label("store").Local(CilOperation.StoreLocal, 0).Zero()), "unchanged"),
+            .Branch(CilOperation.BranchIfFalse, "store").Label("store").Local(CilOperation.StoreLocal, 0).Zero()),
+            "LoadArgument BranchIfFalse LoadInt32 Return"),
+        ["value crossing a branch, one path throwing"] = (Body(code => code.Op(CilOperation.LoadInt32, 1).Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "drop").Op(CilOperation.LoadNull).Op(CilOperation.Throw).Label("drop")
+            .Op(CilOperation.Pop).Zero()), "LoadArgument BranchIfTrue LoadNull Throw LoadInt32 Return"),
+        ["value crossing a branch, one path reading it"] = (Body(code => code.Op(CilOperation.LoadInt32, 1).Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "drop").Return().Label("drop").Op(CilOperation.Pop).Zero()), "unchanged"),
+        ["call's value crossing a branch to a store nothing reads"] = (Body(code => code.Op(CilOperation.Call, Call(Next, Plain))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfFalse, "store").Label("store")
+            .Local(CilOperation.StoreLocal, 0).Zero()), "Call Pop LoadArgument BranchIfFalse LoadInt32 Return"),
+        ["call's value one path returns and another converts and drops"] = (Body(code => code.Op(CilOperation.Call, Call(Next, Plain))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "drop").Return().Label("drop")
+            .Op(CilOperation.ConvertInt32).Op(CilOperation.Pop).Zero()), "unchanged"),
+        ["call's value one path stores for nothing and another drops"] = (Body(code => code.Op(CilOperation.Call, Call(Next, Plain))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "drop").Local(CilOperation.StoreLocal, 0).Zero()
+            .Label("drop").Op(CilOperation.Pop).Zero()), "Call Pop LoadArgument BranchIfTrue LoadInt32 Return LoadInt32 Return"),
+        ["call's value one path converts and drops and another brings to a join"] = (Body(code => code.Op(CilOperation.Call, Call(Next, Plain))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "drop").Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "store").Op(CilOperation.Pop).Op(CilOperation.LoadInt32, 2).Label("store")
+            .Local(CilOperation.StoreLocal, 0).Zero().Label("drop").Op(CilOperation.ConvertInt32).Op(CilOperation.Pop).Zero()), "unchanged"),
+        ["call's value one exit of a loop returns and the other converts and drops"] = (Body(code => code.Op(CilOperation.Call, Call(Next, Plain))
+            .Label("loop").Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "again").Return().Label("again")
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "loop").Op(CilOperation.ConvertInt32)
+            .Op(CilOperation.Pop).Zero()), "unchanged"),
+        ["call's value a loop converts, drops and replaces"] = (Body(code => code.Op(CilOperation.Call, Call(Next, Plain)).Label("loop")
+            .Op(CilOperation.ConvertInt32).Op(CilOperation.Pop).Op(CilOperation.LoadInt32, 2).Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "loop").Return()), "unchanged"),
+        ["value held across a loop"] = (Body(code => code.Op(CilOperation.LoadInt32, 1).Label("loop").Local(CilOperation.LoadArgument, 0)
+            .Branch(CilOperation.BranchIfTrue, "loop").Op(CilOperation.Pop).Zero()), "LoadArgument BranchIfTrue LoadInt32 Return"),
         ["values meeting at a join"] = (Body(code => code.Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadInt32, 1)
             .Op(CilOperation.Add).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfFalse, "store")
             .Op(CilOperation.LoadInt32, 2).Op(CilOperation.Add).Label("store").Local(CilOperation.StoreLocal, 0).Zero()), "unchanged"),

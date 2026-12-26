@@ -47,20 +47,36 @@ public sealed class EditedByRefEffectsReaderTests
         Assert.Equal($"{Method.CanonicalName} reads its by-ref effects back through a call cycle", obstacle);
     }
 
+    // The program has the effects its callers assume of it, whatever its code does now.
+    [Fact]
+    public void AnAppendedMethodKeepsTheEffectsItIsAssumedToHave()
+    {
+        Assert.True(Read(ManagedByRefMethodEffects.Empty, Kept, appended: true, "Callee").Holds(out var effects, out _));
+        Assert.Same(Kept, Assert.Single(effects.ByMethod).Value);
+    }
+
     private static CutoffFinding<EditedByRefEffects> Read(ManagedByRefMethodEffects now, ManagedByRefMethodEffects? before,
+        params string[] callees) => Read(now, before, appended: false, callees);
+
+    private static CutoffFinding<EditedByRefEffects> Read(ManagedByRefMethodEffects now, ManagedByRefMethodEffects? before, bool appended,
         params string[] callees)
     {
         var effects = new Dictionary<string, ManagedByRefMethodEffects>();
         if (before is not null) effects[Method.CanonicalName] = before;
         var program = new UnitProgramFacts([], new Dictionary<EntityKey, string> { [Method.Definition.Key] = Method.CanonicalName },
-            ["Constructed"], effects, new Dictionary<string, ImmutableArray<string>> { ["Callee"] = [Method.CanonicalName] });
+            new HashSet<string> { "Constructed" }, effects, new Dictionary<string, ImmutableArray<string>> { ["Callee"] = [Method.CanonicalName] });
         return new EditedByRefEffectsReader(new Summarizers(new(now, [.. callees])))
-            .Read(EditedMethodFixtures.Edited(EditedMethodFixtures.Analysis(Method)), program, EditedMethodFixtures.Metadata());
+            .Read(EditedMethodFixtures.Written(EditedMethodFixtures.Edited(EditedMethodFixtures.Analysis(Method)), appended ? [Method] : []), program, EditedMethodFixtures.Metadata(), new NoReplaceableMethods());
     }
 
     private sealed class Summarizers(ManagedByRefMethodSummary summary) : IManagedByRefMethodSummarizerFactory, IManagedByRefMethodSummarizer
     {
-        public IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics) => this;
+        public IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics,
+            IReplaceableMethodClassifier replaceable)
+        {
+            Assert.IsType<NoReplaceableMethods>(replaceable);
+            return this;
+        }
 
         public ManagedByRefMethodSummary Summarize(ManagedByRefMethodSummaryRequest request)
         {

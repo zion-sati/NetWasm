@@ -79,7 +79,7 @@ internal sealed class ReachabilityClosureBuilder(
         {
             outwardBoundaries.Add(entryPoint.Key);
         }
-        var (snapshot, folded) = Close(entryPoint, exports, roots, outwardBoundaries, rewrittenBodies);
+        var (snapshot, folded, foldedMethods) = Close(entryPoint, exports, roots, outwardBoundaries, rewrittenBodies);
         // The build's ledger and receiver flow are released by now: the program is built from the snapshot alone, so the
         // ledger is not held beside the snapshot's copy of it (nor, through the flow, into the next closure build).
         _memory.Release();
@@ -93,6 +93,7 @@ internal sealed class ReachabilityClosureBuilder(
         return program with
         {
             ModuleInitializers = _moduleInitializerOrderer.Order(program.ModuleInitializers),
+            ReducedMethods = rewrittenBodies is null ? foldedMethods : foldedMethods.Union(rewrittenBodies.Keys),
         };
     }
 
@@ -112,8 +113,8 @@ internal sealed class ReachabilityClosureBuilder(
     }
 
     // Runs the closure to its fixed point, folds the comparisons with typeof whose type it cannot make, and snapshots its
-    // ledger, with each gated call's receiver flow admission; and the types it folded.
-    private (ReachabilityLedgerSnapshot Snapshot, ImmutableArray<CliTypeIdentity> Folded) Close(
+    // ledger, with each gated call's receiver flow admission; and the types it folded, with the methods it folded them in.
+    private (ReachabilityLedgerSnapshot Snapshot, ImmutableArray<CliTypeIdentity> Folded, ImmutableHashSet<string> FoldedMethods) Close(
         MethodDefinitionModel? entryPoint, ProgramExport[] exports,
         ReachabilityRoots roots, HashSet<EntityKey> outwardBoundaries, ImmutableDictionary<string, CilMethodBody>? rewrittenBodies)
     {
@@ -151,7 +152,8 @@ internal sealed class ReachabilityClosureBuilder(
         var folded = _steps.Record("type switch fold", () => _typeSwitches.Fold(new(session.State.TypeSwitches,
             session.TypeFactReads, session.State.Methods, session.State.ConstructedMethods, rewrittenBodies)));
         var snapshot = _steps.Record("ledger snapshot", () => ReachabilityLedgerSnapshot.From(session.State));
-        return (snapshot with { ReceiverFlowAdmissions = _steps.Record("site admissions", flow.SiteAdmissions) }, folded);
+        return (snapshot with { ReceiverFlowAdmissions = _steps.Record("site admissions", flow.SiteAdmissions) }, folded,
+            session.State.TypeSwitches.Folded.ToImmutableHashSet(StringComparer.Ordinal));
     }
 }
 

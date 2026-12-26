@@ -5,10 +5,11 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.IO;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -20,6 +21,9 @@ internal sealed class CompileCliCommand(
     ICompilerArtifactWriter artifacts,
     IManagedCompilerOptimizationOverridesParser optimizationOverrides,
     IManagedOptimizationModeResolver optimizationModes,
+    ITextFileReader files,
+    ICallReplacementListReader callReplacements,
+    IRestartReporter restarts,
     IConsole console) : ICompilerCliCommand
 {
     // What each target compiles its entry point as.
@@ -42,6 +46,10 @@ internal sealed class CompileCliCommand(
         throw new ArgumentNullException(nameof(optimizationOverrides));
     private readonly IManagedOptimizationModeResolver _optimizationModes = optimizationModes ??
         throw new ArgumentNullException(nameof(optimizationModes));
+    private readonly ITextFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly ICallReplacementListReader _callReplacements = callReplacements ??
+        throw new ArgumentNullException(nameof(callReplacements));
+    private readonly IRestartReporter _restarts = restarts ?? throw new ArgumentNullException(nameof(restarts));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public string Name => string.Empty;
@@ -95,7 +103,15 @@ internal sealed class CompileCliCommand(
             options.ManagedTailRecursionElimination,
             options.ManagedDeadValueElimination,
             options.ManagedStaticPreinitialization,
-            options.ManagedConstantMathFolding);
+            options.ManagedConstantMathFolding,
+            options.StartupSnapshot,
+            options.ManagedConditionalLoopVectorization,
+            options.ManagedUntakenBranchElimination,
+            options.ManagedCheckedMode);
+        if (options.RelaxedSimd)
+        {
+            overrides = (overrides ?? new()) with { RelaxedSimd = true };
+        }
         if (options.TypeNames == TypeNameScope.None && options.TypeSymbols is not null)
         {
             throw CliOptionException.Create("-typenames:None writes no type-symbols sidecar; remove -typesymbols");
@@ -134,9 +150,14 @@ internal sealed class CompileCliCommand(
             LinkedNativeLibraries = options.LinkedNativeOnly ? options.NativeLibraries : null,
             MissingApiAsError = options.MissingApiError,
             JavaScriptInteropAsError = options.JavaScriptInteropError,
+            Barebones = options.Barebones,
+            HostFilesAnswerAtOnce = options.HostFilesAnswerAtOnce,
             ReceiverFlowAudit = options.ReceiverFlowAudit,
+            ValueSetAudit = options.ValueSetAudit,
+            HotReloadAssemblies = options.HotReloadAssemblies,
             DiagnosticLogLevel = options.DiagnosticLogLevel ?? LogLevel.Debug,
             NativeArchives = options.NativeArchives,
+            CallReplacements = options.CallReplacements is { } list ? _callReplacements.Read(_files.Read(list), list) : [],
             FeatureSwitches = options.FeatureSwitches,
             RuntimeProperties = options.RuntimeProperties,
             OriginalContractReferencePaths = options.OriginalContracts,
@@ -167,6 +188,7 @@ internal sealed class CompileCliCommand(
             TypeSymbolsPath = options.TypeSymbols,
             MethodSymbolsPath = options.MethodSymbols,
         });
+        _restarts.Report(compilation);
         return 0;
     }
 

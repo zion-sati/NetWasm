@@ -7,19 +7,21 @@ using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.MemberExecution;
 
-internal sealed class SupportedResultChecker(ISupportedParameterChecker parameters, INullableTypeResolver nullableTypes) : ISupportedResultChecker
+// What a parameter may be, except a nullable whose value holds references: a nullable result goes through the member
+// result scratch, which the collector does not read.
+internal sealed class SupportedResultChecker(
+    ISupportedParameterChecker parameters,
+    INullableTypeResolver nullableTypes,
+    IReferenceFreeStructChecker referenceFreeStructs) : ISupportedResultChecker
 {
     private readonly ISupportedParameterChecker _parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ??
         throw new ArgumentNullException(nameof(nullableTypes));
+    private readonly IReferenceFreeStructChecker _referenceFreeStructs = referenceFreeStructs ??
+        throw new ArgumentNullException(nameof(referenceFreeStructs));
 
     public bool Check(CliTypeIdentity type) =>
-        _parameters.Check(type) ||
-        type.StackKind == CliValueKind.ValueType &&
-        !type.ContainsGenericParameters &&
-        _nullableTypes.Resolve(type) is
-        {
-            StackKind:
-            CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8
-        };
+        _parameters.Check(type) &&
+        (_nullableTypes.Resolve(type) is not { StackKind: CliValueKind.ValueType } underlying ||
+            _referenceFreeStructs.Check(underlying));
 }

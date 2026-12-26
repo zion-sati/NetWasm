@@ -13,6 +13,27 @@ Create one `BrowserCompilerSession` per retained compiler worker and reuse it fo
 sequential calls. The static `BrowserCompiler.Compile` entry point remains
 available for one-shot compilation.
 
+`BrowserHostPrograms.Write` writes the JavaScript host of a linked raw module. It
+takes the compilation's interop manifest, the module, and the URL of the folder
+with NetWasm.Hosting's JavaScript, and returns the module to run and the source
+of a JavaScript module that exports `createHost(module, options)`:
+
+```js
+const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+const { createHost } = await import(url);
+const app = await createHost(await WebAssembly.compile(module), { modules: { page } });
+```
+
+`modules` holds the modules the program's `[JSImport]` methods name. The app has
+the program's exports as its methods, and `close()`.
+
+This host's files answer at once. Set `CompilerOptions.HostFilesAnswerAtOnce` for a
+program that it runs, and the module leaves out the code that waits for files.
+
+A page with a Content Security Policy needs `blob:` in `script-src` for this
+import, beside `'wasm-unsafe-eval'` and the origin of the hosting folder. The
+pages that `dotnet publish` writes for JavaScript module apps don't need `blob:`.
+
 An `O0` compilation can reuse each method's compiled code from the session's last
 compilation: set `CompilerOptions.CompiledUnits` and give
 `CompilerOptions.IntermediateOutputPath` a name for the units (the session keeps

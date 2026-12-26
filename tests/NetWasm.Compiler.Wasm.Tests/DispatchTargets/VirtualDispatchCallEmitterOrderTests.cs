@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
@@ -102,7 +103,7 @@ public sealed class VirtualDispatchCallEmitterOrderTests
         IVirtualDispatchCasePlanner, IVirtualDispatchCaseSharing, IReceiverTypeDispatchEmitter
     {
         public static ImmutableArray<VirtualDispatchCase> Cases { get; } = [new(new(Reference("Case"),
-            Method(0x06000033, Reference("Case"), MethodSignatureModel.Create(CliValueKind.Void))), 4, 6)];
+            Method(0x06000033, Reference("Case"), MethodSignatureModel.Create(CliValueKind.Void))), Numbers.Type(4), Numbers.Type(6))];
 
         public bool? Exhaustive { get; private set; }
         public (DispatchCall Call, ImmutableArray<VirtualDispatchCase> Cases, DispatchTargetModel? Fallback)? Dispatched { get; private set; }

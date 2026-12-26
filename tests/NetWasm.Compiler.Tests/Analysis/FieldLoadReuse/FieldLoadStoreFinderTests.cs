@@ -19,7 +19,7 @@ public sealed class FieldLoadStoreFinderTests
     private readonly Owners _owners = new();
 
     private Dictionary<int, FieldLoadKey> Find(CilBuilder code, FieldLoadScan? scan = null) =>
-        new FieldLoadStoreFinder(Fields, new Containers(), _owners).Find(Body(code), scan ?? Scan());
+        new FieldLoadStoreFinder(Fields, Keys(new Containers()), _owners).Find(Body(code), scan ?? Scan());
 
     private static FieldLoadScan Scan(int[]? filter = null, Slot[]? exposed = null, EntityKey[]? addressed = null) =>
         new([0], [.. filter ?? []], new HashSet<Slot>(exposed ?? []), [.. addressed ?? []]);
@@ -91,12 +91,12 @@ public sealed class FieldLoadStoreFinderTests
 
     [Theory]
     [InlineData("fields")]
-    [InlineData("containers")]
+    [InlineData("keys")]
     [InlineData("storeOwners")]
     public void CollaboratorsAreRequired(string missing) => Assert.Equal(missing, Assert.Throws<ArgumentNullException>(
         () => new FieldLoadStoreFinder(
             missing == "fields" ? null! : Fields,
-            missing == "containers" ? null! : new Containers(),
+            missing == "keys" ? null! : Keys(new Containers()),
             missing == "storeOwners" ? null! : _owners)).ParamName);
 
     private sealed class Containers : IFieldContainers

@@ -11,7 +11,9 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 // implementations grew each caller, and each generic instantiation of it, by kilobytes. The shared function's targets
 // are every sharing site's, so a site whose receivers are bounded dispatches through a superset of them. A site with a
 // target that is a runtime intrinsic expands it in place, as it must read the caller's frame. A site whose receivers all
-// run one method (the flow found them, or the method is final) calls it directly, however many there are.
+// run one method (the flow found them, or the method is final) calls it directly, however many there are. In a program
+// a patch may add types to (DispatchCallSiteModel.OpenReceivers), a site shares however few its targets are, so that a
+// patch gives every call of the declaration a new type's method by replacing the one function.
 internal static class SharedVirtualDispatch
 {
     public const int MinimumTargets = SharedDispatchPolicy.MinimumTargets;

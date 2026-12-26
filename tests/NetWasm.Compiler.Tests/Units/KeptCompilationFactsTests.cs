@@ -20,13 +20,16 @@ public sealed class KeptCompilationFactsTests
         {
             TypeSymbols = new(NetWasm.Compiler.Symbols.SymbolSidecarKind.Type, [1, 2]),
             MethodSymbols = new(NetWasm.Compiler.Symbols.SymbolSidecarKind.Method, [3]),
+            SlottedFunctions = [4, 7],
         });
         Assert.Equal("options", facts.Options);
         Assert.Equal([1, 2], facts.TypeSymbols);
         Assert.Equal([3], facts.MethodSymbols);
-        var read = KeptCompilationFacts.Read(KeptCompilationFacts.Write(facts))!;
+        var read = Read(facts);
         Assert.Equal([1, 2], read.TypeSymbols);
         Assert.Equal([3], read.MethodSymbols);
+        Assert.Equal([4, 7], read.SlottedFunctions);
+        Assert.Empty(KeptCompilationFacts.Of("options", result).SlottedFunctions);
         Assert.Equal(64, KeptCompilationFacts.Of("options", result).StaticDataEnd);
     }
 
@@ -44,7 +47,7 @@ public sealed class KeptCompilationFactsTests
             },
         };
 
-        var read = KeptCompilationFacts.Read(KeptCompilationFacts.Write(KeptCompilationFacts.Of("options", result)))!;
+        var read = Read(KeptCompilationFacts.Of("options", result));
 
         var import = Assert.Single(read.NativeImports);
         Assert.Equal(("native_math", "add", WasmValueType.F64), (import.LibraryName, import.EntryPoint, import.ReturnType));
@@ -61,7 +64,26 @@ public sealed class KeptCompilationFactsTests
     [Fact]
     public void NoFactsAreReadFromNothingOrFromAnotherShape()
     {
-        Assert.Null(KeptCompilationFacts.Read([]));
-        Assert.Null(KeptCompilationFacts.Read("{\"options\":"u8));
+        Assert.Null(KeptCompilationFacts.Read(Nothing));
+        Assert.Null(KeptCompilationFacts.Read(Nothing with { Facts = "{\"options\":"u8.ToArray() }));
+        Assert.Null(KeptCompilationFacts.Read(Nothing with { Facts = "null"u8.ToArray() }));
+        Assert.Throws<ArgumentNullException>(() => KeptCompilationFacts.Read(null!));
+        Assert.Throws<ArgumentNullException>(() => KeptCompilationFacts.Of("options", new([], null!, 64)).In(null!));
     }
+
+    // A large program's sidecars are longer than a value of the facts' JSON can be.
+    [Fact]
+    public void TheSidecarsAreKeptOutsideTheFactsText()
+    {
+        var facts = KeptCompilationFacts.Of("options", new([], null!, 64));
+        var kept = (facts with { TypeSymbols = [1], MethodSymbols = new byte[200_000_000] }).In(Nothing);
+
+        Assert.Equal(facts.In(Nothing).Facts, kept.Facts);
+        Assert.Equal([1], kept.TypeSymbols);
+        Assert.Equal(200_000_000, kept.MethodSymbols!.Length);
+    }
+
+    private static readonly NetWasm.Compiler.Wasm.Units.UnitKeptCompile Nothing = new([], [], [], []);
+
+    private static KeptCompilationFacts Read(KeptCompilationFacts facts) => KeptCompilationFacts.Read(facts.In(Nothing))!;
 }

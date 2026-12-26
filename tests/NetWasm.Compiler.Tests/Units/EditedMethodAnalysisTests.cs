@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -22,7 +22,7 @@ public sealed class EditedMethodAnalysisTests
         var options = new CompilerOptions(assets.CompileOptimizedSource("EditedMethods", CompiledUnitRestoreTests.BaseSource),
             [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0);
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var program = services.GetRequiredService<INetWasmCompiler>().Compile(options).Program;
+        var program = NetWasmCompiler.Compile(services, options).Program;
         using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var preparation = services.GetRequiredService<ICompilationPreparationBuilder>().Prepare(lease.Snapshot, options);
 
@@ -30,8 +30,8 @@ public sealed class EditedMethodAnalysisTests
             .Where(pair => !pair.Value.Method.IsConstructed && pair.Value.Method.Definition.GenericArity == 0)
             .Select(pair => pair.Key)
             .ToArray();
-        var edited = services.GetRequiredService<IEditedMethodAnalyzer>()
-            .Analyze(lease.Snapshot, preparation, definitions, program.AllocatedTypes);
+        var edited = services.GetRequiredService<IEditedMethodAnalyzerFactory>()
+            .Create(lease.Snapshot, preparation).Analyze([.. definitions.Select(static key => new NetWasm.Compiler.Pipeline.EarlyCutoffs.WrittenMethod(key))], program.AllocatedTypes);
         var alone = edited.Methods;
 
         Assert.True(definitions.Length > 50, $"only {definitions.Length} methods were compared");

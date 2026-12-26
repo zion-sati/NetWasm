@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
+using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Inlining.Expansion;
@@ -25,6 +26,12 @@ internal sealed record InlinedCall(CilInstruction Call, ManagedInliningPlan Plan
     // The caller's instructions after the call, copied to each of the callee's returns; null when the returns branch to
     // the code after the call.
     public TerminalContinuationInliningPlan? Continuation { get; init; }
+
+    // What the call holds on the stack, where the callee has exception regions; null where it has none.
+    public ProtectedCallSite? Site { get; init; }
+
+    // Where those values wait while the inlined body runs.
+    public HeldValues Held { get; init; } = HeldValues.None;
 
     // An instruction the inlined body needs that the callee does not have, at the call's source offset.
     public CilInstruction Synthesize(CilOperation operation, CilOperand operand) =>

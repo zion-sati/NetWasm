@@ -20,6 +20,7 @@ internal static class ByRefFixtures
     public static readonly MethodInstanceModel AddNative = Method(0x06000001, "Add", [Reference, CliTypeIdentity.Primitive("i", CliValueKind.NativeInt)]);
     public static readonly MethodInstanceModel AddPointer = Method(0x06000001, "Add", [Integer, Integer]);
     public static readonly MethodInstanceModel NonZero = Method(0x06000002, "NonZeroAddress", [Reference]);
+    public static readonly MethodInstanceModel Other = Method(0x06000003, "Other", [Reference]);
     public static readonly MethodDefinitionModel Owner =
         new(new(Assembly, 0x06000010), new(Assembly, 0x02000001), "Run", true, new MethodSignatureModel(Integer, [Reference, Integer]), 2);
 
@@ -99,8 +100,13 @@ internal static class ByRefFixtures
     {
         public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
         {
-            intrinsic = method.MetadataToken == 0x06000001 ? RuntimeIntrinsic.UnsafeAdd : default;
-            return method.MetadataToken == 0x06000001;
+            intrinsic = method.MetadataToken switch
+            {
+                0x06000001 => RuntimeIntrinsic.UnsafeAdd,
+                0x06000002 => RuntimeIntrinsic.NonZeroAddress,
+                _ => default,
+            };
+            return method.MetadataToken is 0x06000001 or 0x06000002;
         }
     }
 

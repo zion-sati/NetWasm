@@ -26,6 +26,7 @@ public sealed class KnownPlatformCheckCompilationTests
 
         Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule,
             assets.Directory, 41, target, result.StaticDataEnd));
+        Assert.DoesNotContain(result.NativeImports, import => import.LibraryName == "kernel32" || import.EntryPoint == "printf");
     }
 
     // A dead arm's references are never resolved, so an assembly only another operating system's code uses need not

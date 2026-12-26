@@ -4,6 +4,7 @@
 using NetWasm.Compiler.ComponentModel.Merging;
 using System;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel.ManagedExecutables;
 
@@ -21,6 +22,7 @@ public sealed class ComponentCoreModuleLinkExecution(
     IEmscriptenEnvironmentShimWriter environmentShim,
     INetWasmHostComponentShimWriter hostShim,
     IManagedExecutableComponentAdapterWriter managedExecutables,
+    IStartupSnapshotEvaluator snapshots,
     IComponentCoreModuleOptimizer optimizer,
     IWasmOptimizationSettingsResolver optimizationSettings) : IComponentCoreModuleLinkExecution
 {
@@ -32,6 +34,8 @@ public sealed class ComponentCoreModuleLinkExecution(
         throw new ArgumentNullException(nameof(hostShim));
     private readonly IManagedExecutableComponentAdapterWriter _managedExecutables =
         managedExecutables ?? throw new ArgumentNullException(nameof(managedExecutables));
+    private readonly IStartupSnapshotEvaluator _snapshots = snapshots ??
+        throw new ArgumentNullException(nameof(snapshots));
     private readonly IComponentCoreModuleOptimizer _optimizer = optimizer ??
         throw new ArgumentNullException(nameof(optimizer));
     private readonly IWasmOptimizationSettingsResolver _optimizationSettings = optimizationSettings ??
@@ -83,7 +87,11 @@ public sealed class ComponentCoreModuleLinkExecution(
                 Intermediates = new(workspace.SanitizedModulePath, workspace.SanitizedRuntimeModulePath,
                     workspace.MergedModulePath),
                 KeepNames = DiagnosticNames.KeptWith(request.DebugInformation is not null),
+                RelaxedSimd = settings.RelaxedSimd,
             });
+            _snapshots.Evaluate(
+                workspace.SanitizedModulePath, request.Target, DiagnosticNames.KeptWith(request.DebugInformation is not null),
+                settings.RelaxedSimd);
             _optimizer.Optimize(
                 workspace.SanitizedModulePath,
                 request.OutputPath,
@@ -94,7 +102,8 @@ public sealed class ComponentCoreModuleLinkExecution(
                 request.DebugInformation is not null,
                 settings.MergeSimilarFunctions,
                 settings.LoopBranchLayout,
-                settings.CommutativeOperandOrder);
+                settings.CommutativeOperandOrder,
+                settings.RelaxedSimd);
         }
         finally
         {

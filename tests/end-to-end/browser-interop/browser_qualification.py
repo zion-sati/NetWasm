@@ -24,8 +24,8 @@ from xml.sax.saxutils import escape
 
 FIXTURES = Path(__file__).resolve().parent
 ISLANDS_SAMPLE = FIXTURES.parents[2] / 'samples' / 'code-splitting-islands'
-KINDS = ['command', 'worker', 'component', 'wit', 'page', 'hosts', 'timezone',
-         'issue89-method-group', 'issue89-finalization', 'issue89-static-roots', 'split', 'islands']
+KINDS = ['command', 'command-runs', 'worker', 'component', 'wit', 'page', 'hosts', 'behavior', 'timezone',
+         'issue89-method-group', 'issue89-finalization', 'issue89-static-roots', 'split', 'islands', 'shim']
 TOOL_ENVIRONMENT = ['EMSDK', 'EMSDK_ROOT', 'EMSDK_NODE', 'NETWASM_EMSDK_ROOT', 'NETWASM_NODE_MODULES_ROOT',
                     'NETWASM_NODE_PATH', 'NETWASM_WASM_LD_PATH', 'NETWASM_WASM_OPT_PATH', 'NETWASM_WASM_MERGE_PATH']
 
@@ -115,6 +115,8 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
                         print(f'--- {kind}/{profile} {name} {stream} (last 80 lines)', *text[-80:], sep='\n')
                 assert code == 0, f'{kind}/{profile}: {name} failed'
 
+            if (cell / 'package.json').exists():
+                run('npm', [shutil.which('npm'), 'ci', '--ignore-scripts', '--no-audit', '--no-fund'])
             run('restore', ['dotnet', 'restore', 'App.csproj', '--configfile', 'NuGet.Config', *selection])
             if verify is not None:
                 verify(cell, run, 'verify-before')
@@ -152,7 +154,8 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
             modules = metadata['Items']['NetWasmComponentRuntime']
             assert len(modules) == 1
             runtime = modules[0]
-            assert runtime['WasmTarget'] == 'wasm32'
+            target = variant_properties.get('NetWasmTarget', 'wasm32')
+            assert runtime['WasmTarget'] == target
             assert collector is None or runtime['GarbageCollector'] == collector
             assert digest(Path(runtime['Identity'])) == runtime['Digest']
             assert output_hashes() == built_outputs, 'Metadata build changed published artifacts'
@@ -166,11 +169,22 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
                     'stderrEmpty': not (cell / 'execute.stderr').read_bytes(),
                 }
                 behavior_passed = all(row['execution'].values())
+            elif target == 'wasm64':
+                # Node.js runs it below: not every browser here has 64-bit memories.
+                behavior_passed = True
             else:
                 run('browser', [node, str(FIXTURES / 'run-browser.mjs'), str(published), kind,
                                 str(cell / 'browser-result.json'), profile])
                 row['browser'] = json.loads((cell / 'browser-result.json').read_text(encoding='utf-8'))
                 behavior_passed = row['browser']['passed']
+            if (cell / 'run-node.mjs').exists():
+                # The same published app in Node.js, which can also ask for a garbage collection: its Node.js host and its
+                # custom host, whichever it has. A failed case fails run.
+                hosts = [path for kind_of_host in ('node', 'host') for path in (published / 'browser').glob(f'*.{kind_of_host}.mjs')
+                         if not path.name.startswith('netwasm')]
+                assert hosts, f'{kind}/{profile}: no host for Node.js'
+                for module in hosts:
+                    run(f'node-{module.name}', [node, '--expose-gc', str(FIXTURES / kind / 'run-node.mjs'), str(module)])
             if verify is not None:
                 verify(cell, run, 'verify-after')
             row['inputsUnchanged'] = all(digest(cell / p) == h for p, h in inputs.items())

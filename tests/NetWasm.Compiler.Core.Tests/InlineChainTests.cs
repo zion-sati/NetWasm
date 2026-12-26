@@ -30,18 +30,6 @@ public sealed class InlineChainTests
         Assert.Equal(["Inner", "Middle"], Methods(brought));
     }
 
-    [Fact]
-    public void ContainsFindsAMethodAnywhereOnTheChain()
-    {
-        var chain = new InlineChain("Inner", new InlineChain("Middle", new InlineChain("Outer", null)));
-
-        Assert.True(InlineChain.Contains(chain, "Inner"));
-        Assert.True(InlineChain.Contains(chain, "Outer"));
-        Assert.False(InlineChain.Contains(chain, "Other"));
-        Assert.False(InlineChain.Contains(chain, "outer"));
-        Assert.False(InlineChain.Contains(null, "Inner"));
-    }
-
     // Two chains of the same methods are the same chain, so instructions that carry them compare equal.
     [Fact]
     public void ChainsCompareByTheirMethods()
@@ -58,7 +46,6 @@ public sealed class InlineChainTests
     {
         Assert.Throws<ArgumentNullException>(() => new InlineChain(null!, null));
         Assert.Throws<ArgumentNullException>(() => InlineChain.Behind(null, null!));
-        Assert.Throws<ArgumentNullException>(() => InlineChain.Contains(null, null!));
     }
 
     private static List<string> Methods(InlineChain? chain)

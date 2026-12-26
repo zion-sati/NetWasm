@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Extensions.DependencyInjection;
 
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ManagedCallSites;
@@ -26,6 +27,7 @@ internal static class CallEmissionServiceCollectionExtensions
             VirtualDispatchEmissionPlanBuilder>();
         services.AddSingleton<IVirtualDispatchCasePlanner, VirtualDispatchCasePlanner>();
         services.AddSingleton<IVirtualDispatchCaseSharing, VirtualDispatchCaseSharing>();
+        services.AddSingleton<IProgramNumberOrderer, ProgramNumberOrderer>();
         services.AddSingleton<IKeyedDispatchEmitter, KeyedDispatchEmitter>();
         services.AddSingleton<IReceiverFlowAuditEmitter, ReceiverFlowAuditEmitter>();
         services.AddDispatchTargetEmission();
@@ -37,6 +39,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<JSImportCallEmitter>();
         services.AddSingleton<AsyncJSImportCallEmitter>();
         services.AddSingleton<DirectCallEmitter>();
+        services.AddSingleton<IHostCallBoundaryEmitter, HostCallBoundaryEmitter>();
         services.AddSingleton<INativeAbiCallEmitter, NativeAbiCallEmitter>();
         services.AddSingleton<NativeCallEmitter>();
         services.AddSingleton<ISharedVirtualDispatchPolicy, SharedVirtualDispatchPolicy>();

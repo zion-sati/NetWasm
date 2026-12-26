@@ -40,6 +40,8 @@ public sealed class WitWorkerClientWriter(
             throw new ArgumentException("WIT worker client publication contract is invalid", nameof(request));
         var contract = _contracts.Read(request.ContractJson);
         var layouts = _layouts.Plan(contract);
+        if (contract.Exports.FirstOrDefault(export => export!.Kind!.Name == "async-freestanding") is { } awaited)
+            throw new InvalidTaskInputException($"Web Workers do not support asynchronous WIT exports: declare '{awaited.Operation}' as func, not async func");
         if (contract.Exports.Any(export => export!.Kind!.Name != "freestanding")
             || layouts.Values.Any(layout => !_values.ContainsKey(layout.Kind)))
             throw new InvalidTaskInputException("Resource-bearing application exports are unsupported by Web Workers");

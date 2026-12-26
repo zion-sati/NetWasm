@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.DelegateTargets;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
@@ -26,9 +27,9 @@ namespace NetWasm.Compiler.Analysis.Loops;
 //   so does a run at the start of the body of a loop whose test passes on entry (`for (k = 1; k <= 400; k++)`: a
 //   constant stored to the counter just before the entry jump, compared with a constant), after nothing in the body
 //   that can throw or run code, as the first iteration runs it first;
-// - any other run in the body reads only statics of types an earlier moved read initialized and fields of slots
+// - any other run in the loop reads only statics of types an earlier moved read initialized and fields of slots
 //   declared as the field's type (`this` as its method's type) that an earlier moved read of one of their fields found
-//   not null, in this loop or one around it, so it can neither throw nor run code; it moves only when every iteration
+//   not null, in this loop or one around it, or that hold an object from the method's entry on (IEntryObjectSlotReader), so it can neither throw nor run code; it moves only when every iteration
 //   that goes on runs it (outside branch arms and handlers), as a value an iteration may not need would hold a
 //   register through the loop;
 // - a moved read that may run a type initializer comes before every moved field read, as the initializer may store to
@@ -46,6 +47,7 @@ internal sealed class LoopInvariantReadHoister(
     IHoistableReadSelector selector,
     ISlotDeclaredTypeReader slots,
     IAddressTakenVariableFinder addressTaken,
+    IEntryObjectSlotReader entryObjects,
     bool enabled) : ILoopInvariantExpressionHoister
 {
     private readonly IFieldLoadEffectsFactory _effects = effects ?? throw new ArgumentNullException(nameof(effects));
@@ -58,6 +60,7 @@ internal sealed class LoopInvariantReadHoister(
     private readonly IHoistableReadSelector _selector = selector ?? throw new ArgumentNullException(nameof(selector));
     private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
     private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
+    private readonly IEntryObjectSlotReader _entryObjects = entryObjects ?? throw new ArgumentNullException(nameof(entryObjects));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -82,10 +85,11 @@ internal sealed class LoopInvariantReadHoister(
         // The loops that moved runs and the facts their moved reads proved, innermost last: a slot that a moved read
         // found not null stays so in the loop, which never writes it, and a type a moved read initialized stays so.
         var enclosing = new Stack<(int End, HoistedReadFacts Facts)>();
+        var known = HoistedReadFacts.None with { NonNull = _entryObjects.Read(body) };
         foreach (var loop in _loops.Find(method.Layout))
         {
             while (enclosing.TryPeek(out var outer) && outer.End < loop.Jump) enclosing.Pop();
-            var inherited = enclosing.TryPeek(out var parent) ? parent.Facts : HoistedReadFacts.None;
+            var inherited = enclosing.TryPeek(out var parent) ? parent.Facts : known;
             var runs = Hoisted(method, loop, claimed, inherited);
             if (runs.Count == 0) continue;
             enclosing.Push((loop.End, inherited.With(runs)));
