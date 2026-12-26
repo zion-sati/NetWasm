@@ -34,11 +34,13 @@ an empty loop of about 3 ns, and Mono AOT one of about 6 ns.
 `Benchstone.BenchF`'s `NewtE`, `Trap` and `Simpsn` fold every iteration's result
 into the value they return, so every runtime does their work.
 
-Some other cases repeat one operation on the same values and use its result.
+Some other cases repeat one operation on the same values, so every repeat after
+the first is useless work. NetWasm's optimizer removes it, which desktop .NET's
+JIT does not; in some of these cases Mono AOT removes it too.
 `StoreBlock.LocalAddress`, for example, makes the same small copy or fill 100
-times. NetWasm can do such an operation once instead, and in some of these cases
-Mono AOT does too. The result is used, so these cases carry no mark and count in
-both means.
+times: NetWasm makes it once, in 4 to 11 ns, and desktop .NET makes all 100, in
+35 to 188 ns. The result is used, so these cases carry no mark and count in both
+means.
 
 ## DoomSharp
 
