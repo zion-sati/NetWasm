@@ -3843,9 +3843,11 @@ void reregister_for_finalize(netwasm_reference_t object)
     }
     type_id = *(u32 *)(uintptr_t)object;
 #ifndef NETWASM_NO_FINALIZATION
-    if (type_id >= type_capacity || !type_descriptors[type_id].registered ||
-        !type_descriptors[type_id].has_finalizer) {
+    if (type_id >= type_capacity || !type_descriptors[type_id].registered) {
         __builtin_trap();
+    }
+    if (!type_descriptors[type_id].has_finalizer) {
+        return;
     }
     allocation_root = object;
     collector_register_finalizer(

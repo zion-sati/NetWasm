@@ -21,7 +21,8 @@ internal sealed class MemberReachabilityExpander(
     IMemberDescriptorPlanner memberDescriptors,
     IMemberExecutionDemandClassifier memberExecutionDemands,
     IMemberExecutionPlanner memberExecutions,
-    IMemberDispatchTargetExpander dispatchTargets) : IMemberReachabilityExpander
+    IMemberDispatchTargetExpander dispatchTargets,
+    IDispatchTargetBodyClassifier bodies) : IMemberReachabilityExpander
 {
     private readonly IMemberDescriptorPlanner _memberDescriptors = memberDescriptors ??
         throw new ArgumentNullException(nameof(memberDescriptors));
@@ -31,6 +32,7 @@ internal sealed class MemberReachabilityExpander(
         throw new ArgumentNullException(nameof(memberExecutions));
     private readonly IMemberDispatchTargetExpander _dispatchTargets = dispatchTargets ??
         throw new ArgumentNullException(nameof(dispatchTargets));
+    private readonly IDispatchTargetBodyClassifier _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
 
     public void Expand(ReachabilitySession session)
     {
@@ -108,6 +110,8 @@ internal sealed class MemberReachabilityExpander(
             else if (!execution.RequiresDispatch)
             {
                 session.VisitGenerated(CilOperation.Call, method);
+                // A method the compiler replaces at its calls has no function: this call runs the one a delegate to it does.
+                if (!_bodies.RunsAsBody(method)) session.AddCallable(method);
             }
             else
             {

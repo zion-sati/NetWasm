@@ -95,6 +95,7 @@ public sealed class RawModuleLinkExecution(
                 settings.MergeSimilarFunctions,
                 settings.LoopBranchLayout,
                 settings.CommutativeOperandOrder,
+                settings.LoopValueHolding,
                 settings.RelaxedSimd);
             if (request.HostInterface is { } host) _interfaces.Write(workspace.LinkedModulePath, host);
             var pieces = request.Pieces
@@ -112,6 +113,7 @@ public sealed class RawModuleLinkExecution(
                     request.DebugInformation is not null,
                     loopBranchLayout: settings.LoopBranchLayout,
                     commutativeOperandOrder: settings.CommutativeOperandOrder,
+                    loopValueHolding: settings.LoopValueHolding,
                     relaxedSimd: settings.RelaxedSimd);
             }
             if (request.HostInterface is not null && !pieces.IsEmpty) _builds.Write(workspace.LinkedModulePath, pieces);

@@ -8,15 +8,12 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.MemberExecution;
 
 internal sealed class MemberMethodSupportChecker(
-    IRuntimeIntrinsicRegistry intrinsics,
     IDelegateTypeRecognizer delegateTypes,
     ISupportedParameterChecker parameters,
     IConstructibleTypeChecker constructibles,
     ISupportedReceiverChecker receivers,
     ISupportedResultChecker results) : IMemberMethodSupportChecker
 {
-    private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
-        throw new ArgumentNullException(nameof(intrinsics));
     private readonly IDelegateTypeRecognizer _delegateTypes = delegateTypes ??
         throw new ArgumentNullException(nameof(delegateTypes));
     private readonly ISupportedParameterChecker _parameters = parameters ??
@@ -30,7 +27,6 @@ internal sealed class MemberMethodSupportChecker(
     {
         var definition = method.Definition;
         if (definition.Name == ".cctor" ||
-            _intrinsics.TryGetIntrinsic(definition.Key, out _) ||
             _delegateTypes.Recognize(method.DeclaringType) ||
             !method.Signature.ParameterSignatureTypes.All(_parameters.Check))
         {

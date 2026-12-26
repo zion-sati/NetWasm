@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.Analysis.Inlining.GrowingRecursion;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 
@@ -10,7 +11,7 @@ namespace NetWasm.Compiler.Tests.Analysis.Inlining;
 #pragma warning disable CA1859 // The tests dispatch through the counter's interface.
 public sealed class InlineChainCopyCounterTests
 {
-    private static readonly IInlinedCopyCounter Counter = new InlineChainCopyCounter();
+    private static readonly IInlinedCopyCounter Counter = new InlineChainCopyCounter(new Grown());
     private static readonly MethodInstanceModel Compiled = Method("Compiled");
     private static readonly MethodInstanceModel Callee = Method("Callee");
 
@@ -61,9 +62,24 @@ public sealed class InlineChainCopyCounterTests
         Assert.Equal(new(1, 1), Counter.Count(Compiled, Call(Chain(first)), Method("Generic", Method("A").DeclaringType)));
     }
 
+    // One the detector finds grown from a copy, on the chain or being compiled, is that copy once more. A link that has
+    // only its method's name is none.
+    [Fact]
+    public void AnInstantiationGrownFromACopyIsACopy()
+    {
+        var first = Method("Generic", Method("A").DeclaringType);
+        var grown = Method("Generic", Method("Grown").DeclaringType);
+
+        Assert.Equal(new(1, 1), Counter.Count(first, Call(null), grown));
+        Assert.Equal(new(1, 1), Counter.Count(Compiled, Call(InlineChain.Of(first, null)), grown));
+        Assert.Equal(new(1, 2), Counter.Count(Compiled, Call(InlineChain.Of(Callee, InlineChain.Of(first, null))), grown));
+        Assert.Equal(default, Counter.Count(Compiled, Call(Chain(first)), grown));
+    }
+
     [Fact]
     public void RejectsMissingArguments()
     {
+        Assert.Throws<ArgumentNullException>(() => new InlineChainCopyCounter(null!));
         Assert.Throws<ArgumentNullException>(() => Counter.Count(null!, Call(null), Callee));
         Assert.Throws<ArgumentNullException>(() => Counter.Count(Compiled, null!, Callee));
         Assert.Throws<ArgumentNullException>(() => Counter.Count(Compiled, Call(null), null!));
@@ -87,5 +103,12 @@ public sealed class InlineChainCopyCounterTests
 
     private static CilInstruction Call(InlineChain? chain) =>
         new(0, 1, CilOperation.Call, new CilOperand.None()) { InlinedFrom = chain };
+
+    // Generic<Grown> grows from Generic<A>.
+    private sealed class Grown : IGrownCopyDetector
+    {
+        public bool Detect(MethodInstanceModel callee, MethodInstanceModel copy, InlineChain? inner) =>
+            callee.MethodArguments is [{ FullName: "Grown" }] && copy.MethodArguments is [{ FullName: "A" }];
+    }
 }
 #pragma warning restore CA1859

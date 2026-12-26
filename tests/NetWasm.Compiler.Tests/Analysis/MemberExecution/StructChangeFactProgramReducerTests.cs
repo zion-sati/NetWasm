@@ -22,52 +22,34 @@ public sealed class StructChangeFactProgramReducerTests
     private readonly Changes _changes = new();
     private readonly RecordingContradictions _contradictions = new();
 
-    private ImmutableDictionary<string, CilMethodBody> Reduce(IProgramFactRecorder? facts = null) =>
-        Reducer(facts).Reduce(Program(), ReachabilityRoots.Empty);
+    private ImmutableDictionary<string, CilMethodBody> Reduce() =>
+        Reducer().Reduce(Program(), ReachabilityRoots.Empty);
 
-    private StructChangeFactProgramReducer Reducer(IProgramFactRecorder? facts = null) =>
-        new(_queries, _queries, _changes, facts ?? UnrecordedProgramFacts.Instance, _contradictions);
+    private StructChangeFactProgramReducer Reducer() => new(_queries, _queries, _changes, _contradictions);
 
     [Fact]
     public void TheQueryIsAnsweredFalseWhereNoMemberMayChangeAStruct()
     {
-        var facts = new ProgramFactRecorder(null);
-
-        Assert.Same(Answered, Reduce(facts));
+        Assert.Same(Answered, Reduce());
         Assert.Equal([false], _queries.Answers);
-        Assert.False(facts.Answers.MembersMayChangeStructs);
     }
 
     [Fact]
     public void TheQueryStaysWhereAMemberMayChangeAStruct()
     {
-        var facts = new ProgramFactRecorder(null);
         _changes.MayChangeStructs = true;
 
-        Assert.Empty(Reduce(facts));
+        Assert.Empty(Reduce());
         Assert.Empty(_queries.Answers);
-        Assert.True(facts.Answers.MembersMayChangeStructs);
     }
 
     [Fact]
     public void AProgramThatNeverAsksIsLeftAlone()
     {
-        var facts = new ProgramFactRecorder(null);
         _queries.Asks = false;
 
-        Assert.Empty(Reduce(facts));
+        Assert.Empty(Reduce());
         Assert.Empty(_queries.Answers);
-        Assert.True(facts.Answers.MembersMayChangeStructs);
-    }
-
-    [Theory]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    public void AnAnalysisHeldToAnAnswerFoldsOnlyWhereThatProgramDid(bool mayChange, int answers)
-    {
-        Reduce(new ProgramFactRecorder(new ProgramFactAnswers(true, true, mayChange, [])));
-
-        Assert.Equal(answers, _queries.Answers.Count);
     }
 
     [Fact]
@@ -84,13 +66,10 @@ public sealed class StructChangeFactProgramReducerTests
     [Fact]
     public void RejectsMissingArguments()
     {
-        var facts = UnrecordedProgramFacts.Instance;
-
-        Assert.Throws<ArgumentNullException>("callers", () => new StructChangeFactProgramReducer(null!, _queries, _changes, facts, _contradictions));
-        Assert.Throws<ArgumentNullException>("answers", () => new StructChangeFactProgramReducer(_queries, null!, _changes, facts, _contradictions));
-        Assert.Throws<ArgumentNullException>("changes", () => new StructChangeFactProgramReducer(_queries, _queries, null!, facts, _contradictions));
-        Assert.Throws<ArgumentNullException>("facts", () => new StructChangeFactProgramReducer(_queries, _queries, _changes, null!, _contradictions));
-        Assert.Throws<ArgumentNullException>("contradictions", () => new StructChangeFactProgramReducer(_queries, _queries, _changes, facts, null!));
+        Assert.Throws<ArgumentNullException>("callers", () => new StructChangeFactProgramReducer(null!, _queries, _changes, _contradictions));
+        Assert.Throws<ArgumentNullException>("answers", () => new StructChangeFactProgramReducer(_queries, null!, _changes, _contradictions));
+        Assert.Throws<ArgumentNullException>("changes", () => new StructChangeFactProgramReducer(_queries, _queries, null!, _contradictions));
+        Assert.Throws<ArgumentNullException>("contradictions", () => new StructChangeFactProgramReducer(_queries, _queries, _changes, null!));
         Assert.Throws<ArgumentNullException>("program", () => Reducer().Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>("roots", () => Reducer().Reduce(Program(), null!));
     }

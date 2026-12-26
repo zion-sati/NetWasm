@@ -366,6 +366,66 @@ string notes = await File.ReadAllTextAsync("/notes.txt", cancellationToken);
   code, the call throws `PlatformNotSupportedException`, which names the
   `NetWasmJavaScriptModule` item to add.
 
+##### Files of the private file system
+
+This module opens a file of the browser's private file system when C# asks for it,
+in an app that runs in a worker. C# then uses the file where it is:
+
+```js
+// store.mjs, for Module="wasi:filesystem/preopens" and Module="store"
+const files = new Map();
+const fail = tag => { throw Object.assign(new Error(tag), { payload: { tag } }); };
+
+export async function prepare(name) {
+  if (files.has(name)) return;
+  const folder = await navigator.storage.getDirectory();
+  const handle = await folder.getFileHandle(name, { create: true });
+  files.set(name, await handle.createSyncAccessHandle());
+}
+
+class OpenFile {
+  constructor(file) { this.file = file; }
+  stat() { return { type: { tag: "regular-file" }, linkCount: 1n, size: BigInt(this.file.getSize()) }; }
+  readViaStream(offset) { return [this.read(Number(offset)), { tag: "ok" }]; }
+  *read(at) {
+    const buffer = new Uint8Array(65536);
+    for (let count; (count = this.file.read(buffer, { at })) > 0; at += count) yield buffer.slice(0, count);
+  }
+  writeViaStream(data, offset) {
+    let at = Number(offset);
+    for (const chunk of data) at += this.file.write(chunk, { at });
+    return { tag: "ok" };
+  }
+  setSize(size) { this.file.truncate(Number(size)); }
+  sync() { this.file.flush(); }
+}
+
+const folder = { type: { tag: "directory" }, linkCount: 1n, size: 0n };
+const find = name => new OpenFile(files.get(name) ?? fail("no-entry"));
+const root = {
+  openAt(pathFlags, name, openFlags) {
+    const file = find(name);
+    if (openFlags.truncate) file.setSize(0);
+    return file;
+  },
+  stat: () => folder,
+  statAt: (pathFlags, name) => name === "." ? folder : find(name).stat(),
+};
+export const getDirectories = () => [[root, "/"]];
+```
+
+```csharp
+[JSImport("prepare", "store")]
+private static extern Task Prepare(string name);
+
+await Prepare("video.bin");
+using var file = new FileStream(
+    "/video.bin", FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 65536);
+```
+
+Such an app serves all its files, so it has no `mount()`. When JavaScript knows the
+file, [`mount` it in place](#use-a-large-file-where-it-is) instead.
+
 #### Send HTTP requests yourself
 
 Serve `wasi:http/client` to change every request `HttpClient` sends, such as to
@@ -1084,6 +1144,36 @@ for a read-only mount on Linux. A `FileSystemFileHandle` or
 `FileSystemDirectoryHandle`, such as the Origin Private File System's root, is
 copied in when mounted and written back by `sync`. A worker client's mounts
 reach every worker it creates, including workers started before the mount.
+
+### Use a large file where it is
+
+`mount` copies a file into memory. An app in a worker can read and write a file of
+the browser's private file system where it is instead:
+
+```js
+import { createWorker, mount, sync, unmount } from "./browser/Editor.worker-client.mjs";
+
+const folder = await navigator.storage.getDirectory();
+const video = await folder.getFileHandle("video.bin", { create: true });
+const app = await createWorker();
+await mount("/work/video.bin", video, { inPlace: true });
+await app.Cut("/work/video.bin"); // FileStream reads and writes the file itself
+await sync("/work/video.bin");    // the file's contents are on disk
+await unmount("/work/video.bin"); // the file is free again
+```
+
+- `File`, `FileStream` and libraries that open the path themselves all work, and
+  their synchronous methods too.
+- The browser locks the file until `unmount` or the worker's end. `mount` fails
+  while another tab, worker or mount has it open.
+- `mount` fails on a page, for a directory, and for a file the user picked. The
+  client may have only one worker while such a file is mounted.
+- Give a `FileStream` a buffer of 64 KB or more when it reads much of the file:
+  each read goes to the browser.
+- If C# learns the file's name only while it runs, open the file in a module of
+  the app: see [Files of the private file system](#files-of-the-private-file-system).
+- NetWasm's tests cover this in Chromium and Firefox. The WebKit build they run has
+  no private file system, so it is untested in Safari.
 
 ## Serve the published files
 

@@ -111,8 +111,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 40: a string is written once.
-    private const int Version = 40;
+    // 41: whether a failed static constructor's exception keeps its stack trace.
+    private const int Version = 41;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -597,6 +597,7 @@ internal static class UnitPlanCodec
                 throw new InvalidOperationException("A program whose failed checks trap keeps no units.");
             writer.Int(failure.CatchMetadataAddress);
             writer.Int(failure.FunctionIndex);
+            writer.Bool(failure.KeepsStackTrace);
         }
         Address(writer, data.NativeCallbackReadinessAddress);
         Address(writer, data.SidecarDescriptorAddress);
@@ -613,7 +614,7 @@ internal static class UnitPlanCodec
             var initializers = ImmutableArray.CreateBuilder<StaticInitializerFunction>(count);
             for (var index = 0; index < count; index++)
                 initializers.Add(new(reader.String()!, reader.Int(), reader.Int(), reader.Int()));
-            functions = new(initializers.MoveToImmutable(), new(reader.Int(), reader.Int()));
+            functions = new(initializers.MoveToImmutable(), new(reader.Int(), reader.Int(), reader.Bool()));
         }
         return new ModuleDataPlan(
             ImmutableDictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>.Empty, [], [],

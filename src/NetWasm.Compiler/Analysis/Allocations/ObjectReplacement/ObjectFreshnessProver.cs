@@ -5,56 +5,46 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
 // Roslyn reuses one local for the enumerators of successive loops and inlining copies the receiver into a local per
-// call, so a local may hold an older object, whose fields the field locals no longer hold. An allocation makes its local
-// fresh and every other stale, a copy carries freshness, and paths that disagree leave a local stale. The blocks are
-// walked until nothing changes; each walk only lowers states, so the walks end, and the last one saw the final states.
+// call, so a local may hold an older object, whose fields the field locals no longer hold. Each load's object is followed
+// back to the allocations that made it, over the blocks it lives through alone, so an object costs what lies between it and
+// its uses, however long the method. One older object, or none, on any way to a load is enough to refuse, and so are two
+// allocations' at a block where ways to it meet.
 internal sealed class ObjectFreshnessProver(
-    IBlockFreshnessReader inputs,
-    IObjectFreshnessTransfer transfer,
-    IObjectFreshnessMerger merger) : IObjectFreshnessProver
+    IObjectStoreReader stores,
+    ILocalOriginFinder locals,
+    IBlockOriginFinder blocks,
+    IOriginAgreementVerifier agreement) : IObjectFreshnessProver
 {
-    private readonly IBlockFreshnessReader _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
-    private readonly IObjectFreshnessTransfer _transfer = transfer ?? throw new ArgumentNullException(nameof(transfer));
-    private readonly IObjectFreshnessMerger _merger = merger ?? throw new ArgumentNullException(nameof(merger));
+    private readonly IObjectStoreReader _stores = stores ?? throw new ArgumentNullException(nameof(stores));
+    private readonly ILocalOriginFinder _locals = locals ?? throw new ArgumentNullException(nameof(locals));
+    private readonly IBlockOriginFinder _blocks = blocks ?? throw new ArgumentNullException(nameof(blocks));
+    private readonly IOriginAgreementVerifier _agreement = agreement ?? throw new ArgumentNullException(nameof(agreement));
 
     public bool Proves(ObjectReplacementMethod method, ImmutableArray<ReplaceableAllocation> allocations, IReadOnlySet<int> locals,
         ImmutableArray<ObjectUse> uses)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(locals);
-        var facts = new ObjectFreshnessFacts(
-            locals.Order().Select(static (local, slot) => (local, slot)).ToDictionary(static pair => pair.local, static pair => pair.slot),
-            allocations.Select(static (allocation, number) => (allocation, number))
-                .ToDictionary(static pair => pair.allocation.Index + 1, static pair => (pair.allocation.Local, pair.number)),
-            uses.Select(static use => use.Load).ToHashSet());
-        var states = new ObjectFreshnessStates();
-        states.Blocks.Add(method.Graph.Entry.Index, [.. Enumerable.Repeat(ObjectFreshnessStates.Stale, facts.Slots.Count)]);
-        while (true)
+        var stores = _stores.Read(method, allocations, locals);
+        var origins = new Dictionary<BlockLocal, ImmutableArray<LocalOrigin>>();
+        var pending = new Stack<LocalOrigin?>(uses
+            .Where(use => method.EntryStacks.ContainsKey(method.Body.Instructions[use.Load].Offset))
+            .Select(use => _locals.Find(stores, method.Blocks[use.Load], use.Load,
+                ((CilOperand.Index)method.Body.Instructions[use.Load].Operand).Value)));
+        while (pending.TryPop(out var next))
         {
-            var step = Walk(method, facts, states);
-            if (!step.Changed) return !step.LoadsStale;
+            if (next is not { } origin) return false;
+            if (origin.Allocation is not null || origins.ContainsKey(origin.Start)) continue;
+            var found = _blocks.Find(method, stores, origin.Start);
+            origins.Add(origin.Start, [.. found.OfType<LocalOrigin>()]);
+            foreach (var from in found) pending.Push(from);
         }
-    }
 
-    private ObjectFreshnessStep Walk(ObjectReplacementMethod method, ObjectFreshnessFacts facts, ObjectFreshnessStates states)
-    {
-        var changed = false;
-        var loadsStale = false;
-        foreach (var block in method.Graph.Blocks)
-        {
-            if (_inputs.Read(method.Body, states, block) is not { } state) continue;
-            var step = _transfer.Transfer(method, facts, states, block, state);
-            changed |= step.Changed;
-            loadsStale |= step.LoadsStale;
-            foreach (var successor in method.Graph.Successors[block.Index])
-            {
-                changed |= _merger.Merge(states.Blocks, successor, state);
-            }
-        }
-        return new(changed, loadsStale);
+        return _agreement.Verify(origins);
     }
 }

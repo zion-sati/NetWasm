@@ -18,7 +18,7 @@ internal sealed class BrowserHostEntryWriter : IBrowserHostEntryWriter
         if (entry.MountsFiles)
         {
             source.Append("import { createBrowserFileMounts } from ").Append(Quote($"{entry.HelperFolder}/browser-file-mounts.mjs")).Append(";\n");
-            source.Append("const fileMounts = createBrowserFileMounts(Object.freeze({ readBlobSync: null }));\n");
+            source.Append("const fileMounts = createBrowserFileMounts(Object.freeze({ readBlobSync: null, openInPlace: null }));\n");
             // The program before this imports a helper called sync.
             source.Append("const { mount: mountFiles, unmount: unmountFiles, sync: syncFiles } = fileMounts;\n");
             source.Append("export { mountFiles as mount, unmountFiles as unmount, syncFiles as sync };\n");

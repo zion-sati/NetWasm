@@ -173,18 +173,33 @@ the body runs. These rules apply to every load:
 
 ### The partition
 
-The compiler analyzes the program once as a whole. For each piece, it analyzes
-the program again with that piece's lambda bodies replaced: each such body
-returns a value the analysis cannot know, which is the program that runs while
-the piece is not loaded. A method moves to piece P only if it is missing from P's
-analysis and present in every other analysis. A method that two pieces reach,
-or that the main module reaches, stays in the main module.
+The compiler analyzes and optimizes the program once as a whole. For each piece,
+it then follows the finished method bodies again from the program's roots, with
+that piece's lambda bodies replaced: each such body returns a value the analysis
+cannot know, which is the program that runs while the piece is not loaded. A
+method moves to piece P only if it is missing from P's analysis and present in
+every other analysis. A method that two pieces reach, or that the main module
+reaches, stays in the main module.
 
-Each piece's analysis is a whole-program analysis, so a split build analyzes
-the program once more for every piece: its compile time grows with the number
-of pieces. The analyses are independent and run side by side, up to four at a
-time, so the build's peak memory grows with them too. Each keeps only the
-methods it reached.
+The rule behind this is that code which can run before a piece loads refers only
+to code in the main module. A piece's analysis therefore follows the bodies the
+build emits and does not optimize them again. The optimizer decides many things
+from the whole program, such as which calls to inline, and without the piece it
+could decide them another way: a method with few enough callers to be inlined
+only when the piece's own call is left out would then look unused in the main
+module, which still calls it. The analysis only leaves out code that cannot run
+while the piece is not loaded, such as a virtual call whose receiver only the
+piece constructs.
+
+A build with two or more pieces also follows the program once with every piece in
+place. A method that this analysis does not reach never runs. The program still
+refers to it, from code that cannot run, so the build keeps it, in the largest
+piece instead of the main module.
+
+A split build follows the program again for every piece, so its compile time
+grows with the number of pieces. The analyses are independent and run side by
+side, up to four at a time, so the build's peak memory grows with them too. Each
+keeps only the methods it reached.
 
 Some methods always stay in the main module: exports, the entry point, module
 initializers, native callbacks, host callbacks (JavaScript imports and their
@@ -192,8 +207,8 @@ invoke helpers), methods the compiler generates calls to, and
 `LazyModule`/`LazyModuleHost`.
 
 Each stand-in body returns a value rather than throwing. Code after the call
-therefore stays reachable, as it is once the piece loads. A body that only threw
-would let inlining erase that code as unreachable. One effect follows. Code that
+therefore stays reachable, as it is once the piece loads. After a body that only
+threw, that code would count as unreachable. One effect follows. Code that
 runs only after a virtual call whose receiver only the piece constructs counts
 as the piece's. That is sound: such code runs only once the piece has made the
 receiver, so only after it loaded.

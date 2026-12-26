@@ -42,7 +42,7 @@ internal static class SymbolNumberingFixtures
         methods.ToImmutableDictionary(method => method.Method, method => method.Lines);
 
     public static StackTraceSymbolTable Table(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources) =>
-        StackTraceSymbolTable.Build([(A, "A"), (B, "B"), (L, "L")], [new("G<int>", Generic)], sources);
+        StackTraceSymbolTable.Build([(A, "A"), (B, "B"), (L, "L")], [new("G<int>", Generic, "G")], sources);
 
     public static KeptCompilation Kept(StackTraceSymbolTable? table, PatchLedger? ledger = null, params int[] unasked)
     {
@@ -80,7 +80,7 @@ internal static class SymbolNumberingFixtures
     private sealed class Methods : IMethodRepository
     {
         public MethodDefinitionModel GetMethod(EntityKey key) => new(key, new EntityKey(key.Assembly, 0x02000001),
-            key == A ? "A" : key == B ? "B" : key == New ? "New" : "L", true, MethodSignatureModel.Create(CliValueKind.Void), 0)
+            key == A ? "A" : key == B ? "B" : key == New ? "New" : key == Generic ? "G" : "L", true, MethodSignatureModel.Create(CliValueKind.Void), 0)
         { IsStackTraceHidden = key == Hidden };
     }
 

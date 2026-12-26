@@ -129,50 +129,51 @@ namespace System
             targetType?.IsAssignableFrom(this) ?? false;
 
         [Intrinsic]
-        public bool IsAssignableFrom([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Type? candidate)
+        public bool IsAssignableFrom([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Type? c)
         {
-            if (candidate is null)
+            if (c is null)
             {
                 return false;
             }
-            if (this == typeof(object) && candidate.IsInterface)
+            if (this == typeof(object) && c.IsInterface)
             {
                 return true;
             }
             // Type.IsAssignableFrom's documented case beyond casting: a Nullable<T> from its T.
-            if (IsNullable && candidate.SemanticTypeId == RuntimeTypeTable.NullableUnderlying(SemanticTypeId))
+            if (IsNullable && c.SemanticTypeId == RuntimeTypeTable.NullableUnderlying(SemanticTypeId))
             {
                 return true;
             }
-            if (candidate is SharedArrayType || this is SharedArrayType)
+            if (c is SharedArrayType || this is SharedArrayType)
             {
-                return SharedArrays.IsAssignable(this, candidate);
+                return SharedArrays.IsAssignable(this, c);
             }
-            // The runtime walks the candidate's base chain and its casting lists, as a cast does.
-            return InternalIsTypeAssignable(candidate.SemanticTypeId, SemanticTypeId) != 0;
+            // The runtime walks c's base chain and its casting lists, as a cast does.
+            return InternalIsTypeAssignable(c.SemanticTypeId, SemanticTypeId) != 0;
         }
 
-        public bool IsSubclassOf(Type? type)
+        public bool IsSubclassOf(Type? c)
         {
-            ArgumentNullException.ThrowIfNull(type);
-            if (this == type)
+            // .NET's runtime type names it so.
+            ArgumentNullException.ThrowIfNull(c, "type");
+            if (this == c)
             {
                 return false;
             }
             for (Type? current = BaseType; current is not null; current = current.BaseType)
             {
-                if (current == type)
+                if (current == c)
                 {
                     return true;
                 }
             }
-            return type == typeof(object);
+            return c == typeof(object);
         }
 
         public bool IsEquivalentTo(Type? other) => this == other;
 
-        public bool IsInstanceOfType(object? value) =>
-            value is not null && IsAssignableFrom(value.GetType());
+        public bool IsInstanceOfType(object? o) =>
+            o is not null && IsAssignableFrom(o.GetType());
 
         public override object[] GetCustomAttributes(Type attributeType, bool inherit) =>
             Runtime.CompilerServices.RuntimeCustomAttributes.GetMany(
@@ -192,8 +193,8 @@ namespace System
         [Intrinsic]
         public static bool operator !=(Type? left, Type? right) =>
             !object.ReferenceEquals(left, right);
-        public override bool Equals(object? value) =>
-            value is Type other && this == other;
+        public override bool Equals(object? o) =>
+            o is Type other && this == other;
         public override int GetHashCode() => SemanticTypeId;
 
         private bool HasFlag(int flag) => (RuntimeTypeTable.Flags(SemanticTypeId) & flag) != 0;

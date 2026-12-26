@@ -755,6 +755,11 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             mode != ManagedOptimizationMode.Development
                 ? CommutativeOperandOrderPolicy.ByLocal
                 : CommutativeOperandOrderPolicy.Disabled,
+            // The speed mode gives a loop's stored value a register, for a little code in front of the loop. A build
+            // that checks the optimizer's proofs runs every load the compiler emitted.
+            mode == ManagedOptimizationMode.Speed && checkedMode == ManagedCheckedMode.Disabled
+                ? LoopValueHoldingPolicy.InnermostLoops
+                : LoopValueHoldingPolicy.Disabled,
             // wasm-opt folds a run of identical tails into one only when they are big enough to pay for the block it
             // adds, so a throw call with no argument stays an if arm at each check, and the arms split the straight-line
             // code its local CSE reuses values across. The compiler places the shared blocks itself above O0. None and

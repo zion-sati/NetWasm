@@ -13,8 +13,8 @@ public sealed class AmbiguousMatchException : SystemException
 
     public AmbiguousMatchException(string? message) : base(message) { }
 
-    public AmbiguousMatchException(string? message, Exception? innerException) :
-        base(message, innerException)
+    public AmbiguousMatchException(string? message, Exception? inner) :
+        base(message, inner)
     { }
 }
 
@@ -38,7 +38,7 @@ public abstract class MemberInfo : ICustomAttributeProvider
     public virtual System.Collections.Generic.IList<CustomAttributeData> GetCustomAttributesData() =>
         throw new PlatformNotSupportedException("Runtime custom attribute metadata is not deployed on NetWasm.");
 
-    public override bool Equals(object? value) => base.Equals(value);
+    public override bool Equals(object? obj) => base.Equals(obj);
 
     public override int GetHashCode() => base.GetHashCode();
 

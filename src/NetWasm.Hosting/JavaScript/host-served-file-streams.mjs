@@ -25,7 +25,9 @@ const bytes = {
 
 const entries = {
   read: entry => entry,
-  write(canonical, address, _length, { type, name }) {
+  write(canonical, address, length, entry) {
+    if (length === 0) return { count: 0, rest: entry };
+    const { type, name } = entry;
     writeFileType(canonical, address, type);
     canonical.writeString(address + fileTypeSize(canonical.pointerSize), name);
     return { count: 1, rest: undefined };
@@ -57,6 +59,10 @@ export const dropReadStream = ({ serve, streams }) => stream => serve("readViaSt
 
 export const readOutcome = ({ canonical, streams }) => (future, result) => streams.readResult(future,
   outcome => writeOutcome(canonical, canonical.toNumber(result), outcome, canonical.pointerSize));
+
+export const cancelReadStream = ({ streams }) => stream => streams.cancelRead(stream);
+
+export const cancelOutcome = ({ streams }) => future => streams.cancelResult(future);
 
 export const dropOutcome = ({ streams }) => future => streams.endResult(future);
 

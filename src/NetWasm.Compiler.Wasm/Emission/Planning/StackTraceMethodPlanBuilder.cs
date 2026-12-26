@@ -42,7 +42,9 @@ internal sealed class StackTraceMethodPlanBuilder(
             .Select(method => (method.Key, symbols.Format(method)))
             .ToImmutableArray();
         var shownConstructed = constructedMethods
-            .Where(method => _shown.IsShown(methods.GetMethod(method.DefinitionKey), compiled))
+            .Select(method => (Method: method, Definition: methods.GetMethod(method.DefinitionKey)))
+            .Where(shown => _shown.IsShown(shown.Definition, compiled))
+            .Select(shown => new NamedConstructedMethod(shown.Method.Instance, shown.Method.DefinitionKey, symbols.Format(shown.Definition)))
             .ToImmutableArray();
         var table = _tables.Create(running).Build(shownMethods, shownConstructed, sourceLocations);
         var traceOffset = exceptionFields.Resolve("_stackTrace") ??
@@ -52,7 +54,7 @@ internal sealed class StackTraceMethodPlanBuilder(
             traceOffset, typeLayouts.StringTypeId.Value)
         {
             ConstructedDefinitions = shownConstructed.ToImmutableDictionary(
-                method => method.Name, method => method.DefinitionKey, StringComparer.Ordinal),
+                method => method.Instance, method => method.DefinitionKey, StringComparer.Ordinal),
             Numbers = table.Numbers,
         };
     }
@@ -109,7 +111,7 @@ internal sealed record StackTraceSymbolTable(
 
     public static StackTraceSymbolTable Build(
         IReadOnlyList<(EntityKey Method, string Name)> directMethods,
-        IReadOnlyList<StackTraceConstructedMethod> constructedMethods,
+        IReadOnlyList<NamedConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations)
     {
         ArgumentNullException.ThrowIfNull(directMethods);
@@ -126,7 +128,7 @@ internal sealed record StackTraceSymbolTable(
         }
         foreach (var method in constructedMethods)
         {
-            constructed.Add(method.Name, id);
+            constructed.Add(method.Instance, id);
             methodSymbols.Add(new(id++, method.Name));
         }
         var locationIds = ImmutableDictionary.CreateBuilder<int, ImmutableArray<StackTraceLocationSymbol>>();
@@ -136,7 +138,7 @@ internal sealed record StackTraceSymbolTable(
         }
         foreach (var method in constructedMethods)
         {
-            AddLocations(method.DefinitionKey, constructed[method.Name], method.Name);
+            AddLocations(method.DefinitionKey, constructed[method.Instance], method.Name);
         }
         return new(direct.ToImmutable(), constructed.ToImmutable(), methodSymbols.ToImmutable(), locationIds.ToImmutable());
 

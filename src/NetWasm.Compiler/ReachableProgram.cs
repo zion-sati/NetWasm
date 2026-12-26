@@ -59,6 +59,10 @@ public sealed record ReachableProgram(
     // for (a typeof, a GetType() result).
     public ImmutableHashSet<CliTypeIdentity> RuntimeTypes { get; init; } = [];
 
+    // Of the run-time types, those whose Type object code makes from the type (a typeof, a type handle, a member
+    // descriptor); the others are only named, as by a type test.
+    internal ImmutableHashSet<CliTypeIdentity> TypeObjects { get; init; } = [];
+
     // The attribute queries the settled program's code leaves to their run-time paths, which throw
     // PlatformNotSupportedException (NW1019).
     internal ImmutableArray<NetWasm.Compiler.Analysis.Attributes.UnplannedAttributeQuery> UnplannedAttributeQueries
@@ -205,9 +209,6 @@ public sealed record ReachableProgram(
     // The methods whose bodies the analysis rewrote on what the whole program does or never does, by canonical name. An edit
     // may change that.
     public ImmutableHashSet<string> ReducedMethods { get; init; } = [];
-
-    // What the analysis answered to the questions its fact reducers fold (IProgramFactRecorder).
-    internal ProgramFactAnswers? Facts { get; init; }
 
     public ImmutableDictionary<string, MethodInstanceModel> NativeCallbacks { get; init; } =
         [];

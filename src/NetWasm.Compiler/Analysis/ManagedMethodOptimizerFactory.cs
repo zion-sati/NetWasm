@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.FieldLoadReuse;
+using NetWasm.Compiler.Analysis.GenericCycles;
+using NetWasm.Compiler.Analysis.Inlining.GrowingRecursion;
 using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis.RepeatedTests;
 using NetWasm.Compiler.ComponentModel.Optimization;
@@ -150,6 +152,8 @@ internal sealed class ManagedMethodOptimizerFactory(
         // What the inliner puts in a caller: a callee's specialized body.
         var inlinedBodies = new AccessorCanonicalizingMethodSpecializer(specializer, accessors);
         var selfTailCalls = new SelfTailCallFinder(calledMethods);
+        var copies = new InlineChainCopyCounter(new GrownCopyDetector(
+            new InstantiationGrowthDetector(), new CachedBuiltDefinitionReader(new BuiltDefinitionReader(calleeBodies))));
         IManagedInliningResolver Resolver(ProtectedMethodInliningPolicy protectedMethods) => InliningResolver(new ManagedInliningResolver(
             calleeBodies,
             inlinedBodies,
@@ -161,7 +165,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             initializationTriggers,
             intrinsics,
             joinedAddresses,
-            new InlineChainCopyCounter(),
+            copies,
             selfTailCalls,
             new CompilerHandledCallClassifier(intrinsics),
             new InPlaceReceiverDecider(),

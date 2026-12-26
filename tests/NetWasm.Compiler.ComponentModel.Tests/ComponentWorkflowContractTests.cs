@@ -381,6 +381,7 @@ public sealed class ComponentWorkflowContractTests
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
+            LoopValueHoldingPolicy loopValueHolding,
             bool relaxedSimd)
         {
             Calls++;

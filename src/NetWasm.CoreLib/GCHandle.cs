@@ -118,14 +118,14 @@ namespace System.Runtime.InteropServices
 
         public override readonly int GetHashCode() => _handle.GetHashCode();
 
-        public override readonly bool Equals([NotNullWhen(true)] object? obj) =>
-            obj is GCHandle other && Equals(other);
+        public override readonly bool Equals([NotNullWhen(true)] object? o) =>
+            o is GCHandle other && Equals(other);
 
         public readonly bool Equals(GCHandle other) => _handle == other._handle;
 
-        public static bool operator ==(GCHandle left, GCHandle right) => left._handle == right._handle;
+        public static bool operator ==(GCHandle a, GCHandle b) => a._handle == b._handle;
 
-        public static bool operator !=(GCHandle left, GCHandle right) => left._handle != right._handle;
+        public static bool operator !=(GCHandle a, GCHandle b) => a._handle != b._handle;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool IsPinned(IntPtr handle) =>

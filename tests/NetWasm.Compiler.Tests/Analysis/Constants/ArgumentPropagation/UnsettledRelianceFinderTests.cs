@@ -14,10 +14,11 @@ using static PropagationFixtures;
 public sealed class UnsettledRelianceFinderTests
 {
     private const string Callee = "callee";
-    private static readonly BrokenReliance Broken = new(Callee, 1, ImmutableDictionary<string, ImmutableHashSet<string>>.Empty.Add("other", ["copied", "too"]),
+    private static readonly BrokenReliance Broken = new(Callee, 1, ["passer"],
+        ImmutableDictionary<string, ImmutableHashSet<string>>.Empty.Add("other", ["copied", "too"]).Add("holder", ["passer"]),
         "a call it did not see");
 
-    // The call was found in "passer"; "other" passed values seen, with "copied" and "too" in it.
+    // The call was found in "passer"; "other" passed values seen, with "copied" and "too" in it, and "holder" with "passer".
     [Theory]
     [InlineData("passer", "copied", false, true)]
     [InlineData("passer", "copied", true, false)]
@@ -25,6 +26,8 @@ public sealed class UnsettledRelianceFinderTests
     [InlineData("other", "passer", false, true)]
     [InlineData("other", "passer", true, false)]
     [InlineData("new", "copied", false, true)]
+    [InlineData("holder", "passer", false, true)]
+    [InlineData("holder", "passer", true, false)]
     public void ACallThatMayBeTheOneFoundKeepsIt(string caller, string inlined, bool passesSeen, bool kept)
     {
         var callers = new Callers(new ParameterCaller("other", [], true), new ParameterCaller(caller, [inlined], passesSeen));

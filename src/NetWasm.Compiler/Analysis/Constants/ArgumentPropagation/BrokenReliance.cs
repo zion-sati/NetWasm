@@ -5,7 +5,7 @@ using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 
-// A parameter a call passes a value that no specialization of the method saw, what says so, and the callers whose calls all
-// passed a value one saw, each with the methods copied into it by then.
-internal sealed record BrokenReliance(string Method, int Parameter, ImmutableDictionary<string, ImmutableHashSet<string>> OtherCallers,
-    string Text);
+// A parameter a call passes a value that no specialization of the method saw, what says so, the callers with a call that did
+// not pass a value one saw, and the callers whose calls all did, each with the methods copied into it by then.
+internal sealed record BrokenReliance(string Method, int Parameter, ImmutableHashSet<string> Passers,
+    ImmutableDictionary<string, ImmutableHashSet<string>> OtherCallers, string Text);

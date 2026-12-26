@@ -39,7 +39,7 @@ internal static class CalleeReadersFactory
             resourceTables,
             CompositeFormatCallResolverFactory.Create(calledMethods, bodies, switchDecided),
             new PureReferenceComparisonClassifier(bodies, calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics),
-            new StaticConstructorStoreReader(fields, methods, bodies, new BranchTargetFinder()),
+            new StaticConstructorStoreReader(fields, methods, bodies, new BranchTargetFinder(), new StoredValueFinder()),
             new EffectFreeTypeInitializerClassifier(bodies, fields),
             new NamedParameterReader(bodies),
             new AcceleratedVectorAnswerReader(symbols, bodies));

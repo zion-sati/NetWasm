@@ -22,7 +22,7 @@ public sealed class PlannedCallMeasurerTests
     public PlannedCallMeasurerTests() => _measurer = new(_callees, _callees);
 
     private int? Measure(int limit, bool checksReceiver = false) =>
-        _measurer.Measure(Root, new(4, Next, 0) { ChecksReceiver = checksReceiver }, Pair, limit);
+        _measurer.Measure(Root, new(4, Next, 0) { ChecksReceiver = checksReceiver }, null, Pair, limit);
 
     [Fact]
     public void TheCalleesInstructionsCountWithThoseItsCallsBringIn()
@@ -62,6 +62,19 @@ public sealed class PlannedCallMeasurerTests
         Assert.Equal(["Next", "Close"], _callees.Resolved);
     }
 
+    // Each is asked with the methods it was inlined through, which decide whether it recurses.
+    [Fact]
+    public void ACallKeepsItsChainAndThoseItsCalleeMakesAreBehindTheCallee()
+    {
+        _callees.Add(Next, 10, new ObjectCall(2, Close, 0));
+        _callees.Add(Close, 3);
+        var chain = InlineChain.Of(Root, null);
+
+        _measurer.Measure(Root, new(4, Next, 0), chain, Pair, 100);
+
+        Assert.Equal([chain, InlineChain.Of(Next, chain)], _callees.Requests.Select(static request => request.Call.InlinedFrom));
+    }
+
     // The inliner then decides whether the callee would throw first for a null receiver.
     [Fact]
     public void ACallThatChecksItsReceiverIsAskedAsOne()
@@ -80,9 +93,9 @@ public sealed class PlannedCallMeasurerTests
         _callees.Add(Next, 10, new ObjectCall(2, Close, 0));
         _callees.Add(Close, null);
 
-        Assert.Equal(10, _measurer.Measure(Root, new(4, Next, 0) { Opens = true }, Pair, 10));
-        Assert.Null(_measurer.Measure(Root, new(4, Next, 0) { Opens = true }, Pair, 9));
-        Assert.Null(_measurer.Measure(Root, new(4, Close, 0) { Opens = true }, Pair, 10));
+        Assert.Equal(10, _measurer.Measure(Root, new(4, Next, 0) { Opens = true }, null, Pair, 10));
+        Assert.Null(_measurer.Measure(Root, new(4, Next, 0) { Opens = true }, null, Pair, 9));
+        Assert.Null(_measurer.Measure(Root, new(4, Close, 0) { Opens = true }, null, Pair, 10));
         Assert.Null(Measure(100));
     }
 
@@ -101,8 +114,8 @@ public sealed class PlannedCallMeasurerTests
     {
         Assert.Throws<ArgumentNullException>(() => new PlannedCallMeasurer(null!, _callees));
         Assert.Throws<ArgumentNullException>(() => new PlannedCallMeasurer(_callees, null!));
-        Assert.Throws<ArgumentNullException>(() => _measurer.Measure(null!, default, Pair, 1));
-        Assert.Throws<ArgumentNullException>(() => _measurer.Measure(Root, default, null!, 1));
+        Assert.Throws<ArgumentNullException>(() => _measurer.Measure(null!, default, null, Pair, 1));
+        Assert.Throws<ArgumentNullException>(() => _measurer.Measure(Root, default, null, null!, 1));
     }
 
     // Callees of so many instructions, null for one the inliner keeps a call, that pass the object to the calls given.

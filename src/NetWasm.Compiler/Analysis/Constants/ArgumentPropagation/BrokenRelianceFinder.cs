@@ -34,9 +34,9 @@ internal sealed class BrokenRelianceFinder(IParameterCallerReader callers) : IBr
                 if (needed[index] is not { } seen || passed[index] is not { } values) continue;
                 if (values.FirstOrDefault(value => !ArgumentFacts.WasSeen(seen, value)) is not { } value) continue;
                 var name = bodies[position].Method.CanonicalName;
-                var others = _callers.Read(name, index, seen, bodies, open, inputs, calls, callTargets)
-                    .Where(static caller => caller.PassesSeen).ToImmutableDictionary(static caller => caller.Method, static caller => caller.Inlined);
-                broken.Add(new(name, index, others,
+                var callers = _callers.Read(name, index, seen, bodies, open, inputs, calls, callTargets).ToLookup(static caller => caller.PassesSeen);
+                broken.Add(new(name, index, [.. callers[false].Select(static caller => caller.Method)],
+                    callers[true].ToImmutableDictionary(static caller => caller.Method, static caller => caller.Inlined),
                     $"The constant argument reducer specialized '{name}' on parameter {index} being one of [{string.Join(", ", seen)}], " +
                     $"and a call it did not see passes {value}: {Passers(bodies, calls, callTargets, position, index, value)}."));
             }

@@ -455,13 +455,11 @@ internal sealed class MethodAnalysisParts
         CallerViews);
 }
 
-/// <summary>A method analyzer, and a planner of the sites of what it analyzed.</summary>
-internal sealed class StandaloneMethodAnalysis(IReachableMethodAnalyzer analyzer, IAnalyzedSitePlanner sites,
-    IMethodContributionReader contributions)
+/// <summary>An analyzer of single methods, and a planner of the sites of what it analyzed.</summary>
+internal sealed class StandaloneMethodAnalysis(EditedMethods.ISettledMethodAnalyzer analyzer, IAnalyzedSitePlanner sites)
 {
-    public IReachableMethodAnalyzer Analyzer { get; } = analyzer;
+    public EditedMethods.ISettledMethodAnalyzer Analyzer { get; } = analyzer;
     public IAnalyzedSitePlanner Sites { get; } = sites;
-    public IMethodContributionReader Contributions { get; } = contributions;
 }
 
 internal interface IStandaloneMethodAnalyzerFactory
@@ -485,6 +483,7 @@ internal interface IStandaloneMethodAnalyzerFactory
         IRuntimeIntrinsicRegistry intrinsics,
         WasmOptimizationSettings optimizationSettings,
         PlatformWorldCapabilities world,
+        bool collectorHasGenerations,
         // Methods nothing is inlined into, since their functions came out over an engine limit.
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null);
 }
@@ -526,6 +525,7 @@ internal sealed class StandaloneMethodAnalyzerFactory(
         IRuntimeIntrinsicRegistry intrinsics,
         WasmOptimizationSettings optimizationSettings,
         PlatformWorldCapabilities world,
+        bool collectorHasGenerations,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null)
     {
         var parts = MethodAnalysisParts.Build(
@@ -536,15 +536,24 @@ internal sealed class StandaloneMethodAnalyzerFactory(
             metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             intrinsics, optimizationSettings, world, inliningExcludedCallers);
-        return new(parts.CreateAnalyzer(), new AnalyzedSitePlanner(
+        var sites = new AnalyzedSitePlanner(
             new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys, parts.RememberedRelationships), parts.DispatchTargets,
             new DispatchSiteTargetSelector(parts.Relationships, parts.RelationshipKeys),
             typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys, optimizationSettings.ProgramTypes),
             new SharedObjectDispatchResolver(typeFinder, methodRepository, methodInstances, symbols),
             new SharedObjectCallClassifier(new ObjectDispatchSharing(optimizationSettings.ObjectDispatch)),
-            optimizationSettings.ProgramTypes),
+            optimizationSettings.ProgramTypes);
+        var reductions = EditedMethods.BodyReductionsFactory.Create(parts, metadata, typeRepository, fieldRepository, methodRepository,
+            typeFinder, typeDefinitions, typeIdentities, implementedInterfaces, methodInstances, symbols, graphBuilders,
+            optimizationSettings, intrinsics);
+        return new(EditedMethods.SettledMethodAnalyzerFactory.Create(parts.CreateAnalyzer(), sites, reductions,
             optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
                 ? new OwnContributionReader()
-                : new ReceiverFlow.FlowContributionReader(parts.FlowFingerprints));
+                : new ReceiverFlow.FlowContributionReader(parts.FlowFingerprints),
+            new RuntimeAsync.VirtualDirectCalls.VirtualCallTargetFinder(parts.DelegateTypeRecognizer,
+                new RuntimeAsync.VirtualDirectCalls.DeclinableMethodProver(intrinsics)),
+            new RuntimeAsync.VirtualDirectCalls.DeclineMethodFinder(typeFinder, methodRepository),
+            optimizationSettings.ProgramTypes,
+            collectorHasGenerations ? new InstanceMethodReferenceReader(parts.Calls) : null), sites);
     }
 }

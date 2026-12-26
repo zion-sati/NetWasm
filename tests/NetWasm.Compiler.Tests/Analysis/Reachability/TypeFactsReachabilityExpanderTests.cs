@@ -61,6 +61,7 @@ public sealed class TypeFactsReachabilityExpanderTests
 
         Assert.Equal([boxType, array], _planner.Seeds);
         Assert.Equal([requiredType], _closure.Ledger.RuntimeTypes);
+        Assert.Empty(_closure.Ledger.TypeObjects);
         Assert.Contains(required, _closure.Ledger.Types);
     }
 

@@ -9,7 +9,8 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.ValueSets.Reach;
 
 // A call may always end where the callee's body is not what runs, or the program holds none: only a body that runs shows that
-// nothing in it returns.
+// nothing in it returns. So may a call that needs the JavaScript host the program lacks: NW1023 names what the code after it reaches
+// at every level.
 internal sealed class EndingMethodSeeder(
     IEntryLookup<string, ManagedMethodBody> bodies,
     IRunningBodyClassifier running,
@@ -22,7 +23,7 @@ internal sealed class EndingMethodSeeder(
     public void Seed(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
-        if (!_running.Runs(method.Definition) || !_bodies.TryGetValue(method.CanonicalName, out _))
+        if (method.Definition.RequiresJavaScriptHost || !_running.Runs(method.Definition) || !_bodies.TryGetValue(method.CanonicalName, out _))
             _graph.Connect(ValueSource.Constant(ValueSet.Of(1)), ValueNodeKey.End(method));
     }
 }

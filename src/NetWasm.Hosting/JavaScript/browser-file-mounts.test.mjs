@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createBrowserFileMounts } from "./browser-file-mounts.mjs";
+import { openInPlace } from "./browser-in-place-file.mjs";
 import { readSyncFuture } from "./sync-values.mjs";
 import { createWasiFilesystem } from "./wasi-filesystem.mjs";
 
@@ -102,7 +103,7 @@ async function put(root, path, text) {
 }
 
 test("the memory tree is an ordinary read-write file system for the guest", async () => {
-  const mounts = createBrowserFileMounts({ readBlobSync: null });
+  const mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
   const root = view(mounts);
   assert.equal(root.statAt(noFlags, "tmp").val.type.tag, "directory");
   await put(root, "tmp/a.txt", "alpha");
@@ -162,7 +163,7 @@ test("the memory tree is an ordinary read-write file system for the guest", asyn
 
 test("a picked File mounts read-only: read in place in a worker, copied in on the page", async () => {
   for (const readBlob of [readBlobSync, null]) {
-    const mounts = createBrowserFileMounts({ readBlobSync: readBlob });
+    const mounts = createBrowserFileMounts({ readBlobSync: readBlob, openInPlace: null });
     const root = view(mounts);
     const picked = blob("picked contents", "photo.jpg");
     await mounts.mount("/input/photo.jpg", picked);
@@ -188,7 +189,7 @@ test("a picked File mounts read-only: read in place in a worker, copied in on th
 });
 
 test("a picked handle is copied in and written back by sync", async () => {
-  const mounts = createBrowserFileMounts({ readBlobSync: null });
+  const mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
   const root = view(mounts);
   const single = fileHandle("draft");
   await mounts.mount("/docs/draft.txt", single);
@@ -231,11 +232,153 @@ test("a picked handle is copied in and written back by sync", async () => {
   await assert.rejects(() => mounts.sync("/locked"), /createWritable/);
 });
 
+// A file of the origin private file system: one handle at a time reads and writes it where it is.
+function privateFile(text, failure = null) {
+  let locked = false;
+  const at = (options, bytes) => options.at + bytes.byteLength;
+  const file = {
+    ...fileHandle(text),
+    log: [],
+    fail: null,
+    async getFile() { return { lastModified: 3_000_000 }; },
+    async createSyncAccessHandle() {
+      if (failure !== null || locked) throw named(failure ?? "NoModificationAllowedError");
+      locked = true;
+      const work = action => { if (file.fail !== null) throw named(file.fail); return action(); };
+      return {
+        getSize: () => work(() => file.bytes.byteLength),
+        read: (target, options) => work(() => {
+          const bytes = file.bytes.subarray(options.at, at(options, target));
+          target.set(bytes);
+          return bytes.byteLength;
+        }),
+        write: (source, options) => work(() => {
+          if (at(options, source) > file.bytes.byteLength) file.resize(at(options, source));
+          file.bytes.set(source, options.at);
+          return source.byteLength;
+        }),
+        truncate: length => work(() => file.resize(length)),
+        flush: () => work(() => { file.log.push("flush"); }),
+        close() { locked = false; file.log.push("close"); },
+      };
+    },
+    resize(length) {
+      const resized = new Uint8Array(length);
+      resized.set(file.bytes.subarray(0, length));
+      file.bytes = resized;
+    },
+  };
+  return file;
+}
+
+const named = name => Object.assign(new Error(name), { name });
+
+test("a private file is read and written where it is", async () => {
+  const mounts = createBrowserFileMounts({ readBlobSync, openInPlace });
+  const root = view(mounts);
+  const picked = privateFile("draft");
+  await mounts.mount("/data/file", picked, { inPlace: true });
+  assert.equal(await readText(root, "data/file"), "draft");
+  assert.equal(root.statAt(noFlags, "data/file").val.dataModificationTimestamp.seconds, 3000n);
+  await put(root, "data/file", "short");
+  assert.equal(decoder.decode(picked.bytes), "short");
+  const file = mounts.hostFiles.openSync("/data/file", "r+");
+  assert.equal(mounts.hostFiles.writeSync(file, encoder.encode(", then"), 0, 6, null), 6);
+  mounts.hostFiles.ftruncateSync(file, 12);
+  assert.equal(decoder.decode(picked.bytes), "short, then\0");
+  assert.equal(root.statAt(noFlags, "data/file").val.size, 12n);
+  await mounts.sync("/data/file");
+  assert.deepEqual(picked.log, ["flush"]);
+
+  for (const [failure, code] of [["QuotaExceededError", "ENOSPC"], ["InvalidStateError", "EIO"]]) {
+    picked.fail = failure;
+    assert.throws(() => mounts.hostFiles.writeSync(file, new Uint8Array(1), 0, 1, 0),
+      error => error.code === code && error.cause.name === failure);
+  }
+  picked.fail = null;
+
+  await assert.rejects(mounts.mount("/data/again", picked, { inPlace: true }),
+    { message: "'/data/again' is in use: another tab, worker or mount has the file open" });
+  mounts.unmount("/data/file");
+  assert.deepEqual(picked.log, ["flush", "flush", "close"]);
+  assert.equal(await readText(root, "data/file"), "no-entry");
+
+  // A place that is taken leaves the file unlocked.
+  await put(root, "taken", "t");
+  await assert.rejects(mounts.mount("/taken", picked, { inPlace: true }), /already in use/);
+  await mounts.mount("/data/file", picked, { inPlace: true });
+  assert.equal(await readText(root, "data/file"), "short, then\0");
+});
+
+test("a private file that cannot be flushed is unlocked all the same", async () => {
+  const mounts = createBrowserFileMounts({ readBlobSync, openInPlace });
+  const picked = privateFile("draft");
+  await mounts.mount("/file", picked, { inPlace: true });
+  picked.fail = "QuotaExceededError";
+  assert.throws(() => mounts.unmount("/file"), { name: "QuotaExceededError" });
+  assert.deepEqual(picked.log, ["close"]);
+});
+
+for (const [kind, source, options] of [
+  ["a picked file", blob("picked", "photo.jpg")],
+  ["a file handle", fileHandle("own")],
+  ["a directory", directoryHandle({ "own.txt": fileHandle("own") })],
+  ["a private file in place", privateFile("private"), { inPlace: true }],
+]) {
+  test(`a directory's sync leaves out ${kind} mounted below it`, async () => {
+    const mounts = createBrowserFileMounts({ readBlobSync, openInPlace });
+    const root = view(mounts);
+    const folder = directoryHandle({ "gone.txt": fileHandle("gone") });
+    await mounts.mount("/work", folder);
+    await mounts.mount("/work/mounted", source, options);
+    root.unlinkFileAt("work/gone.txt");
+    await put(root, "work/new.txt", "new");
+    await mounts.sync("/work");
+    assert.deepEqual([...folder.children.keys()], ["new.txt"]);
+  });
+}
+
+test("a directory's sync leaves the changes below a mount to that mount", async () => {
+  const mounts = createBrowserFileMounts({ readBlobSync, openInPlace });
+  const inner = directoryHandle({ "own.txt": fileHandle("own") });
+  await mounts.mount("/work", directoryHandle());
+  await mounts.mount("/work/mounted", inner);
+  await put(view(mounts), "work/mounted/own.txt", "new");
+  await mounts.sync("/work");
+  await mounts.sync("/work/mounted");
+  assert.equal(decoder.decode(inner.children.get("own.txt").bytes), "new");
+});
+
+test("only a private file, in a worker, is used in place", async () => {
+  const inPlace = { inPlace: true };
+  const page = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
+  await assert.rejects(page.mount("/a", privateFile("a"), inPlace), { message: "'/a' can be used in place only by an app in a worker" });
+  const worker = createBrowserFileMounts({ readBlobSync, openInPlace });
+  for (const source of [null, blob("b"), fileHandle("c"), directoryHandle()]) {
+    await assert.rejects(worker.mount("/a", source, inPlace), { message: "'/a' must be a FileSystemFileHandle to be used in place" });
+  }
+  await assert.rejects(worker.mount("/a", privateFile("a", "InvalidStateError"), inPlace),
+    error => error.message === "'/a' cannot be used in place: only a file of the origin private file system can"
+      && error.cause.name === "InvalidStateError");
+  for (const options of [null, 1, { inplace: true }, { inPlace: 1 }]) {
+    await assert.rejects(worker.mount("/a", privateFile("a"), options), /the options of a mount are/);
+  }
+  for (const options of [undefined, {}, { inPlace: false }]) {
+    const copied = privateFile("copied");
+    copied.getFile = async () => new File(["copied"], "picked", { lastModified: 1 });
+    await worker.mount("/a", copied, options);
+    assert.equal(await readText(view(worker), "a"), "copied");
+    assert.deepEqual(copied.log, []);
+    worker.unmount("/a");
+  }
+});
+
 test("mounts and the host file system reject what they cannot take", async () => {
   assert.throws(() => createBrowserFileMounts(null), /options is invalid/);
   assert.throws(() => createBrowserFileMounts({}), /shape is invalid/);
-  assert.throws(() => createBrowserFileMounts({ readBlobSync: 1 }), /function or null/);
-  const mounts = createBrowserFileMounts({ readBlobSync: null });
+  assert.throws(() => createBrowserFileMounts({ readBlobSync: 1, openInPlace: null }), /readBlobSync must be a function or null/);
+  assert.throws(() => createBrowserFileMounts({ readBlobSync: null, openInPlace: 1 }), /openInPlace must be a function or null/);
+  const mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
   const root = view(mounts);
   await mounts.mount("/a/file", blob("x"));
   await assert.rejects(() => mounts.mount("/a/file", blob("y")), /already mounted/);
@@ -259,7 +402,7 @@ test("mounts and the host file system reject what they cannot take", async () =>
   assert.throws(() => files.openSync("/missing", "r"), error => error.code === "ENOENT");
   assert.throws(() => files.openSync("/missing/x", "a"), error => error.code === "ENOENT");
   assert.throws(() => files.readdirSync("/taken"), error => error.code === "ENOTDIR");
-  const empty = createBrowserFileMounts({ readBlobSync: null }).hostFiles;
+  const empty = createBrowserFileMounts({ readBlobSync: null, openInPlace: null }).hostFiles;
   empty.rmdirSync("/tmp");
   assert.throws(() => empty.rmdirSync("/"), error => error.code === "EBUSY");
   assert.throws(() => files.mkdirSync("/"), error => error.code === "EEXIST");

@@ -30,6 +30,7 @@ internal static class RuntimeIntrinsicTypeRootPlannerFactory
                 new NullableUnderlyingRootContributor(nullableTypes),
                 new EnumNameRootContributor(arrays),
                 new EnumTypeRootContributor(enums, arrays),
+                new EnumUnderlyingRootContributor(enums),
                 new GenericEnumValueRootContributor(enums, arrays),
                 new ClassInitializerRootContributor(),
                 new UninitializedObjectRootContributor(nullableTypes, typeDefinitions),

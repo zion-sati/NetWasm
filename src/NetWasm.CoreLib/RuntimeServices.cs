@@ -7,11 +7,24 @@ namespace System
 {
     public static partial class GC
     {
-        public static void SuppressFinalize(object value)
+        public static void SuppressFinalize(object obj)
+        {
+            ArgumentNullException.ThrowIfNull(obj);
+            SuppressFinalizeInternal(obj);
+        }
+
+        public static void ReRegisterForFinalize(object obj)
+        {
+            ArgumentNullException.ThrowIfNull(obj);
+            ReRegisterForFinalizeInternal(obj);
+        }
+
+        // Runtime intrinsics. An object whose type has no finalizer stays as it is.
+        private static void SuppressFinalizeInternal(object obj)
         {
         }
 
-        public static void ReRegisterForFinalize(object value)
+        private static void ReRegisterForFinalizeInternal(object obj)
         {
         }
     }

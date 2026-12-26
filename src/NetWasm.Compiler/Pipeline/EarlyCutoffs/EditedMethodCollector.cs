@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.HotReload;
 
@@ -40,6 +41,7 @@ internal sealed class EditedMethodCollector(
         if (round.IsEmpty) return new WrittenMethods(Combined([]), ImmutableDictionary<string, CompiledMethodKey>.Empty);
 
         if (!_types.Read(program, request).Holds(out var allocated, out var gone)) return CutoffFinding<WrittenMethods>.Blocked(gone);
+        var reached = new EditedProgram(allocated, program.DirectMethods);
         var analyzer = _analyzers.Create(request.Metadata, request.Preparation);
         var earlier = (kept.Facts.PatchLedger?.Functions ?? []).Select(static function => function.Method).ToHashSet();
         var appended = round.Select(static method => method.Key).Where(earlier.Contains).ToHashSet();
@@ -47,7 +49,7 @@ internal sealed class EditedMethodCollector(
         var rounds = new List<EditedMethods>();
         while (!round.IsEmpty)
         {
-            var analyzed = analyzer.Analyze(round, allocated);
+            var analyzed = analyzer.Analyze(round, reached);
             rounds.Add(analyzed);
             round = [.. _missing.Find(analyzed, program, previous.Items, metadata).Where(method => found.Add(method.Key))];
             appended.UnionWith(round.Select(static method => method.Key));
@@ -72,6 +74,8 @@ internal sealed class EditedMethodCollector(
         },
         [.. rounds.SelectMany(static round => round.Unanalyzed)])
     {
+        Written = [.. rounds.SelectMany(static round => round.Written)],
         Contributions = rounds.SelectMany(static round => round.Contributions).ToImmutableDictionary(StringComparer.Ordinal),
+        Undecided = [.. rounds.SelectMany(static round => round.Undecided)],
     };
 }

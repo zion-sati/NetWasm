@@ -58,13 +58,18 @@ internal static class ObjectReplacementFixtures
     {
         var entryStacks = body.Instructions.ToDictionary(static instruction => instruction.Offset, static _ => ImmutableArray<CliValueKind>.Empty);
         foreach (var (offset, stack) in stacks) entryStacks[offset] = [.. stack];
-        return new(body, new NonFallthroughEntryFinder().Find(body), new ControlFlowGraphBuilderFactory().Create().Build(body), entryStacks,
-            new StackSlotProducers(body, entryStacks), new HandlerInstructionFinder().Find(body),
-            body.Instructions.Select(static (instruction, index) => (instruction.Offset, index)).ToDictionary());
+        return new ObjectReplacementMethodReader(new ControlFlowGraphBuilderFactory().Create(), new KnownStacks(entryStacks),
+            new HandlerInstructionFinder()).Read(body, new NonFallthroughEntryFinder().Find(body));
     }
 
     internal static ReplaceableAllocation Allocation(int index, int local, params ConstructorFieldStore[] stores) =>
         new(index, local, Pair, Constructor(1), [.. stores]);
+}
+
+// Finds the stacks given.
+internal sealed class KnownStacks(Dictionary<int, ImmutableArray<CliValueKind>> stacks) : ITypedStackValidator
+{
+    public ValidatedControlFlowGraph Validate(ControlFlowGraph graph) => new(graph, StackDictionary.From(stacks), StackDictionary.From(stacks));
 }
 
 // Bodies' instructions around objects.

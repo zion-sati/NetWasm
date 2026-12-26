@@ -19,6 +19,8 @@ public sealed class HttpWasiFunctionWriter : IHostWasiFunctionWriter
         [Types + "fields_drop"] = Call(Messages, "dropResource"),
         [Types + "request_drop"] = Call(Messages, "dropResource"),
         [Types + "response_drop"] = Call(Messages, "dropResource"),
+        // Requests go without options, but a program that takes edits keeps the call that would drop them.
+        [Types + "request-options_drop"] = Call(Messages, "dropResource"),
         [Types + "[static]fields.from-list"] = Call(Messages, "fieldsFromList"),
         [Types + "[method]fields.copy-all"] = Call(Messages, "copyFields"),
         [Types + Request] = Call(Messages, "createRequest"),

@@ -17,7 +17,7 @@ namespace System
         {
         }
 
-        public virtual bool Equals(object? value) => this == value;
+        public virtual bool Equals(object? obj) => this == obj;
         public virtual int GetHashCode() => ObjectIdentityRuntime.GetHashCode(this);
         public virtual string ToString() => GetType().ToString();
         // The compiler lowers every call to GetType, this one included, to a read of the object's
@@ -27,11 +27,11 @@ namespace System
         [Intrinsic]
         [Runtime.CompilerServices.MethodImpl(Runtime.CompilerServices.MethodImplOptions.InternalCall)]
         protected extern object MemberwiseClone();
-        public static bool Equals(object? left, object? right) =>
-            left == null ? right == null : left.Equals(right);
+        public static bool Equals(object? objA, object? objB) =>
+            objA == null ? objB == null : objA.Equals(objB);
         internal static int GetValueHashCode(object? value) =>
             value?.GetHashCode() ?? 0;
-        public static bool ReferenceEquals(object? left, object? right) => left == right;
+        public static bool ReferenceEquals(object? objA, object? objB) => objA == objB;
     }
 
     public interface IEquatable<T> where T : allows ref struct
@@ -41,7 +41,7 @@ namespace System
 
     public interface IComparable
     {
-        int CompareTo(object? value);
+        int CompareTo(object? obj);
     }
 
     public interface IComparable<in T> where T : allows ref struct

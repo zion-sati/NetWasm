@@ -15,10 +15,10 @@ namespace System
         // Desktop Attribute equality enumerates instance fields through reflection.
         // NetWasm deliberately keeps that discovery surface outside its closed-world
         // profile, so the base implementation retains identity equality instead.
-        public override bool Equals(object? value) => ReferenceEquals(this, value);
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
         public override int GetHashCode() => base.GetHashCode();
         public virtual bool IsDefaultAttribute() => false;
-        public virtual bool Match(object? value) => Equals(value);
+        public virtual bool Match(object? obj) => Equals(obj);
         public virtual object TypeId
         {
             get => GetType();
@@ -368,7 +368,7 @@ namespace System.Runtime.CompilerServices
             return (primitiveWidenTable[(int)srcET] & (1 << (int)dstET)) != 0;
         }
 
-        public static int GetHashCode(object? value) => ObjectIdentityRuntime.GetHashCode(value);
+        public static int GetHashCode(object? o) => ObjectIdentityRuntime.GetHashCode(o);
 
         // CoreCLR and Mono read a component-size flag from the object's type. NetWasm's
         // variable-length objects are strings and arrays, and whole-program type tests check
@@ -390,7 +390,7 @@ namespace System.Runtime.CompilerServices
         [Intrinsic]
         public static void InitializeArray(
             Array array,
-            RuntimeFieldHandle fieldHandle) =>
+            RuntimeFieldHandle fldHandle) =>
             throw new PlatformNotSupportedException(
                 "Only compiler-recognized static array initialization is supported.");
 

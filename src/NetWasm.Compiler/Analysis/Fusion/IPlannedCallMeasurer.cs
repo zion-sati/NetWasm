@@ -9,5 +9,6 @@ internal interface IPlannedCallMeasurer
 {
     // The instructions that inlining the call into the method brings there, with those of every call its callee passes the
     // object on to; null where the inliner keeps one of them a call, or they are more than the limit.
-    int? Measure(MethodInstanceModel method, ObjectCall call, CliTypeIdentity exactType, int limit);
+    // The chain is the call's own (CilInstruction.InlinedFrom).
+    int? Measure(MethodInstanceModel method, ObjectCall call, InlineChain? chain, CliTypeIdentity exactType, int limit);
 }

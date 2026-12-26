@@ -316,9 +316,8 @@ NetWasm's defaults include no more than Blazor WebAssembly's:
 `UseSystemResourceKeys` is true (libraries report resource keys; set it to
 false for their full messages), `Http3Support` and `EnableUnsafeUTF7Encoding`
 are false, and `DebuggerSupport` is false outside Debug builds.
-`UseSizeOptimizedLinq` follows the optimization preset: true at `None` and `O0`,
-and false at the other levels, including the Release default `Oz`, which take the
-iterators desktop .NET uses by default. Diagnostics are off, as in .NET's own WebAssembly runtime:
+`UseSizeOptimizedLinq` is false, where Blazor WebAssembly sets it to true, so
+LINQ uses the iterators desktop .NET uses by default. Diagnostics are off, as in .NET's own WebAssembly runtime:
 `MetricsSupport`, `HttpActivityPropagationSupport` and `EventSourceSupport` are
 false, and a project that wants HttpClient's distributed tracing or metrics sets
 the first two to true.

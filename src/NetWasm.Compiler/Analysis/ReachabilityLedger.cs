@@ -112,6 +112,8 @@ internal sealed class ReachabilityLedger
     // Every closed type the program has at run time (AddRuntimeType): a Type object can exist only for these and the
     // allocated types.
     internal HashSet<CliTypeIdentity> RuntimeTypes { get; } = [];
+    // Of those, the types whose Type object code makes from the type (AddTypeObject).
+    internal HashSet<CliTypeIdentity> TypeObjects { get; } = [];
 
     // Types that only managed optimization kept out of the program (ReachableMethodAnalysis.RequiredTypes).
     internal HashSet<CliTypeIdentity> RequiredTypes { get; } = [];

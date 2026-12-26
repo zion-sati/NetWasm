@@ -22,7 +22,7 @@ public abstract partial class Module : ICustomAttributeProvider, ISerializable
     public virtual object[] GetCustomAttributes(bool inherit) => throw Unavailable();
     public virtual object[] GetCustomAttributes(Type attributeType, bool inherit) => throw Unavailable();
     public virtual void GetObjectData(SerializationInfo info, StreamingContext context) => throw Unavailable();
-    public override bool Equals(object? value) => base.Equals(value);
+    public override bool Equals(object? o) => base.Equals(o);
     public override int GetHashCode() => base.GetHashCode();
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(Module? left, Module? right)

@@ -54,13 +54,34 @@ public sealed class StackTraceMethodPlanBuilderTests
             symbol =>
             {
                 Assert.Equal(2, symbol.Id);
-                Assert.Equal(
-                    "Example.Generic<System.Int32>.Run()",
-                    symbol.Name);
+                Assert.Equal(program.Format(program.GetMethod(directMethod)), symbol.Name);
             });
         Assert.Equal(29, plan.ExceptionTraceOffset);
         Assert.Equal(layouts.StringTypeId.Value, plan.StringTypeId);
         Assert.Equal("_stackTrace", fields.RequestedField);
+    }
+
+    // Two instances of a method have an ID each, by their own names, and one name: their definition's, on their lines too.
+    [Fact]
+    public void InstancesOfAMethodShareItsName()
+    {
+        var program = new FakeProgram();
+        var run = new EntityKey(EmitterTestSupport.EntryKey.Assembly, 0x06000401);
+        var methods = new MethodTable(new() { [run] = program.GetMethod(EmitterTestSupport.EntryKey) with { Key = run, Name = "Run" } });
+
+        var plan = Create(methods, program, new FixedExceptionFieldLayoutResolver(29), new RecordingLayoutProvider()).Build(
+            true,
+            [],
+            [new("G<int>", run), new("G<long>", run)],
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty.Add(run, [new(0, "a.cs", 3)]),
+            running: null);
+
+        var name = program.Format(methods.GetMethod(run));
+        Assert.Equal((1, 2), (plan.ConstructedMethodIds["G<int>"], plan.ConstructedMethodIds["G<long>"]));
+        Assert.Equal([run, run], [plan.ConstructedDefinitions["G<int>"], plan.ConstructedDefinitions["G<long>"]]);
+        Assert.Equal([new(1, name), new(2, name), new(3, name + " in a.cs:line 3"), new(4, name + " in a.cs:line 3")], plan.Symbols);
+        Assert.Equal([new(0, 3)], plan.LocationSymbols[1]);
+        Assert.Equal([new(0, 4)], plan.LocationSymbols[2]);
     }
 
     // .NET's StackTrace.ShowInStackTrace leaves out a method marked

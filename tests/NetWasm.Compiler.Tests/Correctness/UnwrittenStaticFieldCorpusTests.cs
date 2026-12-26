@@ -14,13 +14,16 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // Volatile.Write and in one generic instantiation; and a type's static constructor must still run
 // when an unwritten field of it is first read, including a BeforeFieldInit type's field initializers
 // when that read is the first thing a method does (an event nothing subscribes to, as
-// Activity.SetCurrent reads CurrentChanged).
+// Activity.SetCurrent reads CurrentChanged). Fields one statement resets to zero read as their default; fields one
+// statement gives another value keep it, and a long whose only plain store resets it keeps what Interlocked.Add, a
+// pointer or an expression tree gives it.
 public sealed class UnwrittenStaticFieldCorpusTests(CorrectnessTestRunner runner)
 {
     private const string Namespace = "NetWasm.Correctness.UnwrittenStatics";
 
     private const string Source = """
         using System;
+        using System.Linq.Expressions;
         using System.Runtime.CompilerServices;
         using System.Threading;
 
@@ -46,6 +49,14 @@ public sealed class UnwrittenStaticFieldCorpusTests(CorrectnessTestRunner runner
             private static int s_out;
             private static int s_volatile;
             internal static int s_virtual;
+            private static int s_resetFirst;
+            private static long s_resetWide;
+            private static int s_chainedFirst;
+            private static long s_chainedWide;
+            private static double s_negative;
+            private static long s_added;
+            private static long s_pointedAt;
+            private static long s_assigned;
 
             public static int Trace() => 0;
 
@@ -64,11 +75,56 @@ public sealed class UnwrittenStaticFieldCorpusTests(CorrectnessTestRunner runner
                 9 => InitializedType.Value + Marker.Ran,
                 10 => Environment.ExitCode,
                 11 => FieldInitializers.Raise(),
+                12 => Reset(),
+                13 => Chained(input),
+                14 => ResetThenAdded(input),
+                15 => ResetThenPointedAt(input),
+                16 => ResetThenAssigned(input),
                 _ => throw new ArgumentOutOfRangeException(nameof(input)),
             };
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static int Unwritten() => s_never;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Reset()
+            {
+                s_resetWide = s_resetFirst = 0;
+                return s_resetFirst + (int)s_resetWide + 21;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Chained(int input)
+            {
+                s_chainedWide = s_chainedFirst = input + 1;
+                s_negative = -0.0;
+                return s_chainedFirst * 100 + (int)s_chainedWide + (double.IsNegative(s_negative) ? 5000 : 0);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int ResetThenAdded(int input)
+            {
+                s_added = 0;
+                Interlocked.Add(ref s_added, input);
+                return (int)s_added;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe int ResetThenPointedAt(int input)
+            {
+                s_pointedAt = 0;
+                fixed (long* count = &s_pointedAt) *count = input * 2L;
+                return (int)s_pointedAt;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int ResetThenAssigned(int input)
+            {
+                s_assigned = 0;
+                Expression<Func<long>> read = () => s_assigned;
+                Expression.Lambda<Action>(Expression.Assign(read.Body, Expression.Constant(input * 3L))).Compile()();
+                return (int)s_assigned;
+            }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int ByRef()
@@ -169,9 +225,10 @@ public sealed class UnwrittenStaticFieldCorpusTests(CorrectnessTestRunner runner
             "UnwrittenStaticFieldCorpus" + optimization,
             Namespace,
             Source,
-            [.. Enumerable.Range(0, 12)])
+            [.. Enumerable.Range(0, 17)])
         {
             Optimization = optimization,
+            AllowUnsafe = true,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
         });
@@ -184,7 +241,7 @@ public sealed class UnwrittenStaticFieldCorpusTests(CorrectnessTestRunner runner
     public void AnUnwrittenFieldsLoadGoesAndTheProgramReadsTheSame(WasmTarget target)
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileOptimizedSource("UnwrittenStatics" + target, Source);
+        var assembly = assets.CompileOptimizedUnsafeSource("UnwrittenStatics" + target, Source);
 
         var folded = Compile(assets, assembly, target, null);
         var kept = Compile(assets, assembly, target,
@@ -192,7 +249,7 @@ public sealed class UnwrittenStaticFieldCorpusTests(CorrectnessTestRunner runner
 
         Assert.Equal(0, StaticLoads(folded, "Unwritten"));
         Assert.Equal(1, StaticLoads(kept, "Unwritten"));
-        foreach (var input in Enumerable.Range(0, 12))
+        foreach (var input in Enumerable.Range(0, 17))
         {
             Assert.Equal(
                 CompilerTestSupport.ExecuteWithStandardWasiNode(kept.ApplicationModule, assets.Directory, input, target, kept.StaticDataEnd),

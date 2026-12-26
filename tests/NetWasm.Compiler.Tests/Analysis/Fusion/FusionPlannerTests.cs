@@ -21,7 +21,16 @@ public sealed class FusionPlannerTests
     private FusionPlanner Planner(int maximum = 100) => new(new NonFallthroughEntryFinder(), _parts, _parts, _parts, _parts, maximum);
 
     private int[] Plan(int maximum = 100) =>
-        [.. Planner(maximum).Plan(Root, Body(new CilBuilder().New(0).New(1).Return())).Select(static call => call.Call)];
+        [.. Planner(maximum).Plan(Root, Code()).Select(static call => call.Call)];
+
+    // Two objects made, and instructions for the calls to be at, each inlined out of the method its offset names.
+    private static CilMethodBody Code()
+    {
+        var code = new CilBuilder().New(0).New(1);
+        for (var index = 4; index < 20; index++) code.Op(CilOperation.Nop);
+        var body = Body(code.Return());
+        return body with { Instructions = [.. body.Instructions.Select(static call => call with { InlinedFrom = new($"{call.Offset}", null) })] };
+    }
 
     private void Object(int local, params (int Call, int? Size)[] calls)
     {
@@ -38,6 +47,16 @@ public sealed class FusionPlannerTests
 
         Assert.Equal([3, 5, 7], Plan());
         Assert.All(_parts.Measured, static asked => Assert.Same(Root, asked));
+    }
+
+    [Fact]
+    public void EachCallIsMeasuredWithTheMethodsItWasInlinedThrough()
+    {
+        Object(0, (7, 10), (3, 10));
+
+        Plan();
+
+        Assert.Equal(["7", "3"], _parts.Chains.Select(static chain => chain!.Method));
     }
 
     // Two objects passed to one call share it.
@@ -119,6 +138,8 @@ public sealed class FusionPlannerTests
 
         public List<MethodInstanceModel> Measured { get; } = [];
 
+        public List<InlineChain?> Chains { get; } = [];
+
         public bool Searched { get; private set; }
 
         public bool Read { get; private set; }
@@ -138,9 +159,10 @@ public sealed class FusionPlannerTests
         public ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ReplaceableAllocation allocation) =>
             Plans.GetValueOrDefault(allocation.Local);
 
-        public int? Measure(MethodInstanceModel method, ObjectCall call, CliTypeIdentity exactType, int limit)
+        public int? Measure(MethodInstanceModel method, ObjectCall call, InlineChain? chain, CliTypeIdentity exactType, int limit)
         {
             Measured.Add(method);
+            Chains.Add(chain);
             return Sizes[call.Call] is { } size && size <= limit ? size : null;
         }
     }

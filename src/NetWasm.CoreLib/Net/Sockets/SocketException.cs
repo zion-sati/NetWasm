@@ -19,7 +19,7 @@ public class SocketException : Win32Exception
     public SocketException(int errorCode, string? message) : this((SocketError)errorCode, message) { }
     internal SocketException(SocketError errorCode) : this(errorCode, $"Socket error: {errorCode}.") { }
     internal SocketException(SocketError errorCode, string? message) : base((int)errorCode, message) { _errorCode = errorCode; }
-    protected SocketException(SerializationInfo info, StreamingContext context) : base(info, context) { }
+    protected SocketException(SerializationInfo serializationInfo, StreamingContext streamingContext) : base(serializationInfo, streamingContext) { }
     public override string Message => base.Message;
     public SocketError SocketErrorCode => _errorCode;
     public override int ErrorCode => NativeErrorCode;

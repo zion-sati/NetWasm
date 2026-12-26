@@ -30,7 +30,8 @@ internal sealed class EditedMethodFactsDeriver(
         ArgumentNullException.ThrowIfNull(written);
         var analyzed = written.Analyzed;
         if ((_contributions.Find(written, program, request.Inputs, metadata) ?? _foldedReads.Find(analyzed, program.FieldWrites, metadata) ??
-            _evaluations.Find(analyzed, program.EvaluatedMethods)) is { } obstacle)
+            _evaluations.Find(analyzed, program.EvaluatedMethods) ??
+            (analyzed.Undecided is [var undecided, ..] ? $"{undecided} has code only a full compile decides" : null)) is { } obstacle)
         {
             return CutoffFinding<EditedMethodFacts>.Blocked(obstacle);
         }

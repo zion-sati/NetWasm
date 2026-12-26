@@ -47,8 +47,10 @@ public static class FileSystemWasiFunctions
             [Method("unlink-file-at")] = Call(Paths, "unlinkFileAt"),
             [Type(ReadMethod)] = Call(streamsModule, "readFile"),
             [Type("[async-lower][stream-read-0]" + ReadMethod)] = Call(streamsModule, "readFileStream"),
+            [Type("[stream-cancel-read-0]" + ReadMethod)] = Call(streamsModule, "cancelReadStream"),
             [Type("[stream-drop-readable-0]" + ReadMethod)] = Call(streamsModule, "dropReadStream"),
             [Type("[async-lower][future-read-1]" + ReadMethod)] = Call(streamsModule, "readOutcome"),
+            [Type("[future-cancel-read-1]" + ReadMethod)] = Call(streamsModule, "cancelOutcome"),
             [Type("[future-drop-readable-1]" + ReadMethod)] = Call(streamsModule, "dropOutcome"),
             [Type(ListMethod)] = Call(streamsModule, "readDirectory"),
             [Type("[async-lower][stream-read-0]" + ListMethod)] = Call(streamsModule, "readDirectoryStream"),
@@ -60,6 +62,7 @@ public static class FileSystemWasiFunctions
             [Type("[async-lower][stream-write-0]" + WriteMethod)] = Call(streamsModule, "writeFileStream"),
             [Type("[stream-drop-writable-0]" + WriteMethod)] = Call(streamsModule, "endWriteStream"),
             [Type("[async-lower][future-read-1]" + WriteMethod)] = Call(streamsModule, "readOutcome"),
+            [Type("[future-cancel-read-1]" + WriteMethod)] = Call(streamsModule, "cancelOutcome"),
             [Type("[future-drop-readable-1]" + WriteMethod)] = Call(streamsModule, "dropOutcome"),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 

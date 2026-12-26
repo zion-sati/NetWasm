@@ -1875,23 +1875,22 @@ public sealed class SdkRoutingTests
         }
     }
 
-    // LINQ's size-optimized mode follows the optimization preset: O0, None and the unset Debug default (O0) take the
-    // size-optimized iterators, every other preset and the unset Release default (Oz) the speed-optimized ones, and a
-    // project's own setting wins.
+    // Every optimization preset takes the LINQ iterators desktop .NET uses by default, so a query behaves the same at all of
+    // them, and a project's own setting wins.
     [Theory]
-    [InlineData("", "true", "Debug")]
+    [InlineData("", "false", "Debug")]
     [InlineData("", "false")]
     [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", "false", "Debug")]
     [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>Os</NetWasmOptimization>", "false")]
-    [InlineData("<NetWasmOptimization>None</NetWasmOptimization>", "true")]
-    [InlineData("<NetWasmOptimization>O0</NetWasmOptimization>", "true")]
+    [InlineData("<NetWasmOptimization>None</NetWasmOptimization>", "false")]
+    [InlineData("<NetWasmOptimization>O0</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O1</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O2</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O3</NetWasmOptimization>", "false")]
     [InlineData("<NetWasmOptimization>O3</NetWasmOptimization><UseSizeOptimizedLinq>true</UseSizeOptimizedLinq>", "true")]
-    [InlineData("<NetWasmOptimization>O0</NetWasmOptimization><UseSizeOptimizedLinq>false</UseSizeOptimizedLinq>", "false")]
-    public void SizeOptimizedLinqFollowsTheOptimizationPreset(string properties, string expected, string configuration = "Release")
+    [InlineData("<NetWasmOptimization>O0</NetWasmOptimization><UseSizeOptimizedLinq>true</UseSizeOptimizedLinq>", "true")]
+    public void LinqIsDesktopsDefaultAtEveryOptimizationPreset(string properties, string expected, string configuration = "Release")
     {
         using var project = EvaluationProject.Create(
             "<TargetFramework>netwasm0.1</TargetFramework>" + properties,

@@ -70,11 +70,10 @@ member runs on the value the interpreter holds, so a method that changes its
 struct changes that value, as a call on a variable does in compiled code. A
 static field or property, or a constructor, runs its type's initializer first,
 as an ordinary access does. A method that the compiler replaces with code of its
-own at each call, such as `Enum.HasFlag`, is not executable when the tree names
-it directly. `Equals`, `GetHashCode` and `ToString` work on every receiver, enums
-included, and so does such a method when the call goes through an interface. A
-method's parameters can be nullable, and so can its result unless the nullable's
-struct holds a reference.
+own at each call, such as `string.Length`, `Math.Sqrt` or `Enum.HasFlag`, runs
+like any other. `Equals`, `GetHashCode` and `ToString` work on every receiver,
+enums included. A method's parameters can be nullable, and so can its result
+unless the nullable's struct holds a reference.
 
 Extension-method calls use the ordinary static-call expression shape. Their
 formatted expression text therefore uses static-call notation rather than
@@ -97,12 +96,21 @@ The interpreter rejects the following with `NotSupportedException`:
 - lambdas of more than 16 parameters, and by-reference parameters of a lambda or
   of a called method (the latter already when the tree is built);
 - a user-defined operator given without its `MethodInfo`, which the factory
-  would have to find by name (C# passes the method with the tree);
+  would have to find by name (C# passes the method with the tree, except for a
+  conversion between `nint` or `nuint` and another type), and the operators on
+  `nint` and `nuint`;
+- `&&` and `||` over a type with its own `true` and `false` operators;
+- comparing a nullable struct with `null` when the struct has no `==` operator
+  (use `HasValue`);
 - assignment to a constant or a read-only field;
 - `New(Type)` of a class whose `Type` is only known at run time, which needs a constructor lookup;
-- members the compiler implements itself, such as `string.Length`, and constant (literal) fields read as fields;
+- constant (literal) fields read as fields, and constructors of `string`, `nint`,
+  `nuint` and nullable types;
+- a method group turned into a delegate, and adding or removing delegates with
+  `+` and `-`;
 - calls of a method that returns a nullable of a struct that holds a reference;
-- multidimensional `NewArrayBounds`;
+- creating a multidimensional array or reading an element of one, as in
+  `grid[n, 1]`;
 - by-reference-like, pointer, function-pointer and open value shapes; and
 - expression node families not listed in the executable table.
 

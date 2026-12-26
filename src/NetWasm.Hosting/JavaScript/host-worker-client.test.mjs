@@ -187,7 +187,7 @@ test("a client keeps its worker's file mounts until it ends", async () => {
   const client = await opened();
   const mounted = fileMounts.mount("/a", "blob");
   await turn();
-  assert.deepEqual(sent, [{ kind: "files", id: 1, name: "mount", parameters: ["/a", "blob"] }]);
+  assert.deepEqual(sent, [{ kind: "files", id: 1, name: "mount", parameters: ["/a", "blob", undefined] }]);
   say({ kind: "result", id: 1 });
   await mounted;
   client.terminate();

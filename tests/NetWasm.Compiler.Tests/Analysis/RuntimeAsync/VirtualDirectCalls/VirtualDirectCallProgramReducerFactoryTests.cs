@@ -24,8 +24,7 @@ public sealed class VirtualDirectCallProgramReducerFactoryTests
         var ordinary = Method(11, "Ordinary");
         var declaration = Method(13, "Declared");
         var caller = Caller(_runtime, 20, declaration, Await(_runtime, "SuspendVirtual"));
-        var reducer = VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new FixtureDelegates(), new FixtureIntrinsics(),
-            UnrecordedProgramFacts.Instance);
+        var reducer = VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new FixtureDelegates(), new FixtureIntrinsics());
 
         var result = reducer.Reduce(Program([caller, Managed(lowered), Managed(ordinary)], Site(caller, declaration, lowered, ordinary)),
             ReachabilityRoots.Empty);
@@ -40,12 +39,10 @@ public sealed class VirtualDirectCallProgramReducerFactoryTests
     {
         var delegates = new FixtureDelegates();
         var intrinsics = new FixtureIntrinsics();
-        var facts = UnrecordedProgramFacts.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(null!, _runtime, delegates, intrinsics, facts));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, null!, delegates, intrinsics, facts));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, null!, intrinsics, facts));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, delegates, null!, facts));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, delegates, intrinsics, null!));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(null!, _runtime, delegates, intrinsics));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, null!, delegates, intrinsics));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, null!, intrinsics));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, delegates, null!));
     }
 }

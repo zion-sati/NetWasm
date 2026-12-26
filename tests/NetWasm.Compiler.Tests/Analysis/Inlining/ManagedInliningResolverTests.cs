@@ -2158,7 +2158,10 @@ public sealed class ManagedInliningResolverTests
 
     // Origins that know no producer: the walk back alone finds an address.
     private static readonly IJoinedLocalAddressesFactory NoAddresses = new JoinedLocalAddressesFactory(new GivenOrigins(null));
-    private static readonly IInlinedCopyCounter Copies = new InlineChainCopyCounter();
+    private static readonly IInlinedCopyCounter Copies = new InlineChainCopyCounter(
+        new NetWasm.Compiler.Analysis.Inlining.GrowingRecursion.GrownCopyDetector(
+            new NetWasm.Compiler.Analysis.GenericCycles.InstantiationGrowthDetector(),
+            new NetWasm.Compiler.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReader(new Fixture())));
     private static readonly ISelfTailCallFinder NoTailCalls = new TailCallsAt([]);
     private static readonly ICompilerHandledCallClassifier Handled = new CompilerHandledCallClassifier(new Fixture());
     private static readonly IInPlaceReceiverDecider InPlace = new InPlaceReceiverDecider();

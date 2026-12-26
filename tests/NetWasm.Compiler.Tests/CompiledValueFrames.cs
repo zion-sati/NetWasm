@@ -35,7 +35,7 @@ internal static class CompiledValueFrames
             new CilTypeOperandResolver(identities), identities,
             new ArgumentTypeResolver(types), new ArgumentSignatureTypeResolver(identities),
             new DirectValueLoadSelector(
-                new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+                new FrameAddressTracer(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
                 new PendingWriteFinder()),
             new TransientAggregatePromotionPlanner(
                 methods, new RuntimeIntrinsicRegistry(

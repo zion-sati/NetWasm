@@ -56,7 +56,8 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             var data = new TheoryData<bool, bool, CliValueKind>();
             foreach (var memory64 in new[] { false, true })
                 foreach (var dispatch in new[] { false, true })
-                    foreach (var kind in new[] { CliValueKind.I4, CliValueKind.I8, CliValueKind.F4, CliValueKind.F8 })
+                    foreach (var kind in new[] { CliValueKind.I4, CliValueKind.I8, CliValueKind.F4, CliValueKind.F8,
+                        CliValueKind.NativeInt, CliValueKind.V128 })
                         data.Add(memory64, dispatch, kind);
             return data;
         }
@@ -208,7 +209,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             foreach (var memory64 in new[] { false, true })
                 foreach (var isField in new[] { false, true })
                     foreach (var kind in new[] { CliValueKind.ManagedReference, CliValueKind.I4,
-                CliValueKind.I8, CliValueKind.F4, CliValueKind.F8 })
+                CliValueKind.I8, CliValueKind.F4, CliValueKind.F8, CliValueKind.NativeInt, CliValueKind.V128 })
                         data.Add(memory64, isField, kind);
             return data;
         }
@@ -299,7 +300,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Equal(readField ? null : method, fixture.Layouts.MethodDescriptorRequest);
         Assert.Equal(readField ? field : null, fixture.Layouts.FieldDescriptorRequest);
         var producer = readField
-            ? fixture.Code.Single(i => i.Operand?.Offset == 52)
+            ? fixture.Code.Single(i => MemoryOffset(i) == 52)
             : fixture.Code.Single(i => i.Opcode == WasmOpcodes.Call && i.Operand!.UnsignedValue == 71);
         if (readField)
             Assert.Equal(LoadOpcode(kind, memory64), producer.Opcode);
@@ -308,6 +309,8 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         {
             CliValueKind.ManagedReference => request.Local(0, kind),
             CliValueKind.I4 or CliValueKind.F4 => request.Instruction.Context.NumericTemporaryI4,
+            CliValueKind.NativeInt when !memory64 => request.Instruction.Context.NumericTemporaryI4,
+            CliValueKind.V128 => request.Instruction.Context.VectorScratch.Value,
             _ => request.Instruction.Context.NumericTemporaryI8,
         };
         var floating = kind is CliValueKind.F4 or CliValueKind.F8;
@@ -358,8 +361,8 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             Assert.Equal(kind == CliValueKind.F4 ? WasmOpcodes.F32ReinterpretI32 : WasmOpcodes.F64ReinterpretI64,
                 fixture.Code[allocation + 11].Opcode);
         var store = fixture.Code[^5];
-        Assert.Equal(StoreOpcode(kind), store.Opcode);
-        Assert.Equal(0u, store.Operand!.Offset);
+        Assert.Equal(StoreOpcode(kind, memory64), store.Opcode);
+        Assert.Equal(0u, MemoryOffset(store));
     }
 
     [Theory]
@@ -709,7 +712,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
 
     // Void results produce null and structs are boxed; other kinds have no box here.
     [Theory]
-    [InlineData(CliValueKind.NativeInt)]
+    [InlineData(CliValueKind.Unknown)]
     [InlineData(CliValueKind.ManagedAddress)]
     public void EmitRejectsUnpreservableResultWithRuntimeContract(CliValueKind kind)
     {
@@ -747,7 +750,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
                 owner,
                 isStatic: false,
                 parameters: [
-                    CliTypeIdentity.FromStackKind(CliValueKind.NativeInt),
+                    CliTypeIdentity.FromStackKind(CliValueKind.Unknown),
                 ]),
             1 => TypedMethod(
                 "StaticVirtual",
@@ -837,7 +840,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
     {
         // A contradictory key, a constant (which has no storage), and a field type with no box.
         var fixture = new ExpressionIntrinsicEmissionFixture(false);
-        var fieldType = CliTypeIdentity.FromStackKind(defect == 2 ? CliValueKind.NativeInt : CliValueKind.I4);
+        var fieldType = CliTypeIdentity.FromStackKind(defect == 2 ? CliValueKind.Unknown : CliValueKind.I4);
         var field = new FieldInstanceModel(
             new FieldDefinitionModel(
                 new(EmitterTestSupport.Assembly, 0x04000021),
@@ -941,15 +944,22 @@ public sealed class MemberExecutionIntrinsicEmitterTests
 
     private static byte LoadOpcode(CliValueKind kind, bool memory64) => kind switch
     {
-        CliValueKind.ManagedReference => memory64 ? WasmOpcodes.I64Load : WasmOpcodes.I32Load,
+        CliValueKind.ManagedReference or CliValueKind.NativeInt => memory64 ? WasmOpcodes.I64Load : WasmOpcodes.I32Load,
+        CliValueKind.V128 => WasmOpcodes.SimdPrefixed,
         CliValueKind.I8 => WasmOpcodes.I64Load,
         CliValueKind.F4 => WasmOpcodes.F32Load,
         CliValueKind.F8 => WasmOpcodes.F64Load,
         _ => WasmOpcodes.I32Load,
     };
 
-    private static byte StoreOpcode(CliValueKind kind) => kind switch
+    // A vector access has its own opcode before the alignment and the offset.
+    private static uint? MemoryOffset(WasmInstruction instruction) =>
+        instruction.Opcode == WasmOpcodes.SimdPrefixed ? instruction.Operand!.Third : instruction.Operand?.Offset;
+
+    private static byte StoreOpcode(CliValueKind kind, bool memory64) => kind switch
     {
+        CliValueKind.NativeInt when memory64 => WasmOpcodes.I64Store,
+        CliValueKind.V128 => WasmOpcodes.SimdPrefixed,
         CliValueKind.I8 => WasmOpcodes.I64Store,
         CliValueKind.F4 => WasmOpcodes.F32Store,
         CliValueKind.F8 => WasmOpcodes.F64Store,

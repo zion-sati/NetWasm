@@ -9,9 +9,16 @@ using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
+// A constructed method, by its instance's canonical name.
 internal readonly record struct StackTraceConstructedMethod(
-    string Name,
+    string Instance,
     EntityKey DefinitionKey);
+
+// The name is what a stack trace calls it: its definition's, which its other instances share.
+internal readonly record struct NamedConstructedMethod(
+    string Instance,
+    EntityKey DefinitionKey,
+    string Name);
 
 internal sealed record StackTraceMethodPlan(
     IReadOnlyDictionary<EntityKey, int> DirectMethodIds,

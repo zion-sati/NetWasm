@@ -50,6 +50,7 @@ internal sealed class EditedMethodAnalyzerFactory(
             intrinsics.Create(formatter, metadata.Methods, preparation.OptimizationSettings.RelaxedSimd),
             preparation.OptimizationSettings,
             preparation.World,
+            preparation.CollectorHasGenerations,
             preparation.InliningExcludedMethods), methods, instances);
     }
 }

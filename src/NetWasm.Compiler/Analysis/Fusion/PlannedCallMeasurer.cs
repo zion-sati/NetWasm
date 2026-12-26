@@ -15,20 +15,21 @@ internal sealed class PlannedCallMeasurer(IManagedInliningResolver resolver, IPa
     private readonly IManagedInliningResolver _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
     private readonly IParameterUseSummarizer _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
 
-    public int? Measure(MethodInstanceModel method, ObjectCall call, CliTypeIdentity exactType, int limit)
+    public int? Measure(MethodInstanceModel method, ObjectCall call, InlineChain? chain, CliTypeIdentity exactType, int limit)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(exactType);
         if ((call.Opens ? [] : _summarizer.Summarize(call.Method, call.Argument, exactType)?.Calls) is not { } calls ||
-            _resolver.Resolve(new(method, new(0, 1, call.Operation, new CilOperand.MethodInstance(call.Method))) { Planned = true })
+            _resolver.Resolve(new(method, new(0, 1, call.Operation, new CilOperand.MethodInstance(call.Method)) { InlinedFrom = chain }) { Planned = true })
                 is not { } plan)
         {
             return null;
         }
         var instructions = plan.Instructions;
+        var inner = InlineChain.Of(call.Method, chain);
         foreach (var passed in calls)
         {
-            if (instructions > limit || Measure(method, passed, exactType, limit - instructions) is not { } more) return null;
+            if (instructions > limit || Measure(method, passed, inner, exactType, limit - instructions) is not { } more) return null;
             instructions += more;
         }
         return instructions <= limit ? instructions : null;

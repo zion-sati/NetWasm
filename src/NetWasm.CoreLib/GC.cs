@@ -176,14 +176,10 @@ public static partial class GC
     /// Returns the generation of an object: the oldest once it has survived a collection, for a collector with
     /// generations, and 0 otherwise.
     /// </summary>
-    public static int GetGeneration(object? value)
+    public static int GetGeneration(object obj)
     {
-        if (value is null)
-        {
-            throw new ArgumentNullException(nameof(value));
-        }
-
-        return HasGenerations ? GCGenerationRuntime.Of(value) : 0;
+        ArgumentNullException.ThrowIfNull(obj);
+        return HasGenerations ? GCGenerationRuntime.Of(obj) : 0;
     }
 
     /// <summary>Returns the generation of a weak-reference wrapper.</summary>
@@ -203,7 +199,7 @@ public static partial class GC
     /// <summary>Preserves an object reference through the call site.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     [Intrinsic]
-    public static void KeepAlive(object? value)
+    public static void KeepAlive(object? obj)
     {
         // The call itself is the liveness boundary. There is no additional
         // runtime work required by the single-threaded collector.

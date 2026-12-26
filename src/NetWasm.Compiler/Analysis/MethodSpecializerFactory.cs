@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Analysis.ConstrainedCalls;
 using NetWasm.Compiler.Analysis.LoopInvariantFields;
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Constants;
@@ -176,7 +177,7 @@ internal sealed class MethodSpecializerFactory(
             new ParameterlessNewExpressionRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols, types),
             new ResourceManagerTypeSourceRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 new Symbols.RuntimeTypeNameReader()),
-            new IntrinsicCallRewriter(calledMethods, symbols),
+            new IntrinsicCallRewriter(calledMethods, symbols, nullableTypes, new ConstrainedCallBoxer()),
             new TypeEqualityOperatorRewriter(calledMethods, symbols),
             new DelegateInvokeMethodTokenRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols),
             new DelegateDynamicInvokeCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,

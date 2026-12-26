@@ -28,24 +28,14 @@ namespace System.Threading
 
         public bool IsWaitNotificationRequired() => _requireWaitNotification;
 
-        public virtual void Send(SendOrPostCallback callback, object? state)
+        public virtual void Send(SendOrPostCallback d, object? state)
         {
-            if (callback == null)
-            {
-                throw new ArgumentNullException();
-            }
-
-            callback(state);
+            d(state);
         }
 
-        public virtual void Post(SendOrPostCallback callback, object? state)
+        public virtual void Post(SendOrPostCallback d, object? state)
         {
-            if (callback == null)
-            {
-                throw new ArgumentNullException();
-            }
-
-            new PostedCallback(callback, state).Schedule();
+            new PostedCallback(d, state).Schedule();
         }
 
         public virtual void OperationStarted()
@@ -68,10 +58,10 @@ namespace System.Threading
             return WaitHandle.WaitMultipleIgnoringSyncContext(waitHandles, waitAll, millisecondsTimeout);
         }
 
-        public static void SetSynchronizationContext(SynchronizationContext? context)
+        public static void SetSynchronizationContext(SynchronizationContext? syncContext)
         {
             AmbientContextChanges.Made = true;
-            s_current = context;
+            s_current = syncContext;
         }
 
         // Puts back a context the runtime saved, which is no change the program makes (AmbientContextChanges).

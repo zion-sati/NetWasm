@@ -432,6 +432,31 @@ The useful result is granularity: choosing a different JSON workload retains
 a different closure. Adding a package reference alone is not the same thing
 as exercising every implementation in it.
 
+### Many types in a JSON context
+
+NetWasm compiles generic code separately for each type, and `System.Text.Json`
+needs a lot of it for every type in a `JsonSerializerContext`: its converters,
+property infos and type infos. In one application with 325 such types it was about
+half of all methods. It adds to the build time as well as to the module, most of
+all in a `Debug` build.
+
+- List only the types you serialize. Each `[JsonSerializable]` type also brings
+  in the types of its properties.
+- Set `NetWasmOptimizerMergeSimilarFunctions=true` for a release build. It makes
+  the module much smaller before compression and changes less after it. It has no
+  effect at `O0`, and needs a [host with typed function references](sdk-quickstart.md).
+- For the few types that matter most, read and write them yourself with
+  `Utf8JsonReader` and `Utf8JsonWriter`. Their code is not generic, so all types
+  share it.
+
+Component sizes of a generated program, NetWasm 0.18.0 at `Oz`:
+
+| Types in the context | Merging off | Merging on | Off, Brotli 11 | On, Brotli 11 |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 | 1,881,756 | 1,203,417 | 260,674 | 260,873 |
+| 60 | 4,056,637 | 1,838,978 | 327,620 | 319,849 |
+| 325 | 23,621,650 | 5,167,782 | 737,616 | 667,489 |
+
 ## Optional data and diagnostics
 
 Timezone data is an explicit deployment sidecar rather than an embedded

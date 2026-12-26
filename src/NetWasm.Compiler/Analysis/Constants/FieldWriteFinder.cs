@@ -9,16 +9,17 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 // Which instructions write a field, static or instance: a store, or its address taken for anything but an immediate
 // pop (which only runs a static field's owner's static constructor, or checks an instance field's object for null).
-// A store of a null or an int32 0 pushed right before it (past nops, volatile. and unaligned.), where no branch enters
-// between the push and the store, writes the default a field starts with: if every store to a field is one, the field
-// holds its default in every object, and if one is not, that one is the write. So a flag reset to false where it is
+// A store of a null or a zero, where no branch enters between the constant's load and the store, writes the default a
+// field starts with: if every store to a field is one, the field holds its default in every object, and if one is not,
+// that one is the write. So a flag reset to false where it is
 // read (System.Text.Json's pending type classifier) is not written by the reset. A field with initial data is no
 // unwritten field's to fold (UnwrittenStaticFieldProgramReducer keeps its loads).
 // The unwritten-field folds fold the loads of fields no reachable instruction writes, and a method's contribution
 // records the fields it writes, so an edit that adds or removes a write is not served from the last compile.
-internal sealed class FieldWriteFinder(IControlTargetFinder targets) : IFieldWriteFinder
+internal sealed class FieldWriteFinder(IControlTargetFinder targets, IStoredValueFinder storedValues) : IFieldWriteFinder
 {
     private readonly IControlTargetFinder _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IStoredValueFinder _storedValues = storedValues ?? throw new ArgumentNullException(nameof(storedValues));
 
     public IReadOnlyList<int> Find(CilMethodBody body)
     {
@@ -47,13 +48,7 @@ internal sealed class FieldWriteFinder(IControlTargetFinder targets) : IFieldWri
     private bool StoresDefault(CilMethodBody body, int store, ref IReadOnlySet<int>? entered)
     {
         var instructions = body.Instructions;
-        var value = store - 1;
-        while (value >= 0 && instructions[value].Operation is CilOperation.Nop or CilOperation.Volatile or CilOperation.Unaligned) value--;
-        if (value < 0 || instructions[value] is not ({ Operation: CilOperation.LoadNull } or
-            { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 0 } }))
-        {
-            return false;
-        }
+        if (_storedValues.Find(instructions, store) is not { } value || !ZeroConstants.Loads(instructions[value])) return false;
 
         entered ??= _targets.Find(body);
         for (var after = value + 1; after <= store; after++)

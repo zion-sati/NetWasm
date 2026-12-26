@@ -102,24 +102,20 @@ internal sealed class MemberResultBoxEmitter(
     }
 
     // Keeps the value in a temporary while the box is allocated; floating values keep their bits.
-    private static int PreserveResult(
+    private int PreserveResult(
         RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code,
         CliValueKind kind)
     {
-        int local;
-        if (kind == CliValueKind.ManagedReference)
+        var context = request.Instruction.Context;
+        var local = kind switch
         {
-            local = request.Local(0, kind);
-        }
-        else if (kind is CliValueKind.I4 or CliValueKind.F4)
-        {
-            local = request.Instruction.Context.NumericTemporaryI4;
-        }
-        else
-        {
-            local = request.Instruction.Context.NumericTemporaryI8;
-        }
+            CliValueKind.ManagedReference => request.Local(0, kind),
+            CliValueKind.I4 or CliValueKind.F4 => context.NumericTemporaryI4,
+            CliValueKind.NativeInt when !_layouts.Target.UsesMemory64 => context.NumericTemporaryI4,
+            CliValueKind.V128 => context.VectorScratch.Value,
+            _ => context.NumericTemporaryI8,
+        };
         if (kind == CliValueKind.F4)
         {
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32ReinterpretF32));

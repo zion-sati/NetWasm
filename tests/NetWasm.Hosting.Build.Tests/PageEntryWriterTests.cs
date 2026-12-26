@@ -170,10 +170,11 @@ public sealed partial class PageEntryWriterTests
         Assert.Contains(startsDownloads
             ? "return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, files })));"
             : "return openPage(Object.freeze({ exports, options, files }));", source, StringComparison.Ordinal);
-        string[] downloads = ["const page = import(\"./netwasm.page.mjs\");\npage.catch(() => {});\n", "  link.rel = \"modulepreload\";",
-            "  link.href = new URL(\"./netwasm.page.mjs\", import.meta.url).href;", "for (const path of [\"App.wasm\",\"tz/zones.bin\"]) {",
+        string[] downloads = ["const page = import(\"./netwasm.page.mjs\");\npage.catch(() => {});\n", "for (const path of [\"App.wasm\",\"tz/zones.bin\"]) {",
             "  prefetched.set(url, response);"];
         Assert.All(downloads, line => Assert.Equal(startsDownloads, source.Contains(line, StringComparison.Ordinal)));
+        // With a link that preloads the bundle, WebKit takes an old one from its cache after a reload.
+        Assert.DoesNotContain("modulepreload", source, StringComparison.Ordinal);
         Assert.NotEqual(startsDownloads, source.StartsWith("import { openPage } from ", StringComparison.Ordinal));
         Assert.DoesNotContain("mount", source, StringComparison.Ordinal);
         Assert.DoesNotContain("deployment.json", source, StringComparison.Ordinal);

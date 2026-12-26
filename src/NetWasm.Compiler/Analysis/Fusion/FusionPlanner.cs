@@ -39,7 +39,7 @@ internal sealed class FusionPlanner(
         foreach (var allocation in allocations)
         {
             if (_objects.Plan(facts, allocation) is not { IsDefaultOrEmpty: false } calls ||
-                Measured(method, calls, allocation.Type, left) is not { } instructions)
+                Measured(method, body, calls, allocation.Type, left) is not { } instructions)
             {
                 continue;
             }
@@ -49,12 +49,12 @@ internal sealed class FusionPlanner(
         return [.. planned.Values.OrderBy(static call => call.Call)];
     }
 
-    private int? Measured(MethodInstanceModel method, ImmutableArray<ObjectCall> calls, CliTypeIdentity type, int limit)
+    private int? Measured(MethodInstanceModel method, CilMethodBody body, ImmutableArray<ObjectCall> calls, CliTypeIdentity type, int limit)
     {
         var instructions = 0;
         foreach (var call in calls)
         {
-            if (_measurer.Measure(method, call, type, limit - instructions) is not { } more) return null;
+            if (_measurer.Measure(method, call, body.Instructions[call.Call].InlinedFrom, type, limit - instructions) is not { } more) return null;
             instructions += more;
         }
         return instructions;

@@ -369,8 +369,15 @@ internal sealed class ValueFrameLayoutPlanner(
                 };
                 if (fieldType.StackKind == CliValueKind.ValueType)
                 {
-                    ReserveResult(fieldType, instruction,
-                        consumed: instruction.Operation == CilOperation.LoadField ? 1 : 0);
+                    if (directValueCandidates.Contains(instruction.Offset))
+                    {
+                        directValueLoads.Add(instruction.Offset);
+                    }
+                    else
+                    {
+                        ReserveResult(fieldType, instruction,
+                            consumed: instruction.Operation == CilOperation.LoadField ? 1 : 0);
+                    }
                 }
                 continue;
             }

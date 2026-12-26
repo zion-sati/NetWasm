@@ -21,7 +21,7 @@ public sealed class FullCompileSymbolNumbererTests
     {
         var numbered = Number(Sources((A, Lines((4, 3), (8, 0)))), A, B, new(A.Assembly, 0x06000009));
 
-        Assert.Equal(["A", "B", "L", "G<int>"], numbered.Symbols.Take(4).Select(symbol => symbol.Name));
+        Assert.Equal(["A", "B", "L", "G"], numbered.Symbols.Take(4).Select(symbol => symbol.Name));
         Assert.Equal([Traced(1), Traced(2)], numbered.EditedLocations.Keys.OrderBy(method => method.Number.Value));
         Assert.Equal([4, 8], LocationsOf(numbered, 1).Value.Select(location => location.Offset));
         Assert.False(LocationsOf(numbered, 2).Found);

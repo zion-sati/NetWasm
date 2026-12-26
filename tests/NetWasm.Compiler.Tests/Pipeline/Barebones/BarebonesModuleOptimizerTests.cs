@@ -12,7 +12,12 @@ namespace NetWasm.Compiler.Tests.Pipeline.Barebones;
 
 public sealed class BarebonesModuleOptimizerTests
 {
-    private static readonly WasmOptimizationSettings Settings = EmissionFixtures.Settings() with { Converge = true, RelaxedSimd = true };
+    private static readonly WasmOptimizationSettings Settings = EmissionFixtures.Settings() with
+    {
+        Converge = true,
+        RelaxedSimd = true,
+        LoopValueHolding = LoopValueHoldingPolicy.InnermostLoops,
+    };
 
     private readonly StageCapabilities _capabilities = new();
 
@@ -42,9 +47,18 @@ public sealed class BarebonesModuleOptimizerTests
         var arguments = _capabilities.ArgumentsOf<IComponentCoreModuleOptimizer>();
         Assert.Equal([Path.Combine("work", "linked.wasm"), optimized], arguments[..2]);
         Assert.Equal(width, Assert.IsType<ComponentTarget>(arguments[2]).Width);
-        Assert.Equal([Settings.BackendPreset, true, false, false, false, Settings.LoopBranchLayout, Settings.CommutativeOperandOrder, true], arguments[3..]);
+        Assert.Equal([Settings.BackendPreset, true, false, false, false, Settings.LoopBranchLayout, Settings.CommutativeOperandOrder, LoopValueHoldingPolicy.InnermostLoopsKeepingTraps, true], arguments[3..]);
         Assert.Equal([optimized], _capabilities.ArgumentsOf<IByteFileReader>());
         Assert.Equal(typeof(IDirectoryDeleter), _capabilities.Calls[^1].Capability);
+    }
+
+    // A module whose settings hold no loop's value keeps its loads.
+    [Fact]
+    public void ADisabledHoldingStaysDisabled()
+    {
+        Optimizer(Settings with { LoopValueHolding = LoopValueHoldingPolicy.Disabled }).Optimize([1], EmissionFixtures.Options);
+
+        Assert.Contains(LoopValueHoldingPolicy.Disabled, _capabilities.ArgumentsOf<IComponentCoreModuleOptimizer>());
     }
 
     [Fact]
@@ -62,8 +76,8 @@ public sealed class BarebonesModuleOptimizerTests
         Assert.Throws<ArgumentNullException>("options", () => Optimizer().Optimize([1], null!));
     }
 
-    private BarebonesModuleOptimizer Optimizer() => new(
-        _capabilities.Of<IWasmOptimizationSettingsResolver>(Settings),
+    private BarebonesModuleOptimizer Optimizer(WasmOptimizationSettings? settings = null) => new(
+        _capabilities.Of<IWasmOptimizationSettingsResolver>(settings ?? Settings),
         _capabilities.Of<IComponentPackageWorkspaceFactory>(new ComponentPackageWorkspace(_capabilities.Of<IDirectoryDeleter>(), "work",
             Path.Combine("work", "linked.wasm"), Path.Combine("work", "embedded.wasm"), Path.Combine("work", "component-unstripped.wasm"),
             Path.Combine("work", "component.wasm"))),

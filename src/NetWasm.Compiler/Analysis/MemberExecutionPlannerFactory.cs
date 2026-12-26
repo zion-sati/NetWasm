@@ -12,7 +12,6 @@ internal static class MemberExecutionPlannerFactory
 {
     public static MemberExecutionPlanner Create(
         IMemberExecutionDemandClassifier demands,
-        IRuntimeIntrinsicRegistry intrinsics,
         IDelegateTypeRecognizer delegateTypes,
         ITypeFinder typeFinder,
         IMethodRepository methods,
@@ -30,7 +29,7 @@ internal static class MemberExecutionPlannerFactory
         return new(
             demands,
             new MemberMethodSupportChecker(
-                intrinsics, delegateTypes, parameters, new ConstructibleTypeChecker(structs, typeDefinitions),
+                delegateTypes, parameters, new ConstructibleTypeChecker(structs, typeDefinitions),
                 new SupportedReceiverChecker(owners, parameters, nullableTypes), results),
             new MemberFieldSupportChecker(owners, parameters),
             new DelegateInvokeSupportChecker(delegateTypes, nullableTypes),

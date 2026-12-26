@@ -64,7 +64,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new(
             Instance(caller, declaringType),
@@ -107,7 +108,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         Assert.Throws<InvalidOperationException>(() => analyzer.Analyze(new(
             Instance(caller, declaringType),
@@ -142,7 +144,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         Assert.Throws<InvalidOperationException>(() => analyzer.Analyze(new(
             Instance(caller, declaringType),
@@ -188,7 +191,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new(
             Instance(caller, declaringType),
@@ -227,7 +231,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var exception = Assert.Throws<CompilerException>(() => analyzer.Analyze(new(
             Instance(caller, declaringType),
@@ -272,7 +277,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(callerInstance, body));
 
@@ -319,7 +325,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             new MethodInstanceModel(method, CliTypeIdentity.Primitive(
@@ -352,7 +359,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, nullable),
@@ -386,7 +394,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, CliTypeIdentity.Named(
@@ -426,7 +435,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, CliTypeIdentity.Named(
@@ -460,7 +470,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, CliTypeIdentity.Named(
@@ -493,7 +504,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, CliTypeIdentity.Named(
@@ -529,7 +541,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, CliTypeIdentity.Named(
@@ -568,7 +581,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, CliTypeIdentity.Named(
@@ -581,6 +595,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
                     new EntityKey(assembly, 36)))])));
 
         Assert.Contains(runtimeType, result.RuntimeTypes);
+        Assert.Equal([runtimeType], result.TypeObjects);
         Assert.Contains(runtimeType, result.ConstructedTypes);
         Assert.Empty(result.Entities);
     }
@@ -641,7 +656,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
         return analyzer.Analyze(new(Instance(method, type), new CilMethodBody(method, 1, [], [Instruction(0, operation, operand)])));
     }
 
@@ -666,7 +682,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var constrained = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, declaringType),
@@ -691,6 +708,7 @@ public sealed class ReachabilityInstructionAnalyzerTests
 
         Assert.Contains(constrainedType, constrained.RuntimeTypes);
         Assert.DoesNotContain(constrainedType, ordinary.RuntimeTypes);
+        Assert.Contains(constrainedType, constrained.TypeObjects);
         Assert.NotEmpty(constrained.Types);
         Assert.NotEmpty(constrained.AllocatedTypes);
     }
@@ -717,7 +735,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, ordinary),
@@ -732,11 +751,14 @@ public sealed class ReachabilityInstructionAnalyzerTests
                         new CilOperand.TypeIdentity(ordinary)),
                     Instruction(2, CilOperation.DefaultValue,
                         new CilOperand.TypeIdentity(array)),
+                    Instruction(3, CilOperation.Box,
+                        new CilOperand.TypeIdentity(element)),
                 ])));
 
         Assert.Contains(array, result.AllocatedTypes);
         Assert.Contains(array, result.RuntimeTypes);
         Assert.Contains(ordinary, result.RuntimeTypes);
+        Assert.Equal([element], result.TypeObjects);
     }
 
     [Fact]
@@ -798,7 +820,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, declaringType), body));
@@ -842,7 +865,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, delegateType),
@@ -882,7 +906,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
             new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()),
-            new ValueTypeEqualsIntrinsics(equals.Definition.Key));
+            new ValueTypeEqualsIntrinsics(equals.Definition.Key),
+            new OperandTypeObjectClassifier());
         CilInstruction[] instructions = constrained
             ? [Instruction(0, CilOperation.Constrained, new CilOperand.TypeIdentity(point)),
                Instruction(1, CilOperation.Call, new CilOperand.Entity(equals.Definition.Key))]
@@ -938,7 +963,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, declaringType),
@@ -983,7 +1009,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = ((IReachabilityInstructionAnalyzer)analyzer).Analyze(
             new ReachabilityInstructionRequest(caller,
@@ -1031,7 +1058,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(method, declaringType),
@@ -1059,7 +1087,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 #pragma warning restore CA1859
         var request = new ReachabilityInstructionRequest(
             Instance(method, declaringType),
@@ -1121,7 +1150,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(caller, declaringType),
@@ -1155,7 +1185,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(caller, declaringType),
@@ -1212,7 +1243,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(caller, callerType),
@@ -1271,7 +1303,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var result = analyzer.Analyze(new ReachabilityInstructionRequest(
             Instance(caller, callerType),
@@ -1308,7 +1341,8 @@ public sealed class ReachabilityInstructionAnalyzerTests
             new NullableTypeResolver(),
             new ManagedCallSiteFactory(new ManagedMethodIdentityFactory()),
             new NativeCallbackDeclarationValidator(),
-            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics());
+            new DispatchReceiverBoundResolver(new UnusedTypeOperandResolver(), new NullableTypeResolver()), new NoIntrinsics(),
+            new OperandTypeObjectClassifier());
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             analyzer.Analyze(new ReachabilityInstructionRequest(

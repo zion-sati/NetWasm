@@ -16,6 +16,7 @@ public sealed class HttpWasiFunctionWriterTests
     [Theory]
     [InlineData(Client, Send, "send(http)")]
     [InlineData(Types, "fields_drop", "dropResource(http)")]
+    [InlineData(Types, "request-options_drop", "dropResource(http)")]
     [InlineData("cm64p2|wasi:http/types@0.3", "[static]request.new", "createRequest(http)")]
     [InlineData(Types, "[method]response.get-status-code", "getStatusCode(http)")]
     [InlineData(Lowered, "[async-lower][stream-read-0][static]request.new", "http.streams.read")]

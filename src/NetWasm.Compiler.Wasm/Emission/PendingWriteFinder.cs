@@ -10,15 +10,16 @@ namespace NetWasm.Compiler.Wasm.Emission;
 
 internal interface IPendingWriteFinder
 {
-    // The positions of the values waiting on the stack (each the load that read it: a local's, an argument's or an array
-    // element's; an address of a local or argument, or null, waits for nothing) that a write through the address
-    // `target` pushed may change. A null target is an address the stack walk cannot name, or a call's writes.
+    // The positions of the values waiting on the stack (each the load that read it, of a local, an argument or memory, or
+    // null, which waits for nothing) that a write may change. The target is the stloc or starg that writes, or the ldloca
+    // or ldarga that pushed the address written through. A null target is an address of no slot known, or a call's writes.
     ImmutableArray<int> Find(EscapingSlots escaping, CilInstruction? target, IReadOnlyList<CilInstruction?> waiting);
 }
 
-// A local's or argument's own address writes only that slot. Any other address came from a slot whose address escapes,
-// from memory, or from an earlier block, so it may write an escaping slot or any array element; a value pushed in this
-// block above an earlier block's address is taken by the store before the write.
+// A store to a local or argument, or through its own address, writes only that slot, which a value read through a
+// reference (a field's or an object's) may lie in once an address of the slot escapes. Any other address came from a slot
+// whose address escapes, from memory, or from an earlier block, so it may write an escaping slot or anything in memory; a
+// value pushed in this block above an earlier block's address is taken by the store before the write.
 internal sealed class PendingWriteFinder : IPendingWriteFinder
 {
     public ImmutableArray<int> Find(EscapingSlots escaping, CilInstruction? target, IReadOnlyList<CilInstruction?> waiting)
@@ -28,9 +29,7 @@ internal sealed class PendingWriteFinder : IPendingWriteFinder
         var changed = ImmutableArray.CreateBuilder<int>();
         for (var position = 0; position < waiting.Count; position++)
         {
-            if (waiting[position] is { } value &&
-                value.Operation is CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadArrayElement &&
-                MayChange(escaping, target, value))
+            if (waiting[position] is { } value && MayChange(escaping, target, value))
             {
                 changed.Add(position);
             }
@@ -38,12 +37,19 @@ internal sealed class PendingWriteFinder : IPendingWriteFinder
         return changed.ToImmutable();
     }
 
-    private static bool MayChange(EscapingSlots escaping, CilInstruction? target, CilInstruction value) => target switch
+    private static bool MayChange(EscapingSlots escaping, CilInstruction? target, CilInstruction value) => value.Operation switch
     {
-        { Operation: CilOperation.LoadLocalAddress } local => value.Operation == CilOperation.LoadLocal &&
-            CilOperandReader.GetIndex(value) == CilOperandReader.GetIndex(local),
-        { Operation: CilOperation.LoadArgumentAddress } argument => value.Operation == CilOperation.LoadArgument &&
-            CilOperandReader.GetIndex(value) == CilOperandReader.GetIndex(argument),
-        _ => value.Operation == CilOperation.LoadArrayElement || escaping.Contains(value),
+        CilOperation.LoadLocal => target is null
+            ? escaping.Contains(value)
+            : target.Operation is CilOperation.StoreLocal or CilOperation.LoadLocalAddress && NamesTheSlotOf(target, value),
+        CilOperation.LoadArgument => target is null
+            ? escaping.Contains(value)
+            : target.Operation is CilOperation.StoreArgument or CilOperation.LoadArgumentAddress && NamesTheSlotOf(target, value),
+        CilOperation.LoadArrayElement or CilOperation.LoadStaticField => target is null,
+        CilOperation.LoadField or CilOperation.LoadObject => target is null || escaping.Contains(target),
+        _ => false,
     };
+
+    private static bool NamesTheSlotOf(CilInstruction target, CilInstruction value) =>
+        CilOperandReader.GetIndex(target) == CilOperandReader.GetIndex(value);
 }

@@ -155,7 +155,7 @@ public sealed class ComponentModelCoverageTests
         var optimizer = new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopTrapBranchSplit());
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit());
         Assert.Throws<CompilerException>(() => optimizer.Optimize(
             files.PathFor("missing.wasm"), files.PathFor("output.wasm"),
             ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
@@ -251,11 +251,11 @@ public sealed class ComponentModelCoverageTests
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             null!, new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopTrapBranchSplit()));
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit()));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), null!,
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopTrapBranchSplit()));
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
             null!, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
@@ -543,6 +543,7 @@ public sealed class ComponentModelCoverageTests
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
+            LoopValueHoldingPolicy loopValueHolding,
             bool relaxedSimd)
         {
         }
@@ -551,6 +552,11 @@ public sealed class ComponentModelCoverageTests
     private sealed class NoopOperandOrder : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleCommutativeOperandOrderEditor
     {
         public int Order(string inputPath, string outputPath) => 0;
+    }
+
+    private sealed class NoopHeldValues : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleHeldValueEditor
+    {
+        public int Hold(string inputPath, string outputPath, bool keepsTraps) => 0;
     }
 
     private sealed class NoopTrapBranchSplit : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleTrapBranchSplitEditor

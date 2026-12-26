@@ -23,7 +23,7 @@ public sealed class MethodContributionItemReaderTests
         var kinds = Read(MethodAnalysis()).Select(static given => given.Kind).ToArray();
 
         Assert.Equal(kinds.Distinct(), kinds);
-        Assert.Equal(19, kinds.Length);
+        Assert.Equal(20, kinds.Length);
     }
 
     // Each fact is an item of some kind, so a method that adds it is told from one that does not.

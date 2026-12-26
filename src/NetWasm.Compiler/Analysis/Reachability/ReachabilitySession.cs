@@ -445,10 +445,18 @@ internal sealed class ReachabilitySession : IDisposable
         _state.ConstructedIdentities.Add(identity);
     }
 
+    // A run-time type whose Type object the program can make.
+    internal void AddTypeObject(CliTypeIdentity type)
+    {
+        AddRuntimeType(type);
+        if (_state.TypeObjects.Add(type)) SeeTypeObject(type);
+    }
+
+    // A closed type the program needs at run time: its type id, and what its definition adds.
     internal void AddRuntimeType(CliTypeIdentity type)
     {
         _state.TypeDependencyPaths.TryAdd(type.CanonicalName, CurrentDependencyPath);
-        if (_state.RuntimeTypes.Add(type)) SeeTypeObject(type);
+        _state.RuntimeTypes.Add(type);
         if (type.Shape is CliTypeShape.Named or
             CliTypeShape.GenericInstantiation)
         {
@@ -646,7 +654,7 @@ internal sealed class ReachabilitySession : IDisposable
 
     internal void AddDescriptorType(CliTypeIdentity type)
     {
-        AddRuntimeType(type);
+        AddTypeObject(type);
         AddConstructedType(type, retainElementModifierIdentity: true);
     }
 

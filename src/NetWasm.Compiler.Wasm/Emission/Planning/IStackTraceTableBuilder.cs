@@ -11,6 +11,6 @@ internal interface IStackTraceTableBuilder
 {
     // The symbols of the methods stack traces show, and of their lines.
     StackTraceSymbolTable Build(IReadOnlyList<(EntityKey Method, string Name)> directMethods,
-        IReadOnlyList<StackTraceConstructedMethod> constructedMethods,
+        IReadOnlyList<NamedConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations);
 }

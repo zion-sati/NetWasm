@@ -271,6 +271,18 @@ public sealed class StaticConstructorStoreReaderTests
         Assert.Empty(stores.ZeroFields);
     }
 
+    // `a = b = value`, and a widened int: every store takes the constant before it.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AChainedAssignmentStoresItsValueInEachField(int value)
+    {
+        var stores = Read(I(CilOperation.LoadInt32, new CilOperand.ConstantI4(value)), I(CilOperation.Duplicate), Store(A),
+            I(CilOperation.ConvertInt64), Store(B), I(CilOperation.Return));
+
+        Assert.True(stores.ZeroFields.SetEquals(value == 0 ? [A, B] : []));
+    }
+
     // A call that takes nothing and is false on NetWasm stores zero; another call does not.
     [Theory]
     [InlineData("System.OperatingSystem", "IsLinux", 0, true)]
@@ -372,7 +384,7 @@ public sealed class StaticConstructorStoreReaderTests
     {
         var reads = new Bodies(Body([I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Store(A),
             I(CilOperation.Return)]));
-        var reader = new StaticConstructorStoreReader(new Facts(withInitializer: true), new Facts(withInitializer: true), reads, new BranchTargetFinder());
+        var reader = new StaticConstructorStoreReader(new Facts(withInitializer: true), new Facts(withInitializer: true), reads, new BranchTargetFinder(), new StoredValueFinder());
 
         var first = reader.Read(Owner());
         var second = reader.Read(Owner());
@@ -389,11 +401,16 @@ public sealed class StaticConstructorStoreReaderTests
         Reader(Body(instructions)).Read(Owner());
 
     [Fact]
-    public void NeedsTheBranchTargets() =>
-        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new Facts(true), new Facts(true), new Bodies(null), null!));
+    public void NeedsTheBranchTargetsAndTheStoredValues()
+    {
+        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new Facts(true), new Facts(true), new Bodies(null), null!,
+            new StoredValueFinder()));
+        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new Facts(true), new Facts(true), new Bodies(null),
+            new BranchTargetFinder(), null!));
+    }
 
     private static StaticConstructorStoreReader Reader(CilMethodBody? body, bool withInitializer = true) =>
-        new(new Facts(withInitializer), new Facts(withInitializer), new Bodies(body), new BranchTargetFinder());
+        new(new Facts(withInitializer), new Facts(withInitializer), new Bodies(body), new BranchTargetFinder(), new StoredValueFinder());
 
     private static TypeDefinitionModel Owner(bool withInitializer = true) =>
         new(OwnerKey, "Fixture", "Owner", false, [A, B, C], withInitializer ? [Initializer.Key] : []);

@@ -10,6 +10,7 @@ const streamRead = 2;
 const futureRead = 4;
 const completed = 0;
 const dropped = 1;
+const cancelled = 2;
 const blocked = -1;
 
 export function createServedStreams(host, canonical, waitables) {
@@ -42,6 +43,13 @@ export function createServedStreams(host, canonical, waitables) {
     waitables.raise(stream, streamRead, outcome);
   };
 
+  // Ends an operation of the program's, which keeps what it had already got.
+  const cancel = handle => {
+    const waitable = waitables.find(handle);
+    waitable.abandon();
+    return waitables.recall(waitable) ?? cancelled;
+  };
+
   return Object.freeze({
     // The program's end of a stream of the app's, by number. `items.read` takes what the source yields, or gives undefined
     // for nothing in it, and `items.write` copies it into the program's memory. `name` is for messages.
@@ -61,6 +69,7 @@ export function createServedStreams(host, canonical, waitables) {
       if (!stream.pulling) pull(stream).catch(cause => host.fail(servedFailure(stream.name, cause)));
       return blocked;
     },
+    cancelRead: cancel,
     endRead(handle) {
       const stream = waitables.find(handle);
       stream.abandon();
@@ -99,6 +108,7 @@ export function createServedStreams(host, canonical, waitables) {
       write(result.value);
       return completed;
     },
+    cancelResult: cancel,
     endResult(handle) {
       const result = waitables.find(handle);
       result.abandon();

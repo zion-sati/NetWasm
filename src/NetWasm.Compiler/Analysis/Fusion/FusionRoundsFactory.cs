@@ -49,7 +49,6 @@ internal static class FusionRoundsFactory
         if (budget == 0) return rounds;
         var fields = new AccessedFieldReader(fieldRepository);
         var copies = new ObjectCopyReader();
-        var merger = new ObjectFreshnessMerger();
         var entries = new NonFallthroughEntryFinder();
         var consumers = new StackValueConsumerFinder(new StackEffectResolver(calledMethods));
         var addresses = new FieldAddressUseReader(consumers, fields, calledMethods, keptAddresses, typeDefinitions);
@@ -100,8 +99,7 @@ internal static class FusionRoundsFactory
                     new ObjectUseReader(consumers, fields, addresses),
                     new ObjectPassageReader(consumers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer)),
                     new ObjectUseInterruptionDetector(),
-                    new ObjectFreshnessProver(new BlockFreshnessReader(merger),
-                        new ObjectFreshnessTransfer(new HandlerFreshnessRecorder(merger)), merger)),
+                    ObjectFreshnessProverFactory.Create()),
                 new PlannedCallMeasurer(resolver, summarizer),
                 budget),
             new PlannedCallWriter(),

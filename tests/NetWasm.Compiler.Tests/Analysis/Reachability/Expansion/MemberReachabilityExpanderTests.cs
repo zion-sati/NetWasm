@@ -143,8 +143,22 @@ public sealed class MemberReachabilityExpanderTests
 
         Assert.Equal([method], _closure.Ledger.Pending);
         Assert.Contains(method.CanonicalName, _closure.Ledger.GeneratedCallees);
+        Assert.Empty(_closure.Ledger.CallableMethods);
         // An instance method's receiver arrives boxed.
         Assert.True(_closure.Ledger.AllocatedTypes.SetEquals(isStatic ? [Int32, Int64] : [Int32, Int64, Structure]));
+    }
+
+    [Fact]
+    public void GivesAMethodReplacedAtItsCallsAFunctionToCall()
+    {
+        var method = Instance("Run", Owner, 0x06000101);
+        _planner.Replaced.Add(method);
+        _planner.Execution = Executing(method, dispatches: false);
+
+        Expand();
+
+        Assert.Contains(method.CanonicalName, _closure.Ledger.GeneratedCallees);
+        Assert.Same(method, Assert.Single(_closure.Ledger.CallableMethods).Value);
     }
 
     [Fact]
@@ -212,10 +226,10 @@ public sealed class MemberReachabilityExpanderTests
 
     private void Expand() => Expander().Expand(_closure.Session);
 
-    private MemberReachabilityExpander Expander() => new(_planner, _planner, _planner, _planner);
+    private MemberReachabilityExpander Expander() => new(_planner, _planner, _planner, _planner, _planner);
 
     private sealed class Planner : IMemberDescriptorPlanner, IMemberExecutionDemandClassifier, IMemberExecutionPlanner,
-        IMemberDispatchTargetExpander
+        IMemberDispatchTargetExpander, IDispatchTargetBodyClassifier
     {
         public MemberDescriptorPlan Descriptors { get; set; } = new(
             ImmutableDictionary<string, MethodInstanceModel>.Empty, ImmutableDictionary<string, FieldInstanceModel>.Empty,
@@ -226,6 +240,8 @@ public sealed class MemberReachabilityExpanderTests
         public HashSet<MethodInstanceModel> Asking { get; } = [];
 
         public ImmutableArray<DispatchTargetModel> Targets { get; set; } = [];
+
+        public HashSet<MethodInstanceModel> Replaced { get; } = [];
 
         public List<MemberDescriptorPlanningRequest> Requests { get; } = [];
 
@@ -259,6 +275,8 @@ public sealed class MemberReachabilityExpanderTests
             PlannedFields = [.. fieldDescriptors];
             return Execution;
         }
+
+        public bool RunsAsBody(MethodInstanceModel target) => !Replaced.Contains(target);
 
         public ImmutableArray<DispatchTargetModel> Expand(ReachabilitySession session, MethodInstanceModel member)
         {

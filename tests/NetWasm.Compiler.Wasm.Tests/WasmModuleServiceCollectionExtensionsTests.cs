@@ -78,7 +78,7 @@ public sealed class WasmModuleServiceCollectionExtensionsTests
         Assert.IsType<WasmModulePlanner>(
             provider.GetRequiredService<IWasmModulePlanner>());
         Assert.IsType<DirectValueLoadSelector>(provider.GetRequiredService<IDirectValueLoadSelector>());
-        Assert.IsType<FrameAddressEscapeFinder>(provider.GetRequiredService<IFrameAddressEscapeFinder>());
+        Assert.IsType<FrameAddressTracer>(provider.GetRequiredService<IFrameAddressTracer>());
         Assert.IsType<PendingWriteFinder>(provider.GetRequiredService<IPendingWriteFinder>());
         Assert.IsType<InstructionStackEffectResolver>(provider.GetRequiredService<IStackEffectResolver>());
         Assert.IsType<ModuleDataPlanner>(

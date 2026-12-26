@@ -103,6 +103,7 @@ public sealed class ComponentCoreModuleLinkExecution(
                 settings.MergeSimilarFunctions,
                 settings.LoopBranchLayout,
                 settings.CommutativeOperandOrder,
+                settings.LoopValueHolding,
                 settings.RelaxedSimd);
         }
         finally

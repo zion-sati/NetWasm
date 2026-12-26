@@ -77,10 +77,12 @@ internal sealed class AnalyzedSitePlanner(
         foreach (var (key, declaration) in sites)
         {
             var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
-            var selected = siteTargets.Select(declaration.ReceiverBound, ordered.GetValueOrDefault(slot, []));
+            var served = ordered.GetValueOrDefault(slot, []);
+            var selected = siteTargets.Select(declaration.ReceiverBound, served);
             dispatch[key] = new(declaration.Caller, declaration.IlOffset, declaration.Declaration, selected)
             {
                 SharesObjectDispatch = sharedObjectCalls.Shares(declaration, selected, sharedObjectBodies.Resolve(declaration.Declaration)),
+                SlotUnimplemented = served.IsEmpty,
                 OpenReceivers = open,
             };
         }

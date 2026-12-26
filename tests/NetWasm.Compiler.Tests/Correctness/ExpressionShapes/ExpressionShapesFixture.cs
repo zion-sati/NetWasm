@@ -78,7 +78,7 @@ internal static partial class ExpressionShapesFixture
 
     private const string Usings =
         "using System;\nusing System.Collections.Generic;\nusing System.Linq.Expressions;\nusing System.Reflection;\n" +
-        "using System.Runtime.CompilerServices;\n";
+        "using System.Runtime.CompilerServices;\nusing System.Runtime.Intrinsics;\n";
 
     [GeneratedRegex(@"^ *public static object (\w+)\(\)", RegexOptions.Multiline)]
     private static partial Regex CaseMethod();

@@ -50,7 +50,7 @@ function program(bits, getDirectories, files = new Map()) {
 
 // A store with the shapes an app writes: the file system in memory, whose outcomes are values and thrown errors here.
 function memoryStore() {
-  const { hostFiles } = createBrowserFileMounts({ readBlobSync: null });
+  const { hostFiles } = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
   const { preopens } = createWasiFilesystem(Object.freeze({
     hostFiles, preopens: Object.freeze([Object.freeze({ access: "readWrite", guestPath: "/", hostPath: "/" })]),
   }));
@@ -228,6 +228,11 @@ onEachPointerSize("C# waits for contents and entries that come later", async bit
   assert.deepEqual([...app.canonical.bytes(600, 1), app.canonical.bytes(600 + bits / 8, 1)[0]], [1, 0]);
   app.call.readDirectoryStream(entries, app.core(buffer), app.core(4));
   assert.deepEqual(await app.finish(entries), [2, entries, 1 << 4]);
+  app.call.readDirectory(app.root, app.core(512));
+  const again = app.canonical.view().getInt32(512, true);
+  app.call.readDirectoryStream(again, app.core(buffer), app.core(0));
+  assert.deepEqual(await app.finish(again), [2, again, 0]);
+  assert.equal(app.call.readDirectoryStream(again, app.core(buffer), app.core(1)), 1 << 4);
   assert.deepEqual(app.failures, []);
 });
 
@@ -239,9 +244,9 @@ test("C# that stops waiting leaves the contents to its next read", async () => {
   const { stream, future } = app.startRead(app.root);
   const readOne = () => app.call.readFileStream(stream, buffer, 1);
   assert.equal(readOne(), -1);
-  app.waits.waitables.find(stream).abandon();
+  assert.equal(app.call.cancelReadStream(stream), 2);
   assert.equal(readOne(), -1);
-  app.waits.waitables.find(stream).abandon();
+  assert.equal(app.call.cancelReadStream(stream), 2);
   arrive({ done: false, value: 5 });
   await turn();
   assert.deepEqual([readOne(), app.canonical.bytes(buffer, 1)[0]], [1 << 4, 5]);
@@ -251,6 +256,32 @@ test("C# that stops waiting leaves the contents to its next read", async () => {
   app.host.closing.forEach(close => close());
   await turn();
   assert.deepEqual([returned, app.failures], [2, []]);
+});
+
+test("C# that stops an operation keeps what it had got", async () => {
+  const chunks = async function* () { yield Uint8Array.of(7); };
+  const app = program(32, () => [[{
+    readViaStream: () => [chunks(), Promise.resolve(ok)],
+    writeViaStream: () => new Promise(() => {}),
+  }, "/"]]);
+  const { stream, future } = app.startRead(app.root);
+  assert.equal(app.call.readFileStream(stream, buffer, 1), -1);
+  await turn();
+  assert.deepEqual([app.call.cancelReadStream(stream), app.canonical.bytes(buffer, 1)[0]], [1 << 4, 7]);
+
+  const { future: early } = app.startRead(app.root);
+  assert.equal(app.call.readOutcome(early, 600), -1);
+  await turn();
+  assert.equal(app.call.cancelOutcome(early), 0);
+  assert.equal(app.readFuture(future), "ok");
+
+  const written = Number(app.call.createWriteStream() & 0xffff_ffffn);
+  const ending = app.call.writeFile(app.root, written, 0n);
+  app.call.endWriteStream(written);
+  assert.equal(app.call.readOutcome(ending, 600), -1);
+  assert.equal(app.call.cancelOutcome(ending), 2);
+  app.call.dropOutcome(ending);
+  assert.deepEqual(app.failures, []);
 });
 
 test("a source that fails ends the session", async () => {

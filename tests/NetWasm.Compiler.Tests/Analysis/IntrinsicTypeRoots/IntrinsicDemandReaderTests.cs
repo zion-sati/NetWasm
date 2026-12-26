@@ -25,6 +25,7 @@ public sealed class IntrinsicDemandReaderTests
     [InlineData("StructMarshallingConstruct", "StructMarshallingConstruct")]
     [InlineData("NullableGetUnderlyingType", "InspectNullable")]
     [InlineData("ArraySetValue", "InspectNullable")]
+    [InlineData("EnumGetUnderlyingType", "EnumUnderlyingTypes")]
     [InlineData("EnumGetNames", "EnumNames")]
     [InlineData("EnumToObject", "BoxEnums")]
     [InlineData("ArrayGetValue", "BoxArrayElements")]

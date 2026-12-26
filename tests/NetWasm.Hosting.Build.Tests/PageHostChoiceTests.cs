@@ -33,7 +33,7 @@ public sealed class PageHostChoiceTests
         Assert.All(writers, writer =>
         {
             var source = writer.Write(Host with { FileMounts = fileMounts });
-            string[] lines = ["/browser-file-mounts.mjs\";", "export const { mount, unmount, sync } = fileMounts;", "hostFiles: fileMounts.hostFiles,"];
+            string[] lines = ["/browser-file-mounts.mjs\";", "openInPlace: null", "export const { mount, unmount, sync } = fileMounts;", "hostFiles: fileMounts.hostFiles,"];
             Assert.All(lines, line => Assert.Equal(fileMounts, source.Contains(line, StringComparison.Ordinal)));
         });
     }

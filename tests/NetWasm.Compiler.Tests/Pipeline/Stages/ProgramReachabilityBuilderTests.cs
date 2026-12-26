@@ -1,13 +1,13 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
-using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
@@ -15,40 +15,32 @@ namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 public sealed class ProgramReachabilityBuilderTests
 {
     private static readonly ReachableProgram Program = ValidationTestData.Program();
-    private static readonly ProgramFactAnswers Answers = new(false, true, true, []);
 
     private readonly StageCapabilities _capabilities = new();
 
-    // The bodies the analysis reads fail on missing members first, then have a piece's bodies stubbed; the program
-    // keeps the answers its facts were recorded with.
+    // The bodies the analysis reads fail on missing members first, and it starts from the bodies it is given.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheAnalysisReadsTheWrappedBodiesAndKeepsItsFacts(bool splits)
+    public void TheAnalysisReadsTheCheckedBodiesAndStartsFromTheGivenOnes(bool settled)
     {
         var read = _capabilities.Of<IMethodBodyReader>();
         var checkedBodies = _capabilities.Of<IMethodBodyReader>();
-        var stubbed = _capabilities.Of<IMethodBodyReader>();
-        var stubs = splits
-            ? new CodeSplittingStubs(new HashSet<EntityKey>(), Program.MethodInstances.Values.Single()) { HeldFacts = Answers }
-            : null;
+        var starting = settled ? ImmutableDictionary<string, CilMethodBody>.Empty : null;
         var preparation = Preparation();
 
-        var reached = Builder(read, checkedBodies, stubbed).Reach(EmissionFixtures.Snapshot, preparation, stubs);
+        var reached = Builder(read, checkedBodies).Reach(EmissionFixtures.Snapshot, preparation, starting);
 
         Assert.Equal([EmissionFixtures.Snapshot, new RuntimeAsyncLowering(true, false)], _capabilities.ArgumentsOf<IMethodBodyReaderFactory>());
         Assert.Equal([read, true], _capabilities.ArgumentsOf<IMissingMemberBodyReaderFactory>());
-        Assert.Equal([checkedBodies, stubs], _capabilities.ArgumentsOf<IStubbingMethodBodyReaderFactory>());
-        Assert.Equal([splits ? Answers : null], _capabilities.ArgumentsOf<IProgramFactRecorderFactory>());
         var analyzed = _capabilities.ArgumentsOf<IWholeProgramAnalyzerFactory>();
-        Assert.Contains(stubbed, analyzed);
+        Assert.Contains(checkedBodies, analyzed);
         Assert.DoesNotContain(read, analyzed);
         Assert.Contains(preparation.InliningExcludedMethods, analyzed);
         Assert.Contains(17, analyzed);
-        Assert.Equal([preparation.Entry.EntryPoint, preparation.Exports, preparation.ReachabilityRoots],
+        Assert.Equal([preparation.Entry.EntryPoint, preparation.Exports, preparation.ReachabilityRoots, starting],
             _capabilities.ArgumentsOf<IWholeProgramAnalyzer>());
-        Assert.Same(Answers, reached.Program.Facts);
-        Assert.Same(Program.EntryPoint, reached.Program.EntryPoint);
+        Assert.Same(Program, reached.Program);
     }
 
     // What the analysis read the program through is what its readers get.
@@ -89,8 +81,7 @@ public sealed class ProgramReachabilityBuilderTests
         };
     }
 
-    private ProgramReachabilityBuilder Builder(IMethodBodyReader? read = null, IMethodBodyReader? checkedBodies = null,
-        IMethodBodyReader? stubbed = null) => new(
+    private ProgramReachabilityBuilder Builder(IMethodBodyReader? read = null, IMethodBodyReader? checkedBodies = null) => new(
         _capabilities.Of<IWholeProgramAnalyzerFactory>(_capabilities.Of<IWholeProgramAnalyzer>(Program)),
         Creates<IRuntimeIntrinsicRegistryFactory, IRuntimeIntrinsicRegistry>(),
         Creates<ITypeRepositoryFactory, ITypeRepository>(),
@@ -107,9 +98,7 @@ public sealed class ProgramReachabilityBuilderTests
         Creates<IMethodImplementationResolverFactory, IMethodImplementationResolver>(),
         Creates<ISymbolFormatterFactory, ISymbolFormatter>(),
         Creates<IJavaScriptAsyncBindingResolverFactory, IJavaScriptAsyncBindingResolver>(),
-        _capabilities.Of<IMissingMemberBodyReaderFactory>(checkedBodies ?? _capabilities.Of<IMethodBodyReader>()),
-        _capabilities.Of<IStubbingMethodBodyReaderFactory>(stubbed ?? _capabilities.Of<IMethodBodyReader>()),
-        _capabilities.Of<IProgramFactRecorderFactory>(_capabilities.Of<IProgramFactRecorder>(Answers)));
+        _capabilities.Of<IMissingMemberBodyReaderFactory>(checkedBodies ?? _capabilities.Of<IMethodBodyReader>()));
 
     private TFactory Creates<TFactory, TCreated>()
         where TFactory : class

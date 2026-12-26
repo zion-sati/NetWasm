@@ -91,7 +91,7 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddSingleton<Constants.IReachabilityRoundObserver, Constants.ReachabilityRoundReporter>();
         services.AddSingleton<TypeSwitches.ITypeSwitchFoldObserver, TypeSwitches.TypeSwitchFoldReporter>();
         services.AddSingleton<IAnalysisStepRecorder, LoggingAnalysisStepRecorder>();
-        services.AddSingleton<IProgramFactRecorderFactory, ProgramFactRecorderFactory>();
+        services.AddSingleton<Reductions.IProgramReductionSelector, Reductions.EveryReductionSelector>();
         services.AddSingleton<IWholeProgramAnalyzerFactory, WholeProgramAnalyzerFactory>();
         services.AddSingleton<IStandaloneMethodAnalyzerFactory, StandaloneMethodAnalyzerFactory>();
         return services;

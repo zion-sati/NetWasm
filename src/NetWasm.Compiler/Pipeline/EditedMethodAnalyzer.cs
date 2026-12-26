@@ -4,7 +4,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
@@ -20,26 +22,24 @@ internal sealed class EditedMethodAnalyzer(
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodInstanceResolver _instances = instances ?? throw new ArgumentNullException(nameof(instances));
 
-    public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, IReadOnlyCollection<CliTypeIdentity> allocatedTypes)
+    public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, EditedProgram program)
     {
         ArgumentNullException.ThrowIfNull(written);
-        var analyses = ImmutableArray.CreateBuilder<ReachableMethodAnalysis>(written.Count);
+        ArgumentNullException.ThrowIfNull(program);
+        var settled = ImmutableArray.CreateBuilder<SettledMethod>(written.Count);
         var unanalyzed = ImmutableArray.CreateBuilder<EntityKey>();
         foreach (var method in written)
         {
-            if ((method.Constructed ?? OwnInstance(method.Definition)) is { } instance)
-                analyses.Add(_analysis.Analyzer.Analyze(new ReachableMethodRequest(instance)));
+            if ((method.Constructed ?? OwnInstance(method.Definition)) is { } instance) settled.Add(_analysis.Analyzer.Analyze(instance, program));
             else unanalyzed.Add(method.Definition);
         }
-        var analyzed = analyses.ToImmutable();
-        var sites = _analysis.Sites.Plan(analyzed, allocatedTypes);
-        bool IsDispatchSite(string key) => sites.DispatchCallSites.ContainsKey(key);
-        return new(analyzed, sites, unanalyzed.ToImmutable())
+        ImmutableArray<ReachableMethodAnalysis> analyzed = [.. settled.Select(static method => method.Analysis)];
+        return new(analyzed, _analysis.Sites.Plan(analyzed, program.AllocatedTypes), unanalyzed.ToImmutable())
         {
-            Contributions = analyzed.ToImmutableDictionary(
-                static method => method.Method.CanonicalName,
-                method => _analysis.Contributions.Read(method, IsDispatchSite),
-                StringComparer.Ordinal),
+            Written = [.. settled.Select(static method => method.Written)],
+            Contributions = settled.ToImmutableDictionary(static method => method.Analysis.Method.CanonicalName,
+                static method => method.Contribution, StringComparer.Ordinal),
+            Undecided = [.. settled.Where(static method => method.IsUndecided).Select(static method => method.Analysis.Method.CanonicalName)],
         };
     }
 

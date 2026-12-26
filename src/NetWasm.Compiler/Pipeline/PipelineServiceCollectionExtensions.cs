@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Analysis.SettledPrograms;
 using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
@@ -62,8 +63,17 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IProgramReachabilityBuilder, ProgramReachabilityBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
             CompilationAnalysisBuilder>();
-        services.AddSingleton<Splitting.IStubbingMethodBodyReaderFactory,
-            Splitting.StubbingMethodBodyReaderFactory>();
+        services.AddSingleton<Splitting.ISettledProgramReader, Splitting.SettledProgramReader>();
+        services.AddSingleton<Splitting.ILazyPieceBodyStubber, Splitting.LazyPieceBodyStubber>();
+        services.AddSingleton<Splitting.IPieceMethodPlacer, Splitting.PieceMethodPlacer>();
+        // The compile's analysis, over bodies that are settled: nothing rewrites them.
+        services.AddSingleton<SettledMethodOptimizerFactory>();
+        services.AddSingleton<CutReductionSelector>();
+        services.AddSingleton<Splitting.IBeforeLoadAnalyzer>(static provider => new Splitting.BeforeLoadAnalyzer(
+            ActivatorUtilities.CreateInstance<ProgramReachabilityBuilder>(provider,
+                ActivatorUtilities.CreateInstance<WholeProgramAnalyzerFactory>(provider,
+                    provider.GetRequiredService<SettledMethodOptimizerFactory>(), provider.GetRequiredService<CutReductionSelector>())),
+            provider.GetRequiredService<Splitting.ILazyPieceBodyStubber>()));
         services.AddSingleton<Splitting.IIncomingBranchesFactory, Splitting.IncomingBranchesFactory>();
         services.AddSingleton<Splitting.ILazyLoadForwarderReader, Splitting.LazyLoadForwarderReader>();
         services.AddSingleton<Splitting.ISplitCallMatcher, Splitting.SplitCallMatcher>();

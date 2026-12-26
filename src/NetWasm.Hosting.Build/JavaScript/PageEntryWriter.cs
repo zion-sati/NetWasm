@@ -158,8 +158,9 @@ public sealed class PageEntryWriter : IPageEntryWriter
     }
 
     // The module imports the page bundle when it loads instead of statically, so its own code runs at once and
-    // starts every startup download together: the bundle (a modulepreload link), and the files the host reads next,
-    // which open() hands to it to verify and use.
+    // starts every startup download together: the bundle, and the files the host reads next, which open() hands to it to
+    // verify and use. No link preloads the bundle too: with one, WebKit runs the old bundle after a reload, whatever the
+    // server says of caching, and an old host cannot start a new module.
     private static void AppendDownloads(
         StringBuilder source,
         string page,
@@ -168,12 +169,6 @@ public sealed class PageEntryWriter : IPageEntryWriter
     {
         source.Append("const page = import(").Append(Json(page)).AppendLine(");");
         source.AppendLine("page.catch(() => {});");
-        source.AppendLine("if (typeof document !== \"undefined\" && document.head !== null) {");
-        source.AppendLine("  const link = document.createElement(\"link\");");
-        source.AppendLine("  link.rel = \"modulepreload\";");
-        source.Append("  link.href = new URL(").Append(Json(page)).AppendLine(", import.meta.url).href;");
-        source.AppendLine("  document.head.append(link);");
-        source.AppendLine("}");
         source.AppendLine("const prefetched = new Map();");
         source.Append("for (const path of ").Append(JsonArray([.. build.Downloads])).AppendLine(") {");
         source.AppendLine("  const url = new URL(path, import.meta.url).href;");

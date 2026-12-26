@@ -100,7 +100,7 @@ public sealed class ConstantArgumentProgramReducerStepTests
         bodies.ToImmutableDictionary(static body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 
-    private static readonly BrokenReliance Broken = new("callee", 0, ImmutableDictionary<string, ImmutableHashSet<string>>.Empty, "a call it did not see");
+    private static readonly BrokenReliance Broken = new("callee", 0, [], ImmutableDictionary<string, ImmutableHashSet<string>>.Empty, "a call it did not see");
 
     private readonly RecordingContradictions _contradictions = new();
 

@@ -233,16 +233,15 @@ public sealed class MemberExecutionPlannerComposedTests
         var d = f.DemandClassifier();
         Assert.Throws<ArgumentNullException>(() => new MemberExecutionDemandClassifier(null!));
         Assert.Throws<ArgumentNullException>(() => d.Classify(null!));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(null!, f, f, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, null!, f, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, null!, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, null!, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, null!, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, null!, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, f, null!));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(null!, f, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, null!, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, null!, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, null!, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, null!, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, null!, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, null!, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, null!, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, null!));
         var planner = f.MemberPlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));
@@ -345,7 +344,6 @@ public sealed class MemberExecutionPlannerComposedTests
     // Structs are values unless by-reference-like (see the stage 3 tests below).
     [Theory]
     [InlineData(CliValueKind.ManagedAddress)]
-    [InlineData(CliValueKind.NativeInt)]
     [InlineData(CliValueKind.Unknown)]
     public void PlanExcludesUnsupportedResults(CliValueKind kind)
     {
@@ -365,7 +363,7 @@ public sealed class MemberExecutionPlannerComposedTests
     }
 
     [Fact]
-    public void PlanExcludesUnsupportedOwnersSignaturesIntrinsicsAndDelegateInvokeDescriptors()
+    public void PlanExcludesUnsupportedOwnersSignaturesAndDelegateInvokeDescriptors()
     {
         var f = new ExecutionPlannerFixture();
         var execute = f.Demand(1, RuntimeIntrinsic.MemberExecuteMethod);
@@ -383,8 +381,6 @@ public sealed class MemberExecutionPlannerComposedTests
             7,
             "Get",
             parameters: [CliTypeIdentity.FromStackKind(CliValueKind.ManagedAddress)]);
-        var intrinsic = f.Method(8, "Intrinsic");
-        f.Intrinsics.Add(intrinsic.Definition.Key, RuntimeIntrinsic.StringLength);
         var refStructParameter = f.Method(9, "Take", parameters: [refStruct]);
         var typeInitializer = f.Method(11, ".cctor", isStatic: true);
         var constant = Field(1, Scalar, isStatic: true);
@@ -404,7 +400,7 @@ public sealed class MemberExecutionPlannerComposedTests
         var target = f.UnsupportedSupport(member: true);
 
         var plan = f.MemberPlanner().Plan([execute, read],
-            [abstractNonVirtual, refStructMethod, delegateInvoke, unsupportedParameter, intrinsic, refStructParameter,
+            [abstractNonVirtual, refStructMethod, delegateInvoke, unsupportedParameter, refStructParameter,
                 typeInitializer, openMethod, openConstructor, stringConstructor, arrayConstructor],
             [literalField, refStructField, nullableField]);
 

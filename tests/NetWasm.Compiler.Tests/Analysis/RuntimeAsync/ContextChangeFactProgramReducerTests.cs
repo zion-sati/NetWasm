@@ -39,7 +39,7 @@ public sealed class ContextChangeFactProgramReducerTests
             I(4, CilOperation.Return)]);
         var specializer = new CountingSpecializer();
 
-        var changes = Reducer(new(written ? [Made.Key] : []), specializer, UnrecordedProgramFacts.Instance).Reduce(Program(asking), ReachabilityRoots.Empty);
+        var changes = Reducer(new(written ? [Made.Key] : []), specializer).Reduce(Program(asking), ReachabilityRoots.Empty);
 
         var folded = Assert.Single(changes).Value;
         Assert.Equal([CilOperation.LoadInt32, CilOperation.Call, CilOperation.Pop, CilOperation.Pop, CilOperation.Return],
@@ -48,40 +48,23 @@ public sealed class ContextChangeFactProgramReducerTests
         Assert.Equal(1, specializer.Calls);
     }
 
-    // An analysis held to a whole program's answer loads it without collecting writes, and records what it loaded.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AHeldAnswerIsLoadedAndRecorded(bool mayChange)
-    {
-        var asking = Body([I(0, CilOperation.Call, Call(Query)), I(1, CilOperation.Pop), I(2, CilOperation.Return)]);
-        var writes = new Writes(mayChange ? [] : [Made.Key]);
-        var facts = new ProgramFactRecorder(new ProgramFactAnswers(OwnershipObserved: true, mayChange, MembersMayChangeStructs: true, []));
-
-        var changes = Reducer(writes, new CountingSpecializer(), facts).Reduce(Program(asking), ReachabilityRoots.Empty);
-
-        Assert.Equal(new CilOperand.ConstantI4(mayChange ? 1 : 0), Assert.Single(changes).Value.Instructions[0].Operand);
-        Assert.Equal(0, writes.Collections);
-        Assert.Equal(mayChange, facts.Answers.ContextsMayChange);
-    }
-
     [Fact]
     public void AProgramThatNeverAsksIsLeftAlone()
     {
         var quiet = Body([I(0, CilOperation.Call, Call(Namesake)), I(1, CilOperation.Pop), I(2, CilOperation.Return)]);
         var writes = new Writes([]);
 
-        var changes = Reducer(writes, new CountingSpecializer(), UnrecordedProgramFacts.Instance).Reduce(Program(quiet), ReachabilityRoots.Empty);
+        var changes = Reducer(writes, new CountingSpecializer()).Reduce(Program(quiet), ReachabilityRoots.Empty);
 
         Assert.Empty(changes);
         Assert.Equal(0, writes.Collections);
     }
 
-    private static ContextChangeFactProgramReducer Reducer(Writes writes, IMethodSpecializer specializer, IProgramFactRecorder facts)
+    private static ContextChangeFactProgramReducer Reducer(Writes writes, IMethodSpecializer specializer)
     {
         var query = new ProgramQueryCallClassifier(new Types(), new Members(), "System.Runtime.CompilerServices.RuntimeAsync",
             "ContextsMayChange", "a runtime async method");
-        return new(writes, new Types(), new Members(), new ProgramQueryCallFinder(query), new ProgramQueryAnswerer(query, specializer), facts);
+        return new(writes, new Types(), new Members(), new ProgramQueryCallFinder(query), new ProgramQueryAnswerer(query, specializer));
     }
 
     private static CilOperand.MethodInstance Call(MethodDefinitionModel method) => new(new MethodInstanceModel(method,

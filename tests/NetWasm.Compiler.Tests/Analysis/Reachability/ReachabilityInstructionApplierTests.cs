@@ -66,6 +66,27 @@ public sealed class ReachabilityInstructionApplierTests
         Assert.DoesNotContain(boxKey, ledger.Types);
     }
 
+    // A type the instructions only name is a run-time type whose Type object nothing makes yet: a comparison with it stays
+    // closed until other instructions can make it.
+    [Fact]
+    public void OnlyATypeWhoseTypeObjectTheInstructionsMakeIsSeen()
+    {
+        var (_, tested) = _closure.World.Define("Test.Tested");
+        var (_, made) = _closure.World.Define("Test.Made");
+
+        Apply(Nothing with { RuntimeTypes = [tested, made], TypeObjects = [made] });
+
+        var ledger = _closure.Ledger;
+        Assert.Equal([tested, made], ledger.RuntimeTypes);
+        Assert.Equal([made], ledger.TypeObjects);
+        Assert.True(ledger.TypeSwitches.CanMake(made));
+        Assert.False(ledger.TypeSwitches.CanMake(tested));
+
+        Apply(Nothing with { RuntimeTypes = [tested], TypeObjects = [tested] });
+
+        Assert.True(ledger.TypeSwitches.CanMake(tested));
+    }
+
     [Fact]
     public void AddsTheMembersTheInstructionsUse()
     {

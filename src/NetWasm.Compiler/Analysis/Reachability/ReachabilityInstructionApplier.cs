@@ -42,6 +42,10 @@ internal sealed class ReachabilityInstructionApplier(ITypeIdentityResolver typeI
         {
             session.AddRuntimeType(type);
         }
+        foreach (var type in analysis.TypeObjects)
+        {
+            session.AddTypeObject(type);
+        }
         foreach (var type in analysis.ConstructedTypes)
         {
             session.AddConstructedType(type, retainElementModifierIdentity: true);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Generic;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
@@ -13,5 +14,5 @@ internal interface IEditedMethodAnalyzer
     // analyses it when no analysis crosses methods (O0's defaults), with its sites resolved
     // against the types the program allocates. The definitions of
     // generic methods and of methods of generic types have no instance of their own and are left unanalyzed.
-    EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, IReadOnlyCollection<CliTypeIdentity> allocatedTypes);
+    EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, EditedProgram program);
 }

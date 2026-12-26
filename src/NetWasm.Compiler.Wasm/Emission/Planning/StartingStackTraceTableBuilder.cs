@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Planning;
 internal sealed class StartingStackTraceTableBuilder : IStackTraceTableBuilder
 {
     public StackTraceSymbolTable Build(IReadOnlyList<(EntityKey Method, string Name)> directMethods,
-        IReadOnlyList<StackTraceConstructedMethod> constructedMethods,
+        IReadOnlyList<NamedConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations) =>
         StackTraceSymbolTable.Build(directMethods, constructedMethods, sourceLocations);
 }

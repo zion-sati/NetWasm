@@ -25,15 +25,17 @@ internal interface ICodeSplittingPlanner
 /// <summary>
 /// Decides which methods move into which lazily loaded piece (docs/code-splitting.md). Each
 /// <c>LazyModule.LoadAsync("name", () => ...)</c> call names a piece and the lambda that is its root. The program is
-/// compiled once, as one closed world; then, for each piece, the program is analyzed again with that piece's lambdas
-/// replaced by stubs that return without running them: what that analysis reaches can run before the piece loads. A
+/// compiled once, as one closed world; then, for each piece, the bodies it emits are followed again with that piece's
+/// lambdas replaced: what they reach can run before the piece loads (<see cref="IBeforeLoadAnalyzer"/>). A
 /// method the whole program reaches that the analysis without piece P does not, and that every other piece's analysis
-/// does, runs only once P has loaded, so it moves to P. Everything else stays in the main module: what two pieces
-/// share, what runs before any piece, and what the program's roots (exports, the entry point, module initializers, code
-/// the runtime or host calls) are.
+/// does, runs only once P has loaded, so it moves to P (<see cref="IPieceMethodPlacer"/>). Everything else that runs stays
+/// in the main module: what two pieces share, what runs before any piece, and what the program's roots (exports, the entry
+/// point, module initializers, code the runtime or host calls) are.
 /// </summary>
 internal sealed class CodeSplittingPlanner(
-    IProgramReachabilityBuilder reachability,
+    IBeforeLoadAnalyzer beforeLoad,
+    ISettledProgramReader settledPrograms,
+    IPieceMethodPlacer placer,
     IMethodInstanceResolverFactory methodInstances,
     ISymbolFormatterFactory symbols,
     ILargeStackWorkRunner threads,
@@ -83,99 +85,54 @@ internal sealed class CodeSplittingPlanner(
         }
         var unknownInstance = methodInstances.Create(metadata).ResolveMethodInstance(
             unknown.Assembly, unknown.MetadataToken, formatter.Format(methods[unknown]), 0);
-        // What runs before each piece loads: the compile's own analysis of the same program with that piece's bodies
-        // stubbed out, so a failure only it meets is the compiler's, not the program's. It is held to the whole
-        // program's fact answers: the main module is compiled with those, so code they keep runs before the piece loads.
+        // The program compiled, so a failure only a piece's analysis meets is the compiler's, not the program's.
         // The analyses are independent, so they run side by side; each keeps only the keys it reached. A piece the
         // analysis fails on is reported in piece order; any other exception is a compiler bug and surfaces as it is
         // (ILargeStackWorkRunner rethrows it).
-        var pieceRoots = roots.ToArray();
-        var reached = new (HashSet<EntityKey> Methods, HashSet<string> Constructed)[pieceRoots.Length];
-        var failures = new ExceptionDispatchInfo?[pieceRoots.Length];
+        // The last analysis replaces no lambda: what it does not reach never runs. One piece needs none: its own analysis
+        // already leaves such code to the piece.
+        var analyses = roots.Select(root =>
+            (Failure: $"lazily loaded piece '{root.Key}' could not be analyzed on its own: ", Lambdas: root.Value.ToHashSet())).ToList();
+        if (roots.Count > 1) analyses.Add(("the program could not be analyzed with every piece: ", []));
+        var settled = settledPrograms.Read(program);
+        var reached = new MethodsBeforeLoad[analyses.Count];
+        var failures = new ExceptionDispatchInfo?[analyses.Count];
         var next = -1;
         void Analyze()
         {
-            for (var index = Interlocked.Increment(ref next); index < pieceRoots.Length;
+            for (var index = Interlocked.Increment(ref next); index < analyses.Count;
                  index = Interlocked.Increment(ref next))
             {
-                var (piece, lambdas) = pieceRoots[index];
+                var (failure, lambdas) = analyses[index];
                 try
                 {
-                    var without = reachability.Reach(metadata, preparation,
-                        new CodeSplittingStubs(lambdas.ToHashSet(), unknownInstance) { HeldFacts = program.Facts }).Program;
-                    reached[index] = ([.. without.Methods.Keys], [.. without.ConstructedMethods.Keys]);
+                    reached[index] = beforeLoad.Analyze(metadata, preparation, settled, lambdas, unknownInstance);
                 }
                 catch (CompilerException exception)
                 {
-                    failures[index] = ExceptionDispatchInfo.Capture(Invariant(
-                        $"lazily loaded piece '{piece}' could not be analyzed on its own: " + exception.Diagnostic.Message,
-                        exception));
+                    failures[index] = ExceptionDispatchInfo.Capture(Invariant(failure + exception.Diagnostic.Message, exception));
                 }
             }
         }
         // One piece, or a host without threads (which reports one processor), analyzes on the calling thread. Each
         // analysis holds its own whole-program reach, so at most MaxSideBySideAnalyses run at once: at 50 pieces, one
         // per processor (16) peaked at seven times the memory of one at a time.
-        var workers = Math.Min(pieceRoots.Length, Math.Min(Environment.ProcessorCount, MaxSideBySideAnalyses));
+        var workers = Math.Min(analyses.Count, Math.Min(Environment.ProcessorCount, MaxSideBySideAnalyses));
         if (workers <= 1)
             Analyze();
         else
             threads.Run(workers, _ => Analyze());
         foreach (var failure in failures) failure?.Throw();
-        var before = new Dictionary<string, (HashSet<EntityKey> Methods, HashSet<string> Constructed)>(StringComparer.Ordinal);
-        for (var index = 0; index < pieceRoots.Length; index++) before[pieceRoots[index].Key] = reached[index];
+        var before = new Dictionary<string, MethodsBeforeLoad>(StringComparer.Ordinal);
+        foreach (var (piece, reach) in roots.Keys.Zip(reached)) before[piece] = reach;
 
-        // The program's own roots stay where the host and the runtime find them.
-        var pinned = new HashSet<EntityKey>(library);
-        foreach (var export in program.Exports) pinned.Add(export.Method);
-        if (program.EntryPoint is { } entry) pinned.Add(entry.Key);
-        foreach (var initializer in program.ModuleInitializers) pinned.Add(initializer);
-        foreach (var callback in program.NativeCallbacks.Values) pinned.Add(callback.Definition.Key);
-        foreach (var callback in program.HostCallbacks) { pinned.Add(callback.ImportMethod); pinned.Add(callback.Invoke.Definition.Key); }
-        bool Pinned(MethodInstanceModel method) =>
-            pinned.Contains(method.Definition.Key) || program.GeneratedCallees.Contains(method.CanonicalName);
-
-        var pieces = roots.Keys.ToArray();
-        string? Owner(EntityKey definition, bool constructed, string name)
+        var plans = placer.Place(program, library, roots, before, reached[^1]);
+        foreach (var plan in plans)
         {
-            foreach (var (piece, lambdas) in roots)
-            {
-                if (lambdas.Contains(definition))
-                    return roots.Count(other => other.Value.Contains(definition)) == 1 ? piece : null;
-            }
-            string? owner = null;
-            foreach (var piece in pieces)
-            {
-                var reachedBefore = before[piece];
-                var runsBefore = constructed ? reachedBefore.Constructed.Contains(name) : reachedBefore.Methods.Contains(definition);
-                if (runsBefore) continue;
-                // Needed by two pieces together: it stays in the main module.
-                if (owner is not null) return null;
-                owner = piece;
-            }
-            return owner;
+            if (plan.Methods.IsEmpty && plan.ConstructedMethods.IsEmpty && logger.IsEnabled(LogLevel.Warning))
+                LogEmptyPiece(logger, plan.Name, null);
         }
-
-        var direct = pieces.ToDictionary(piece => piece, _ => ImmutableHashSet.CreateBuilder<EntityKey>(), StringComparer.Ordinal);
-        var instances = pieces.ToDictionary(piece => piece, _ => ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal), StringComparer.Ordinal);
-        foreach (var (key, body) in program.Methods)
-        {
-            if (!Pinned(body.Method) && Owner(key, false, body.Method.CanonicalName) is { } owner) direct[owner].Add(key);
-        }
-        foreach (var (name, body) in program.ConstructedMethods)
-        {
-            if (!Pinned(body.Method) && Owner(body.Method.Definition.Key, true, name) is { } owner) instances[owner].Add(name);
-        }
-        var plans = ImmutableArray.CreateBuilder<CodeSplittingPiecePlan>();
-        foreach (var piece in pieces)
-        {
-            if (direct[piece].Count + instances[piece].Count == 0)
-            {
-                if (logger.IsEnabled(LogLevel.Warning)) LogEmptyPiece(logger, piece, null);
-            }
-            plans.Add(new(piece, direct[piece].ToImmutable(), instances[piece].ToImmutable()));
-        }
-        return new CodeSplittingPartition(plans.ToImmutable(), notLoaded);
+        return new CodeSplittingPartition(plans, notLoaded);
     }
 
     private static CompilerException Invariant(string message, Exception? inner = null) =>

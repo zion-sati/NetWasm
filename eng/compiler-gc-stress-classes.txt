@@ -55,6 +55,7 @@ NetWasm.Compiler.Tests.Correctness.ByRefTargetRootsGcTests
 NetWasm.Compiler.Tests.Correctness.ByReferenceAliasCorpusTests
 NetWasm.Compiler.Tests.Correctness.CallArgumentRootingTests
 NetWasm.Compiler.Tests.Correctness.CapturingQueryCorpusTests
+NetWasm.Compiler.Tests.Correctness.ConstrainedGetTypeCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldClosureCorpusTests
 NetWasm.Compiler.Tests.Correctness.CatchOfNothingCorpusTests
 NetWasm.Compiler.Tests.Correctness.CfgPropertyTests
@@ -134,6 +135,7 @@ NetWasm.Compiler.Tests.Correctness.FieldReuseCorpusTests
 NetWasm.Compiler.Tests.Correctness.FieldStoreForwardingCompilationTests
 NetWasm.Compiler.Tests.Correctness.FilterGuardedCatchDifferentialTests
 NetWasm.Compiler.Tests.Correctness.FilteredHandlerInLoopCorpusTests
+NetWasm.Compiler.Tests.Correctness.FinalizeArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.FinallyLeftFromInsideCorpusTests
 NetWasm.Compiler.Tests.Correctness.FinallyOnlyCalleeRootsGcTests
 NetWasm.Compiler.Tests.Correctness.FloatConstantBranchCorpusTests
@@ -161,6 +163,7 @@ NetWasm.Compiler.Tests.Correctness.HandlerReachedCodeCompilationTests
 NetWasm.Compiler.Tests.Correctness.HashSetCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldAcrossAFinallyGcTests
 NetWasm.Compiler.Tests.Correctness.HeldDelegateCorpusTests
+NetWasm.Compiler.Tests.Correctness.HeldLoopValueCorpusTests
 NetWasm.Compiler.Tests.Correctness.HttpJsonModernSurfaceCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.HttpModernSurfaceCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ImmutableArrayCompatibilityCorpusTests
@@ -354,6 +357,7 @@ NetWasm.Compiler.Tests.Correctness.StructureMarshallingGapsCompilationTests
 NetWasm.Compiler.Tests.Correctness.StructuredRegionShapeDifferentialTests
 NetWasm.Compiler.Tests.Correctness.SystemNetCredentialsUriCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.TarArchiveCorpusTests
+NetWasm.Compiler.Tests.Correctness.TaskArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.TaskExceptionShapeCorpusTests
 NetWasm.Compiler.Tests.Correctness.TaskSchedulerAwaitTests
 NetWasm.Compiler.Tests.Correctness.TaskSchedulerContinuationTests
@@ -371,8 +375,10 @@ NetWasm.Compiler.Tests.Correctness.TimeZoneUpstreamCompilationTests
 NetWasm.Compiler.Tests.Correctness.TypeInitializationTriggerCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeTestCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldMemberCorpusTests
+NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldNamedTypeCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldScanCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldShapeCorpusTests
+NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldTestedObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldTypeFactCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldTypeofCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypedReferenceRootsGcTests
@@ -444,13 +450,17 @@ NetWasm.Compiler.Tests.Correctness.StructFieldLoopNeighborCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectFieldNeighborCorpusTests
 NetWasm.Compiler.Tests.Correctness.OverlappingFieldLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.GrowingCallLoopCorpusTests
+NetWasm.Compiler.Tests.Correctness.GrowingRecursionCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructLoopFuzzTests
+NetWasm.Compiler.Tests.Correctness.StructReadInPlaceCorpusTests
 NetWasm.Compiler.Tests.Correctness.UnrolledLoopEdgeCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayLowerBoundCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionAssignmentShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionBoxedStructCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionEnumShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionInheritedMembersCorpusTests
+NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNativeIntegerAndVectorCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNodeShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNullableShapesCorpusTests
+NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionReplacedMethodsCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionTryShapesCorpusTests

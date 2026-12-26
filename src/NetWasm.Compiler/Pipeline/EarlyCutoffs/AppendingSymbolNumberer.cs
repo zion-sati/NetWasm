@@ -63,7 +63,7 @@ internal sealed class AppendingSymbolNumberer(
             // Its body is its own: an edit adds no runtime-async method.
             var isShown = _shown.IsShown(definition, ImmutableHashSet<EntityKey>.Empty);
             appended.Add(method, isShown ? names.Count : null);
-            if (isShown) names.Add(method.Constructed ?? symbols.Format(definition));
+            if (isShown) names.Add(symbols.Format(definition));
         }
         var held = ledger.Methods.ToDictionary(static method => method.Method);
         var locations = ImmutableDictionary.CreateBuilder<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();

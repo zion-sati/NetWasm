@@ -34,9 +34,8 @@ internal sealed class ObjectFusionPlanner(
         var locals = _locals.Find(method, [allocation]);
         var uses = ImmutableArray.CreateBuilder<ObjectUse>();
         var calls = ImmutableArray.CreateBuilder<ObjectCall>();
-        for (var index = 0; index < instructions.Length; index++)
+        foreach (var index in method.Accesses.Of(locals))
         {
-            if (instructions[index].Operand is not CilOperand.Index { Value: var local } || !locals.Contains(local)) continue;
             switch (instructions[index].Operation)
             {
                 case CilOperation.LoadLocalAddress:

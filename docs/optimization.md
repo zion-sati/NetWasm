@@ -25,12 +25,11 @@ Two tools optimize a program, and the level sets both:
   `O3`, and between `Os` and `Oz`: `O1` runs its fewest passes, and `O3` and
   `Oz` its most.
 
-At every level but `None` and `O0`, a program uses the LINQ iterators desktop
-.NET uses by default. The compiler can then run a query over an array or a
-`List<T>` that a method makes and uses up itself as a loop in that method,
-without allocating the query's iterators, such as a `foreach` over
-`orders.Where(...)` and `orders.Where(...).Select(...).Sum()`. Set `UseSizeOptimizedLinq` to `true` for LINQ's
-smaller, slower iterators, which are never turned into loops.
+At every level, a program uses the LINQ iterators desktop .NET uses by default,
+and at every level but `None` and `O0` the compiler turns many queries into
+[loops](#linq-queries-as-loops-preview). Set `UseSizeOptimizedLinq` to `true` for
+LINQ's smaller, slower iterators, which are never turned into loops and read a
+query's source at other times in some cases.
 
 ```xml
 <PropertyGroup>
@@ -60,6 +59,27 @@ we know of are:
 
 It matters only for a host that does not provide one of them: such a host
 refuses the `O0` build and runs the others.
+
+## LINQ queries as loops (preview)
+
+At every level but `None` and `O0`, a query over an array or a `List<T>` that a
+method makes and uses up itself runs as a loop in that method, without
+allocating the query's iterators, such as a `foreach` over `orders.Where(...)`
+and `orders.Where(...).Select(...).Sum()`. So does a `foreach` over a method of
+your own with `yield return`. A query the compiler leaves alone runs LINQ's
+ordinary code and gives the same result.
+
+This is a preview feature: more queries become loops in later releases. These do
+not yet, or only in part:
+
+| Query | Levels | What happens |
+| --- | --- | --- |
+| Two conditions in a row, `Where(a).Where(b)` | `Os`, `Oz` | Each element still calls the two conditions through delegates |
+| `Select(...).ToArray()` over an array | `Os`, `Oz` | Runs as a loop, with about four times the instructions of `O3` |
+| An iterator method with a `yield return` inside a `using`, a `lock`, a `try`, or a `foreach` over anything but an array | All | Allocates its iterator and calls it for each element |
+| An iterator method with more than one `yield return` | `Os`, `Oz` | The same |
+
+One `Where(x => a(x) && b(x))` in place of two becomes a loop at `Os` and `Oz` too.
 
 ## Relaxed SIMD
 

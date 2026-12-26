@@ -50,7 +50,7 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IManagedMethodFunctionTypeResolver,
             ManagedMethodFunctionTypeResolver>();
         services.AddSingleton<IFrameAddressUseClassifier, FrameAddressUseClassifier>();
-        services.AddSingleton<IFrameAddressEscapeFinder, FrameAddressEscapeFinder>();
+        services.AddSingleton<IFrameAddressTracer, FrameAddressTracer>();
         services.AddSingleton<IPendingWriteFinder, PendingWriteFinder>();
         services.AddSingleton<IDirectValueLoadSelector,
             DirectValueLoadSelector>();

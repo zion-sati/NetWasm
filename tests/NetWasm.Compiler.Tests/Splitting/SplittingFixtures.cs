@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
@@ -25,6 +26,12 @@ internal static class SplittingFixtures
 
     public static MethodInstanceModel Instance(MethodDefinitionModel method) =>
         new(method, CliTypeIdentity.Named(Assembly, "", "Owner", false), [], method.Signature);
+
+    public static ManagedMethodBody Body(int row)
+    {
+        var method = Method(row, $"Method{row}");
+        return ValidationTestData.ManagedMethodBody([new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())], method, Instance(method));
+    }
 
     public static MetadataCompilationSnapshot Metadata(params MethodDefinitionModel[] methods) =>
         new([], Assembly, [], [.. methods], [.. methods]);

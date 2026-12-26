@@ -129,6 +129,53 @@ public sealed class BarebonesInteropCompilationTests
         Assert.Equal([$"{Enumerable.Range(0, 1000).Sum(static i => i & 63)}", "101", "trap"], run.Results);
     }
 
+    // A loop whose sum lies in the stack may keep it in a register, but where the stack has run out its first access traps,
+    // though no step before it touched the local and this one may store nothing. A stackalloc block would trap where it is
+    // cleared; this local is not cleared, so only the loop touches it. Which steps store depends on the step's bits, so no
+    // version of the loop goes without the store.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AStackThatRanOutTrapsInALoop(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var compiled = Compile(assets, "BarebonesStackLoop", """
+            [UnmanagedCallersOnly(EntryPoint = "sum")]
+            public static int Sum(int depth, int steps, int stored) => Nest(depth, steps, stored);
+
+            private struct Line { public long A, B, C, D, E, F, G, H; }
+
+            private struct Page { public Line A, B, C, D, E, F, G, H; }
+
+            private struct Block { public Page A, B, C, D, E, F, G, H; }
+
+            [System.Runtime.CompilerServices.SkipLocalsInit]
+            private static int Nest(int depth, int steps, int stored)
+            {
+                Block local;
+                int* block = (int*)&local;
+                if (depth > 0) return Nest(depth - 1, steps, stored) + 1;
+                int seen = 0;
+                for (int i = 0; i < steps; i++)
+                {
+                    if ((i & 1) == 0) continue;
+                    seen ^= block[3] | 1;
+                    if ((i & stored) != 0) block[3] += i;
+                }
+                return seen & 1;
+            }
+            """, optimization, declarations:
+            "namespace System.Runtime.CompilerServices { public sealed class SkipLocalsInitAttribute : Attribute { } }\n");
+
+        var run = BarebonesModule.Call(compiled, assets.Directory,
+            ["sum", 1000, 0, 1], ["sum", 5, 6, 1], ["sum", 5, 6, 8], ["sum", 1000, 6, 1], ["sum", 1000, 6, 8]);
+
+        // A stack that ran out without an access; three steps, each a one, under five calls; and the loop's accesses.
+        Assert.Equal(["1000", "6", "6", "trap", "trap"], run.Results);
+    }
+
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
     [InlineData(FinalWasmOptimization.Oz)]

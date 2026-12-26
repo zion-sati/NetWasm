@@ -88,7 +88,8 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
             AllocationRootPublications.Add(Code.Length);
             return;
         }
-        Assert.Empty(Code);
+        // Roots are published before any code; DynamicInvoke publishes them again once it has made its boxes.
+        if (RootCount == 0) Assert.Empty(Code);
         PublishedRequest = request;
         RootCount++;
     });
@@ -234,7 +235,8 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
                 "primitive:bool" or "primitive:i1" or "primitive:u1" => 1,
                 "primitive:char" or "primitive:i2" or "primitive:u2" => 2,
                 "primitive:i8" or "primitive:u8" or "primitive:f8" => 8,
-                _ when type.StackKind == CliValueKind.ManagedReference && memory64 => 8,
+                _ when type.StackKind is CliValueKind.ManagedReference or CliValueKind.NativeInt && memory64 => 8,
+                _ when type.StackKind == CliValueKind.V128 => 16,
                 _ => 4,
             };
             return new(type, size, size, []);

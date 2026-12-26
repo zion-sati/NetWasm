@@ -29,7 +29,8 @@ internal sealed class FullCompileSymbolNumberer : ISymbolNumberer
             [.. numbering.DirectMethodIds.OrderBy(pair => pair.Value)
                 .Select(pair => (pair.Key, symbols.Format(methods.GetMethod(pair.Key))))],
             [.. numbering.ConstructedMethodIds.OrderBy(pair => pair.Value)
-                .Select(pair => new StackTraceConstructedMethod(pair.Key, numbering.ConstructedDefinitions[pair.Key]))],
+                .Select(pair => new NamedConstructedMethod(pair.Key, numbering.ConstructedDefinitions[pair.Key],
+                    symbols.Format(methods.GetMethod(numbering.ConstructedDefinitions[pair.Key]))))],
             request.Locations);
         if (StackTraceSymbolTable.Fingerprint(table.Symbols, table.LocationSymbols) != numbering.Table) return Changed();
         var locations = ImmutableDictionary.CreateBuilder<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();

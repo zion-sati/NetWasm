@@ -54,6 +54,8 @@ internal sealed record ReachabilityLedgerSnapshot(
 
     internal ImmutableHashSet<CliTypeIdentity> RuntimeTypes { get; init; } = [];
 
+    internal ImmutableHashSet<CliTypeIdentity> TypeObjects { get; init; } = [];
+
     internal ImmutableHashSet<CliTypeIdentity> RequiredTypes { get; init; } = [];
 
     internal ImmutableHashSet<string> GeneratedCallees { get; init; } = [];
@@ -198,6 +200,7 @@ internal sealed record ReachabilityLedgerSnapshot(
         EnumMetadataRequirements = ledger.EnumMetadataRequirements.ToImmutable(),
         UninitializedObjectTypes = [.. ledger.UninitializedObjectTypes],
         RuntimeTypes = [.. ledger.RuntimeTypes],
+        TypeObjects = [.. ledger.TypeObjects],
         RequiredTypes = [.. ledger.RequiredTypes],
         GeneratedCallees = [.. ledger.GeneratedCallees],
         StructMarshallingTypes = [.. ledger.StructMarshallingTypes],

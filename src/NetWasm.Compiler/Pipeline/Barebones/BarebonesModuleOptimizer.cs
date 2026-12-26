@@ -43,6 +43,10 @@ internal sealed class BarebonesModuleOptimizer(
             resolved.Converge,
             loopBranchLayout: resolved.LoopBranchLayout,
             commutativeOperandOrder: resolved.CommutativeOperandOrder,
+            // A stack that ran out is found by the access that traps.
+            loopValueHolding: resolved.LoopValueHolding == LoopValueHoldingPolicy.Disabled
+                ? LoopValueHoldingPolicy.Disabled
+                : LoopValueHoldingPolicy.InnermostLoopsKeepingTraps,
             relaxedSimd: resolved.RelaxedSimd);
         return _reader.Read(optimized);
     }

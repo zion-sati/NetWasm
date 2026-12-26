@@ -23,7 +23,7 @@ internal sealed class RunningStackTraceTableBuilder(StackTraceNumbers running, I
     private readonly IMovedLineNamer _moved = moved ?? throw new ArgumentNullException(nameof(moved));
 
     public StackTraceSymbolTable Build(IReadOnlyList<(EntityKey Method, string Name)> directMethods,
-        IReadOnlyList<StackTraceConstructedMethod> constructedMethods,
+        IReadOnlyList<NamedConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations)
     {
         ArgumentNullException.ThrowIfNull(directMethods);
@@ -34,12 +34,12 @@ internal sealed class RunningStackTraceTableBuilder(StackTraceNumbers running, I
         foreach (var (id, name) in _running.Names) names[id] = name;
         var direct = directMethods.ToImmutableDictionary(static method => method.Method,
             method => Own(_running.Methods.TryGetValue(method.Method, out var id) ? id : names.Count, method.Name));
-        var constructed = constructedMethods.ToImmutableDictionary(static method => method.Name,
-            method => Own(_running.Instances.TryGetValue(method.Name, out var id) ? id : names.Count, method.Name), StringComparer.Ordinal);
+        var constructed = constructedMethods.ToImmutableDictionary(static method => method.Instance,
+            method => Own(_running.Instances.TryGetValue(method.Instance, out var id) ? id : names.Count, method.Name), StringComparer.Ordinal);
         var lines = _running.Lines.ToBuilder();
         var locations = ImmutableDictionary.CreateBuilder<int, ImmutableArray<StackTraceLocationSymbol>>();
         foreach (var (definition, id) in directMethods.Select(method => (method.Method, direct[method.Method]))
-            .Concat(constructedMethods.Select(method => (method.DefinitionKey, constructed[method.Name]))))
+            .Concat(constructedMethods.Select(method => (method.DefinitionKey, constructed[method.Instance]))))
         {
             if (!sourceLocations.TryGetValue(definition, out var found) || found.IsEmpty) continue;
             var now = found.Sort(static (left, right) => left.Offset.CompareTo(right.Offset));

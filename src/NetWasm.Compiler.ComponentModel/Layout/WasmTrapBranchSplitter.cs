@@ -41,23 +41,9 @@ public sealed class WasmTrapBranchSplitter(
             WasmBodyInstructionReader.Read(coreModule, parsed.Bodies[index], instructions);
             var edits = _planner.Plan(coreModule, instructions);
             if (edits.Count == 0) continue;
-            bodies[index] = Apply(coreModule, parsed.Bodies[index], edits);
+            bodies[index] = WasmBodyEditor.Apply(coreModule, parsed.Bodies[index], edits);
             foreach (var edit in edits) splits += edit.Removed;
         }
         return splits == 0 ? new(coreModule, 0) : new(_rebuilder.Rebuild(coreModule, parsed.Bodies, bodies), splits);
-    }
-
-    private static byte[] Apply(byte[] coreModule, WasmMergeRange body, IReadOnlyList<WasmBodyEdit> edits)
-    {
-        var written = new WasmMergeSink(body.Length + edits.Count * 2);
-        var at = body.Start;
-        foreach (var edit in edits)
-        {
-            written.Write(coreModule.AsSpan(at, edit.Offset - at));
-            written.Write(edit.Inserted);
-            at = edit.Offset + edit.Removed;
-        }
-        written.Write(coreModule.AsSpan(at, body.Start + body.Length - at));
-        return written.ToArray();
     }
 }

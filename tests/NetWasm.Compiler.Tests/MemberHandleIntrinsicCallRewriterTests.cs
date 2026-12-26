@@ -3,7 +3,9 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ConstrainedCalls;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
@@ -34,7 +36,9 @@ public sealed class MemberHandleIntrinsicCallRewriterTests
             [new CilInstruction(offset, offset + 1, CilOperation.Call, new CilOperand.None())]);
         var rewriter = new IntrinsicCallRewriter(
             new HandleMethodResolver(),
-            new HandleSymbols());
+            new HandleSymbols(),
+            new NullableTypeResolver(),
+            new ConstrainedCallBoxer());
 
         var rewritten = rewriter.Rewrite(body);
 
@@ -56,7 +60,9 @@ public sealed class MemberHandleIntrinsicCallRewriterTests
             [new CilInstruction(4, 5, CilOperation.Call, new CilOperand.None())]);
         var rewriter = new IntrinsicCallRewriter(
             new HandleMethodResolver(),
-            new HandleSymbols());
+            new HandleSymbols(),
+            new NullableTypeResolver(),
+            new ConstrainedCallBoxer());
 
         var rewritten = rewriter.Rewrite(body);
 
@@ -76,7 +82,9 @@ public sealed class MemberHandleIntrinsicCallRewriterTests
             [new CilInstruction(5, 6, CilOperation.Call, new CilOperand.None())]);
         var rewriter = new IntrinsicCallRewriter(
             new HandleMethodResolver(),
-            new HandleSymbols());
+            new HandleSymbols(),
+            new NullableTypeResolver(),
+            new ConstrainedCallBoxer());
 
         var instruction = Assert.Single(rewriter.Rewrite(body).Instructions);
 
@@ -122,7 +130,9 @@ public sealed class MemberHandleIntrinsicCallRewriterTests
             [new CilInstruction(0, 1, CilOperation.Call, new CilOperand.None())]);
         var rewriter = new IntrinsicCallRewriter(
             new FixedMethodResolver(method),
-            new HandleSymbols());
+            new HandleSymbols(),
+            new NullableTypeResolver(),
+            new ConstrainedCallBoxer());
 
         Assert.Same(body, rewriter.Rewrite(body));
     }

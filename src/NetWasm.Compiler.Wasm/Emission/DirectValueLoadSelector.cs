@@ -16,15 +16,15 @@ internal interface IDirectValueLoadSelector
     ImmutableHashSet<int> Select(StructuredMethod method);
 }
 
-// Without the struct classifier and call classifier no argument goes by its fields, so no array element is read in
-// place.
+// Without the struct classifier and call classifier no argument goes by its fields, so nothing in memory is read in place
+// for a call.
 internal sealed class DirectValueLoadSelector(
-    IFrameAddressEscapeFinder escapes,
+    IFrameAddressTracer addresses,
     IPendingWriteFinder writes,
     IStructResultClassifier? classifier = null,
     IStructConventionCallClassifier? calls = null) : IDirectValueLoadSelector
 {
-    private readonly IFrameAddressEscapeFinder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
+    private readonly IFrameAddressTracer _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
     private readonly IPendingWriteFinder _writes = writes ?? throw new ArgumentNullException(nameof(writes));
 
     public ImmutableHashSet<int> Select(StructuredMethod method)
@@ -40,7 +40,9 @@ internal sealed class DirectValueLoadSelector(
             var load = instructions[index];
             if (load.Operation is not (CilOperation.LoadArgument or
                     CilOperation.LoadLocal or CilOperation.LoadArrayElement or
-                    CilOperation.LoadRectangularArrayElement or CilOperation.LoadObject))
+                    CilOperation.LoadRectangularArrayElement or CilOperation.LoadObject or
+                    CilOperation.LoadStaticField) &&
+                !(load.Operation == CilOperation.LoadField && ReadsMemory(method.InstructionEntryStacks[load.Offset])))
             {
                 continue;
             }
@@ -85,12 +87,14 @@ internal sealed class DirectValueLoadSelector(
         // change at any call and any write through an address the walk cannot
         // name, through an address taken before its value was read, so those drop
         // that value; a write through the slot's own address drops it too.
-        // An array element changes only through memory, so a call that takes
-        // it by its fields reads them in place, at the call, when nothing
-        // between its load and the call writes memory, calls or collects: the
-        // fields are what the load would have copied, and no address into the
-        // array outlives the call's own reads.
-        var escaping = _escapes.Find(method);
+        // An array element, a static field, an object's field or a value read
+        // through a reference changes only through memory, or, for the last,
+        // by a store to a slot whose address escapes. So a call that takes it
+        // by its fields reads them in place, at the call, when nothing between
+        // its load and the call writes there, calls or collects: the fields
+        // are what the load would have copied, and no address into memory
+        // outlives the call's own reads.
+        var (escaping, accesses) = _addresses.Trace(method);
 
         foreach (var block in method.Blocks.Values)
         {
@@ -115,28 +119,22 @@ internal sealed class DirectValueLoadSelector(
                 {
                     case CilOperation.LoadLocal:
                     case CilOperation.LoadArgument:
-                    case CilOperation.LoadLocalAddress:
-                    case CilOperation.LoadArgumentAddress:
-                        // A local's or argument's value or its own address.
                         origins.Add(instruction);
                         break;
-                    case CilOperation.LoadFieldAddress when origins.Count > 0:
-                        // A field's address within a slot is that slot's.
-                        origins[^1] = IsAddress(origins[^1]) ? origins[^1] : null;
-                        break;
                     case CilOperation.LoadObject when origins.Count > 0:
-                        origins[^1] = null;
+                        // Through a slot's own address it is that slot's value, whose own stores would change it.
+                        origins[^1] = accesses.ContainsKey(instruction.Offset) ? null : InMemory(instruction);
                         break;
                     case CilOperation.StoreField or CilOperation.StoreObject when origins.Count >= 2:
-                        var target = origins[^2];
                         origins.RemoveRange(origins.Count - 2, 2);
-                        Drop(origins, _writes.Find(escaping, IsAddress(target) ? target : null, origins));
+                        Drop(origins, _writes.Find(escaping, accesses.GetValueOrDefault(instruction.Offset), origins));
                         break;
                     case CilOperation.InitializeObject when origins.Count > 0:
-                        var cleared = origins[^1];
                         origins.RemoveAt(origins.Count - 1);
-                        Drop(origins, _writes.Find(escaping, IsAddress(cleared) ? cleared : null, origins));
+                        Drop(origins, _writes.Find(escaping, accesses.GetValueOrDefault(instruction.Offset), origins));
                         break;
+                    case CilOperation.LoadLocalAddress:
+                    case CilOperation.LoadArgumentAddress:
                     case CilOperation.LoadInt32:
                     case CilOperation.LoadInt64:
                     case CilOperation.LoadFloat32:
@@ -151,27 +149,16 @@ internal sealed class DirectValueLoadSelector(
                     case CilOperation.StoreArgument:
                         if (origins.Count > 0)
                         {
-                            if (origins[^1] is { } origin && !IsAddress(origin))
+                            if (origins[^1] is { } origin)
                             {
                                 selected.Add(origin.Offset);
                             }
                             origins.RemoveAt(origins.Count - 1);
                         }
-                        var load = instruction.Operation == CilOperation.StoreLocal
-                            ? CilOperation.LoadLocal : CilOperation.LoadArgument;
-                        var index = CilOperandReader.GetIndex(instruction);
-                        for (var slot = 0; slot < origins.Count; slot++)
-                        {
-                            if (origins[slot] is { } pending &&
-                                pending.Operation == load &&
-                                CilOperandReader.GetIndex(pending) == index)
-                            {
-                                origins[slot] = null;
-                            }
-                        }
+                        Drop(origins, _writes.Find(escaping, instruction, origins));
                         break;
                     case CilOperation.LoadArrayElement:
-                        ConsumeArrayInputs(origins, 2, WholeElement(instruction));
+                        ConsumeArrayInputs(origins, 2, InMemory(instruction));
                         break;
                     case CilOperation.LoadArrayElementReference:
                         ConsumeArrayInputs(origins, 2, null);
@@ -180,10 +167,19 @@ internal sealed class DirectValueLoadSelector(
                         var array = ((CilOperand.TypeIdentity)instruction.Operand).Value;
                         ConsumeArrayInputs(origins, array.ArrayRank + 1, null);
                         break;
-                    case CilOperation.LoadField or CilOperation.LoadArrayLength when origins.Count > 0:
-                        // Reads that write nothing and run no code; they may throw, which leaves every pending value
-                        // unread.
+                    case CilOperation.LoadField when origins.Count > 0:
+                        // A read writes nothing and runs no code; it may throw, which leaves every pending value unread.
+                        origins[^1] = !accesses.ContainsKey(instruction.Offset) && ReadsMemory(entry)
+                            ? InMemory(instruction)
+                            : null;
+                        break;
+                    case CilOperation.LoadFieldAddress or CilOperation.LoadArrayLength when origins.Count > 0:
                         origins[^1] = null;
+                        break;
+                    case CilOperation.LoadStaticField:
+                        // It may run the type's static constructor first.
+                        Drop(origins, _writes.Find(escaping, null, origins));
+                        origins.Add(InMemory(instruction));
                         break;
                     case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject
                         when instruction.Operand is CilOperand.MethodInstance { Value: var called }:
@@ -198,19 +194,19 @@ internal sealed class DirectValueLoadSelector(
                         var first = origins.Count - called.Signature.ParameterTypes.Length;
                         for (var argument = first; argument < origins.Count; argument++)
                         {
-                            if (origins[argument] is not { } origin || IsAddress(origin))
+                            if (origins[argument] is not { } origin)
                             {
                                 continue;
                             }
-                            if (origin.Operation == CilOperation.LoadArrayElement
-                                ? TakesFields(instruction.Operation, called, argument - first)
-                                : !escaping.Contains(origin))
+                            if (origin.Operation is CilOperation.LoadLocal or CilOperation.LoadArgument
+                                ? !escaping.Contains(origin)
+                                : TakesFields(instruction.Operation, called, argument - first))
                             {
                                 selected.Add(origin.Offset);
                             }
                         }
                         origins.RemoveRange(origins.Count - consumed, consumed);
-                        // The call may write any element still waiting beneath its arguments, and any local or
+                        // The call may write anything in memory still waiting beneath its arguments, and any local or
                         // argument an address of which escapes.
                         Drop(origins, _writes.Find(escaping, null, origins));
                         if (instruction.Operation == CilOperation.NewObject ||
@@ -230,9 +226,14 @@ internal sealed class DirectValueLoadSelector(
         }
     }
 
-    // The load of a whole element, which a call taking it by its fields (so a struct) may read in place.
-    private CilInstruction? WholeElement(CilInstruction load) =>
+    // The load of a whole value in memory, which a call taking it by its fields (so a struct) may read in place.
+    private CilInstruction? InMemory(CilInstruction load) =>
         classifier is not null && calls is not null ? load : null;
+
+    // Whether a field load with this entry stack reads through an object or a reference. The field of a value on the stack
+    // lies in that value's temporary, or in its vector.
+    private static bool ReadsMemory(ImmutableArray<CliValueKind> entry) =>
+        entry is [.., CliValueKind.ManagedReference or CliValueKind.ManagedAddress or CliValueKind.NativeInt];
 
     // Whether the call passes the argument filling the parameter at the index by its fields, read at the call: a
     // managed body's convention, or a virtual call's, whose targets all take it so.
@@ -240,10 +241,6 @@ internal sealed class DirectValueLoadSelector(
         operation is CilOperation.Call or CilOperation.CallVirtual &&
         (calls!.CallsBody(called) || operation == CilOperation.CallVirtual && called.Definition.IsVirtual) &&
         StructParameters.Shape(classifier, called.Signature.ParameterSignatureTypes[parameter]) is not null;
-
-    // Whether the stack value is a local's or argument's own address rather than a value read from one.
-    private static bool IsAddress(CilInstruction? origin) =>
-        origin?.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress;
 
     // Forgets each waiting value a write may change: it is read before the write, into its copy.
     private static void Drop(List<CilInstruction?> origins, ImmutableArray<int> changed)

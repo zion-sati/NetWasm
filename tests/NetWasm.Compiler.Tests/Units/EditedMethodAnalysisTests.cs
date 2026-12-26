@@ -31,7 +31,8 @@ public sealed class EditedMethodAnalysisTests
             .Select(pair => pair.Key)
             .ToArray();
         var edited = services.GetRequiredService<IEditedMethodAnalyzerFactory>()
-            .Create(lease.Snapshot, preparation).Analyze([.. definitions.Select(static key => new NetWasm.Compiler.Pipeline.EarlyCutoffs.WrittenMethod(key))], program.AllocatedTypes);
+            .Create(lease.Snapshot, preparation).Analyze([.. definitions.Select(static key => new NetWasm.Compiler.Pipeline.EarlyCutoffs.WrittenMethod(key))],
+                new(program.AllocatedTypes, program.Methods.Keys.ToDictionary(static key => key, static key => key.ToString())));
         var alone = edited.Methods;
 
         Assert.True(definitions.Length > 50, $"only {definitions.Length} methods were compared");
@@ -39,10 +40,8 @@ public sealed class EditedMethodAnalysisTests
         Assert.Empty(edited.Unanalyzed);
         // A method reading a field nothing writes analyzes differently alone, since the whole program reads it as its
         // default (a static field's load, or an instance field's of a class through any receiver, per instantiation);
-        // the early cutoff declines exactly those, by the same check on the writes the program records. GetType() of a
-        // value the program allocates one type for names that type in the whole program (the sole allocated type
-        // reduction), which the cutoff's emission takes from the last compile. Every other method analyzes alone as in
-        // the whole program.
+        // the early cutoff declines exactly those, by the same check on the writes the program records. Nor does it serve one
+        // that only a full compile decides (EditedMethods.Undecided). Every other method analyzes alone as in the whole program.
         var writes = program.FieldWrites ?? throw new InvalidOperationException("the folds did not run at O0");
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
         var types = services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot);
@@ -50,20 +49,13 @@ public sealed class EditedMethodAnalysisTests
         var foldedReads = new NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory().Create(fields, types, typeDefinitions);
         bool ReadsFoldedField(NetWasm.Compiler.Core.CilMethodBody body) =>
             foldedReads.Find(body.Instructions, writes.Written, writes.Instances) is not null;
-        static bool OnlyNamesSoleTypes(NetWasm.Compiler.Core.CilMethodBody alone, NetWasm.Compiler.Core.CilMethodBody whole) =>
-            alone.Instructions.Length == whole.Instructions.Length &&
-            alone.Instructions.Zip(whole.Instructions).All(static pair =>
-                $"{pair.First.Offset} {pair.First.Operation} {pair.First.Operand}" == $"{pair.Second.Offset} {pair.Second.Operation} {pair.Second.Operand}" ||
-                pair.First.Operation == NetWasm.Compiler.Core.CilOperation.GetObjectType &&
-                pair.Second is { Operation: NetWasm.Compiler.Core.CilOperation.GetObjectType, Operand: NetWasm.Compiler.Core.CilOperand.ExactType });
         // The cutoff serves an edit only to a method reading no such field; so do the comparisons below. (A fold can take
         // more of such a method: NumberFormatInfo.GetInstance's GetProviderNonNull, which reads CultureInfo._numInfo,
         // loses its GetFormat call, which becomes a throw, only while _numInfo reads fold.)
-        var served = alone.Where(analysis => !ReadsFoldedField(analysis.Body.Body)).ToArray();
+        var served = alone.Zip(edited.Written).Where(pair => !ReadsFoldedField(pair.Second.Body) && !edited.Undecided.Contains(pair.First.Method.CanonicalName)).Select(static pair => pair.First).ToArray();
         Assert.True(served.Length * 10 >= alone.Length * 9, $"only {served.Length} of {alone.Length} methods read no folded field");
         var differing = served
-            .Where(analysis => Fingerprint(analysis.Body) != Fingerprint(program.Methods[analysis.Method.Definition.Key]) &&
-                !OnlyNamesSoleTypes(analysis.Body.Body, program.Methods[analysis.Method.Definition.Key].Body))
+            .Where(analysis => Fingerprint(analysis.Body) != Fingerprint(program.Methods[analysis.Method.Definition.Key]))
             .Select(analysis => analysis.Method.CanonicalName)
             .ToArray();
         Assert.True(differing.Length == 0,

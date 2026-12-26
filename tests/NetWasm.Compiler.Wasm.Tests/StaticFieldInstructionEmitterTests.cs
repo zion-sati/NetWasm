@@ -87,6 +87,27 @@ public sealed class StaticFieldInstructionEmitterTests
         Assert.Contains(WasmOpcodes.Prefixed, GetCodeBytes(request));
     }
 
+    // A value its consumer reads in place leaves the static's address and copies nothing.
+    [Fact]
+    public void AValueReadInPlaceIsTheStaticsAddress()
+    {
+        var program = StaticProgram.For(CliValueKind.ValueType);
+        var context = CreateMethodEmissionContext() with
+        {
+            ValueLayout = new ValueFrameLayout(0, [], [], [], []) { DirectValueLoadOffsets = [0] },
+        };
+        var value = CreateRequest(
+            program, CilOperation.LoadStaticField, [], new CilOperand.FieldInstance(program.FieldInstance), context);
+        var address = CreateRequest(
+            program, CilOperation.LoadStaticFieldAddress, [], new CilOperand.FieldInstance(program.FieldInstance), context);
+
+        Emit((IInstructionCommandProvider)CreateEmitter(program), value);
+        Emit((IInstructionCommandProvider)CreateEmitter(program), address);
+
+        Assert.Equal([CliValueKind.ValueType], value.Stack);
+        Assert.Equal(GetCodeBytes(address)[..^1], GetCodeBytes(value)[..^1]);
+    }
+
     [Fact]
     public void ValueStoreCopiesTheTemporaryValueToStaticMemory()
     {

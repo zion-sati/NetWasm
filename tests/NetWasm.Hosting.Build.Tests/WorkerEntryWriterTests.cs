@@ -22,8 +22,9 @@ public sealed class WorkerEntryWriterTests
         new WorkerEntryWriter().WriteClient(new(directory.Path, "app.worker.mjs", Path.Combine(directory.Path, "client.mjs"),
             declarations, [new("add", ["i32", "i32"], "i32", null)], Files)
         { FileMounts = files });
-        Assert.Equal(files, File.ReadAllText(declarations).Contains(
-            "export declare function unmount(guestPath: string): Promise<void>;", StringComparison.Ordinal));
+        var text = File.ReadAllText(declarations);
+        Assert.Equal(files, text.Contains("export declare function unmount(guestPath: string): Promise<void>;", StringComparison.Ordinal));
+        Assert.Equal(files, text.Contains("source: FileSystemFileHandle, options: { readonly inPlace?: boolean }", StringComparison.Ordinal));
     }
 
     [Fact]

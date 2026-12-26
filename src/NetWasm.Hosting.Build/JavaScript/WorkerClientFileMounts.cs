@@ -32,6 +32,9 @@ internal static class WorkerClientFileMounts
         source.AppendLine("export type NetWasmMountSource = Blob | FileSystemFileHandle | FileSystemDirectoryHandle;");
         source.AppendLine("/** Mounts a picked file or directory, at an absolute path, in every worker this module creates. */");
         source.AppendLine("export declare function mount(guestPath: string, source: NetWasmMountSource): Promise<void>;");
+        source.AppendLine("/** Reads and writes a file of the origin private file system where it is, in the one worker of this module. */");
+        source.AppendLine("export declare function mount(");
+        source.AppendLine("  guestPath: string, source: FileSystemFileHandle, options: { readonly inPlace?: boolean }): Promise<void>;");
         source.AppendLine("export declare function unmount(guestPath: string): Promise<void>;");
         source.AppendLine("/** Writes each worker's changes to a handle mount back to what the user picked. */");
         source.AppendLine("export declare function sync(guestPath: string): Promise<void>;");

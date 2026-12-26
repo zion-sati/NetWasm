@@ -141,7 +141,9 @@ public sealed class SupportedParameterCheckerTests
     [InlineData(CliValueKind.I8)]
     [InlineData(CliValueKind.F4)]
     [InlineData(CliValueKind.F8)]
-    public void AReferenceOrAnIntegerOrFloatIsSupportedWithoutAskingAboutStructs(CliValueKind kind)
+    [InlineData(CliValueKind.NativeInt)]
+    [InlineData(CliValueKind.V128)]
+    public void AReferenceANumberOrAVectorIsSupportedWithoutAskingAboutStructs(CliValueKind kind)
     {
         var structs = new TypeAnswers(false);
 
@@ -155,18 +157,34 @@ public sealed class SupportedParameterCheckerTests
     public void AnythingElseIsSupportedWhenTheStructCheckSupportsIt(bool supported)
     {
         var structs = new TypeAnswers(supported);
-        var type = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
 
-        Assert.Equal(supported, Check(new(), structs, type));
-        Assert.Equal([type], structs.Asked);
+        Assert.Equal(supported, Check(new(), structs, Pair));
+        Assert.Equal([Pair], structs.Asked);
     }
+
+    // The struct check refuses a pointer, which has a native integer's kind, and an open vector.
+    [Fact]
+    public void APointerOrAVectorWithGenericParametersIsAskedAboutAsAStruct()
+    {
+        var structs = new TypeAnswers(false);
+        var function = CliTypeIdentity.FunctionPointer(new(0, 0, 0, MethodSignatureModel.Create(MemberExecutionFixtures.Void, [])));
+        CliTypeIdentity[] refused = [CliTypeIdentity.UnmanagedPointer(Scalar), function, OpenVector()];
+
+        Assert.All(refused, type => Assert.False(Check(new(), structs, type)));
+        Assert.Equal(refused, structs.Asked);
+    }
+
+    private static CliTypeIdentity OpenVector() => CliTypeIdentity.GenericInstantiation(
+        CliTypeIdentity.Named(Assembly, "Fixture", "Vector`1", isValueType: true, CliValueKind.V128), [CliTypeIdentity.GenericParameter(true, 0)]);
 
     [Theory]
     [InlineData(CliValueKind.I4, true)]
     [InlineData(CliValueKind.I8, true)]
     [InlineData(CliValueKind.F4, true)]
     [InlineData(CliValueKind.F8, true)]
-    [InlineData(CliValueKind.NativeInt, false)]
+    [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.V128, true)]
+    [InlineData(CliValueKind.ManagedAddress, false)]
     public void ANullableIsSupportedWhenItsValueIs(CliValueKind underlying, bool supported)
     {
         var f = new ExecutionPlannerFixture();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Concurrent;
+using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.Core;
 using NetWasm.Extensions.DependencyInjection;
 
@@ -77,7 +78,8 @@ public sealed class NetWasmOracleRunnerTests
             progress,
             new CorpusExportFactory(),
             new OracleRuntimeCapabilityVerifier(),
-            CreateApplicationCompiler(services.GetRequiredService<CompilerCorrectnessEnvironment>(), new QualifiedProcessRunner(), progress));
+            CreateApplicationCompiler(services.GetRequiredService<CompilerCorrectnessEnvironment>(), new QualifiedProcessRunner(), progress),
+            new NoHeldValues());
 
         var isolated = runner.CompileAndRun(compilation, WasmTarget.Wasm32, TestContext.Current.CancellationToken);
         var batched = runner.CompileAndRun(compilation with
@@ -178,7 +180,7 @@ public sealed class NetWasmOracleRunnerTests
             new OracleOperationProgressReporter(new OracleOperationProgressPlan()),
             new CorpusExportFactory(),
             new OracleRuntimeCapabilityVerifier(),
-            CreateApplicationCompiler(environment, processes));
+            CreateApplicationCompiler(environment, processes), new NoHeldValues());
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             runner.CompileAndRun(compilation, WasmTarget.Wasm32, TestContext.Current.CancellationToken));
@@ -216,7 +218,7 @@ public sealed class NetWasmOracleRunnerTests
             new OracleOperationProgressReporter(new OracleOperationProgressPlan()),
             new CorpusExportFactory(),
             new OracleRuntimeCapabilityVerifier(),
-            CreateApplicationCompiler(environment, new InfiniteCompilerProcessRunner()));
+            CreateApplicationCompiler(environment, new InfiniteCompilerProcessRunner()), new NoHeldValues());
 
         var exception = Assert.Throws<TimeoutException>(() =>
             runner.CompileAndRun(compilation, WasmTarget.Wasm32, TestContext.Current.CancellationToken));
@@ -254,7 +256,7 @@ public sealed class NetWasmOracleRunnerTests
             environment, processes, new CorpusCompilerRequestFactory(environment, CorrectnessTestAssets.CreateOracleModes()),
             new OracleOperationProgressReporter(new OracleOperationProgressPlan()),
             new CorpusExportFactory(), new OracleRuntimeCapabilityVerifier(),
-            CreateApplicationCompiler(environment, processes));
+            CreateApplicationCompiler(environment, processes), new NoHeldValues());
 
         var exception = Assert.Throws<InvalidOperationException>(() => runner.CompileAndRun(compilation, target, TestContext.Current.CancellationToken));
 
@@ -284,7 +286,7 @@ public sealed class NetWasmOracleRunnerTests
             var runner = new NetWasmOracleRunner(environment, processes, new CorpusCompilerRequestFactory(environment, CorrectnessTestAssets.CreateOracleModes()),
                 new OracleOperationProgressReporter(new OracleOperationProgressPlan()), new CorpusExportFactory(),
                 new OracleRuntimeCapabilityVerifier(),
-                CreateApplicationCompiler(environment, processes));
+                CreateApplicationCompiler(environment, processes), new NoHeldValues());
 
             Assert.Throws<InvalidOperationException>(() => runner.CompileAndRun(compilation, WasmTarget.Wasm32, TestContext.Current.CancellationToken));
 
@@ -331,7 +333,7 @@ public sealed class NetWasmOracleRunnerTests
             var writer = new CorpusCompilerFailureWriter(new CorpusReplayCommandFormatter());
             var runner = new NetWasmOracleRunner(environment, processes, new CorpusCompilerRequestFactory(environment, CorrectnessTestAssets.CreateOracleModes()),
                 new OracleOperationProgressReporter(new OracleOperationProgressPlan()), new CorpusExportFactory(),
-                new OracleRuntimeCapabilityVerifier(), CreateApplicationCompiler(environment, processes, failures: writer));
+                new OracleRuntimeCapabilityVerifier(), CreateApplicationCompiler(environment, processes, failures: writer), new NoHeldValues());
 
             var failure = Assert.Throws<InvalidOperationException>(() => runner.CompileAndRun(compilation, WasmTarget.Wasm32, TestContext.Current.CancellationToken));
 
@@ -440,5 +442,10 @@ public sealed class NetWasmOracleRunnerTests
             int batchSize)
         {
         }
+    }
+
+    private sealed class NoHeldValues : IWasmCoreModuleHeldValueEditor
+    {
+        public int Hold(string inputPath, string outputPath, bool keepsTraps) => throw new InvalidOperationException("Nothing was optimized.");
     }
 }

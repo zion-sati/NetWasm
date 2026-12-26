@@ -16,7 +16,7 @@ namespace System
     public abstract class ValueType
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        public override extern bool Equals(object? value);
+        public override extern bool Equals(object? obj);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         public override extern int GetHashCode();
@@ -34,9 +34,9 @@ namespace System
         // methods retain the normal BCL validation and overload surface while
         // the compiler supplies the storage and metadata operation.
         [Intrinsic]
-        public override bool Equals(object? value) => InternalEquals(this, value);
+        public override bool Equals(object? obj) => InternalEquals(this, obj);
         public override int GetHashCode() => InternalGetHashCode(this);
-        public int CompareTo(object? value) => InternalCompareTo(this, value);
+        public int CompareTo(object? target) => InternalCompareTo(this, target);
 
         public TypeCode GetTypeCode() => InternalGetTypeCode(this);
 

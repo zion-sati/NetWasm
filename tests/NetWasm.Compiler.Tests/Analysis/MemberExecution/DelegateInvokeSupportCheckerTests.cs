@@ -52,6 +52,7 @@ public sealed class DelegateInvokeSupportCheckerTests
     [Theory]
     [InlineData(CliValueKind.I4, true)]
     [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.V128, true)]
     [InlineData(CliValueKind.ManagedReference, true)]
     [InlineData(CliValueKind.ManagedAddress, false)]
     public void AResultOfAKindThatMayBeBoxedIsSupported(CliValueKind kind, bool supported) =>
@@ -71,6 +72,7 @@ public sealed class DelegateInvokeSupportCheckerTests
     [InlineData(CliValueKind.F4, true)]
     [InlineData(CliValueKind.F8, true)]
     [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.V128, true)]
     [InlineData(CliValueKind.ManagedReference, false)]
     public void ANullableResultIsSupportedWhenItsUnderlyingTypeIsANumber(CliValueKind underlying, bool supported)
     {

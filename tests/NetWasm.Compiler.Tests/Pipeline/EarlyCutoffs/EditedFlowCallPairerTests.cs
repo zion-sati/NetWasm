@@ -63,15 +63,27 @@ public sealed class EditedFlowCallPairerTests
             obstacle);
     }
 
+    [Theory]
+    [InlineData(4, null)]
+    [InlineData(6, "'s audited call 0 moved")]
+    public void AnAuditedCallPairsWhereItWas(int offset, string? obstacle)
+    {
+        var paired = Pair([Site(offset, Virtual)], [new(4, Virtual.CanonicalName)], audits: true).Holds(out var calls, out var found);
+
+        Assert.Equal(obstacle is null, paired);
+        Assert.Equal(obstacle is null ? null : Caller.CanonicalName + obstacle, found);
+        Assert.Equal(obstacle is null ? 1 : 0, calls?.Calls.Length ?? 0);
+    }
+
     private static DispatchCallSiteModel Site(int offset, MethodInstanceModel declaration) =>
         new(Caller.CanonicalName, offset, declaration, []);
 
     private static CutoffFinding<EditedFlowCalls> Pair(DispatchCallSiteModel[] sites, ImmutableArray<FlowSiteRecord> before,
-        ReceiverFlowDispatchPolicy dispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall) =>
+        ReceiverFlowDispatchPolicy dispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall, bool audits = false) =>
         new EditedFlowCallPairer().Pair(EditedMethodFixtures.Edited(sites, EditedMethodFixtures.Analysis(Caller)),
             new Dictionary<string, MethodContributionRecord>
             {
                 [Caller.CanonicalName] = new("App", 0x06000001, default) { FlowSites = before },
             },
-            EditedMethodFixtures.Preparation(dispatch));
+            EditedMethodFixtures.Preparation(dispatch) with { ReceiverFlowAuditFailure = audits ? Direct.Definition.Key : null });
 }

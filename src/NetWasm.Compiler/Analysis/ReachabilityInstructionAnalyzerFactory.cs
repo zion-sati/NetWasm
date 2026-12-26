@@ -45,7 +45,9 @@ internal sealed class ReachabilityInstructionAnalyzerFactory(
             nullableTypes,
             managedCallSites,
             nativeCallbacks,
-            new DispatchReceiverBoundResolver(typeOperands, nullableTypes), intrinsics);
+            new DispatchReceiverBoundResolver(typeOperands, nullableTypes),
+            intrinsics,
+            new OperandTypeObjectClassifier());
         return new IntrinsicSelfCallDecorator(
             failedChecksTrap ? instructions : new StaticInitializationDependencyDecorator(instructions, typeFinder),
             calledMethods,

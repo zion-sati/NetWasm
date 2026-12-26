@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using System.Text.Json;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Correctness;
@@ -14,7 +16,8 @@ internal sealed class NetWasmOracleRunner(
     IOracleOperationProgressReporter progress,
     ICorpusExportFactory exportFactory,
     IOracleRuntimeCapabilityVerifier capabilities,
-    ICorpusApplicationCompiler compiler) : INetWasmOracleRunner
+    ICorpusApplicationCompiler compiler,
+    IWasmCoreModuleHeldValueEditor heldValues) : INetWasmOracleRunner
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -154,6 +157,11 @@ internal sealed class NetWasmOracleRunner(
                 $"completion={optimization.Completion}, exit={optimization.ExitCode}, " +
                 optimization.StandardOutput + optimization.StandardError,
                 optimization.LaunchException);
+        }
+        // The speed levels' last edit that a program's values depend on, which a build makes after wasm-opt.
+        if (compilation.Fixture.Optimization is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3)
+        {
+            heldValues.Hold(optimizedPath, optimizedPath, keepsTraps: false);
         }
         progress.Report(compilation.Fixture.Name, target, OracleOperationStage.ValidateOptimized, operationPlan);
         Validate(optimizedPath);

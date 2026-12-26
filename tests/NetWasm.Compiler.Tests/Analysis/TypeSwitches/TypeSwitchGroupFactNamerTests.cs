@@ -55,6 +55,7 @@ public sealed class TypeSwitchGroupFactNamerTests
         return
         [
             facts with { RuntimeTypes = [Y] },
+            facts with { TypeObjects = [Y] },
             facts with { ConstructedTypes = [Y] },
             facts with { AllocatedTypes = [Y] },
             facts with { Strings = ["y"] },

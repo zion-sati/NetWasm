@@ -53,7 +53,7 @@ public sealed class EditedAnswerPlannerTests
     [Fact]
     public void ACallTheFlowDispatchesIsTheLastCompilesAtItsOffsetNow()
     {
-        var kept = Planned with { IlOffset = 4, Targets = [new(CliTypeIdentity.Named(EditedMethodFixtures.App, "", "Unit", false), Caller)] };
+        var kept = Planned with { IlOffset = 4, PreciseTargets = true, Targets = [new(CliTypeIdentity.Named(EditedMethodFixtures.App, "", "Unit", false), Caller)] };
 
         var answers = Plan(Facts(), null, (UnitQueryKind.DispatchCallSite, KeptKey, new UnitLookup<DispatchCallSiteModel>(true, kept)));
 

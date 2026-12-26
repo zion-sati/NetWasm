@@ -72,6 +72,7 @@ internal static class EditedMethodFixtures
     public static EditedMethods Edited(DispatchCallSiteModel[] sites, params ReachableMethodAnalysis[] methods) => new([.. methods],
         new(sites.ToImmutableDictionary(site => site.Key, StringComparer.Ordinal), ImmutableDictionary<string, TypeTestSiteModel>.Empty), [])
     {
+        Written = [.. methods.Select(static method => method.Body)],
         Contributions = methods.ToImmutableDictionary(method => method.Method.CanonicalName, _ => new InputFingerprint(7, 7),
             StringComparer.Ordinal),
     };

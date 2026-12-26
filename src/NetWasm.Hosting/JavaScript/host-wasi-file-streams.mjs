@@ -64,6 +64,12 @@ export const readOutcome = ({ canonical, handles }) => (future, result) => {
   return completed;
 };
 
+// The files answer at once, so no operation can be cancelled.
+const nothingPending = () => () => { throw new WebAssembly.RuntimeError("no file operation is pending"); };
+
+export const cancelReadStream = nothingPending;
+export const cancelOutcome = nothingPending;
+
 export const dropOutcome = ({ handles }) => future => handles.release(future);
 
 // Both ends of a new stream are one number, since the host takes the program's bytes without a reader of its own.

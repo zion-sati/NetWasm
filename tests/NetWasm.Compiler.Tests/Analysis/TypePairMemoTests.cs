@@ -102,13 +102,13 @@ public sealed class TypePairMemoTests
         Assert.False(second.TryGet(types[0], types[1], out _));
     }
 
-    // Equal identities that are not one instance (generic parameters are not interned) share their pairs.
+    // Equal identities that are not one instance (scoped generic parameters are not interned) share their pairs.
     [Fact]
     public void EqualIdentitiesShareTheirPairs()
     {
         var memo = new TypePairMemo();
-        var parameter = CliTypeIdentity.GenericParameter(method: false, 0);
-        var same = CliTypeIdentity.GenericParameter(method: false, 0);
+        var parameter = CliTypeIdentity.ScopedGenericParameter("Owner", method: false, 0);
+        var same = CliTypeIdentity.ScopedGenericParameter("Owner", method: false, 0);
         var target = Types(1)[0];
         Assert.NotSame(parameter, same);
 

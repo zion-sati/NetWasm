@@ -126,6 +126,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? CommutativeOperandOrderPolicy.Disabled
             : CommutativeOperandOrderPolicy.ByLocal;
 
+    // The speed presets hold what a loop stores in a local.
+    private static LoopValueHoldingPolicy LoopValueHolding(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? LoopValueHoldingPolicy.InnermostLoops : LoopValueHoldingPolicy.Disabled;
+
     // Above O0, each function's failed checks branch to one throw block per exception kind; None and O0 keep the throw
     // at each check, which the early cutoff's edited bodies give as a full compile does.
     private static ImplicitThrowFoldingPolicy ImplicitThrowFolding(FinalWasmOptimization preset) =>
@@ -874,6 +879,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
             LoopBranchLayout: LoopBranchLayout(preset),
             CommutativeOperandOrder: CommutativeOperandOrder(preset),
+            LoopValueHolding: LoopValueHolding(preset),
             ImplicitThrowFolding: ImplicitThrowFolding(preset),
             SuspendPathOutlining: SuspendPathOutlining(preset),
             DeadLoopDeletion: DeadLoopDeletion(preset),
@@ -1140,6 +1146,7 @@ public sealed class WasmOptimizationSettingsResolverTests
                     KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
                     LoopBranchLayout: LoopBranchLayout(preset),
                     CommutativeOperandOrder: CommutativeOperandOrder(preset),
+                    LoopValueHolding: LoopValueHolding(preset),
                     ImplicitThrowFolding: ImplicitThrowFolding(preset),
                     SuspendPathOutlining: SuspendPathOutlining(preset),
                     DeadLoopDeletion: DeadLoopDeletion(preset),
@@ -1561,16 +1568,21 @@ public sealed class WasmOptimizationSettingsResolverTests
     private static IWasmOptimizationSettingsResolver Create() =>
         Assert.IsAssignableFrom<IWasmOptimizationSettingsResolver>(new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));
 
-    // The checked mode is allowed at every level and changes no other setting.
+    // The checked mode is allowed at every level. It turns off what would read a register where the compiler emitted a
+    // load, and changes no other setting.
     [Theory]
     [InlineData(FinalWasmOptimization.None)]
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
-    public void TheCheckedModeChangesOnlyItself(FinalWasmOptimization preset)
+    public void TheCheckedModeTurnsOffOnlyTheHeldValues(FinalWasmOptimization preset)
     {
         var resolver = Create();
 
-        Assert.Equal(resolver.Resolve(preset) with { CheckedMode = ManagedCheckedMode.Proofs },
+        Assert.Equal(resolver.Resolve(preset) with
+        {
+            CheckedMode = ManagedCheckedMode.Proofs,
+            LoopValueHolding = LoopValueHoldingPolicy.Disabled,
+        },
             resolver.Resolve(preset, new(CheckedMode: ManagedCheckedMode.Proofs)));
     }
 }

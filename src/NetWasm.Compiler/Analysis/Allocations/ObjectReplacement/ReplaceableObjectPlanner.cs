@@ -40,13 +40,9 @@ internal sealed class ReplaceableObjectPlanner(
         {
             fieldTypes.TryAdd(store.Field, store.Type);
         }
-        for (var index = 0; index < instructions.Length; index++)
+        foreach (var index in method.Accesses.Of(locals))
         {
             var instruction = instructions[index];
-            if (instruction.Operand is not CilOperand.Index { Value: var local } || !locals.Contains(local))
-            {
-                continue;
-            }
             switch (instruction.Operation)
             {
                 case CilOperation.LoadLocalAddress:

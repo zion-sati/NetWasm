@@ -129,10 +129,9 @@
     <!-- DefaultValueAttribute(Type, string) converts its string only where the switch allows it; off, as in a trimmed
          Blazor WebAssembly app, reading such an attribute's Value throws ArgumentException. -->
     <_DefaultValueAttributeSupport Condition="'$(_DefaultValueAttributeSupport)' == ''">false</_DefaultValueAttributeSupport>
-    <!-- The optimizing presets take LINQ's speed-optimized iterators, as desktop .NET does: the compiler turns a query a
-         method makes and enumerates itself into a loop, which it cannot do with the size-optimized ones. O0 and None, which
-         do not, take the size-optimized ones, as Blazor does. A preset left out is O0 in Debug and Oz otherwise. -->
-    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == '' AND ('$(NetWasmOptimization)' == 'None' OR '$(NetWasmOptimization)' == 'O0' OR ('$(NetWasmOptimization)' == '' AND '$(Configuration)' == 'Debug'))">true</UseSizeOptimizedLinq>
+    <!-- Every preset takes the iterators desktop .NET uses by default. The size-optimized ones, Blazor's default, call a
+         query's source and conditions at other times: changing a list inside its own query's condition throws there and not
+         on desktop. The compiler also turns a query into a loop only with the default ones. -->
     <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">false</UseSizeOptimizedLinq>
     <Http3Support Condition="'$(Http3Support)' == ''">false</Http3Support>
     <EnableUnsafeUTF7Encoding Condition="'$(EnableUnsafeUTF7Encoding)' == ''">false</EnableUnsafeUTF7Encoding>

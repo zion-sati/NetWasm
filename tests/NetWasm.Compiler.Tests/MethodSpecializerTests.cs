@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ConstrainedCalls;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using System.Collections.Immutable;
 
@@ -74,7 +76,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Type")),
+                new FixedSymbolFormatter("System.Type"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -622,7 +626,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Object")),
+                new FixedSymbolFormatter("System.Object"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -644,7 +650,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Object")),
+                new FixedSymbolFormatter("System.Object"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(
                 new CilInstruction(
                     0,
@@ -667,12 +675,41 @@ public sealed class MethodSpecializerTests
     }
 
     [Fact]
+    public void IntrinsicRuleReadsTheTypeOfANullablesBox()
+    {
+        var target = Target("GetType", 122, "System.Object");
+        var nullable = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new AssemblyIdentity("in-memory"), "System", "Nullable`1", isValueType: true),
+            [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+        var rewritten = Rewrite(
+            new IntrinsicCallRewriter(
+                new FixedCalledMethodResolver(target),
+                new FixedSymbolFormatter("System.Object"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
+            Body(
+                new CilInstruction(0, 1, CilOperation.Constrained, new CilOperand.TypeIdentity(nullable)),
+                new CilInstruction(1, 2, CilOperation.CallVirtual, new CilOperand.Entity(target.Definition.Key))));
+
+        // The box has the underlying type, or is null for an empty one, and the read takes it as any object.
+        Assert.Equal(
+            [
+                (CilOperation.LoadObject, new CilOperand.TypeIdentity(nullable)),
+                (CilOperation.Box, new CilOperand.TypeIdentity(nullable)),
+                (CilOperation.GetObjectType, new CilOperand.None()),
+            ],
+            rewritten.Instructions.Select(static instruction => (instruction.Operation, instruction.Operand)));
+    }
+
+    [Fact]
     public void IntrinsicRuleLeavesUnresolvedCallsUnchanged()
     {
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(null!),
-                new FixedSymbolFormatter("System.Type")),
+                new FixedSymbolFormatter("System.Type"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -689,7 +726,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("Test.Service")),
+                new FixedSymbolFormatter("Test.Service"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,

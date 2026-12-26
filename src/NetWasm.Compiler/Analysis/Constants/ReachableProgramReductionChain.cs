@@ -21,11 +21,11 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // round that sees the rebuilt program. A large program needs fewer rebuilds this way.
 // The optimizations run side by side once the growing reductions have changed nothing. Each reads the round's program,
 // which nothing changes during the round, its own state and services the method analysis workers already share (the
-// metadata resolvers, the type classifier, the analysis memo), and the facts it records are a locked set of answers; one
+// metadata resolvers, the type classifier, the analysis memo), and keeps its facts to itself; one
 // that publishes what another one's analysis reads (the few-call-site inlining's choices, which the constant argument
 // reduction's analyzer inlines) belongs among the growing reductions. Their changes are merged in their order, so the
 // round takes what running them in turn takes. A growing reduction's change ends the round before any optimization runs, as
-// before: an optimization's recorded fact or renamed call must come from the program the round would have run it on.
+// before: an optimization's fact or renamed call must come from the program the round would have run it on.
 internal sealed class ReachableProgramReductionChain(
     IEnumerable<IReachableProgramReducer> growing,
     IEnumerable<IReachableProgramReducer> optimizations) : IReachableProgramReducer

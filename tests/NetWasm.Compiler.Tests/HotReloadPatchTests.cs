@@ -857,6 +857,91 @@ public sealed class HotReloadPatchTests
         ], OrdinarySource, "Edit(int value)", fromLastCompile: false);
     }
 
+    private const string CastableSource = """
+        using System;
+        using System.Runtime.InteropServices;
+
+        public interface IGreeter { int Greet(int value); }
+
+        [DynamicInterfaceCastableImplementation]
+        public interface IGreeterImplementation : IGreeter { int IGreeter.Greet(int value) => value + 30; }
+
+        public sealed class Proxy : IDynamicInterfaceCastable
+        {
+            public bool IsInterfaceImplemented(RuntimeTypeHandle interfaceType, bool throwIfNotImplemented) => interfaceType.Equals(typeof(IGreeter).TypeHandle);
+            public RuntimeTypeHandle GetInterfaceImplementation(RuntimeTypeHandle interfaceType) => typeof(IGreeterImplementation).TypeHandle;
+        }
+
+        public sealed class Real : IGreeter { public int Greet(int value) => value + 10; }
+
+        public static class EntryPoint
+        {
+            private static readonly object s_proxy = new Proxy();
+            private static readonly object s_real = new Real();
+            private static readonly IGreeter[] s_greeters = [(IGreeter)s_real, (IGreeter)s_proxy];
+            private static readonly Func<int, int> s_greet = s_greeters[1].Greet;
+
+            private static int Edit(int value) => value;
+
+            public static int Run(int value) => Edit(value) * 100 + s_greeters[0].Greet(value) + (s_proxy is IGreeter ? s_greet(value) : 0);
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayUseObjectsThroughAnInterface(WasmTarget target) => Reloads(target,
+        [
+            " => value;",
+            " => ((IGreeter)s_proxy).Greet(value);",
+            " => s_proxy is IGreeter ? 4 : 5;",
+            " { object[] greeters = s_greeters; greeters[1] = s_proxy; return s_greeters[1] is null ? 6 : 7; }",
+            " => s_greeters[value & 1].Greet(value) + 8;",
+            " { Func<int, int> greet = s_greeters[1].Greet; return greet(value) + 9; }",
+            " => value + 1;",
+        ], CastableSource, "Edit(int value)", fromLastCompile: false);
+
+    // Asks what only a run-time path would answer, which nothing runs, so that the program has the methods an edit calls.
+    private const string ReflectingSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+
+        [AttributeUsage(AttributeTargets.Class)]
+        public sealed class MarkAttribute : Attribute;
+
+        [Mark]
+        public sealed class Marked { public int First; }
+
+        public sealed class Bare;
+
+        public static class EntryPoint
+        {
+            private static readonly object[] s_items = [new Marked(), new Bare()];
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static T Same<T>(T value) => value;
+
+            private static bool Unanswered(Type type, string name) => Attribute.IsDefined(type, Same(typeof(MarkAttribute))) || type.GetField(name) is not null;
+
+            private static int Edit(int value) => value;
+
+            public static int Run(int value) => Edit(value) * 10 + (value < 0 && Unanswered(s_items[0].GetType(), Same("First")) ? 1 : 0);
+        }
+        """;
+
+    // The compiler answers an edited method's questions from the types of the whole program, as every method's.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayAskForAttributesAndMembers(WasmTarget target) => Reloads(target,
+        [
+            " => value;",
+            " => Attribute.IsDefined(s_items[value & 1].GetType(), typeof(MarkAttribute)) ? 4 : 5;",
+            " => Attribute.IsDefined(s_items[value & 2 >> 1].GetType(), typeof(MarkAttribute)) ? 6 : 7;",
+            " => typeof(Marked).GetField(\"First\") is null ? 8 : 9;",
+            " => value + 1;",
+        ], ReflectingSource, "Edit(int value)", fromLastCompile: false);
+
     private const string InitializedSource = """
         public static class EntryPoint
         {

@@ -18,8 +18,9 @@ internal sealed class EditedFlowCallPairer : IEditedFlowCallPairer
     // analyzed alone cannot know. The contributions cover what each method gives the flow, so every edited method
     // gave the flow what it gave before, every call's targets are the last compile's, and each edited method's calls
     // pair, in offset order, with the calls the last compile planned for it (its contribution lists them). They do not
-    // pair with a different number of calls, or a call to a different declaration: the flow fingerprint compared before
-    // covers the calls and their declarations in order, so only kept inputs another process changed fail to pair.
+    // pair with a different number of calls, as where the last compile found that nothing implements one and dispatched it no
+    // more, or a call to a different declaration, which only kept inputs another process changed have: the flow fingerprint
+    // compared before covers the calls and their declarations in order.
     public CutoffFinding<EditedFlowCalls> Pair(EditedMethods analyzed, IReadOnlyDictionary<string, MethodContributionRecord> previous,
         CompilationPreparation preparation)
     {
@@ -45,8 +46,11 @@ internal sealed class EditedFlowCallPairer : IEditedFlowCallPairer
                 if (planned[index].Declaration.CanonicalName != before[index].Declaration)
                     return Blocked($"{name}'s dispatched call {index} calls {planned[index].Declaration.CanonicalName}, " +
                         $"where the last compile's called {before[index].Declaration}");
-                if (FlowDispatched(preparation, planned[index]))
-                    pairs.Add(new(planned[index], $"{name}@{before[index].Offset:x8}"));
+                if (!FlowDispatched(preparation, planned[index])) continue;
+                // The message of an audited call names where it is.
+                if (preparation.ReceiverFlowAuditFailure is not null && planned[index].IlOffset != before[index].Offset)
+                    return Blocked($"{name}'s audited call {index} moved");
+                pairs.Add(new(planned[index], $"{name}@{before[index].Offset:x8}"));
             }
         }
         return new EditedFlowCalls(pairs.ToImmutable());

@@ -2122,10 +2122,15 @@ public sealed class ExpressionTreeCompilationTests
                     holder.Current.Child = new Model(40);
                     if (captured(2) != 42) return 20;
 
-                    Expression<Func<int, int>> unselectedUnsupportedTree =
-                        value => value > 0
-                            ? value
-                            : BitConverter.SingleToInt32Bits((float)value);
+                    // The interpreter boxes every value, so it refuses a by-reference-like one, also where it would
+                    // never run.
+                    var unselectedValue = Expression.Parameter(typeof(int), "value");
+                    var unselectedUnsupportedTree = Expression.Lambda<Func<int, int>>(
+                        Expression.Condition(
+                            Expression.GreaterThan(unselectedValue, Expression.Constant(0)),
+                            unselectedValue,
+                            Expression.Block(Expression.Default(typeof(Span<int>)), unselectedValue)),
+                        unselectedValue);
                     try
                     {
                         _ = unselectedUnsupportedTree.Compile();
@@ -2479,23 +2484,15 @@ public sealed class ExpressionTreeCompilationTests
                     }
                     if (Tracker.FailedInitializations != 1) return 12;
 
-                    Expression<Func<float, int>> intrinsicMethod = value =>
-                        BitConverter.SingleToInt32Bits(value);
-                    var intrinsicParameter = Expression.Parameter(
-                        typeof(float),
-                        "value");
-                    var excludedIntrinsic = Expression.Lambda<Func<float, int>>(
+                    // A by-reference-like value is refused, also where it would never run.
+                    var excludedValue = Expression.Lambda<Func<int>>(
                         Expression.Condition(
                             Expression.Constant(false),
-                            Expression.Call(
-                                null,
-                                ((MethodCallExpression)intrinsicMethod.Body).Method,
-                                intrinsicParameter),
-                            Expression.Constant(42)),
-                        intrinsicParameter);
+                            Expression.Block(Expression.Default(typeof(Span<int>)), Expression.Constant(1)),
+                            Expression.Constant(42)));
                     try
                     {
-                        _ = excludedIntrinsic.Compile();
+                        _ = excludedValue.Compile();
                         return 13;
                     }
                     catch (NotSupportedException)

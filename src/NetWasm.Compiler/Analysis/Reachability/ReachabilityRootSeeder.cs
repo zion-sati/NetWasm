@@ -63,7 +63,7 @@ internal sealed class ReachabilityRootSeeder(
         }
         foreach (var type in roots.RuntimeTypes.Concat(roots.AllocatedTypes))
         {
-            session.AddRuntimeType(type);
+            session.AddTypeObject(type);
             session.AddConstructedType(type, retainElementModifierIdentity: true);
         }
         foreach (var type in roots.AllocatedTypes)

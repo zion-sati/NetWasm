@@ -397,6 +397,7 @@ namespace System
         internal static string Task_InvalidTimerTimeSpan => UsingResourceKeys() ? "Task_InvalidTimerTimeSpan" : "The value needs to translate in milliseconds to -1 (signifying an infinite timeout), 0, or a positive integer less than or equal to the maximum allowed timer duration.";
         internal static string Task_MultiTaskContinuation_EmptyTaskList => UsingResourceKeys() ? "Task_MultiTaskContinuation_EmptyTaskList" : "The tasks argument contains no tasks.";
         internal static string Task_MultiTaskContinuation_NullTask => UsingResourceKeys() ? "Task_MultiTaskContinuation_NullTask" : "The tasks argument included a null value.";
+        internal static string Task_MustBeCompleted => UsingResourceKeys() ? "Task_MustBeCompleted" : "The provided task must have already completed.";
         internal static string Task_RunSynchronously_AlreadyStarted => UsingResourceKeys() ? "Task_RunSynchronously_AlreadyStarted" : "RunSynchronously may not be called on a task that was already started.";
         internal static string Task_RunSynchronously_Continuation => UsingResourceKeys() ? "Task_RunSynchronously_Continuation" : "RunSynchronously may not be called on a continuation task.";
         internal static string Task_RunSynchronously_Promise => UsingResourceKeys() ? "Task_RunSynchronously_Promise" : "RunSynchronously may not be called on a task not bound to a delegate, such as the task returned from an asynchronous method.";

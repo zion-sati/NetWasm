@@ -19,7 +19,6 @@ namespace System.Diagnostics
         private const string FramePrefix = "at ";
         private const string LocationSeparator = " in ";
         private const string LineSeparator = ":line ";
-        private const string CoreLibQualifier = "[NetWasm.CoreLib]";
 
         /// <summary>
         /// Returns the current thread's frames, starting at the caller of the StackTrace or
@@ -78,10 +77,6 @@ namespace System.Diagnostics
         private static bool IsCaptureFrame(string line)
         {
             ReadOnlySpan<char> method = MethodText(line);
-            if (method.StartsWith(CoreLibQualifier, StringComparison.Ordinal))
-            {
-                method = method.Slice(CoreLibQualifier.Length);
-            }
             return method.StartsWith("System.Diagnostics.StackTrace", StringComparison.Ordinal) ||
                 method.StartsWith("System.Diagnostics.StackFrame", StringComparison.Ordinal);
         }

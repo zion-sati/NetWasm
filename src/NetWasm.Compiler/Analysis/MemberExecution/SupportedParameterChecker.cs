@@ -24,5 +24,8 @@ internal sealed class SupportedParameterChecker(ISupportedStructChecker structs,
             CliValueKind.ManagedReference or
             CliValueKind.I4 or CliValueKind.I8 or
             CliValueKind.F4 or CliValueKind.F8 ||
+        // A pointer has a native integer's kind, and a tree holds no pointer.
+        type.StackKind == CliValueKind.NativeInt && type.Shape is not (CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer) ||
+        type.StackKind == CliValueKind.V128 && !type.ContainsGenericParameters ||
         _structs.Check(type);
 }

@@ -22,7 +22,7 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
             ReportAllMismatches = true,
-            // As the SDK sets it at the levels that optimize.
+            // As the SDK sets it.
             FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
         });
 

@@ -167,6 +167,7 @@ internal sealed class WholeProgramAnalyzer(
     public ReachableProgram Analyze(
         MethodDefinitionModel? entryPoint,
         IEnumerable<ProgramExport> requestedExports,
-        ReachabilityRoots? roots = null) =>
-        _closureBuilder.Build(entryPoint, requestedExports, roots);
+        ReachabilityRoots? roots = null,
+        ImmutableDictionary<string, CilMethodBody>? startingBodies = null) =>
+        _closureBuilder.Build(entryPoint, requestedExports, roots, startingBodies);
 }

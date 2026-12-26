@@ -420,6 +420,51 @@ public sealed class ComponentCoreModuleOptimizerTests
         Assert.Empty(stages.Calls);
     }
 
+    // A held value's local is written with the loop's own operands, so it is there before they are ordered.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void ValuesAreHeldAfterWasmOptAndBeforeTheOrder(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+            loopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
+            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal,
+            loopValueHolding: LoopValueHoldingPolicy.InnermostLoops);
+
+        Assert.Equal(["exists", "optimize", "cleanup", "hold", "order", "layout", .. SplitAt(optimization), "validate"], stages.Calls);
+        Assert.Equal(("output", "output", false), stages.HeldValues);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    public void WithoutTheOptimizerValuesAreHeldInTheCleanedModuleWhichIsValidated(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+            loopValueHolding: LoopValueHoldingPolicy.InnermostLoopsKeepingTraps);
+
+        Assert.Equal(["exists", "validate", "cleanup", "hold", "validate"], stages.Calls);
+        Assert.Equal(("output", "output", true), stages.HeldValues);
+    }
+
+    [Fact]
+    public void WithoutItsPolicyNoValueIsHeldAndAnUndefinedOneStopsAllCapabilities()
+    {
+        var stages = new RecordingStages();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Create(stages).Optimize("input", "output",
+            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, loopValueHolding: (LoopValueHoldingPolicy)42));
+        Assert.Empty(stages.Calls);
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3);
+        Assert.DoesNotContain("hold", stages.Calls);
+    }
+
     // The presets that shrink join checks into one branch, so the split runs after them, last, and after no other.
     [Theory]
     [InlineData(FinalWasmOptimization.None, false)]
@@ -447,19 +492,20 @@ public sealed class ComponentCoreModuleOptimizerTests
     public void ConstructorRejectsMissingCapabilities()
     {
         var stages = new RecordingStages();
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(null!, stages, stages, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, null!, stages, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, null!, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, null!, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, null!, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, null!, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, null!));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(null!, stages, stages, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, null!, stages, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, null!, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, null!, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, null!, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, null!, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, null!, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, null!));
         Assert.Empty(stages.Calls);
     }
 
     private static IComponentCoreModuleOptimizer Create(RecordingStages stages) =>
         Assert.IsAssignableFrom<IComponentCoreModuleOptimizer>(
-            new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages));
+            new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, stages));
 
     // Only the presets that shrink join checks, so only after them is there anything to split.
     private static string[] SplitAt(FinalWasmOptimization optimization) =>
@@ -467,11 +513,12 @@ public sealed class ComponentCoreModuleOptimizerTests
 
     private sealed class RecordingStages : IBinaryenToolRunner, IFileExistence,
         IWasmCoreModuleValidator, IWasmCoreModuleInlineAnnotationEditor, IWasmCoreModuleLoopBranchLayoutEditor,
-        IWasmCoreModuleCommutativeOperandOrderEditor, IWasmCoreModuleTrapBranchSplitEditor
+        IWasmCoreModuleCommutativeOperandOrderEditor, IWasmCoreModuleHeldValueEditor, IWasmCoreModuleTrapBranchSplitEditor
     {
         public Exception? LayoutFailure { get; init; }
         public (string, string)? Layout { get; private set; }
         public (string, string)? OperandOrder { get; private set; }
+        public (string, string, bool)? HeldValues { get; private set; }
         public (string, string)? TrapBranchSplit { get; private set; }
 
         public List<string> Calls { get; } = [];
@@ -534,6 +581,13 @@ public sealed class ComponentCoreModuleOptimizerTests
         {
             Calls.Add("order");
             OperandOrder = (inputPath, outputPath);
+            return 1;
+        }
+
+        int IWasmCoreModuleHeldValueEditor.Hold(string inputPath, string outputPath, bool keepsTraps)
+        {
+            Calls.Add("hold");
+            HeldValues = (inputPath, outputPath, keepsTraps);
             return 1;
         }
 

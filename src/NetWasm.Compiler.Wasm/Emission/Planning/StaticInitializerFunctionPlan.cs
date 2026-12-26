@@ -11,9 +11,11 @@ internal sealed record StaticInitializerFunctionPlan(
     StaticInitializationFailurePlan? Failure);
 
 // The catch metadata each initializer enters its frame with, and the function that keeps and throws what it caught.
+// KeepsStackTrace: the program records stack traces, so the exception goes on with the trace of its first throw.
 internal sealed record StaticInitializationFailurePlan(
     int CatchMetadataAddress,
-    int FunctionIndex);
+    int FunctionIndex,
+    bool KeepsStackTrace = false);
 
 internal sealed record StaticInitializerFunction(
     string Key,

@@ -82,6 +82,8 @@ public sealed record WasmOptimizationSettings(
     // Whether the final module's commutative integer operations order their operands by local, after the last wasm-opt
     // pass.
     CommutativeOperandOrderPolicy CommutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+    // Whether the final module's innermost loops keep what they store in locals as well, after the last wasm-opt pass.
+    LoopValueHoldingPolicy LoopValueHolding = LoopValueHoldingPolicy.Disabled,
     // Where a function's failed checks throw from: each at its check, or one block per exception kind.
     ImplicitThrowFoldingPolicy ImplicitThrowFolding = ImplicitThrowFoldingPolicy.Disabled,
     // Where an await's suspension runs: in its method's function, or in a function of its own.

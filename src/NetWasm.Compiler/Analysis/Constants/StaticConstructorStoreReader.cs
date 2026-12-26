@@ -19,9 +19,11 @@ internal sealed class StaticConstructorStoreReader(
     IFieldRepository fields,
     IMethodRepository methods,
     ICalleeMethodBodyReader methodBodies,
-    IBranchTargetFinder branchTargets) : IStaticConstructorStoreReader
+    IBranchTargetFinder branchTargets,
+    IStoredValueFinder storedValues) : IStaticConstructorStoreReader
 {
     private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
+    private readonly IStoredValueFinder _storedValues = storedValues ?? throw new ArgumentNullException(nameof(storedValues));
 
     private readonly ConcurrentDictionary<EntityKey, StaticConstructorStores> _stores = new();
 
@@ -51,7 +53,7 @@ internal sealed class StaticConstructorStoreReader(
                 stored.Remove(CilOperands.FieldKey(operation.Operand));
             }
         }
-        return new(stored, ZeroFields(body, operations), operations.Length != 0 && leading == operations.Length - 1 &&
+        return new(stored, ZeroFields(body), operations.Length != 0 && leading == operations.Length - 1 &&
             operations[^1].Operation == CilOperation.Return && body.ExceptionRegions.IsEmpty);
 
         // A constant load, or its store to the owner's own static field: neither runs anything else.
@@ -98,10 +100,10 @@ internal sealed class StaticConstructorStoreReader(
         }
     }
 
-    // The owner's fields every store of which stores zero: the load just before each store, past nops, pushes zero
-    // and no branch or handler enters between them, where another path's value could arrive; and nothing takes the
+    // The owner's fields every store of which stores zero: the value each store takes is a zero, and no branch or
+    // handler enters between its load and the store, where another path's value could arrive; and nothing takes the
     // field's address.
-    private HashSet<EntityKey> ZeroFields(CilMethodBody body, CilInstruction[] operations)
+    private HashSet<EntityKey> ZeroFields(CilMethodBody body)
     {
         var entries = _branchTargets.Find(body.Instructions).ToList();
         foreach (var region in body.ExceptionRegions)
@@ -111,13 +113,15 @@ internal sealed class StaticConstructorStoreReader(
         }
         entries.Sort();
         var zero = new Dictionary<EntityKey, bool>();
-        for (var index = 0; index < operations.Length; index++)
+        var instructions = body.Instructions;
+        for (var index = 0; index < instructions.Length; index++)
         {
-            var operation = operations[index];
+            var operation = instructions[index];
             if (operation.Operation is not (CilOperation.StoreStaticField or CilOperation.LoadStaticFieldAddress)) continue;
             var key = CilOperands.FieldKey(operation.Operand);
-            var stored = operation.Operation == CilOperation.StoreStaticField && index > 0 &&
-                IsZero(operations[index - 1]) && !Entered(entries, operations[index - 1].Offset, operation.Offset);
+            var stored = operation.Operation == CilOperation.StoreStaticField &&
+                _storedValues.Find(instructions, index) is { } value &&
+                IsZero(instructions[value]) && !Entered(entries, instructions[value].Offset, operation.Offset);
             zero[key] = zero.GetValueOrDefault(key, true) && stored;
         }
         return [.. zero.Where(static pair => pair.Value).Select(static pair => pair.Key)];
@@ -139,14 +143,6 @@ internal sealed class StaticConstructorStoreReader(
         { Operation: CilOperation.Call, Operand: CilOperand.MethodInstance { Value: var method } } =>
             method.Definition is { IsStatic: true, Signature.ParameterTypes.Length: 0 } &&
             method.DeclaringType.FullName is { } owner && NetWasmPlatformChecks.IsNeverTrueParameterlessCall(owner, method.Definition.Name),
-        { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 0 } } => true,
-        { Operation: CilOperation.LoadInt64, Operand: CilOperand.ConstantI8 { Value: 0 } } => true,
-        { Operation: CilOperation.LoadNull } => true,
-        // +0.0 only: -0.0 is not the zero a field starts as.
-        { Operation: CilOperation.LoadFloat32, Operand: CilOperand.ConstantF4 { Value: var single } } =>
-            BitConverter.SingleToInt32Bits(single) == 0,
-        { Operation: CilOperation.LoadFloat64, Operand: CilOperand.ConstantF8 { Value: var real } } =>
-            BitConverter.DoubleToInt64Bits(real) == 0,
-        _ => false,
+        _ => ZeroConstants.Loads(instruction),
     };
 }

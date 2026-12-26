@@ -1293,6 +1293,38 @@ public sealed class ValueFrameLayoutPlannerTests
         Assert.All(layout.ConstructedValueTypes.Values, type => Assert.True(type.IsValueType));
     }
 
+    // A struct field or static field the next instruction stores is read where it lies and takes no temporary; one that
+    // waits beneath a call takes one.
+    [Theory]
+    [InlineData(CilOperation.LoadField, true)]
+    [InlineData(CilOperation.LoadField, false)]
+    [InlineData(CilOperation.LoadStaticField, true)]
+    [InlineData(CilOperation.LoadStaticField, false)]
+    public void AStructFieldReadInPlaceTakesNoTemporary(CilOperation load, bool stored)
+    {
+        var fixture = new PlannerFixture();
+        var field = new CilOperand.FieldInstance(new FieldInstanceModel(fixture.ValueField, fixture.ReferenceType, fixture.ValueType));
+        var owners = load == CilOperation.LoadField ? 1 : 0;
+        CilInstruction[] owner = owners == 1 ? [I(0, CilOperation.LoadArgument, new CilOperand.Index(0))] : [];
+        CilInstruction[] use = stored
+            ? [I(2, CilOperation.StoreLocal, new CilOperand.Index(0))]
+            : [I(2, CilOperation.Call, new CilOperand.Entity(fixture.ScalarStatic.Key)), I(3, CilOperation.Pop)];
+        var body = new CilMethodBody(fixture.BodyMethod, 2, [CliValueKind.ValueType], [.. owner, I(1, load, field), .. use]);
+        var method = PlanningMethod(body, (0, 0), (1, owners), (2, 1), (3, 2));
+        if (owners == 1)
+        {
+            method = method with
+            {
+                InstructionEntryStacks = method.InstructionEntryStacks.SetItem(1, [CliValueKind.ManagedReference]),
+            };
+        }
+
+        var layout = ThroughContract(fixture.CreatePlanner()).Create(method);
+
+        Assert.Equal(stored, layout.DirectValueLoadOffsets.Contains(1));
+        Assert.Equal(!stored, layout.TemporaryOffsets.ContainsKey(1));
+    }
+
     [Fact]
     public void RejectsMalformedFieldCallAndConstructorOperands()
     {
@@ -1354,6 +1386,7 @@ public sealed class ValueFrameLayoutPlannerTests
                      CilOperation.LoadArrayElement,
                      CilOperation.LoadRectangularArrayElement,
                      CilOperation.LoadObject,
+                     CilOperation.LoadStaticField,
                  })
             foreach (var consumer in new[]
                      {

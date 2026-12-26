@@ -7,7 +7,6 @@ using NetWasm.Compiler.Analysis.ValueSets;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.UnsafeAccessors;
-using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Splitting;
 using static NetWasm.Compiler.Tests.Analysis.ValueSets.Reach.FollowedPrograms;
 using static NetWasm.Compiler.Tests.Analysis.ValueSets.ValueFlowFixtures;
@@ -74,7 +73,8 @@ public sealed class EndingCallTests
         Assert.Equal(["After", "Given", "Main"], Names(Run(new View(Program(4)))));
     }
 
-    // Each of these has a body that only throws, which is not what the call runs, or runs later.
+    // Each of these has a body that only throws, which is not what the call runs, or runs later. One without its JavaScript host
+    // does throw, and what follows it still gets its warning.
     [Theory]
     [InlineData("runtime-async")]
     [InlineData("runtime-async body")]
@@ -82,6 +82,7 @@ public sealed class EndingCallTests
     [InlineData("runtime-async resumer")]
     [InlineData("feature switch")]
     [InlineData("JSImport")]
+    [InlineData("no JavaScript host")]
     [InlineData("UnsafeAccessor")]
     [InlineData("intrinsic")]
     [InlineData("query")]
@@ -99,6 +100,7 @@ public sealed class EndingCallTests
                 "runtime-async resumer" => plain.Definition with { RuntimeAsyncResumer = After.Definition.Key },
                 "feature switch" => plain.Definition with { FeatureSwitch = "Switch" },
                 "JSImport" => plain.Definition with { JSImport = new InteropImportDeclaration("answer", "Lib.m") },
+                "no JavaScript host" => plain.Definition with { RequiresJavaScriptHost = true },
                 "UnsafeAccessor" => plain.Definition with { UnsafeAccessor = new UnsafeAccessorDeclaration(1, "Target", true, false) },
                 _ => plain.Definition,
             },
@@ -131,8 +133,7 @@ public sealed class EndingCallTests
     {
         var lambda = Method(76, "Lambda", Program, true, returnsObject ? Node : NoResult);
         var unknown = Method(77, "Unknown", Program, true, AnyObject);
-        var stubs = new CodeSplittingStubs(new HashSet<EntityKey> { lambda.Definition.Key }, unknown);
-        var stub = Validated(lambda, new StubbingMethodBodyReader(new Bodies(Throws(lambda).Body), stubs).ReadMethodBody(lambda));
+        var stub = Validated(lambda, new LazyPieceBodyStubber().Stub(Throws(lambda).Body, lambda, unknown));
         CilInstruction[] drops = returnsObject ? [Op(CilOperation.Pop)] : [];
         var main = Body(Main, [], [With(CilOperation.Call, lambda), .. drops, With(CilOperation.Call, After), Op(CilOperation.Return)]);
         Assert.Contains("After", Names(Run(new View([main, stub, Returns(After)]), followsReferences: true)));
@@ -262,11 +263,4 @@ public sealed class EndingCallTests
 
     private static string[] Names(ValueFlowResult found) =>
         [.. found.Methods.Select(static method => method.Body.Method.Definition.Name).Order(StringComparer.Ordinal)];
-
-    private sealed class Bodies(CilMethodBody body) : IMethodBodyReader
-    {
-        public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => body;
-
-        public CilMethodBody ReadMethodBody(MethodInstanceModel method) => body;
-    }
 }

@@ -16,22 +16,19 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 // the code it decides folds: with false a direct await calls its callee's separate body with no request, and an entry
 // runs a direct call's body with no catch (RuntimeAsyncDirectSiteEmitter, RuntimeAsyncEntryBuilder); with true those
 // paths go and the request and the catch stay. It needs the program to have stopped growing, as any fact about every
-// write does, so it runs with the optimizations, after the reductions that reach new code. An analysis held to a whole
-// program's answers (IProgramFactRecorder.Held) loads that program's answer instead.
+// write does, so it runs with the optimizations, after the reductions that reach new code.
 internal sealed class ContextChangeFactProgramReducer(
     IFieldWriteCollector writes,
     ITypeFinder types,
     IFieldRepository fields,
     IProgramQueryCallFinder callers,
-    IProgramQueryAnswerer answers,
-    IProgramFactRecorder facts) : IReachableProgramReducer
+    IProgramQueryAnswerer answers) : IReachableProgramReducer
 {
     private readonly IFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IProgramQueryCallFinder _callers = callers ?? throw new ArgumentNullException(nameof(callers));
     private readonly IProgramQueryAnswerer _answers = answers ?? throw new ArgumentNullException(nameof(answers));
-    private readonly IProgramFactRecorder _facts = facts ?? throw new ArgumentNullException(nameof(facts));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -40,9 +37,7 @@ internal sealed class ContextChangeFactProgramReducer(
         // A program asks only through the lowering's code, so one that asks has the core library's members.
         var asking = _callers.Find(program);
         if (asking.IsEmpty) return ImmutableDictionary<string, CilMethodBody>.Empty;
-        var answer = _facts.Held?.ContextsMayChange ?? _writes.Collect(program, roots).Contains(Made());
-        _facts.Record(new ContextChangeAnswered(answer));
-        return _answers.Answer(asking, answer);
+        return _answers.Answer(asking, _writes.Collect(program, roots).Contains(Made()));
     }
 
     private EntityKey Made() => _types.FindType("System.Threading.AmbientContextChanges", "a runtime async method").Fields.Select(_fields.GetField)

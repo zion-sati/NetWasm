@@ -73,7 +73,7 @@ internal sealed class WasmLoopVariance
     private bool Varies(int loop, int index)
     {
         var opcode = _instructions[index].Opcode;
-        return opcode == LocalGet ? Writes(loop, Local(index)) : opcode != Select && !IsPureNumeric(opcode);
+        return opcode == LocalGet ? Writes(loop, Local(index)) : opcode != Select && !WasmPureNumerics.Contains(opcode);
     }
 
     private bool Writes(int loop, uint local)
@@ -88,8 +88,4 @@ internal sealed class WasmLoopVariance
         var at = _instructions[index].Offset + 1;
         return WasmMergeRead.Unsigned(_coreModule, ref at);
     }
-
-    // Constants, comparisons, arithmetic and conversions; an integer division or a truncation to an integer can trap.
-    private static bool IsPureNumeric(byte opcode) =>
-        opcode is >= 0x41 and <= 0xC4 and not (>= 0x6D and <= 0x70 or >= 0x7F and <= 0x82 or >= 0xA8 and <= 0xAB or >= 0xAE and <= 0xB1);
 }

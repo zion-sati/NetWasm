@@ -10,9 +10,9 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
 
-// A write through a local's or argument's own address changes only that slot's waiting values; a write through any
-// other address (or a call's) changes the waiting values of escaping slots and every waiting array element. Addresses
-// and unknown values wait for nothing.
+// A store to a local or argument, or a write through its own address, changes only that slot's waiting values, and what
+// waits behind a reference if an address of the slot escapes; a write through any other address (or a call's) changes the
+// waiting values of escaping slots and everything that waits in memory. Addresses and unknown values wait for nothing.
 public sealed class PendingWriteFinderTests
 {
     private static readonly CliTypeIdentity Pair =
@@ -20,7 +20,8 @@ public sealed class PendingWriteFinderTests
     // Local 3 and argument 1 escape.
     private static readonly EscapingSlots Escaping = new([3], [1]);
 
-    // local 0, local 3, argument 0, argument 1, an element, local 0's address, an unknown value.
+    // local 0, local 3, argument 0, argument 1, an element, local 0's address, an unknown value, a static field, a field,
+    // a value behind a reference.
     private static readonly ImmutableArray<CilInstruction?> Waiting =
     [
         I(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
@@ -30,26 +31,32 @@ public sealed class PendingWriteFinderTests
         I(4, CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Pair)),
         I(5, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
         null,
+        I(7, CilOperation.LoadStaticField),
+        I(8, CilOperation.LoadField),
+        I(9, CilOperation.LoadObject, new CilOperand.TypeIdentity(Pair)),
     ];
 
     [Theory]
     [InlineData("local 0", new[] { 0 })]
-    [InlineData("local 3", new[] { 1 })]
+    [InlineData("local 3", new[] { 1, 8, 9 })]
     [InlineData("local 7", new int[0])]
     [InlineData("argument 0", new[] { 2 })]
-    [InlineData("argument 1", new[] { 3 })]
-    [InlineData("unnamed", new[] { 1, 3, 4 })]
+    [InlineData("argument 1", new[] { 3, 8, 9 })]
+    [InlineData("unnamed", new[] { 1, 3, 4, 7, 8, 9 })]
     public void AWriteChangesWhatItsTargetMayReach(string target, int[] changed)
     {
         var parts = target.Split(' ');
-        CilInstruction? address = parts[0] switch
+        CilOperation[] writes = parts[0] switch
         {
-            "local" => I(9, CilOperation.LoadLocalAddress, new CilOperand.Index(int.Parse(parts[1], CultureInfo.InvariantCulture))),
-            "argument" => I(9, CilOperation.LoadArgumentAddress, new CilOperand.Index(int.Parse(parts[1], CultureInfo.InvariantCulture))),
-            _ => null,
+            "local" => [CilOperation.LoadLocalAddress, CilOperation.StoreLocal],
+            "argument" => [CilOperation.LoadArgumentAddress, CilOperation.StoreArgument],
+            _ => [],
         };
 
-        Assert.Equal(changed, new PendingWriteFinder().Find(Escaping, address, Waiting));
+        Assert.All(
+            writes.Select(write => I(9, write, new CilOperand.Index(int.Parse(parts[1], CultureInfo.InvariantCulture))))
+                .DefaultIfEmpty(),
+            write => Assert.Equal(changed, new PendingWriteFinder().Find(Escaping, write, Waiting)));
     }
 
     [Fact]

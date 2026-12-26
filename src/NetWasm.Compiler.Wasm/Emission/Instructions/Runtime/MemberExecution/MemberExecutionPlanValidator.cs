@@ -133,7 +133,8 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
             _nullableTypes.Resolve(type) is
             {
                 StackKind:
-                CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8
+                CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or
+                CliValueKind.NativeInt or CliValueKind.V128
             })
         {
             return;
@@ -147,7 +148,7 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
                 CliValueKind.ManagedReference or
                 CliValueKind.I4 or CliValueKind.I8 or
                 CliValueKind.F4 or CliValueKind.F8 or
-                CliValueKind.ValueType))
+                CliValueKind.NativeInt or CliValueKind.V128 or CliValueKind.ValueType))
         {
             throw RuntimeContract(
                 $"bounded member execution cannot preserve '{kind}'");

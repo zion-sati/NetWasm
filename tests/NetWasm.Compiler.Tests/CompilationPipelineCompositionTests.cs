@@ -439,10 +439,11 @@ public sealed class CompilationPipelineCompositionTests
         public ReachableProgram Analyze(
             MethodDefinitionModel? entryPoint,
             IEnumerable<ProgramExport> requestedExports,
-            ReachabilityRoots? roots = null)
+            ReachabilityRoots? roots = null,
+            ImmutableDictionary<string, CilMethodBody>? startingBodies = null)
         {
             calls.Add("analysis");
-            return inner.Analyze(entryPoint, requestedExports, roots);
+            return inner.Analyze(entryPoint, requestedExports, roots, startingBodies);
         }
     }
 

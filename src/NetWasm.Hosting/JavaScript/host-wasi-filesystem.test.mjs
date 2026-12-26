@@ -10,7 +10,7 @@ import * as streams from "./host-wasi-file-streams.mjs";
 import { buffer, create, errors, fileProgram, read, write } from "./host-wasi-files.test-support.mjs";
 import { createFileSystem } from "./host-wasi-filesystem.mjs";
 
-function program(bits, { files = new Map(), mounts = createBrowserFileMounts({ readBlobSync: null }) } = {}) {
+function program(bits, { files = new Map(), mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null }) } = {}) {
   const app = fileProgram(bits, { ...paths, ...streams },
     (host, canonical) => createFileSystem(host, canonical, { files, hostFiles: mounts.hostFiles }));
   return { ...app, mounts };
@@ -101,8 +101,14 @@ test("the outcome of a write is not known before the write ends", () => {
   assert.throws(() => app.readFuture(future), { name: "NetWasmHostError", message: /before it ended the write$/ });
 });
 
+test("no operation waits, so none is cancelled", () => {
+  for (const cancel of ["cancelReadStream", "cancelOutcome"]) {
+    assert.throws(() => streams[cancel]()(1), { message: "no file operation is pending" });
+  }
+});
+
 test("a read the program leaves closes its file, and so does the end of the program", () => {
-  const mounts = createBrowserFileMounts({ readBlobSync: null });
+  const mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
   const open = new Set();
   const hostFiles = {
     ...mounts.hostFiles,

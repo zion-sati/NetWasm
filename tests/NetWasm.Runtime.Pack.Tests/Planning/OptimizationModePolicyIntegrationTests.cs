@@ -50,6 +50,10 @@ public sealed class OptimizationModePolicyIntegrationTests
                     new WasmCodeSectionRebuilder())),
             new WasmCoreModuleCommutativeOperandOrderEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder()),
+            new WasmCoreModuleHeldValueEditor(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmHeldValues(
+                    new WasmOffsetSectionGuard(), new WasmLinearMemoryReader(), new WasmFunctionSignatureReader(),
+                    new WasmHeldValuePlanner(new WasmHeldValueEntryWriter()), new WasmCodeSectionRebuilder())),
             new WasmCoreModuleTrapBranchSplitEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmTrapBranchSplitter(
                     new WasmOffsetSectionGuard(), new WasmTrapBranchSplitPlanner(), new WasmCodeSectionRebuilder()))).Optimize(

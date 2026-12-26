@@ -22,7 +22,7 @@ internal sealed class IntrinsicTypeRootApplier(
     {
         foreach (var type in intrinsicRoots.RuntimeTypes)
         {
-            session.AddRuntimeType(type);
+            session.AddTypeObject(type);
             session.AddConstructedType(type);
         }
         foreach (var type in intrinsicRoots.InitializedTypes)
@@ -33,7 +33,7 @@ internal sealed class IntrinsicTypeRootApplier(
         // rejected before allocation.
         foreach (var type in intrinsicRoots.UninitializedObjectTypes.Where(type => !_delegateTypes.Recognize(type)))
         {
-            session.AddRuntimeType(type);
+            session.AddTypeObject(type);
             session.AddConstructedType(type);
             session.AddAllocatedType(type);
             session.State.UninitializedObjectTypes.Add(type);

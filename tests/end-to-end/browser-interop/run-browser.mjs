@@ -212,6 +212,14 @@ try {
         assert.ok(typeSymbolRequests.length > 0, `${kind}/${name} never read the type-symbols file its deployment lists`);
       }
       assert.equal(entry.passed, true, `${kind}/${name} failed; inspect the local result`);
+      if (kind === "worker") {
+        entry.stage = "a file in place";
+        await page.goto(`${address}in-place.html`, { waitUntil: "domcontentloaded" });
+        await page.waitForFunction(() => ["passed", "failed"].includes(document.body.dataset.state));
+        entry.inPlace = await page.locator("#result").textContent();
+        entry.passed = await page.locator("body").getAttribute("data-state") === "passed";
+        assert.equal(entry.passed, true, `${kind}/${name} could not use a file in place: ${entry.inPlace}`);
+      }
     } catch (error) {
       entry.runnerError = String(error);
       if (page && !page.isClosed()) {

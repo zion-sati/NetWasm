@@ -8,7 +8,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
-// The body is read once for its copies between locals, and each local's copies are followed once.
+// Each local's copies are followed once.
 internal sealed class ObjectLocalFinder(IObjectCopyReader copies) : IObjectLocalFinder
 {
     private readonly IObjectCopyReader _copies = copies ?? throw new ArgumentNullException(nameof(copies));
@@ -17,18 +17,18 @@ internal sealed class ObjectLocalFinder(IObjectCopyReader copies) : IObjectLocal
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(allocations);
-        var instructions = method.Body.Instructions;
-        var copied = Enumerable.Range(0, instructions.Length)
-            .Where(index => instructions[index].Operation == CilOperation.StoreLocal)
-            .Select(index => (Source: _copies.Read(method, index), Target: ((CilOperand.Index)instructions[index].Operand).Value))
-            .Where(static copy => copy.Source is not null)
-            .ToLookup(static copy => copy.Source!.Value, static copy => copy.Target);
         var locals = allocations.Select(static allocation => allocation.Local).ToHashSet();
         var pending = new Stack<int>(locals);
         while (pending.TryPop(out var source))
         {
-            foreach (var target in copied[source].Where(locals.Add)) pending.Push(target);
+            // A copy stores right after its load.
+            foreach (var target in method.Accesses.Of(source).Where(load => _copies.Read(method, load + 1) == source)
+                .Select(load => ((CilOperand.Index)method.Body.Instructions[load + 1].Operand).Value).Where(locals.Add))
+            {
+                pending.Push(target);
+            }
         }
+
         return locals;
     }
 }

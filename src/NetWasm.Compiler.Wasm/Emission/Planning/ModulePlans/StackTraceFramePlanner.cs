@@ -28,8 +28,8 @@ internal sealed class StackTraceFramePlanner(IStackTraceMethodPlanBuilder method
             .Where(static method => method.KnownArguments is null)
             .Concat(copiedMethods.Where(static method => method.IsConstructed))
             .Select(static method => new StackTraceConstructedMethod(method.CanonicalName, method.Definition.Key))
-            .DistinctBy(static method => method.Name, StringComparer.Ordinal)
-            .OrderBy(static method => method.Name, StringComparer.Ordinal)
+            .DistinctBy(static method => method.Instance, StringComparer.Ordinal)
+            .OrderBy(static method => method.Instance, StringComparer.Ordinal)
             .ToImmutableArray();
         var directMethods = definitions.Methods
             .Select(static method => method.MethodKey)

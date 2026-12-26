@@ -13,4 +13,5 @@ internal static class ProgramItemKinds
     public const int Dispatches = 9;
     public const int CallSites = 14;
     public const int RuntimeExceptions = 15;
+    public const int TypeObjects = 23;
 }

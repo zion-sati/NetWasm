@@ -42,6 +42,7 @@ public sealed class RawModuleLinkExecutionTests
         Assert.True(stages.LowMemoryUnused);
         Assert.Equal(LoopBranchLayoutPolicy.FallThrough, stages.LoopBranchLayout);
         Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, stages.CommutativeOperandOrder);
+        Assert.Equal(LoopValueHoldingPolicy.InnermostLoops, stages.LoopValueHolding);
     }
 
     [Fact]
@@ -74,7 +75,8 @@ public sealed class RawModuleLinkExecutionTests
                 RelaxedSimd: true,
                 LowMemoryUnused: true,
                 LoopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
-                CommutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
+                CommutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal,
+                LoopValueHolding: LoopValueHoldingPolicy.InnermostLoops);
         }
     }
 
@@ -281,6 +283,7 @@ public sealed class RawModuleLinkExecutionTests
         public bool? RelaxedSimd { get; private set; }
         public LoopBranchLayoutPolicy? LoopBranchLayout { get; private set; }
         public CommutativeOperandOrderPolicy? CommutativeOperandOrder { get; private set; }
+        public LoopValueHoldingPolicy? LoopValueHolding { get; private set; }
         public bool? LowMemoryUnused { get; private set; }
         public (string, string)? Publication { get; private set; }
         public string? DeletedDirectory { get; private set; }
@@ -316,11 +319,13 @@ public sealed class RawModuleLinkExecutionTests
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
+            LoopValueHoldingPolicy loopValueHolding,
             bool relaxedSimd)
         {
             RelaxedSimd = relaxedSimd;
             LoopBranchLayout = loopBranchLayout;
             CommutativeOperandOrder = commutativeOperandOrder;
+            LoopValueHolding = loopValueHolding;
             Enter("optimize");
             Optimization = (inputPath, outputPath, target, optimization);
             Converge = converge;

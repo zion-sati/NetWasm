@@ -312,7 +312,7 @@ internal static class EmitterTestSupport
 
     // The emitter's direct value load selection, as the composition root builds it, over the program's methods.
     public static DirectValueLoadSelector CreateDirectValueLoads(IMethodRepository methods) => new(
-        new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+        new FrameAddressTracer(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
         new PendingWriteFinder());
 
     public static ValueFrameLayoutPlanner CreateValueFrameLayoutPlanner(

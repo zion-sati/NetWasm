@@ -148,6 +148,7 @@ internal sealed class ReachableProgramBuilder(
             ConstructedTypes = state.ConstructedTypes,
             RuntimeTypeDefinitions = state.RuntimeTypeDefinitions,
             RuntimeTypes = state.RuntimeTypes,
+            TypeObjects = state.TypeObjects,
             ConstructedRootMaps = constructedRootMaps,
             ConstructedFields = state.ConstructedFields,
             MethodDescriptors = state.MethodDescriptors,

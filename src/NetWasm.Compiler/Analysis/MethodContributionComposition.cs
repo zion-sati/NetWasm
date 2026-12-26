@@ -36,5 +36,5 @@ internal static class MethodContributionComposition
     public static IMethodContributionItemReader AppendableItems() => Items(new AppendableStringReader());
 
     private static MethodContributionItemReader Items(IContributedStringReader strings) =>
-        new(strings, new FieldWriteFinder(new ControlTargetFinder()));
+        new(strings, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()));
 }

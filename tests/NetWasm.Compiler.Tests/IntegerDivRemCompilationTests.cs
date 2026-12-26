@@ -404,7 +404,7 @@ public sealed class IntegerDivRemCompilationTests
             new ArgumentTypeResolver(types),
             new ArgumentSignatureTypeResolver(identities),
             new DirectValueLoadSelector(
-                new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+                new FrameAddressTracer(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
                 new PendingWriteFinder()),
             promotionPlanner,
             new SimdValueFrameSlotAlignmentResolver());

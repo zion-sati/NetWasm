@@ -65,12 +65,18 @@ internal static class BrowserHostSource
 
     /// <summary>
     /// The host's in-memory file system (#142), declared before the platform that uses it. A page
-    /// host exports its mount, unmount and sync actions; a worker host reads picked files in place.
+    /// host exports its mount, unmount and sync actions; a worker host reads picked files, and uses private ones, in place.
     /// </summary>
-    public static void AppendFileMounts(StringBuilder source, bool worker)
+    public static void AppendFileMounts(StringBuilder source, string hostingRoot, bool worker)
     {
+        if (worker)
+        {
+            source.Append("import { openInPlace } from ")
+                .Append(ModuleSpecifier(Path.Combine(hostingRoot, "browser-in-place-file.mjs"))).AppendLine(";");
+        }
+
         source.Append("const fileMounts = createBrowserFileMounts(Object.freeze({ readBlobSync: ")
-            .Append(worker ? WorkerBlobReader : "null").AppendLine(" }));");
+            .Append(worker ? $"{WorkerBlobReader}, openInPlace" : "null, openInPlace: null").AppendLine(" }));");
         if (!worker) source.AppendLine("export const { mount, unmount, sync } = fileMounts;");
     }
 
@@ -158,7 +164,7 @@ internal static class BrowserHostSource
         }
         AppendModuleImports(source, modules);
         source.AppendLine();
-        if (host.FileMounts) AppendFileMounts(source, host.Worker);
+        if (host.FileMounts) AppendFileMounts(source, host.HostingJavaScriptRoot, host.Worker);
     }
 
     /// <summary>Imports each of the app's own modules as a namespace.</summary>

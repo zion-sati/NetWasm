@@ -22,9 +22,9 @@ internal sealed class FoldedReadObstacleFinder(IFoldedFieldReadFinderFactory fol
         var instanceWrites = new InstantiationFieldWrites(
             writes.InstanceEverywhere, writes.InstanceSomeInstantiation, writes.InstanceInstantiations);
         var reads = _foldedReads.Create(metadata.Fields, metadata.Types, metadata.TypeDefinitions);
-        foreach (var method in analyzed.Methods)
+        foreach (var method in analyzed.Written)
         {
-            if (reads.Find(method.Body.Body.Instructions, writes.Written, instanceWrites) is { } field)
+            if (reads.Find(method.Body.Instructions, writes.Written, instanceWrites) is { } field)
             {
                 return $"{method.Method.CanonicalName} reads {metadata.Symbols.Format(field.DeclaringType)}.{field.Name}, " +
                     "which nothing wrote in the last compile, so a full compile folds it";

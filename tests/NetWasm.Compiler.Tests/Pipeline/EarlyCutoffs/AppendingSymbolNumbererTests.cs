@@ -31,9 +31,9 @@ public sealed class AppendingSymbolNumbererTests
 
         Assert.Equal([new(0, 5), new(6, 6), new(9, 10)], LocationsOf(numbered, 1).Value);
         Assert.Equal([Traced(1)], numbered.EditedLocations.Keys);
-        Assert.Equal([new(7, "B in a.cs:line 8"), new(9, "G<int> in a.cs:line 10"), new(10, "A in a.cs:line 5")], numbered.Renamed);
+        Assert.Equal([new(7, "B in a.cs:line 8"), new(9, "G in a.cs:line 10"), new(10, "A in a.cs:line 5")], numbered.Renamed);
         // Lib's file is the last compile's, whatever is asked of it.
-        Assert.Equal(["A", "B", "L", "G<int>", "A in a.cs:line 3", "A in a.cs:line 4", "B in a.cs:line 8", "L in a.cs:line 1", "G<int> in a.cs:line 10",
+        Assert.Equal(["A", "B", "L", "G", "A in a.cs:line 3", "A in a.cs:line 4", "B in a.cs:line 8", "L in a.cs:line 1", "G in a.cs:line 10",
             "A in a.cs:line 5"], numbered.Symbols.Select(symbol => symbol.Name));
         Assert.Equal((11, 1), (numbered.Ledger!.NextId, Assert.Single(numbered.Ledger.Methods).Method));
     }
@@ -63,7 +63,7 @@ public sealed class AppendingSymbolNumbererTests
         var second = Number(kept, Sources((A, Lines((0, 4), (6, 5), (9, 6))), (B, Lines((0, 9), (2, 10))), (Generic, Lines((0, 12)))), B);
 
         Assert.Equal([new(0, 11), new(2, 12)], LocationsOf(second, 2).Value);
-        Assert.Equal([new(5, "A in a.cs:line 4"), new(6, "A in a.cs:line 5"), new(9, "G<int> in a.cs:line 12"), new(10, "A in a.cs:line 6"),
+        Assert.Equal([new(5, "A in a.cs:line 4"), new(6, "A in a.cs:line 5"), new(9, "G in a.cs:line 12"), new(10, "A in a.cs:line 6"),
             new(11, "B in a.cs:line 9"), new(12, "B in a.cs:line 10")], second.Renamed);
         Assert.Equal([1, 2], second.Ledger!.Methods.Select(method => method.Method));
         Assert.Equal(13, second.Ledger.NextId);
@@ -92,15 +92,15 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Equal([new(0, 12)], LocationsOf(NumberAdding(kept, Last.SetItem(New, Lines((0, 21))), new CompiledMethodKey(New)), 10).Value);
     }
 
-    // Each instantiation has a symbol of its own, called by its name, as a full compile gives it.
+    // Each instantiation has a symbol of its own, called by its definition's name, as a full compile gives it.
     [Fact]
-    public void AnAddedInstantiationIsNamedByItself()
+    public void AnAddedInstantiationIsNamedByItsDefinition()
     {
         var added = new CompiledMethodKey(New, "Unit::0x0600000a<Unit>");
         var numbered = NumberAdding(Kept(Table(Last), Ledger), Last.SetItem(New, Lines((0, 20))), added);
 
         Assert.Equal(10, numbered.AppendedMethods[added]);
-        Assert.Equal([new(10, "Unit::0x0600000a<Unit>"), new(11, "Unit::0x0600000a<Unit> in a.cs:line 20")], numbered.Renamed);
+        Assert.Equal([new(10, "New"), new(11, "New in a.cs:line 20")], numbered.Renamed);
         Assert.Equal([new(added, 10)], numbered.Ledger!.Appended);
         Assert.Equal([new(New, "Unit::0x0600000a<Unit>", new(ProgramNumberKind.TracedMethod, 10))], numbered.EditedLocations.Keys);
     }

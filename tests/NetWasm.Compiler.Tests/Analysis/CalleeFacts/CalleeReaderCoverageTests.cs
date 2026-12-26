@@ -10,6 +10,7 @@ using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.CalleeFacts;
 using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.Analysis.Inlining.GrowingRecursion;
 using NetWasm.Compiler.Analysis.LoopInvariantFields;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Analysis.ReachableMethods;
@@ -55,7 +56,8 @@ public sealed class CalleeReaderCoverageTests
         [typeof(FirstArgumentReadDetector)] = static settings => KeepsVirtualCalls(settings) && ReplacesNoObject(settings) &&
             settings.KnownArgumentSpecialization == KnownArgumentSpecializationPolicy.Disabled,
         [typeof(ReturnedArrayTypeReader)] = KeepsVirtualCalls,
-        [typeof(ManagedInliningResolver)] = static settings => settings.ManagedMethodInlining == ManagedMethodInliningPolicy.Disabled,
+        [typeof(ManagedInliningResolver)] = InlinesNothing,
+        [typeof(BuiltDefinitionReader)] = InlinesNothing,
         [typeof(FieldProjectionResolver)] = static settings => settings.LoopInvariantFieldHoisting == LoopInvariantFieldHoistingPolicy.Disabled,
         [typeof(KeptArgumentReader)] = static settings => ReplacesNoObject(settings) && settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
         [typeof(AddressEscapeReader)] = static settings => settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
@@ -69,6 +71,8 @@ public sealed class CalleeReaderCoverageTests
     {
         AllocationScalarReplacement: AllocationScalarReplacementPolicy.Disabled, AllocationElimination: AllocationEliminationPolicy.Disabled, ObjectFusionBudget: 0,
     };
+
+    private static bool InlinesNothing(WasmOptimizationSettings settings) => settings.ManagedMethodInlining == ManagedMethodInliningPolicy.Disabled;
 
     private static bool KeepsVirtualCalls(WasmOptimizationSettings settings) => settings.Devirtualization == DevirtualizationPolicy.Disabled;
 

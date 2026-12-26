@@ -94,7 +94,9 @@ internal sealed class StructuredControlFlowEmitter(
     // current level less the label's. Context is the method's emission state the code runs in: a protected region's
     // bodies run in their group's. RotatedTest is the bottom test of the rotated loop the continue depth names, when
     // that loop's continues run it themselves (RotatedLoopTest). EndsLoopBody marks a sequence that ends that loop's
-    // body (the body, or an arm of an if that ends it) and, for a region, the last region of such a sequence.
+    // body (the body, or an arm of an if that ends it) and, for a region, the last region of such a sequence. TestFollows
+    // is the test's block where a labeled block named for it ends that body: with nothing between the labeled block and
+    // the test, a branch to that label is a continue.
     private readonly record struct EmissionScope(
         int? LoopBreak,
         int? LoopContinue,
@@ -104,7 +106,8 @@ internal sealed class StructuredControlFlowEmitter(
         ImmutableDictionary<StructuredBlockId, int> Labels,
         MethodEmissionContext Context,
         RotatedLoopTest? RotatedTest = null,
-        bool EndsLoopBody = false)
+        bool EndsLoopBody = false,
+        StructuredBlockId? TestFollows = null)
     {
         // Inside so many more Wasm blocks, an if or a loop's own blocks: every target is that much farther.
         public EmissionScope Inside(int levels) => new(
@@ -115,11 +118,19 @@ internal sealed class StructuredControlFlowEmitter(
             Level + levels,
             Labels,
             Context,
-            RotatedTest);
+            RotatedTest,
+            TestFollows: TestFollows);
 
         // Inside a labeled block or loop, whose own branches go to its label.
         public EmissionScope InsideLabeled(StructuredBlockId label) =>
             Inside(1) with { Labels = Labels.SetItem(label, Level + 1) };
+
+        // Inside a labeled block, which leads to the block it is named for. Conditions that all meet at a rotated loop's
+        // test are laid out in one that ends the loop's body, so its end is the body's.
+        public EmissionScope InsideLabeledBlock(StructuredBlockId next) =>
+            EndsLoopBody && RotatedTest?.Condition.Block == next
+                ? InsideLabeled(next) with { EndsLoopBody = true, TestFollows = next }
+                : InsideLabeled(next);
 
         // A loop's body or continuation: the loop's own blocks define its break and continue, and the loop its test.
         public EmissionScope InsideLoop(int levels, int loopBreak, int loopContinue) => new(
@@ -140,7 +151,8 @@ internal sealed class StructuredControlFlowEmitter(
             Level + dispatcherLoopDepth + 2,
             Labels,
             Context with { BranchesToHandlerEnd = true },
-            RotatedTest);
+            RotatedTest,
+            TestFollows: TestFollows);
 
         // A body an exception group yields starts as a sequence emission of its own would: no labels and no dispatcher
         // in scope, with the group's targets and context.
@@ -349,18 +361,8 @@ internal sealed class StructuredControlFlowEmitter(
                     {
                         LogInvalidMarker(emitter._diagnosticLogger, nameof(StructuredLoopContinue), null);
                     }
-                    var continueDepth = scope.LoopContinue ?? throw new InvalidOperationException(
-                        "structured loop continue was emitted outside a loop");
-                    if (scope.RotatedTest is { } test && !scope.EndsLoopBody)
-                    {
-                        EmitRotatedLoopContinue(test, continueDepth, context);
-                    }
-                    else
-                    {
-                        code.Write(WasmInstruction.WithOperand(
-                            WasmOpcodes.Branch,
-                            WasmInstructionOperand.Unsigned((uint)continueDepth)));
-                    }
+                    EmitContinue(scope, scope.LoopContinue ?? throw new InvalidOperationException(
+                        "structured loop continue was emitted outside a loop"));
                     break;
                 case StructuredDispatcherContinue dispatcherContinue:
                     if (scope.DispatcherContinue is null)
@@ -383,14 +385,17 @@ internal sealed class StructuredControlFlowEmitter(
                                 "structured dispatcher continuation was emitted outside a dispatcher")))));
                     break;
                 case StructuredLabeledBlock labeled:
-                    BeginLabeled(WasmOpcodes.Block, labeled.Next, labeled.Body, scope);
+                    BeginLabeled(WasmOpcodes.Block, labeled.Body, scope.InsideLabeledBlock(labeled.Next));
                     break;
                 case StructuredLabeledLoop labeled:
                     emitter.EnterBeforeLoop(code, labeled, context);
-                    BeginLabeled(WasmOpcodes.Loop, labeled.Header, labeled.Body, scope);
+                    BeginLabeled(WasmOpcodes.Loop, labeled.Body, scope.InsideLabeled(labeled.Header));
                     break;
                 case StructuredSwitch table:
                     EmitSwitch(table, scope);
+                    break;
+                case StructuredLabelBranch branch when scope.TestFollows == branch.Target:
+                    EmitContinue(scope, scope.LoopContinue!.Value);
                     break;
                 case StructuredLabelBranch branch:
                     code.Write(WasmInstruction.WithOperand(
@@ -462,11 +467,11 @@ internal sealed class StructuredControlFlowEmitter(
         // A Wasm block or loop whose label is the named block's. A labeled region's code may leave it any way an if's
         // may: a flat else-if chain's arm that breaks out of a loop inside a dispatcher reaches the dispatcher's next
         // block, and a leave its protected region's continuation.
-        private void BeginLabeled(byte opcode, StructuredBlockId label, StructuredSequence body, EmissionScope scope)
+        private void BeginLabeled(byte opcode, StructuredSequence body, EmissionScope inside)
         {
             Write(opcode);
             Then(() => End());
-            Schedule(body, scope.InsideLabeled(label));
+            Schedule(body, inside);
         }
 
         private void BeginConditional(StructuredIf conditional, EmissionScope scope)
@@ -612,6 +617,18 @@ internal sealed class StructuredControlFlowEmitter(
                     : null,
                 EndsLoopBody = true,
             });
+        }
+
+        // A continue runs the rotated loop's test itself, except where the body's end reaches the test (RotatedLoopTest).
+        private void EmitContinue(EmissionScope scope, int continueDepth)
+        {
+            if (scope.RotatedTest is { } test && !scope.EndsLoopBody)
+            {
+                EmitRotatedLoopContinue(test, continueDepth, scope.Context);
+                return;
+            }
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.Branch, WasmInstructionOperand.Unsigned((uint)continueDepth)));
         }
 
         // A continue of a rotated loop (RotatedLoopTest): the loop's condition, then a branch back to the loop when it

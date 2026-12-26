@@ -33,7 +33,8 @@ internal sealed class DelegateInvokeSupportChecker(IDelegateTypeRecognizer deleg
         {
             return !type.ContainsGenericParameters && underlying.StackKind is
                 CliValueKind.I4 or CliValueKind.I8 or
-                CliValueKind.F4 or CliValueKind.F8 or CliValueKind.NativeInt;
+                CliValueKind.F4 or CliValueKind.F8 or
+                CliValueKind.NativeInt or CliValueKind.V128;
         }
         return IsSupportedDynamicValue(type, allowNullable: true);
     }
@@ -54,6 +55,6 @@ internal sealed class DelegateInvokeSupportChecker(IDelegateTypeRecognizer deleg
             CliValueKind.ManagedReference or
             CliValueKind.I4 or CliValueKind.I8 or
             CliValueKind.F4 or CliValueKind.F8 or
-            CliValueKind.NativeInt or CliValueKind.ValueType) &&
+            CliValueKind.NativeInt or CliValueKind.V128 or CliValueKind.ValueType) &&
         (allowNullable || _nullableTypes.Resolve(type) is null);
 }

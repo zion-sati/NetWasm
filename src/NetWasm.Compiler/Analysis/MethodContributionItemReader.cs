@@ -34,6 +34,8 @@ internal sealed class MethodContributionItemReader(
 
         foreach (var type in facts.RuntimeTypes.Concat(facts.TypeObjects)) items.Add(type.CanonicalName);
         Give(ProgramItemKinds.RuntimeTypes);
+        foreach (var type in facts.TypeObjects) items.Add(type.CanonicalName);
+        Give(ProgramItemKinds.TypeObjects);
         foreach (var type in facts.ConstructedTypes) items.Add(type.CanonicalName);
         Give(ProgramItemKinds.ConstructedTypes);
         foreach (var type in facts.AllocatedTypes) items.Add(type.CanonicalName);

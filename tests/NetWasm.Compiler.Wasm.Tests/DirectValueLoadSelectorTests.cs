@@ -12,8 +12,8 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
 
-// `Take(keys[i], o.F)`: a call that takes a whole array element by its fields reads them in place, at the call, when
-// nothing between the element's load and the call writes memory, calls or collects. A call between, a store between, a
+// `Take(keys[i], o.F)`: a call that takes a whole array element, or a struct in another object's memory, by its fields
+// reads them in place, at the call, when nothing between the load and the call writes memory, calls or collects. A call between, a store between, a
 // call that runs no body of its own (unless it is virtual, as its targets all take the element so), a constructor, a
 // parameter not passed by its fields, or a selector without the classifiers keeps the element's copy; an element's
 // address read between writes nothing. StructConventionDifferentialTests covers what C# programs reach. A value read from a local or
@@ -263,6 +263,185 @@ public sealed class DirectValueLoadSelectorTests
         Assert.Equal(selected, chosen.Contains(ElementLoad(method)));
     }
 
+    // A field of an object or behind a reference, a static field and a value read through a reference wait for the call
+    // that takes them by their fields: a read, and a store to a slot no address of which escapes, leave them where they
+    // lie; whatever may write memory copies them first (a call, a store through a reference, a static field's load,
+    // which may run the type's constructor, and an instruction the walk does not know). A store to a slot whose address
+    // escapes may write what a reference points to, but neither a static field nor an array's element.
+    [Theory]
+    [InlineData("nothing", true, true, true)]
+    [InlineData("field read", true, true, true)]
+    [InlineData("another local's own address", true, true, true)]
+    [InlineData("local stored", true, true, true)]
+    [InlineData("escaping local stored", false, true, false)]
+    [InlineData("escaping argument stored", false, true, false)]
+    [InlineData("escaping local's own address", false, true, false)]
+    [InlineData("reference stored through", false, false, false)]
+    [InlineData("reference cleared through", false, false, false)]
+    [InlineData("call", false, false, false)]
+    [InlineData("static field", false, false, false)]
+    [InlineData("unknown", false, false, false)]
+    public void AValueInMemoryIsReadAtTheCallUnlessSomethingBetweenMayWriteIt(
+        string between, bool field, bool staticField, bool throughReference)
+    {
+        Assert.Equal(field, SelectsWaiting(CilOperation.LoadField, between));
+        Assert.Equal(staticField, SelectsWaiting(CilOperation.LoadStaticField, between));
+        Assert.Equal(throughReference, SelectsWaiting(CilOperation.LoadObject, between));
+    }
+
+    private static bool SelectsWaiting(CilOperation load, string between)
+    {
+        var take = Method(0x06000001, "Take", isStatic: true, isVirtual: false, new MethodSignatureModel(Int32, [Pair]));
+        var touch = Method(0x06000002, "Touch", isStatic: true, isVirtual: false,
+            new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []));
+        CilInstruction[] escape = between switch
+        {
+            "escaping argument stored" => [I(0, CilOperation.LoadArgumentAddress, new CilOperand.Index(7)), KeepAddress()],
+            _ when between.StartsWith("escaping", StringComparison.Ordinal) =>
+                [I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(7)), KeepAddress()],
+            _ => [],
+        };
+        CilInstruction[] source = load == CilOperation.LoadStaticField
+            ? [I(0, load, new CilOperand.FieldInstance(F))]
+            : [I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                load == CilOperation.LoadField
+                    ? I(0, load, new CilOperand.FieldInstance(F))
+                    : I(0, load, new CilOperand.TypeIdentity(Pair))];
+        CilInstruction[] middle = between switch
+        {
+            "nothing" => [],
+            "field read" =>
+                [I(0, CilOperation.LoadNull), I(0, CilOperation.LoadField, new CilOperand.FieldInstance(F)),
+                    I(0, CilOperation.StoreLocal, new CilOperand.Index(2))],
+            "local stored" or "escaping local stored" => [One(), I(0, CilOperation.StoreLocal, new CilOperand.Index(7))],
+            "escaping argument stored" => [One(), I(0, CilOperation.StoreArgument, new CilOperand.Index(7))],
+            "another local's own address" or "escaping local's own address" =>
+                [I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(7)), One(), StoreF()],
+            "reference stored through" => [I(0, CilOperation.LoadArgument, new CilOperand.Index(1)), One(), StoreF()],
+            "reference cleared through" => [I(0, CilOperation.LoadArgument, new CilOperand.Index(1)), Clear()],
+            "call" => [I(0, CilOperation.Call, new CilOperand.MethodInstance(touch))],
+            "static field" =>
+                [I(0, CilOperation.LoadStaticField, new CilOperand.FieldInstance(F)),
+                    I(0, CilOperation.StoreLocal, new CilOperand.Index(2))],
+            _ => [One(), I(0, CilOperation.Pop)],
+        };
+        var method = ReadingMemory(Method(
+            [.. escape, .. source, .. middle, I(0, CilOperation.Call, new CilOperand.MethodInstance(take)), I(0, CilOperation.Pop)]));
+        var waiting = method.Header.Instructions[escape.Length + source.Length - 1];
+        Assert.Equal(load, waiting.Operation);
+
+        return Selector(new Shapes(), new Bodies(true)).Select(method).Contains(waiting.Offset);
+    }
+
+    // A struct's field whose next instruction copies it is read where it lies, but the field of a struct on the stack
+    // lies in that struct's own temporary; a slot's field read through the slot's address waits for no call.
+    [Theory]
+    [InlineData(CliValueKind.ManagedReference, true)]
+    [InlineData(CliValueKind.ManagedAddress, true)]
+    [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.ValueType, false)]
+    [InlineData(CliValueKind.V128, false)]
+    public void AFieldIsReadInPlaceOnlyInMemory(CliValueKind owner, bool selected)
+    {
+        var take = Method(0x06000001, "Take", isStatic: true, isVirtual: false, new MethodSignatureModel(Int32, [Pair]));
+        var stored = Method(
+        [
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.LoadField, new CilOperand.FieldInstance(F)),
+            I(2, CilOperation.StoreLocal, new CilOperand.Index(1)),
+        ]);
+        var passed = Method(
+        [
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.LoadField, new CilOperand.FieldInstance(F)),
+            I(2, CilOperation.Call, new CilOperand.MethodInstance(take)),
+            I(3, CilOperation.Pop),
+        ]);
+
+        Assert.Equal(selected, Selector().Select(ReadingMemory(stored, owner)).Contains(1));
+        Assert.Equal(selected, Selector(new Shapes(), new Bodies(true)).Select(ReadingMemory(passed, owner)).Contains(1));
+    }
+
+    [Theory]
+    [InlineData(CilOperation.LoadField)]
+    [InlineData(CilOperation.LoadObject)]
+    public void ASlotsValueReadThroughItsOwnAddressIsCopiedForACall(CilOperation load)
+    {
+        var take = Method(0x06000001, "Take", isStatic: true, isVirtual: false, new MethodSignatureModel(Int32, [Pair]));
+        var method = ReadingMemory(Method(
+        [
+            I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+            I(1, load, load == CilOperation.LoadField ? new CilOperand.FieldInstance(F) : new CilOperand.TypeIdentity(Pair)),
+            I(2, CilOperation.Call, new CilOperand.MethodInstance(take)),
+            I(3, CilOperation.Pop),
+        ]), CliValueKind.ManagedAddress);
+
+        Assert.DoesNotContain(1, Selector(new Shapes(), new Bodies(true)).Select(method));
+    }
+
+    // A local's address still reads the local once it was copied, or once an instruction this walk does not follow ran
+    // above it, so a write to the local before the call must have the value copied first.
+    [Theory]
+    [InlineData(CilOperation.LoadField, false, true)]
+    [InlineData(CilOperation.LoadObject, false, true)]
+    [InlineData(CilOperation.LoadField, true, true)]
+    [InlineData(CilOperation.LoadObject, true, true)]
+    [InlineData(CilOperation.LoadField, false, false)]
+    [InlineData(CilOperation.LoadObject, false, false)]
+    [InlineData(CilOperation.LoadField, true, false)]
+    [InlineData(CilOperation.LoadObject, true, false)]
+    public void ASlotsValueReadThroughItsAddressIsCopiedBeforeAWrite(CilOperation load, bool stored, bool copied)
+    {
+        var take = Method(0x06000001, "Take", isStatic: true, isVirtual: false, new MethodSignatureModel(Int32, [Pair]));
+        CilInstruction[] write = stored
+            ? [One(), I(0, CilOperation.StoreLocal, new CilOperand.Index(0))]
+            : [I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), Clear()];
+        var method = ReadingMemory(Method(
+        [
+            I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+            .. copied ? [I(0, CilOperation.Duplicate)] : new[] { One(), One(), I(0, CilOperation.Add), I(0, CilOperation.Pop) },
+            I(0, load, load == CilOperation.LoadField ? new CilOperand.FieldInstance(F) : new CilOperand.TypeIdentity(Pair)),
+            .. write,
+            I(0, CilOperation.Call, new CilOperand.MethodInstance(take)),
+            I(0, CilOperation.Pop),
+            .. copied ? [I(0, CilOperation.Pop)] : Array.Empty<CilInstruction>(),
+        ]), CliValueKind.ManagedAddress);
+        var read = method.Header.Instructions.Single(instruction => instruction.Operation == load);
+
+        Assert.DoesNotContain(read.Offset, Selector(new Shapes(), new Bodies(true)).Select(method));
+    }
+
+    // A field's address or an array's length is what the call takes, not the reference it was made of.
+    [Theory]
+    [InlineData(CilOperation.LoadFieldAddress)]
+    [InlineData(CilOperation.LoadArrayLength)]
+    public void AValueMadeOfALoadedReferenceIsNotThatLoad(CilOperation made)
+    {
+        var take = Method(0x06000001, "Take", isStatic: true, isVirtual: false, new MethodSignatureModel(Int32, [Int32]));
+        var method = Method(
+        [
+            I(0, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            made == CilOperation.LoadFieldAddress ? I(0, made, new CilOperand.FieldInstance(F)) : I(0, made),
+            I(0, CilOperation.Call, new CilOperand.MethodInstance(take)),
+            I(0, CilOperation.Pop),
+        ]);
+
+        Assert.Empty(Selector(new Shapes(), new Bodies(true)).Select(method));
+    }
+
+    // The method with each field read from an owner of the kind.
+    private static StructuredMethod ReadingMemory(StructuredMethod method, CliValueKind owner = CliValueKind.ManagedReference)
+    {
+        var entries = method.InstructionEntryStacks;
+        foreach (var read in method.Header.Instructions.Where(static at => at.Operation == CilOperation.LoadField))
+        {
+            entries = entries.SetItem(read.Offset, [.. entries[read.Offset][..^1], owner]);
+        }
+        return method with { InstructionEntryStacks = entries };
+    }
+
+    private static CilInstruction KeepAddress() => I(0, CilOperation.StoreLocal, new CilOperand.Index(6));
+
     // A local's address left on the stack at its block's end escapes (the walk does not follow it into the next block),
     // so a call copies a value of that local waiting beneath its arguments; popped in its own block, it does not.
     [Theory]
@@ -338,16 +517,16 @@ public sealed class DirectValueLoadSelectorTests
     public void AMissingFinderFails()
     {
         Assert.Throws<ArgumentNullException>(() => new DirectValueLoadSelector(null!, new PendingWriteFinder()));
-        Assert.Throws<ArgumentNullException>(() => new DirectValueLoadSelector(Escapes(), null!));
+        Assert.Throws<ArgumentNullException>(() => new DirectValueLoadSelector(Addresses(), null!));
     }
 
     // The selector over the emitter's own escape and write rules; every call here names its method by instance, so no
     // method is looked up.
     private static DirectValueLoadSelector Selector(
         IStructResultClassifier? classifier = null, IStructConventionCallClassifier? calls = null) =>
-        new(Escapes(), new PendingWriteFinder(), classifier, calls);
+        new(Addresses(), new PendingWriteFinder(), classifier, calls);
 
-    private static FrameAddressEscapeFinder Escapes() =>
+    private static FrameAddressTracer Addresses() =>
         new(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(new NoMethods()));
 
     private sealed class NoMethods : IMethodRepository

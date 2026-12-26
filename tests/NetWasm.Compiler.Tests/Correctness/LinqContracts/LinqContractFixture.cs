@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using System.Text.RegularExpressions;
-using NetWasm.Compiler.ComponentModel;
 
 namespace NetWasm.Compiler.Tests.Correctness.LinqContracts;
 
@@ -12,8 +11,7 @@ namespace NetWasm.Compiler.Tests.Correctness.LinqContracts;
 // so which source read, lambda call, disposal and result came when, and which exception ended the case.
 internal static partial class LinqContractFixture
 {
-    // O0 and None compile LINQ's size-optimized iterators, as Sdk.targets sets the switch. Those stop a query
-    // elsewhere in places, on desktop .NET too, so desktop runs with the same setting: the program makes it.
+    // Off, as the SDK sets it at every level and as desktop .NET has it by default.
     private const string SizeOptimizedLinq = "System.Linq.Enumerable.IsSizeOptimized";
 
     // Each input is a process of its own on both sides, so it runs several cases.
@@ -25,7 +23,6 @@ internal static partial class LinqContractFixture
     public static CorpusFixture Create(string program, string cases)
     {
         var name = $"NetWasm.Correctness.LinqContracts.{program}";
-        var sizeOptimized = TestOptimization.Default is FinalWasmOptimization.None or FinalWasmOptimization.O0;
         var methods = CaseMethod().Matches(cases).Select(static match => match.Groups[1].Value).ToArray();
         var arms = string.Join("\n",
             methods.Select(static (method, number) => $"                case {number}: Cases.{method}(); break;"));
@@ -38,7 +35,6 @@ internal static partial class LinqContractFixture
             {
                 public static int Run(int input)
                 {
-                    AppContext.SetSwitch("{{SizeOptimizedLinq}}", {{(sizeOptimized ? "true" : "false")}});
                     Log.Clear();
                     var end = Math.Min((input + 1) * {{CasesPerInput}}, {{methods.Length}});
                     for (var number = input * {{CasesPerInput}}; number < end; number++)
@@ -77,7 +73,7 @@ internal static partial class LinqContractFixture
             AdditionalSources = [new("Cases.cs", Plain + cases), new("Log.cs", Plain + LinqContractLog.Source)],
             UsesTypedTrace = true,
             ReportAllMismatches = true,
-            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add(SizeOptimizedLinq, sizeOptimized),
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add(SizeOptimizedLinq, false),
             SameSourceReason = "Compare the order and results of LINQ and iterator queries with desktop .NET.",
         };
     }

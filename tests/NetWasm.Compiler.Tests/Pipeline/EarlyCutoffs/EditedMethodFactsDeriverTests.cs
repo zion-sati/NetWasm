@@ -41,17 +41,29 @@ public sealed class EditedMethodFactsDeriverTests
         Assert.Equal(expected, obstacle);
     }
 
+    // Asked last of the first four, and before the flow.
+    [Theory]
+    [InlineData(null, "Unit.M has code only a full compile decides")]
+    [InlineData("evaluation", "evaluation")]
+    public void AMethodOnlyAFullCompileDecidesIsAnObstacle(string? evaluation, string expected)
+    {
+        var written = Written with { Analyzed = Analyzed with { Undecided = ["Unit.M", "Unit.N"] } };
+
+        Assert.False(Derive(null, null, evaluation, CutoffFinding<EditedFlowCalls>.Blocked("flow"), Effects, written).Holds(out _, out var obstacle));
+        Assert.Equal(expected, obstacle);
+    }
+
     private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, string? evaluation, CutoffFinding<EditedFlowCalls> flow,
-        CutoffFinding<EditedByRefEffects> effects) =>
-        new EditedMethodFactsDeriver(new Contributions(contribution), new Reads(read), new Evaluations(evaluation), new Pairer(flow), new Reader(effects))
+        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null) =>
+        new EditedMethodFactsDeriver(new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Pairer(flow), new Reader(effects))
             .Derive(new(null!, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
                     new CompilationInputComparer(new AssemblyInputComparer()).Compare(CompilationInputs.Empty, CompilationInputs.Empty))),
-                Program, Written, EditedMethodFixtures.Metadata());
+                Program, written ?? Written, EditedMethodFixtures.Metadata());
 
-    private sealed class Contributions(string? obstacle) : IContributionObstacleFinder
+    private sealed class Contributions(string? obstacle, WrittenMethods asked) : IContributionObstacleFinder
     {
         public string? Find(WrittenMethods written, UnitProgramFacts program, CompilationInputObservation inputs,
-            ProgramMetadataServices metadata) => written == Written && program == Program ? obstacle : "given others";
+            ProgramMetadataServices metadata) => written == asked && program == Program ? obstacle : "given others";
     }
 
     private sealed class Reads(string? obstacle) : IFoldedReadObstacleFinder

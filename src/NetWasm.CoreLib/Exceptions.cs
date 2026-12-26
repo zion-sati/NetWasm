@@ -121,7 +121,7 @@ namespace System
         [System.Obsolete(System.Obsoletions.LegacyFormatterImplMessage, DiagnosticId = System.Obsoletions.LegacyFormatterImplDiagId, UrlFormat = System.Obsoletions.SharedUrlFormat)]
         protected ContextMarshalException(System.Runtime.Serialization.SerializationInfo info, System.Runtime.Serialization.StreamingContext context) =>
             throw new System.PlatformNotSupportedException("ContextMarshalException formatter deserialization is not available on this NetWasm platform.");
-        public ContextMarshalException() => HResult = HResults.COR_E_CONTEXTMARSHAL; public ContextMarshalException(string? message) : base(message) => HResult = HResults.COR_E_CONTEXTMARSHAL; public ContextMarshalException(string? message, Exception? innerException) : base(message, innerException) => HResult = HResults.COR_E_CONTEXTMARSHAL;
+        public ContextMarshalException() => HResult = HResults.COR_E_CONTEXTMARSHAL; public ContextMarshalException(string? message) : base(message) => HResult = HResults.COR_E_CONTEXTMARSHAL; public ContextMarshalException(string? message, Exception? inner) : base(message, inner) => HResult = HResults.COR_E_CONTEXTMARSHAL;
     }
 }
 
@@ -167,15 +167,15 @@ namespace System.Runtime.ExceptionServices
             return source;
         }
 
-        public static ExceptionDispatchInfo Capture(System.Exception sourceException) =>
-            sourceException is null ? throw new System.ArgumentNullException(nameof(sourceException)) : new(sourceException);
+        public static ExceptionDispatchInfo Capture(System.Exception source) =>
+            source is null ? throw new System.ArgumentNullException(nameof(source)) : new(source);
         // As upstream's, neither returns.
         [System.Diagnostics.CodeAnalysis.DoesNotReturn]
         public void Throw() => InternalThrow(_sourceException);
         [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-        public static void Throw(System.Exception sourceException) =>
-            InternalThrow(sourceException ?? throw new System.ArgumentNullException(
-                nameof(sourceException)));
+        public static void Throw(System.Exception source) =>
+            InternalThrow(source ?? throw new System.ArgumentNullException(
+                nameof(source)));
 
         [System.Diagnostics.CodeAnalysis.DoesNotReturn]
         [System.Runtime.CompilerServices.MethodImpl(

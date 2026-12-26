@@ -596,6 +596,114 @@ public sealed class StructuredControlFlowEmitterTests
             opcodes.Where(instruction => instruction.Opcode == WasmOpcodes.Branch));
     }
 
+    // A row of conditions that all lead to a rotated loop's test is laid out in a labeled block named for the test, which
+    // ends the body. A branch to that label is a continue: it runs the test itself, except where it ends the body.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BranchToTheLabelBeforeARotatedLoopsTestRunsTheTest(bool continueWhenTrue)
+    {
+        var (emitted, branches) = EmitRotatedLoop(LoopRotationPolicy.Guarded, continueWhenTrue,
+            [RowOfConditions(new StructuredCode(Block(2)), new StructuredIf(Block(3), ToTest(), ToTest()))]);
+
+        Assert.Equal([0, 1, 0, 2, 3, 0], emitted);
+        WasmInstruction[] test = continueWhenTrue ? [] : [WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero)];
+        // The first arm: back to the loop, four blocks out, or past it. The last if ends the body in both arms, which
+        // leave for the bottom test, past the labeled block; the bottom's own branch follows.
+        Assert.Equal(
+            [
+                .. test,
+                WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned(3)),
+                WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(4)),
+                WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(2)),
+                WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(2)),
+                .. test,
+                WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned(0)),
+            ],
+            branches);
+    }
+
+    // The branch stays one to the label where a continue would not run the test (code runs before it, the loop is not
+    // rotated, or its test calls and the policy leaves such loops alone), and where the label is not the way to the test:
+    // more of the body follows the labeled block, the label names another block, or the branch is in a nested loop.
+    [Theory]
+    [InlineData("continue-body")]
+    [InlineData("not-rotated")]
+    [InlineData("test-calls")]
+    [InlineData("code-follows")]
+    [InlineData("other-label")]
+    [InlineData("nested-loop")]
+    public void BranchToALabelThatDoesNotLeadToTheTestStaysOne(string shape)
+    {
+        var last = new StructuredCode(Block(2));
+        StructuredRegion row = shape switch
+        {
+            "other-label" => new StructuredLabeledBlock(new StructuredBlockId(4), new StructuredSequence([
+                new StructuredIf(Block(1), new StructuredSequence([new StructuredLabelBranch(new StructuredBlockId(4))]),
+                    StructuredSequence.Empty), last])),
+            "nested-loop" => new StructuredLabeledBlock(new StructuredBlockId(0), new StructuredSequence([
+                new StructuredLoop(null, false, new StructuredSequence([
+                    new StructuredIf(Block(1), ToTest(), StructuredSequence.Empty), last]),
+                    StructuredSequence.Empty, StructuredSequence.Empty)])),
+            _ => RowOfConditions(last),
+        };
+
+        var (emitted, branches) = EmitRotatedLoop(
+            shape switch
+            {
+                "not-rotated" => LoopRotationPolicy.Disabled,
+                "test-calls" => LoopRotationPolicy.CallFree,
+                _ => LoopRotationPolicy.Guarded,
+            },
+            continueWhenTrue: true,
+            shape == "code-follows" ? [row, new StructuredCode(Block(3))] : [row],
+            shape == "continue-body" ? new StructuredSequence([new StructuredCode(Block(3))]) : StructuredSequence.Empty,
+            shape == "test-calls");
+
+        // The guard and the bottom test alone, or one test at the head.
+        Assert.Equal(shape is "not-rotated" or "test-calls" ? 1 : 2, emitted.Count(static block => block == 0));
+        // From the if's arm to the end of the labeled block, past the nested loop's own blocks.
+        Assert.Equal(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(shape == "nested-loop" ? 5u : 1u)),
+            branches.First(static instruction => instruction.Opcode == WasmOpcodes.Branch));
+    }
+
+    private static StructuredSequence ToTest() => new([new StructuredLabelBranch(new StructuredBlockId(0))]);
+
+    private static StructuredLabeledBlock RowOfConditions(params StructuredRegion[] rest) =>
+        new(new StructuredBlockId(0), new StructuredSequence(
+            [new StructuredIf(Block(1), ToTest(), StructuredSequence.Empty), .. rest]));
+
+    // The blocks run by a loop whose test is block 0, in order, and its branches with the tests' negations.
+    private static (List<int> Emitted, WasmInstruction[] Branches) EmitRotatedLoop(LoopRotationPolicy policy, bool continueWhenTrue,
+        ImmutableArray<StructuredRegion> body, StructuredSequence? continueBody = null, bool testCalls = false)
+    {
+        var emitted = new List<int>();
+        var code = new RecordingInstructionWriter();
+        var loop = new StructuredLoop(Block(0), continueWhenTrue, new StructuredSequence(body),
+            continueBody ?? StructuredSequence.Empty, StructuredSequence.Empty);
+        var sequence = new StructuredSequence([loop]);
+        var method = StructuredControlFlowEmitterTestExtensions.CreateMethod(sequence);
+        if (testCalls)
+        {
+            var test = method.Blocks[loop.Condition!.Block];
+            method = method with { Blocks = method.Blocks.SetItem(test.Id, test with { Instructions = [I(0, CilOperation.Call)] }) };
+        }
+        CreateEmitter().Emit(
+            code,
+            method,
+            sequence,
+            CreateContext() with { LoopRotation = policy },
+            (block, _, _) =>
+            {
+                emitted.Add(block.Block.Value);
+                return new ConditionValue(0, CliValueKind.I4);
+            },
+            (_, _, _, _, _, _) => { });
+        return (emitted,
+            [.. code.ToInstructions().SkipWhile(static instruction => instruction.Opcode != WasmOpcodes.Loop)
+                .Where(static instruction => instruction.Opcode is WasmOpcodes.Branch or WasmOpcodes.BranchIf or WasmOpcodes.I32EqualZero)]);
+    }
+
     // A continue keeps branching to the bottom of its loop when something must run before the test (the loop's
     // continue body) and when the loop is not rotated. A nested rotated loop's continue tests the nested loop's
     // condition, and a continue in the nested loop's exit body, which continues the outer loop, tests the outer one's.

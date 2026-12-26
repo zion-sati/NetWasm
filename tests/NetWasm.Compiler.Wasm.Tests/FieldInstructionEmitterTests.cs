@@ -340,6 +340,35 @@ public sealed class FieldInstructionEmitterTests
         Assert.Equal([CliValueKind.ValueType], request.Stack);
     }
 
+    // A value its consumer reads in place leaves the field's address, after the null check, and copies nothing.
+    [Theory]
+    [InlineData(0, CliValueKind.ManagedReference)]
+    [InlineData(8, CliValueKind.ManagedReference)]
+    [InlineData(8, CliValueKind.ManagedAddress)]
+    public void AValueReadInPlaceIsItsFieldsAddress(int offset, CliValueKind owner)
+    {
+        var valueType = CreateValueType();
+        var layout = new FieldLayout(offset) { Size = 4, Type = valueType };
+        var emitter = CreateEmitter(
+            new FieldProgram(CreateField(valueType), true), new FieldLayoutScenario(WasmTargetLayout.Wasm32, layout));
+        var context = CreateMethodEmissionContext() with
+        {
+            ValueLayout = new ValueFrameLayout(0, [], [], [], []) { DirectValueLoadOffsets = [0] },
+        };
+        var value = CreateRequest(CilOperation.LoadField, [owner], new CilOperand.Entity(InstanceFieldKey), context);
+        var address = CreateRequest(CilOperation.LoadFieldAddress, [owner], new CilOperand.Entity(InstanceFieldKey), context);
+
+        Emit(emitter, value);
+        Emit(emitter, address);
+
+        Assert.Equal([CliValueKind.ValueType], value.Stack);
+        Assert.Equal([CliValueKind.ManagedAddress], address.Stack);
+        var code = GetCodeBytes(value);
+        Assert.DoesNotContain(WasmOpcodes.Prefixed, code);
+        // The same code but for the local it leaves the address in.
+        Assert.Equal(GetCodeBytes(address)[..^1], code[..^1]);
+    }
+
     // A value holding a byref, as a span, copies in chunks no wider than its
     // alignment, since code builds it field by field; another 8-byte value aligned
     // to 4 copies as one i64.

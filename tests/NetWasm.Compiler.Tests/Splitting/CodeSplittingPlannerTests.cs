@@ -3,7 +3,6 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.Globalization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
@@ -21,133 +20,123 @@ public sealed class CodeSplittingPlannerTests
     private const int NotLoaded = 1;
     private const int Unknown = 2;
 
-    private readonly Reachability _reachability = new();
+    private readonly BeforeLoad _beforeLoad = new();
 
     private readonly CompilerTestLogger<CodeSplittingPlanner> _logger = new();
 
-    // Method 5 and G<5> run only once "a" has loaded; 6 is needed by both pieces, and 7 runs before either.
+    // Each piece's analysis follows the one settled program without that piece's lambdas, which return Unknown's value. The
+    // last follows it whole, and the placer decides on what they reach.
     [Fact]
-    public void AMethodOnlyOnePieceNeedsMovesToThatPiece()
+    public void PlacesTheMethodsByWhatRunsWithoutEachPieceAndWithAll()
     {
-        _reachability.Without[3] = new([1, 2, 3, 4, 7], ["G4"]);
-        _reachability.Without[4] = new([1, 2, 3, 4, 5, 7], ["G5"]);
+        var program = Program([1, 2, 3, 4, 5]);
+        _beforeLoad.Without[3] = Before(1, 2);
+        _beforeLoad.Without[4] = Before(1, 3);
+        _beforeLoad.Without[0] = Before(1, 2, 3, 4);
 
-        var partition = Plan(Program([1, 2, 3, 4, 5, 6, 7], ["G4", "G5", "G6"]), ("a", [3]), ("b", [4]));
+        var partition = Plan(program, ("a", [3, 5]), ("b", [4]));
 
         Assert.Equal(SplittingFixtures.Key(NotLoaded), partition.NotLoaded);
-        AssertPiece(partition.Pieces[0], "a", [3, 5], ["G5"]);
-        AssertPiece(partition.Pieces[1], "b", [4], ["G4"]);
+        Assert.Equal(_beforeLoad.Plans, partition.Pieces);
+        var (placed, library, before, everRun) = Assert.Single(_beforeLoad.Placed);
+        Assert.Same(program, placed);
+        Assert.Equal([NotLoaded, Unknown], library.Select(Row).Order());
+        Assert.Equal(["a", "b"], before.Keys.Order(StringComparer.Ordinal));
+        Assert.Same(_beforeLoad.Without[3], before["a"]);
+        Assert.Same(_beforeLoad.Without[4], before["b"]);
+        Assert.Same(_beforeLoad.Without[0], everRun);
         Assert.Empty(_logger.Messages);
-    }
-
-    // Each piece's analysis replaces its own lambdas with Unknown and is held to the whole program's fact answers.
-    [Fact]
-    public void AnalyzesTheProgramWithoutEachPiecesLambdas()
-    {
-        var facts = new ProgramFactAnswers(true, false, true, []);
-        var program = Program([1, 2, 3, 4, 5], []) with { Facts = facts };
-        _reachability.Without[3] = _reachability.Without[4] = new([1, 2], []);
-
-        Plan(program, ("a", [3, 5]), ("b", [4]));
-
-        Assert.Equal([[3, 5], [4]], _reachability.Stubs.Select(stubs => stubs.Bodies.Select(Row).Order().ToArray())
-            .OrderBy(rows => rows[0]));
-        Assert.All(_reachability.Stubs, stubs =>
+        Assert.Equal(["", "3,5", "4"], _beforeLoad.Analyses
+            .Select(analysis => string.Join(',', analysis.Lambdas.Select(Row).Order())).Order(StringComparer.Ordinal));
+        Assert.All(_beforeLoad.Analyses, analysis =>
         {
-            Assert.Same(facts, stubs.HeldFacts);
-            Assert.Equal(SplittingFixtures.Key(Unknown), stubs.Unknown.Definition.Key);
+            Assert.Same(BeforeLoad.Settled, analysis.Program);
+            Assert.Equal(SplittingFixtures.Key(Unknown), analysis.Unknown.Definition.Key);
         });
-    }
-
-    // A lambda two pieces share belongs to neither.
-    [Fact]
-    public void ALambdaOfTwoPiecesStaysInTheMainModule()
-    {
-        _reachability.Without[3] = _reachability.Without[4] = new([1, 2], []);
-
-        var partition = Plan(Program([1, 2, 3, 4, 5], []), ("a", [3, 5]), ("b", [4, 5]));
-
-        AssertPiece(partition.Pieces[0], "a", [3], []);
-        AssertPiece(partition.Pieces[1], "b", [4], []);
-    }
-
-    // The host and the runtime find an export, the entry point, a module initializer, a native or host callback and a
-    // generated callee in the main module, whatever a piece's analysis says.
-    [Fact]
-    public void WhatTheHostAndTheRuntimeCallStaysInTheMainModule()
-    {
-        _reachability.Without[3] = new([], []);
-        var constructed = Body(20, "G1");
-        var program = Program([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], ["G1", "G2"]) with
-        {
-            EntryPoint = SplittingFixtures.Method(4, "Main"),
-            Exports = [new("export", SplittingFixtures.Key(5))],
-            ModuleInitializers = [SplittingFixtures.Key(6)],
-            NativeCallbacks = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("callback", Instance(7)),
-            HostCallbacks = [new(SplittingFixtures.Key(8), 0, Instance(9))],
-            GeneratedCallees = [Instance(10).CanonicalName, constructed.Method.CanonicalName],
-        };
-
-        var partition = Plan(program, ("a", [3]));
-
-        AssertPiece(Assert.Single(partition.Pieces), "a", [3, 11], ["G2"]);
+        Assert.Same(program, Assert.Single(_beforeLoad.Read));
     }
 
     [Fact]
     public void AProgramThatLoadsNoPieceKeepsEveryMethodInTheMainModule()
     {
-        var partition = Plan(Program([2, 3, 4], []), ("a", [3]), ("b", [4]));
+        var partition = Plan(Program([2, 3, 4]), ("a", [3]), ("b", [4]));
 
         Assert.Empty(partition.Pieces);
-        Assert.Empty(_reachability.Stubs);
+        Assert.Empty(_beforeLoad.Analyses);
         Assert.Collection(_logger.Messages,
             message => Assert.StartsWith("Lazily loaded piece 'a' stays in the main module: nothing in the program loads", message),
             message => Assert.StartsWith("Lazily loaded piece 'b' stays in the main module: nothing in the program loads", message));
     }
 
+    // What a lone piece's own analysis does not reach is the piece's, whether or not anything runs it.
     [Fact]
-    public void WarnsOfAPieceTheMainModuleOrAnotherPieceEmpties()
+    public void AnalyzesTheProgramOnceForOnePiece()
     {
-        _reachability.Without[3] = new([1, 2, 3], []);
+        _beforeLoad.Without[3] = Before(1, 2);
 
-        var partition = Plan(Program([1, 2], []), ("a", [3]));
+        Plan(Program([1, 2, 3]), ("a", [3]));
 
-        AssertPiece(Assert.Single(partition.Pieces), "a", [], []);
+        Assert.Single(_beforeLoad.Analyses);
+        Assert.Same(_beforeLoad.Without[3], Assert.Single(_beforeLoad.Placed).EverRun);
+    }
+
+    // A piece with a method of either kind is not empty.
+    [Fact]
+    public void WarnsOfAnEmptyPiece()
+    {
+        _beforeLoad.Without[3] = _beforeLoad.Without[4] = _beforeLoad.Without[5] = _beforeLoad.Without[0] = Before();
+        _beforeLoad.Plans = [new("a", [], []), new("b", [SplittingFixtures.Key(4)], []), new("c", [], ["G"])];
+
+        Plan(Program([1, 2]), ("a", [3]), ("b", [4]), ("c", [5]));
+
         Assert.StartsWith("Lazily loaded piece 'a' is empty:", Assert.Single(_logger.Messages));
     }
 
     [Fact]
     public void WarnsNobodyWithoutAWarningLogger()
     {
-        _reachability.Without[3] = new([1, 2, 3], []);
+        _beforeLoad.Without[3] = Before();
+        _beforeLoad.Plans = [new("a", [], [])];
         var quiet = NullLogger<CodeSplittingPlanner>.Instance;
 
-        Assert.Empty(Plan(quiet, Program([2], []), ("a", [3])).Pieces);
-        AssertPiece(Assert.Single(Plan(quiet, Program([1, 2], []), ("a", [3])).Pieces), "a", [], []);
+        Assert.Empty(Plan(quiet, Program([2]), ("a", [3])).Pieces);
+        Assert.Equal(_beforeLoad.Plans, Plan(quiet, Program([1, 2]), ("a", [3])).Pieces);
     }
 
     // The first piece in order whose analysis fails is reported; any other exception is a compiler bug and surfaces.
     [Fact]
     public void APieceThatCannotBeAnalyzedAloneIsACompilerError()
     {
-        _reachability.Failures[3] = new CompilerException(new CompilerDiagnostic(DiagnosticCode.MissingApi, "no such member"));
-        _reachability.Failures[4] = new CompilerException(new CompilerDiagnostic(DiagnosticCode.MissingApi, "another"));
+        _beforeLoad.Failures[3] = new CompilerException(new CompilerDiagnostic(DiagnosticCode.MissingApi, "no such member"));
+        _beforeLoad.Failures[4] = new CompilerException(new CompilerDiagnostic(DiagnosticCode.MissingApi, "another"));
+        _beforeLoad.Without[0] = Before();
 
-        var failure = Assert.Throws<CompilerException>(() => Plan(Program([1, 2, 3, 4], []), ("a", [3]), ("b", [4])));
+        var failure = Assert.Throws<CompilerException>(() => Plan(Program([1, 2, 3, 4]), ("a", [3]), ("b", [4])));
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, failure.Diagnostic.Code);
         Assert.Equal("code splitting: lazily loaded piece 'a' could not be analyzed on its own: no such member",
             failure.Diagnostic.Message);
-        Assert.Same(_reachability.Failures[3], failure.InnerException);
+        Assert.Same(_beforeLoad.Failures[3], failure.InnerException);
+    }
+
+    [Fact]
+    public void AProgramThatCannotBeAnalyzedWithEveryPieceIsACompilerError()
+    {
+        _beforeLoad.Without[3] = _beforeLoad.Without[4] = Before();
+        _beforeLoad.Failures[0] = new CompilerException(new CompilerDiagnostic(DiagnosticCode.MissingApi, "no such member"));
+
+        var failure = Assert.Throws<CompilerException>(() => Plan(Program([1, 2, 3, 4]), ("a", [3]), ("b", [4])));
+
+        Assert.Equal("code splitting: the program could not be analyzed with every piece: no such member", failure.Diagnostic.Message);
     }
 
     [Fact]
     public void AnyOtherFailureSurfacesAsItIs()
     {
-        _reachability.Failures[3] = new InvalidOperationException("bug");
+        _beforeLoad.Failures[3] = new InvalidOperationException("bug");
 
-        Assert.Same(_reachability.Failures[3],
-            Assert.Throws<InvalidOperationException>(() => Plan(Program([1, 2, 3], []), ("a", [3]))));
+        Assert.Same(_beforeLoad.Failures[3],
+            Assert.Throws<InvalidOperationException>(() => Plan(Program([1, 2, 3]), ("a", [3]))));
     }
 
     [Fact]
@@ -156,7 +145,7 @@ public sealed class CodeSplittingPlannerTests
         var planner = Planner(_logger);
         var metadata = SplittingFixtures.Metadata();
         var preparation = SplittingFixtures.Preparation;
-        var program = Program([1], []);
+        var program = Program([1]);
         var api = Api();
         var roots = ImmutableSortedDictionary<string, ImmutableSortedSet<EntityKey>>.Empty;
 
@@ -167,12 +156,7 @@ public sealed class CodeSplittingPlannerTests
         Assert.Throws<ArgumentNullException>(() => planner.Plan(metadata, preparation, program, api, null!));
     }
 
-    private static void AssertPiece(CodeSplittingPiecePlan piece, string name, int[] methods, string[] constructed)
-    {
-        Assert.Equal(name, piece.Name);
-        Assert.Equal(methods, piece.Methods.Select(Row).Order());
-        Assert.Equal(constructed, piece.ConstructedMethods.Order(StringComparer.Ordinal));
-    }
+    private static MethodsBeforeLoad Before(params int[] methods) => new(methods.Select(SplittingFixtures.Key).ToHashSet(), new HashSet<string>());
 
     private CodeSplittingPartition Plan(ReachableProgram program, params (string Piece, int[] Lambdas)[] roots) =>
         Plan(_logger, program, roots);
@@ -184,7 +168,7 @@ public sealed class CodeSplittingPlannerTests
                 root => root.Lambdas.Select(SplittingFixtures.Key).ToImmutableSortedSet(Rows), StringComparer.Ordinal));
 
     private CodeSplittingPlanner Planner(ILogger<CodeSplittingPlanner> logger) =>
-        new(_reachability, _reachability, _reachability, LargeStackWorkRunnerFactory.Shared, logger);
+        new(_beforeLoad, _beforeLoad, _beforeLoad, _beforeLoad, _beforeLoad, LargeStackWorkRunnerFactory.Shared, logger);
 
     private static readonly Comparer<EntityKey> Rows = Comparer<EntityKey>.Create((x, y) => Row(x).CompareTo(Row(y)));
 
@@ -197,40 +181,54 @@ public sealed class CodeSplittingPlannerTests
 
     private static MethodInstanceModel Instance(int row) => SplittingFixtures.Instance(SplittingFixtures.Method(row, $"Method{row}"));
 
-    private static ManagedMethodBody Body(int row, string name)
-    {
-        var method = SplittingFixtures.Method(row, name);
-        return ValidationTestData.ManagedMethodBody([new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())],
-            method, SplittingFixtures.Instance(method));
-    }
-
-    // A program of methods by definition and of instances (Gn, whose definition is method 19 + n) by name.
-    private static ReachableProgram Program(int[] methods, string[] constructed) => ValidationTestData.Program() with
+    private static ReachableProgram Program(int[] methods) => ValidationTestData.Program() with
     {
         EntryPoint = null,
-        Methods = methods.ToImmutableDictionary(SplittingFixtures.Key, row => Body(row, $"Method{row}")).ToProgramDictionary(),
-        ConstructedMethods = constructed.ToImmutableDictionary(name => name, name => Body(19 + int.Parse(name[1..], CultureInfo.InvariantCulture), name))
-            .ToProgramDictionary(),
+        Methods = methods.ToImmutableDictionary(SplittingFixtures.Key, SplittingFixtures.Body).ToProgramDictionary(),
     };
 
-    // Answers what the program reaches without the piece of the first lambda stubbed out.
-    private sealed class Reachability : IProgramReachabilityBuilder, IMethodInstanceResolverFactory, IMethodInstanceResolver,
-        ISymbolFormatterFactory
+    // Answers what the program reaches without the piece of the first lambda (0 with every piece), and places as it is told.
+    private sealed class BeforeLoad : IBeforeLoadAnalyzer, ISettledProgramReader, IPieceMethodPlacer, IMethodInstanceResolverFactory,
+        IMethodInstanceResolver, ISymbolFormatterFactory
     {
-        public Dictionary<int, (int[] Methods, string[] Constructed)> Without { get; } = [];
+        public Dictionary<int, MethodsBeforeLoad> Without { get; } = [];
 
         public Dictionary<int, Exception> Failures { get; } = [];
 
-        public ConcurrentBag<CodeSplittingStubs> Stubs { get; } = [];
+        public static SettledProgram Settled { get; } = new(
+            ImmutableDictionary<string, CilMethodBody>.Empty, Array.Empty<MethodInstanceModel>().ToLookup(method => method.Definition.Key));
 
-        public ProgramReachability Reach(MetadataCompilationSnapshot metadata, CompilationPreparation preparation,
-            CodeSplittingStubs? stubs)
+        public ConcurrentBag<(SettledProgram Program, IReadOnlySet<EntityKey> Lambdas, MethodInstanceModel Unknown)> Analyses { get; } = [];
+
+        public List<ReachableProgram> Read { get; } = [];
+
+        public ImmutableArray<CodeSplittingPiecePlan> Plans { get; set; } = [new("a", [SplittingFixtures.Key(3)], [])];
+
+        public List<(ReachableProgram Program, IReadOnlySet<EntityKey> Library, IReadOnlyDictionary<string, MethodsBeforeLoad> Before,
+            MethodsBeforeLoad EverRun)> Placed
+        { get; } = [];
+
+        public ImmutableArray<CodeSplittingPiecePlan> Place(ReachableProgram program, IReadOnlySet<EntityKey> library,
+            ImmutableSortedDictionary<string, ImmutableSortedSet<EntityKey>> roots,
+            IReadOnlyDictionary<string, MethodsBeforeLoad> before, MethodsBeforeLoad everRun)
         {
-            Stubs.Add(stubs!);
-            var piece = stubs!.Bodies.Min(Row);
-            if (Failures.TryGetValue(piece, out var failure)) throw failure;
-            var (methods, constructed) = Without[piece];
-            return new(Program(methods, constructed), null!, null!, null!, null!, null!, null!, null!, null!, null!);
+            Assert.Equal(before.Keys.Order(StringComparer.Ordinal), roots.Keys);
+            Placed.Add((program, library, before, everRun));
+            return Plans;
+        }
+
+        SettledProgram ISettledProgramReader.Read(ReachableProgram program)
+        {
+            Read.Add(program);
+            return Settled;
+        }
+
+        public MethodsBeforeLoad Analyze(MetadataCompilationSnapshot metadata, CompilationPreparation preparation,
+            SettledProgram program, IReadOnlySet<EntityKey> lambdas, MethodInstanceModel unknown)
+        {
+            Analyses.Add((program, lambdas, unknown));
+            var piece = lambdas.Select(Row).Order().FirstOrDefault();
+            return Failures.TryGetValue(piece, out var failure) ? throw failure : Without[piece];
         }
 
         IMethodInstanceResolver IMethodInstanceResolverFactory.Create(MetadataCompilationSnapshot snapshot) => this;

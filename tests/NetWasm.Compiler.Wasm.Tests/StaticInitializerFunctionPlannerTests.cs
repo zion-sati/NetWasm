@@ -64,6 +64,8 @@ public sealed class StaticInitializerFunctionPlannerTests
         Assert.Equal(101, result.StaticInitializerGuards[closed.CanonicalName].FunctionIndex.Value);
         var generated = Assert.IsType<StaticInitializerFunctionPlan>(result.StaticInitializerFunctions);
         Assert.Equal(new StaticInitializationFailurePlan(252, 102), generated.Failure);
+        var traced = planner.Build(request with { EmitStackTrace = true }, functions, data);
+        Assert.Equal(new StaticInitializationFailurePlan(252, 102, KeepsStackTrace: true), traced.StaticInitializerFunctions!.Failure);
         Assert.Equal([100, 101], generated.Initializers.Select(item => item.FunctionIndex));
         Assert.Equal([61, 63], generated.Initializers.Select(item => item.InitializerIndex));
         Assert.Equal([key, closed.CanonicalName], generated.Initializers.Select(item => item.Key));

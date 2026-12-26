@@ -7,17 +7,23 @@
 // - a File or Blob, read-only: in a worker it is read in place (readBlobSync, FileReaderSync),
 //   on the page it is copied in when mounted;
 // - a FileSystemFileHandle or FileSystemDirectoryHandle (the Origin Private File System's root
-//   among them), read-write: copied in when mounted and written back by sync().
+//   among them), read-write: copied in when mounted and written back by sync();
+// - in a worker, a file of the origin private file system, read-write where it is (openInPlace).
 // Everything else in the tree lives in memory for the host's lifetime; it starts with an empty
 // /tmp, where Path.GetTempPath() points.
 
-const optionKeys = ["readBlobSync"];
+import { blobContents, memoryContents } from "./browser-file-contents.mjs";
+
+const optionKeys = ["openInPlace", "readBlobSync"];
 const now = () => Date.now();
 
 export function createBrowserFileMounts(options) {
   assertExactDataObject(options, optionKeys, "browser file mount options");
   if (options.readBlobSync !== null && typeof options.readBlobSync !== "function") {
     throw new TypeError("browser file mount readBlobSync must be a function or null");
+  }
+  if (options.openInPlace !== null && typeof options.openInPlace !== "function") {
+    throw new TypeError("browser file mount openInPlace must be a function or null");
   }
   const root = directory();
   const temporary = directory();
@@ -79,7 +85,7 @@ export function createBrowserFileMounts(options) {
       if (flags === "wx" && node !== null) throw failure("EEXIST");
       if (node === null) {
         if (flags === "r" || flags === "r+") throw failure("ENOENT");
-        node = file(new Uint8Array(0));
+        node = file(memoryContents(new Uint8Array(0)));
         writable(found.parent).children.set(found.name, node);
         node.parentNode = found.parent;
         node.nameInParent = found.name;
@@ -96,25 +102,19 @@ export function createBrowserFileMounts(options) {
     },
     readSync(handle, buffer, offset, length, position) {
       const node = open(handle);
-      const start = Math.min(position, size(node));
-      const end = Math.min(start + length, size(node));
-      const bytes = node.blob !== undefined ? options.readBlobSync(node.blob, start, end) : node.data.subarray(start, end);
-      buffer.set(bytes, offset);
+      const count = node.contents.read(buffer.subarray(offset, offset + length), position);
       node.atimeMs = now();
-      return bytes.byteLength;
+      return count;
     },
     writeSync(handle, buffer, offset, length, position) {
       const node = open(handle);
-      const at = position ?? node.data.byteLength;
-      grow(node, at + length);
-      node.data.set(buffer.subarray(offset, offset + length), at);
+      const count = node.contents.write(buffer.subarray(offset, offset + length), position ?? node.contents.size());
       changed(node);
-      return length;
+      return count;
     },
     ftruncateSync(handle, length) {
       const node = open(handle);
-      if (length > node.data.byteLength) grow(node, length);
-      else node.data = node.data.slice(0, length);
+      node.contents.truncate(length);
       changed(node);
     },
     mkdirSync(path) {
@@ -226,21 +226,29 @@ export function createBrowserFileMounts(options) {
   async function load(source, guestPath) {
     if (isBlob(source)) {
       const node = options.readBlobSync === null
-        ? file(new Uint8Array(await source.arrayBuffer()))
-        : { ...file(new Uint8Array(0)), blob: source };
+        ? file(memoryContents(new Uint8Array(await source.arrayBuffer())))
+        : file(blobContents(source, options.readBlobSync));
       node.readOnly = true;
       if (typeof source.lastModified === "number") node.mtimeMs = source.lastModified;
       return node;
     }
     if (isHandle(source, "file")) {
       const picked = await source.getFile();
-      const node = file(new Uint8Array(await picked.arrayBuffer()));
+      const node = file(memoryContents(new Uint8Array(await picked.arrayBuffer())));
       node.handle = source;
       node.mtimeMs = picked.lastModified;
       return node;
     }
     if (isHandle(source, "directory")) return loadDirectory(source);
     throw new TypeError(`'${guestPath}' must mount a File, Blob, FileSystemFileHandle or FileSystemDirectoryHandle`);
+  }
+
+  async function openWhereItIs(handle, guestPath) {
+    if (options.openInPlace === null) throw new TypeError(`'${guestPath}' can be used in place only by an app in a worker`);
+    const contents = await options.openInPlace(handle, guestPath);
+    const node = file(contents);
+    node.mtimeMs = contents.lastModified;
+    return node;
   }
 
   async function loadDirectory(handle) {
@@ -256,7 +264,7 @@ export function createBrowserFileMounts(options) {
   }
 
   // Writes a mounted handle's tree back: changed files, new directories and files, and
-  // removed entries. Links have no handle form and are left out.
+  // removed entries. Links have no handle form and are left out, as is what is mounted below: it is not the tree's.
   async function save(node, handle) {
     if (node.kind === "file") {
       if (!node.dirty) return;
@@ -264,7 +272,7 @@ export function createBrowserFileMounts(options) {
         throw new TypeError("this browser cannot write a file handle back (no createWritable)");
       }
       const stream = await handle.createWritable();
-      await stream.write(node.data.slice());
+      await stream.write(node.contents.slice());
       await stream.close();
       node.dirty = false;
       return;
@@ -276,7 +284,7 @@ export function createBrowserFileMounts(options) {
       if (child === undefined || child.kind === "link") await handle.removeEntry(name, { recursive: true });
     }
     for (const [name, child] of node.children) {
-      if (child.kind === "link") continue;
+      if (child.kind === "link" || child.mount !== undefined) continue;
       const childHandle = child.kind === "directory"
         ? await handle.getDirectoryHandle(name, { create: true })
         : await handle.getFileHandle(name, { create: true });
@@ -292,12 +300,18 @@ export function createBrowserFileMounts(options) {
     hostFiles,
     // Mounts what the user picked at a canonical absolute path; the promise settles once it is
     // in place, so the guest sees it from its next file call.
-    async mount(guestPath, source) {
+    async mount(guestPath, source, mountOptions = {}) {
       readPath(guestPath);
+      assertMountOptions(mountOptions);
       if (mounts.has(guestPath)) throw new TypeError(`'${guestPath}' is already mounted`);
-      const node = await load(source, guestPath);
+      const node = await (mountOptions.inPlace ? openWhereItIs : load)(source, guestPath);
       node.mount = source;
-      place(guestPath, node);
+      try {
+        place(guestPath, node);
+      } catch (error) {
+        node.contents?.close?.();
+        throw error;
+      }
       mounts.set(guestPath, node);
     },
     unmount(guestPath) {
@@ -305,11 +319,13 @@ export function createBrowserFileMounts(options) {
       if (node === undefined) throw new TypeError(`'${guestPath}' is not mounted`);
       mounts.delete(guestPath);
       node.parentNode.children.delete(node.nameInParent);
+      node.contents?.close?.();
     },
     // Writes a handle mount's changes back to what the user picked.
     async sync(guestPath) {
       const node = mounts.get(guestPath);
       if (node === undefined) throw new TypeError(`'${guestPath}' is not mounted`);
+      if (node.contents?.flush !== undefined) return node.contents.flush();
       if (node.handle === undefined) throw new TypeError(`'${guestPath}' is read-only`);
       await save(node, node.handle);
     },
@@ -327,19 +343,8 @@ function directory() {
   return { kind: "directory", children: new Map(), readOnly: false, parentNode: null, nameInParent: "", ...times() };
 }
 
-function file(data) {
-  return { kind: "file", data, readOnly: false, dirty: false, ...times() };
-}
-
-function size(node) {
-  return node.blob !== undefined ? node.blob.size : node.data.byteLength;
-}
-
-function grow(node, length) {
-  if (length <= node.data.byteLength) return;
-  const data = new Uint8Array(length);
-  data.set(node.data);
-  node.data = data;
+function file(contents) {
+  return { kind: "file", contents, readOnly: false, dirty: false, ...times() };
 }
 
 function stats(node) {
@@ -348,7 +353,7 @@ function stats(node) {
     isFile: () => node.kind === "file",
     isSymbolicLink: () => node.kind === "link",
     nlink: 1,
-    size: node.kind === "file" ? size(node) : node.kind === "link" ? node.target.length : 0,
+    size: node.kind === "file" ? node.contents.size() : node.kind === "link" ? node.target.length : 0,
     atimeMs: node.atimeMs,
     mtimeMs: node.mtimeMs,
     ctimeMs: node.ctimeMs,
@@ -395,6 +400,14 @@ function normalize(path) {
 
 function failure(code) {
   return Object.assign(new Error(code), { code });
+}
+
+// A misspelled option would copy a file that should stay in its place.
+function assertMountOptions(value) {
+  if (value === null || typeof value !== "object" || Object.keys(value).some(key => key !== "inPlace")
+      || !["boolean", "undefined"].includes(typeof value.inPlace)) {
+    throw new TypeError("the options of a mount are { inPlace?: boolean }");
+  }
 }
 
 function assertExactDataObject(value, keys, label) {

@@ -31,7 +31,8 @@ public sealed class TypeObjectProducibilityAnalyzerTests
         var planner = new Planner([Named("Base")]);
         var program = ProgramOf(Managed(Method("Fixture.Other", "FindByName", 2), Body(Instruction(0, CilOperation.Return)))) with
         {
-            RuntimeTypes = [Named("Runtime")],
+            RuntimeTypes = [Named("Runtime"), Named("Tested")],
+            TypeObjects = [Named("Runtime")],
             AllocatedTypes = [Named("Allocated")],
             UninitializedObjectTypes = [Named("Uninitialized")],
             StructMarshallingTypes = [Named("Marshalled")],
@@ -53,7 +54,7 @@ public sealed class TypeObjectProducibilityAnalyzerTests
     {
         var program = ProgramOf() with
         {
-            RuntimeTypes = [CliTypeIdentity.SzArray(Named("RuntimeElement"))],
+            TypeObjects = [CliTypeIdentity.SzArray(Named("RuntimeElement"))],
             AllocatedTypes = [CliTypeIdentity.Array(Named("AllocatedElement"), 2)],
             ConstructedTypes = [CliTypeIdentity.SzArray(Named("ConstructedElement")), Named("NotAnArray")],
         };

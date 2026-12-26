@@ -27,6 +27,10 @@ internal sealed class ObjectReplacementMethodReader(
         var entryStacks = _stacks.Validate(graph).InstructionEntryStacks;
         return new(body, entries, graph, entryStacks, new StackSlotProducers(body, entryStacks), _handlers.Find(body),
             body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
-                .ToDictionary(static pair => pair.Offset, static pair => pair.index));
+                .ToDictionary(static pair => pair.Offset, static pair => pair.index),
+            new LocalAccesses(body),
+            [.. graph.Blocks.SelectMany(static block => Enumerable.Repeat(block.Index, block.Instructions.Length))],
+            body.ExceptionRegions.SelectMany(static region => new[] { region.HandlerOffset, region.FilterOffset }.OfType<int>().Distinct(),
+                static (region, start) => (region, start)).ToLookup(static pair => pair.start, static pair => pair.region));
     }
 }

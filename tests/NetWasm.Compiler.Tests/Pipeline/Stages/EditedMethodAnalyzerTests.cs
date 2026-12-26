@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Interop;
@@ -27,7 +29,7 @@ public sealed class EditedMethodAnalyzerTests
     {
         CliTypeIdentity[] allocated = [CliTypeIdentity.Named(new("Program"), "", "Allocated", false)];
 
-        var edited = Analyzer().Analyze([.. Enumerable.Range(1, 6).Select(static key => new WrittenMethod(SplittingFixtures.Key(key)))], allocated);
+        var edited = Analyzer().Analyze([.. Enumerable.Range(1, 6).Select(static key => new WrittenMethod(SplittingFixtures.Key(key)))], Program(allocated));
 
         Assert.Equal(["Method1", "Method2"], edited.Methods.Select(method => method.Method.Definition.Name));
         Assert.Equal([.. Enumerable.Range(3, 4).Select(SplittingFixtures.Key)], edited.Unanalyzed);
@@ -41,30 +43,43 @@ public sealed class EditedMethodAnalyzerTests
     {
         var generic = EditedMethodFixtures.Instantiation(0x06000003);
 
-        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(3), generic)], []);
+        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(3), generic)], Program());
 
         Assert.Same(generic, Assert.Single(edited.Methods).Method);
         Assert.Empty(edited.Unanalyzed);
     }
 
-    // A contribution reads which of the method's calls the plan dispatches.
     [Fact]
-    public void ReadsEachMethodsContributionAgainstItsPlannedCalls()
+    public void KeepsWhatEachMethodAddsToTheProgram()
     {
-        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(1))], []);
+        var program = Program();
+        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(1))], program);
 
         var contribution = Assert.Single(edited.Contributions);
         Assert.Equal(edited.Methods[0].Method.CanonicalName, contribution.Key);
         Assert.Equal(_methods.Contribution, contribution.Value);
-        Assert.Equal((true, false), _methods.Sites);
+        Assert.Same(program, _methods.Program);
+        Assert.Same(_methods.Written, Assert.Single(edited.Written));
+    }
+
+    [Fact]
+    public void NamesTheMethodsOnlyAFullCompileDecides()
+    {
+        _methods.Undecided = ["Method2"];
+
+        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(1)), new(SplittingFixtures.Key(2))], Program());
+
+        Assert.Equal([edited.Methods[1].Method.CanonicalName], edited.Undecided);
+        Assert.Empty(Analyzer().Analyze([new(SplittingFixtures.Key(1))], Program()).Undecided);
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
-        var analysis = new StandaloneMethodAnalysis(_methods, _methods, _methods);
+        var analysis = new StandaloneMethodAnalysis(_methods, _methods);
 
-        Assert.Throws<ArgumentNullException>("written", () => Analyzer().Analyze(null!, []));
+        Assert.Throws<ArgumentNullException>("written", () => Analyzer().Analyze(null!, Program()));
+        Assert.Throws<ArgumentNullException>("program", () => Analyzer().Analyze([], null!));
         Assert.Throws<ArgumentNullException>("analysis", () => new EditedMethodAnalyzer(null!, _methods, _methods));
         Assert.Throws<ArgumentNullException>("methods", () => new EditedMethodAnalyzer(analysis, null!, _methods));
         Assert.Throws<ArgumentNullException>("instances", () => new EditedMethodAnalyzer(analysis, _methods, null!));
@@ -76,15 +91,17 @@ public sealed class EditedMethodAnalyzerTests
         var factory = Factory();
 
         Assert.Equal("Method1", Assert.Single(factory.Create(SplittingFixtures.Metadata(), SplittingFixtures.Preparation)
-            .Analyze([new(SplittingFixtures.Key(1))], []).Methods).Method.Definition.Name);
+            .Analyze([new(SplittingFixtures.Key(1))], Program()).Methods).Method.Definition.Name);
         Assert.Throws<ArgumentNullException>("metadata", () => factory.Create(null!, SplittingFixtures.Preparation));
         Assert.Throws<ArgumentNullException>("preparation", () => factory.Create(SplittingFixtures.Metadata(), null!));
     }
 
-    private EditedMethodAnalyzer Analyzer() => new(new(_methods, _methods, _methods), _methods, _methods);
+    private static EditedProgram Program(params CliTypeIdentity[] allocated) => new(allocated, ImmutableDictionary<EntityKey, string>.Empty);
+
+    private EditedMethodAnalyzer Analyzer() => new(new(_methods, _methods), _methods, _methods);
 
     private EditedMethodAnalyzerFactory Factory() => new(
-        _capabilities.Of<IStandaloneMethodAnalyzerFactory>(new StandaloneMethodAnalysis(_methods, _methods, _methods)),
+        _capabilities.Of<IStandaloneMethodAnalyzerFactory>(new StandaloneMethodAnalysis(_methods, _methods)),
         _capabilities.Of<IRuntimeIntrinsicRegistryFactory>(), _capabilities.Of<ITypeRepositoryFactory>(),
         _capabilities.Of<IFieldRepositoryFactory>(), _capabilities.Of<IMethodRepositoryFactory>(_methods),
         _capabilities.Of<ITypeFinderFactory>(), _capabilities.Of<ITypeDefinitionResolverFactory>(),
@@ -93,9 +110,14 @@ public sealed class EditedMethodAnalyzerTests
         _capabilities.Of<IMethodInstanceResolverFactory>(_methods), _capabilities.Of<IMethodImplementationResolverFactory>(),
         _capabilities.Of<ISymbolFormatterFactory>());
 
-    private sealed class Methods : IMethodRepository, IMethodInstanceResolver, IReachableMethodAnalyzer, IAnalyzedSitePlanner,
-        IMethodContributionReader
+    private sealed class Methods : IMethodRepository, IMethodInstanceResolver, ISettledMethodAnalyzer, IAnalyzedSitePlanner
     {
+        public ManagedMethodBody Written { get; } = EditedMethodFixtures.Analysis(EditedMethodFixtures.Method(0x06000009)).Body;
+
+        public string[] Undecided { get; set; } = [];
+
+        public EditedProgram? Program { get; private set; }
+
         public AnalyzedSites Planned { get; } = new(
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty.Add("site", null!),
             ImmutableDictionary<string, TypeTestSiteModel>.Empty);
@@ -105,8 +127,6 @@ public sealed class EditedMethodAnalyzerTests
         public IReadOnlyCollection<ReachableMethodAnalysis>? PlannedMethods { get; private set; }
 
         public IReadOnlyCollection<CliTypeIdentity>? PlannedTypes { get; private set; }
-
-        public (bool Planned, bool Other) Sites { get; private set; }
 
         public MethodDefinitionModel GetMethod(EntityKey key)
         {
@@ -137,25 +157,17 @@ public sealed class EditedMethodAnalyzerTests
             };
         }
 
-        public ReachableMethodAnalysis Analyze(ReachableMethodRequest request) => new(request.Method,
-            ValidationTestData.ManagedMethodBody([new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())],
-                request.Method.Definition, request.Method),
-            [], [], new([], [], [], [], [], [], [], [], [], [], []))
+        public SettledMethod Analyze(MethodInstanceModel method, EditedProgram program)
         {
-            ReachableRegions = [],
-        };
+            Program = program;
+            return new(Written, EditedMethodFixtures.Analysis(method), Contribution) { IsUndecided = Undecided.Contains(method.Definition.Name) };
+        }
 
         public AnalyzedSites Plan(IReadOnlyCollection<ReachableMethodAnalysis> analyses,
             IReadOnlyCollection<CliTypeIdentity> allocatedTypes)
         {
             (PlannedMethods, PlannedTypes) = (analyses, allocatedTypes);
             return Planned;
-        }
-
-        public InputFingerprint Read(ReachableMethodAnalysis analysis, Func<string, bool> isDispatchSite)
-        {
-            Sites = (isDispatchSite("site"), isDispatchSite("other"));
-            return Contribution;
         }
     }
 }

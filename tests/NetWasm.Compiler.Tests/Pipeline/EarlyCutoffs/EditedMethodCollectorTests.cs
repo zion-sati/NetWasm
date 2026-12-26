@@ -3,6 +3,7 @@
 
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -32,6 +33,7 @@ public sealed class EditedMethodCollectorTests
         var written = Collect([Reached], new() { [Reached] = [First], [First] = [Second], [Second] = [First] });
 
         Assert.Equal([Reached, First, Second], written.Analyzed.Methods.Select(static method => method.Method));
+        Assert.Equal(written.Analyzed.Methods.Select(static method => method.Body), written.Analyzed.Written);
         Assert.Equal(3, written.Analyzed.Contributions.Count);
         Assert.Equal([First.CanonicalName, Second.CanonicalName], written.Appended.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(new(First.Definition.Key), written.Appended[First.CanonicalName]);
@@ -56,6 +58,16 @@ public sealed class EditedMethodCollectorTests
         Assert.Empty(written.Analyzed.Methods);
         Assert.Empty(written.Appended);
         Assert.Empty(written.Dispatches);
+    }
+
+    // Of every round.
+    [Fact]
+    public void AMethodOnlyAFullCompileDecidesIsPassedOn()
+    {
+        var needs = new Dictionary<MethodInstanceModel, MethodInstanceModel[]> { [Reached] = [First], [First] = [Second] };
+
+        Assert.Empty(Collect([Reached], needs).Analyzed.Undecided);
+        Assert.Equal(["First", "Second"], Collect([Reached], needs, new Analyzers((First, "First"), (Second, "Second"))).Analyzed.Undecided);
     }
 
     // The last full compile's facts know nothing of what the edits since added.
@@ -122,9 +134,12 @@ public sealed class EditedMethodCollectorTests
     }
 
     private static WrittenMethods Collect(MethodInstanceModel[] edited, Dictionary<MethodInstanceModel, MethodInstanceModel[]> needs,
-        params MethodInstanceModel[] earlier)
+        params MethodInstanceModel[] earlier) => Collect(edited, needs, new Analyzers(), earlier);
+
+    private static WrittenMethods Collect(MethodInstanceModel[] edited, Dictionary<MethodInstanceModel, MethodInstanceModel[]> needs,
+        Analyzers analyzers, params MethodInstanceModel[] earlier)
     {
-        Assert.True(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing(needs), new Added(null), new Dispatches()).Collect(Request(), Kept(earlier),
+        Assert.True(new EditedMethodCollector(new Running(), new Types(), analyzers, new Missing(needs), new Added(null), new Dispatches()).Collect(Request(), Kept(earlier),
             [.. edited.Select(static method => method.Definition.Key)], EditedMethodFixtures.Metadata()).Holds(out var written, out _));
         return written!;
     }
@@ -157,14 +172,15 @@ public sealed class EditedMethodCollectorTests
             : CutoffFinding<IReadOnlyCollection<CliTypeIdentity>>.Blocked(obstacle);
     }
 
-    private sealed class Analyzers : IEditedMethodAnalyzerFactory, IEditedMethodAnalyzer
+    private sealed class Analyzers(params (MethodInstanceModel Method, string Name)[] undecided) : IEditedMethodAnalyzerFactory, IEditedMethodAnalyzer
     {
         public IEditedMethodAnalyzer Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation) => this;
 
-        public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, IReadOnlyCollection<CliTypeIdentity> allocatedTypes) =>
+        public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, EditedProgram program) =>
             Edited([.. written.Select(static method => EditedMethodFixtures.Analysis(method.Constructed ?? Method(method.Definition.MetadataToken)))]) with
             {
                 Sites = NoSites with { DeclarationTargets = ImmutableDictionary<string, ImmutableArray<DispatchTargetModel>>.Empty.Add("shared", []) },
+                Undecided = [.. undecided.Where(method => written.Any(one => one.Definition == method.Method.Definition.Key)).Select(static method => method.Name)],
             };
     }
 

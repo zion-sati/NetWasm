@@ -40,6 +40,9 @@ internal sealed class WasmStraightLineValues
         return _sums.Count - 1;
     }
 
+    // The number's value as another number's, its root, plus a constant.
+    public (int Root, long Constant) SumOf(int number) => _sums[number];
+
     public int Constant(int value) => Sum(I32Zero, value);
 
     public int Constant(long value) => Sum(I64Zero, value);

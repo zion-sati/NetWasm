@@ -40,7 +40,8 @@ internal sealed record ReachabilityInstructionAnalysis(
     ImmutableArray<MethodInstanceModel> CallableMethods,
     ImmutableArray<ManagedCallSite> CallSites)
 {
-    // The types whose Type objects the code reads though it doesn't name them: what an optimization found objects to be of.
+    // Of the run-time types, those whose Type object the instructions can make; the others they only name, as a type
+    // test does (OperandTypeObjectClassifier).
     public ImmutableArray<CliTypeIdentity> TypeObjects { get; init; } = [];
 
     public ImmutableArray<MethodInstanceModel> MethodDescriptors { get; init; } = [];

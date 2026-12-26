@@ -112,7 +112,9 @@ public sealed class BrokenRelianceFinderTests
         Assert.All(broken, one => Assert.Equal(callee.CanonicalName, one.Method));
         Assert.Equal([0, 2], broken.Select(static one => one.Parameter));
         Assert.Equal([Bodies[0].Method.CanonicalName], broken[0].OtherCallers.Keys);
+        Assert.Equal([Bodies[2].Method.CanonicalName], broken[0].Passers);
         Assert.Equal([Bodies[2].Method.CanonicalName], broken[1].OtherCallers.Keys);
+        Assert.Equal([Bodies[0].Method.CanonicalName], broken[1].Passers);
         Assert.Throws<ArgumentNullException>("callers", () => new BrokenRelianceFinder(null!));
     }
 }

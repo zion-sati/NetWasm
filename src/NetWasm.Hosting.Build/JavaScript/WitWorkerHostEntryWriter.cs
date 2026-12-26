@@ -45,7 +45,7 @@ public sealed class WitWorkerHostEntryWriter : IWitWorkerHostEntryWriter
         source.AppendLine("  queueMicrotask(() => { throw error; });");
         source.AppendLine("  globalThis.close();");
         source.AppendLine("}");
-        BrowserHostSource.AppendFileMounts(source, worker: true);
+        BrowserHostSource.AppendFileMounts(source, request.HostingJavaScriptRoot, worker: true);
         source.AppendLine("const configuration = Object.freeze({");
         BrowserHostSource.AppendConfiguration(source, "  ",
             request.ApplicationImports.IsDefault ? [] : request.ApplicationImports,

@@ -94,7 +94,7 @@ public sealed class ObjectFusionCompilationTests
         {
             Optimization = optimization,
             // As the SDK sets it.
-            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", !fuses),
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
         };
 
         var program = NetWasmCompiler.Compile(options).Program;

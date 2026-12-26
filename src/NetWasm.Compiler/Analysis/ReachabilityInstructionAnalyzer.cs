@@ -25,8 +25,12 @@ internal sealed class ReachabilityInstructionAnalyzer(
     IManagedCallSiteFactory managedCallSites,
     INativeCallbackDeclarationValidator nativeCallbacks,
     IDispatchReceiverBoundResolver receiverBounds,
-    IRuntimeIntrinsicRegistry intrinsics) : IReachabilityInstructionAnalyzer
+    IRuntimeIntrinsicRegistry intrinsics,
+    IOperandTypeObjectClassifier typeObjects) : IReachabilityInstructionAnalyzer
 {
+    private readonly IOperandTypeObjectClassifier _typeObjects = typeObjects ??
+        throw new ArgumentNullException(nameof(typeObjects));
+
     public ReachabilityInstructionAnalysis Analyze(ReachabilityInstructionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -133,6 +137,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
                     instruction.Operand is CilOperand.TypeIdentity constrainedType)
                 {
                     facts.RuntimeTypes.Add(constrainedType.Value);
+                    facts.TypeObjects.Add(constrainedType.Value);
                 }
                 // An optimization found out which class the object is of. The program doesn't name the class there, so it is no
                 // named type (RuntimeTypes): what named types bring into a program would then grow with what is optimized.
@@ -151,6 +156,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
             {
                 var runtimeType = typeOperands.Resolve(instruction, request.Method);
                 facts.RuntimeTypes.Add(runtimeType);
+                facts.TypeObjects.Add(runtimeType);
                 facts.ConstructedTypes.Add(runtimeType);
                 continue;
             }
@@ -316,6 +322,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
                     ? nullableTypes.Resolve(type.Value) ?? type.Value
                     : type.Value;
                 facts.RuntimeTypes.Add(runtimeType);
+                if (_typeObjects.Classify(instruction)) facts.TypeObjects.Add(runtimeType);
                 facts.ConstructedTypes.Add(runtimeType);
                 if (instruction.Operation is (CilOperation.CastClass or CilOperation.IsInstance) &&
                     type.Value.Shape is (CliTypeShape.SzArray or CliTypeShape.Array))

@@ -156,7 +156,7 @@ public sealed class MethodContributionFingerprinterTests
 
     private InputFingerprint Of(ReachableMethodAnalysis analysis) =>
         new MethodContributionFingerprinter(
-            new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder())),
+            new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())),
             _chains, new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
             new ContributedExceptionRegionReader(), new TypeSwitchGroupFactNamer(), _callerViews).Fingerprint(analysis);
 

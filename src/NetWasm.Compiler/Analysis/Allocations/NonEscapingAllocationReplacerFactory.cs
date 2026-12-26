@@ -31,7 +31,6 @@ internal static class NonEscapingAllocationReplacerFactory
         var fields = new AccessedFieldReader(fieldRepository);
         var replaceable = new ReplaceableFieldClassifier(types);
         var copies = new ObjectCopyReader();
-        var merger = new ObjectFreshnessMerger();
         var consumers = new StackValueConsumerFinder(new StackEffectResolver(calledMethods));
         var stores = new FieldLocalStoreBuilder(typeDefinitions);
         return new NonEscapingAllocationReplacer(
@@ -47,8 +46,7 @@ internal static class NonEscapingAllocationReplacerFactory
                 fields,
                 replaceable,
                 new ObjectUseInterruptionDetector(),
-                new ObjectFreshnessProver(new BlockFreshnessReader(merger),
-                    new ObjectFreshnessTransfer(new HandlerFreshnessRecorder(merger)), merger)),
+                ObjectFreshnessProverFactory.Create()),
             new ObjectReplacementWriter(new LocalZeroingWriter(), new AllocationReplacementBuilder(stores), new ObjectUseReplacementBuilder(stores),
                 new ReplacedInstructionSplicer()),
             enabled);

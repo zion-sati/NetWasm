@@ -15,17 +15,13 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync.VirtualDirectCalls;
 // Each such call's targets (its dispatch site's, or the method it binds) are known: every target that is not lowered gets
 // RuntimeAsync.DeclineDirect as its first instruction, and a call with a target that cannot be given one, or with no
 // lowered target to take it, keeps a Normal call, its request replaced by a nop. A declined target or a dropped request is
-// not rewritten again. An analysis held to a whole program's answers (IProgramFactRecorder.Held) keeps the requests of a
-// method that kept one there, though no lowered override it reaches would take them, as long as each of its targets can
-// decline.
+// not rewritten again.
 internal sealed class DirectRequestPlanner(
     IVirtualCallTargetFinder targets,
-    IDeclinableMethodProver declinable,
-    IProgramFactRecorder facts) : IDirectRequestPlanner
+    IDeclinableMethodProver declinable) : IDirectRequestPlanner
 {
     private readonly IVirtualCallTargetFinder _targets = targets ?? throw new ArgumentNullException(nameof(targets));
     private readonly IDeclinableMethodProver _declinable = declinable ?? throw new ArgumentNullException(nameof(declinable));
-    private readonly IProgramFactRecorder _facts = facts ?? throw new ArgumentNullException(nameof(facts));
 
     public DirectRequestPlan Plan(ReachableProgram program)
     {
@@ -37,7 +33,6 @@ internal sealed class DirectRequestPlanner(
         var dropped = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         foreach (var body in bodies.Values)
         {
-            var held = _facts.Held?.DirectVirtualCallers.Contains(body.Method.CanonicalName) == true;
             var instructions = body.Body.Instructions;
             for (var index = 0; index < instructions.Length; index++)
             {
@@ -45,7 +40,7 @@ internal sealed class DirectRequestPlanner(
                 // A validated body does not end with a call, so the request has an instruction after it.
                 var targets = _targets.Find(program, body, instructions[index + 1])?.ToArray();
                 // A call no lowered override can take keeps no request: its targets need not decline it.
-                var undeclinable = targets is null || (!held && !targets.Any(target => target.Definition.IsRuntimeAsync));
+                var undeclinable = targets is null || !targets.Any(target => target.Definition.IsRuntimeAsync);
                 var needed = new List<string>();
                 foreach (var target in undeclinable ? [] : targets!)
                 {
@@ -59,7 +54,6 @@ internal sealed class DirectRequestPlanner(
                 }
                 if (!undeclinable)
                 {
-                    _facts.Record(new DirectRequestKept(body.Method.CanonicalName));
                     declining.UnionWith(needed);
                     continue;
                 }

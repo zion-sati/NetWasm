@@ -322,7 +322,7 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
             return;
         }
 
-        int valueLocal = NumericTemporary(request, resultType.StackKind);
+        int valueLocal = ValueTemporary(request, resultType.StackKind);
         PreserveFloatingValue(code, resultType.StackKind);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
@@ -624,7 +624,7 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
     }
 
-    private int NumericTemporary(
+    private int ValueTemporary(
         RuntimeIntrinsicEmissionRequest request,
         CliValueKind kind) =>
         kind switch
@@ -633,6 +633,7 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
                 request.Instruction.Context.NumericTemporaryI4,
             CliValueKind.NativeInt when !layouts.Target.UsesMemory64 =>
                 request.Instruction.Context.NumericTemporaryI4,
+            CliValueKind.V128 => request.Instruction.Context.VectorScratch.Value,
             _ => request.Instruction.Context.NumericTemporaryI8,
         };
 
@@ -731,7 +732,7 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
                 CliValueKind.ManagedReference or
                 CliValueKind.I4 or CliValueKind.I8 or
                 CliValueKind.F4 or CliValueKind.F8 or
-                CliValueKind.NativeInt or CliValueKind.ValueType) ||
+                CliValueKind.NativeInt or CliValueKind.V128 or CliValueKind.ValueType) ||
             !allowNullable && nullableTypes.Resolve(type) is not null)
         {
             throw RuntimeContract(

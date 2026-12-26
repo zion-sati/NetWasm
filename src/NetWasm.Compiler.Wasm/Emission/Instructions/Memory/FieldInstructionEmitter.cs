@@ -107,6 +107,13 @@ internal sealed class FieldInstructionEmitter(
         }
         var objectLocal = GetStackLocal(request.Context, slot, request.Stack[slot]);
         nullChecks.Emit(request, code, objectLocal, request.Stack[slot]);
+        if (fieldType.StackKind == CliValueKind.ValueType &&
+            request.Context.ValueLayout.DirectValueLoadOffsets.Contains(request.Instruction.Offset))
+        {
+            // The consumer reads the value where it lies.
+            PushFieldAddress(request, code, layout, CliValueKind.ValueType);
+            return;
+        }
         if (fieldType.StackKind == CliValueKind.ValueType)
         {
             var targetOffset = request.Context.ValueLayout.TemporaryOffsets[
@@ -246,19 +253,25 @@ internal sealed class FieldInstructionEmitter(
     {
         var (layout, _) = Resolve(request.Instruction);
         var slot = request.Stack.Count - 1;
-        var objectLocal = GetStackLocal(request.Context, slot, request.Stack[slot]);
-        nullChecks.Emit(request, code, objectLocal, request.Stack[slot]);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(objectLocal))));
+        nullChecks.Emit(request, code, GetStackLocal(request.Context, slot, request.Stack[slot]), request.Stack[slot]);
+        PushFieldAddress(request, code, layout, CliValueKind.ManagedAddress);
+    }
+
+    // Replaces the object or address on the stack with the field's address, as a value of the kind.
+    private void PushFieldAddress(
+        InstructionEmissionRequest request, IWasmInstructionWriter code, FieldLayout layout, CliValueKind kind)
+    {
+        var slot = request.Stack.Count - 1;
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(
+            (uint)GetStackLocal(request.Context, slot, request.Stack[slot]))));
         if (layout.Offset != 0)
         {
             addresses.Emit(code, layout.Offset);
             addresses.Emit(code, AddressOperation.Add);
         }
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(
-            request.Context,
-            slot,
-            CliValueKind.ManagedAddress)))));
-        request.Stack[slot] = CliValueKind.ManagedAddress;
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(
+            (uint)GetStackLocal(request.Context, slot, kind))));
+        request.Stack[slot] = kind;
     }
 
     private void EmitStore(InstructionEmissionRequest request, IWasmInstructionWriter code)

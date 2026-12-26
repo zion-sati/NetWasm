@@ -44,6 +44,18 @@ internal sealed class StaticFieldInstructionEmitter(
         EmitEnsureInitialized(request, code, functionIndices);
         var (fieldType, address) = Resolve(request.Instruction);
         var storage = values.GetValueLayout(fieldType);
+        if (fieldType.StackKind == CliValueKind.ValueType &&
+            request.Context.ValueLayout.DirectValueLoadOffsets.Contains(request.Instruction.Offset))
+        {
+            // The consumer reads the value where it lies.
+            addresses.Emit(code, address);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)GetStackLocal(
+                request.Context,
+                request.Stack.Count,
+                CliValueKind.ValueType))));
+            request.Stack.Add(CliValueKind.ValueType);
+            return;
+        }
         if (fieldType.StackKind == CliValueKind.ValueType)
         {
             var offset = request.Context.ValueLayout.TemporaryOffsets[
