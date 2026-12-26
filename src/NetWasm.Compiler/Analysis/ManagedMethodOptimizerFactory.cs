@@ -153,7 +153,8 @@ internal sealed class ManagedMethodOptimizerFactory(
         var inlinedBodies = new AccessorCanonicalizingMethodSpecializer(specializer, accessors);
         var selfTailCalls = new SelfTailCallFinder(calledMethods);
         var copies = new InlineChainCopyCounter(new GrownCopyDetector(
-            new InstantiationGrowthDetector(), new CachedBuiltDefinitionReader(new BuiltDefinitionReader(calleeBodies))));
+            new InstantiationGrowthDetector(),
+            new CachedBuiltDefinitionReader(new ReachedBuiltDefinitionReader(new CachedBuiltDefinitionReader(new BuiltDefinitionReader(calleeBodies))))));
         IManagedInliningResolver Resolver(ProtectedMethodInliningPolicy protectedMethods) => InliningResolver(new ManagedInliningResolver(
             calleeBodies,
             inlinedBodies,
@@ -228,10 +229,12 @@ internal sealed class ManagedMethodOptimizerFactory(
                     new Loops.FinalValues.LoopEntryConstantReader(slotAccesses)),
                 new Loops.FinalValues.LoopFinalValueWriter());
         }
+        var droppedPushes = new Allocations.DroppedPushFinder(new Allocations.DroppedValueClassifier(calledMethods, finalizers,
+            new Allocations.PureConstructorClassifier(calleeBodies, calledMethods, initializationTriggers, constantGetters)));
         IMethodSpecializer unusedValues = new Allocations.UnusedAllocationEliminator(
             new Allocations.UnreadStoreRewriter(),
-            new Allocations.UnusedPushRewriter(new Allocations.DroppedValueClassifier(calledMethods, finalizers,
-                new Allocations.PureConstructorClassifier(calleeBodies, calledMethods, initializationTriggers, constantGetters))),
+            new Allocations.UnusedPushRewriter(droppedPushes),
+            new Allocations.UnusedConstructionRewriter(droppedPushes, new NonFallthroughEntryFinder()),
             new NonFallthroughEntryFinder(),
             settings.AllocationElimination == AllocationEliminationPolicy.Unused);
         if (delegateMethods is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
@@ -278,7 +281,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 finalizers,
                 initializationTriggers,
                 constantGetters,
-                heldDelegates ?? [],
+                [.. heldDelegates ?? [], unusedValues],
                 settings.LocalStateThreadingGrowth is { } stateGrowth
                     ? Fusion.FusedBodyRulesFactory.Create(graphBuilder, dominance, calledMethods, unusedValues, emptyFinallies, stateGrowth)
                     : [],

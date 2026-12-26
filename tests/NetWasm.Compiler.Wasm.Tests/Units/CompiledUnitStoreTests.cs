@@ -197,10 +197,10 @@ public sealed class CompiledUnitStoreTests
         {
             var first = new UnitSegmentWriter();
             first.Add(Unit("Program::Run", GivenAnswer.Of(3, 4)));
-            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change(first, 1));
+            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter(), new AbandonedUnitFileFinder()).Commit(location, Change(first, 1));
             var second = new UnitSegmentWriter();
             second.Add(Unit("Program::Next", GivenAnswer.Of(3, 4)));
-            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change(second, 2));
+            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter(), new AbandonedUnitFileFinder()).Commit(location, Change(second, 2));
 
             using (var store = new MappedFileUnitStoreLoader(new NoUnitMemoryPrefetcher()).Load(location))
             {

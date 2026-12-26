@@ -18,8 +18,6 @@ internal sealed class BoundedArrayCreationFinder : IBoundedArrayCreationFinder
         ArgumentNullException.ThrowIfNull(program);
         return program.MethodInstances.Values.Any(static method =>
                 method.Definition.Name == "InternalCreateBoundedInstance" && method.DeclaringType.FullName == "System.Array") ||
-            program.Methods.Values.Concat(program.ConstructedMethods.Values).Any(static body =>
-                body.Body.Instructions.Any(static instruction =>
-                    instruction.Operation == CilOperation.NewBoundedRectangularArray));
+            program.Methods.Values.Concat(program.ConstructedMethods.Values).Any(static body => body.Facts.CreatesBoundedArray);
     }
 }

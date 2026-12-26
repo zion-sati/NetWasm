@@ -22,6 +22,9 @@ internal sealed record RunningProgram(byte[] Module, ProgramNumbers Numbers, Uni
     // The types its file of type names has.
     public ImmutableHashSet<int> NamedTypes { get; init; } = [];
 
+    // The modules the app was given for JSHost.ImportAsync.
+    public ImmutableArray<HostInteropModuleImport> ModuleImports { get; init; } = [];
+
     // The methods its delegates may call.
     public ImmutableArray<MethodInstanceModel> CallableMethods { get; init; } = [];
 }

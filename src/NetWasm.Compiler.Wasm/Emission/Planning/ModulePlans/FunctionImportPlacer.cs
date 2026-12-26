@@ -51,7 +51,7 @@ internal sealed class FunctionImportPlacer(
     private static IEnumerable<NativeCallSiteUse> UnmanagedCallSites(WasmEmissionRequest request) =>
         request.Methods.Values
             .Concat(request.ConstructedMethods.Values)
-            .SelectMany(static method => method.Header.Instructions
+            .SelectMany(static method => method.ProgramInstructions
                 .Where(static instruction => instruction.Operand is CilOperand.CallSite { Unmanaged: true })
                 .Select(instruction => new NativeCallSiteUse(
                     ((CilOperand.CallSite)instruction.Operand).Signature,

@@ -27,8 +27,5 @@ internal sealed class NamedTypeObjectSelector(
             .Select(type => new TypeObjectSubject(type.CanonicalName, _objectLayouts.Resolve(type).TypeId.Value))];
 
     private IEnumerable<CliTypeIdentity> Named(ManagedMethodBody body) =>
-        body.ControlFlow.Graph.Blocks
-            .SelectMany(static block => block.Instructions)
-            .Where(CilTypeMaterialization.UsesStaticTypeObject)
-            .Select(instruction => _typeOperands.Resolve(instruction, body.Method));
+        body.Facts.StaticTypeObjects.Select(instruction => _typeOperands.Resolve(instruction, body.Method));
 }

@@ -18,13 +18,16 @@ namespace NetWasm.Compiler.Wasm.Units;
 internal sealed class CompiledUnitInputs(
     FrozenDictionary<string, ManagedMethodBody> bodies,
     string policy,
-    FrozenDictionary<string, UnitFingerprint> assemblyShapes)
+    FrozenDictionary<string, UnitFingerprint> assemblyShapes,
+    IKeptUnitInputReader kept)
 {
     private readonly ConcurrentDictionary<string, (MethodRootMap RootMap, UnitFingerprint? Input)> _inputs =
         new(StringComparer.Ordinal);
 
     internal static CompiledUnitInputs None => new(FrozenDictionary<string, ManagedMethodBody>.Empty, "",
-        FrozenDictionary<string, UnitFingerprint>.Empty);
+        FrozenDictionary<string, UnitFingerprint>.Empty, new KeptUnitInputReader(UnitStore.Empty));
+
+    private readonly IKeptUnitInputReader _kept = kept ?? throw new ArgumentNullException(nameof(kept));
 
     // The analyzed bodies by method identity.
     internal FrozenDictionary<string, ManagedMethodBody> Bodies { get; } =
@@ -43,6 +46,8 @@ internal sealed class CompiledUnitInputs(
     // method all ask.
     internal UnitFingerprint? Of(string identity, MethodRootMap rootMap)
     {
+        // A body the last compile kept is what its unit was compiled from, until something reads it.
+        if (Bodies.TryGetValue(identity, out var body) && !body.WasRead) return _kept.Read(identity);
         if (_inputs.TryGetValue(identity, out var known) && ReferenceEquals(known.RootMap, rootMap))
             return known.Input;
         var input = Fingerprint(identity, rootMap);

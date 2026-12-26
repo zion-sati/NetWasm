@@ -8,7 +8,7 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
-internal sealed class RunningLayoutComparer : IRunningLayoutComparer
+internal sealed class RunningLayoutComparer(IKeptLayoutMatcher layouts) : IRunningLayoutComparer
 {
     private static readonly ImmutableHashSet<UnitQueryKind> Objects =
     [
@@ -16,11 +16,13 @@ internal sealed class RunningLayoutComparer : IRunningLayoutComparer
         UnitQueryKind.InstanceField, UnitQueryKind.InstanceFieldOfDefinition,
     ];
 
+    private readonly IKeptLayoutMatcher _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+
     public string? Difference(UnitKeptLayouts running, UnitKeptLayouts compiled)
     {
         ArgumentNullException.ThrowIfNull(running);
         ArgumentNullException.ThrowIfNull(compiled);
         return running.Answers.Where(answer => Objects.Contains(answer.Key.Kind) && compiled.Answers.TryGetValue(answer.Key, out var now) &&
-            !now.Span.SequenceEqual(answer.Value.Span)).Select(static answer => answer.Key.Key).Order(StringComparer.Ordinal).FirstOrDefault();
+            !_layouts.Match(answer.Key.Kind, answer.Value, now)).Select(static answer => answer.Key.Key).Order(StringComparer.Ordinal).FirstOrDefault();
     }
 }

@@ -74,9 +74,19 @@ public sealed class EditedMethodAnalyzerTests
     }
 
     [Fact]
+    public void NamesTheMethodsTheReductionsRewrote()
+    {
+        _methods.Reduced = "Method2";
+
+        var edited = Analyzer().Analyze([new(SplittingFixtures.Key(1)), new(SplittingFixtures.Key(2))], Program());
+
+        Assert.Equal([edited.Methods[1].Method.CanonicalName], edited.Reduced);
+    }
+
+    [Fact]
     public void NeedsItsInputs()
     {
-        var analysis = new StandaloneMethodAnalysis(_methods, _methods);
+        var analysis = Analysis();
 
         Assert.Throws<ArgumentNullException>("written", () => Analyzer().Analyze(null!, Program()));
         Assert.Throws<ArgumentNullException>("program", () => Analyzer().Analyze([], null!));
@@ -98,10 +108,16 @@ public sealed class EditedMethodAnalyzerTests
 
     private static EditedProgram Program(params CliTypeIdentity[] allocated) => new(allocated, ImmutableDictionary<EntityKey, string>.Empty);
 
-    private EditedMethodAnalyzer Analyzer() => new(new(_methods, _methods), _methods, _methods);
+    private EditedMethodAnalyzer Analyzer() => new(Analysis(), _methods, _methods);
 
-    private EditedMethodAnalyzerFactory Factory() => new(
-        _capabilities.Of<IStandaloneMethodAnalyzerFactory>(new StandaloneMethodAnalysis(_methods, _methods)),
+    private StandaloneMethodAnalysis Analysis() => new(_methods, _methods,
+        _capabilities.Of<IMethodContributionFingerprinter>(), _capabilities.Of<IMethodContributionReader>(), _capabilities.Of<IReachableMethodAnalyzer>());
+
+    private EditedMethodAnalyzerFactory Factory() => new(Analyses(), _capabilities.Of<IMethodRepositoryFactory>(_methods),
+        _capabilities.Of<IMethodInstanceResolverFactory>(_methods));
+
+    private StandaloneMethodAnalysisFactory Analyses() => new(
+        _capabilities.Of<IStandaloneMethodAnalyzerFactory>(Analysis()),
         _capabilities.Of<IRuntimeIntrinsicRegistryFactory>(), _capabilities.Of<ITypeRepositoryFactory>(),
         _capabilities.Of<IFieldRepositoryFactory>(), _capabilities.Of<IMethodRepositoryFactory>(_methods),
         _capabilities.Of<ITypeFinderFactory>(), _capabilities.Of<ITypeDefinitionResolverFactory>(),
@@ -115,6 +131,8 @@ public sealed class EditedMethodAnalyzerTests
         public ManagedMethodBody Written { get; } = EditedMethodFixtures.Analysis(EditedMethodFixtures.Method(0x06000009)).Body;
 
         public string[] Undecided { get; set; } = [];
+
+        public string? Reduced { get; set; }
 
         public EditedProgram? Program { get; private set; }
 
@@ -160,7 +178,7 @@ public sealed class EditedMethodAnalyzerTests
         public SettledMethod Analyze(MethodInstanceModel method, EditedProgram program)
         {
             Program = program;
-            return new(Written, EditedMethodFixtures.Analysis(method), Contribution) { IsUndecided = Undecided.Contains(method.Definition.Name) };
+            return new(Written, EditedMethodFixtures.Analysis(method), Contribution) { IsUndecided = Undecided.Contains(method.Definition.Name), IsReduced = method.Definition.Name == Reduced };
         }
 
         public AnalyzedSites Plan(IReadOnlyCollection<ReachableMethodAnalysis> analyses,

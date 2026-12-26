@@ -17,8 +17,12 @@ using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.Keeping;
+using NetWasm.Compiler.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Pipeline.Stages;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.StackTraces;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -287,6 +291,71 @@ public sealed class CompilationPipelineExecutorTests
         Assert.Single(fixture.Calls, call => call.Capability == "analysis");
     }
 
+    [Fact]
+    public void ACompileThatStartsFromTheLastProgramNeedsNoAnalysis()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), startsFromKept: true);
+
+        fixture.Executor.Execute(fixture.Options(false, 0));
+
+        Assert.DoesNotContain(fixture.Calls, static call => call.Capability == "analysis");
+        Assert.EndsWith("analysis: from the last compile's program\n", Account(fixture), StringComparison.Ordinal);
+
+        var whole = new Fixture(WasmTarget.Wasm32, Observation());
+        whole.Executor.Execute(whole.Options(false, 0));
+        Assert.EndsWith("analysis: every method (an edit adds a type)\n", Account(whole), StringComparison.Ordinal);
+    }
+
+    // Told before the program is laid out, where a compile that fails still tells them; one that starts from the last program may
+    // start over, so it tells them last.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryCompileTellsItsWarningsOnceAndKeepsThem(bool startsFromKept)
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), startsFromKept: startsFromKept);
+
+        var outcome = fixture.Executor.Execute(fixture.Options(false, 0));
+
+        Assert.Same(fixture.Program, fixture.Arguments("warnings")[0]);
+        Assert.Equal(Warnings, Assert.IsType<ImmutableArray<ProgramWarning>>(fixture.Arguments("warned")[0]));
+        Assert.Equal(Warnings, outcome.Module.Warnings);
+        var order = fixture.Calls.Select(static call => call.Capability).ToList();
+        Assert.Equal(startsFromKept, order.IndexOf("warned") > order.IndexOf("emission"));
+    }
+
+    // Found once the program is laid out or written: every method is analyzed then.
+    [Fact]
+    public void AnErrorIsReportedAsAWholeAnalysisFindsIt()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), startsFromKept: true);
+        var error = Error("no such method");
+        fixture.Obstacles.Enqueue(error);
+
+        var outcome = fixture.Executor.Execute(fixture.Options(false, 0));
+
+        Assert.Same(fixture.Emission.Result.Module, outcome.Module.ApplicationModule);
+        Assert.Single(fixture.Calls, static call => call.Capability == "analysis");
+        Assert.Single(fixture.Calls, static call => call.Capability == "warned");
+        Assert.EndsWith($"analysis: every method ({error.Message})\n", Account(fixture), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnotherFailureIsNotTriedAgain(bool startsFromKept)
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), startsFromKept: startsFromKept);
+        fixture.Obstacles.Enqueue(startsFromKept ? new InvalidOperationException("emission failed") : Error("emission failed"));
+
+        var failure = Assert.ThrowsAny<Exception>(() => fixture.Executor.Execute(fixture.Options(false, 0)));
+
+        Assert.Contains("emission failed", failure.ToString(), StringComparison.Ordinal);
+        Assert.Equal(startsFromKept ? 0 : 1, fixture.Calls.Count(static call => call.Capability == "analysis"));
+    }
+
+    private static CompilerException Error(string message) => new(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, message));
+
     private static EarlyCutoffEmission Declined => new(null, 0, "early cutoff: declined (an edit)\n");
 
     private static CompilerOptions HotReload(Fixture fixture) =>
@@ -342,10 +411,12 @@ public sealed class CompilationPipelineExecutorTests
             failure.Message, StringComparison.Ordinal);
     }
 
+    private static readonly ImmutableArray<ProgramWarning> Warnings = [new(DiagnosticCode.MissingApi, "Unit.M()", "a member is missing")];
+
     private sealed class Fixture
     {
         // With inputs and a cutoff, the compile is one the last compile's units may serve.
-        public Fixture(WasmTarget width, CompilationInputObservation? inputs = null, EarlyCutoffEmission? cutoff = null, string? unread = null)
+        public Fixture(WasmTarget width, CompilationInputObservation? inputs = null, EarlyCutoffEmission? cutoff = null, string? unread = null, bool startsFromKept = false)
         {
             var assembly = new AssemblyIdentity("PipelineUnitTests");
             var entry = new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001),
@@ -429,7 +500,12 @@ public sealed class CompilationPipelineExecutorTests
                 new PatchedCompilationKeeper(keptCompiles, inputRecorder, emissionArtifacts),
                 new CompilationAnalysisStage(
                     Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesProgramChecker>("barebones"),
-                    analysis,
+                    new ProgramAnalysisStage(
+                        EmissionFixtures.Fake<IKeptProgramAnalyzer>((_, _) => startsFromKept
+                            ? (CutoffFinding<ReachableProgram>)Program
+                            : CutoffFinding<ReachableProgram>.Blocked("an edit adds a type")),
+                        analysis,
+                        StageFixtures.Silent<IKeptProgramVerifier>(), StageFixtures.Silent<IProgramMetadataServicesFactory>()),
                     new ImportParityChecker(preparation, analysis, new ImportParityVerifier(), new ManagedOptimizationModeResolver()),
                     Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"),
                     Capability<ICompilerProgramDiagnosticArtifactWriter>("program-artifact"),
@@ -476,7 +552,10 @@ public sealed class CompilationPipelineExecutorTests
                     new NetWasm.Compiler.Pipeline.HotReload.PatchLedgerOpener(),
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
-                new CompilationKeeper(inputRecorder, keptCompiles, dropper, new CompilationOptionsFingerprinter()),
+                new CompilationKeeper(inputRecorder, keptCompiles, dropper, new CompilationOptionsFingerprinter(), new JSHostModuleImportFinder(),
+                    EmissionFixtures.Fake<IKeptProgramRecorder>(static (_, _) => ImmutableArray<ReadOnlyMemory<byte>>.Empty)),
+                Capability<IProgramWarningCollector>("warnings", Warnings),
+                Capability<IProgramWarningReporter>("warned"),
                 new CompilationFailureReporter(
                     new NetWasm.Compiler.Analysis.CompilerDiagnosticDependencyPathBinder(),
                     new CompilerDiagnosticOriginBinder(),
@@ -531,6 +610,8 @@ public sealed class CompilationPipelineExecutorTests
             yield return "barebones";
             yield return "analysis";
             yield return "program-artifact";
+            yield return "warnings";
+            yield return "warned";
             yield return "layouts";
             yield return "layout-artifact";
             yield return "units-open";

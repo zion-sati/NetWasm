@@ -60,6 +60,9 @@ internal sealed class UnitSegmentWriter
         _orders = new(_blob);
     }
 
+    // The compile that writes the segment.
+    internal Guid Compile { get; init; }
+
     internal int Count => _entries.Count;
 
     internal int QueryCount => _queryHashes.Count;
@@ -227,6 +230,7 @@ internal sealed class UnitSegmentWriter
         BinaryPrimitives.WriteInt64LittleEndian(header[56..], records);
         BinaryPrimitives.WriteInt32LittleEndian(header[64..], NumberCount);
         header[68..].Clear();
+        Compile.TryWriteBytes(header[UnitStoreFormat.SegmentCompile..]);
         Span<byte> padding = stackalloc byte[8];
         padding.Clear();
         destination.Write(header);

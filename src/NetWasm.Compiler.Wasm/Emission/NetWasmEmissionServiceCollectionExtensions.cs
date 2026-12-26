@@ -35,12 +35,21 @@ public static class NetWasmEmissionServiceCollectionExtensions
             NetWasm.Compiler.Wasm.Units.MappedFileUnitStoreLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStoreCommitter,
             NetWasm.Compiler.Wasm.Units.FileUnitStoreCommitter>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IAbandonedUnitFileFinder,
+            NetWasm.Compiler.Wasm.Units.AbandonedUnitFileFinder>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitSegmentSealer,
             NetWasm.Compiler.Wasm.Units.FileUnitSegmentSealer>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileLoader,
             NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileLoader>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IKeptLayoutMatcher,
+            NetWasm.Compiler.Wasm.Units.KeptLayoutMatcher>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptProgramLoader,
+            NetWasm.Compiler.Wasm.Units.FileUnitKeptProgramLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileCommitter,
             NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileCommitter>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStampedFileReader, NetWasm.Compiler.Wasm.Units.UnitStampedFileReader>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileInvalidator,
+            NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileInvalidator>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileRemover,
             NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileRemover>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFilePieceReader>(static _ => new NetWasm.Compiler.Wasm.Units.UnitFilePieceReader(NetWasm.Compiler.Wasm.Units.UnitPlanRoom.PieceLength));

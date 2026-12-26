@@ -15,15 +15,18 @@ public sealed class UnusedAllocationEliminatorTests
 {
     private readonly Stores _stores = new();
     private readonly Pushes _pushes = new();
+    private readonly Constructions _constructions = new();
     private readonly Entries _entries = new();
 
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public void ConstructorRejectsMissingDependency(int missing) =>
         Assert.Throws<ArgumentNullException>(() => new UnusedAllocationEliminator(
-            missing == 0 ? null! : _stores, missing == 1 ? null! : _pushes, missing == 2 ? null! : _entries, enabled: true));
+            missing == 0 ? null! : _stores, missing == 1 ? null! : _pushes, missing == 2 ? null! : _constructions,
+            missing == 3 ? null! : _entries, enabled: true));
 
     [Fact]
     public void RejectsAMissingBody() => Assert.Throws<ArgumentNullException>(() => Eliminator(true).Rewrite(null!));
@@ -34,7 +37,7 @@ public sealed class UnusedAllocationEliminatorTests
         var body = Body(I(CilOperation.Return));
 
         Assert.Same(body, Eliminator(false).Rewrite(body));
-        Assert.Equal((0, 0, 0), (_stores.Calls, _pushes.Calls, _entries.Calls));
+        Assert.Equal((0, 0, 0, 0), (_stores.Calls, _pushes.Calls, _constructions.Calls, _entries.Calls));
     }
 
     [Fact]
@@ -43,7 +46,7 @@ public sealed class UnusedAllocationEliminatorTests
         var body = Body(I(CilOperation.Return));
 
         Assert.Same(body, Eliminator(true).Rewrite(body));
-        Assert.Equal((1, 1, 1), (_stores.Calls, _pushes.Calls, _entries.Calls));
+        Assert.Equal((1, 1, 1, 1), (_stores.Calls, _pushes.Calls, _constructions.Calls, _entries.Calls));
         Assert.Same(_entries.Offsets, _pushes.AskedEntries);
     }
 
@@ -75,7 +78,27 @@ public sealed class UnusedAllocationEliminatorTests
         Assert.Equal([CilOperation.LoadNull, CilOperation.Return], body.Instructions.Select(static instruction => instruction.Operation));
     }
 
-    private UnusedAllocationEliminator Eliminator(bool enabled) => new(_stores, _pushes, _entries, enabled);
+    // What a dropped construction leaves is looked at again, until none is dropped.
+    [Fact]
+    public void ThePassesRunAgainAfterEachDroppedConstruction()
+    {
+        CilMethodBody[] dropped = [Body(I(CilOperation.Pop), I(CilOperation.Return)), Body(I(CilOperation.Return))];
+        _constructions.Answers.AddRange(dropped);
+
+        Assert.Same(dropped[1], Eliminator(true).Rewrite(Body(I(CilOperation.LoadNull), I(CilOperation.Return))));
+        Assert.Equal((3, 3, 3, 3), (_stores.Calls, _pushes.Calls, _constructions.Calls, _entries.Calls));
+    }
+
+    private UnusedAllocationEliminator Eliminator(bool enabled) => new(_stores, _pushes, _constructions, _entries, enabled);
+
+    private sealed class Constructions : IMethodRewriteRule
+    {
+        public List<CilMethodBody> Answers { get; } = [];
+
+        public int Calls { get; private set; }
+
+        public CilMethodBody Rewrite(CilMethodBody body) => Calls++ < Answers.Count ? Answers[Calls - 1] : body;
+    }
 
     private sealed class Stores : IUnreadStoreRewriter
     {

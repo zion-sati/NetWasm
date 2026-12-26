@@ -50,7 +50,7 @@ internal sealed class FinalizationPlanBuilder(
                 .Select(static descriptor => descriptor.TypeId))
             .ToImmutableHashSet();
         var usesExplicitFinalizationApi = methodEmissions
-            .SelectMany(static emission => emission.Method.Header.Instructions)
+            .SelectMany(static emission => emission.Method.ProgramInstructions)
             .Where(static instruction =>
                 instruction.Operation is CilOperation.Call or CilOperation.CallVirtual)
             .Select(static instruction => CilOperands.MethodKey(instruction.Operand))

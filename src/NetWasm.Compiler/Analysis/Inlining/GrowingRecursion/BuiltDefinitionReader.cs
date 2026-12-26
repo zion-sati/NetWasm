@@ -22,13 +22,15 @@ internal sealed class BuiltDefinitionReader(ICalleeMethodBodyReader bodies) : IB
         ArgumentNullException.ThrowIfNull(method);
         var types = new HashSet<CliTypeIdentity>();
         var methods = new HashSet<EntityKey>();
-        if (!method.Definition.HasManagedBody || !_bodies.TryReadMethodBody(method.Definition, out var body)) return new(types, methods);
+        var callees = new Dictionary<EntityKey, MethodInstanceModel>();
+        if (!method.Definition.HasManagedBody || !_bodies.TryReadMethodBody(method.Definition, out var body)) return new(types, methods, []);
         foreach (var instruction in body.Instructions)
         {
             switch (instruction.Operand)
             {
                 case CilOperand.MethodInstance { Value: var callee }:
                     if (callee.MethodArguments.Any(IsBuilt)) methods.Add(callee.Definition.Key);
+                    if (callee.MethodArguments.Prepend(callee.DeclaringType).Any(NamesParameter)) callees.TryAdd(callee.Definition.Key, callee);
                     foreach (var type in callee.MethodArguments.Prepend(callee.DeclaringType)) Collect(type, types);
                     break;
                 case CilOperand.FieldInstance { Value: var field }:
@@ -43,7 +45,7 @@ internal sealed class BuiltDefinitionReader(ICalleeMethodBodyReader bodies) : IB
             }
         }
 
-        return new(types, methods);
+        return new(types, methods, callees.Values);
     }
 
     private static void Collect(CliTypeIdentity type, HashSet<CliTypeIdentity> types)

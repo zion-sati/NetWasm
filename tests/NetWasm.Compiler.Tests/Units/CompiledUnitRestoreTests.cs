@@ -245,8 +245,8 @@ public sealed class CompiledUnitRestoreTests
                 CompiledUnits = true,
             };
         _ = NetWasmCompiler.Compile(Options(Base));
-        var before = File.ReadAllBytes(Path.Combine(kept, "module.wasm"));
-        var functions = UnitFunctionIndices.Read(File.ReadAllBytes(Path.Combine(kept, "functions.bin")));
+        var before = KeptFile.Read(Path.Combine(kept, "module.wasm"));
+        var functions = UnitFunctionIndices.Read(KeptFile.Read(Path.Combine(kept, "functions.bin")));
         var after = NetWasmCompiler.Compile(Options(BodyEdit)).ApplicationModule;
         var report = File.ReadAllText(Path.Combine(kept, "last-inputs.txt"));
         Assert.Contains("early cutoff: yes", report, StringComparison.Ordinal);

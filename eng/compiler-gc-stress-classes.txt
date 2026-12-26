@@ -393,6 +393,7 @@ NetWasm.Compiler.Tests.Correctness.UnsafeAccessorTypeNameFailureTests
 NetWasm.Compiler.Tests.Correctness.UnsafeAccessorTypeTranslationTests
 NetWasm.Compiler.Tests.Correctness.UnsafeByReferenceDifferentialTests
 NetWasm.Compiler.Tests.Correctness.UnsupportedCilBoundaryTests
+NetWasm.Compiler.Tests.Correctness.UnusedObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.UnwrittenInstanceFieldCorpusTests
 NetWasm.Compiler.Tests.Correctness.UnwrittenStaticFieldCorpusTests
 NetWasm.Compiler.Tests.Correctness.ValidCSharpFuzzTests

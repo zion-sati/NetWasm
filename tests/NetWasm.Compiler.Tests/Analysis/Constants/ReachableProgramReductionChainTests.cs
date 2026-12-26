@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Reductions;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantRewriteTestSupport;
@@ -17,18 +18,19 @@ public sealed class ReachableProgramReductionChainTests
     [Fact]
     public void RejectsMissingInputsBeforeCallingAnyReducer()
     {
-        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain(null!, []));
-        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain([], null!));
-        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([null!], []));
-        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([], [null!]));
+        Assert.Throws<ArgumentNullException>("newReferences", () => new ReachableProgramReductionChain(null!, [], []));
+        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain(new NewReferenceDetector(), null!, []));
+        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain(new NewReferenceDetector(), [], null!));
+        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain(new NewReferenceDetector(), [null!], []));
+        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain(new NewReferenceDetector(), [], [null!]));
         var reducer = new RecordingReducer(Nothing);
-        var chain = AsReducer(new ReachableProgramReductionChain([reducer], [reducer]));
+        var chain = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [reducer], [reducer]));
         var program = ConstantArgumentProgramReducerTests.Program(ConstantArgumentProgramReducerTests.Managed());
 
         Assert.Throws<ArgumentNullException>(() => chain.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => chain.Reduce(program, null!));
         Assert.Equal(0, reducer.Calls);
-        Assert.Empty(AsReducer(new ReachableProgramReductionChain([], [])).Reduce(program, ReachabilityRoots.Empty));
+        Assert.Empty(AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [])).Reduce(program, ReachabilityRoots.Empty));
     }
 
     // A reduction that reaches new code ends the round, before any optimization, so the caller can rebuild the facts
@@ -45,7 +47,7 @@ public sealed class ReachableProgramReductionChainTests
         var second = new RecordingReducer(result);
         var third = new RecordingReducer(Nothing);
         var optimization = new RecordingReducer(Nothing);
-        var chain = AsReducer(new ReachableProgramReductionChain([first, second, third], [optimization]));
+        var chain = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [first, second, third], [optimization]));
 
         Assert.Equal(result, chain.Reduce(program, ReachabilityRoots.Empty));
         Assert.Equal(1, first.Calls);
@@ -62,7 +64,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), Folded()));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal([Name(one), Name(two)], merged.Keys.Order(StringComparer.Ordinal));
     }
@@ -78,7 +80,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new WaitingReducer(bothStarted, Nothing.Add(Name(one), Folded()));
         var second = new WaitingReducer(bothStarted, Nothing.Add(Name(two), Folded()));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.True(first.SawBoth && second.SawBoth);
         Assert.Equal([Name(one), Name(two)], merged.Keys.Order(StringComparer.Ordinal));
@@ -94,7 +96,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), earlier));
         var second = new RecordingReducer(Nothing.Add(Name(one), Folded(2)));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Same(earlier, Assert.Single(merged).Value);
     }
@@ -110,7 +112,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), callsTwice ? Calls(2) : Calls(1)));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(Name(one), Assert.Single(merged).Key);
     }
@@ -124,7 +126,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), Body(Instruction(0, operation, operand), Instruction(1, CilOperation.Return))));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(Name(one), Assert.Single(merged).Key);
     }
@@ -150,7 +152,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
         var second = new RecordingReducer(Nothing.Add(Name(two), Calls(1)));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(2, merged.Count);
     }
@@ -166,7 +168,7 @@ public sealed class ReachableProgramReductionChainTests
         var first = new RecordingReducer(Nothing.Add(unknownMethod ? "Unknown::Method" : Name(one), unknownMethod ? Folded() : Calls(1)));
         var second = new RecordingReducer(Nothing.Add(Name(two), Folded()));
 
-        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+        var merged = AsReducer(new ReachableProgramReductionChain(new NewReferenceDetector(), [], [first, second])).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(unknownMethod ? "Unknown::Method" : Name(one), Assert.Single(merged).Key);
         Assert.Equal(1, second.Calls);

@@ -175,6 +175,26 @@ public sealed class FusionRoundsTests
         Assert.Same(body, Inline(body));
     }
 
+    // With no call left to plan, what the rules showed is the fusion.
+    [Fact]
+    public void WhatTheRulesShowIsKeptWhenAnObjectGoesByItself()
+    {
+        _folding.Folds = true;
+
+        Assert.Equal(2, Objects(Inline(Code(3))));
+        Assert.Equal(["rounds", "fold", "plan", "replace", "replace", "rounds", "fold", "leftovers", "fold", "plan"], _parts.Steps);
+    }
+
+    [Fact]
+    public void WhatTheRulesShowIsDroppedWhenEveryObjectStays()
+    {
+        _folding.Changes = true;
+        var body = Code(3);
+
+        Assert.Same(body, Inline(body));
+        Assert.Equal(["rounds", "fold", "plan", "replace", "replace"], _parts.Steps);
+    }
+
     [Fact]
     public void ABodyThatMakesNoObjectIsNotTried()
     {
@@ -206,9 +226,13 @@ public sealed class FusionRoundsTests
     {
         public bool Folds { get; set; }
 
+        // Whether it rewrites a body and leaves its objects.
+        public bool Changes { get; set; }
+
         public CilMethodBody Inline(ManagedMethodBody method)
         {
             parts.Steps.Add("fold");
+            if (Changes) return method.Body with { };
             if (!Folds) return method.Body;
             Folds = false;
             return method.Body with { Instructions = Code(Objects(method.Body) - 1).Instructions };

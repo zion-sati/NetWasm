@@ -188,20 +188,23 @@ internal sealed class WholeProgramAnalyzerFactory(
         var contradictions = new Contradictions.ProgramContradictionRecorder(pendingContradiction);
         ReceiverFlow.ReceiverFlowRestartingReducer Restarting(IReachableProgramReducer reducer) =>
             new(Recorded(reducer), receiverFlowRestart);
-        growing.Add(Restarting(bodyReductions.AttributeQueries));
+        // These lowerings share a round: each finds what is left to lower in the program it is given.
+        var lowerings = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
+        lowerings.Add(Restarting(bodyReductions.AttributeQueries));
         // Correctness too: DataAnnotations' validation table answers from the run-time types, which the same rewrites
         // change.
-        growing.Add(Restarting(parts.ValidatedPropertyTables));
+        lowerings.Add(Restarting(parts.ValidatedPropertyTables));
         // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
         // answer on typeof(X), with descriptors that reach X's member. The descriptors are objects the first build's flow
         // never saw, passed into code it had settled, so a change runs the flow again too.
-        growing.Add(Restarting(bodyReductions.MethodLookups));
+        lowerings.Add(Restarting(bodyReductions.MethodLookups));
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
-        growing.Add(bodyReductions.DirectCalls);
+        lowerings.Add(Recorded(bodyReductions.DirectCalls));
         // Correctness too: a program that allocates a class implementing IDynamicInterfaceCastable has its interface
         // casts, array stores and calls ask such an object, as .NET's runtime does.
-        if (bodyReductions.DynamicCasts is { } dynamicCasts) growing.Add(dynamicCasts);
+        if (bodyReductions.DynamicCasts is { } dynamicCasts) lowerings.Add(Recorded(dynamicCasts));
+        growing.Add(new Reductions.SharedRoundProgramReducer(lowerings.ToImmutable()));
         if (optimizationSettings.ConstantArgumentPropagation == ConstantArgumentPropagationPolicy.Conservative)
         {
             var effects = new StackEffectResolver(calls);
@@ -663,18 +666,21 @@ internal sealed class WholeProgramAnalyzerFactory(
                 if (!auditsValueSets) growingCuts.Add(once);
             }
         }
+        var newReferences = new Reductions.NewReferenceDetector();
         IReachabilityClosureBuilder reduced = new ReducingReachabilityClosureBuilder(closure,
             new Contradictions.ContradictionResolvingReducer(
                 _reductions.Select(
-                    new ReachableProgramReductionChain(Recorded(growing), Recorded(reducers)),
-                    new ReachableProgramReductionChain(Recorded(growingCuts), Recorded(cuts))),
+                    new ReachableProgramReductionChain(newReferences, Recorded(growing), Recorded(reducers)),
+                    new ReachableProgramReductionChain(newReferences, Recorded(growingCuts), Recorded(cuts))),
                 pendingContradiction, repeatedCut),
             steps,
             memory,
-            reachabilityRoundObserver);
-        if (valueFlows is not null && closerValueFlows is not null)
-            reduced = new ValueSets.Cuts.WithheldCodeVerifyingClosureBuilder(reduced,
-                new ValueSets.Cuts.WithheldCodeVerifier(valueFlows, closerValueFlows), steps);
+            reachabilityRoundObserver,
+            new Contradictions.SettledContradictionChecker(pendingContradiction, receiverFlowRestart,
+                valueFlows is not null && closerValueFlows is not null
+                    ? new ValueSets.Cuts.WithheldCodeChecker(
+                        new ValueSets.Cuts.ReachedStopFinder(valueFlows, closerValueFlows), receiverFlowRestart, steps)
+                    : UncheckedSettledProgram.Instance));
         reduced = new CollectionFactsClosureBuilder(reduced,
             allocationCapabilities.Create(
                 typeRepository,

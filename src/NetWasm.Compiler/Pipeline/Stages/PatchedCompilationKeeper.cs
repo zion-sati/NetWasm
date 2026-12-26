@@ -30,8 +30,9 @@ internal sealed class PatchedCompilationKeeper(
         // lines now, with the sidecars and build ID the cutoff took again over them (its facts).
         if (served is not { Module: { } patched, Kept: { } kept, Facts: { TypeSymbols: { } typeSymbols } facts })
             return null;
-        _keptCompiles.Write(inputs.Directory, () => facts.In(kept with { Module = patched }));
+        // The inputs first: a compile is kept once everything that belongs to it is.
         _inputRecorder.Record(inputs with { Report = inputs.Report + served.Account });
+        _keptCompiles.Write(inputs.Directory, () => facts.In(kept with { Module = patched, Compile = inputs.Compile }));
         _emissionArtifacts.WriteEmission(options, patched);
         return new ModuleCompilationResult(patched, facts.InteropManifest, facts.StaticDataEnd)
         {
@@ -50,6 +51,7 @@ internal sealed class PatchedCompilationKeeper(
             SlottedFunctions = facts.SlottedFunctions,
             PatchLedger = facts.PatchLedger,
             PatchContent = served.Content,
+            Warnings = facts.Warnings,
             PatchedLastCompile = true,
         };
     }

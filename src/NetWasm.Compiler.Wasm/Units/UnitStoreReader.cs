@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 internal static class UnitStoreReader
 {
     // The store a manifest describes, opening each segment it lists; a segment that is
-    // missing, of another length or not a segment leaves its units unfound.
+    // missing, of another length or compile, or not a segment leaves its units unfound.
     internal static UnitStore Read(byte[] manifest, Func<int, UnitSegmentMemory?> open)
     {
         ArgumentNullException.ThrowIfNull(manifest);
@@ -76,13 +76,17 @@ internal static class UnitStoreReader
                 continue;
             }
             var segment = UnitSegmentReader.Read(sequence, memory, numbers[ordinal]);
-            if (segment is not null && segment.QueryCount != BinaryPrimitives.ReadInt32LittleEndian(entry[16..]))
+            if (segment is not null && (segment.QueryCount != BinaryPrimitives.ReadInt32LittleEndian(entry[16..]) ||
+                segment.Compile != new Guid(entry.Slice(UnitStoreFormat.ManifestSegmentCompile, UnitCompileStamp.Size))))
             {
                 segment.Dispose();
                 continue;
             }
             segments[ordinal] = segment;
         }
-        return new(manifest, slots, (int)index, segments, unitsAtWrite, asked, count, nextSequence);
+        return new(manifest, slots, (int)index, segments, unitsAtWrite, asked, count, nextSequence)
+        {
+            Compile = new(span.Slice(UnitStoreFormat.ManifestCompile, UnitCompileStamp.Size)),
+        };
     }
 }

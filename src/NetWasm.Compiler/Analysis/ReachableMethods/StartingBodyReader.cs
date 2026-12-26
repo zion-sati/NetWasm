@@ -33,7 +33,7 @@ internal sealed class StartingBodyReader(
         {
             MethodInstance = request.Method,
         });
-        var optimizedAgain = request.RewrittenBody is not null && _reoptimization.Needs(body);
+        var optimizedAgain = request is { RewrittenBody: not null, IsSettled: false } && _reoptimization.Needs(body);
         return new(optimizedAgain ? body with { ArrayBoundsProof = null, IntegerCheckProof = null, ArrayStoreProof = null } : body,
             optimizedAgain);
     }

@@ -350,11 +350,20 @@ after a save updates the site it serves.
 
 #### Hot reload
 
-In a Debug build under `dotnet watch`, an edit of C# replaces the changed code
-in the pages that are open. Their state stays: static fields, objects, what the
+Hot reload is a preview feature. In a Debug build under `dotnet watch`, an edit
+of C# replaces the changed code in the pages that are open. Their state stays: static fields, objects, what the
 user typed. An edit may change method bodies and add methods, lambdas, classes,
-enums, fields and properties, or be the first to use a library. A field added
-to a class has its default value in the objects that already exist.
+enums, fields and properties, or be the first to use a library.
+
+Three things differ from an app that starts with the edited code:
+
+- A field added to a class has its default value in the objects that already
+  exist, and `MemberwiseClone` does not copy it. A static field added to a type
+  that is already initialized has its default value too.
+- A delegate made before its lambda was changed to capture another variable, or
+  taken away, goes on running the lambda's old code.
+- An `async` method or iterator that waits while you edit it may run its old
+  code to its end.
 
 Some edits start the app again, and the terminal says why:
 
@@ -363,15 +372,22 @@ NetWasm: Hot reload starts the app again: App changed a type or member it had, a
 ```
 
 These are a base type, interface or virtual method added to or removed from a
-type, a field added to a struct, a field taken away or given another type, a
+type, a field added to a struct, a field taken away or given another type, the
+first static constructor or static field with an initial value of a class, a
 changed constant, a class, or an iterator or anonymous type in use, taken
 away, an `await` or `yield` that is removed, moved or added before another
-one, another form of `Main`, a first module initializer, and an edit that is
-the first to use files, sockets, standard input or local time. A change of the project file, the page's own JavaScript or its
-other files reloads the page.
+one, another form of `Main`, a first module initializer, a `JSHost.ImportAsync`
+of a module the app did not name when it started, and the first use of files,
+sockets, standard input, local time or another type of multi-dimensional array.
+A change of the project file, the page's own JavaScript or its other files
+reloads the page. So does every edit in a project with a
+[custom host](configuration.md).
 
-A delegate made before its lambda was changed to capture another variable, or
-taken away, goes on running the lambda's old code.
+In a very large application, of a hundred thousand methods or more, an edit
+takes much longer than in a small one.
+
+`dotnet watch` itself can miss a save made while it builds, as it can for any
+.NET app. If the page does not show your last edit, save the file again.
 
 A type named by `[assembly: MetadataUpdateHandler(typeof(...))]` is told of
 each edit, as in .NET, so that a UI library can draw again.

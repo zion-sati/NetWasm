@@ -20,6 +20,7 @@ public sealed class LoopTwinCorpusTests(CorrectnessTestRunner runner)
         {
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
+            ReportAllMismatches = true,
         });
 
     internal const string Source = """

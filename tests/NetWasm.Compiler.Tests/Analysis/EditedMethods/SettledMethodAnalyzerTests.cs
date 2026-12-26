@@ -28,6 +28,8 @@ public sealed class SettledMethodAnalyzerTests
 
         Assert.Equal((4, 2), (Length(settled.Written), Length(settled.Analysis.Body)));
         Assert.Equal([4, 3, 2], actors.Reduced);
+        Assert.True(settled.IsReduced);
+        Assert.False(Analyzer(new(length: 2, settledLength: 2)).Analyze(Edited, Program).IsReduced);
         Assert.False(settled.IsUndecided);
         Assert.All(actors.Allocated, types => Assert.Same(Program.AllocatedTypes, types));
     }

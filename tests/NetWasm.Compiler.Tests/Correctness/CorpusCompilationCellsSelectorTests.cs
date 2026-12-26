@@ -81,18 +81,20 @@ public sealed class CorpusCompilationCellsSelectorTests
     // A linked sweep runs each compiled profile once on the linked runtime,
     // whatever the fixture selects.
     [Theory]
-    [InlineData(nameof(CilProfile.Debug), false)]
-    [InlineData(nameof(CilProfile.Release), true)]
-    [InlineData(nameof(CilProfile.Emitted), true)]
-    public void ALinkedSweepRunsEachProfileOnTheLinkedRuntime(string name, bool selected)
+    [InlineData(nameof(CilProfile.Debug), false, "linked", WasmTarget.Wasm32)]
+    [InlineData(nameof(CilProfile.Release), true, "linked", WasmTarget.Wasm32)]
+    [InlineData(nameof(CilProfile.Emitted), true, "linked", WasmTarget.Wasm32)]
+    [InlineData(nameof(CilProfile.Debug), false, "linked64", WasmTarget.Wasm64)]
+    [InlineData(nameof(CilProfile.Emitted), true, "linked64", WasmTarget.Wasm64)]
+    public void ALinkedSweepRunsEachProfileOnTheLinkedRuntime(string name, bool selected, string backend, WasmTarget target)
     {
         var profile = Enum.Parse<CilProfile>(name);
         var matrices = new Matrices([]);
-        var selector = new CorpusCompilationCellsSelector(matrices, CorpusBackendOverride.Parse("linked"));
+        var selector = new CorpusCompilationCellsSelector(matrices, CorpusBackendOverride.Parse(backend));
 
         var result = selector.Select(Compilation(profile, selected ? new(CorpusMatrixProfile.Extended) : null));
 
-        Assert.Equal(new CorpusMatrixCell(profile, WasmTarget.Wasm32, CorpusWasmForm.Direct, CorpusExecutionBackend.Linked),
+        Assert.Equal(new CorpusMatrixCell(profile, target, CorpusWasmForm.Direct, CorpusExecutionBackend.Linked),
             Assert.Single(result));
         Assert.Empty(matrices.Requests);
     }
@@ -101,12 +103,14 @@ public sealed class CorpusCompilationCellsSelectorTests
     [InlineData(null, false)]
     [InlineData("", false)]
     [InlineData("linked", true)]
+    [InlineData("linked64", true)]
     public void TheBackendOverrideIsUnsetOrLinked(string? value, bool linked) =>
         Assert.Equal(linked ? CorpusExecutionBackend.Linked : null, CorpusBackendOverride.Parse(value).Backend);
 
     [Theory]
     [InlineData("simulated")]
     [InlineData("Linked")]
+    [InlineData("linked32")]
     public void AnyOtherBackendOverrideIsRejected(string value) =>
         Assert.Contains("NETWASM_CORPUS_BACKEND", Assert.Throws<InvalidOperationException>(() =>
             CorpusBackendOverride.Parse(value)).Message, StringComparison.Ordinal);

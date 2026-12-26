@@ -65,7 +65,7 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unnamed);
         if (written.Analyzed is { Methods.IsEmpty: true, Unanalyzed.IsEmpty: true })
         {
-            return Served(kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger },
+            return Served(kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger }, edited,
                 names.Renaming.BuildId is null
                 ? "early cutoff: nothing changed\n"
                 : "early cutoff: nothing changed but the lines stack traces name\n");
@@ -74,13 +74,14 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unpatched);
         if (_modules.Write(kept.Compile.Module, patch) is not { } module)
             return Declined("the last compile's module cannot be patched");
-        return Served(kept, names, module, patch, string.Create(CultureInfo.InvariantCulture,
+        return Served(kept, names, module, patch, edited, string.Create(CultureInfo.InvariantCulture,
             $"early cutoff: patched {patch.Bodies.Count} of the last compile's functions" +
             $"{(patch.Appended.IsEmpty ? "" : $", and added {patch.Appended.Length}")}" +
             $"{(names.Renaming.BuildId is null ? "" : ", and named the lines stack traces name again")}\n"));
     }
 
-    private EarlyCutoffEmission Served(KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch, string account)
+    private EarlyCutoffEmission Served(KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch,
+        IReadOnlyCollection<EntityKey> edited, string account)
     {
         if (_buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress) is not { } renamed)
             return Declined("the last compile's build ID is not in its module once");
@@ -95,7 +96,7 @@ internal sealed class EarlyCutoffEmitter(
         return new(renamed, patch.Bodies.Count, account)
         {
             Kept = kept.Compile,
-            Facts = names.Renaming.Facts with { PatchLedger = ledger },
+            Facts = names.Renaming.Facts with { PatchLedger = ledger, EditedSince = [.. kept.Facts.EditedSince.Union(edited)] },
             Content = patch.Content with { From = HotReloadBuild.Identify(kept.Compile.Module), Names = told },
         };
     }

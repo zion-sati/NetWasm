@@ -37,6 +37,8 @@ internal sealed class UnitStore : IDisposable
 
     internal static UnitStore Empty => new([], 0, 0, [], [], [], 0, 1);
 
+    // The compile that wrote the manifest.
+    internal Guid Compile { get; init; }
     internal int Count { get; }
     internal int NextSequence { get; }
     internal IReadOnlyList<UnitSegment?> Segments => _segments;

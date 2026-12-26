@@ -37,8 +37,8 @@ internal sealed class RunningProgramAnalysisStage(
             Suspensions = _suspensions.Collect(analyzed.Program, run.Options.HotReloadAssemblies.ToFrozenSet(StringComparer.Ordinal),
                 _fields.Create(metadata.Snapshot)),
         };
-        if (prepared.Running is not null &&
-            _obstacles.Select(finder => finder.Find(metadata.Inputs!.Previous, program)).FirstOrDefault(static found => found is not null) is { } obstacle)
+        if (prepared.Running is { } running &&
+            _obstacles.Select(finder => finder.Find(new(metadata.Inputs!.Previous, running, program))).FirstOrDefault(static found => found is not null) is { } obstacle)
         {
             throw new RunningProgramObstacleException(obstacle);
         }

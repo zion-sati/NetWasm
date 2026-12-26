@@ -66,7 +66,26 @@ internal static class UnitActorFixture
         };
 
     internal static CompiledUnitInputs Inputs(params ManagedMethodBody[] methods) =>
-        new(UnitMethodBodies.Index(methods, []), "Wasm32/Speed/Disabled", FrozenDictionary<string, UnitFingerprint>.Empty);
+        Inputs(UnitStore.Empty, methods);
+
+    // Where the last compile kept the units of the given store.
+    internal static CompiledUnitInputs Inputs(UnitStore kept, params ManagedMethodBody[] methods) =>
+        new(UnitMethodBodies.Index(methods, []), "Wasm32/Speed/Disabled", FrozenDictionary<string, UnitFingerprint>.Empty,
+            new KeptUnitInputReader(kept));
+
+    // The method as the next compile has it: its facts, and a body no one may read.
+    internal static ManagedMethodBody Unread(ManagedMethodBody method) => ManagedMethodBody.From(method.Method, new KeptBody(method.Facts));
+
+    private sealed class KeptBody(MethodBodyFacts facts) : IMethodBodySource
+    {
+        public ValidatedControlFlowGraph ControlFlow => throw new InvalidOperationException("A kept body was read.");
+
+        public MethodBodyFacts Facts => facts;
+
+        public CilMethodBody Settled => throw new NotSupportedException();
+
+        public bool WasRead => false;
+    }
 
     internal static CompiledUnitState State(params ManagedMethodBody[] methods) => new("units")
     {
@@ -191,9 +210,23 @@ public sealed class CompiledUnitStateTests
         Assert.NotEqual(input, state.Inputs.Of(UnitActorFixture.Name(method), UnitActorFixture.RootMap(method, safepoint: 2)));
         using var otherPolicy = new CompiledUnitState("units")
         {
-            Inputs = new(state.Inputs.Bodies, "Wasm64/Speed/Disabled", FrozenDictionary<string, UnitFingerprint>.Empty),
+            Inputs = new(state.Inputs.Bodies, "Wasm64/Speed/Disabled", FrozenDictionary<string, UnitFingerprint>.Empty, new KeptUnitInputReader(UnitStore.Empty)),
         };
         Assert.NotEqual(input, otherPolicy.Inputs.Of(UnitActorFixture.Name(method), map));
+    }
+
+    // Such a body is what its unit was compiled from.
+    [Fact]
+    public void ABodyTheLastCompileKeptHasItsUnitsInput()
+    {
+        var method = UnitActorFixture.Method();
+        var map = UnitActorFixture.RootMap(method);
+        var state = UnitActorFixture.State(method);
+        var kept = UnitActorFixture.Unread(method);
+
+        Assert.Equal(state.Inputs.Of(UnitActorFixture.Name(method), map),
+            UnitActorFixture.Inputs(UnitActorFixture.Store(UnitActorFixture.Unit(state, method, map)), kept).Of(UnitActorFixture.Name(method), map));
+        Assert.Null(UnitActorFixture.Inputs(kept).Of(UnitActorFixture.Name(method), map));
     }
 
     [Fact]
@@ -740,6 +773,20 @@ public sealed class CompiledUnitRestorerTests
         Assert.Equal(restored ? 0 : 2, state.ChangedAnswers + state.UnbuildableQueries + state.ProviderFailures);
     }
 
+    // The body asks what each of its calls names. One the last compile kept asks what it asked then.
+    [Fact]
+    public void ACallSiteOfABodyTheLastCompileKeptIsNotAskedAgain()
+    {
+        var (last, methods) = State();
+        var name = UnitActorFixture.Name(methods[0]);
+        var store = UnitActorFixture.Store(UnitActorFixture.Unit(last, methods[0], UnitActorFixture.RootMap(methods[0]),
+            queries: [new(UnitQueryKind.ManagedCallSite, $"{name}@1", Hello)]));
+        var state = new CompiledUnitState("units") { Inputs = UnitActorFixture.Inputs(store, UnitActorFixture.Unread(methods[0])) };
+        state.Store = store;
+
+        Assert.NotNull(Restore(state, methods[0], new Replayer()));
+    }
+
     // The summary names a few of the queries that could not be rebuilt, with the method that asked.
     [Fact]
     public void AFewUnbuildableQueriesAreNamed()
@@ -853,6 +900,33 @@ public sealed class UnitRootMapRecorderTests
         Assert.Equal(UnitFingerprintOf(map), UnitFingerprintOf(taken));
         Assert.Equal(1, state.RestoredRootMaps);
         Assert.Equal(state.Store.Find(UnitActorFixture.Name(method)), state.RootMapSources[UnitActorFixture.Name(method)]);
+    }
+
+    // A body the last compile kept does not say what it names, so its map's names are the program's. Without them it is
+    // analyzed.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheMapOfABodyTheLastCompileKeptNamesWhatTheProgramDoes(bool named)
+    {
+        var method = UnitActorFixture.Method();
+        var other = CliTypeIdentity.Named(UnitActorFixture.Assembly, "Tests", "Other", isValueType: false);
+        var map = UnitActorFixture.RootMap(method, anchor: other);
+        var store = Kept(method, map);
+        var kept = UnitActorFixture.Unread(method);
+        using var state = new CompiledUnitState("units") { Inputs = UnitActorFixture.Inputs(store, kept) };
+        state.Store = store;
+        if (named)
+        {
+            state.Program = new(() => UnitQueryArguments.Over(new(new Dictionary<string, CliTypeIdentity> { [other.CanonicalName] = other },
+                new Dictionary<string, FieldInstanceModel>(), new Dictionary<string, MethodInstanceModel>())));
+        }
+        var ran = new List<string>();
+        var recorder = Recorder(state, new());
+
+        Assert.Equal(UnitFingerprintOf(map), UnitFingerprintOf(recorder.Map(kept, Analysis(recorder, map, ran))));
+
+        Assert.Equal(named, ran.Count == 0);
     }
 
     // Each way a kept map cannot be taken: the method is analyzed instead.

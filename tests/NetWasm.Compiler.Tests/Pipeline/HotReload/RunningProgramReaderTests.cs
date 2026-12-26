@@ -22,6 +22,7 @@ public sealed class RunningProgramReaderTests
     private static readonly CliTypeIdentity Shape = CliTypeIdentity.Named(EmissionFixtures.App, "", "Shape", isValueType: false);
     private static readonly CliTypeIdentity Name = CliTypeIdentity.Named(EmissionFixtures.App, "", "Name", isValueType: false);
     private static readonly ProgramNumbers Numbers = new() { NextFunction = 40 };
+    private static readonly HostInteropModuleImport Module = new("app.first", "./first.js", "EntryPoint::Load");
     private static readonly MethodInstanceModel Call = EditedMethodFixtures.Method(0x06000002);
 
     [Theory]
@@ -38,6 +39,7 @@ public sealed class RunningProgramReaderTests
         Assert.Same(Numbers, running.Numbers);
         Assert.Equal([3, 4], running.SlottedFunctions);
         Assert.Equal(["feature"], running.RuntimeFeatures);
+        Assert.Equal([Module], running.ModuleImports);
         Assert.Equal([Shape], running.AllocatedTypes);
         Assert.Equal([Name], running.RuntimeTypes);
         Assert.Equal([Call], running.CallableMethods);
@@ -111,7 +113,7 @@ public sealed class RunningProgramReaderTests
         return kept with
         {
             Compile = new([7, 7], [], [], []),
-            Facts = kept.Facts with { SlottedFunctions = [3, 4], RuntimeFeatures = ["feature"], TypeSymbols = TypeNames(5, 9) },
+            Facts = kept.Facts with { InteropManifest = kept.Facts.InteropManifest with { ModuleImports = [Module] }, SlottedFunctions = [3, 4], RuntimeFeatures = ["feature"], TypeSymbols = TypeNames(5, 9) },
             Plans = new(null!, null!, new UnitProgramFacts([Shape], new Dictionary<EntityKey, string>(), new HashSet<string>(),
                 new Dictionary<string, ManagedByRefMethodEffects>(), new Dictionary<string, ImmutableArray<string>>())
             { RuntimeTypes = [Name] }),

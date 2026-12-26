@@ -35,6 +35,9 @@ internal sealed unsafe class UnitSegment : IDisposable
 
     internal int Sequence { get; }
     internal long Length => _length;
+    // The compile that wrote it.
+    internal Guid Compile => _layout.Compile;
+
     internal int QueryCount => _layout.QueryCount;
     internal long RecordsOffset => _layout.Records;
 

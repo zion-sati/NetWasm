@@ -95,7 +95,7 @@ internal sealed class UnitRootMapRecorder
             UnitQueryArguments? arguments = null;
             CliTypeIdentity? Type(string name)
             {
-                arguments ??= UnitQueryArguments.Of(method);
+                arguments ??= Arguments(method);
                 return _types.Resolve(name, arguments);
             }
             var map = UnitRootMapReader.Read(unit.RootMapBytes, method.Method.Definition.Key, Type);
@@ -122,6 +122,13 @@ internal sealed class UnitRootMapRecorder
         {
             return null;
         }
+    }
+
+    // What the method names; a body the last compile kept tells little of it, so then what the program names.
+    private UnitQueryArguments Arguments(ManagedMethodBody method)
+    {
+        var own = UnitQueryArguments.Of(method);
+        return method.WasRead || _state.Program is not { } program ? own : own.Before(program.Value);
     }
 
     // Whether a recorded fact holds in this compile, asked through the recording providers
@@ -162,7 +169,7 @@ internal sealed class UnitRootMapRecorder
         switch (kind)
         {
             case UnitQueryKind.ValueLayout:
-                arguments ??= UnitQueryArguments.Of(method);
+                arguments ??= Arguments(method);
                 if (_types.Resolve(key, arguments) is not { } type) return false;
                 _ = Values.GetValueLayout(type);
                 return true;

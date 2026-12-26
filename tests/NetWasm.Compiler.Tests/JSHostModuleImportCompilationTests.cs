@@ -3,6 +3,7 @@
 
 using System;
 using System.Linq;
+using System.Text.Json;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -164,6 +165,49 @@ public sealed class JSHostModuleImportCompilationTests
         Assert.Contains(imports, import => import.Module == "direct" && import.Caller.StartsWith("EntryPoint::", StringComparison.Ordinal));
         Assert.Contains(imports, import => import.Module is null && import.Url is null &&
             import.Caller.Contains("delegate", StringComparison.Ordinal));
+    }
+
+    // An edit elsewhere keeps the modules the last compile found; one to a method that names a module finds them again,
+    // also where the method loads the strings it loaded before.
+    [Fact]
+    public void AnEditedProgramListsTheModulesACleanBuildLists()
+    {
+        using var assets = TestAssets.Create();
+        var obj = Path.Combine(assets.Directory, "obj");
+        foreach (var (text, module, other, starts) in ((string, string, string, string)[])
+        [
+            ("one", "first", "second", "no earlier compile"),
+            ("one more", "first", "second", "analysis: from the last compile's program"),
+            ("one more", "second", "first", "may name a module to JSHost.ImportAsync"),
+            ("one more", "third", "first", "may name a module to JSHost.ImportAsync"),
+        ])
+        {
+            var options = CompilerTestSupport.CreateReactorOptions(assets, assets.CompileOptimizedSource("EditedModuleImports", $$"""
+                using System.Runtime.InteropServices.JavaScript;
+                using System.Threading.Tasks;
+                public static class EntryPoint
+                {
+                    private static string s_note = "";
+                    public static int Run(int input) => Text(input).Length + s_note.Length;
+                    private static string Text(int input) => input == 1 ? "first" : "{{text}}";
+                    private static Task<JSObject> Load(string name) => JSHost.ImportAsync(name, "./module.js");
+                    [JSExport("load")]
+                    public static Task LoadModule()
+                    {
+                        s_note = "{{other}}";
+                        return Load("{{module}}");
+                    }
+                }
+                """), "EntryPoint", "Run", WasmTarget.Wasm32) with
+            { UseJavaScriptExportBoundary = true, Optimization = FinalWasmOptimization.O0 };
+
+            var edited = NetWasmCompiler.Compile(options with { IntermediateOutputPath = obj, CompiledUnits = true });
+
+            Assert.Equal(module, Assert.Single(edited.InteropManifest.ModuleImports).Module);
+            Assert.Equal(JsonSerializer.Serialize(NetWasmCompiler.Compile(options).InteropManifest), JsonSerializer.Serialize(edited.InteropManifest));
+            var report = File.ReadAllText(Path.Combine(obj, "netwasm-units", "last-inputs.txt"));
+            Assert.True(report.Contains(starts, StringComparison.Ordinal), report);
+        }
     }
 
     // Pay-for-use: a program that never reaches ImportAsync lists nothing.

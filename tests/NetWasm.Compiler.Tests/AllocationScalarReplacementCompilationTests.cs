@@ -16,10 +16,10 @@ using static CompilerTestSupport;
 // field once its constructor and calls are inlined: foreach's enumerator over
 // an array seen as an interface, also anew on each round of an outer loop, a
 // class allocated in a loop, copied and tested for null, and fields written
-// in a handler. An object passed to a call, a finalizable one, a compound
-// assignment's dup, a type whose static constructor construction
-// must run, and an older object a filtered handler reads after a newer one of
-// its type keep their allocations.
+// in a handler, and an object a compound assignment holds only on the stack.
+// An object passed to a call, a finalizable one, a type whose static
+// constructor construction must run, and an older object a filtered handler
+// reads after a newer one of its type keep their allocations.
 public sealed partial class AllocationScalarReplacementCompilationTests
 {
     private const string Source = """
@@ -190,7 +190,7 @@ public sealed partial class AllocationScalarReplacementCompilationTests
         """;
 
     // The methods whose allocations the pass replaces; without it, each allocates.
-    private static readonly string[] Replaceable = ["ViaInterface", "ViaInterfaceInLoop", "Points", "Guarded"];
+    private static readonly string[] Replaceable = ["ViaInterface", "ViaInterfaceInLoop", "Points", "Guarded", "Narrow"];
 
     // As desktop .NET computes them, each input in a new process.
     public static TheoryData<int, int> Cases => new()
@@ -216,8 +216,8 @@ public sealed partial class AllocationScalarReplacementCompilationTests
             new WasmOptimizationOverrides(AllocationScalarReplacement: ManagedAllocationScalarReplacement.Disabled));
 
         var allocating = Allocating(assets, replaced);
-        Assert.Equal(["Escapes", "Filtered", "Final", "Narrow", "Precise"], allocating
-            .Intersect([.. Replaceable, "Escapes", "Narrow", "Final", "Precise", "Filtered"]).Order());
+        Assert.Equal(["Escapes", "Filtered", "Final", "Precise"], allocating
+            .Intersect([.. Replaceable, "Escapes", "Final", "Precise", "Filtered"]).Order());
         Assert.Empty(Replaceable.Except(Allocating(assets, kept)));
         foreach (var (input, expected) in Cases.Select(row => row.Data))
         {

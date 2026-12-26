@@ -101,7 +101,7 @@ internal sealed class EmissionRequestBuilder(
             ReferenceWriteBarrier = !preparation.World.Barebones && options.Collector?.HasGenerations == true,
             // An edit may bring the program its first filter.
             ReachesFilters = !options.HotReloadAssemblies.IsEmpty || program.Methods.Values.Concat(program.ConstructedMethods.Values)
-                .Any(body => body.Body.ExceptionRegions.Any(region => region.Kind == CilExceptionRegionKind.Filter)),
+                .Any(static body => body.Facts.HasFilter),
             PreloadsTypeNames = options.HotReloadAssemblies.IsEmpty || options.EmitTypeNames,
             // An edit may bring the running program its first one.
             CreatesBoundedArrays = !options.HotReloadAssemblies.IsEmpty || _boundedArrays.Finds(program),

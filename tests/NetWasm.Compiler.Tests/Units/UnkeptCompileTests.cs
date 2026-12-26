@@ -49,12 +49,12 @@ public sealed class UnkeptCompileTests
         }
     }
 
-    // What an older compiler kept has the names inside its facts, and plans of an older version: it is no compile to patch,
-    // and nothing to warn of.
+    // What an older compiler kept has its facts in a file of another name, or plans of an older version: it is no compile to
+    // patch, and nothing to warn of.
     [Theory]
-    [InlineData(28)]
-    [InlineData(39)]
-    public void ACompileAnOlderCompilerKeptIsLeftWithoutAWarning(int version)
+    [InlineData(28, true, "no compile was kept")]
+    [InlineData(39, false, "the last compile's plans cannot be replayed")]
+    public void ACompileAnOlderCompilerKeptIsLeftWithoutAWarning(int version, bool textFacts, string obstacle)
     {
         using var assets = TestAssets.Create();
         var output = Path.Combine(assets.Directory, "units-of-it");
@@ -62,12 +62,13 @@ public sealed class UnkeptCompileTests
         var plans = File.ReadAllBytes(UnitStoreFiles.PlansPath(output));
         BinaryPrimitives.WriteInt32LittleEndian(plans.AsSpan(sizeof(int)), version);
         File.WriteAllBytes(UnitStoreFiles.PlansPath(output), plans);
-        File.Delete(UnitStoreFiles.TypeSymbolsPath(output));
-        File.Delete(UnitStoreFiles.MethodSymbolsPath(output));
-        var facts = File.ReadAllText(UnitStoreFiles.FactsPath(output));
-        File.WriteAllText(UnitStoreFiles.FactsPath(output), string.Concat("{\"TypeSymbols\":\"AAAA\",\"MethodSymbols\":\"AAAA\",", facts.AsSpan(1)));
+        if (textFacts)
+        {
+            File.Delete(UnitStoreFiles.FactsPath(output));
+            File.WriteAllText(Path.Combine(UnitStoreFiles.Directory(output), "facts.json"), "{\"TypeSymbols\":\"AAAA\"}");
+        }
 
-        Assert.Contains("early cutoff: declined (the last compile's plans cannot be replayed)", Build(2), StringComparison.Ordinal);
+        Assert.Contains($"early cutoff: declined ({obstacle})", Build(2), StringComparison.Ordinal);
         Assert.Contains("early cutoff: patched 1 of", Build(3), StringComparison.Ordinal);
 
         string Build(int added)

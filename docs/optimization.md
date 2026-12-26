@@ -74,12 +74,9 @@ not yet, or only in part:
 
 | Query | Levels | What happens |
 | --- | --- | --- |
-| Two conditions in a row, `Where(a).Where(b)` | `Os`, `Oz` | Each element still calls the two conditions through delegates |
 | `Select(...).ToArray()` over an array | `Os`, `Oz` | Runs as a loop, with about four times the instructions of `O3` |
 | An iterator method with a `yield return` inside a `using`, a `lock`, a `try`, or a `foreach` over anything but an array | All | Allocates its iterator and calls it for each element |
-| An iterator method with more than one `yield return` | `Os`, `Oz` | The same |
-
-One `Where(x => a(x) && b(x))` in place of two becomes a loop at `Os` and `Oz` too.
+| A longer iterator method, of more than about 80 IL instructions | `Os`, `Oz` | The same |
 
 ## Relaxed SIMD
 

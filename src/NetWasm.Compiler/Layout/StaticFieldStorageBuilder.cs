@@ -34,12 +34,8 @@ internal sealed class StaticFieldStorageBuilder(
         var spanAlignments = new Dictionary<EntityKey, int>();
         foreach (var method in _program.Methods.Values.Concat(_program.ConstructedMethods.Values))
         {
-            foreach (var instruction in method.Body.Instructions)
+            foreach (var instruction in method.Facts.ConstantData)
             {
-                if (instruction.Operation is not (
-                    CilOperation.CreateReadOnlySpanFromRva or
-                    CilOperation.LoadStaticDataElement))
-                    continue;
                 if (instruction.Operand is not CilOperand.ReadOnlySpanData span)
                     throw new CompilerException(new CompilerDiagnostic(
                         DiagnosticCode.RuntimeContract,

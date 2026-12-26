@@ -1,25 +1,29 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.DynamicCasts;
-using NetWasm.Compiler.Analysis.MethodLookups;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Analysis.MemberExecution;
+using NetWasm.Compiler.Analysis.MethodLookups;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.Analysis.RuntimeAsync;
 using NetWasm.Compiler.Analysis.RuntimeAsync.VirtualDirectCalls;
-using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
@@ -249,6 +253,40 @@ public sealed class EditedProgramStepTests
         Assert.True(missed.Count == 0, $"{missed.Count} missed: {string.Join(", ", missed.Take(8))}");
         // Most of them cast to an interface, which hands the receiver flow other objects once an object is asked for its interfaces.
         Assert.True(needless.Count * 10 <= program.Methods.Count, $"{needless.Count} of {program.Methods.Count} needlessly: {string.Join(", ", needless.Take(8))}");
+    }
+
+    // Whatever the step: a compile that starts from the kept program has the body the whole program gave each method.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryKeptMethodIsAsInItsProgram(bool asks)
+    {
+        using var assets = TestAssets.Create();
+        var options = Options(assets, assets.CompileOptimizedSource("EditedSteps", asks ? Validated : Everything));
+        using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+        var program = NetWasmCompiler.Compile(services, options).Program;
+        using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
+        var preparation = services.GetRequiredService<ICompilationPreparationBuilder>().Prepare(lease.Snapshot, options);
+        var methods = services.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot);
+        var callSites = new ConcurrentDictionary<ManagedCallSiteKey, ManagedCallSite>();
+        var analyzer = new KeptMethodAnalyzer(new(() => services.GetRequiredService<IStandaloneMethodAnalysisFactory>().Create(lease.Snapshot, preparation).Methods), callSites);
+        var writer = new UnitModelWriter();
+        services.GetRequiredService<IKeptProgramSerializer>().Serialize(program, NoRuntimeIntrinsics.Instance, new(writer, KeptModelComparers.ByReference));
+        var kept = services.GetRequiredService<IKeptProgramDeserializerFactory>().Create(analyzer, methods).Deserialize(
+            new(new UnitModelReader(writer.ToArray(), methods, services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot))));
+
+        var differ = program.Methods.Values.Concat(program.ConstructedMethods.Values).Zip(kept.Methods.Values.Concat(kept.ConstructedMethods.Values))
+            .Where(static pair => Fingerprint(pair.First) != Fingerprint(pair.Second)).Select(static pair => pair.First.Method.CanonicalName).ToArray();
+
+        Assert.True(differ.Length == 0, $"{differ.Length} differ: {string.Join(", ", differ.Take(8))}");
+        Assert.NotEmpty(program.ReducedMethods);
+        // The whole program also has the calls of code a comparison with typeof held back, or a reduction took out.
+        var code = program.Methods.Values.Concat(program.ConstructedMethods.Values).SelectMany(static body =>
+            body.Body.Instructions.Where(static instruction => instruction.Operand is CilOperand.MethodInstance).Select(instruction => new ManagedCallSiteKey(new ManagedMethodIdentity(body.Method.CanonicalName), instruction.Offset))).ToHashSet();
+        // The kept one has those of every such comparison, the program's only where it makes the type.
+        Assert.Empty(program.ManagedCallSites.Keys.Where(code.Contains).Except(callSites.Keys));
+        Assert.All(callSites.Where(site => program.ManagedCallSites.ContainsKey(site.Key)), site => Assert.Equal((site.Value.Operation, site.Value.TargetIdentity),
+            (program.ManagedCallSites[site.Key].Operation, program.ManagedCallSites[site.Key].TargetIdentity)));
     }
 
     private static bool IsQuestion(MethodInstanceModel method) => (method.DeclaringType.FullName, method.Definition.Name) is

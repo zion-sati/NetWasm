@@ -15,6 +15,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 
 public sealed class MovedSuspensionFinderTests
 {
+    private static readonly RunningProgram Running = new([1], new(), null!, []);
     private readonly Parts _parts = new();
 
     // A method the running program never waited in has nothing to keep, however it waits now.
@@ -29,11 +30,11 @@ public sealed class MovedSuspensionFinderTests
         };
 
         _parts.Kept = true;
-        Assert.Null(Finder().Find(running, program));
+        Assert.Null(Finder().Find(new(running, Running, program)));
         _parts.Kept = false;
         Assert.Equal($"the edit changes where {methods[1..].Select(method => $"name of {method.Method.CanonicalName}").Min(StringComparer.Ordinal)} waits, " +
-            "and a call of it may be waiting there", Finder().Find(running, program));
-        Assert.Null(Finder().Find(CompilationInputs.Empty, program));
+            "and a call of it may be waiting there", Finder().Find(new(running, Running, program)));
+        Assert.Null(Finder().Find(new(CompilationInputs.Empty, Running, program)));
     }
 
     [Fact]
@@ -44,8 +45,8 @@ public sealed class MovedSuspensionFinderTests
         static FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Waits(string name, ImmutableArray<SuspensionPoint> points) =>
             new Dictionary<string, ImmutableArray<SuspensionPoint>> { [name] = points }.ToFrozenDictionary();
 
-        Finder().Find(CompilationInputs.Empty with { Suspensions = Waits(method.Method.CanonicalName, before) },
-            SoleAllocatedTypeFixtures.Program(method) with { Suspensions = Waits(method.Method.CanonicalName, now) });
+        Finder().Find(new(CompilationInputs.Empty with { Suspensions = Waits(method.Method.CanonicalName, before) }, Running,
+            SoleAllocatedTypeFixtures.Program(method) with { Suspensions = Waits(method.Method.CanonicalName, now) }));
 
         Assert.Equal((before, now), _parts.Compared);
     }
@@ -55,8 +56,7 @@ public sealed class MovedSuspensionFinderTests
     {
         Assert.Throws<ArgumentNullException>(() => new MovedSuspensionFinder(null!, _parts));
         Assert.Throws<ArgumentNullException>(() => new MovedSuspensionFinder(_parts, null!));
-        Assert.Throws<ArgumentNullException>(() => Finder().Find(null!, SoleAllocatedTypeFixtures.Program(SoleAllocatedTypeFixtures.Trivial())));
-        Assert.Throws<ArgumentNullException>(() => Finder().Find(CompilationInputs.Empty, null!));
+        Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
     }
 
     private MovedSuspensionFinder Finder() => new(_parts, _parts);

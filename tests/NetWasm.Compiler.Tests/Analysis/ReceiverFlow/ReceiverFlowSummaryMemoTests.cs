@@ -112,6 +112,7 @@ public sealed class ReceiverFlowSummaryMemoTests
             failOnUnreachedBodies: false, new CountingObserver(), new ReplayedExpansions(verifies: false), renames, restart);
         var body = Managed();
         Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        Assert.False(restart.Replays);
         renames.Record("Caller", 4, new RenamedCall("Caller@4", "Declared", "Sealed"));
 
         Assert.Throws<InvalidOperationException>(() => factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
@@ -120,7 +121,9 @@ public sealed class ReceiverFlowSummaryMemoTests
 
         Assert.Empty(renames.All);
         Assert.Null(renames.Of("Caller"));
+        Assert.False(restart.Replays);
         Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        Assert.True(restart.Replays);
     }
 
     [Fact]

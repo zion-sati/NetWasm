@@ -781,11 +781,12 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             preinitialization,
             constantMath,
             // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
-            // enumerates itself then runs as a loop. The size mode takes the ones that cost little.
+            // enumerates itself then runs as a loop. The size mode takes the ones that cost little, an iterator method with a
+            // few yields among them.
             mode switch
             {
                 ManagedOptimizationMode.Speed => 512,
-                ManagedOptimizationMode.Size => 64,
+                ManagedOptimizationMode.Size => 96,
                 _ => 0,
             },
             // A state machine whose blocks each run in one state loses its tests and gains nothing; the speed mode also

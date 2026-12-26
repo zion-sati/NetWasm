@@ -116,12 +116,49 @@ public sealed class ObjectFusionCompilationTests
         Assert.True(MakesQuery(program, "Unknown"));
     }
 
+    // The iterator is made with the range's two ends and the selector. Once its fields are locals nothing reads the object
+    // itself, and it goes, so ToList never has to find out which of the iterators it was given.
+    [Fact]
+    public void AnIteratorMadeOfThreeValuesGoes()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Linq;
+
+            public static class EntryPoint
+            {
+                public static int Print(int argument)
+                {
+                    Console.WriteLine(Doubled(argument));
+                    return 0;
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int Doubled(int added) => Enumerable.Range(0, 20).Select(static item => item * 2).ToList()[added];
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = FinalWasmOptimization.O3,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        Assert.False(MakesQuery(program, "Doubled"));
+        Assert.DoesNotContain(program.Methods.Values.Concat(program.ConstructedMethods.Values),
+            static body => body.Method.DeclaringType.CanonicalName.Contains("IListSelectIterator", StringComparison.Ordinal));
+    }
+
     // The second Where joins both conditions in a closure over their delegates. The loop calls the conditions themselves, so
-    // neither the closure nor the delegate over it is made. The size levels leave the call that makes both, which is in no
-    // loop, so there the loop calls the delegate.
+    // neither the closure nor the delegate over it is made. The size levels inline no other call that is in no loop, so there
+    // the call that makes both goes in only because the objects then go.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Os)]
+    [InlineData(FinalWasmOptimization.Oz)]
     public void AQueryOfTwoConditionsKeepsNoClosure(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
@@ -156,6 +193,75 @@ public sealed class ObjectFusionCompilationTests
             .Where(static called => called.Definition.Name == "Invoke" ||
                 called.DeclaringType.CanonicalName.Contains("DisplayClass", StringComparison.Ordinal))
             .Select(static called => called.CanonicalName));
+    }
+
+    // Two yields in a loop and three in a row: the loop over each calls neither its MoveNext nor makes its iterator.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, false)]
+    [InlineData(FinalWasmOptimization.O1, true)]
+    [InlineData(FinalWasmOptimization.O3, true)]
+    [InlineData(FinalWasmOptimization.Os, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void AnIteratorMethodWithAFewYieldsKeepsNoIterator(FinalWasmOptimization optimization, bool fuses)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Collections.Generic;
+
+            public static class EntryPoint
+            {
+                public static int Print(int argument)
+                {
+                    Console.WriteLine(PairSum(new[] { argument, 4, 9 }));
+                    Console.WriteLine(FewSum(argument));
+                    return 0;
+                }
+
+                private static IEnumerable<int> Pairs(int[] values)
+                {
+                    foreach (var value in values)
+                    {
+                        yield return value;
+                        yield return value + 1;
+                    }
+                }
+
+                private static IEnumerable<int> Few(int start)
+                {
+                    yield return start;
+                    yield return start * 3;
+                    yield return start ^ 5;
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int PairSum(int[] values)
+                {
+                    var sum = 0;
+                    foreach (var value in Pairs(values)) sum += value;
+                    return sum;
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int FewSum(int start)
+                {
+                    var sum = 0;
+                    foreach (var value in Few(start)) sum += value;
+                    return sum;
+                }
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] loops = ["PairSum", "FewSum"];
+        Assert.All(loops, loop => Assert.Equal(fuses, !Bodies(program, loop).SelectMany(static body => body.Body.Instructions).Any(static instruction =>
+            instruction.Operation == CilOperation.NewObject ||
+            instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Pairs" or "Few" or "MoveNext" or "GetEnumerator" })));
     }
 
     private const string FinalizerSource = """

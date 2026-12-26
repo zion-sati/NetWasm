@@ -52,9 +52,9 @@ public sealed class AddressLoopInliningCompilationTests
             {
                 var data = new byte[12000 + input];
                 for (var index = 0; index < data.Length; index++) data[index] = (byte)(index * 7 + input);
-                // A lambda over a captured array, as a benchmark measures it.
-                Func<int> measured = () => { uint a = 1, b = 0; Adler.Update(ref a, ref b, data); return (int)(b << 16 | a); };
-                return Checksum(data) ^ measured() ^ Checksum(data);
+                // A lambda over a captured array, as a benchmark measures it; which one is called is known only as it runs.
+                Func<int>[] measured = [() => { uint a = 1, b = 0; Adler.Update(ref a, ref b, data); return (int)(b << 16 | a); }, () => data.Length];
+                return Checksum(data) ^ measured[input >> 20]() ^ Checksum(data);
             }
         }
         """;

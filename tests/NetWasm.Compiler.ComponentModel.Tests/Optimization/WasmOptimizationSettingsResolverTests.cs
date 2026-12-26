@@ -89,11 +89,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             : LoopVersionPlacementPolicy.InFunction;
 
     // Every optimizing preset inlines whole callees to replace an object by its fields: the speed ones up to 512
-    // instructions of them a method, the size ones up to 64.
+    // instructions of them a method, the size ones up to 96.
     private static int ObjectFusionBudget(FinalWasmOptimization preset) => preset switch
     {
         FinalWasmOptimization.None or FinalWasmOptimization.O0 => 0,
-        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 64,
+        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 96,
         _ => 512,
     };
 

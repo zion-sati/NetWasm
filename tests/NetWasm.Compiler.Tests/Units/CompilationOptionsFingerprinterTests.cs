@@ -20,7 +20,7 @@ public sealed class CompilationOptionsFingerprinterTests
     {
         "export", "entry token", "diagnostic trace", "world", "alias", "import module", "stack trace",
         "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly", "reference",
-        "host files",
+        "host files", "plain core module", "missing API as error", "JavaScript interop as error", "receiver flow audit", "value set audit", "metadata reference", "original contract",
     };
 
     [Fact]
@@ -49,6 +49,13 @@ public sealed class CompilationOptionsFingerprinterTests
             "hot-reload assembly" => Base with { HotReloadAssemblies = ["app"] },
             "reference" => Base with { ReferencePaths = ["corelib.dll", "library.dll"] },
             "host files" => Base with { HostFilesAnswerAtOnce = true },
+            "plain core module" => Base with { PlainCoreModule = true },
+            "missing API as error" => Base with { MissingApiAsError = true },
+            "JavaScript interop as error" => Base with { JavaScriptInteropAsError = true },
+            "receiver flow audit" => Base with { ReceiverFlowAudit = true },
+            "value set audit" => Base with { ValueSetAudit = true },
+            "metadata reference" => Base with { MetadataReferencePaths = ["System.Runtime.dll"] },
+            "original contract" => Base with { OriginalContractReferencePaths = ["System.Runtime.dll"] },
             "native library" => Base with { LinkedNativeLibraries = ["libz"] },
             _ => Base with { EmitStackTrace = true },
         };
@@ -105,27 +112,62 @@ public sealed class CompilationOptionsFingerprinterTests
         Assert.NotEqual(Of(reloading), Of(reloading with { VerifyCompiledUnits = true }));
     }
 
-    // An archive gives a variadic function's stubs their type, so it is taken by its size and time: missing, present
-    // and changed each fingerprint apart. Archives never set fingerprint as none.
+    // Options the fingerprint leaves out, each because it changes no kept module; a new one fails here until it has its place.
     [Fact]
-    public void ANativeArchiveIsTakenByItsSizeAndTime()
+    public void EveryOptionIsTakenOrChangesNoModule()
     {
-        var archive = Path.Combine(Path.GetTempPath(), "netwasm-fingerprint-" + Guid.NewGuid().ToString("N") + ".a");
+        string[] others =
+        [
+            // Where the compile reports and keeps, and how it checks itself.
+            "DiagnosticLogPath", "DiagnosticLogLevel", "MetricsObserver", "IntermediateOutputPath", "CompiledUnits", "VerifyCompiledUnits", "VerifyRoundReuse", "ClosureOrderSeed",
+            // Diagnostics alone name these.
+            "SourcePaths", "ReferenceOrigins",
+            // No compile that serves a kept module has them (CompiledUnitPolicy, KeptProgramObstacleFinder).
+            "Barebones", "CodeSplitting", "VerifyImportParity",
+        ];
+        string[] taken =
+        [
+            "EntryAssemblyPath", "ReferencePaths", "MetadataReferencePaths", "OriginalContractReferencePaths", "EntryTypeName", "EntryMethodName", "EntryMethodToken",
+            "EntryPointKind", "Exports", "Target", "DiagnosticTracePath", "WitPath", "WitWorld", "ReferenceAssemblyAliases", "EmitTypeNames", "Collector",
+            "EmitStackTrace", "MissingApiAsError", "JavaScriptInteropAsError", "ReceiverFlowAudit", "ValueSetAudit", "PlainCoreModule", "UseJavaScriptExportBoundary",
+            "HostFilesAnswerAtOnce", "ProjectDirectory", "PathMap", "StructuredDiagnostics", "Optimization", "OptimizationOverrides", "ImportModules",
+            "HotReloadAssemblies", "LinkedNativeLibraries", "FeatureSwitches", "RuntimeProperties", "NativeArchives", "CallReplacements",
+        ];
+
+        Assert.Equal(typeof(CompilerOptions).GetProperties().Where(static property => property.CanWrite).Select(static property => property.Name)
+            .Order(StringComparer.Ordinal), taken.Concat(others).Order(StringComparer.Ordinal));
+    }
+
+    // A file beside the program is taken by its size and time: missing, present and changed each fingerprint apart. Files
+    // never set fingerprint as none.
+    [Theory]
+    [InlineData("archive")]
+    [InlineData("facade")]
+    [InlineData("contract")]
+    public void AFileBesideTheProgramIsTakenByItsSizeAndTime(string kind)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "netwasm-fingerprint-" + Guid.NewGuid().ToString("N"));
+        CompilerOptions With(ImmutableArray<string> paths) => kind switch
+        {
+            "archive" => Base with { NativeArchives = paths.IsDefault ? default : [("sqlite3", paths[0])] },
+            "facade" => Base with { MetadataReferencePaths = paths },
+            _ => Base with { OriginalContractReferencePaths = paths },
+        };
         try
         {
-            var options = Base with { NativeArchives = [("sqlite3", archive)] };
+            var options = With([path]);
             var missing = Of(options);
-            File.WriteAllBytes(archive, [1]);
+            File.WriteAllBytes(path, [1]);
             var first = Of(options);
-            File.WriteAllBytes(archive, [1, 2]);
+            File.WriteAllBytes(path, [1, 2]);
 
             Assert.NotEqual(missing, first);
             Assert.NotEqual(first, Of(options));
-            Assert.Equal(Of(Base), Of(Base with { NativeArchives = default }));
+            Assert.Equal(Of(Base), Of(With(default)));
         }
         finally
         {
-            File.Delete(archive);
+            File.Delete(path);
         }
     }
 
@@ -147,6 +189,28 @@ public sealed class CompilationOptionsFingerprinterTests
         finally
         {
             File.Delete(wit);
+        }
+    }
+
+    [Fact]
+    public void AWitFolderIsTakenByWhatItsFilesHold()
+    {
+        var folder = Directory.CreateTempSubdirectory("netwasm-fingerprint-").FullName;
+        try
+        {
+            var options = Base with { WitPath = folder };
+            var empty = Of(options);
+            var package = Directory.CreateDirectory(Path.Combine(folder, "deps", "clocks")).FullName;
+            File.WriteAllText(Path.Combine(package, "world.wit"), "package app:one;");
+            var first = Of(options);
+            File.WriteAllText(Path.Combine(package, "world.wit"), "package app:two;");
+
+            Assert.NotEqual(empty, first);
+            Assert.NotEqual(first, Of(options));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
         }
     }
 

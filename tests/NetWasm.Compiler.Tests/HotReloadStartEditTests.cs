@@ -58,6 +58,41 @@ public sealed class HotReloadStartEditTests
         Assert.Equal("the edit changes how the program starts: the form of its Main, or its module initializers", edit.RestartReason);
     }
 
+    // The IL that loads one stays the same, but the loads extend the sign.
+    [Fact]
+    public void AnEnumStoredInAnotherWayStartsTheProgramAgain()
+    {
+        static string Stored(string type) => Source(Main, $"private enum Mode : {type} {{ None }} private static readonly Mode[] s_modes = [unchecked((Mode)200)]; private static T First<T>(T[] of) => of[0];",
+            "System.Console.Write((int)First(s_modes));");
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        Compile(assets, memory, Stored("byte"), names: true, traces: true);
+
+        var edit = Compile(assets, memory, Stored("sbyte"), names: true, traces: true);
+
+        Assert.Null(edit.Patch);
+        Assert.StartsWith(Program + " changed a type or member it had", edit.RestartReason, StringComparison.Ordinal);
+        Assert.Equal(Compile(assets, new UnitStoreMemory(), Stored("sbyte"), names: true, traces: true).ApplicationModule, edit.ApplicationModule);
+    }
+
+    // The page binds the modules a program names when it opens it, so the import of another would fail there.
+    [Fact]
+    public void OnlyAModuleTheAppLacksStartsTheProgramAgain()
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        CompileImport(assets, memory, "first", "one");
+
+        var text = CompileImport(assets, memory, "first", "two");
+        var module = CompileImport(assets, memory, "second", "two");
+
+        Assert.Null(text.RestartReason);
+        Assert.NotNull(text.Patch);
+        Assert.Equal("the edit imports the module 'second', which the running app does not have", module.RestartReason);
+        Assert.Null(module.Patch);
+        Assert.Equal("second", Assert.Single(module.InteropManifest.ModuleImports).Module);
+    }
+
     [Theory]
     [InlineData("System.Console.Write(typeof(EntryPoint).Name);")]
     [InlineData("throw new System.InvalidOperationException();")]
@@ -85,6 +120,34 @@ public sealed class HotReloadStartEditTests
             {{main}}
         }
         """;
+
+    private static ModuleCompilationResult CompileImport(TestAssets assets, UnitStoreMemory memory, string module, string text)
+    {
+        using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
+        return services.GetRequiredService<INetWasmModuleCompiler>().Compile(CompilerTestSupport.CreateReactorOptions(assets,
+            assets.CompileSourceWithPortablePdb(Program, $$"""
+                using System.Runtime.InteropServices.JavaScript;
+                using System.Threading.Tasks;
+                public static class EntryPoint
+                {
+                    private static string s_text = "";
+                    public static int Run(int input) => s_text.Length + input;
+                    [JSExport("load")]
+                    public static Task Load()
+                    {
+                        s_text = "{{text}}";
+                        return JSHost.ImportAsync("{{module}}", "./module.js");
+                    }
+                }
+                """), "EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            UseJavaScriptExportBoundary = true,
+            Optimization = FinalWasmOptimization.O0,
+            HotReloadAssemblies = [Program],
+            IntermediateOutputPath = Program,
+            CompiledUnits = true,
+        });
+    }
 
     private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, string source, bool names, bool traces,
         params string[] libraries)

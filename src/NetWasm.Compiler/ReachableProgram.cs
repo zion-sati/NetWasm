@@ -1,17 +1,19 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Generic;
+using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
-
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Interop;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler;
 
@@ -43,6 +45,12 @@ public sealed record ReachableProgram(
     // The writes the unwritten-field folds read every other field's loads as their defaults by, where they ran. A later
     // compile's early cutoff declines an edited method that reads a field they folded. Null where the folds did not run.
     internal Analysis.Constants.ProgramFieldWrites? FieldWrites { get; init; }
+
+    // What the bodies name, for a program the last compile kept, whose own say little of it.
+    internal UnitQueryIdentities? KeptIdentities { get; init; }
+
+    // The compile whose units have the code of the methods a kept program has, which nothing has read again.
+    internal Guid KeptUnits { get; init; }
 
     // The numbers of the running program this one takes the place of.
     public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
@@ -198,6 +206,9 @@ public sealed record ReachableProgram(
 
     public ImmutableDictionary<string, TypeTestSiteModel> TypeTestSites { get; init; } =
         [];
+
+    // In a program that starts from the last compile's, the modules it names to JSHost.ImportAsync, as that compile found them.
+    internal JSHostModuleImports? ModuleImports { get; init; }
 
     public ImmutableDictionary<string, MethodInstanceModel> CallableMethods { get; init; } =
         [];

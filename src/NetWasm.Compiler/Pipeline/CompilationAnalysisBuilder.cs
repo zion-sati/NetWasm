@@ -10,6 +10,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Validation;
 
 namespace NetWasm.Compiler.Pipeline;
@@ -20,13 +21,7 @@ internal sealed class CompilationAnalysisBuilder(
     IComponentReachabilityValidator componentReachability,
     IPlainCoreModuleValidator plainCoreModules,
     IReceiverProverFactory receivers,
-    IUnlinkedNativeImportReporter unlinkedNativeImports,
-    IMissingMemberReporter missingMembers,
-    IJavaScriptHostRequirementReporter javaScriptHostRequirements,
-    IUnplannedAttributeQueryReporter unplannedAttributeQueries,
-    IGenericRecursionReporter genericRecursion,
-    IUndefinedUnsafeAccessorReporter undefinedAccessors,
-    IUntypedDelegateMarshallingReporter untypedDelegates,
+    IJavaScriptHostRequirementValidator javaScriptHostRequirements,
     IYoungConstructorProverFactory youngConstructors,
     ICompilerReceiverFlowReportWriter receiverFlowReports,
     ICompilerValueSetReportWriter valueSetReports,
@@ -49,24 +44,12 @@ internal sealed class CompilationAnalysisBuilder(
         componentReachability ?? throw new ArgumentNullException(nameof(componentReachability));
     private readonly IPlainCoreModuleValidator _plainCoreModules =
         plainCoreModules ?? throw new ArgumentNullException(nameof(plainCoreModules));
+    private readonly IJavaScriptHostRequirementValidator _javaScriptHostRequirements =
+        javaScriptHostRequirements ?? throw new ArgumentNullException(nameof(javaScriptHostRequirements));
     private readonly IReceiverProverFactory _receivers = receivers ??
         throw new ArgumentNullException(nameof(receivers));
     private readonly IYoungConstructorProverFactory _youngConstructors = youngConstructors ??
         throw new ArgumentNullException(nameof(youngConstructors));
-    private readonly IUnlinkedNativeImportReporter _unlinkedNativeImports = unlinkedNativeImports ??
-        throw new ArgumentNullException(nameof(unlinkedNativeImports));
-    private readonly IMissingMemberReporter _missingMembers = missingMembers ??
-        throw new ArgumentNullException(nameof(missingMembers));
-    private readonly IJavaScriptHostRequirementReporter _javaScriptHostRequirements = javaScriptHostRequirements ??
-        throw new ArgumentNullException(nameof(javaScriptHostRequirements));
-    private readonly IUnplannedAttributeQueryReporter _unplannedAttributeQueries = unplannedAttributeQueries ??
-        throw new ArgumentNullException(nameof(unplannedAttributeQueries));
-    private readonly IGenericRecursionReporter _genericRecursion = genericRecursion ??
-        throw new ArgumentNullException(nameof(genericRecursion));
-    private readonly IUndefinedUnsafeAccessorReporter _undefinedAccessors = undefinedAccessors ??
-        throw new ArgumentNullException(nameof(undefinedAccessors));
-    private readonly IUntypedDelegateMarshallingReporter _untypedDelegates = untypedDelegates ??
-        throw new ArgumentNullException(nameof(untypedDelegates));
 
     public CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
@@ -109,13 +92,7 @@ internal sealed class CompilationAnalysisBuilder(
             symbols);
         _jsonEnumMemberNames.Validate(program, typeDefinitions, fields,
             _fieldAttributes.Create(metadata, typeDefinitions, identities));
-        _unlinkedNativeImports.Report(program, symbols);
-        _missingMembers.Report(program);
-        _javaScriptHostRequirements.Report(program, symbols, world.JavaScriptHost, preparation.JavaScriptInteropAsError);
-        _unplannedAttributeQueries.Report(program);
-        _genericRecursion.Report(program);
-        _undefinedAccessors.Report(program);
-        _untypedDelegates.Report(program, symbols);
+        _javaScriptHostRequirements.Validate(program, symbols, preparation);
         // Whether a method's this can be null depends on every call of it, so its
         // proof waits for the whole program.
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,

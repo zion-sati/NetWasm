@@ -669,10 +669,10 @@ public sealed class EarlyCutoffDeclineTests
                     File.Delete(Path.Combine(units, "module.wasm"));
                     break;
                 case "facts":
-                    File.WriteAllText(Path.Combine(units, "facts.json"), "{");
+                    KeptFile.Write(Path.Combine(units, "facts.bin"), "{"u8.ToArray());
                     break;
                 case "plans":
-                    File.AppendAllText(Path.Combine(units, "plans.bin"), "x");
+                    KeptFile.Write(Path.Combine(units, "plans.bin"), [.. KeptFile.Read(Path.Combine(units, "plans.bin")), (byte)'x']);
                     break;
                 case "plans format":
                     // Another compiler's plans, by their format number.
@@ -681,10 +681,10 @@ public sealed class EarlyCutoffDeclineTests
                     File.WriteAllBytes(Path.Combine(units, "plans.bin"), plans);
                     break;
                 case "functions":
-                    File.WriteAllBytes(Path.Combine(units, "functions.bin"), []);
+                    KeptFile.Write(Path.Combine(units, "functions.bin"), []);
                     break;
                 case "patching":
-                    File.WriteAllBytes(Path.Combine(units, "module.wasm"), [0, 0x61, 0x73, 0x6D]);
+                    KeptFile.Write(Path.Combine(units, "module.wasm"), [0, 0x61, 0x73, 0x6D]);
                     break;
                 case "flow sites":
                     DamageFlowSites(units, static _ => []);
@@ -697,8 +697,8 @@ public sealed class EarlyCutoffDeclineTests
                     break;
                 case "function":
                     var path = Path.Combine(units, "functions.bin");
-                    var functions = UnitFunctionIndices.Read(File.ReadAllBytes(path));
-                    File.WriteAllBytes(path, UnitFunctionIndices.Write(
+                    var functions = UnitFunctionIndices.Read(KeptFile.Read(path));
+                    KeptFile.Write(path, UnitFunctionIndices.Write(
                         [.. functions.Functions.Where(pair => pair.Key != Run)],
                         functions.ImportedFunctions));
                     break;
@@ -717,9 +717,9 @@ public sealed class EarlyCutoffDeclineTests
         Func<ImmutableArray<FlowSiteRecord>, ImmutableArray<FlowSiteRecord>> damage)
     {
         var path = Path.Combine(units, "inputs.bin");
-        var inputs = CompilationInputsFormat.Read(File.ReadAllBytes(path));
+        var inputs = CompilationInputsFormat.Read(KeptFile.Read(path));
         Assert.Contains(inputs.Contributions.Values, static record => !record.FlowSites.IsEmpty);
-        File.WriteAllBytes(path, CompilationInputsFormat.Write(inputs with
+        KeptFile.Write(path, CompilationInputsFormat.Write(inputs with
         {
             Contributions = inputs.Contributions.ToFrozenDictionary(static pair => pair.Key,
                 pair => pair.Value with { FlowSites = damage(pair.Value.FlowSites) }, StringComparer.Ordinal),
@@ -783,31 +783,31 @@ public sealed class EarlyCutoffDeclineTests
 
         var report = Compile(assets, ReadsItsName, moved, units =>
         {
-            var path = Path.Combine(units, "facts.json");
+            var path = Path.Combine(units, "facts.bin");
             var (types, methods) = (Path.Combine(units, "type-symbols.bin"), Path.Combine(units, "method-symbols.bin"));
             switch (damage)
             {
                 case "no digest":
-                    var facts = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+                    var facts = JsonNode.Parse(KeptFile.Read(path))!.AsObject();
                     Assert.True(facts.Remove(nameof(KeptCompilationFacts.TypeSymbolsDigest)));
-                    File.WriteAllText(path, facts.ToJsonString());
+                    KeptFile.Write(path, System.Text.Encoding.UTF8.GetBytes(facts.ToJsonString()));
                     break;
                 case "no method symbols":
                     File.Delete(methods);
                     break;
                 case "short method symbols":
-                    File.WriteAllBytes(methods, []);
+                    KeptFile.Write(methods, []);
                     break;
                 case "no type symbols":
                     File.Delete(types);
                     break;
                 case "short type symbols":
-                    File.WriteAllBytes(types, []);
+                    KeptFile.Write(types, []);
                     break;
                 default:
                     // A custom section after the module's others holds the ID a second time.
                     byte[] id = File.ReadAllBytes(methods).AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
-                    File.AppendAllBytes(Path.Combine(units, "module.wasm"), [0x00, (byte)(2 + id.Length), 0x01, (byte)'x', .. id]);
+                    KeptFile.Write(Path.Combine(units, "module.wasm"), [.. KeptFile.Read(Path.Combine(units, "module.wasm")), 0x00, (byte)(2 + id.Length), 0x01, (byte)'x', .. id]);
                     break;
             }
         }, options => options with

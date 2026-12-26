@@ -176,10 +176,13 @@ public sealed class UnitTargetQueryTests
     {
         var bodies = FrozenDictionary<string, ManagedMethodBody>.Empty;
         var shapes = FrozenDictionary<string, UnitFingerprint>.Empty;
+        var kept = new KeptUnitInputReader(UnitStore.Empty);
 
-        Assert.Equal("bodies", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(null!, "", shapes)).ParamName);
-        Assert.Equal("policy", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(bodies, null!, shapes)).ParamName);
-        Assert.Equal("assemblyShapes", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(bodies, "", null!)).ParamName);
+        Assert.Equal("bodies", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(null!, "", shapes, kept)).ParamName);
+        Assert.Equal("policy", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(bodies, null!, shapes, kept)).ParamName);
+        Assert.Equal("assemblyShapes", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(bodies, "", null!, kept)).ParamName);
+        Assert.Equal("kept", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(bodies, "", shapes, null!)).ParamName);
+        Assert.Equal("store", Assert.Throws<ArgumentNullException>(() => new KeptUnitInputReader(null!)).ParamName);
     }
 
     private static UnitAnswer Answer(params (string Key, MethodInstanceModel Method)[] methods) =>

@@ -120,7 +120,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 8;
+    private const int Version = 9;
 
     public static byte[] Write(CompilationInputs inputs)
     {

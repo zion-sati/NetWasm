@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Analysis.Inlining.GrowingRecursion;
 // Node<T>.Depth, which makes a Node<Left<T>> and calls its Depth, comes back to itself with a larger type each time, so
 // inlining it never uses up the calls. A larger instantiation alone tells nothing: lists.SelectMany(list => list) between
 // two Wheres reaches Where<List<int>>'s MoveNext inside Where<int>'s, whose sources the query gave it. Only code that
-// writes the method's own type around its parameter goes on by itself.
+// writes the method's own type around its parameter, or hands the parameter to code that does, goes on by itself.
 internal sealed class GrownCopyDetector(IInstantiationGrowthDetector growth, IBuiltDefinitionReader definitions) : IGrownCopyDetector
 {
     private readonly IInstantiationGrowthDetector _growth = growth ?? throw new ArgumentNullException(nameof(growth));

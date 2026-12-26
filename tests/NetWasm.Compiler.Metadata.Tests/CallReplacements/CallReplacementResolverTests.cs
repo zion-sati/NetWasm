@@ -117,14 +117,14 @@ public sealed class CallReplacementResolverTests : IDisposable
         Assert.Contains("the replaced call has a receiver", error.Diagnostic.Message, StringComparison.Ordinal);
     }
 
-    // One type can have several identity objects.
+    // One type has several identity objects when they differ in how the stack stores it.
     [Fact]
     public void ComparesTypesByIdentity()
     {
         var replacement = _program.Replace("Call", "Number");
         var target = Instance(replacement.Target);
         var result = target.Signature.ReturnSignatureType;
-        var other = target with { Signature = target.Signature with { ReturnSignatureType = result.WithStackKind(result.StackKind) } };
+        var other = target with { Signature = target.Signature with { ReturnSignatureType = result.WithStackStorageType(CliTypeIdentity.Primitive("i4", CliValueKind.I4)) } };
 
         Assert.NotSame(result, other.Signature.ReturnSignatureType);
         new CallReplacementSignatureValidator().Validate(

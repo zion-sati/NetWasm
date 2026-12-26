@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Generations;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Reductions;
 using NetWasm.Compiler.Analysis.RuntimeAsync.VirtualDirectCalls;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
@@ -44,6 +45,7 @@ internal static class SettledMethodAnalyzerFactory
 
     // Those that reach new code come first, as in a full compile.
     private static ReachableProgramReductionChain Chain(BodyReductions reductions) => new(
+        new NewReferenceDetector(),
         Those(reductions.MethodLookups, reductions.DirectCalls, reductions.DynamicCasts),
         Those(reductions.UnmatchedTypeTests, reductions.SoleAllocatedTypes));
 

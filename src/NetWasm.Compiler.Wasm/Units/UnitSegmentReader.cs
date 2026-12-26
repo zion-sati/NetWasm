@@ -43,6 +43,9 @@ internal static class UnitSegmentReader
             blob < strings + stringChars * 2 || blobLength < 0 || queries < blob + blobLength ||
             records < numbers + (long)numberCount * UnitStoreFormat.NumberSize || records > length
             ? null
-            : new(queryCount, strings, stringChars, blob, blobLength, queries, queryIndex, numbers, numberCount, records);
+            : new(queryCount, strings, stringChars, blob, blobLength, queries, queryIndex, numbers, numberCount, records)
+            {
+                Compile = new(header.Slice(UnitStoreFormat.SegmentCompile, UnitCompileStamp.Size)),
+            };
     }
 }

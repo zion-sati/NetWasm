@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
@@ -26,6 +27,11 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         // A hot-reload build's edit may be the first to use a library; the comparison of the assemblies sees one that is
         // gone or replaced (RunningProgramReader).
         foreach (var reference in options.HotReloadAssemblies.IsEmpty ? options.ReferencePaths : []) Add("reference", reference);
+        // These say where a name leads and what it was, and nothing in the program's own assemblies changes with them.
+        foreach (var facade in options.MetadataReferencePaths.IsDefault ? [] : options.MetadataReferencePaths)
+            Add("metadata-reference", $"{facade}={Stamp(facade)}");
+        foreach (var contract in options.OriginalContractReferencePaths.IsDefault ? [] : options.OriginalContractReferencePaths)
+            Add("original-contract", $"{contract}={Stamp(contract)}");
         Add("entry-type", options.EntryTypeName);
         Add("entry-method", options.EntryMethodName);
         // A hot-reload build's edit may move the entry point's row; the last compile's must still be the entry
@@ -36,9 +42,8 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         Add("target", options.Target);
         Add("diagnostic-trace", options.DiagnosticTracePath);
         Add("wit", options.WitPath);
-        Add("wit-content", options.WitPath is { } wit && File.Exists(wit)
-            ? Convert.ToHexString(XxHash128.Hash(File.ReadAllBytes(wit)))
-            : null);
+        foreach (var file in WitFiles(options.WitPath))
+            Add("wit-content", $"{file}={Convert.ToHexString(XxHash128.Hash(File.ReadAllBytes(file)))}");
         Add("world", options.WitWorld);
         foreach (var (alias, target) in (options.ReferenceAssemblyAliases ?? ImmutableDictionary<string, string>.Empty)
                      .OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -47,6 +52,12 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         // What the collector asks of compiled code, not its name: collectors that ask the same share units.
         Add("reference-write-barrier", options.Collector?.HasGenerations ?? false);
         Add("stack-trace", options.EmitStackTrace);
+        // A module served from the last compile reports nothing, and these ask for an error.
+        Add("missing-api-as-error", options.MissingApiAsError);
+        Add("javascript-interop-as-error", options.JavaScriptInteropAsError);
+        Add("receiver-flow-audit", options.ReceiverFlowAudit);
+        Add("value-set-audit", options.ValueSetAudit);
+        Add("plain-core-module", options.PlainCoreModule);
         Add("javascript-boundary", options.UseJavaScriptExportBoundary);
         Add("host-files-at-once", options.HostFilesAnswerAtOnce);
         Add("project", options.ProjectDirectory);
@@ -68,13 +79,18 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
             Add("native-library", library);
         // An archive gives a C variadic function the type its stubs call; one that changes changes them.
         foreach (var (library, path) in options.NativeArchives.IsDefault ? [] : options.NativeArchives)
-            Add("native-archive", $"{library}={path}={ArchiveStamp(path)}");
+            Add("native-archive", $"{library}={path}={Stamp(path)}");
         foreach (var replacement in options.CallReplacements.IsDefault ? [] : options.CallReplacements)
             Add("call-replacement", replacement);
         return Convert.ToHexString(XxHash128.Hash(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
-    private static string ArchiveStamp(string path)
+    // A folder's packages may lie in folders of it.
+    private static IEnumerable<string> WitFiles(string? path) => Directory.Exists(path)
+        ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+        : File.Exists(path) ? [path] : [];
+
+    private static string Stamp(string path)
     {
         var file = new System.IO.FileInfo(path);
         return file.Exists ? $"{file.Length}:{file.LastWriteTimeUtc.Ticks}" : "missing";

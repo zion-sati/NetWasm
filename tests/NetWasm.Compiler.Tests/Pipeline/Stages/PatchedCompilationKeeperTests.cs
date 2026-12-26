@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.Stages;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -11,14 +12,20 @@ namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 
 public sealed class PatchedCompilationKeeperTests
 {
+    private static readonly Guid Compile = Guid.NewGuid();
+    private static readonly Guid LastUnits = Guid.NewGuid();
+    private static readonly Guid Analyzed = Guid.NewGuid();
+
     private readonly List<object?[]> _kept = [];
     private readonly List<object?[]> _recorded = [];
     private readonly WrittenModules _written = new();
 
+    private static readonly ProgramWarning Warning = new(NetWasm.Compiler.Core.DiagnosticCode.MissingApi, "Unit.M()", "a member is missing");
+
     private static EarlyCutoffEmission Served(byte[]? methodSymbols = null) => new([9], 1, "patched\n")
     {
-        Kept = new([8], [], [], []),
-        Facts = new("options", 96, StageFixtures.Manifest, [], ["feature"], 7, true, [5], methodSymbols) { SlottedFunctions = [4, 7] },
+        Kept = new([8], [], [], []) { Compile = Guid.NewGuid(), Units = LastUnits, Analyzed = Analyzed },
+        Facts = new("options", 96, StageFixtures.Manifest, [], ["feature"], 7, true, [5], methodSymbols) { SlottedFunctions = [4, 7], Warnings = [Warning] },
     };
 
     [Theory]
@@ -57,6 +64,7 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Equal((96, 7, true), (module.StaticDataEnd, module.EntryPointToken, module.SynchronousEntry));
         Assert.Equal(["feature"], module.RuntimeFeatures);
         Assert.Equal([4, 7], module.SlottedFunctions);
+        Assert.Equal([Warning], module.Warnings);
         Assert.Equal([5], module.TypeSymbols!.Bytes);
         Assert.Equal(methodSymbols == 1, module.MethodSymbols is not null);
         var kept = Assert.Single(_kept);
@@ -65,13 +73,20 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Equal([9], compile.Module);
         Assert.Equal([5], compile.TypeSymbols);
         Assert.NotEmpty(compile.Facts);
+        Assert.Equal((Compile, LastUnits, Analyzed), (compile.Compile, compile.Units, compile.Analyzed));
         Assert.Equal(StageFixtures.Inputs.Report + "patched\n",
             Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).Report);
         Assert.Equal([9], Assert.Single(_written.Modules));
     }
 
     private ModuleCompilationResult? Keep(EarlyCutoffEmission served) => new PatchedCompilationKeeper(
-        StageFixtures.Recording<IKeptCompileWriter>(_kept),
+        EmissionFixtures.Fake<IKeptCompileWriter>((_, arguments) =>
+        {
+            // The compile is kept once its inputs are.
+            Assert.Single(_recorded);
+            _kept.Add(arguments);
+            return null;
+        }),
         StageFixtures.Recording<ICompilationInputRecorder>(_recorded), _written).Keep(EmissionFixtures.Options, EmissionFixtures.Snapshot,
-        StageFixtures.Inputs, served);
+        StageFixtures.Inputs with { Compile = Compile }, served);
 }

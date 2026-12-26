@@ -13,20 +13,20 @@ namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 public sealed class ExpressionAddedFieldFinderTests
 {
     private static readonly AssemblyIdentity App = new("App");
+    private static readonly RunningProgram Running = new([1], new(), null!, []);
 
     [Fact]
     public void NamesTheFirstAddedFieldAnExpressionTreeUses()
     {
         Assert.Equal("the edit added the field Second, which an expression tree reads or writes",
-            new ExpressionAddedFieldFinder().Find(CompilationInputs.Empty, Program(("First", false), ("Third", true), ("Second", true))));
-        Assert.Null(new ExpressionAddedFieldFinder().Find(CompilationInputs.Empty, Program(("First", false))));
+            new ExpressionAddedFieldFinder().Find(new(CompilationInputs.Empty, Running, Program(("First", false), ("Third", true), ("Second", true)))));
+        Assert.Null(new ExpressionAddedFieldFinder().Find(new(CompilationInputs.Empty, Running, Program(("First", false)))));
     }
 
     [Fact]
     public void RequiresItsArguments()
     {
-        Assert.Throws<ArgumentNullException>(() => new ExpressionAddedFieldFinder().Find(null!, StageFixtures.Program));
-        Assert.Throws<ArgumentNullException>(() => new ExpressionAddedFieldFinder().Find(CompilationInputs.Empty, null!));
+        Assert.Throws<ArgumentNullException>(() => new ExpressionAddedFieldFinder().Find(null!));
     }
 
     private static ReachableProgram Program(params (string Name, bool Added)[] fields) => StageFixtures.Program with

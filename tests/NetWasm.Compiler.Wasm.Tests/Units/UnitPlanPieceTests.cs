@@ -114,13 +114,17 @@ public sealed class UnitPlanPieceTests
     {
         var path = Path.Combine(Path.GetTempPath(), "netwasm-pieces-" + Guid.NewGuid().ToString("N"));
         var bytes = Enumerable.Range(1, length).Select(static value => (byte)value).ToArray();
-        File.WriteAllBytes(path, bytes);
+        var compile = Guid.NewGuid();
+        File.WriteAllBytes(path, [.. bytes, .. compile.ToByteArray()]);
         try
         {
             var pieces = new UnitFilePieceReader(4).Read(path);
 
-            Assert.Equal(bytes.Chunk(4), pieces.Select(static piece => piece.ToArray()));
-            Assert.Equal(bytes, new UnitFilePieceReader(UnitPlanRoom.PieceLength).Read(path).SelectMany(static piece => piece.ToArray()));
+            Assert.Equal(compile, pieces.Compile);
+            Assert.Equal(bytes.Chunk(4), pieces.Pieces.Select(static piece => piece.ToArray()));
+            Assert.Equal(bytes, new UnitFilePieceReader(UnitPlanRoom.PieceLength).Read(path).Pieces.SelectMany(static piece => piece.ToArray()));
+            File.WriteAllBytes(path, new byte[UnitCompileStamp.Size - 1]);
+            Assert.Throws<EndOfStreamException>(() => new UnitFilePieceReader(4).Read(path));
         }
         finally
         {
@@ -146,7 +150,9 @@ public sealed class UnitPlanPieceTests
         Assert.Throws<ArgumentNullException>("reader", () => new UnitNumberedStringReader().Read(null!));
         Assert.Throws<ArgumentNullException>("reader", () => UnitWholeStringReader.Instance.Read(null!));
         Assert.Throws<ArgumentNullException>("path", () => new UnitFilePieceReader(UnitPlanRoom.PieceLength).Read(null!));
-        Assert.Throws<ArgumentNullException>("pieces", () => new FileUnitKeptCompileLoader(null!));
+        Assert.Throws<ArgumentNullException>("pieces", () => new FileUnitKeptCompileLoader(null!, new UnitStampedFileReader()));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileLoader(new UnitFilePieceReader(4), null!));
+        Assert.Throws<ArgumentNullException>("path", () => new UnitStampedFileReader().Read(null!));
         Assert.True(reader.AtEnd);
     }
 

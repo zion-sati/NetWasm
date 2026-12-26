@@ -37,6 +37,18 @@ public sealed class KeptCompilationReaderTests
         Assert.Equal(obstacle, found);
     }
 
+    // Another build may have kept its files since the inputs were read.
+    [Fact]
+    public void ACompileOfOtherInputsIsNotRead()
+    {
+        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new Stores());
+
+        Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs), ValidationTestData.Methods(),
+            ValidationTestData.Fields()).Holds(out _, out var found));
+
+        Assert.Equal("the inputs are not those of the compile that was kept", found);
+    }
+
     [Fact]
     public void NeedsEveryInput()
     {
@@ -58,9 +70,9 @@ public sealed class KeptCompilationReaderTests
     }
 
     // What was kept is refused before anything of the unit store is read.
-    private sealed class Stores : IUnitStoreLoader
+    private sealed class Stores : IKeptUnitStoreOpener
     {
-        public UnitStore Load(string location) => throw new InvalidOperationException("The unit store was read.");
+        public UnitStore Open(string directory, Guid compile) => throw new InvalidOperationException("The unit store was read.");
     }
 
     private sealed class Loader(UnitKeptCompile? kept) : IUnitKeptCompileLoader

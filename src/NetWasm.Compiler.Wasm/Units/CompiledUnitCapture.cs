@@ -58,8 +58,6 @@ internal sealed class CompiledUnitSymbolBinder(
             }
         }
         state.FunctionIndices = UnitFunctionIndices.Write(functions, imports.Count);
-        state.Program = new(() => UnitQueryArguments.Of(state.Inputs.Bodies.Values),
-            System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
     }
 }
 
@@ -210,7 +208,7 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQ
         var emittedSegments = state.EmittedSegments;
         if (emittedSegments.Count == 0 && carried.Count == store.Count &&
             !store.Segments.OfType<UnitSegment>().Any(static segment => segment.Numbers.HasGiven))
-            return new([], null, new HashSet<int>(), Summary(store.Count, store.Segments.Count));
+            return new([], null, new HashSet<int>(), Summary(store.Count, store.Segments.Count)) { Compile = store.Compile };
         var emittedIdentities = emittedSegments.Identities.GetAlternateLookup<ReadOnlySpan<char>>();
         var segments = store.Segments;
         var live = new int[segments.Count];
@@ -255,18 +253,22 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQ
             foreach (var offset in offsets)
                 entries.Add(new(UnitStoreFormat.HashOf(segment.Record(offset).Identity), manifestSegments.Count, offset));
             manifestSegments.Add(new(segment.Sequence, store.UnitsAtWrite(units.Key), segment.Length, segment.QueryCount,
-                _askedQueries.Read(segment, offsets), segment.Numbers.Kept()));
+                _askedQueries.Read(segment, offsets), segment.Numbers.Kept())
+            { Compile = segment.Compile });
         }
         foreach (var segment in added)
         {
             var ordinal = manifestSegments.Count;
-            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length, segment.QueryCount, UnitQueryBits.All(segment.QueryCount), []));
+            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length, segment.QueryCount, UnitQueryBits.All(segment.QueryCount), []) { Compile = emittedSegments.Compile });
             foreach (var (hash, offset) in segment.Entries) entries.Add(new(hash, ordinal, offset));
         }
         return new(added,
-            UnitManifestFormat.Write(manifestSegments, entries, store.NextSequence + added.Length),
+            UnitManifestFormat.Write(manifestSegments, entries, store.NextSequence + added.Length, emittedSegments.Compile),
             manifestSegments.Select(segment => segment.Sequence).ToHashSet(),
-            Summary(entries.Count, manifestSegments.Count));
+            Summary(entries.Count, manifestSegments.Count))
+        {
+            Compile = emittedSegments.Compile,
+        };
     }
 
     // A plain summary of the compile's reuse.
@@ -301,7 +303,8 @@ internal sealed class EmittedUnitSegments(
     long sectionLimit = UnitSegmentWriter.SectionLimit,
     IUnitSegmentSealer? sealer = null,
     string? location = null,
-    int firstSequence = 0)
+    int firstSequence = 0,
+    Guid compile = default)
 {
     // A compile starts another segment once one reaches this length, so every segment stays well
     // inside the format's 32-bit offsets and an array's length, however many units it writes (issue 229).
@@ -310,8 +313,11 @@ internal sealed class EmittedUnitSegments(
     private readonly System.Threading.Lock _gate = new();
     // Sealed segments, then the open ones (one with a sealer), in sequence order.
     private readonly List<UnitStoreSegment> _sealed = [];
-    private readonly List<UnitSegmentWriter> _writers = [new(sectionLimit)];
+    private readonly List<UnitSegmentWriter> _writers = [new(sectionLimit) { Compile = compile }];
     private readonly HashSet<string> _identities = new(StringComparer.Ordinal);
+
+    // The compile that writes the segments.
+    internal Guid Compile => compile;
 
     // Units captured, including those no segment kept.
     internal int Count { get; private set; }
@@ -387,6 +393,6 @@ internal sealed class EmittedUnitSegments(
             _sealed.Add(new(sequence, full.Count, full.Length, full.QueryCount, [.. full.Entries], Writer: null));
             _writers.Clear();
         }
-        _writers.Add(new(sectionLimit));
+        _writers.Add(new(sectionLimit) { Compile = compile });
     }
 }

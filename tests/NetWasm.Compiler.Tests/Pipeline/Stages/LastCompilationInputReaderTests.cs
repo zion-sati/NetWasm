@@ -12,6 +12,8 @@ public sealed class LastCompilationInputReaderTests
 {
     private static readonly CompilerOptions Options = EmissionFixtures.Options with { CompiledUnits = true, IntermediateOutputPath = "obj" };
 
+    private static readonly Guid Compile = Guid.NewGuid();
+
     private readonly StageCapabilities _capabilities = new();
 
     // A compile that keeps no units has nothing to compare, so it reads nothing.
@@ -39,11 +41,12 @@ public sealed class LastCompilationInputReaderTests
 
         Assert.Equal("obj", last.Directory);
         Assert.Equal(["obj"], _capabilities.ArgumentsOf<IUnitInputsLoader>());
+        Assert.Equal(kept ? Compile : default, last.Compile);
         Assert.Equal(kept ? ["App"] : [], last.Inputs.Assemblies.Select(assembly => assembly.Name));
     }
 
     [Fact]
     public void NeedsOptions() => Assert.Throws<ArgumentNullException>("options", () => Reader(null).Read(null!));
 
-    private LastCompilationInputReader Reader(byte[]? kept) => new(_capabilities.Of<IUnitInputsLoader>(kept));
+    private LastCompilationInputReader Reader(byte[]? kept) => new(_capabilities.Of<IUnitInputsLoader>(kept is null ? null : new UnitKeptInputs(kept, Compile)));
 }

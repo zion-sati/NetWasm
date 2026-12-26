@@ -371,12 +371,13 @@ internal sealed record UnitQueryArguments(
     {
         ArgumentNullException.ThrowIfNull(method);
         var definitions = ImmutableArray.CreateBuilder<EntityKey>();
-        foreach (var instruction in method.Body.Instructions)
+        var facts = method.Facts;
+        foreach (var instruction in facts.Instructions)
         {
             if (instruction.Operand is CilOperand.Entity entity) definitions.Add(entity.Key);
         }
-        return Of(method.Method, method.Body.Method, method.Body.LocalSignatureTypes, method.Body.Instructions,
-            method.Body.ExceptionRegions.Select(region => region.CatchTypeIdentity)) with
+        return Of(method.Method, method.Method.Definition, facts.LocalTypes, facts.Instructions,
+            facts.ExceptionRegions.Select(region => region.CatchTypeIdentity)) with
         {
             Definitions = definitions.ToImmutable(),
         };
@@ -386,7 +387,7 @@ internal sealed record UnitQueryArguments(
     public static UnitQueryArguments Of(IEnumerable<NetWasm.Compiler.ControlFlow.ManagedMethodBody> all) =>
         Over(UnitQueryIdentities.Of(all));
 
-    private static UnitQueryArguments Over(UnitQueryIdentities identities) =>
+    internal static UnitQueryArguments Over(UnitQueryIdentities identities) =>
         new(Lookups.Of(identities.Types), Lookups.Of(identities.Fields), Lookups.Of(identities.Methods));
 
     private static UnitQueryArguments Of(
@@ -421,8 +422,9 @@ internal sealed record UnitQueryIdentities(
         var index = new Index();
         foreach (var method in all)
         {
-            index.AddBody(method.Method, method.Body.Method, method.Body.LocalSignatureTypes, method.Body.Instructions,
-                method.Body.ExceptionRegions.Select(region => region.CatchTypeIdentity));
+            var facts = method.Facts;
+            index.AddBody(method.Method, method.Method.Definition, facts.LocalTypes, facts.Instructions,
+                facts.ExceptionRegions.Select(region => region.CatchTypeIdentity));
         }
         return index.ToIdentities();
     }

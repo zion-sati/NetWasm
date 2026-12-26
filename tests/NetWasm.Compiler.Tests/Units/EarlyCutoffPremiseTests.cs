@@ -97,8 +97,8 @@ public sealed class EarlyCutoffPremiseTests
             : Second;
         Assert.NotEqual(first, second);
         _ = NetWasmCompiler.Compile(Options(first));
-        var before = File.ReadAllBytes(Path.Combine(kept, "module.wasm"));
-        var functions = UnitFunctionIndices.Read(File.ReadAllBytes(Path.Combine(kept, "functions.bin")));
+        var before = KeptFile.Read(Path.Combine(kept, "module.wasm"));
+        var functions = UnitFunctionIndices.Read(KeptFile.Read(Path.Combine(kept, "functions.bin")));
         var after = NetWasmCompiler.Compile(Options(second)).ApplicationModule;
         var report = File.ReadAllText(Path.Combine(kept, "last-inputs.txt"));
         Assert.Contains("early cutoff: yes", report, StringComparison.Ordinal);

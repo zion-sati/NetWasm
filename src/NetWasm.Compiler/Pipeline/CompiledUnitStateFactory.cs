@@ -5,6 +5,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -61,15 +62,18 @@ internal sealed class CompiledUnitStateFactory(
         if (inputs is null)
             return null;
         var store = _loader.Load(inputs.Directory);
+        var bodies = UnitMethodBodies.Index(program.Methods.Values, program.ConstructedMethods.Values);
         var state = new CompiledUnitState(inputs.Directory)
         {
+            Program = new(() => program.KeptIdentities is { } kept ? UnitQueryArguments.Over(kept) : UnitQueryArguments.Of(bodies.Values),
+                LazyThreadSafetyMode.ExecutionAndPublication),
             Verifies = options.VerifyCompiledUnits,
             PatchableAssemblies = options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal),
             // Every unit's input holds what emission reads from the compile itself rather than
             // through a recorded query: the target's width and how methods are structured.
             // and which native libraries bind, which decides whether a P/Invoke is an import or a throwing body.
             Inputs = new(
-                UnitMethodBodies.Index(program.Methods.Values, program.ConstructedMethods.Values),
+                bodies,
                 $"{options.Target}/{branchPrefixDuplication}/{dispatcherElimination}/{NativeBindingPolicy(options)}" +
                 // Replaced calls change the bodies that make them: units serve only compiles with the same list.
                 $"/{FeatureSwitchPolicy(options)};{HostFilesPolicy(options)};calls:{_callReplacements.Fingerprint(options.CallReplacements)}",
@@ -77,10 +81,13 @@ internal sealed class CompiledUnitStateFactory(
                     metadata.Assemblies.ToDictionary(assembly => assembly.Identity.Name, assembly => assembly.References,
                         StringComparer.Ordinal),
                     options.ReferenceAssemblyAliases,
-                    inputs.Current.Assemblies.ToDictionary(assembly => assembly.Name, assembly => assembly.Shape, StringComparer.Ordinal))),
+                    inputs.Current.Assemblies.ToDictionary(assembly => assembly.Name, assembly => assembly.Shape, StringComparer.Ordinal)),
+                // Only the units the kept program was compiled with say what a method nobody has read is: with others, it is
+                // compiled again.
+                new KeptUnitInputReader(store.Compile == program.KeptUnits ? store : UnitStore.Empty)),
             Store = store,
             // A full segment goes to the store's medium while emission runs, under the sequences the commit gives it.
-            EmittedSegments = new(sealer: _sealer, location: inputs.Directory, firstSequence: store.NextSequence),
+            EmittedSegments = new(sealer: _sealer, location: inputs.Directory, firstSequence: store.NextSequence, compile: inputs.Compile),
             Structuring = _structuring,
         };
         // Verification proves the early cutoff's replay too, where the cutoff served the compile:

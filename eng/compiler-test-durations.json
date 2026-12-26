@@ -1,6 +1,478 @@
 {
   "schemaVersion": 3,
   "methods": {
+    "NetWasm.Compiler.Tests.Analysis.EditedMethods.SettledMethodAnalyzerTests.AMethodIsReducedUntilNothingChanges": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.EditedMethods.SettledMethodAnalyzerTests.AMethodWhoseReductionsChangeTheFlowIsUndecided": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.EditedMethods.SettledMethodAnalyzerTests.OnlyTheWrittenBodyIsAskedAbout": {
+      "cases": 2,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Analysis.EditedMethods.SettledMethodAnalyzerTests.TheMethodsProgramHoldsItsSitesAndTheTypes": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.EditedMethods.SettledMethodAnalyzerTests.TheyNeedTheirInputs": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.ReachableMethods.StartingBodyReaderTests.ASettledBodyIsNotOptimizedAgain": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.ACompileOfTheRunningProgramReportsItsOwnFailure": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.ACompileThatStartsFromTheLastProgramReportsItsWarnings": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.AProgramThatDoesNotFitTheRunningOneIsCompiledAgain": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.AnEditTheCutoffDeclinesCompilesAsTheRunningProgram": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.AnEditTheRunningProgramCannotTakeStartsItAgain": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.AnErrorIsReportedAsAWholeAnalysisFindsIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.AnotherFailureIsNotTriedAgain": {
+      "cases": 2,
+      "durationSeconds": 0.014
+    },
+    "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.TheFirstCompileSaysNothingAboutARunningProgram": {
+      "cases": 1,
+      "durationSeconds": 0.012
+    },
+    "NetWasm.Compiler.Tests.CompilerComplexityMetricsCollectorTests.AMethodWhoseBodyWasNotReadIsNotMeasured": {
+      "cases": 1,
+      "durationSeconds": 3.453
+    },
+    "NetWasm.Compiler.Tests.JSHostModuleImportCompilationTests.AProgramThatNeverImportsAModuleListsNone": {
+      "cases": 1,
+      "durationSeconds": 2.48
+    },
+    "NetWasm.Compiler.Tests.JSHostModuleImportCompilationTests.AnEditedProgramListsTheModulesACleanBuildLists": {
+      "cases": 1,
+      "durationSeconds": 19.131
+    },
+    "NetWasm.Compiler.Tests.JSHostModuleImportCompilationTests.EveryLevelListsEachCallsConstantModuleNameAndUrl": {
+      "cases": 3,
+      "durationSeconds": 11.643
+    },
+    "NetWasm.Compiler.Tests.JSHostModuleImportFinderTests.AProgramThatStartsFromTheLastCompilesHasTheModulesItFound": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.JSHostModuleImportFinderTests.TheMethodsWhoseCallsNameAModuleAreFound": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFactsDeriverTests.AMethodOnlyAFullCompileDecidesIsAnObstacle": {
+      "cases": 2,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFactsDeriverTests.AModuleTheEditMayNameIsAnObstacle": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ModuleImportObstacleFinderTests.ARunningPageHasNone": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ModuleImportObstacleFinderTests.AnEditedMethodThatMayNameAModuleIsAnObstacle": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ModuleImportObstacleFinderTests.OtherCallsAndProgramsHaveNone": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.DecliningKeptProgramAnalyzerTests.AnAnswerPasses": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.DecliningKeptProgramAnalyzerTests.AnUnansweredQuestionOrDamagedDataIsAnObstacle": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.DecliningKeptProgramAnalyzerTests.AnyOtherFailureIsTheCompiles": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptBodyCodecTests.ABodyKeepsEveryMember": {
+      "cases": 21,
+      "durationSeconds": 0.037
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptBodyCodecTests.AnInstructionKeepsEveryMember": {
+      "cases": 11,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptBodyCodecTests.AnOperandKeepsWhatItNames": {
+      "cases": 19,
+      "durationSeconds": 0.026
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptBodyCodecTests.AnUnknownOperandIsNeitherWrittenNorRead": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptBodyCodecTests.EveryBodyOfAProgramReadsAsItWas": {
+      "cases": 1,
+      "durationSeconds": 0.194
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptIdentityPlannerTests.AKeptProgramAddsWhatItsEditedBodiesName": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptIdentityPlannerTests.AnAnalyzedProgramNamesWhatItsBodiesDo": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptInstructionSelectorTests.SelectsWhatTheWholeProgramReads": {
+      "cases": 16,
+      "durationSeconds": 0.009
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptMethodAnalyzerTests.AMethodIsAnalyzedAsItIsWritten": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptMethodAnalyzerTests.ARewrittenBodyIsAnalyzedAsTheLastCompileLeftIt": {
+      "cases": 1,
+      "durationSeconds": 0.009
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptMethodAnalyzerTests.TheCallsBehindAComparisonWithATypeAreKept": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptMethodBodySourceTests.ARewrittenBodyIsKeptAgainAsItIs": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptMethodBodySourceTests.TheBodyIsAnalyzedOnceWhenItIsAskedFor": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramAnalyzerTests.AStepThatCannotGoOnSaysWhy": {
+      "cases": 6,
+      "durationSeconds": 0.019
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramAnalyzerTests.AWarningOfAnEditedMethodIsAnObstacle": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramAnalyzerTests.TheEditedProgramIsTheResult": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramAnalyzerTests.WhatTheKeptProgramDoesNotTellIsAnObstacle": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramAnalyzerTests.WhatWasEditedSinceIsAnalyzedAgain": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.ACompiledProgramReadsAsItWas": {
+      "cases": 1,
+      "durationSeconds": 0.023
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.AKeptMethodIsAnalyzedWhenItsBodyIsAskedFor": {
+      "cases": 1,
+      "durationSeconds": 0.008
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.AProgramKeepsEveryMember": {
+      "cases": 69,
+      "durationSeconds": 0.468
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.AReadProgramIsWrittenAsItWas": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.AnotherVersionsProgramIsNotRead": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.WhatIsLeftOutIsAMember": {
+      "cases": 1,
+      "durationSeconds": 0.012
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCodecTests.WhatTheBodiesNameIsKept": {
+      "cases": 1,
+      "durationSeconds": 0.016
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCompilationTests.AnEditOfStringsStartsFromTheLastCompilesProgram": {
+      "cases": 7,
+      "durationSeconds": 61.385
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCompilationTests.VerificationAnalyzesTheWholeProgramToo": {
+      "cases": 7,
+      "durationSeconds": 96.265
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.ACallTheFlowDispatchesKeepsItsTargetsWhereItIsNow": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.ACallTheLastCompileDidNotHaveIsAnObstacle": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.AnEditedMethodTakesItsPlace": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.AnEditedMethodsByRefEffectsAndContributionReplaceItsOld": {
+      "cases": 1,
+      "durationSeconds": 0.012
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.AnEditedMethodsCallsAndTypeTestsAreThoseItHasNow": {
+      "cases": 1,
+      "durationSeconds": 0.04
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.WhetherAStringStaysIsAnObstacleWhereItIsUndecided": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramEditorTests.WhetherAnEditedMethodWasRewrittenIsKept": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramObstacleFinderTests.ABuildThatNeedsTheWholeProgramSaysWhy": {
+      "cases": 7,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramObstacleFinderTests.NeedsOptions": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramOpenerTests.AKeptProgramOpensWithWhatItsBodiesName": {
+      "cases": 1,
+      "durationSeconds": 0.01
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramOpenerTests.WhereNoneWasKeptThereIsNone": {
+      "cases": 1,
+      "durationSeconds": 0.043
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramRecorderTests.AFaultIsReported": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramRecorderTests.AProgramIsKeptWithWhatItsBodiesName": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramRecorderTests.AProgramThatDoesNotFitIsNotKept": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramRecorderTests.AProgramTheNextCompileCannotStartFromIsNotKept": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramVerifierTests.AnotherContributionFails": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramVerifierTests.AnotherPartFails": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramVerifierTests.EqualProgramsPass": {
+      "cases": 1,
+      "durationSeconds": 0.032
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramWriterTests.ByNameAProgramIsWrittenAlikeWhicheverObjectsItShares": {
+      "cases": 1,
+      "durationSeconds": 0.005
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramWriterTests.OtherModelsAreWritten": {
+      "cases": 1,
+      "durationSeconds": 0.014
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.ARemovedStringAMethodWithATypeComparisonLoadsIsUndecided": {
+      "cases": 1,
+      "durationSeconds": 0.018
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.ARemovedStringThatIsAFieldsNameIsUndecided": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.ARemovedStringThatIsAMembersNameIsUndecided": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.AStringAnotherMethodLoadsStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.AStringOfTheProgramNoMethodLoadsStays": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.AStringOnlyTheEditedMethodLoadedGoes": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringPlannerTests.AStringTheEditAddsIsTheProgramsToo": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringRestorerTests.MethodsThatKeepTheirStringsStayAsTheyAre": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptStringRestorerTests.OtherStringsBecomeThoseOfTheKeptMethod": {
+      "cases": 1,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.ProgramAnalysisStageTests.ACompileStartsFromTheLastOnesProgram": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.ProgramAnalysisStageTests.ACompileThatCannotStartFromOneDoesNotAsk": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.ProgramAnalysisStageTests.AnObstacleHasEveryMethodAnalyzed": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.KeptPrograms.ProgramAnalysisStageTests.VerificationComparesTheTwo": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Pipeline.ProgramWarningReporterTests.EveryReporterGetsTheProgram": {
+      "cases": 1,
+      "durationSeconds": 0.011
+    },
+    "NetWasm.Compiler.Tests.Pipeline.ProgramWarningReporterTests.NeedsAProgramItsSymbolsAndItsPreparation": {
+      "cases": 1,
+      "durationSeconds": 0.046
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisBuilderTests.ACompileWithoutOptionsWritesNoReport": {
+      "cases": 1,
+      "durationSeconds": 0.052
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisStageTests.ABarebonesCompilesProgramKnowsIt": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisStageTests.ABarebonesProgramIsCheckedBeforeItIsAnalyzed": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisStageTests.AProgramHasThePreparationsNumbers": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationKeeperTests.ACompileThatCouldNotBeKeptIsDropped": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationKeeperTests.AProgramThatNamesModulesIsKeptWithTheMethodsWhoseCallsNameThem": {
+      "cases": 1,
+      "durationSeconds": 0.023
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.CompilationKeeperTests.TheInputsAreRecordedWithWhetherTheProgramStartsAgain": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.EditedMethodAnalyzerTests.AFactoryMakesOneForACompile": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.EditedMethodAnalyzerTests.AnInstantiationIsAnalyzedItself": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.EditedMethodAnalyzerTests.KeepsWhatEachMethodAddsToTheProgram": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.EditedMethodAnalyzerTests.NamesTheMethodsOnlyAFullCompileDecides": {
+      "cases": 1,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.EditedMethodAnalyzerTests.NamesTheMethodsTheReductionsRewrote": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Pipeline.Stages.EditedMethodAnalyzerTests.NeedsItsInputs": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.ACallReplacementIsTakenWhole": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.AFileBesideTheProgramIsTakenByItsSizeAndTime": {
+      "cases": 3,
+      "durationSeconds": 0.008
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.AHotReloadBuildsEntryRowIsNoOption": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.AHotReloadBuildsReferencesAreNoOption": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.AWitFolderIsTakenByWhatItsFilesHold": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.EveryOptionIsTakenOrChangesNoModule": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.TheListOfSourceFilesIsNoOption": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Units.CompilationOptionsFingerprinterTests.VerificationTellsHotReloadBuildsApart": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.AStepThatChangesTheMethodAsBeforeLeavesTheEditServed": {
+      "cases": 1,
+      "durationSeconds": 3.329
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.AnAddedConstructorThatPassesOnAnOldObjectIsAFullCompiles": {
+      "cases": 2,
+      "durationSeconds": 4.927
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.AnEditedConstructorOfACollectorWithGenerationsIsAFullCompiles": {
+      "cases": 1,
+      "durationSeconds": 4.144
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.AnEditedMethodTakesTheStepsOfAFullCompile": {
+      "cases": 3,
+      "durationSeconds": 12.688
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.EveryKeptMethodIsAsInItsProgram": {
+      "cases": 2,
+      "durationSeconds": 7.288
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.EveryMethodAloneIsAsInItsProgram": {
+      "cases": 5,
+      "durationSeconds": 47.161
+    },
+    "NetWasm.Compiler.Tests.Units.EditedProgramStepTests.EveryStepOfAFullCompileIsReached": {
+      "cases": 1,
+      "durationSeconds": 6.149
+    },
     "NetWasm.Compiler.Tests.Correctness.AddressLeavingCallCorpusTests.LoopsWithACallThatLeavesAnAddressMatchDesktop": {
       "cases": 3,
       "durationSeconds": 113.0
@@ -330,8 +802,8 @@
       "durationSeconds": 0.0005
     },
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOfTwoConditionsKeepsNoClosure": {
-      "cases": 2,
-      "durationSeconds": 4.0
+      "cases": 4,
+      "durationSeconds": 11.0
     },
     "NetWasm.Compiler.Tests.Correctness.HeldClosureCorpusTests.DelegatesOverNewObjectsMatchDesktop": {
       "cases": 4,
@@ -1985,6 +2457,14 @@
       "cases": 6,
       "durationSeconds": 0.0014162
     },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedPushFinderTests.RejectsMissingArguments": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedPushFinderTests.ThePopAndWhatThePushTookAreFound": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AValuePushDropsNothing": {
       "cases": 9,
       "durationSeconds": 0.0010513
@@ -2008,10 +2488,6 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnAllocationOfAnUnresolvedConstructorStays": {
       "cases": 1,
       "durationSeconds": 0.0001461
-    },
-    "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnAllocationTakingMoreThanTwoArgumentsStays": {
-      "cases": 1,
-      "durationSeconds": 0.0001976
     },
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnythingWithAnEffectOfItsOwnIsNotDropped": {
       "cases": 3,
@@ -2545,6 +3021,10 @@
       "cases": 2,
       "durationSeconds": 0.0156085
     },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.AnObjectOfManyArgumentsGoesWithTheOneItWasGiven": {
+      "cases": 1,
+      "durationSeconds": 0.008
+    },
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.ChainedConstructorsMustReceiveTheNewObjectAndPlainArguments": {
       "cases": 1,
       "durationSeconds": 0.032673
@@ -2625,6 +3105,10 @@
       "cases": 1,
       "durationSeconds": 0.0012988
     },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.ThePassesRunAgainAfterEachDroppedConstruction": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.TheRewrittenInstructionsReplaceTheBodys": {
       "cases": 1,
       "durationSeconds": 0.021553
@@ -2632,6 +3116,26 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.ValuesBeforeAProtectedRegionBoundaryStay": {
       "cases": 1,
       "durationSeconds": 0.003725
+    },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ABodyThatMakesNoObjectAsksNothing": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.AnObjectOfThreeArgumentsLeavesThreePops": {
+      "cases": 1,
+      "durationSeconds": 0.008
+    },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ConstructorRejectsMissingDependency": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ObjectsInUseLeaveTheBody": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.RejectsAMissingBody": {
+      "cases": 1,
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ADroppablePushNotFollowedByAPopStays": {
       "cases": 1,
@@ -2649,6 +3153,10 @@
       "cases": 1,
       "durationSeconds": 0.0009461
     },
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.APushThatConsumedMoreValuesStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.APushThatConsumedOneValueBecomesAPop": {
       "cases": 1,
       "durationSeconds": 0.008008
@@ -2661,9 +3169,9 @@
       "cases": 1,
       "durationSeconds": 0.0001929
     },
-    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ConstructorRejectsMissingClassifier": {
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ConstructorRejectsMissingFinder": {
       "cases": 1,
-      "durationSeconds": 0.0028887
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ControlEnteringBetweenThePushAndThePopKeepsBoth": {
       "cases": 2,
@@ -8877,6 +9385,14 @@
       "cases": 1,
       "durationSeconds": 0.0004937
     },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WhatTheRulesShowIsDroppedWhenEveryObjectStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WhatTheRulesShowIsKeptWhenAnObjectGoesByItself": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WithoutAPlanTheRoundsBodyIsKept": {
       "cases": 1,
       "durationSeconds": 0.1034655
@@ -9109,6 +9625,10 @@
       "cases": 1,
       "durationSeconds": 0.0006233
     },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.TheObjectMayBeWhatAReturnedDelegateIsOver": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.TheSpecializedBodyIsRead": {
       "cases": 1,
       "durationSeconds": 0.0004396
@@ -9116,6 +9636,10 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ABodyWithoutFactoryCallsHasOnlyItsFusions": {
       "cases": 1,
       "durationSeconds": 0.018
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ACallAFusionBringsIsTriedNext": {
+      "cases": 1,
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ACallThatWentIsNotTried": {
       "cases": 1,
@@ -9833,6 +10357,10 @@
       "cases": 1,
       "durationSeconds": 0.001
     },
+    "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReaderTests.TheMethodsAParameterIsHandedToAreItsCallees": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.ACopyWhoseOwnCodeBuildsTheLargerTypeGrows": {
       "cases": 1,
       "durationSeconds": 0.059
@@ -9856,6 +10384,14 @@
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.SoDoesOneThatReachesTheCodeThatBuildsIt": {
       "cases": 1,
       "durationSeconds": 0.012
+    },
+    "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.ReachedBuiltDefinitionReaderTests.MissingInputsAreRefused": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.ReachedBuiltDefinitionReaderTests.WhatTheCalleesBuildIsBuiltHoweverTheyCallEachOther": {
+      "cases": 1,
+      "durationSeconds": 0.005
     },
     "NetWasm.Compiler.Tests.Analysis.Inlining.Initialization.LocalZeroingWriterTests.ZeroingWritesEachKindsDefault": {
       "cases": 1,
@@ -24541,6 +25077,10 @@
       "cases": 6,
       "durationSeconds": 66.5807752
     },
+    "NetWasm.Compiler.Tests.Correctness.UnusedObjectCorpusTests.ObjectsNothingUsesMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 276.0
+    },
     "NetWasm.Compiler.Tests.Correctness.UnwrittenStaticFieldCorpusTests.AnUnwrittenFieldsLoadGoesAndTheProgramReadsTheSame": {
       "cases": 2,
       "durationSeconds": 16.7366059
@@ -30277,6 +30817,14 @@
       "cases": 6,
       "durationSeconds": 17.6953698
     },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMadeOfThreeValuesGoes": {
+      "cases": 1,
+      "durationSeconds": 7.0
+    },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator": {
+      "cases": 5,
+      "durationSeconds": 19.0
+    },
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.TheReferenceQueryCorpusIsFused": {
       "cases": 3,
       "durationSeconds": 8.0
@@ -35993,6 +36541,8 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.ConstantGetterReaderTests.TheConstantABodyOnlyReturnsIsRead(constant: LoadInt64, kind: I8)": 1.45e-05,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ConstantGetterReaderTests.TheConstantABodyOnlyReturnsIsRead(constant: LoadNull, kind: ManagedReference)": 0.0010875,
     "NetWasm.Compiler.Tests.Analysis.Allocations.ConstantGetterReaderTests.TheConstantABodyOnlyReturnsIsRead(constant: LoadVector128, kind: V128)": 9.3e-06,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedPushFinderTests.RejectsMissingArguments": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedPushFinderTests.ThePopAndWhatThePushTookAreFound": 0.004,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AValuePushDropsNothing(push: Duplicate)": 0.0004789,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AValuePushDropsNothing(push: LoadArgument)": 3.99e-05,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AValuePushDropsNothing(push: LoadFloat32)": 0.00034,
@@ -36009,7 +36559,6 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnAllocationOfAValueTypeStays": 0.0016231,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnAllocationOfAnImpureConstructorStays": 0.0002846,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnAllocationOfAnUnresolvedConstructorStays": 0.0001461,
-    "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnAllocationTakingMoreThanTwoArgumentsStays": 0.0001976,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnythingWithAnEffectOfItsOwnIsNotDropped(operation: Add)": 0.0001354,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnythingWithAnEffectOfItsOwnIsNotDropped(operation: Call)": 2.41e-05,
     "NetWasm.Compiler.Tests.Analysis.Allocations.DroppedValueClassifierTests.AnythingWithAnEffectOfItsOwnIsNotDropped(operation: StoreLocal)": 0.0002754,
@@ -36225,6 +36774,7 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.ADisabledRuleLeavesTheBody": 0.0002254,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.AnAllocationThatInitializesItsTypeStays(throughBase: False)": 0.0003722,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.AnAllocationThatInitializesItsTypeStays(throughBase: True)": 0.0152363,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.AnObjectOfManyArgumentsGoesWithTheOneItWasGiven": 0.008,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.ChainedConstructorsMustReceiveTheNewObjectAndPlainArguments": 0.032673,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.DropsTheConstructorArguments(arguments: 1, constant: False, replaced: Pop, popped: Nop)": 0.0128324,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationComposedTests.DropsTheConstructorArguments(arguments: 1, constant: True, replaced: Nop, popped: Nop)": 0.0049672,
@@ -36288,16 +36838,24 @@
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.RemovesPoppedPureValues(push: LoadInt64)": 4.04e-05,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.RemovesPoppedPureValues(push: LoadNull)": 0.0055023,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.ThePassesRepeatUntilNeitherChangesAnything": 0.0012988,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.ThePassesRunAgainAfterEachDroppedConstruction": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.TheRewrittenInstructionsReplaceTheBodys": 0.021553,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedAllocationEliminatorTests.ValuesBeforeAProtectedRegionBoundaryStay": 0.003725,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ABodyThatMakesNoObjectAsksNothing": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.AnObjectOfThreeArgumentsLeavesThreePops": 0.008,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ConstructorRejectsMissingDependency(missing: 0)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ConstructorRejectsMissingDependency(missing: 1)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.ObjectsInUseLeaveTheBody": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedConstructionRewriterTests.RejectsAMissingBody": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ADroppablePushNotFollowedByAPopStays": 0.0128272,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ADroppedPushAndItsPopBothGo": 0.0005967,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ALastInstructionHasNoPopAfterIt": 0.0001589,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ANopIsNeverTheValueDropped": 0.0009461,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.APushThatConsumedMoreValuesStays": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.APushThatConsumedOneValueBecomesAPop": 0.008008,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.APushThatConsumedTwoValuesKeepsItsPop": 0.001002,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.AnInstructionWithAnEffectOfItsOwnStays": 0.0001929,
-    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ConstructorRejectsMissingClassifier": 0.0028887,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ConstructorRejectsMissingFinder": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ControlEnteringBetweenThePushAndThePopKeepsBoth(entry: 1)": 0.0037239,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.ControlEnteringBetweenThePushAndThePopKeepsBoth(entry: 2)": 0.0003726,
     "NetWasm.Compiler.Tests.Analysis.Allocations.UnusedPushRewriterTests.NopsBetweenThePushAndThePopAreSkipped": 0.0009562,
@@ -39371,6 +39929,8 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.FusionsAndTheirDepthAreBounded": 0.0131994,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.FusionsRepeatWhileEachReplacesAnObject": 0.0076938,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.ObjectsFoldingTakesOutAreNotCounted": 0.0004937,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WhatTheRulesShowIsDroppedWhenEveryObjectStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WhatTheRulesShowIsKeptWhenAnObjectGoesByItself": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WithoutAPlanTheRoundsBodyIsKept": 0.1034655,
     "NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests.AChainWrittenBackwardsIsFollowedOneStepAtATime": 0.1483103,
     "NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests.AFieldOfAFieldAndAnArgumentAreTakenAgain": 0.0002319,
@@ -39454,8 +40014,10 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.EveryArgumentIsRequired": 0.0007724,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.OnePathThatMakesOneIsEnough": 0.0001631,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.OnlyAMethodWithABodyThatReturnsAnObjectIsRead": 0.0006233,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.TheObjectMayBeWhatAReturnedDelegateIsOver": 0.002,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryClassifierTests.TheSpecializedBodyIsRead": 0.0004396,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ABodyWithoutFactoryCallsHasOnlyItsFusions": 0.0003183,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ACallAFusionBringsIsTriedNext": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ACallThatWentIsNotTried": 0.000331,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ACallTheInlinerKeepsIsLeft": 0.0034111,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryRoundsTests.ACallWhoseObjectStaysIsLeft": 0.0045392,
@@ -39731,12 +40293,15 @@
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReaderTests.ATypeWrittenAroundAParameterIsBuilt": 0.014,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReaderTests.EachDefinitionIsReadOnce": 0.011,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReaderTests.MissingInputsAreRefused": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReaderTests.TheMethodsAParameterIsHandedToAreItsCallees": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.ACopyWhoseOwnCodeBuildsTheLargerTypeGrows": 0.059,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.ALargerTypeThatOtherCodeMadeDoesNot": 0.008,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.AMethodsOwnTypeArgumentsCount": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.ATypeThatDoesNotGrowOrAnotherMethodDoesNot": 0.045,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.MissingInputsAreRefused": 0.007,
     "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.GrownCopyDetectorTests.SoDoesOneThatReachesTheCodeThatBuildsIt": 0.012,
+    "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.ReachedBuiltDefinitionReaderTests.MissingInputsAreRefused": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Inlining.GrowingRecursion.ReachedBuiltDefinitionReaderTests.WhatTheCalleesBuildIsBuiltHoweverTheyCallEachOther": 0.005,
     "NetWasm.Compiler.Tests.Analysis.Inlining.Initialization.LocalZeroingWriterTests.ZeroingWritesEachKindsDefault": 0.0210848,
     "NetWasm.Compiler.Tests.Analysis.Inlining.Initialization.UnassignedLocalFinderTests.ALocalReadBeforeItsFirstStoreIsUnassigned": 0.0116039,
     "NetWasm.Compiler.Tests.Analysis.Inlining.Initialization.UnassignedLocalFinderTests.ALoopReadsItsLocalUnassignedOnTheFirstPass": 0.0002572,
@@ -50284,6 +50849,10 @@
     "NetWasm.Compiler.Tests.Correctness.UnsupportedCilBoundaryTests.LegacyAndOptionalOpcodesHaveExactUnsupportedDiagnostics(opcode: \"refanytype\", cil: [254, 29, 42])": 10.4042166,
     "NetWasm.Compiler.Tests.Correctness.UnsupportedCilBoundaryTests.LegacyAndOptionalOpcodesHaveExactUnsupportedDiagnostics(opcode: \"refanyval\", cil: [194, 42])": 11.3801594,
     "NetWasm.Compiler.Tests.Correctness.UnsupportedCilBoundaryTests.LegacyAndOptionalOpcodesHaveExactUnsupportedDiagnostics(opcode: \"tail.\", cil: [254, 20, 42])": 9.8180023,
+    "NetWasm.Compiler.Tests.Correctness.UnusedObjectCorpusTests.ObjectsNothingUsesMatchDesktop(optimization: O0)": 60.0,
+    "NetWasm.Compiler.Tests.Correctness.UnusedObjectCorpusTests.ObjectsNothingUsesMatchDesktop(optimization: O1)": 74.0,
+    "NetWasm.Compiler.Tests.Correctness.UnusedObjectCorpusTests.ObjectsNothingUsesMatchDesktop(optimization: O3)": 74.0,
+    "NetWasm.Compiler.Tests.Correctness.UnusedObjectCorpusTests.ObjectsNothingUsesMatchDesktop(optimization: Oz)": 68.0,
     "NetWasm.Compiler.Tests.Correctness.UnwrittenStaticFieldCorpusTests.AnUnwrittenFieldsLoadGoesAndTheProgramReadsTheSame(target: Wasm32)": 9.0952129,
     "NetWasm.Compiler.Tests.Correctness.UnwrittenStaticFieldCorpusTests.AnUnwrittenFieldsLoadGoesAndTheProgramReadsTheSame(target: Wasm64)": 8.1414986,
     "NetWasm.Compiler.Tests.Correctness.UnwrittenStaticFieldCorpusTests.UnwrittenStaticFieldsMatchDesktop(optimization: O3)": 62.9228596,
@@ -53923,6 +54492,12 @@
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: O3, fuses: True)": 2.3253939,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: Os, fuses: False)": 3.1860575,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: Oz, fuses: False)": 2.181214,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMadeOfThreeValuesGoes": 7.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: O0, fuses: False)": 6.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: O1, fuses: True)": 3.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: O3, fuses: True)": 3.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: Os, fuses: True)": 2.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: Oz, fuses: True)": 5.0,
     "NetWasm.Compiler.Tests.PackedExplicitLayoutCompilationTests.ExplicitManagedByReferenceAliasesReferToTheSameStorage(optimize: False, target: Wasm32)": 12.0369885,
     "NetWasm.Compiler.Tests.PackedExplicitLayoutCompilationTests.ExplicitManagedByReferenceAliasesReferToTheSameStorage(optimize: False, target: Wasm64)": 5.7142235,
     "NetWasm.Compiler.Tests.PackedExplicitLayoutCompilationTests.ExplicitManagedByReferenceAliasesReferToTheSameStorage(optimize: True, target: Wasm32)": 13.6140258,

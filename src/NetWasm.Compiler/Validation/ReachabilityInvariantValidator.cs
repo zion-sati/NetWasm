@@ -212,10 +212,13 @@ internal sealed class ReachabilityInvariantValidator(
                     $"constructed static initializer '{initializer}' is not reachable");
             }
         }
+        // A type of the running program may have objects though nothing of it is called any more.
+        var allocatedTypes = program.Finalizers.IsEmpty ? [] : program.AllocatedTypes.ToHashSet();
         foreach (var finalizer in program.Finalizers)
         {
             var method = finalizer.Value;
-            var allocatedTypeIsReachable = program.ConstructedTypes.Contains(finalizer.Key) ||
+            var allocatedTypeIsReachable = allocatedTypes.Contains(finalizer.Key) ||
+                program.ConstructedTypes.Contains(finalizer.Key) ||
                 program.MethodInstances.Values.Any(instance =>
                     instance.DeclaringType.Equals(finalizer.Key));
             var methodIsReachable = method.IsConstructed

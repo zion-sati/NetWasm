@@ -13,8 +13,7 @@ namespace NetWasm.Compiler.Analysis.Contradictions;
 // known-argument copy takes later comes as it was read, with what was cut from it. That code still never runs. The checks that
 // find it, in a closure build or in a reduction, record it, and only here is it decided that code that was cut is back: the cut
 // runs again. Its changes are the round's: what the reductions made of a program that holds such code waits for the next round.
-// A cut that finds nothing means the program does contradict the fact, which is a defect of the compiler, so the compile fails
-// with what the check found.
+// A cut that finds nothing leaves what the check found to SettledContradictionChecker.
 //
 // This ends. A cut takes code out of the program that is there, and leaves none of it (UncutArmFinder), so the same program is
 // never cut twice. Only another copy brings such code again, and the copies are finite: one inlined takes a call's place, and
@@ -41,8 +40,7 @@ internal sealed class ContradictionResolvingReducer(
         var contradiction = _pending.Text;
         _pending.Text = null;
         var without = _cut.Reduce(program, roots);
-        return without.IsEmpty
-            ? throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, contradiction))
-            : without;
+        if (without.IsEmpty) _pending.Text = contradiction;
+        return without;
     }
 }

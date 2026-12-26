@@ -26,7 +26,7 @@ internal sealed class DroppedValueClassifier(
         CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
             CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or CilOperation.Duplicate => 0,
         CilOperation.NewObject when _calledMethods.Resolve(instruction) is { DeclaringType.IsValueType: false } constructor &&
-            constructor.Signature.ParameterTypes.Length <= 2 && !Finalizable(constructor.DeclaringType) &&
+            !Finalizable(constructor.DeclaringType) &&
             _pureConstructors.Classify(constructor) => constructor.Signature.ParameterTypes.Length,
         _ => null,
     };

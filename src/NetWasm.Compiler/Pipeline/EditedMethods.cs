@@ -21,6 +21,9 @@ internal sealed record EditedMethods(
     public ImmutableDictionary<string, Metadata.Inputs.InputFingerprint> Contributions { get; init; } =
         ImmutableDictionary<string, Metadata.Inputs.InputFingerprint>.Empty;
 
+    // Those the program's reductions rewrote, by name.
+    public ImmutableArray<string> Reduced { get; init; } = [];
+
     // Those that a full compile, with the whole program in view, may give another body, by name.
     public ImmutableArray<string> Undecided { get; init; } = [];
 }

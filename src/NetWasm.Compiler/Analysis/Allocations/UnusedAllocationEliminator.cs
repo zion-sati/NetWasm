@@ -15,11 +15,14 @@ namespace NetWasm.Compiler.Analysis.Allocations;
 internal sealed class UnusedAllocationEliminator(
     IUnreadStoreRewriter unreadStores,
     IUnusedPushRewriter unusedPushes,
+    IMethodRewriteRule unusedConstructions,
     INonFallthroughEntryFinder entries,
     bool enabled) : IMethodSpecializer
 {
     private readonly IUnreadStoreRewriter _unreadStores = unreadStores ?? throw new ArgumentNullException(nameof(unreadStores));
     private readonly IUnusedPushRewriter _unusedPushes = unusedPushes ?? throw new ArgumentNullException(nameof(unusedPushes));
+    private readonly IMethodRewriteRule _unusedConstructions = unusedConstructions ??
+        throw new ArgumentNullException(nameof(unusedConstructions));
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -29,6 +32,17 @@ internal sealed class UnusedAllocationEliminator(
         {
             return body;
         }
+        // Each construction dropped leaves one object fewer to make, so these end too.
+        var swept = Sweep(body);
+        while (_unusedConstructions.Rewrite(swept) is var dropped && !ReferenceEquals(dropped, swept))
+        {
+            swept = Sweep(dropped);
+        }
+        return swept;
+    }
+
+    private CilMethodBody Sweep(CilMethodBody body)
+    {
         var instructions = body.Instructions.ToArray();
         var entries = _entries.Find(body);
         var changed = false;

@@ -65,7 +65,10 @@ internal sealed class FusionRounds(
         if (!body.Instructions.Any(instruction => _constructions.Read(instruction) is not null)) return null;
         var exposed = _exposing.Inline(Validated(method, body));
         var planned = _planner.Plan(method, exposed);
-        if (planned.IsEmpty) return null;
+        if (planned.IsEmpty && ReferenceEquals(exposed, body)) return null;
+
+        // What the rules show can be enough by itself, as when the last call an object was passed to is inlined by them.
+        var before = planned.IsEmpty ? body : exposed;
         var fused = exposed;
         for (var depth = 0; depth < MaximumDepth && !planned.IsEmpty; depth++)
         {
@@ -77,7 +80,7 @@ internal sealed class FusionRounds(
             planned = _planner.Plan(method, fused);
         }
         var replaced = _objects.Rewrite(fused);
-        if (!_gains.Gains(_objects.Rewrite(exposed), replaced)) return null;
+        if (!_gains.Gains(_objects.Rewrite(before), replaced)) return null;
 
         // A struct the object held, as the enumerator of its source, is a local only now, and its methods inline like any
         // other local's. So is a reference it held: what the method knows of the source, the object's calls on it know.

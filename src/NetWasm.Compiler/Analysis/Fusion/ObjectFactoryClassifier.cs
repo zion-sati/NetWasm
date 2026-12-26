@@ -11,7 +11,8 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Analysis.Fusion;
 
 // On any of its paths: which one a call takes is known only in the caller. The object may keep arguments first, as an iterator
-// does its method's. The answer depends only on the method and the compile's metadata, so it is kept for the compile.
+// does its method's, and may be what a returned delegate is over, as a lambda's captured values are. The answer depends only
+// on the method and the compile's metadata, so it is kept for the compile.
 internal sealed class ObjectFactoryClassifier(
     ICalleeMethodBodyReader bodies,
     IMethodSpecializer specializer,
@@ -44,9 +45,14 @@ internal sealed class ObjectFactoryClassifier(
     }
 
     // Where the object at the top of the stack after an instruction was before arguments were stored in its fields, each as
-    // `dup; ldarg; stfld`.
+    // `dup; ldarg; stfld`, or that of the delegate there, made over it by `ldftn; newobj`.
     private static int MadeAt(CilInstruction[] instructions, int last)
     {
+        if (last >= 2 && instructions[last].Operation == CilOperation.NewObject && instructions[last - 1].Operation == CilOperation.LoadFunction)
+        {
+            last -= 2;
+        }
+
         while (last >= 3 && instructions[last].Operation == CilOperation.StoreField &&
             instructions[last - 1].Operation == CilOperation.LoadArgument && instructions[last - 2].Operation == CilOperation.Duplicate)
         {

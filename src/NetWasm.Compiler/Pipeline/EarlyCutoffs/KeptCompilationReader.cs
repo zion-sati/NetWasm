@@ -8,13 +8,13 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
-    ICompilationOptionsFingerprinter optionFingerprints, IUnitStoreLoader stores) : IKeptCompilationReader
+    ICompilationOptionsFingerprinter optionFingerprints, IKeptUnitStoreOpener units) : IKeptCompilationReader
 {
     private readonly IUnitKeptCompileLoader _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
     private readonly ICompilationOptionsFingerprinter _optionFingerprints =
         optionFingerprints ?? throw new ArgumentNullException(nameof(optionFingerprints));
-    private readonly IUnitStoreLoader _stores = stores ?? throw new ArgumentNullException(nameof(stores));
+    private readonly IKeptUnitStoreOpener _units = units ?? throw new ArgumentNullException(nameof(units));
 
     public CutoffFinding<KeptCompilation> Read(EarlyCutoffRequest request, IMethodRepository methods, IFieldRepository fields)
     {
@@ -22,6 +22,8 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(fields);
         if (_keptCompiles.Load(request.Inputs.Directory) is not { } kept) return Blocked("no compile was kept");
+        // Another compile kept its files since these inputs were read, or the disk kept those of two.
+        if (kept.Compile != request.Inputs.LastCompile) return Blocked("the inputs are not those of the compile that was kept");
         if (KeptCompilationFacts.Read(kept) is not { } facts) return Blocked("the last compile kept no facts");
         if (facts.Options != _optionFingerprints.Fingerprint(request.Options))
             return Blocked("the last compile ran with other options");
@@ -30,13 +32,13 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
         var functions = UnitFunctionIndices.Read(kept.FunctionIndices);
         if (functions.Functions.Count == 0) return Blocked("the last compile kept no function indices");
         return UnitPlanCodec.Decode(kept.Plans, methods, fields) is { } plans
-            ? new KeptCompilation(kept, facts, plans, Units(request.Inputs.Directory, plans.Layouts, methods, fields), functions)
+            ? new KeptCompilation(kept, facts, plans, Units(request.Inputs.Directory, kept.Units, plans.Layouts, methods, fields), functions)
             : Blocked("the last compile's plans cannot be replayed");
     }
 
-    private KeptUnits Units(string directory, UnitKeptLayouts layouts, IMethodRepository methods, IFieldRepository fields)
+    private KeptUnits Units(string directory, Guid compile, UnitKeptLayouts layouts, IMethodRepository methods, IFieldRepository fields)
     {
-        var store = new Lazy<UnitStore>(() => _stores.Load(directory));
+        var store = new Lazy<UnitStore>(() => _units.Open(directory, compile));
         return new(store, new(() => UnitAnswers.Over(store.Value, methods, fields, layouts)));
     }
 

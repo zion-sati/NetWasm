@@ -24,7 +24,7 @@ internal sealed class DelegateInvokeFinder(
         [
             .. request.Methods.Values
                 .Concat(request.ConstructedMethods.Values)
-                .SelectMany(static method => method.Header.Instructions)
+                .SelectMany(static method => method.ProgramInstructions)
                 .Where(static instruction => instruction.Operation is CilOperation.CallVirtual or CilOperation.Call or
                     CilOperation.LoadFunction or CilOperation.LoadVirtualFunction)
                 .Select(MethodInstance)

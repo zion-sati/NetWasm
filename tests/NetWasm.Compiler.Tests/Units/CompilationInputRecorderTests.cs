@@ -17,11 +17,16 @@ using static EarlyCutoffFixtures;
 // What a compile keeps of its inputs for the next compile, over fakes of what it keeps and what it reports.
 public sealed class CompilationInputRecorderTests
 {
-    private readonly Committer _committer = new();
+    private static readonly Guid Compile = Guid.NewGuid();
+
+    private readonly List<string> _writes = [];
+    private readonly Committer _committer;
     private readonly Attacher _attacher = new();
     private readonly Reports _reports = new();
     private readonly Cutoffs _judge = new();
     private readonly Suspended _suspensions = new();
+
+    public CompilationInputRecorderTests() => _committer = new(_writes);
 
     [Theory]
     [InlineData(0)]
@@ -29,8 +34,10 @@ public sealed class CompilationInputRecorderTests
     [InlineData(2)]
     [InlineData(3)]
     [InlineData(4)]
+    [InlineData(5)]
     public void ConstructorRejectsMissingDependency(int missing) =>
         Assert.Throws<ArgumentNullException>(() => new CompilationInputRecorder(
+            missing == 5 ? null! : new Invalidator(_writes),
             missing == 0 ? null! : _committer,
             missing == 1 ? null! : _attacher,
             missing == 2 ? null! : _reports,
@@ -48,15 +55,17 @@ public sealed class CompilationInputRecorderTests
     [Fact]
     public void ACutoffCompileKeepsItsInputsWithTheLastCompilesContributions()
     {
-        var observation = Observation(Inputs(10, contribution: 5) with { Suspensions = _suspensions.Collected }, Inputs(11));
+        var observation = Observation(Inputs(10, contribution: 5) with { Suspensions = _suspensions.Collected }, Inputs(11)) with { Compile = Compile };
 
         Recorder().Record(observation);
 
         var commit = Assert.Single(_committer.Commits);
         Assert.Equal("units", commit.Location);
         Assert.Equal(observation.Report, commit.Report);
-        Assert.Equal(CompilationInputsFormat.Write(observation.Current with { Contributions = observation.Previous.Contributions, Items = observation.Previous.Items, Suspensions = _suspensions.Collected }), commit.Inputs);
+        Assert.Equal(CompilationInputsFormat.Write(observation.Current with { Contributions = observation.Previous.Contributions, Items = observation.Previous.Items, Suspensions = _suspensions.Collected }), commit.Inputs.Bytes);
+        Assert.Equal(Compile, commit.Inputs.Compile);
         Assert.Equal(0, _attacher.Asked);
+        Assert.Equal(["invalidate units", "commit units"], _writes);
     }
 
     [Fact]
@@ -71,7 +80,7 @@ public sealed class CompilationInputRecorderTests
     [Fact]
     public void ACompileKeepsItsInputsWithWhatEachMethodContributedAndTheReports()
     {
-        var observation = Observation(Inputs(10), Inputs(11)) with { };
+        var observation = Observation(Inputs(10), Inputs(11)) with { Compile = Compile };
         var program = Program();
 
         Recorder().Record(observation, program);
@@ -79,7 +88,8 @@ public sealed class CompilationInputRecorderTests
         var commit = Assert.Single(_committer.Commits);
         Assert.Equal("units", commit.Location);
         var kept = _attacher.Attached! with { Suspensions = _suspensions.Collected };
-        Assert.Equal(CompilationInputsFormat.Write(kept), commit.Inputs);
+        Assert.Equal(CompilationInputsFormat.Write(kept), commit.Inputs.Bytes);
+        Assert.Equal(Compile, commit.Inputs.Compile);
         Assert.Same(observation, _suspensions.AskedInputs);
         Assert.Same(program, _suspensions.AskedProgram);
         Assert.Equal(observation.Report + "contribution report\n" + "early cutoff: yes (judged)\n", commit.Report);
@@ -90,9 +100,23 @@ public sealed class CompilationInputRecorderTests
         Assert.Same(observation.Changes, _reports.AskedChanges);
         Assert.Same(observation, _judge.AskedObservation);
         Assert.Equal(kept, _judge.AskedCurrent);
+        // No compile is kept while the inputs are not those of it.
+        Assert.Equal(["invalidate units", "commit units"], _writes);
     }
 
-    private CompilationInputRecorder Recorder() => new(_committer, _attacher, _reports, _judge, _suspensions);
+    // The report says already why the last compile served nothing; the inputs alone may allow what it could not do.
+    [Fact]
+    public void ACompileTheLastOneDeclinedToServeIsNotJudgedAgain()
+    {
+        var observation = Observation(Inputs(10), Inputs(11)) with { IsDeclined = true };
+
+        Recorder().Record(observation, Program());
+
+        Assert.Equal(observation.Report + "contribution report\n", Assert.Single(_committer.Commits).Report);
+        Assert.Null(_judge.AskedObservation);
+    }
+
+    private CompilationInputRecorder Recorder() => new(new Invalidator(_writes), _committer, _attacher, _reports, _judge, _suspensions);
 
     private static ReachableProgram Program() => SoleAllocatedTypeFixtures.Program(SoleAllocatedTypeFixtures.Trivial());
 
@@ -113,11 +137,20 @@ public sealed class CompilationInputRecorderTests
         }
     }
 
-    private sealed class Committer : IUnitInputsCommitter
+    private sealed class Invalidator(List<string> writes) : IUnitKeptCompileInvalidator
     {
-        public List<(string Location, byte[] Inputs, string Report)> Commits { get; } = [];
+        public void Invalidate(string location) => writes.Add("invalidate " + location);
+    }
 
-        public void Commit(string location, byte[] inputs, string report) => Commits.Add((location, inputs, report));
+    private sealed class Committer(List<string> writes) : IUnitInputsCommitter
+    {
+        public List<(string Location, UnitKeptInputs Inputs, string Report)> Commits { get; } = [];
+
+        public void Commit(string location, UnitKeptInputs inputs, string report)
+        {
+            writes.Add("commit " + location);
+            Commits.Add((location, inputs, report));
+        }
     }
 
     private sealed class Attacher : IMethodContributionAttacher

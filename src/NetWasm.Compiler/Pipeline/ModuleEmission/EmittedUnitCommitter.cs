@@ -14,6 +14,7 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.Pipeline.ModuleEmission;
 
 internal sealed class EmittedUnitCommitter(
+    IUnitKeptCompileInvalidator keptCompiles,
     IUnitStoreCommitter stores,
     IAnalysisStepRecorder steps,
     IKeptLayoutReader kept,
@@ -21,6 +22,7 @@ internal sealed class EmittedUnitCommitter(
     IUnitPlanSizePolicy sizes,
     IKeepObstacleReader obstacles) : IEmittedUnitCommitter
 {
+    private readonly IUnitKeptCompileInvalidator _keptCompiles = keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
     private readonly IUnitStoreCommitter _stores = stores ?? throw new ArgumentNullException(nameof(stores));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly IKeptLayoutReader _kept = kept ?? throw new ArgumentNullException(nameof(kept));
@@ -45,8 +47,12 @@ internal sealed class EmittedUnitCommitter(
     private void Keep(CompiledUnitState units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers)
     {
         if (units is { Directory: { } directory, Change: { } change })
+        {
+            // The compile kept has its answers in the units before these.
+            _keptCompiles.Invalidate(directory);
             _steps.Record("emission unit commit", () => _stores.Commit(directory, change));
-        if (units is not { FunctionIndices: { } functions, Target: { } target }) return;
+        }
+        if (units is not { Change: { } published, FunctionIndices: { } functions, Target: { } target }) return;
         // A program that takes no edits is never kept running.
         var takesEdits = units.PatchableAssemblies.Count != 0;
         _steps.Record("emission plans", () => units.Kept = new UnitKeptCompile(module, functions, UnitPlanCodec.Encode(target, layouts, ProgramFacts(program) with
@@ -56,7 +62,12 @@ internal sealed class EmittedUnitCommitter(
             CallableMethods = takesEdits
                 ? [.. program.CallableMethods.OrderBy(static method => method.Key, StringComparer.Ordinal).Select(static method => UnitMethodInstanceCodec.Encode(method.Value))]
                 : [],
-        }, takesEdits ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers, _sizes), []));
+        }, takesEdits ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers, _sizes), [])
+        {
+            Compile = units.EmittedSegments.Compile,
+            Analyzed = units.EmittedSegments.Compile,
+            Units = published.Compile,
+        });
     }
 
     // What a later compile's early cutoff derives an edited method's own facts from.

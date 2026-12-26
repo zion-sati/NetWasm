@@ -17,6 +17,8 @@ using static ObjectReplacementFixtures;
 public sealed class ObjectFactoryClassifierTests
 {
     private static readonly MethodInstanceModel Make = Returning(CliValueKind.ManagedReference);
+    // A delegate's: its code is not CIL, so the object cannot be taken apart.
+    private static readonly MethodInstanceModel Kept = Constructor(4);
     private readonly Parts _parts = new();
 
     private static MethodInstanceModel Returning(CliValueKind kind)
@@ -55,6 +57,21 @@ public sealed class ObjectFactoryClassifierTests
 
         static CilBuilder Keeping(CilBuilder code, CilOperation load) =>
             code.Op(CilOperation.Duplicate).Local(load, 0).Access(CilOperation.StoreField, First);
+    }
+
+    // A lambda that captures: new Func<int, bool>(new Captured { Limit = limit }.Test).
+    [Fact]
+    public void TheObjectMayBeWhatAReturnedDelegateIsOver()
+    {
+        Assert.True(Makes(Delegate(Object(new())).Return()));
+        Assert.True(Makes(Delegate(Object(new()).Op(CilOperation.Duplicate).Local(CilOperation.LoadArgument, 0).Access(CilOperation.StoreField, First))
+            .Return()));
+        Assert.False(Makes(Delegate(new CilBuilder().Op(CilOperation.LoadNull)).Return()));
+        Assert.False(Makes(Delegate(new CilBuilder().Local(CilOperation.LoadArgument, 0)).Return()));
+
+        static CilBuilder Delegate(CilBuilder code) => code
+            .Op(CilOperation.LoadFunction, new CilOperand.MethodInstance(Method(3, "Test", isStatic: false, Pair)))
+            .Op(CilOperation.NewObject, new CilOperand.MethodInstance(Kept));
     }
 
     // Which path a call takes is known only in its caller.
@@ -139,6 +156,9 @@ public sealed class ObjectFactoryClassifierTests
         public CilMethodBody Rewrite(CilMethodBody body) => Specialized ?? body;
 
         public ReplaceableConstruction? Read(CilInstruction instruction) =>
-            Replaceable && instruction.Operation == CilOperation.NewObject ? new(Pair, Constructor(1), []) : null;
+            Replaceable && instruction is { Operation: CilOperation.NewObject, Operand: CilOperand.MethodInstance { Value: var constructor } } &&
+            !ReferenceEquals(constructor, Kept)
+                ? new(Pair, constructor, [])
+                : null;
     }
 }

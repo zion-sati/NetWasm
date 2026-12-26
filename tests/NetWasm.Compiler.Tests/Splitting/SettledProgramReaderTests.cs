@@ -5,7 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Splitting;
-using NetWasm.Compiler.Tests.Pipeline.Reporters;
+using NetWasm.Compiler.Tests.Pipeline.Warnings;
 
 namespace NetWasm.Compiler.Tests.Splitting;
 

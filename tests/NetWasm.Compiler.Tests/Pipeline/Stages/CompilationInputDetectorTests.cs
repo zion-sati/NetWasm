@@ -18,7 +18,9 @@ public sealed class CompilationInputDetectorTests
         Optimization = FinalWasmOptimization.O0,
     };
 
-    private static readonly LastCompilationInputs Last = new("obj", new([]));
+    private static readonly LastCompilationInputs Last = new("obj", new([])) { Compile = Guid.NewGuid() };
+
+    private static readonly Guid Compile = Guid.NewGuid();
 
     private static readonly CompilationInputs Current = new([]);
 
@@ -32,6 +34,7 @@ public sealed class CompilationInputDetectorTests
         var observation = Detector().Detect(Options with { HotReloadAssemblies = ["App"] }, EmissionFixtures.Snapshot, Last);
 
         Assert.Equal("obj", observation.Directory);
+        Assert.Equal((Compile, Last.Compile), (observation.Compile, observation.LastCompile));
         Assert.Same(Last.Inputs, observation.Previous);
         Assert.Same(Current, observation.Current);
         Assert.Same(Changes, observation.Changes);
@@ -82,5 +85,5 @@ public sealed class CompilationInputDetectorTests
 
     private CompilationInputDetector Detector(ManagedOptimizationMode mode = ManagedOptimizationMode.Development) =>
         new(_capabilities.Of<ICompilationInputReader>(Current), _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IInputChangeReportWriter>("one removed\n"),
-            _capabilities.Of<IManagedOptimizationModeResolver>(mode));
+            _capabilities.Of<IManagedOptimizationModeResolver>(mode), _capabilities.Of<ICompileIdSource>(Compile));
 }

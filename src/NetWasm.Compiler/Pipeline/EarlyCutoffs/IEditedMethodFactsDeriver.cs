@@ -10,6 +10,6 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IEditedMethodFactsDeriver
 {
     // The written methods' facts, derived from the last compile's, or why a full compile might derive others.
-    CutoffFinding<EditedMethodFacts> Derive(EarlyCutoffRequest request, UnitProgramFacts program, WrittenMethods written,
+    CutoffFinding<EditedMethodFacts> Derive(EarlyCutoffRequest request, KeptCompilation kept, WrittenMethods written,
         ProgramMetadataServices metadata);
 }

@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 internal static class UnitManifestFormat
 {
     public static byte[] Write(IReadOnlyList<UnitManifestSegment> segments,
-        IReadOnlyList<UnitManifestEntry> entries, int nextSequence)
+        IReadOnlyList<UnitManifestEntry> entries, int nextSequence, Guid compile = default)
     {
         ArgumentNullException.ThrowIfNull(segments);
         ArgumentNullException.ThrowIfNull(entries);
@@ -33,6 +33,7 @@ internal static class UnitManifestFormat
         BinaryPrimitives.WriteInt32LittleEndian(span[16..], entries.Count);
         BinaryPrimitives.WriteInt32LittleEndian(span[20..], slots);
         BinaryPrimitives.WriteInt32LittleEndian(span[24..], nextSequence);
+        compile.TryWriteBytes(span[UnitStoreFormat.ManifestCompile..]);
         for (var ordinal = 0; ordinal < segments.Count; ordinal++)
         {
             var entry = span[(UnitStoreFormat.ManifestHeaderSize + ordinal * UnitStoreFormat.ManifestSegmentSize)..];
@@ -41,6 +42,7 @@ internal static class UnitManifestFormat
             BinaryPrimitives.WriteInt64LittleEndian(entry[8..], segments[ordinal].Length);
             BinaryPrimitives.WriteInt32LittleEndian(entry[16..], segments[ordinal].QueryCount);
             BinaryPrimitives.WriteInt32LittleEndian(entry[20..], segments[ordinal].Numbers.Length / UnitStoreFormat.NumberValueSize);
+            segments[ordinal].Compile.TryWriteBytes(entry[UnitStoreFormat.ManifestSegmentCompile..]);
             segments[ordinal].AskedQueries.CopyTo(span[asked..]);
             asked += segments[ordinal].AskedQueries.Length;
             segments[ordinal].Numbers.CopyTo(span[asked..]);

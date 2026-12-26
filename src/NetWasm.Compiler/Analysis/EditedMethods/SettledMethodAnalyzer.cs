@@ -41,6 +41,7 @@ internal sealed class SettledMethodAnalyzer(
         var contribution = Contribution(settled, settledSites);
         return new(written.Body, settled, contribution)
         {
+            IsReduced = !ReferenceEquals(settled, written),
             // The receiver flow has seen the body as it was written or as a round left it, as the program's other methods
             // decide, so what the two give the flow must be the same.
             IsUndecided = _undecided.Detect(written.Body, Alone(written, writtenSites, program), program) ||

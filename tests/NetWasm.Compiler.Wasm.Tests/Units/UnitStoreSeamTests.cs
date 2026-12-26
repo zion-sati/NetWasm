@@ -145,10 +145,20 @@ public sealed unsafe class UnitMemoryPrefetchTests
     {
         Assert.Throws<ArgumentNullException>(() => new UnitMemoryPrefetcherFactory(null!));
         Assert.Throws<ArgumentNullException>(() => new MappedFileUnitStoreLoader(null!));
-        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(null!, new UnitFileWriter()));
-        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(new UnitFileDeleter(), null!));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(null!, new UnitFileWriter(), new AbandonedUnitFileFinder()));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(new UnitFileDeleter(), null!, new AbandonedUnitFileFinder()));
+        Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter(), null!));
         Assert.Throws<ArgumentNullException>(() => new FileUnitSegmentSealer(null!));
-        Assert.Throws<ArgumentNullException>(() => new FileUnitKeptCompileCommitter(null!));
+        var (writer, deleter) = (new UnitFileWriter(), new UnitFileDeleter());
+        var facts = new FileUnitKeptCompileInvalidator(deleter);
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileInvalidator(null!));
+        Assert.Throws<ArgumentNullException>("facts", () => new FileUnitKeptCompileCommitter(null!, writer, deleter));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileCommitter(facts, null!, deleter));
+        Assert.Throws<ArgumentNullException>("deleter", () => new FileUnitKeptCompileCommitter(facts, writer, null!));
+        Assert.Throws<ArgumentNullException>("facts", () => new FileUnitKeptCompileRemover(null!, deleter));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileRemover(facts, null!));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitInputsLoader(null!));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitInputsCommitter(null!));
         Assert.Throws<ArgumentNullException>(() => new NativeLibraryExportResolver().Resolve(null!));
     }
 
@@ -267,7 +277,7 @@ public sealed class FileUnitStoreCommitterTests
                 ["units-x.seg"] = new UnauthorizedAccessException("denied"),
             });
 
-            new FileUnitStoreCommitter(files, new UnitFileWriter()).Commit(location, Change());
+            new FileUnitStoreCommitter(files, new UnitFileWriter(), new AbandonedUnitFileFinder()).Commit(location, Change());
 
             Assert.Equal(["units-1.seg", "units-x.seg"], files.Asked.Order(StringComparer.Ordinal));
             // Directory enumeration order is the file system's, so each kept segment is checked on its own.
@@ -279,6 +289,30 @@ public sealed class FileUnitStoreCommitterTests
         finally
         {
             if (Directory.Exists(location)) Directory.Delete(location, recursive: true);
+        }
+    }
+
+    // No process has the number of the first; this one is still writing the second.
+    [Fact]
+    public void WhatAStoppedCompileLeftUnfinishedIsDeleted()
+    {
+        var location = Location();
+        try
+        {
+            var directory = UnitStoreFiles.Directory(location);
+            Directory.CreateDirectory(directory);
+            var written = $"plans.bin.{Environment.ProcessId}.tmp";
+            foreach (var name in new[] { $"units-7.seg.{int.MaxValue}.tmp", written, "units-7.seg.tmp", "other.tmp" })
+                File.WriteAllBytes(Path.Combine(directory, name), [1]);
+
+            new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter(), new AbandonedUnitFileFinder()).Commit(location, Change());
+
+            Assert.Equal(new[] { "other.tmp", written, "units-7.seg.tmp" }.Order(StringComparer.Ordinal),
+                Directory.GetFiles(directory, "*.tmp").Select(static path => Path.GetFileName(path)).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(location, recursive: true);
         }
     }
 
@@ -294,7 +328,7 @@ public sealed class FileUnitStoreCommitterTests
             var files = new HoldingDeleter(new() { ["units-x.seg"] = new InvalidOperationException("broken") });
 
             Assert.Same(files.Failures["units-x.seg"],
-                Assert.Throws<InvalidOperationException>(() => new FileUnitStoreCommitter(files, new UnitFileWriter()).Commit(location, Change())));
+                Assert.Throws<InvalidOperationException>(() => new FileUnitStoreCommitter(files, new UnitFileWriter(), new AbandonedUnitFileFinder()).Commit(location, Change())));
             Assert.False(File.Exists(Path.Combine(UnitStoreFiles.Directory(location), "last-compile.txt")));
         }
         finally
@@ -317,7 +351,7 @@ public sealed class FileUnitStoreCommitterTests
             var held = Path.Combine(directory, "units-1.seg");
             File.WriteAllBytes(held, [1]);
             using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read))
-                new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change());
+                new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter(), new AbandonedUnitFileFinder()).Commit(location, Change());
 
             Assert.Equal(OperatingSystem.IsWindows(), File.Exists(held));
             Assert.Equal(OperatingSystem.IsWindows(), File.ReadAllText(Path.Combine(directory, "last-compile.txt"))

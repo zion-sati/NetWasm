@@ -14,11 +14,10 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 /// </summary>
 internal sealed class ExpressionAddedFieldFinder : IProgramObstacleFinder
 {
-    public string? Find(CompilationInputs running, ReachableProgram program)
+    public string? Find(RunningProgramEdit edit)
     {
-        ArgumentNullException.ThrowIfNull(running);
-        ArgumentNullException.ThrowIfNull(program);
-        var name = program.MemberExecution.Fields.Values.Where(static field => field.Definition.IsBesideObject)
+        ArgumentNullException.ThrowIfNull(edit);
+        var name = edit.Program.MemberExecution.Fields.Values.Where(static field => field.Definition.IsBesideObject)
             .Select(static field => field.Definition.Name).Min(StringComparer.Ordinal);
         return name is null ? null : $"the edit added the field {name}, which an expression tree reads or writes";
     }

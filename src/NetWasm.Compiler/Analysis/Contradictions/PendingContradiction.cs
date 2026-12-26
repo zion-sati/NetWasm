@@ -3,7 +3,8 @@
 
 namespace NetWasm.Compiler.Analysis.Contradictions;
 
-// What a round's checks found (ProgramContradictionRecorder), until ContradictionResolvingReducer takes it.
+// What a round's checks found (ProgramContradictionRecorder), until ContradictionResolvingReducer or
+// SettledContradictionChecker takes it.
 internal sealed class PendingContradiction
 {
     public string? Text { get; set; }

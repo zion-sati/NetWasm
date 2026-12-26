@@ -75,10 +75,11 @@ internal sealed class TestHostProcessStarter : ITestHostProcessStarter
         try
         {
             process.Start();
-            var result = new TestHostProcess(process, exited, _terminator);
+            // The reads begin before the exit is watched: the exit waits for the output of the reads that have begun, so
+            // a process that ended before them would be reported without its last lines.
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            return result;
+            return new TestHostProcess(process, exited, _terminator);
         }
         catch (Win32Exception exception)
         {

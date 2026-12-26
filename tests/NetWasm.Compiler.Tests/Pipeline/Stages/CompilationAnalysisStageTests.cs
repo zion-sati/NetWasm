@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.Barebones;
+using NetWasm.Compiler.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -28,7 +29,7 @@ public sealed class CompilationAnalysisStageTests
 
         var analyzed = new CompilationAnalysisStage(
             StageFixtures.Recording<IBarebonesProgramChecker>(barebones),
-            EmissionFixtures.Fake<ICompilationAnalysisBuilder>((_, _) => new CompilationAnalysis(StageFixtures.Program)),
+            EmissionFixtures.Fake<IProgramAnalysisStage>((_, _) => StageFixtures.Program),
             StageFixtures.Recording<IImportParityChecker>(checks),
             StageFixtures.Recording<ICodeSplittingPartitioner>(partitioned, partition),
             StageFixtures.Silent<ICompilerProgramDiagnosticArtifactWriter>(),
@@ -52,7 +53,7 @@ public sealed class CompilationAnalysisStageTests
     {
         var analyzed = new CompilationAnalysisStage(
             StageFixtures.Silent<IBarebonesProgramChecker>(),
-            EmissionFixtures.Fake<ICompilationAnalysisBuilder>((_, _) => new CompilationAnalysis(StageFixtures.Program)),
+            EmissionFixtures.Fake<IProgramAnalysisStage>((_, _) => StageFixtures.Program),
             StageFixtures.Silent<IImportParityChecker>(),
             StageFixtures.Silent<ICodeSplittingPartitioner>(),
             StageFixtures.Silent<ICompilerProgramDiagnosticArtifactWriter>(),
@@ -72,7 +73,7 @@ public sealed class CompilationAnalysisStageTests
 
         var analyzed = new CompilationAnalysisStage(
             StageFixtures.Silent<IBarebonesProgramChecker>(),
-            EmissionFixtures.Fake<ICompilationAnalysisBuilder>((_, _) => new CompilationAnalysis(StageFixtures.Program)),
+            EmissionFixtures.Fake<IProgramAnalysisStage>((_, _) => StageFixtures.Program),
             StageFixtures.Silent<IImportParityChecker>(),
             StageFixtures.Silent<ICodeSplittingPartitioner>(),
             StageFixtures.Silent<ICompilerProgramDiagnosticArtifactWriter>(),
@@ -91,7 +92,7 @@ public sealed class CompilationAnalysisStageTests
         var analyzed = new List<object?[]>();
         var stage = new CompilationAnalysisStage(
             EmissionFixtures.Fake<IBarebonesProgramChecker>((_, _) => throw new InvalidOperationException("checked")),
-            StageFixtures.Recording<ICompilationAnalysisBuilder>(analyzed),
+            StageFixtures.Recording<IProgramAnalysisStage>(analyzed),
             StageFixtures.Silent<IImportParityChecker>(),
             StageFixtures.Silent<ICodeSplittingPartitioner>(),
             StageFixtures.Silent<ICompilerProgramDiagnosticArtifactWriter>(),

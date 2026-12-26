@@ -41,7 +41,7 @@ internal sealed class TypeObjectDataBuilder(
         // object cache through this word before it asks the runtime. It stays
         // zero, with no data, until the runtime initializer stores the address.
         // An edit may add the first such GetType.
-        if (_program.Numbers.TakesEdits || _program.Methods.Values.Concat(_program.ConstructedMethods.Values).Any(ReadsObjectType))
+        if (_program.Numbers.TakesEdits || _program.Methods.Values.Concat(_program.ConstructedMethods.Values).Any(static body => body.Facts.ReadsObjectType))
         {
             _state.TypeObjectCacheAddress = _allocator.Allocate(new(StaticDataKind.TypeObjectCache, ""), _target.ObjectReferenceSize,
                 _target.ObjectReferenceAlignment);
@@ -71,10 +71,4 @@ internal sealed class TypeObjectDataBuilder(
         }
         _state.TypeObjectRuns = _runs.Find(_state.TypeObjects.Values, size);
     }
-
-    private static bool ReadsObjectType(ManagedMethodBody body) =>
-        body.ControlFlow.Graph.Blocks
-            .SelectMany(static block => block.Instructions)
-            .Any(static instruction => instruction.Operation == CilOperation.GetObjectType &&
-                !CilTypeMaterialization.UsesStaticTypeObject(instruction));
 }

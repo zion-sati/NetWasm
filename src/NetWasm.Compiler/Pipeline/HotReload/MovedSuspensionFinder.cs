@@ -12,10 +12,10 @@ internal sealed class MovedSuspensionFinder(ISuspensionChangeClassifier changes,
     private readonly ISuspensionChangeClassifier _changes = changes ?? throw new ArgumentNullException(nameof(changes));
     private readonly ISourceMethodNamer _names = names ?? throw new ArgumentNullException(nameof(names));
 
-    public string? Find(CompilationInputs running, ReachableProgram program)
+    public string? Find(RunningProgramEdit edit)
     {
-        ArgumentNullException.ThrowIfNull(running);
-        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(edit);
+        var (running, program) = (edit.Previous, edit.Program);
         var moved = program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .Where(body => running.Suspensions.TryGetValue(body.Method.CanonicalName, out var before) &&
                 !_changes.Keeps(before, program.Suspensions.TryGetValue(body.Method.CanonicalName, out var after) ? after : []))

@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Units;
@@ -40,6 +41,15 @@ internal sealed record KeptCompilationFacts(
 
     // What edits since added to a hot-reload build's module; none where they may add nothing.
     public PatchLedger? PatchLedger { get; init; }
+
+    // The methods edited since the compile that analyzed the kept program, which still holds them as they were.
+    public ImmutableArray<EntityKey> EditedSince { get; init; } = [];
+
+    // The methods whose calls name a module to JSHost.ImportAsync, where the program names any.
+    public ImmutableArray<string> ModuleNamingMethods { get; init; } = [];
+
+    // What the build is told of the program, again by a compile served from this one.
+    public ImmutableArray<ProgramWarning> Warnings { get; init; } = [];
 
     // What the link needs of the native code the program calls and that calls it.
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
@@ -88,6 +98,7 @@ internal sealed record KeptCompilationFacts(
     {
         SlottedFunctions = result.SlottedFunctions,
         PatchLedger = result.PatchLedger,
+        Warnings = result.Warnings,
         NativeImports = result.NativeImports,
         NativeCallbackSupport = result.NativeCallbackSupport,
     };

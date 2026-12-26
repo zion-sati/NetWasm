@@ -21,7 +21,7 @@ internal sealed class MethodOutlineBuilder : IMethodOutlineBuilder
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(outline);
-        var regions = method.Body.ExceptionRegions;
+        var regions = method.Facts.ExceptionRegions;
         var built = ImmutableArray.CreateBuilder<StructuredExceptionGroup>(groups.Length);
         var ids = new HashSet<int>();
         foreach (var group in groups)

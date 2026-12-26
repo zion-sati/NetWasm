@@ -455,11 +455,16 @@ internal sealed class MethodAnalysisParts
         CallerViews);
 }
 
-/// <summary>An analyzer of single methods, and a planner of the sites of what it analyzed.</summary>
-internal sealed class StandaloneMethodAnalysis(EditedMethods.ISettledMethodAnalyzer analyzer, IAnalyzedSitePlanner sites)
+/// <summary>An analyzer of single methods, a planner of the sites of what it analyzed, and what fingerprints what they add.</summary>
+internal sealed class StandaloneMethodAnalysis(EditedMethods.ISettledMethodAnalyzer analyzer, IAnalyzedSitePlanner sites,
+    IMethodContributionFingerprinter fingerprints, IMethodContributionReader contributions, IReachableMethodAnalyzer methods)
 {
+    // Analyzes a body as it is given, without the reductions.
+    public IReachableMethodAnalyzer Methods { get; } = methods;
     public EditedMethods.ISettledMethodAnalyzer Analyzer { get; } = analyzer;
     public IAnalyzedSitePlanner Sites { get; } = sites;
+    public IMethodContributionFingerprinter Fingerprints { get; } = fingerprints;
+    public IMethodContributionReader Contributions { get; } = contributions;
 }
 
 internal interface IStandaloneMethodAnalyzerFactory
@@ -546,14 +551,17 @@ internal sealed class StandaloneMethodAnalyzerFactory(
         var reductions = EditedMethods.BodyReductionsFactory.Create(parts, metadata, typeRepository, fieldRepository, methodRepository,
             typeFinder, typeDefinitions, typeIdentities, implementedInterfaces, methodInstances, symbols, graphBuilders,
             optimizationSettings, intrinsics);
-        return new(EditedMethods.SettledMethodAnalyzerFactory.Create(parts.CreateAnalyzer(), sites, reductions,
-            optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
-                ? new OwnContributionReader()
-                : new ReceiverFlow.FlowContributionReader(parts.FlowFingerprints),
+        IMethodContributionReader contributions = optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
+            ? new OwnContributionReader()
+            : new ReceiverFlow.FlowContributionReader(parts.FlowFingerprints);
+        var methods = parts.CreateAnalyzer();
+        return new(EditedMethods.SettledMethodAnalyzerFactory.Create(methods, sites, reductions, contributions,
             new RuntimeAsync.VirtualDirectCalls.VirtualCallTargetFinder(parts.DelegateTypeRecognizer,
                 new RuntimeAsync.VirtualDirectCalls.DeclinableMethodProver(intrinsics)),
             new RuntimeAsync.VirtualDirectCalls.DeclineMethodFinder(typeFinder, methodRepository),
             optimizationSettings.ProgramTypes,
-            collectorHasGenerations ? new InstanceMethodReferenceReader(parts.Calls) : null), sites);
+            collectorHasGenerations ? new InstanceMethodReferenceReader(parts.Calls) : null), sites,
+            MethodContributionComposition.CreateFingerprinter(optimizationSettings.PatchAppends,
+                ReplaceableMethodClassifierFactory.Create(optimizationSettings.PatchableAssemblies), parts.CallerViews), contributions, methods);
     }
 }

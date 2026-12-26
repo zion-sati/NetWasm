@@ -6,10 +6,11 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
-using NetWasm.Compiler.Pipeline.HotReload;
-using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.StackTraces;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 
@@ -55,6 +56,9 @@ public sealed record ModuleCompilationResult(
 
     // Which hot-reload build the application module is, and which one the patch applies to; null in any other build.
     public HotReloadBuild? HotReloadBuild { get; init; }
+
+    // What the build was told of the program.
+    internal ImmutableArray<ProgramWarning> Warnings { get; init; } = [];
 
     internal PatchLedger? PatchLedger { get; init; }
 

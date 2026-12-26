@@ -173,7 +173,8 @@ internal sealed class ClosureReceiverFlowFactory(
             _first = null;
             _admissions = null;
         }
-        if (_first is null && _admissions is null)
+        _restart.Replays = _first is not null || _admissions is not null;
+        if (!_restart.Replays)
         {
             _memo = restarting && _memo is not null ? _memo : new ReceiverFlowSummaryMemo(verifies);
             return _first = new ClosureReceiverFlow(_services, ledger, entryPoint, exports, roots, policy,

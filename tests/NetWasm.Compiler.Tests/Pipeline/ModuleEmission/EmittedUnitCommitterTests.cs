@@ -11,6 +11,7 @@ public sealed class EmittedUnitCommitterTests
 {
     private readonly List<string> _steps = [];
     private readonly List<object?[]> _commits = [];
+    private readonly List<string> _invalidated = [];
     private Exception? _failure;
 
     [Fact]
@@ -35,6 +36,8 @@ public sealed class EmittedUnitCommitterTests
 
         Assert.Equal(committed ? ["emission unit commit"] : [], _steps);
         Assert.Equal(committed ? 1 : 0, _commits.Count);
+        // The compile kept is not read with other units, so it goes first.
+        Assert.Equal(committed ? [directory!] : [], _invalidated);
         if (committed) Assert.Equal((directory, units.Change), (_commits[0][0], _commits[0][1]));
         Assert.Null(units.Kept);
     }
@@ -59,11 +62,18 @@ public sealed class EmittedUnitCommitterTests
         Commit(units);
 
         Assert.Equal("No space left on device", units.KeepObstacle);
+        _commits.Clear();
         _failure = new InvalidOperationException("a defect");
         Assert.Throws<InvalidOperationException>(() => Commit(units));
     }
 
     private void Commit(CompiledUnitState? units) => new EmittedUnitCommitter(
+        EmissionFixtures.Fake<IUnitKeptCompileInvalidator>((_, arguments) =>
+        {
+            Assert.Empty(_commits);
+            _invalidated.Add((string)arguments[0]!);
+            return null;
+        }),
         EmissionFixtures.Fake<IUnitStoreCommitter>((_, arguments) =>
         {
             _commits.Add(arguments);

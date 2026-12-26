@@ -68,8 +68,9 @@ public sealed class RunningProgramAnalysisStageTests
 
     private static CompilationRun Run(params string[] assemblies) => StageFixtures.Run(EmissionFixtures.Options with { HotReloadAssemblies = [.. assemblies] });
 
-    private static CompilationPreparation Prepared(bool running) =>
-        StageFixtures.Prepared with { Running = running ? new([1], new(), null!, []) : null };
+    private static readonly RunningProgram Running = new([1], new(), null!, []);
+
+    private static CompilationPreparation Prepared(bool running) => StageFixtures.Prepared with { Running = running ? Running : null };
 
     private sealed class Parts(string? obstacle) : IFieldRepositoryFactory, ISuspensionCollector, IProgramObstacleFinder
     {
@@ -91,11 +92,12 @@ public sealed class RunningProgramAnalysisStageTests
             return Places;
         }
 
-        public string? Find(CompilationInputs running, ReachableProgram program)
+        public string? Find(RunningProgramEdit edit)
         {
             Asked++;
-            Assert.Same(StageFixtures.Inputs.Previous, running);
-            Assert.Same(Places, program.Suspensions);
+            Assert.Same(StageFixtures.Inputs.Previous, edit.Previous);
+            Assert.Same(Running, edit.Running);
+            Assert.Same(Places, edit.Program.Suspensions);
             return obstacle;
         }
     }

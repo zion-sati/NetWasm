@@ -642,6 +642,109 @@ public sealed class HotReloadPatchTests
     public void EveryBuildTakesTheEditsAfterIt(WasmTarget target) =>
         ReloadsUnderGcStress(target, Returning, ReturningSource, "Edit(int value)", stackTraces: true, fromLastCompile: false);
 
+    // Edits after which the program no longer makes objects of a class that inherits its finalizer, and then does again.
+    private static readonly string[] Inherited =
+    [
+        " => new Held(value).Side;" + Inherits,
+        " => value + 100;" + Inherits,
+        " { Func<int, int> add = x => x + 200; return add(value); }" + Inherits,
+        " => new Held(value).Side + 300;" + Inherits,
+    ];
+
+    private const string Inherits = "\n    private class Watched { private static int s_done; ~Watched() => s_done++; }\n    private sealed class Held(int side) : Watched { public int Side => side; }";
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayDropTheLastObjectOfAClassThatInheritsItsFinalizer(WasmTarget target) =>
+        ReloadsUnderGcStress(target, Inherited, ClosureSource.Replace("Edit(int value) => value;", "Edit(int value)" + Inherited[0], StringComparison.Ordinal), "Edit(int value)", fromLastCompile: false);
+
+    // The running program made its only object before the first edit, which is the one that loses it. Nothing makes one any more.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnInheritedFinalizerRunsForAnObjectMadeBeforeTheEdit(WasmTarget target)
+    {
+        string[] bodies =
+        [
+            " { s_held = new Held(value + 4); return s_done; }",
+            " { s_held = null; GC.Collect(); GC.WaitForPendingFinalizers(); return s_done + 100; }",
+            " => s_done + 200;",
+        ];
+        const string Source = """
+            using System;
+
+            public static class EntryPoint
+            {
+                private static int s_done;
+                private static Held s_held;
+
+                private class Watched(int weight) { ~Watched() => s_done += weight; }
+                private sealed class Held(int weight) : Watched(weight);
+
+                private static int Edit(int value) { s_held = new Held(value + 4); return s_done; }
+
+                public static int Run(int value) => Edit(value);
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var compiles = CompileEdits(assets, target, bodies, Source, "Edit(int value)", stackTraces: false, fromLastCompile: false);
+
+        Assert.Equal([0, 107, 207], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0],
+            [.. compiles[1..].Select(compile => compile.Patch!)], 3));
+    }
+
+    // The app has an array of Told<Mode> and the library makes one. An assembly's own reference to its enum says how the enum is stored
+    // and another's does not: the first compile meets the app's reference first and an edit the library's. The fields are where they were.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayMeetAnEqualTypeFromAnotherAssembly(WasmTarget target)
+    {
+        const string Library = """
+            namespace Library;
+
+            public enum Mode { Once, Always }
+
+            public class Told<T>(T from, T to) { public T From { get; } = from; public T To { get; } = to; }
+
+            public static class Teller
+            {
+                public static Told<Mode> Make(int value) => new(value > 0 ? Mode.Always : Mode.Once, Mode.Always);
+            }
+            """;
+        const string Source = """
+            using Library;
+
+            public static class EntryPoint
+            {
+                private static int Edit(int value) => value;
+
+                public static int Run(int value)
+                {
+                    var told = new Told<Mode>[1];
+                    told[0] = Teller.Make(value);
+                    return Edit(value) + (int)told[0].From * 10 + (int)told[0].To;
+                }
+            }
+            """;
+        string[] bodies =
+        [
+            " => value;",
+            " => new Added(value).Sum();\n    private sealed class Added(int value) { public int Sum() => value + 100; }",
+            " => new Added(value).Sum() + new Other().Sum();\n    private sealed class Added(int value) { public int Sum() => value + 100; }\n    private sealed class Other { public int Sum() => 100; }",
+        ];
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSource("Library", Library);
+        var memory = new UnitStoreMemory();
+        var compiles = bodies.Select(body => CompileProgram(assets.CompileSourceWithPortablePdb(Program, Edited(Source, "Edit(int value)", bodies, body), references: library),
+            assets, memory, target, references: [library])).ToArray();
+
+        Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
+        Assert.Equal([1, 101, 201], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0].Module,
+            [.. compiles[1..].Select(compile => compile.Module.Patch!)], 0));
+    }
+
     private const string ClosureSource = """
         using System;
 

@@ -55,6 +55,18 @@ public sealed class BuiltDefinitionReaderTests
         Assert.False(Read(Call(Int, Box(Int))).Contains(callee));
     }
 
+    // Once each, whichever way the parameter is handed over.
+    [Fact]
+    public void TheMethodsAParameterIsHandedToAreItsCallees()
+    {
+        var own = new CilOperand.MethodInstance(Instance(Definition(4, "Own"), Int, OfMethod));
+        var plain = new CilOperand.MethodInstance(Instance(Definition(5, "Plain"), Box(Int), Int));
+
+        Assert.Equal([Definition(3, "Callee").Key, Definition(4, "Own").Key],
+            Read(Call(Box(OfType)), Call(OfType), own, plain).Callees.Select(static callee => callee.Definition.Key));
+        Assert.Empty(Read(null).Callees);
+    }
+
     [Fact]
     public void AMethodWithoutCodeBuildsNone()
     {

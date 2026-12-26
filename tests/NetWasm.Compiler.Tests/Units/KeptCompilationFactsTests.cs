@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Wasm;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -31,6 +32,17 @@ public sealed class KeptCompilationFactsTests
         Assert.Equal([4, 7], read.SlottedFunctions);
         Assert.Empty(KeptCompilationFacts.Of("options", result).SlottedFunctions);
         Assert.Equal(64, KeptCompilationFacts.Of("options", result).StaticDataEnd);
+    }
+
+    // A compile served from the facts tells its build what this one told.
+    [Fact]
+    public void TheFactsKeepTheWarnings()
+    {
+        ProgramWarning warning = new(NetWasm.Compiler.Core.DiagnosticCode.MissingApi, "Unit.M()", "a member is missing");
+        var result = new ModuleCompilationResult([], null!, 64);
+
+        Assert.Equal([warning], Read(KeptCompilationFacts.Of("options", result with { Warnings = [warning] })).Warnings);
+        Assert.Empty(Read(KeptCompilationFacts.Of("options", result)).Warnings);
     }
 
     // The link of a compile served from the facts needs the native imports and the callback object again.

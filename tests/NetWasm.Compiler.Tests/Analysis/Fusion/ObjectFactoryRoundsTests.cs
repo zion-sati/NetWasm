@@ -55,6 +55,16 @@ public sealed class ObjectFactoryRoundsTests
         Assert.Equal(["fuse", "inline 2", "fuse", "inline 1", "fuse", "inline 0", "fuse"], _parts.Steps);
     }
 
+    // As the call that joins two conditions, which the second operator's body makes.
+    [Fact]
+    public void ACallAFusionBringsIsTriedNext()
+    {
+        _parts.BringsCalls = 1;
+
+        Assert.Equal("Return", Show(Inline(Code(2))));
+        Assert.Equal(["inline 1", "inline 1", "inline 0"], _parts.Steps.Where(static step => step != "fuse"));
+    }
+
     [Fact]
     public void ACallWhoseObjectStaysIsLeft()
     {
@@ -149,6 +159,9 @@ public sealed class ObjectFactoryRoundsTests
         // The constructor of an object the bodies a fusion inlines make.
         public MethodInstanceModel? Brings { get; set; }
 
+        // How many calls the bodies the first fusion inlines make.
+        public int BringsCalls { get; set; }
+
         // Whether a fusion takes the other calls out as well.
         public bool Clears { get; set; }
 
@@ -158,7 +171,9 @@ public sealed class ObjectFactoryRoundsTests
             if (!_made) return method.Body;
             _made = false;
             if (Brings is { } brought) return method.Body with { Instructions = Body(new CilBuilder().New(0, brought).Return()).Instructions };
-            return Clears ? Code(0) : method.Body with { Instructions = Code(method.Body.Instructions.Count(static instruction => instruction.Operation == CilOperation.Nop)).Instructions };
+            var calls = method.Body.Instructions.Count(static instruction => instruction.Operation == CilOperation.Nop) + BringsCalls;
+            BringsCalls = 0;
+            return Clears ? Code(0) : method.Body with { Instructions = Code(calls).Instructions };
         }
 
         // How many attempts leave the object before one takes it out.

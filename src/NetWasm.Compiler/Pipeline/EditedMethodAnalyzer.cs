@@ -39,6 +39,7 @@ internal sealed class EditedMethodAnalyzer(
             Written = [.. settled.Select(static method => method.Written)],
             Contributions = settled.ToImmutableDictionary(static method => method.Analysis.Method.CanonicalName,
                 static method => method.Contribution, StringComparer.Ordinal),
+            Reduced = [.. settled.Where(static method => method.IsReduced).Select(static method => method.Analysis.Method.CanonicalName)],
             Undecided = [.. settled.Where(static method => method.IsUndecided).Select(static method => method.Analysis.Method.CanonicalName)],
         };
     }

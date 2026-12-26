@@ -37,7 +37,7 @@ internal sealed class EditedMethodPatcher(
         ArgumentNullException.ThrowIfNull(written);
         ArgumentNullException.ThrowIfNull(metadata);
         var plans = kept.Plans;
-        if (!_facts.Derive(request, plans.Program, written, metadata).Holds(out var facts, out var differs))
+        if (!_facts.Derive(request, kept, written, metadata).Holds(out var facts, out var differs))
             return Blocked(differs);
         var analyzed = facts.Analyzed;
 

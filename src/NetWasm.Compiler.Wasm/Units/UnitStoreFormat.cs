@@ -12,9 +12,9 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// segments. Strings are UTF-16 so they are read as spans of char in place; a string or
 /// body reference packs {offset, length} into 64 bits.
 ///
-/// Segment: an 80-byte header (magic, version, kind, query count, then the offsets of the
+/// Segment: a 96-byte header (magic, version, kind, query count, then the offsets of the
 /// string table, its length in chars, the body blob, its length, the query table and the
-/// records, then the number count); the string table; the blob; queries of 48 bytes (kind u16, flags, pad, key ref,
+/// records, then the number count, and at 80 the ID of the compile that wrote it); the string table; the blob; queries of 48 bytes (kind u16, flags, pad, key ref,
 /// answer fingerprint, answer ref, first number i32, number count i32), then an open-addressing index of them by kind and
 /// key, 8-byte slots (the id plus 1, 0 for an empty slot, and the hash's upper half); the program's numbers in the answers,
 /// 12 bytes each (its place in the encoded answer or -1, its value, its kind; padded to 8); records. A record is 104 fixed bytes
@@ -31,9 +31,9 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// Then the ids of the queries the method's root-map analysis made (u32, padded to 8); the
 /// root map itself is a body-blob reference at 72, present when flag 4 is set.
 ///
-/// Manifest: a 32-byte header (magic, version, kind, segment count, unit count, slot
-/// count, next sequence); segments of 24 bytes (sequence, units when written, length, query
-/// count, number count or 0);
+/// Manifest: a 48-byte header (magic, version, kind, segment count, unit count, slot
+/// count, next sequence, and at 32 the ID of the compile that wrote it); segments of 40 bytes (sequence, units when written,
+/// length, query count, number count or 0, the ID in the segment);
 /// an open-addressing index of 16-byte slots (XXH3-64 of the identity's UTF-16 bytes,
 /// segment ordinal u16 with 0xFFFF for an empty slot, pad, record offset u32); then per
 /// segment a bit for each of its queries that a listed unit asks (padded to 8): the answers of
@@ -45,12 +45,15 @@ internal static class UnitStoreFormat
     public const uint Magic = 0x5554574E; // "NWTU"
     // Raised whenever the queries units record change, so older units, validated against
     // other queries or numbering them otherwise, are not restored.
-    public const int Version = 32;
+    public const int Version = 35;
     public const uint SegmentKind = 1;
     public const uint ManifestKind = 2;
-    public const int SegmentHeaderSize = 80;
-    public const int ManifestHeaderSize = 32;
-    public const int ManifestSegmentSize = 24;
+    public const int SegmentHeaderSize = 96;
+    public const int SegmentCompile = 80;
+    public const int ManifestHeaderSize = 48;
+    public const int ManifestCompile = 32;
+    public const int ManifestSegmentSize = 40;
+    public const int ManifestSegmentCompile = 24;
     public const int SlotSize = 16;
     public const int FixedRecordSize = 104;
     public const int RelocationSize = 16;

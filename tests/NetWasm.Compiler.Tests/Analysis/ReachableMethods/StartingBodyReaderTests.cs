@@ -65,6 +65,19 @@ public sealed class StartingBodyReaderTests
         Assert.Equal(rewritten.Instructions, starting.Body.Instructions);
     }
 
+    // The compile that settled on it optimized it as often as it needed.
+    [Fact]
+    public void ASettledBodyIsNotOptimizedAgain()
+    {
+        var settled = Straight(3);
+        _reoptimization.Result = true;
+
+        var starting = Create().Read(new ReachableMethodRequest(Method) { RewrittenBody = settled, IsSettled = true });
+
+        Assert.Same(settled, starting.Body);
+        Assert.False(starting.OptimizedAgain);
+    }
+
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {

@@ -7,6 +7,9 @@ using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.Warnings;
+using NetWasm.Compiler.Tests.Pipeline.KeptPrograms;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
@@ -16,7 +19,7 @@ public sealed class EditedMethodFactsDeriverTests
 {
     private static readonly EditedMethods Analyzed = EditedMethodFixtures.Edited();
     private static readonly WrittenMethods Written = EditedMethodFixtures.Written(Analyzed);
-    private static readonly UnitProgramFacts Program = EditedMethodFixtures.Program();
+    private static readonly KeptCompilation Kept = Requests.Kept();
     private static readonly EditedFlowCalls Calls = new([]);
     private static readonly EditedByRefEffects Effects = new(ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty);
 
@@ -41,7 +44,21 @@ public sealed class EditedMethodFactsDeriverTests
         Assert.Equal(expected, obstacle);
     }
 
-    // Asked last of the first four, and before the flow.
+    [Fact]
+    public void AModuleTheEditMayNameIsAnObstacle()
+    {
+        Assert.False(Derive(null, null, null, CutoffFinding<EditedFlowCalls>.Blocked("flow"), Effects, module: "module").Holds(out _, out var obstacle));
+        Assert.Equal("module", obstacle);
+    }
+
+    [Fact]
+    public void AWarningOfAnEditedMethodIsAnObstacle()
+    {
+        Assert.False(Derive(null, null, null, CutoffFinding<EditedFlowCalls>.Blocked("flow"), Effects, warning: "warned").Holds(out _, out var obstacle));
+        Assert.Equal("warned", obstacle);
+    }
+
+    // Asked last of the first five, and before the flow.
     [Theory]
     [InlineData(null, "Unit.M has code only a full compile decides")]
     [InlineData("evaluation", "evaluation")]
@@ -54,16 +71,16 @@ public sealed class EditedMethodFactsDeriverTests
     }
 
     private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, string? evaluation, CutoffFinding<EditedFlowCalls> flow,
-        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null) =>
-        new EditedMethodFactsDeriver(new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Pairer(flow), new Reader(effects))
-            .Derive(new(null!, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
+        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null, string? module = null, string? warning = null) =>
+        new EditedMethodFactsDeriver(new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Modules(module), new Warnings(warning), new Pairer(flow), new Reader(effects))
+            .Derive(new(EmissionFixtures.Options, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
                     new CompilationInputComparer(new AssemblyInputComparer()).Compare(CompilationInputs.Empty, CompilationInputs.Empty))),
-                Program, written ?? Written, EditedMethodFixtures.Metadata());
+                Kept, written ?? Written, EditedMethodFixtures.Metadata());
 
     private sealed class Contributions(string? obstacle, WrittenMethods asked) : IContributionObstacleFinder
     {
         public string? Find(WrittenMethods written, UnitProgramFacts program, CompilationInputObservation inputs,
-            ProgramMetadataServices metadata) => written == asked && program == Program ? obstacle : "given others";
+            ProgramMetadataServices metadata) => written == asked && program == Kept.Plans.Program ? obstacle : "given others";
     }
 
     private sealed class Reads(string? obstacle) : IFoldedReadObstacleFinder
@@ -74,6 +91,18 @@ public sealed class EditedMethodFactsDeriverTests
     private sealed class Evaluations(string? obstacle) : IEvaluatedMethodObstacleFinder
     {
         public string? Find(EditedMethods analyzed, IReadOnlySet<EntityKey> evaluated) => obstacle;
+    }
+
+    private sealed class Modules(string? obstacle) : IModuleImportObstacleFinder
+    {
+        public string? Find(EditedMethods analyzed, ImmutableArray<string> namingMethods) =>
+            namingMethods == Kept.Facts.ModuleNamingMethods ? obstacle : "given others";
+    }
+
+    private sealed class Warnings(string? obstacle) : IWarningObstacleFinder
+    {
+        public string? Find(EditedMethods analyzed, ImmutableArray<ProgramWarning> kept, ISymbolFormatter symbols, CompilationPreparation preparation) =>
+            kept == Kept.Facts.Warnings ? obstacle : "given others";
     }
 
     private sealed class Pairer(CutoffFinding<EditedFlowCalls> finding) : IEditedFlowCallPairer

@@ -14,13 +14,15 @@ internal interface ICorpusCompilationCellsSelector
 // NETWASM_CORPUS_BACKEND=linked runs every executed fixture on the linked
 // runtime in place of the cells it selects; with NETWASM_CORPUS_GC_STRESS=1 that
 // sweeps the corpus for references a collection frees while they are in use.
-internal sealed record CorpusBackendOverride(CorpusExecutionBackend? Backend)
+// It runs wasm32 alone, whatever a test's cell is called; linked64 runs wasm64.
+internal sealed record CorpusBackendOverride(CorpusExecutionBackend? Backend, WasmTarget Target = WasmTarget.Wasm32)
 {
     public static CorpusBackendOverride Parse(string? value) => value switch
     {
         null or "" => new(Backend: null),
         "linked" => new(CorpusExecutionBackend.Linked),
-        _ => throw new InvalidOperationException("NETWASM_CORPUS_BACKEND must be linked when it is set"),
+        "linked64" => new(CorpusExecutionBackend.Linked, WasmTarget.Wasm64),
+        _ => throw new InvalidOperationException("NETWASM_CORPUS_BACKEND must be linked or linked64 when it is set"),
     };
 }
 
@@ -33,7 +35,7 @@ internal sealed class CorpusCompilationCellsSelector(
         ArgumentNullException.ThrowIfNull(compilation);
         if (backend.Backend == CorpusExecutionBackend.Linked)
         {
-            return [new(compilation.Profile, WasmTarget.Wasm32, CorpusWasmForm.Direct, CorpusExecutionBackend.Linked)];
+            return [new(compilation.Profile, backend.Target, CorpusWasmForm.Direct, CorpusExecutionBackend.Linked)];
         }
         if (compilation.Fixture.Matrix is not { } selection)
         {

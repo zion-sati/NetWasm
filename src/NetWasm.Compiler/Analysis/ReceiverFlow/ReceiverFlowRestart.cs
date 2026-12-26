@@ -21,6 +21,9 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 internal sealed class ReceiverFlowRestart
 {
     public bool Requested { get; set; }
+
+    // Whether the last closure build replayed an earlier one's receivers. The closure flow's factory sets it for each build.
+    public bool Replays { get; set; }
 }
 
 // A reduction that reaches receivers the first build's flow never saw, or whose gain is that fewer are left: when it

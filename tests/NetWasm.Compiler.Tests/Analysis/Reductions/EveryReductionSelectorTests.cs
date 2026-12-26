@@ -8,8 +8,8 @@ namespace NetWasm.Compiler.Tests.Analysis.Reductions;
 
 public sealed class EveryReductionSelectorTests
 {
-    private static readonly IReachableProgramReducer Every = new ReachableProgramReductionChain([], []);
-    private static readonly IReachableProgramReducer Cuts = new ReachableProgramReductionChain([], []);
+    private static readonly IReachableProgramReducer Every = new ReachableProgramReductionChain(new NewReferenceDetector(), [], []);
+    private static readonly IReachableProgramReducer Cuts = new ReachableProgramReductionChain(new NewReferenceDetector(), [], []);
 
     [Fact]
     public void RunsEveryReduction() => Assert.Same(Every, new EveryReductionSelector().Select(Every, Cuts));

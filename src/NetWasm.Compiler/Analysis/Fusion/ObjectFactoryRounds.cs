@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 
 // The fusions, then those of objects that a called method makes, as an operator called on its source: its body is in the
 // caller only while the objects are tried, and stays there only if each of them went. Each group of calls is tried once,
-// from the last one back: what a fusion changes comes after the calls still to be tried, so they keep their places.
+// from the last one back: what a fusion changes comes after the calls still to be tried, so they keep their places. The
+// calls a fusion brought are tried next: a second condition on a query is joined to the first in a call of the operator's own.
 internal sealed class ObjectFactoryRounds(
     IInliningRounds fusions,
     IObjectFactoryCallFinder factories,
@@ -40,12 +41,16 @@ internal sealed class ObjectFactoryRounds(
     {
         ArgumentNullException.ThrowIfNull(method);
         var body = _fusions.Inline(method);
-        var left = _factories.Find(body).Length;
+        var groups = _factories.Find(body);
+        var left = groups.Length;
         for (var tried = 0; tried < MaximumTries && left > 0; tried++)
         {
             left--;
-            var groups = _factories.Find(body);
-            if (left < groups.Length && Fused(method.Method, body, groups[left]) is { } fused) body = fused;
+            if (left >= groups.Length || Fused(method.Method, body, groups[left]) is not { } fused) continue;
+            var others = groups.Length - 1;
+            body = fused;
+            groups = _factories.Find(body);
+            left += Math.Max(0, groups.Length - others);
         }
 
         return body;

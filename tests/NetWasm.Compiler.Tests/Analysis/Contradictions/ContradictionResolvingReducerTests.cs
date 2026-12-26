@@ -55,16 +55,16 @@ public sealed class ContradictionResolvingReducerTests
     }
 
     [Fact]
-    public void ACutThatFindsNothingFailsWithTheFirstOfWhatWasFound()
+    public void ACutThatFindsNothingLeavesTheFirstOfWhatWasFound()
     {
         var reducer = new ContradictionResolvingReducer(new Changing("round"), _pending, EmptyProgramReducer.Instance);
         _recorder.Record("the second by its text");
         _recorder.Record("the first by its text");
         _recorder.Record("the third by its text");
 
-        var failure = Assert.Throws<CompilerException>(() => reducer.Reduce(Program(), ReachabilityRoots.Empty));
+        Assert.Empty(reducer.Reduce(Program(), ReachabilityRoots.Empty));
 
-        Assert.Equal(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "the first by its text"), failure.Diagnostic);
+        Assert.Equal("the first by its text", _pending.Text);
     }
 
     [Fact]

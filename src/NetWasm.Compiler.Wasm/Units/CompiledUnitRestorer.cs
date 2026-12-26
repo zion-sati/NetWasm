@@ -150,8 +150,11 @@ internal sealed class CompiledUnitRestorer(
         ref UnitQueryArguments? arguments)
     {
         var query = segment.Query(id);
+        var body = state.Inputs.Bodies[identity];
+        // What a call names is its own body's, which is as the last compile kept it.
+        if (query.Kind == UnitQueryKind.ManagedCallSite && !body.WasRead) return UnitQueryMarks.Valid;
         var key = query.Key.ToString();
-        arguments ??= UnitQueryArguments.Of(state.Inputs.Bodies[identity]);
+        arguments ??= UnitQueryArguments.Of(body);
         var answer = replayer.Replay(query.Kind, key, arguments, target);
         if (answer.Status == UnitQueryStatus.Unbuildable && state.Program is { } program)
             answer = replayer.Replay(query.Kind, key, arguments.Before(program.Value), target);

@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Pipeline.Stages;
+using NetWasm.Compiler.Pipeline.Warnings;
 
 namespace NetWasm.Compiler.Pipeline;
 
@@ -30,6 +33,8 @@ internal sealed class CompilationPipelineExecutor(
     ICompilerSuccessDiagnosticArtifactWriter successArtifacts,
     ICompilationResultStage results,
     ICompilationKeeper keeper,
+    IProgramWarningCollector warnings,
+    IProgramWarningReporter warningReports,
     ICompilationFailureReporter failures,
     ICompilationStageStarter stages,
     ICompilationRunCounter counter) : ICompilationPipelineExecutor
@@ -62,6 +67,8 @@ internal sealed class CompilationPipelineExecutor(
         successArtifacts ?? throw new ArgumentNullException(nameof(successArtifacts));
     private readonly ICompilationResultStage _results = results ?? throw new ArgumentNullException(nameof(results));
     private readonly ICompilationKeeper _keeper = keeper ?? throw new ArgumentNullException(nameof(keeper));
+    private readonly IProgramWarningCollector _warnings = warnings ?? throw new ArgumentNullException(nameof(warnings));
+    private readonly IProgramWarningReporter _warningReports = warningReports ?? throw new ArgumentNullException(nameof(warningReports));
     private readonly ICompilationFailureReporter _failures = failures ?? throw new ArgumentNullException(nameof(failures));
     private readonly ICompilationStageStarter _stages = stages ?? throw new ArgumentNullException(nameof(stages));
     private readonly ICompilationRunCounter _counter = counter ?? throw new ArgumentNullException(nameof(counter));
@@ -100,6 +107,7 @@ internal sealed class CompilationPipelineExecutor(
                     var served = _earlyCutoff.Emit(new(options, metadata.Snapshot, prepared, changed));
                     if (_patched.Keep(options, metadata.Snapshot, changed, served) is { } module)
                     {
+                        _warningReports.Report(module.Warnings);
                         _counter.Count(run, "moduleBytes", module.ApplicationModule.Length);
                         _successArtifacts.WriteSuccess(options);
                         _progress.Report(CompilerProgressStage.Complete);
@@ -150,8 +158,28 @@ internal sealed class CompilationPipelineExecutor(
     private CompilationOutcome Compile(CompilationRun run, ProgramMetadata metadata, CompilationPreparation prepared,
         EarlyCutoffEmission? declined)
     {
+        try
+        {
+            return CompileProgram(run, metadata, prepared, declined);
+        }
+        // An error is reported as a whole analysis finds it.
+        catch (CompilerException error) when (run.StartsFromKeptProgram)
+        {
+            run.StartsFromKeptProgram = false;
+            run.AnalyzesEveryMethod = true;
+            run.AnalysisAccount = $"analysis: every method ({error.Message})\n";
+            return CompileProgram(run, metadata, prepared, declined);
+        }
+    }
+
+    private CompilationOutcome CompileProgram(CompilationRun run, ProgramMetadata metadata, CompilationPreparation prepared,
+        EarlyCutoffEmission? declined)
+    {
         var options = run.Options;
         var analyzed = _analysis.Analyze(run, metadata, prepared);
+        var warnings = _warnings.Collect(analyzed.Program, metadata.Symbols, prepared);
+        // A compile that starts from the kept program may start over, so it tells of them once nothing more can fail.
+        if (!run.StartsFromKeptProgram) _warningReports.Report(warnings);
         var layouts = _layouts.Compile(run, metadata.Snapshot, analyzed.Program);
         _stages.Start(run, "root maps", CompilerMetricStage.RootMaps);
         // Verification proves the early cutoff too: where it applies, it patches the
@@ -169,12 +197,17 @@ internal sealed class CompilationPipelineExecutor(
         var emitted = _emission.Emit(run, metadata, prepared, analyzed with { Program = program }, layouts, units, cutoff);
         _reports.Write(run, metadata.Snapshot, program, emitted.Emission, layouts, prepared.Entry.EntryPoint);
         var manifest = _interopManifests.Build(run, program, prepared, layouts, emitted.Emission);
+        if (run.StartsFromKeptProgram) _warningReports.Report(warnings);
         _successArtifacts.WriteSuccess(options);
         _progress.Report(CompilerProgressStage.Complete);
         var result = _results.Project(run, program, layouts, emitted, manifest);
-        var module = ModuleCompilationResult.Of(result) with { RestartReason = cutoff?.RestartReason ?? emitted.Emission.Placement.RestartReason };
-        _keeper.Keep(options, metadata.Inputs, cutoff is null ? null : cutoff with { Account = cutoff.Account + emitted.Emission.Placement.Account },
-            units, program, module, emitted.Emission.TypeSymbols);
+        var module = ModuleCompilationResult.Of(result) with
+        {
+            RestartReason = cutoff?.RestartReason ?? emitted.Emission.Placement.RestartReason,
+            Warnings = warnings,
+        };
+        _keeper.Keep(options, metadata.Inputs is { } observed ? observed with { Report = observed.Report + run.AnalysisAccount } : null, cutoff is null ? null : cutoff with { Account = cutoff.Account + emitted.Emission.Placement.Account },
+            units, program, module, emitted.Emission);
         // The entry point's row in the image the build has now, which the kept compile knows by the running program's token.
         return new CompilationOutcome(result, module.EntryPointToken is { } token
             ? module with { EntryPointToken = metadata.Snapshot.EntryAssemblyTokens.InImage(token) }

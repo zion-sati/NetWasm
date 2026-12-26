@@ -57,9 +57,11 @@ internal sealed class CompilerComplexityMetricsCollector(
         var emissionsByIdentity = emissions.ToImmutableDictionary(
             emission => emission.Identity,
             StringComparer.Ordinal);
-        // Each method is measured on its own, on all cores.
-        var ordinary = program.Methods.ToArray();
+        // Each method is measured on its own, on all cores. One whose body this compile did not read keeps the last
+        // compile's code, which was measured when it was compiled.
+        var ordinary = program.Methods.Where(static pair => pair.Value.WasRead).ToArray();
         var constructed = program.ConstructedMethods
+            .Where(static pair => pair.Value.WasRead)
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .ToArray();
         var methods = OrderedParallel.Map(ordinary.Length + constructed.Length, index => index < ordinary.Length

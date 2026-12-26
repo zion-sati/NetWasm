@@ -10,6 +10,7 @@ using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Validation;
 
@@ -29,7 +30,7 @@ public sealed class CompilationAnalysisBuilderTests
     [Fact]
     public void ReportsOnAndValidatesTheReachedProgramBeforeItIsProven()
     {
-        var preparation = Preparation(options: EmissionFixtures.Options, javaScriptAsError: true);
+        var preparation = Preparation(options: EmissionFixtures.Options);
 
         var analysis = Builder().Analyze(EmissionFixtures.Snapshot, preparation);
 
@@ -39,9 +40,7 @@ public sealed class CompilationAnalysisBuilderTests
                 typeof(IProgramReachabilityBuilder), typeof(ICompilerReceiverFlowReportWriter), typeof(ICompilerValueSetReportWriter),
                 typeof(IReachabilityInvariantValidator), typeof(IPlainCoreModuleValidator), typeof(IComponentReachabilityValidator),
                 typeof(IFieldAttributeDescriptorReaderFactory), typeof(IJsonEnumMemberNameValidator),
-                typeof(IUnlinkedNativeImportReporter), typeof(IMissingMemberReporter), typeof(IJavaScriptHostRequirementReporter),
-                typeof(IUnplannedAttributeQueryReporter), typeof(IGenericRecursionReporter),
-                typeof(IUndefinedUnsafeAccessorReporter), typeof(IUntypedDelegateMarshallingReporter), typeof(IReceiverProverFactory), typeof(IReceiverProver),
+                typeof(IJavaScriptHostRequirementValidator), typeof(IReceiverProverFactory), typeof(IReceiverProver),
             ],
             _capabilities.Calls.Select(call => call.Capability));
         Assert.Equal([EmissionFixtures.Snapshot, preparation, null], _capabilities.ArgumentsOf<IProgramReachabilityBuilder>());
@@ -49,8 +48,7 @@ public sealed class CompilationAnalysisBuilderTests
         Assert.Equal([EmissionFixtures.Options, Reached.ValueSets], _capabilities.ArgumentsOf<ICompilerValueSetReportWriter>());
         foreach (var call in _capabilities.Calls.Skip(3).Where(call => !call.Capability.Name.EndsWith("Factory", StringComparison.Ordinal)))
             Assert.Contains(Reached, call.Arguments);
-        var javaScript = _capabilities.ArgumentsOf<IJavaScriptHostRequirementReporter>();
-        Assert.Equal([preparation.World.JavaScriptHost, true], javaScript[2..]);
+        Assert.Same(preparation, _capabilities.ArgumentsOf<IJavaScriptHostRequirementValidator>()[2]);
     }
 
     // Without options there is no artifact directory to write a report to.
@@ -93,14 +91,13 @@ public sealed class CompilationAnalysisBuilderTests
     }
 
     private static CompilationPreparation Preparation(CompilerOptions? options = null, WasmOptimizationSettings? settings = null,
-        bool javaScriptAsError = false, bool generations = false)
+        bool generations = false)
     {
         var program = EmissionFixtures.Preparation(Reached, settings);
         return new(program.ComponentContract, program.Entry, program.Exports, program.ReachabilityRoots,
             program.EntryPointArgumentFactory, program.EntryPointExit, program.OptimizationSettings, program.World)
         {
             Options = options,
-            JavaScriptInteropAsError = javaScriptAsError,
             CollectorHasGenerations = generations,
         };
     }
@@ -114,13 +111,7 @@ public sealed class CompilationAnalysisBuilderTests
         _capabilities.Of<IComponentReachabilityValidator>(),
         _capabilities.Of<IPlainCoreModuleValidator>(),
         _capabilities.Of<IReceiverProverFactory>(_capabilities.Of<IReceiverProver>(NonNull)),
-        _capabilities.Of<IUnlinkedNativeImportReporter>(),
-        _capabilities.Of<IMissingMemberReporter>(),
-        _capabilities.Of<IJavaScriptHostRequirementReporter>(),
-        _capabilities.Of<IUnplannedAttributeQueryReporter>(),
-        _capabilities.Of<IGenericRecursionReporter>(),
-        _capabilities.Of<IUndefinedUnsafeAccessorReporter>(),
-        _capabilities.Of<IUntypedDelegateMarshallingReporter>(),
+        _capabilities.Of<IJavaScriptHostRequirementValidator>(),
         _capabilities.Of<IYoungConstructorProverFactory>(_capabilities.Of<IYoungConstructorProver>(Young)),
         _capabilities.Of<ICompilerReceiverFlowReportWriter>(),
         _capabilities.Of<ICompilerValueSetReportWriter>(),

@@ -110,7 +110,7 @@ internal sealed class HostInteropManifestBuilder(
             Callbacks = callbacks,
             WitImports = witImports,
             ImportModules = [.. importModules.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            ModuleImports = _moduleImports.Find(program),
+            ModuleImports = _moduleImports.Find(program).Imports,
         };
     }
 

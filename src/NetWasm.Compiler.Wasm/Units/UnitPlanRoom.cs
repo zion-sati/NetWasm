@@ -8,7 +8,7 @@ using System.Collections.Generic;
 namespace NetWasm.Compiler.Wasm.Units;
 
 // Moves what was written into pieces, so no array holds all of a large program's plans, and refuses plans past the policy's size.
-internal sealed class UnitPlanRoom(IUnitPlanSizePolicy sizes) : IUnitWriterRoom
+internal sealed class UnitPlanRoom(IUnitPlanSizePolicy sizes) : IUnitWriterRoom, IUnitWrittenPieces
 {
     internal const int PieceLength = 1 << 20;
 
@@ -16,8 +16,7 @@ internal sealed class UnitPlanRoom(IUnitPlanSizePolicy sizes) : IUnitWriterRoom
     private readonly List<ReadOnlyMemory<byte>> _pieces = [];
     private long _length;
 
-    // What was taken so far, in order.
-    internal IReadOnlyList<ReadOnlyMemory<byte>> Pieces => _pieces;
+    public IReadOnlyList<ReadOnlyMemory<byte>> Pieces => _pieces;
 
     public void Make(ArrayBufferWriter<byte> written)
     {

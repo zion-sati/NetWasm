@@ -70,6 +70,40 @@ public sealed class CompilerComplexityMetricsCollectorTests
             report.TotalWasmBodyBytes);
     }
 
+    // Reading a body analyzes it, and its code was measured when it was compiled.
+    [Fact]
+    public void AMethodWhoseBodyWasNotReadIsNotMeasured()
+    {
+        using var context = CompilerInvariantTestContext.Create();
+        var program = context.Result.Program;
+        var lowering = ValidationTestData.Lower(program);
+
+        static ManagedMethodBody Unread(ManagedMethodBody body) => ManagedMethodBody.From(body.Method, new UnreadBody());
+        var report = CreateCollector().Collect(
+            MetadataCompilationTestActors.Symbols(context.Metadata.Snapshot),
+            program with
+            {
+                Methods = ProgramCollections.Adopt(program.Methods.ToDictionary(static pair => pair.Key, static pair => Unread(pair.Value))),
+                ConstructedMethods = ProgramCollections.Adopt(program.ConstructedMethods.ToDictionary(static pair => pair.Key, static pair => Unread(pair.Value))),
+            },
+            lowering,
+            []);
+
+        Assert.Empty(report.Methods);
+        Assert.Equal(0, report.TotalCilInstructions);
+    }
+
+    private sealed class UnreadBody : IMethodBodySource
+    {
+        public ValidatedControlFlowGraph ControlFlow => throw new InvalidOperationException("The body was read.");
+
+        public MethodBodyFacts Facts { get; } = new([], [], []);
+
+        public CilMethodBody Settled => throw new InvalidOperationException("The body was read.");
+
+        public bool WasRead => false;
+    }
+
     [Fact]
     public void RejectsMissingOrUninitializedEmissionMeasurements()
     {

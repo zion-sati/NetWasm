@@ -72,6 +72,6 @@ public sealed class GrownCopyDetectorTests
     {
         public BuiltDefinitions Read(MethodInstanceModel method) => new(
             ImmutableHashSet<CliTypeIdentity>.Empty,
-            builders.Contains(method) ? [Depth.Key] : ImmutableHashSet<EntityKey>.Empty);
+            builders.Contains(method) ? [Depth.Key] : ImmutableHashSet<EntityKey>.Empty, []);
     }
 }
