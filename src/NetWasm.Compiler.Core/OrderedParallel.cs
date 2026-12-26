@@ -52,7 +52,7 @@ public static class OrderedParallel
         var block = Math.Max(1, count / (threads * 8));
         var next = 0;
         // Large-stack threads, one per core: a check recurses as deep as the method it checks nests.
-        LargeStackWorkRunner.Shared.Run(threads, _ =>
+        LargeStackWorkRunnerFactory.Shared.Run(threads, _ =>
         {
             for (var start = Interlocked.Add(ref next, block) - block; start < count;
                  start = Interlocked.Add(ref next, block) - block)

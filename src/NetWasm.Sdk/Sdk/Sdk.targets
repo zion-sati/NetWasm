@@ -105,8 +105,11 @@
     <NetWasmDebugInfo Condition="'$(NetWasmDebugInfo)' == ''">false</NetWasmDebugInfo>
     <!-- Runtime async: Roslyn compiles async methods to runtime-async IL (no state machine per method), which NetWasm
          lowers onto CoreLib's RuntimeAsync, as CoreLib's own are. It runs as fast as state machines or faster and is
-         smaller, so every project takes it; .NET 10's compiler emits it too. Features the project sets are kept. -->
-    <Features>$(Features);runtime-async=on</Features>
+         smaller, so every project takes it; .NET 10's compiler emits it too. SDK 10.0.303's leaves the mark of a runtime
+         async method off a partial one, whose IL is then invalid: there, async methods compile to state machines.
+         Features the project sets are kept. -->
+    <_NetWasmRuntimeAsync Condition="'$(NETCoreSdkVersion)' == '' OR $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0.400'))">true</_NetWasmRuntimeAsync>
+    <Features Condition="'$(_NetWasmRuntimeAsync)' == 'true'">$(Features);runtime-async=on</Features>
     <!-- Raw mode emits core and materialized runtime modules while leaving
          componentization to an external linker or qualification harness. -->
     <NetWasmRawWasm Condition="'$(NetWasmRawWasm)' == ''">false</NetWasmRawWasm>

@@ -25,7 +25,7 @@ public sealed class BodyWindowEmitterTests
         var bodies = Enumerable.Range(0, count).Select(static _ => BatchFixtures.Emission([0x0B])).ToArray();
         var alongside = 0;
 
-        new BodyWindowEmitter(workers, LargeStackWorkRunner.Shared).Emit(window, (worker, index) =>
+        new BodyWindowEmitter(workers, LargeStackWorkRunnerFactory.Shared).Emit(window, (worker, index) =>
         {
             Assert.Null(Interlocked.Exchange(ref emitters[index - 10], worker));
             return bodies[index - 10];
@@ -45,7 +45,7 @@ public sealed class BodyWindowEmitterTests
         var caller = Environment.CurrentManagedThreadId;
         var events = new List<string>();
 
-        new BodyWindowEmitter([BatchFixtures.Worker()], LargeStackWorkRunner.Shared).Emit(new EmittedWindow(0, 2), (_, index) =>
+        new BodyWindowEmitter([BatchFixtures.Worker()], LargeStackWorkRunnerFactory.Shared).Emit(new EmittedWindow(0, 2), (_, index) =>
         {
             Assert.Equal(caller, Environment.CurrentManagedThreadId);
             events.Add($"emit {index}");
@@ -61,7 +61,7 @@ public sealed class BodyWindowEmitterTests
     {
         var window = new EmittedWindow(0, 3);
 
-        new BodyWindowEmitter([BatchFixtures.Worker()], LargeStackWorkRunner.Shared).Emit(window, (_, index) =>
+        new BodyWindowEmitter([BatchFixtures.Worker()], LargeStackWorkRunnerFactory.Shared).Emit(window, (_, index) =>
             index == 1 ? throw new InvalidOperationException("body 1") : BatchFixtures.Emission([0x0B]), alongside: null);
 
         Assert.Equal("body 1", window.Failures[1]!.SourceException.Message);
@@ -74,7 +74,7 @@ public sealed class BodyWindowEmitterTests
     public void AFailureOfTheWorkAlongsideIsThrown()
     {
         var failure = Assert.Throws<InvalidOperationException>(() =>
-            new BodyWindowEmitter([BatchFixtures.Worker(), BatchFixtures.Worker()], LargeStackWorkRunner.Shared).Emit(new EmittedWindow(0, 4),
+            new BodyWindowEmitter([BatchFixtures.Worker(), BatchFixtures.Worker()], LargeStackWorkRunnerFactory.Shared).Emit(new EmittedWindow(0, 4),
                 static (_, _) => null!, static () => throw new InvalidOperationException("alongside")));
 
         Assert.Equal("alongside", failure.Message);
@@ -83,7 +83,7 @@ public sealed class BodyWindowEmitterTests
     [Fact]
     public void AWindowAndItsEmissionAreRequired()
     {
-        var emitter = new BodyWindowEmitter([], LargeStackWorkRunner.Shared);
+        var emitter = new BodyWindowEmitter([], LargeStackWorkRunnerFactory.Shared);
 
         Assert.Throws<ArgumentNullException>("window", () => emitter.Emit(null!, null!, null));
         Assert.Throws<ArgumentNullException>("emit", () => emitter.Emit(new EmittedWindow(0, 1), null!, null));

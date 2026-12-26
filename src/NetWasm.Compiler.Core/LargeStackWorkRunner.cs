@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 
@@ -20,25 +21,23 @@ namespace NetWasm.Compiler.Core;
 /// as a test host runs them, share them, so their working sets do not all grow at once. A large-stack thread that
 /// runs work takes its own items too, so it never waits for a thread, only for items other threads are running;
 /// items therefore must not wait for each other. An idle thread blocks without running until there is work again.
+/// The threads live as long as the process, so neither they nor their queue keep anything of a call that has
+/// returned: its places no thread took leave the queue, and an idle thread's frames hold no work.
 /// </remarks>
-public sealed class LargeStackWorkRunner : ILargeStackWorkRunner
+public sealed class LargeStackWorkRunner(ILargeStackThreadStarter threadStarter) : ILargeStackWorkRunner
 {
-    public const int StackSize = 256 * 1024 * 1024;
-
     // About as long as the thread pool's workers spin for work before they sleep.
     private const int SpinLimit = 50;
     // As many threads as processors, and two on one processor, so a caller and one item can run side by side.
     private static readonly int MaximumThreads = Math.Max(2, Environment.ProcessorCount);
     // An object, not a Lock: waiting threads use Monitor.Wait and Monitor.Pulse on it.
     private readonly object _gate = new();
-    private readonly Queue<WorkItem> _pending = new();
-    // Guarded by the gate: threads started, threads waiting for work, and queued work no thread has taken.
+    private readonly LinkedList<Request> _requests = new();
+    private readonly ILargeStackThreadStarter _threadStarter = threadStarter ?? throw new ArgumentNullException(nameof(threadStarter));
+    // Guarded by the gate: threads started, threads waiting for work, and places of requests no thread has taken.
     private int _threads;
     private int _waiting;
     private int _queued;
-
-    /// <summary>The process's own threads, which every compilation in it shares.</summary>
-    public static LargeStackWorkRunner Shared { get; } = new();
 
     [ThreadStatic]
     private static bool t_largeStack;
@@ -57,50 +56,101 @@ public sealed class LargeStackWorkRunner : ILargeStackWorkRunner
 
         using var items = new IndexedItems(count, body);
         var participates = t_largeStack;
-        for (var helper = participates ? 1 : 0; helper < count; helper++)
+        var request = Ask(items, participates ? count - 1 : count);
+        try
         {
-            Enqueue(items.RunEach);
-        }
+            if (participates)
+            {
+                items.RunEach();
+            }
 
-        if (participates)
+            items.Wait();
+        }
+        finally
         {
-            items.RunEach();
+            Withdraw(request);
         }
-
-        items.Wait();
     }
 
-    // A queued item goes to a waiting thread, or to a new one while queued work outnumbers the waiting threads and
-    // fewer than the maximum have started; otherwise it waits for a thread to finish what it runs.
-    private void Enqueue(Action body)
+    // Asks for as many threads as there are places. Each place goes to a waiting thread, or to a new one while open
+    // places outnumber the waiting threads and fewer than the maximum have started; otherwise it waits for a thread
+    // to finish what it runs.
+    private LinkedListNode<Request>? Ask(IndexedItems items, int places)
     {
-        var item = new WorkItem(ExecutionContext.Capture(), body);
-        bool start;
+        if (places == 0)
+        {
+            return null;
+        }
+
+        var request = new LinkedListNode<Request>(new Request(ExecutionContext.Capture(), items, places));
+        int starting;
         lock (_gate)
         {
-            _pending.Enqueue(item);
-            _queued++;
-            start = _queued > _waiting && _threads < MaximumThreads;
-            if (start)
-            {
-                _threads++;
-            }
-            else
+            _requests.AddLast(request);
+            _queued += places;
+            starting = Math.Clamp(_queued - _waiting, 0, Math.Min(places, MaximumThreads - _threads));
+            _threads += starting;
+            for (var place = starting; place < places; place++)
             {
                 Monitor.Pulse(_gate);
             }
         }
 
-        if (start)
+        for (; starting > 0; starting--)
         {
-            // Unsafe: without the execution context of the call that starts it. Started with it, the thread would
-            // keep it, and the compilation it belongs to, for as long as the process runs, and hand it to work
-            // whose caller suppressed flow.
-            new Thread(Work, StackSize)
+            try
             {
-                IsBackground = true,
-                Name = "NetWasm compiler worker",
-            }.UnsafeStart();
+                _threadStarter.Start(Work);
+            }
+            catch (Exception failure) when (failure is OutOfMemoryException or ThreadStartException)
+            {
+                GoOnWithout(starting, failure);
+                break;
+            }
+        }
+
+        return request;
+    }
+
+    // The system has no room for these threads, which reserve much address space: the ones there are run the work. With
+    // none, nothing would ever run it, so every call that waits fails, also one that counted on these threads.
+    private void GoOnWithout(int threads, Exception failure)
+    {
+        Request[] abandoned;
+        lock (_gate)
+        {
+            _threads -= threads;
+            if (_threads != 0)
+            {
+                Monitor.PulseAll(_gate);
+                return;
+            }
+
+            abandoned = [.. _requests];
+            _requests.Clear();
+            _queued = 0;
+        }
+
+        foreach (var request in abandoned) request.Items.Fail(failure);
+    }
+
+    // The call returns, so the places no thread has taken have nothing left to run.
+    private void Withdraw(LinkedListNode<Request>? request)
+    {
+        if (request is null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (request.List is null)
+            {
+                return;
+            }
+
+            _requests.Remove(request);
+            _queued -= request.Value.Places;
         }
     }
 
@@ -112,17 +162,25 @@ public sealed class LargeStackWorkRunner : ILargeStackWorkRunner
         var empty = ExecutionContext.Capture()!;
         while (true)
         {
-            var item = Next();
-            ExecutionContext.Run(item.Context ?? empty, static state => ((Action)state!)(), item.Body);
+            RunNext(empty);
         }
     }
 
-    // The next queued item, waiting for one.
-    private WorkItem Next()
+    // A frame of its own for each piece of work: in the frame of the endless loop above, the last request would stay
+    // referenced for as long as the thread waits for another.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RunNext(ExecutionContext empty)
+    {
+        var request = Next();
+        ExecutionContext.Run(request.Context ?? empty, static state => ((IndexedItems)state!).RunEach(), request.Items);
+    }
+
+    // The first request with an open place, waiting for one.
+    private Request Next()
     {
         lock (_gate)
         {
-            if (_pending.Count != 0)
+            if (_requests.Count != 0)
             {
                 return Take();
             }
@@ -141,7 +199,7 @@ public sealed class LargeStackWorkRunner : ILargeStackWorkRunner
 
         lock (_gate)
         {
-            while (_pending.Count == 0)
+            while (_requests.Count == 0)
             {
                 Monitor.Wait(_gate);
             }
@@ -151,14 +209,29 @@ public sealed class LargeStackWorkRunner : ILargeStackWorkRunner
         }
     }
 
-    // Under the gate.
-    private WorkItem Take()
+    // Under the gate: takes a place of the first request, which leaves the queue with its last one.
+    private Request Take()
     {
+        var request = _requests.First!.Value;
         _queued--;
-        return _pending.Dequeue();
+        if (--request.Places == 0)
+        {
+            _requests.RemoveFirst();
+        }
+
+        return request;
     }
 
-    private readonly record struct WorkItem(ExecutionContext? Context, Action Body);
+    // What one call asks of the threads: its items, in its execution context, once for each place. The gate guards Places,
+    // the places no thread has taken.
+    private sealed class Request(ExecutionContext? context, IndexedItems items, int places)
+    {
+        internal ExecutionContext? Context { get; } = context;
+
+        internal IndexedItems Items { get; } = items;
+
+        internal int Places { get; set; } = places;
+    }
 
     // One Run's items: each runner takes the next index until none is left, so a helper that starts late finds
     // nothing and returns, touching only the index, never the disposed countdown.
@@ -168,13 +241,18 @@ public sealed class LargeStackWorkRunner : ILargeStackWorkRunner
         private readonly CountdownEvent _finished = new(count);
         private int _next = -1;
 
-        internal void RunEach()
+        internal void RunEach() => Finish(body);
+
+        // The items no thread has taken fail, for want of a thread to run them.
+        internal void Fail(Exception failure) => Finish(_ => ExceptionDispatchInfo.Throw(failure));
+
+        private void Finish(Action<int> action)
         {
             for (var index = Interlocked.Increment(ref _next); index < count; index = Interlocked.Increment(ref _next))
             {
                 try
                 {
-                    body(index);
+                    action(index);
                 }
 #pragma warning disable CA1031 // Rethrown by Wait, on the calling thread.
                 catch (Exception exception)

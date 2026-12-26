@@ -174,20 +174,23 @@ internal sealed class ManagedMethodOptimizerFactory(
             programInlining,
             protectedMethods == ProtectedMethodInliningPolicy.Enabled
                 ? new Inlining.ProtectedCallees.ProtectedCalleeClassifier() : null), inliningExcludedCallers);
+        var structFieldUses = StructFieldUseReaderFactory.Create(graphBuilder, calledMethods, fields, typeDefinitions);
+        var keptAddresses = new CalleeKeptAddressReader(new SpreadingAnswerReader<PassedAddress>(
+            new KeptArgumentReader(calleeBodies, intrinsics, structFieldUses, new ArgumentTypeReader())));
+        var passedAddresses = new PassedAddressResolver(keptAddresses,
+            CallAddressLifetimeReaderFactory.Create(calleeBodies, intrinsics, graphBuilder, stackValidator, calledMethods, fields, typeDefinitions));
         IManagedMethodInliner Inliner(IManagedInliningResolver resolver) => ManagedMethodInlinerFactory.Create(
             resolver,
             new TerminalContinuationInliningPlanner(
                 new TerminalCallSiteChecker(), new TerminalSuffixReader(), new SuffixBranchChecker()),
             joinedAddresses,
-            fields);
+            fields,
+            new HeldLocalFinder(structFieldUses, passedAddresses));
         var inliningResolver = Resolver(settings.ProtectedMethodInlining);
         var inliner = Inliner(inliningResolver);
         // A call the fusion planned is worth taking with its callee's protected regions, as a foreach's.
         var plannedResolver = new Inlining.ProtectedCallees.PlannedCallInliningResolver(
             Resolver(ProtectedMethodInliningPolicy.Enabled), inliningResolver);
-        var structFieldUses = StructFieldUseReaderFactory.Create(graphBuilder, calledMethods, fields, typeDefinitions);
-        var keptAddresses = new CalleeKeptAddressReader(new SpreadingAnswerReader<PassedAddress>(
-            new KeptArgumentReader(calleeBodies, intrinsics, structFieldUses, new ArgumentTypeReader())));
         var objects = Allocations.NonEscapingAllocationReplacerFactory.Create(graphBuilder, stackValidator, calleeBodies, keptAddresses,
             calledMethods, types, fields, typeDefinitions, finalizers, initializationTriggers, constantGetters,
             settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects);
@@ -336,8 +339,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls,
                         settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.OneCondition))),
             new LoopStoreForwarders(
-                LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, keptAddresses,
-                    CallAddressLifetimeReaderFactory.Create(calleeBodies, intrinsics, graphBuilder, stackValidator, calledMethods, fields, typeDefinitions),
+                LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, passedAddresses,
                     types, fields,
                     new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), handlerInstructions, skippableInstructions,
                     depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled),

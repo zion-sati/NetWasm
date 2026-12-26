@@ -3,12 +3,14 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.ValueSets;
 using NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 using NetWasm.Compiler.Analysis.ValueSets.FieldValues;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Tests.Analysis.Constants;
 
 namespace NetWasm.Compiler.Tests.Analysis.ValueSets;
 
@@ -94,9 +96,13 @@ internal static class ValueFlowFixtures
 
     public static CilInstruction With(CilOperation operation, CliTypeIdentity type) => new(0, 1, operation, new CilOperand.TypeIdentity(type));
 
-    public static ValueFlowSummarizerFactory Summarizers(ICalledMethodResolver? calls = null, int allowance = TrackedVariables.Allowance) =>
+    public static ValueFlowSummarizerFactory Summarizers(ICalledMethodResolver? calls = null, int allowance = TrackedVariables.Allowance,
+        IRuntimeIntrinsicRegistry? intrinsics = null) =>
         new(calls ?? new Calls(), new FieldReader(), new ArgumentTypeReader(), new Operands(), new SiteKeys(), new DelegateTypes(),
-            new LaterAnsweredQueryClassifier(new ProgramFacts()), new Definitions(), allowance);
+            new LaterAnsweredQueryClassifier(new ProgramFacts()), intrinsics ?? new NoIntrinsics(), new Definitions(), allowance);
+
+    public static RunningBodyClassifier RunningBodies(IRuntimeIntrinsicRegistry? intrinsics = null) =>
+        new(intrinsics ?? new NoIntrinsics(), new ProgramFacts(), new Markers(null));
 
     public static IValueFlowSummarizer Summarizer(bool followsReferences = false, params string[] dispatched) =>
         Summarizers().Create(Types(followsReferences), new Sites(dispatched), followsReferences);
@@ -110,7 +116,7 @@ internal static class ValueFlowFixtures
     {
         var graph = new ValueFlowGraph();
         foreach (var (node, values) in given) graph.Connect(ValueSource.Constant(values), node);
-        foreach (var edge in (summarizer ?? Summarizer()).Summarize(body).Blocks.SelectMany(static block => block.Edges)) Open(graph, edge, 0);
+        foreach (var edge in (summarizer ?? Summarizer()).Summarize(body).Blocks.SelectMany(static block => block.Parts).SelectMany(static part => part.Edges)) Open(graph, edge, 0);
         graph.Propagate();
         return graph;
     }
@@ -166,6 +172,15 @@ internal static class ValueFlowFixtures
     internal sealed class Sites(string[] dispatched) : IMembership<string>
     {
         public bool Contains(string item) => dispatched.Contains(item);
+    }
+
+    internal sealed class NoIntrinsics : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = default;
+            return false;
+        }
     }
 
     private sealed class NoTypes : ITypeRepository

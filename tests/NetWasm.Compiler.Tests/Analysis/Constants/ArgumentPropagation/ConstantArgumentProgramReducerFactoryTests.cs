@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Contradictions;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation;
 
@@ -21,7 +22,7 @@ public sealed class ConstantArgumentProgramReducerFactoryTests
         var actors = new Nothing();
 
         var reducer = ConstantArgumentProgramReducerFactory.Create(actors, actors, actors, new RewrittenAnalyzer(), new MethodFacts(),
-            new ReachingStores(StoredSlots.Arguments));
+            new ReachingStores(StoredSlots.Arguments), new RecordingContradictions());
 
         Assert.Empty(reducer.Reduce(ConstantArgumentProgramReducerTests.Program(Echo(1)), ReachabilityRoots.Empty));
     }

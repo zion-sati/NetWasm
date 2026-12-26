@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 using NetWasm.Compiler.Analysis.ValueSets.FieldValues;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
@@ -18,6 +19,7 @@ internal sealed class ValueFlowEngineFactory(
     ITypeDefinitionResolver typeDefinitions,
     IArgumentTypeReader arguments,
     IRuntimeIntrinsicRegistry intrinsics,
+    IRunningBodyClassifier runningBodies,
     IEntryCalledMethodClassifier entryCalled) : IValueFlowEngineFactory
 {
     private readonly IValueFlowSummarizerFactory _summarizers = summarizers ?? throw new ArgumentNullException(nameof(summarizers));
@@ -25,6 +27,7 @@ internal sealed class ValueFlowEngineFactory(
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly IArgumentTypeReader _arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IRunningBodyClassifier _runningBodies = runningBodies ?? throw new ArgumentNullException(nameof(runningBodies));
     private readonly IEntryCalledMethodClassifier _entryCalled = entryCalled ?? throw new ArgumentNullException(nameof(entryCalled));
 
     public IValueFlowEngine Create(IReceiverFlowProgramView view, TypesUsedWithoutIL withoutIL, IUnseenFieldValueReader unseenFields,
@@ -60,17 +63,17 @@ internal sealed class ValueFlowEngineFactory(
                         withoutIL.ReflectedStatics, classConstructors),
                     new RuntimeAsyncResultSeeder(unseen),
                     new ReceiverValueSeeder(_arguments, unseen),
+                    new EndingMethodSeeder(view.MethodBodies, _runningBodies, graph),
                 ],
                 classConstructors, unseen, code),
-            new BlockOpener(new FieldOpener(unseenFields, alwaysSet, awaited, graph), new EdgeOpener(graph), classConstructors, made,
+            new BlockOpener(new BlockPartOpener(new FieldOpener(unseenFields, alwaysSet, awaited, graph), new EdgeOpener(graph), classConstructors, made,
                 new Dictionary<ValueCallKind, ICallFollower>
                 {
                     [ValueCallKind.Direct] = new DirectCallFollower(code),
                     [ValueCallKind.Dispatch] = new DispatchedCallFollower(view.DispatchTargets, types, receivers,
                         new DispatchTargetConnector(types, _arguments, unseen, graph, code), graph),
                     [ValueCallKind.Escape] = new EscapedCallFollower(boundaries),
-                },
-                branches, code),
+                }), branches, graph, code),
             new UnsetFieldSeeder(awaited, graph), graph, code);
     }
 }

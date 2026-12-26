@@ -26,15 +26,16 @@ internal sealed class ValueSetRunReporter(IWithheldArmFinder arms) : IValueSetRu
     }
 
     private static long Count(ImmutableArray<ValueFlowMethod> methods, bool runs) => methods.Sum(method =>
-        method.Body.ControlFlow.Graph.Blocks.Where(block => method.Runs[block.Index] == runs)
-            .Sum(static block => (long)block.Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop)));
+        method.Body.ControlFlow.Graph.Blocks.Sum(block => (long)block.Instructions.Count(instruction =>
+            instruction.Operation != CilOperation.Nop && method.Reaches(block.Index, instruction.Offset) == runs)));
 
     // The integers' fields running code uses, and of the many reference fields those that are never anything but null.
     private static ImmutableArray<ValueSetField> Fields(ImmutableArray<ValueFlowMethod> methods, ValueFlowGraph graph)
     {
         var fields = new SortedDictionary<string, ValueNodeKey>(StringComparer.Ordinal);
-        foreach (var field in methods.SelectMany(static method => method.Summary.Blocks.Where((_, block) => method.Runs[block]))
-                     .SelectMany(static block => block.Fields))
+        foreach (var field in methods.SelectMany(static method => method.Summary.Blocks.SelectMany((block, index) =>
+                     block.Parts.Where(part => method.Runs[index] && (method.Waiting[index] is null ||
+                         part.Ending is { } ending && method.Reaches(index, ending.Offset))))).SelectMany(static part => part.Fields))
         {
             if (field.Definition.FieldType == CliValueKind.I4 || graph.Values(field.Node) == ValueSet.Zero)
                 fields.TryAdd($"{field.DeclaringType.CanonicalName}.{field.Definition.Name}", field.Node);

@@ -33,9 +33,9 @@ public sealed class ValueWalkTests
         _walk.Push(_walk.New(ValueSource.Unfollowed) with { Address = NodeOf(KindField) });
         _walk.Push(ValueSource.Object);
         _walk.Take();
-        Assert.Empty(_walk.Parts.Edges);
+        Assert.Empty(_walk.Facts.Edges);
         _walk.Take();
-        Assert.Equal(NodeOf(KindField), Assert.Single(_walk.Parts.Edges).Target);
+        Assert.Equal(NodeOf(KindField), Assert.Single(_walk.Facts.Edges).Target);
         Assert.Equal(0, _walk.Height);
     }
 
@@ -57,10 +57,10 @@ public sealed class ValueWalkTests
         var uses = new FieldUseRecorder(Types());
         Assert.True(uses.Record(_walk, Named(KindField)));
         Assert.False(uses.Record(_walk, Named(NumberField)));
-        Assert.Empty(_walk.Parts.StaticTypes);
+        Assert.Empty(_walk.Facts.StaticTypes);
         Assert.False(uses.Record(_walk, Named(Field(9, Leaf, "Count", Int, isStatic: true))));
-        Assert.Equal([Leaf], _walk.Parts.StaticTypes);
-        Assert.Equal([NodeOf(KindField)], _walk.Parts.Fields.Select(static field => field.Node));
+        Assert.Equal([Leaf], _walk.Facts.StaticTypes);
+        Assert.Equal([NodeOf(KindField)], _walk.Facts.Fields.Select(static field => field.Node));
     }
 
     [Fact]
@@ -99,8 +99,9 @@ public sealed class ValueWalkTests
         var (uses, passer) = (new FieldUseRecorder(types), new CallArgumentPasser(values));
         Assert.False(new NewObjectStep(new Calls(), passer).Apply(Op(CilOperation.NewObject), _walk));
         var invokes = new DelegateInvokeClassifier(new DelegateTypes());
+        var queries = new LaterAnsweredQueryClassifier(new ProgramFacts());
         Assert.False(new CallStep(new Calls(), passer, new SiteKeys(), Lookups.Of(new HashSet<string>()), new ReceiverReadingCallClassifier(), invokes,
-            new CallResultReader(types, invokes, new LaterAnsweredQueryClassifier(new ProgramFacts()))).Apply(Op(CilOperation.Call), _walk));
+            new CallEndReader(invokes, queries, new NoIntrinsics()), new CallResultReader(types, invokes, queries)).Apply(Op(CilOperation.Call), _walk));
         Assert.False(new FieldLoadStep(fields, uses).Apply(Op(CilOperation.LoadField), _walk));
         Assert.False(new FieldStoreStep(fields, uses, values).Apply(Op(CilOperation.StoreField), _walk));
         Assert.False(new FieldAddressStep(fields, uses).Apply(Op(CilOperation.LoadFieldAddress), _walk));

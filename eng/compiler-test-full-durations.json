@@ -4725,6 +4725,30 @@
       "cases": 2,
       "durationSeconds": 0.0086132
     },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ArgumentFactsTests.AValueWasSeenWhenItIsOneOfThoseSeenOrLessIsKnownOfIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.AcceptsWhatItNeedNotCheckOrWhatWasReliedOn": {
+      "cases": 1,
+      "durationSeconds": 0.032
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.AnObjectKnownLessOfIsNoOtherValueButOneOfAnotherClassIs": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.FollowsAForwardedParameterOnlyAFewLevelsAndSaysSoWhenNoCallPasses": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.NamesTheBodiesThatPassAValueNoSpecializationSaw": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.TellsOfEachParameterAndOfTheCallersThatPassWhatWasSeen": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.CallReachResolverTests.ReachesADirectCallsMethodAndAListedSitesTargetsOfTheSameArityOnce": {
       "cases": 1,
       "durationSeconds": 0.0212991
@@ -4732,6 +4756,14 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerFactoryTests.ComposesAReducerThatReducesAProgramWithNothingToPass": {
       "cases": 1,
       "durationSeconds": 0.078697
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.ACallFoundAfterASpecializationIsToldOfUntilItIsSettled": {
+      "cases": 1,
+      "durationSeconds": 0.063
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.ACallNoSpecializationSawIsToldOnlyOfTheProgramTheReductionBeganWith": {
+      "cases": 2,
+      "durationSeconds": 0.045
     },
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.RejectsMissingStepsAndInputs": {
       "cases": 1,
@@ -4773,18 +4805,6 @@
       "cases": 1,
       "durationSeconds": 0.003836
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests.AcceptsWhatItNeedNotCheckOrWhatWasReliedOn": {
-      "cases": 1,
-      "durationSeconds": 0.0024434
-    },
-    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests.FollowsAForwardedParameterOnlyAFewLevelsAndSaysSoWhenNoCallPasses": {
-      "cases": 1,
-      "durationSeconds": 0.0136029
-    },
-    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests.NamesTheBodiesThatPassAValueNoSpecializationSaw": {
-      "cases": 1,
-      "durationSeconds": 0.057467
-    },
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.EmptySpanReadFinderTests.AnswersAPropertyReadOfAnEmptySpan": {
       "cases": 2,
       "durationSeconds": 0.001915
@@ -4808,6 +4828,18 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.OpenMethodFinderTests.OpensWhatIsCalledOtherThanFromIlAndWhatASiteCannotFollow": {
       "cases": 1,
       "durationSeconds": 0.1411199
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterCallerReaderTests.AParameterPassedOnPassesWhatItsMethodIsPassed": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterCallerReaderTests.NamesWhoCallsTheMethodWithWhatWasCopiedIntoIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterCallerReaderTests.OneCallThatPassesAnotherValueOrNoneKnownIsEnough": {
+      "cases": 1,
+      "durationSeconds": 0.002
     },
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterInputSolverTests.GathersTheConstantsEachDirectCallPasses": {
       "cases": 1,
@@ -4908,6 +4940,14 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnseenSiteOpenerTests.OpensTheTargetsOfAnUnlistedDeclarationAndOfASiteNoCallReads": {
       "cases": 1,
       "durationSeconds": 0.0163547
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt": {
+      "cases": 6,
+      "durationSeconds": 0.042
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.AMethodNoCallReachesOrThatReliesOnNothingThereIsSettled": {
+      "cases": 1,
+      "durationSeconds": 0.005
     },
     "NetWasm.Compiler.Tests.Analysis.Constants.BaseTypeChainReaderTests.ACallerThatStopsEarlyResolvesNoFurther": {
       "cases": 1,
@@ -5209,6 +5249,10 @@
       "cases": 1,
       "durationSeconds": 0.0023898
     },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallASpecializationMadeFailsTheNextRoundUnlessItIsGone": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallNoSpecializationSawFailsTheCompile": {
       "cases": 3,
       "durationSeconds": 0.059304
@@ -5245,17 +5289,21 @@
       "cases": 2,
       "durationSeconds": 0.0448867
     },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads": {
+      "cases": 6,
+      "durationSeconds": 0.016
+    },
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AStoredParametersLoadsBeforeItsStoresReadTheConstant": {
       "cases": 3,
       "durationSeconds": 0.0654917
     },
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AStoredSpanParameterKeepsItsLengthReads": {
+      "cases": 1,
+      "durationSeconds": 0.005
+    },
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASwitchKeepsOnlyTheTestsOfValuesItsCallersPass": {
       "cases": 4,
       "durationSeconds": 0.0746029
-    },
-    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AnEmptySpanParameterAnswersItsLengthReads": {
-      "cases": 3,
-      "durationSeconds": 0.0095848
     },
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.DispatchedCallsReachTheTargetsTheirSiteLists": {
       "cases": 6,
@@ -6401,9 +6449,9 @@
       "cases": 1,
       "durationSeconds": 0.0179801
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AnObserverAfterTheFoldFailsTheCompile": {
+    "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AnObserverAfterTheFoldIsRecorded": {
       "cases": 1,
-      "durationSeconds": 0.0104429
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.TheDependenciesAreRequired": {
       "cases": 1,
@@ -7928,6 +7976,26 @@
     "NetWasm.Compiler.Tests.Analysis.ConstrainedMatcherTests.ADifferentStackKindParameterResultOrCountDoesNotMatchByStackKind": {
       "cases": 3,
       "durationSeconds": 0.0019913
+    },
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.ACutThatFindsNothingFailsWithTheFirstOfWhatWasFound": {
+      "cases": 1,
+      "durationSeconds": 0.029
+    },
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.ARoundThatContradictsNothingKeepsItsChanges": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.RejectsMissingArguments": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.WhatAReductionFoundIsCutInPlaceOfTheRoundsChanges": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.WhatTheBuildFoundIsCutBeforeAnyReductionRuns": {
+      "cases": 1,
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.ControlTargetFinderTests.ABodyWithNoBranchOrRegionHasNoEntry": {
       "cases": 1,
@@ -19797,9 +19865,9 @@
       "cases": 1,
       "durationSeconds": 0.0162861
     },
-    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyRewrittenAfterItsFoldKeepsTheFoldAndFailsOnceTheTypeCanBeMade": {
+    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyRewrittenAfterItsFoldKeepsTheFoldAndSaysSoOnceTheTypeCanBeMade": {
       "cases": 1,
-      "durationSeconds": 0.0077281
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyRewrittenAgainSinceTheLastBuildKeepsItsFold": {
       "cases": 1,
@@ -20033,9 +20101,9 @@
       "cases": 1,
       "durationSeconds": 0.0787172
     },
-    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABodyAReductionRewroteAfterItsFoldKeepsTheFoldAndFailsOnceTheTypeCanBeMade": {
+    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABodyAReductionRewroteAfterItsFoldKeepsTheFoldAndSaysSoOnceTheTypeCanBeMade": {
       "cases": 1,
-      "durationSeconds": 0.0105763
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABodyRewrittenBeforeTheBuildThatFoldedItKeepsNothing": {
       "cases": 1,
@@ -20388,6 +20456,18 @@
     "NetWasm.Compiler.Tests.Analysis.ValueFitProverTests.ConstructorRejectsMissingDependency": {
       "cases": 1,
       "durationSeconds": 0.000814
+    },
+    "NetWasm.Compiler.Tests.Analysis.ValueSets.Cuts.UncutArmFinderTests.AnArmThatLeadsToAStopIsNot": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.ValueSets.Cuts.UncutArmFinderTests.AnArmWithoutAStopIsKept": {
+      "cases": 1,
+      "durationSeconds": 0.06
+    },
+    "NetWasm.Compiler.Tests.Analysis.ValueSets.Cuts.UncutArmFinderTests.TheMethodIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.012
     },
     "NetWasm.Compiler.Tests.Analysis.ValueStartFinderTests.FindsTheFirstInstructionOfTheValue": {
       "cases": 3,
@@ -23349,6 +23429,10 @@
       "cases": 1,
       "durationSeconds": 0.0248707
     },
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized": {
+      "cases": 9,
+      "durationSeconds": 0.009
+    },
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.BehavioralImplementationsConstructNoConcreteCollaborators": {
       "cases": 1,
       "durationSeconds": 12.1965845
@@ -23381,6 +23465,10 @@
       "cases": 1,
       "durationSeconds": 0.0331811
     },
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.EveryCompileOfATestGoesThroughTheOnePlaceTheAuditRunAudits": {
+      "cases": 1,
+      "durationSeconds": 0.066
+    },
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.InstructionsMadeWithACallKeyCarryTheInlineChain": {
       "cases": 1,
       "durationSeconds": 24.0486302
@@ -23396,6 +23484,10 @@
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.NoBuildStepAssumesTrapsAway": {
       "cases": 1,
       "durationSeconds": 1.696055
+    },
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.OnlyTheGraphDecidesThatABlockHasOnePredecessor": {
+      "cases": 1,
+      "durationSeconds": 0.07
     },
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.OnlyTheWasmMethodLowererConsumesTheStructuredBuilderFactory": {
       "cases": 1,
@@ -46006,8 +46098,17 @@
     "NetWasm.Compiler.Tests.Analysis.ConstantVectorRewriterTests.RejectsMissingCapabilities": 0.0006133,
     "NetWasm.Compiler.Tests.Analysis.ConstantVectorRewriterTests.TooFewConstantsAtTheStartStay(widened: False)": 0.0028283,
     "NetWasm.Compiler.Tests.Analysis.ConstantVectorRewriterTests.TooFewConstantsAtTheStartStay(widened: True)": 0.0057849,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ArgumentFactsTests.AValueWasSeenWhenItIsOneOfThoseSeenOrLessIsKnownOfIt": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.AcceptsWhatItNeedNotCheckOrWhatWasReliedOn": 0.032,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.AnObjectKnownLessOfIsNoOtherValueButOneOfAnotherClassIs": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.FollowsAForwardedParameterOnlyAFewLevelsAndSaysSoWhenNoCallPasses": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.NamesTheBodiesThatPassAValueNoSpecializationSaw": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.BrokenRelianceFinderTests.TellsOfEachParameterAndOfTheCallersThatPassWhatWasSeen": 0.006,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.CallReachResolverTests.ReachesADirectCallsMethodAndAListedSitesTargetsOfTheSameArityOnce": 0.0212991,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerFactoryTests.ComposesAReducerThatReducesAProgramWithNothingToPass": 0.078697,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.ACallFoundAfterASpecializationIsToldOfUntilItIsSettled": 0.063,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.ACallNoSpecializationSawIsToldOnlyOfTheProgramTheReductionBeganWith(check: 1, told: True)": 0.044,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.ACallNoSpecializationSawIsToldOnlyOfTheProgramTheReductionBeganWith(check: 2, told: False)": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.RejectsMissingStepsAndInputs": 0.0077455,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentProgramReducerStepTests.SpecializesEachClosedMethodItsCallersPassSomethingUntilNoneChanges": 0.1648986,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentSpecializerTests.LeavesAConstantOfAnotherKindThanItsParameterAndAnswersNothing": 3.2702388,
@@ -46018,9 +46119,6 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentSpecializerTests.ReplacesTheLoadsOfTheParametersEveryCallerPassesAsOneConstant": 0.0043344,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantArgumentSpecializerTests.SaysWhichArgumentsNoCallerPassesNull": 0.0063108,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceRecorderTests.KeepsOnlyWhatEverySpecializationOfAMethodReliedOn": 0.003836,
-    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests.AcceptsWhatItNeedNotCheckOrWhatWasReliedOn": 0.0024434,
-    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests.FollowsAForwardedParameterOnlyAFewLevelsAndSaysSoWhenNoCallPasses": 0.0136029,
-    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ConstantRelianceVerifierTests.NamesTheBodiesThatPassAValueNoSpecializationSaw": 0.057467,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.EmptySpanReadFinderTests.AnswersAPropertyReadOfAnEmptySpan(property: \"get_IsEmpty\", value: 1)": 0.0005312,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.EmptySpanReadFinderTests.AnswersAPropertyReadOfAnEmptySpan(property: \"get_Length\", value: 0)": 0.0013838,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.EmptySpanReadFinderTests.FindsTheLengthLoadsNoBranchEnters": 0.009183,
@@ -46028,6 +46126,9 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.InlinedMethodOpenerTests.OpensTheInlinedMethodsThatHaveAPlace": 0.0044728,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.MethodPlacesTests.GivesEachKnownMethodItsPlaceAndRemembersIt": 0.0007854,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.OpenMethodFinderTests.OpensWhatIsCalledOtherThanFromIlAndWhatASiteCannotFollow": 0.1411199,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterCallerReaderTests.AParameterPassedOnPassesWhatItsMethodIsPassed": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterCallerReaderTests.NamesWhoCallsTheMethodWithWhatWasCopiedIntoIt": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterCallerReaderTests.OneCallThatPassesAnotherValueOrNoneKnownIsEnough": 0.002,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterInputSolverTests.GathersTheConstantsEachDirectCallPasses": 0.0469227,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterInputSolverTests.GivesUpAForwardedSetThatGrowsPastTheMostValues": 0.0080923,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.ParameterInputSolverTests.GivesUpAParameterACallPassesSomethingElse": 1.6522046,
@@ -46056,6 +46157,13 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.StoredParameterLoadFinderTests.GivesTheConstantToTheLoadsNoStoreReaches": 0.0230716,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.StoredParameterLoadFinderTests.LeavesEveryLoadOfABodyTooLargeToFollow": 0.004922,
     "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnseenSiteOpenerTests.OpensTheTargetsOfAnUnlistedDeclarationAndOfASiteNoCallReads": 0.0163547,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt(caller: \"new\", inlined: \"copied\", passesSeen: False, kept: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt(caller: \"other\", inlined: \"copied\", passesSeen: False, kept: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt(caller: \"other\", inlined: \"passer\", passesSeen: False, kept: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt(caller: \"other\", inlined: \"passer\", passesSeen: True, kept: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt(caller: \"passer\", inlined: \"copied\", passesSeen: False, kept: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.ACallThatMayBeTheOneFoundKeepsIt(caller: \"passer\", inlined: \"copied\", passesSeen: True, kept: False)": 0.037,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation.UnsettledRelianceFinderTests.AMethodNoCallReachesOrThatReliesOnNothingThereIsSettled": 0.005,
     "NetWasm.Compiler.Tests.Analysis.Constants.BaseTypeChainReaderTests.ACallerThatStopsEarlyResolvesNoFurther": 0.0174593,
     "NetWasm.Compiler.Tests.Analysis.Constants.BaseTypeChainReaderTests.AChainRunsFromTheTypeToObject": 0.0090774,
     "NetWasm.Compiler.Tests.Analysis.Constants.BaseTypeChainReaderTests.AMissingTypeFailsWhenAsked": 0.0033486,
@@ -46191,6 +46299,8 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ClosedTypeIdentityComparerTests.KeepsArrayRankAndSzShapeDistinct": 0.0003534,
     "NetWasm.Compiler.Tests.Analysis.Constants.ClosedTypeIdentityComparerTests.RejectsMissingDefinitionsAndOperands": 0.0021816,
     "NetWasm.Compiler.Tests.Analysis.Constants.ClosedTypeIdentityComparerTests.UsesResolvedDefinitionsInsteadOfAssemblySpelling": 0.0023898,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallASpecializationMadeFailsTheNextRoundUnlessItIsGone(stays: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallASpecializationMadeFailsTheNextRoundUnlessItIsGone(stays: True)": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallNoSpecializationSawFailsTheCompile(later: 7, fails: False)": 0.0034253,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallNoSpecializationSawFailsTheCompile(later: 8, fails: True)": 0.0112346,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ACallNoSpecializationSawFailsTheCompile(later: null, fails: False)": 0.0477976,
@@ -46212,16 +46322,20 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AMissedCallsFailureFollowsForwardedParametersAFewCallersUp": 0.0324989,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ARoundReliesOnNoCallAnEarlierRewriteRemoved(copiesIn: False)": 0.0441123,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ARoundReliesOnNoCallAnEarlierRewriteRemoved(copiesIn: True)": 0.0009306,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads(property: \"get_IsEmpty\", first: 0, second: 0, value: 1)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads(property: \"get_IsEmpty\", first: 3, second: 3, value: 0)": 0.011,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads(property: \"get_Length\", first: 0, second: 0, value: 0)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads(property: \"get_Length\", first: 3, second: 3, value: 3)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads(property: \"get_Length\", first: 3, second: 4, value: null)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASpanParameterOfOneLengthAnswersItsLengthReads(property: \"get_Length\", first: 3, second: null, value: null)": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AStoredParametersLoadsBeforeItsStoresReadTheConstant(shape: \"one value\", changes: True)": 0.0163215,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AStoredParametersLoadsBeforeItsStoresReadTheConstant(shape: \"too large\", changes: False)": 0.0477233,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AStoredParametersLoadsBeforeItsStoresReadTheConstant(shape: \"two values\", changes: False)": 0.0014469,
+    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AStoredSpanParameterKeepsItsLengthReads": 0.005,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASwitchKeepsOnlyTheTestsOfValuesItsCallersPass(passed: [0, 1, 2], skipped: [], certain: 2)": 0.0317673,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASwitchKeepsOnlyTheTestsOfValuesItsCallersPass(passed: [0, 2], skipped: [1], certain: 2)": 0.0004591,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASwitchKeepsOnlyTheTestsOfValuesItsCallersPass(passed: [1, 7], skipped: [0, 2], certain: null)": 0.0425608,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.ASwitchKeepsOnlyTheTestsOfValuesItsCallersPass(passed: [1], skipped: [0, 2], certain: 1)": 0.0006038,
-    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AnEmptySpanParameterAnswersItsLengthReads(property: \"get_IsEmpty\", empty: True, value: 1)": 0.0071518,
-    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AnEmptySpanParameterAnswersItsLengthReads(property: \"get_Length\", empty: False, value: 0)": 0.0023903,
-    "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.AnEmptySpanParameterAnswersItsLengthReads(property: \"get_Length\", empty: True, value: 0)": 0.0003041,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.DispatchedCallsReachTheTargetsTheirSiteLists(shape: \"listed\", changes: True)": 0.0077014,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.DispatchedCallsReachTheTargetsTheirSiteLists(shape: \"object\", changes: False)": 0.0003154,
     "NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.DispatchedCallsReachTheTargetsTheirSiteLists(shape: \"other parameters\", changes: False)": 0.0001668,
@@ -46795,7 +46909,7 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AProgramThatNamesAnObserverKeepsTheCall(operation: LoadMethodToken, observer: \"IsEntered\")": 0.0005949,
     "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AProgramThatNeverAsksIsLeftAlone": 0.0042755,
     "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AnAnswerReadAlreadyIsLeftAlone": 0.0179801,
-    "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AnObserverAfterTheFoldFailsTheCompile": 0.0104429,
+    "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.AnObserverAfterTheFoldIsRecorded": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.TheDependenciesAreRequired": 0.0132437,
     "NetWasm.Compiler.Tests.Analysis.Constants.MonitorOwnershipFactProgramReducerTests.TheQueryLoadsFalseWhereNothingNamesAnObserver": 0.0244649,
     "NetWasm.Compiler.Tests.Analysis.Constants.MuslSingleTrigonometryTests.AnUnknownFunctionThrows": 0.000561,
@@ -47487,6 +47601,11 @@
     "NetWasm.Compiler.Tests.Analysis.ConstrainedMatcherTests.ADifferentStackKindParameterResultOrCountDoesNotMatchByStackKind(shape: 0)": 0.0002538,
     "NetWasm.Compiler.Tests.Analysis.ConstrainedMatcherTests.ADifferentStackKindParameterResultOrCountDoesNotMatchByStackKind(shape: 1)": 0.0005258,
     "NetWasm.Compiler.Tests.Analysis.ConstrainedMatcherTests.ADifferentStackKindParameterResultOrCountDoesNotMatchByStackKind(shape: 2)": 0.0013035,
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.ACutThatFindsNothingFailsWithTheFirstOfWhatWasFound": 0.029,
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.ARoundThatContradictsNothingKeepsItsChanges": 0.006,
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.RejectsMissingArguments": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.WhatAReductionFoundIsCutInPlaceOfTheRoundsChanges": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Contradictions.ContradictionResolvingReducerTests.WhatTheBuildFoundIsCutBeforeAnyReductionRuns": 0.001,
     "NetWasm.Compiler.Tests.Analysis.ControlTargetFinderTests.ABodyWithNoBranchOrRegionHasNoEntry": 0.0004053,
     "NetWasm.Compiler.Tests.Analysis.ControlTargetFinderTests.ABranchTargetIsAnEntry": 0.0053424,
     "NetWasm.Compiler.Tests.Analysis.ControlTargetFinderTests.AFilterStartIsAnEntryToo": 0.0053559,
@@ -53559,7 +53678,7 @@
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.ExceptionalDominanceAnalyzerTests.ABlockNothingReachesIsLeftOut": 0.0103821,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.ExceptionalDominanceAnalyzerTests.AHandlerIsDominatedByWhatDominatesItsTry": 0.0020449,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.ExceptionalDominanceAnalyzerTests.RejectsMissingDependenciesAndGraph": 0.0162861,
-    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyRewrittenAfterItsFoldKeepsTheFoldAndFailsOnceTheTypeCanBeMade": 0.0077281,
+    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyRewrittenAfterItsFoldKeepsTheFoldAndSaysSoOnceTheTypeCanBeMade": 0.001,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyRewrittenAgainSinceTheLastBuildKeepsItsFold": 0.0092412,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.ABodyTheLastBuildAnalyzedAsItIsKeepsNothing": 0.0018824,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.KeptFoldVerifierTests.AMethodThatFoldedNothingKeepsNothing": 0.0018117,
@@ -53633,7 +53752,7 @@
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchClosedGroupFinderTests.AGroupThatOpenedStays": 0.009536,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchClosedGroupFinderTests.RejectsMissingArguments": 0.0052605,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchClosedGroupFinderTests.TheGroupsKeepTheirOrder": 0.0787172,
-    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABodyAReductionRewroteAfterItsFoldKeepsTheFoldAndFailsOnceTheTypeCanBeMade": 0.0105763,
+    "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABodyAReductionRewroteAfterItsFoldKeepsTheFoldAndSaysSoOnceTheTypeCanBeMade": 0.001,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABodyRewrittenBeforeTheBuildThatFoldedItKeepsNothing": 0.014799,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.ABranchOnAnAnswerThatIsNotAConstantFails": 0.0109759,
     "NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldComposedTests.AClosureWithComparisonsThatCanStillOpenFails": 0.0055684,
@@ -53768,6 +53887,9 @@
     "NetWasm.Compiler.Tests.Analysis.ValueFitProverTests.BitwiseOperationsAreFollowedBackAFewDeep(operations: 4, fits: True)": 0.0094231,
     "NetWasm.Compiler.Tests.Analysis.ValueFitProverTests.BitwiseOperationsAreFollowedBackAFewDeep(operations: 5, fits: False)": 0.0035203,
     "NetWasm.Compiler.Tests.Analysis.ValueFitProverTests.ConstructorRejectsMissingDependency": 0.000814,
+    "NetWasm.Compiler.Tests.Analysis.ValueSets.Cuts.UncutArmFinderTests.AnArmThatLeadsToAStopIsNot": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.ValueSets.Cuts.UncutArmFinderTests.AnArmWithoutAStopIsKept": 0.06,
+    "NetWasm.Compiler.Tests.Analysis.ValueSets.Cuts.UncutArmFinderTests.TheMethodIsRequired": 0.012,
     "NetWasm.Compiler.Tests.Analysis.ValueStartFinderTests.FindsTheFirstInstructionOfTheValue(shape: \"a leaf\", end: 0, start: 0)": 0.0001927,
     "NetWasm.Compiler.Tests.Analysis.ValueStartFinderTests.FindsTheFirstInstructionOfTheValue(shape: \"a sum around nops\", end: 4, start: 0)": 0.0006607,
     "NetWasm.Compiler.Tests.Analysis.ValueStartFinderTests.FindsTheFirstInstructionOfTheValue(shape: \"a sum\", end: 2, start: 0)": 0.0051195,
@@ -55926,6 +56048,15 @@
     "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.VerificationPassesACutoffThatDeclinedOrPatchedTheSameModule(patched: False)": 0.0963941,
     "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.VerificationPassesACutoffThatDeclinedOrPatchedTheSameModule(patched: True)": 0.0051944,
     "NetWasm.Compiler.Tests.CompilationPipelineExecutorTests.VerificationWithoutACutoffCompilesInFull": 0.0248707,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block] is []\", recognized: False)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block] is [var first, var secon\"···, recognized: False)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block] is [var only]\", recognized: True)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block].Length != 1\", recognized: True)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block].Length == 1\", recognized: True)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block].Length > 1\", recognized: False)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[block].Single()\", recognized: True)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.Predecessors[blocks[at].Index] is not [_]\", recognized: True)": 0.001,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.ASinglePredecessorReadIsRecognized(source: \"graph.SolePredecessor(block) is { } only\", recognized: False)": 0.001,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.BehavioralImplementationsConstructNoConcreteCollaborators": 12.1965845,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.BehavioralImplementationsExposeACapabilityContract": 0.2307257,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.BehavioralImplementationsExposeOnePreciseDomainVerb": 0.3246197,
@@ -55934,10 +56065,12 @@
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.CompilerStagesDoNotUseAServiceLocator": 8.0755606,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.DownstreamStagesConsumeNoDraftControlFlowTypes": 7.8888923,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.DraftBoundaryIgnoresPrivateImplementationNamesButRejectsAccessibleDraftTypes": 0.0331811,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.EveryCompileOfATestGoesThroughTheOnePlaceTheAuditRunAudits": 0.066,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.InstructionsMadeWithACallKeyCarryTheInlineChain": 24.0486302,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.IteratorsAreNotLocalFunctionsOfAClosure": 0.0637525,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.ManagedFrontendPublishesNoStructuredOrWasmRepresentation": 11.3294762,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.NoBuildStepAssumesTrapsAway": 1.696055,
+    "NetWasm.Compiler.Tests.CompilerArchitectureTests.OnlyTheGraphDecidesThatABlockHasOnePredecessor": 0.07,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.OnlyTheWasmMethodLowererConsumesTheStructuredBuilderFactory": 120.1723003,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.RecordsContainNoBehavioralCapabilities": 0.0967882,
     "NetWasm.Compiler.Tests.CompilerArchitectureTests.RegistrationFilesContainOnlyTheirFeatureExtensionType": 0.5215448,

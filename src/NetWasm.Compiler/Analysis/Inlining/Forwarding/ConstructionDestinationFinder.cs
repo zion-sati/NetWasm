@@ -9,7 +9,9 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Inlining.Forwarding;
 
 // A method without exception regions cannot observe a constructor that stops partway, and nothing between the
-// construction and the store touches the local or runs code that could reach it through an address.
+// construction and the store touches the local or runs code that could reach it through an address. The constructor itself
+// could, as `value = new T(ref value)` does, and would read what it has written so far where the old value should still be,
+// so a local something may reach by its address is no destination.
 internal sealed class ConstructionDestinationFinder : IConstructionDestinationFinder
 {
     // Instructions that neither reach a local through an address nor run other code.
@@ -25,10 +27,11 @@ internal sealed class ConstructionDestinationFinder : IConstructionDestinationFi
         CilOperation.ShufflePairConstant,
     }.ToFrozenSet();
 
-    public int? Find(StackSlotProducers producers, int construction, CliTypeIdentity type)
+    public int? Find(InliningCaller caller, int construction, CliTypeIdentity type)
     {
-        ArgumentNullException.ThrowIfNull(producers);
+        ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(type);
+        var producers = caller.Producers;
         var body = producers.Body;
         if (!body.ExceptionRegions.IsEmpty)
         {
@@ -43,7 +46,8 @@ internal sealed class ConstructionDestinationFinder : IConstructionDestinationFi
                 return body.LocalSignatureTypes[stored.Value].Equals(type) &&
                     !body.Instructions[(construction + 1)..index].Any(between =>
                         between.Operand is CilOperand.Index { Value: var local } && local == stored.Value &&
-                        between.Operation is CilOperation.LoadLocal or CilOperation.LoadLocalAddress or CilOperation.StoreLocal)
+                        between.Operation is CilOperation.LoadLocal or CilOperation.LoadLocalAddress or CilOperation.StoreLocal) &&
+                    !caller.HeldLocals.Value.Contains(stored.Value)
                     ? index
                     : null;
             }

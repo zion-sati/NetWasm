@@ -18,7 +18,7 @@ internal abstract record ScalarConstant
     // class knows what the parameter's GetType() returns.
     internal sealed record ExactObject(CliTypeIdentity Type) : NonNull;
     // Objects of two or more classes known apart. It says no more of the parameter than NonNull does; it is kept apart
-    // from it so that a callee that relied on one class is not passed another unseen (IConstantRelianceVerifier).
+    // from it so that a callee that relied on one class is not passed another unseen (IBrokenRelianceFinder).
     internal sealed record ObjectOfSeveralTypes : NonNull;
     // A span of a known length, whatever it holds: a callee's reads of its Length and IsEmpty are constants, and its other
     // reads are left as they are.

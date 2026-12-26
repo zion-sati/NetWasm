@@ -7,8 +7,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.IntrinsicTypeRoots;
 
-// Like native AOT, RunClassConstructor compiles the initializers of types whose handles the program names directly (type
-// tokens and type operands); other types keep only the initializers their own static accesses require.
+// RunClassConstructor compiles the initializers of the types whose handles it can be given: those the program names directly
+// (type tokens and type operands), and those it allocates, whose handles an object's GetType() gives. Other types keep only
+// the initializers their own static accesses require.
 internal sealed class ClassInitializerRootContributor : IIntrinsicRootContributor
 {
     public void Contribute(IntrinsicRootSources sources, RuntimeIntrinsicTypeRoots roots)
@@ -16,7 +17,7 @@ internal sealed class ClassInitializerRootContributor : IIntrinsicRootContributo
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(roots);
         if (!sources.Demands.RunClassConstructors) return;
-        roots.InitializedTypes.UnionWith(sources.Handles.Where(type => !type.ContainsGenericParameters &&
+        roots.InitializedTypes.UnionWith(sources.Handles.Concat(sources.Allocated).Where(type => !type.ContainsGenericParameters &&
             type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation));
     }
 }

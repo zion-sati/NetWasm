@@ -22,7 +22,7 @@ public sealed class ManagedByRefAnalysisFactoryTests
     [Fact]
     public void TheProgramsAnalysisFindsAMethodsWrites()
     {
-        var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(new Methods(), new NoIntrinsics(), new NoReplaceableMethods(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), 1).Analyze(new(
+        var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(new Methods(), new NoIntrinsics(), new NoReplaceableMethods(), new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), 1).Analyze(new(
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
             ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Clear", Clear),
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
@@ -47,7 +47,7 @@ public sealed class ManagedByRefAnalysisFactoryTests
     {
         var replaceable = new AssemblyMethodClassifier(new HashSet<string> { Clear.Method.Definition.Key.Assembly.Name });
         var effects = ManagedByRefAnalysisFactory.CreateAnalyzer(new Methods(), new NoIntrinsics(), replaceable,
-            new IndexedWorkExecutor(LargeStackWorkRunner.Shared), 1).Analyze(new(
+            new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), 1).Analyze(new(
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty,
             ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("Clear", Clear),
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty));

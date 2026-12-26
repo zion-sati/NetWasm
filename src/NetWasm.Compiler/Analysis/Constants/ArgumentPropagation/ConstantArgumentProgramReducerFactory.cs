@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Contradictions;
 
 namespace NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 
@@ -14,10 +15,12 @@ internal static class ConstantArgumentProgramReducerFactory
         IMethodSpecializer rewrites,
         IReachableMethodAnalyzer analyzer,
         ICalledMethodResolver calls,
-        IReachingStores argumentStores)
+        IReachingStores argumentStores,
+        IProgramContradictionRecorder contradictions)
     {
         var inlined = new InlinedMethodOpener();
         var reaches = new CallReachResolver();
+        var callers = new ParameterCallerReader();
         return new ConstantArgumentProgramReducer(
             arguments,
             returns,
@@ -25,7 +28,9 @@ internal static class ConstantArgumentProgramReducerFactory
             new OpenMethodFinder(inlined),
             new UnseenSiteOpener(),
             new ParameterInputSolver(),
-            new ConstantRelianceVerifier(),
+            new BrokenRelianceFinder(callers),
+            new UnsettledRelianceFinder(callers),
+            contradictions,
             new ConstantRelianceRecorder(),
             new ConstantArgumentSpecializer(
                 new ReliedArgumentFinder(new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader())),

@@ -69,7 +69,8 @@ public sealed class TypeSwitchFoldScanCorpusTests(CorrectnessTestRunner runner)
         TypeSwitchFoldCorpus.AssertKeptArms(Case(id), optimization);
 
     // Type.GetType by name scans the type table (Type.FindByName), so every type can be made: nothing folds, the census
-    // says why, and every arm stays. Its names need the sidecar, which corpus runs do not mount, so it is compiled only.
+    // says why, and every arm stays. Its names need the sidecar, which corpus runs do not mount, so it is compiled only, for a
+    // host that can load them: for any other the lookup always throws, and no arm runs.
     [Theory]
     [MemberData(nameof(Levels))]
     public void TypeGetTypeByNameFoldsNothing(FinalWasmOptimization optimization)
@@ -99,7 +100,10 @@ public sealed class TypeSwitchFoldScanCorpusTests(CorrectnessTestRunner runner)
 
     private static readonly TypeSwitchFoldCase s_byName = new("TypeByName",
         "return Resolve(Type.GetType(\"NetWasm.Correctness.TypeSwitchFold.TypeByName.\" + (input == 0 ? \"A\" : \"B\"))!) + input;",
-        "ArmA", "ArmB", "ArmC");
+        "ArmA", "ArmB", "ArmC")
+    {
+        LoadsTypeNames = true,
+    };
 
     private static TypeSwitchFoldCase Case(string id) => s_cases.Single(testCase => testCase.Id == id);
 }

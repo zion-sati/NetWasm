@@ -32,6 +32,10 @@ internal static class ArgumentFacts
     public static bool Covers(ScalarConstant general, ScalarConstant specific) =>
         general == specific || general is ScalarConstant.NonNull and not ScalarConstant.ExactObject && specific is ScalarConstant.NonNull;
 
+    // Whether the value is one of those seen: an object of a class no longer known is, only less is known of it.
+    public static bool WasSeen(HashSet<ScalarConstant> seen, ScalarConstant value) =>
+        seen.Any(one => Covers(one, value) || Covers(value, one) && value is not ScalarConstant.ObjectOfSeveralTypes);
+
     // The set without the classes its objects have.
     public static HashSet<ScalarConstant> WithoutTypes(HashSet<ScalarConstant> values) =>
         [.. values.Select(static value => value is ScalarConstant.NonNull ? new ScalarConstant.NonNull() : value)];

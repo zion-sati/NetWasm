@@ -16,7 +16,7 @@ public sealed class ObjectRootContributorTests
         CliTypeIdentity.GenericInstantiation(RootShapes.Named("List", false), [RootShapes.Integer]);
 
     [Fact]
-    public void ClassInitializersAreThoseOfClosedNamedHandles()
+    public void ClassInitializersAreThoseOfClosedNamedHandlesAndObjects()
     {
         var roots = RootShapes.Contribute(new ClassInitializerRootContributor(), RootShapes.Sources(new(RunClassConstructors: true),
             handles:
@@ -24,9 +24,9 @@ public sealed class ObjectRootContributorTests
                 RootShapes.Node, ListOfInteger, RootShapes.Integer, RootShapes.Array(RootShapes.Node),
                 CliTypeIdentity.GenericInstantiation(RootShapes.Named("List", false), [Parameter]),
             ],
-            allocated: [RootShapes.Point]));
+            allocated: [RootShapes.Point, RootShapes.Node, RootShapes.Text, RootShapes.Array(RootShapes.Point)]));
 
-        Assert.Equal([RootShapes.Node, ListOfInteger], roots.InitializedTypes);
+        Assert.Equal([RootShapes.Node, ListOfInteger, RootShapes.Point], roots.InitializedTypes);
     }
 
     [Theory]

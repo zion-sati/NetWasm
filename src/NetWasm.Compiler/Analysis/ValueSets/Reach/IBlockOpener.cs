@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.Analysis.ValueSets.Reach;
 
 internal interface IBlockOpener
 {
-    // The block runs: what it adds joins the flow.
-    void Open(ValueFlowMethod method, int block);
+    // One of the block's parts runs: what it adds joins the flow, and what comes after it runs once the part ends.
+    void Open(ValueFlowMethod method, int block, int part);
 }

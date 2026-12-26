@@ -7,8 +7,9 @@ using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 
-internal interface IConstantRelianceVerifier
+internal interface IParameterCallerReader
 {
-    void Verify(Dictionary<string, HashSet<ScalarConstant>?[]> relied, ManagedMethodBody[] bodies, bool[] open,
+    // The methods that call the method, and whether what they pass the parameter is among the values seen.
+    ImmutableArray<ParameterCaller> Read(string method, int parameter, HashSet<ScalarConstant> seen, ManagedMethodBody[] bodies, bool[] open,
         HashSet<ScalarConstant>?[]?[] inputs, ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] callTargets);
 }

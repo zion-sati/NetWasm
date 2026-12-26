@@ -7,7 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 
-// A return. A runtime-async method returns its task, which its body does not make.
+// A return, which ends a call of the method. A runtime-async method returns its task, which its body does not make.
 internal sealed class ReturnStep(ITypedValueFlow values) : IValueFlowStep
 {
     private readonly ITypedValueFlow _values = values ?? throw new ArgumentNullException(nameof(values));
@@ -19,8 +19,9 @@ internal sealed class ReturnStep(ITypedValueFlow values) : IValueFlowStep
     {
         ArgumentNullException.ThrowIfNull(instruction);
         ArgumentNullException.ThrowIfNull(walk);
-        if (walk.Height == 0) return true;
         var method = walk.Body.Method;
+        walk.Facts.Edges.Add(new(ValueSource.Constant(ValueSet.Of(1)), ValueNodeKey.End(method)));
+        if (walk.Height == 0) return true;
         if (method.Definition.IsRuntimeAsync) walk.Take();
         else _values.Flow(walk, walk.Pop(), ValueNodeKey.Return(method), method.Signature.ReturnSignatureType);
         return true;

@@ -174,6 +174,10 @@ run_lane() {
   fi
   results+=("${result}")
   echo "${result}"
+  # The log stays on the machine that ran the suite, so its reason goes to the output.
+  if [[ "${status}" -ne 0 ]]; then
+    { grep -E 'error [A-Z]+[0-9]+:|^failed ' "${log}" || tail -n 20 "${log}"; } | sort -u | head -n 20
+  fi
   [[ -n "${NETWASM_APP_TESTS_KEEP:-}" ]] || rm -rf "${artifacts}"
 }
 

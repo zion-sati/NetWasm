@@ -39,10 +39,25 @@ public sealed class AuditStopFinderTests
     }
 
     [Fact]
-    public void TheRunIsRequired() => Assert.Throws<ArgumentNullException>(() => new AuditStopFinder(new Arms([])).Find([], null!));
+    public void TheRunIsRequired() => Assert.Throws<ArgumentNullException>(() => new AuditStopFinder(new Arms([]), new Rests([])).Find([], null!));
 
-    private static ImmutableArray<AuditedBody> Find(params WithheldArm[] arms) => new AuditStopFinder(new Arms([.. arms]))
+    // The code after an instruction that never ends is audited where it would start.
+    [Fact]
+    public void AReachedMethodStopsAfterAnInstructionThatNeverEnds()
+    {
+        var found = new AuditStopFinder(new Arms([]), new Rests([new(1, new(ValueSource.Object, ValueSet.Of(1)), LeavesValue: false)]))
+            .Find([Runs], new(new ValueFlowGraph(), [new(Runs, new([]), [true])]));
+        Assert.Equal([new(1, $"NetWasm value set audit: {Main.CanonicalName} runs on after 0001, which nothing found lets end") { After = true }],
+            Assert.Single(found).Stops);
+    }
+
+    private static ImmutableArray<AuditedBody> Find(params WithheldArm[] arms) => new AuditStopFinder(new Arms([.. arms]), new Rests([]))
         .Find([Runs, Unreached], new(new ValueFlowGraph(), [new(Runs, new([]), [true])]));
+
+    private sealed class Rests(ImmutableArray<ValueEnding> rests) : IWithheldRestFinder
+    {
+        public ImmutableArray<ValueEnding> Find(ValueFlowMethod method) => rests;
+    }
 
     private sealed class Arms(ImmutableArray<WithheldArm> arms) : IWithheldArmFinder
     {

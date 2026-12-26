@@ -26,9 +26,9 @@ public sealed class WithheldCodeReducerTests
     [Fact]
     public void EachBodyWithWithheldCodeIsCut()
     {
-        var steps = new Steps(Tests, Recursive, Returns);
+        var steps = new Steps([], Tests, Recursive, Returns);
 
-        var changes = new WithheldCodeReducer(steps, steps, steps).Reduce(ValidationTestData.Program(), ReachabilityRoots.Empty);
+        var changes = new WithheldCodeReducer(steps, steps, steps, steps).Reduce(ValidationTestData.Program(), ReachabilityRoots.Empty);
 
         var (method, body) = Assert.Single(changes);
         Assert.Equal(Take.CanonicalName, method);
@@ -37,11 +37,27 @@ public sealed class WithheldCodeReducerTests
         Assert.Equal([ValueFlowScope.EnumsBooleansAndNull], steps.Scopes);
     }
 
-    private sealed class Steps(params ManagedMethodBody[] bodies) : IValueFlowRunner, IWithheldArmFinder, IWithheldCodeCutter
+    // An instruction that never ends is reason enough.
+    [Fact]
+    public void ABodyWithCodeAfterAnInstructionThatNeverEndsIsCut()
+    {
+        var rest = new ValueEnding(3, new(ValueSource.Object, ValueSet.Of(1)), LeavesValue: false);
+        var steps = new Steps(new() { [Main] = [rest] }, Returns);
+
+        var changes = new WithheldCodeReducer(steps, steps, steps, steps).Reduce(ValidationTestData.Program(), ReachabilityRoots.Empty);
+
+        Assert.Equal(Main.CanonicalName, Assert.Single(changes).Key);
+        Assert.Empty(steps.Offsets);
+        Assert.Equal([rest], steps.Rests);
+    }
+
+    private sealed class Steps(Dictionary<MethodInstanceModel, ImmutableArray<ValueEnding>> rests, params ManagedMethodBody[] bodies) : IValueFlowRunner, IWithheldArmFinder, IWithheldRestFinder, IWithheldCodeCutter
     {
         public ImmutableArray<ValueFlowScope> Scopes { get; private set; }
 
         public ImmutableArray<int> Offsets { get; private set; }
+
+        public ImmutableArray<ValueEnding> Rests { get; private set; }
 
         public ValueFlowRuns Run(ReachableProgram program, ReachabilityRoots roots, ImmutableArray<ValueFlowScope> scopes)
         {
@@ -53,9 +69,12 @@ public sealed class WithheldCodeReducerTests
             ? []
             : [new(2, 5, ValueSet.Zero, ValueSet.Of(3)), new(4, 5, ValueSet.Zero, ValueSet.Of(4)), new(4, 7, ValueSet.Zero, ValueSet.Of(5))];
 
-        public CilMethodBody Cut(CilMethodBody body, ImmutableArray<int> offsets)
+        public ImmutableArray<ValueEnding> Find(ValueFlowMethod method) => rests.GetValueOrDefault(method.Body.Method, []);
+
+        public CilMethodBody Cut(CilMethodBody body, ImmutableArray<int> arms, ImmutableArray<ValueEnding> rests)
         {
-            Offsets = offsets;
+            Offsets = arms;
+            Rests = rests;
             return body with { MaxStack = 99 };
         }
     }

@@ -74,6 +74,7 @@ public sealed class ImportParityCheckerTests
             ConstantCallFolding = ManagedConstantCallFolding.Disabled,
             StaticArrayPopulationElimination = ManagedStaticArrayPopulationElimination.Disabled,
             KnownArgumentSpecialization = ManagedKnownArgumentSpecialization.Disabled,
+            UntakenBranchElimination = ManagedUntakenBranchElimination.Disabled,
         }, options.OptimizationOverrides);
         var verified = Assert.Single(_verified);
         Assert.Same(StageFixtures.Program, verified[0]);

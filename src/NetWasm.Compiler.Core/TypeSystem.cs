@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Core;
 
@@ -93,6 +94,10 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     // numbering reads it without a lookup of its own. The high half names the numbering, so a number another numbering
     // left reads as absent; one 64-bit write publishes both halves.
     private long _number;
+
+    // The identities made from this one, the newest first. A type has few: a program names it as an array, a reference or
+    // a pointer, and gives it one storage.
+    private DerivedIdentity? _derived;
 
     public string CanonicalName { get; }
     public CliTypeShape Shape { get; }
@@ -198,15 +203,19 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     }
 
     // Identities are immutable and every factory is a function of its inputs, so equal inputs
-    // share one identity. Named types are keyed by value; derived shapes by the identities
-    // they are made from, so a cached identity is exactly the one the factory would build.
+    // share one identity. Named types are keyed by value; instantiations and function pointers
+    // by the identities they are made from, so a cached identity is exactly the one the factory would build;
+    // every other shape is kept by the identity it is made from (see Derivation).
     // Each compile makes the same identities millions of times; sharing them removes most of
     // the allocation and the canonical names built for them.
     private static readonly ConcurrentDictionary<(string Assembly, string Namespace, string Name, bool IsValueType), CliTypeIdentity>
         s_named = new();
-    private static readonly ConcurrentDictionary<InstantiationKey, CliTypeIdentity> s_instantiations = new();
-    private static readonly ConditionalWeakTable<CliTypeIdentity, CliTypeIdentity> s_byReferences = new();
-    private static readonly ConditionalWeakTable<CliTypeIdentity, CliTypeIdentity> s_szArrays = new();
+    private static readonly ConcurrentDictionary<TypeInstantiationKey, CliTypeIdentity> s_instantiations = new();
+    private static readonly ConcurrentDictionary<FunctionPointerKey, CliTypeIdentity> s_functionPointers = new();
+
+    // The first type and method parameter; the others are made from them.
+    private static readonly CliTypeIdentity s_firstTypeParameter = CreateParameter(method: false, 0);
+    private static readonly CliTypeIdentity s_firstMethodParameter = CreateParameter(method: true, 0);
 
     public static CliTypeIdentity Named(
         AssemblyIdentity assembly,
@@ -368,23 +377,27 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     public static CliTypeIdentity SzArray(CliTypeIdentity elementType)
     {
         ArgumentNullException.ThrowIfNull(elementType);
-        return s_szArrays.TryGetValue(elementType, out var shared)
-            ? shared
-            : s_szArrays.GetValue(elementType, static element => new(
-                $"{element.CanonicalName}[]",
-                CliTypeShape.SzArray,
-                CliValueKind.ManagedReference,
-                isValueType: false,
-                element));
+        var derivation = new Derivation(DerivationKind.SzArray);
+        return elementType.Derived(derivation) ?? elementType.Keep(derivation, new(
+            $"{elementType.CanonicalName}[]",
+            CliTypeShape.SzArray,
+            CliValueKind.ManagedReference,
+            isValueType: false,
+            elementType));
     }
 
-    public static CliTypeIdentity Array(CliTypeIdentity elementType, int rank) => new(
-        $"{elementType.CanonicalName}[{(rank == 1 ? "*" : new string(',', rank - 1))}]",
-        CliTypeShape.Array,
-        CliValueKind.ManagedReference,
-        isValueType: false,
-        elementType,
-        arrayRank: rank);
+    public static CliTypeIdentity Array(CliTypeIdentity elementType, int rank)
+    {
+        ArgumentNullException.ThrowIfNull(elementType);
+        var derivation = new Derivation(DerivationKind.Array, rank);
+        return elementType.Derived(derivation) ?? elementType.Keep(derivation, new(
+            $"{elementType.CanonicalName}[{(rank == 1 ? "*" : new string(',', rank - 1))}]",
+            CliTypeShape.Array,
+            CliValueKind.ManagedReference,
+            isValueType: false,
+            elementType,
+            arrayRank: rank));
+    }
 
     public static CliTypeIdentity GenericInstantiation(
         CliTypeIdentity genericType,
@@ -392,7 +405,7 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     {
         ArgumentNullException.ThrowIfNull(genericType);
         typeArguments = typeArguments.IsDefault ? [] : typeArguments;
-        var key = new InstantiationKey(genericType, typeArguments);
+        var key = new TypeInstantiationKey(genericType, typeArguments);
         return s_instantiations.TryGetValue(key, out var shared)
             ? shared
             : s_instantiations.GetOrAdd(key, static key => new(
@@ -405,36 +418,16 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
                 stackStorageType: key.GenericType.StackStorageType));
     }
 
-    // An instantiation by the identities it is made from (by reference): a variant of an
-    // argument, such as one with another stack kind, is another key.
-    private readonly record struct InstantiationKey(
-        CliTypeIdentity GenericType,
-        ImmutableArray<CliTypeIdentity> TypeArguments)
+    public static CliTypeIdentity GenericParameter(bool method, int index)
     {
-        public bool Equals(InstantiationKey other)
-        {
-            if (!ReferenceEquals(GenericType, other.GenericType) ||
-                TypeArguments.Length != other.TypeArguments.Length)
-            {
-                return false;
-            }
-            for (var index = 0; index < TypeArguments.Length; index++)
-            {
-                if (!ReferenceEquals(TypeArguments[index], other.TypeArguments[index])) return false;
-            }
-            return true;
-        }
-
-        public override int GetHashCode()
-        {
-            var hash = new HashCode();
-            hash.Add(RuntimeHelpers.GetHashCode(GenericType));
-            foreach (var argument in TypeArguments) hash.Add(RuntimeHelpers.GetHashCode(argument));
-            return hash.ToHashCode();
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        var first = method ? s_firstMethodParameter : s_firstTypeParameter;
+        if (index == 0) return first;
+        var derivation = new Derivation(DerivationKind.Parameter, index);
+        return first.Derived(derivation) ?? first.Keep(derivation, CreateParameter(method, index));
     }
 
-    public static CliTypeIdentity GenericParameter(bool method, int index) => new(
+    private static CliTypeIdentity CreateParameter(bool method, int index) => new(
         $"{(method ? "!!" : "!")}{index}",
         method ? CliTypeShape.GenericMethodParameter : CliTypeShape.GenericTypeParameter,
         CliValueKind.Unknown,
@@ -459,22 +452,26 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     public static CliTypeIdentity ManagedByReference(CliTypeIdentity elementType)
     {
         ArgumentNullException.ThrowIfNull(elementType);
-        return s_byReferences.TryGetValue(elementType, out var shared)
-            ? shared
-            : s_byReferences.GetValue(elementType, static element => new(
-                $"{element.CanonicalName}&",
-                CliTypeShape.ManagedByReference,
-                CliValueKind.ManagedAddress,
-                isValueType: true,
-                element));
+        var derivation = new Derivation(DerivationKind.ManagedByReference);
+        return elementType.Derived(derivation) ?? elementType.Keep(derivation, new(
+            $"{elementType.CanonicalName}&",
+            CliTypeShape.ManagedByReference,
+            CliValueKind.ManagedAddress,
+            isValueType: true,
+            elementType));
     }
 
-    public static CliTypeIdentity UnmanagedPointer(CliTypeIdentity elementType) => new(
-        $"{elementType.CanonicalName}*",
-        CliTypeShape.UnmanagedPointer,
-        CliValueKind.NativeInt,
-        isValueType: true,
-        elementType);
+    public static CliTypeIdentity UnmanagedPointer(CliTypeIdentity elementType)
+    {
+        ArgumentNullException.ThrowIfNull(elementType);
+        var derivation = new Derivation(DerivationKind.UnmanagedPointer);
+        return elementType.Derived(derivation) ?? elementType.Keep(derivation, new(
+            $"{elementType.CanonicalName}*",
+            CliTypeShape.UnmanagedPointer,
+            CliValueKind.NativeInt,
+            isValueType: true,
+            elementType));
+    }
 
     public static CliTypeIdentity FunctionPointer(CliFunctionPointerSignature signature)
     {
@@ -484,14 +481,18 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
         ArgumentOutOfRangeException.ThrowIfNegative(signature.RequiredParameterCount);
         if (signature.RequiredParameterCount > signature.Signature.ParameterSignatureTypes.Length)
             throw new ArgumentOutOfRangeException(nameof(signature));
-        return new(
-            $"fnptr:{signature.Header:x2}:{signature.GenericArity}:{signature.RequiredParameterCount}:" +
-            $"{signature.Signature.ReturnSignatureType.CanonicalName}" +
-            $"({string.Join(',', signature.Signature.ParameterSignatureTypes.Select(type => type.CanonicalName))})",
-            CliTypeShape.FunctionPointer,
-            CliValueKind.NativeInt,
-            isValueType: true,
-            functionPointerSignature: signature);
+        var key = new FunctionPointerKey(signature.Header, signature.GenericArity, signature.RequiredParameterCount,
+            new(signature.Signature.ReturnSignatureType, signature.Signature.ParameterSignatureTypes));
+        return s_functionPointers.TryGetValue(key, out var shared)
+            ? shared
+            : s_functionPointers.GetOrAdd(key, static (_, signature) => new(
+                $"fnptr:{signature.Header:x2}:{signature.GenericArity}:{signature.RequiredParameterCount}:" +
+                $"{signature.Signature.ReturnSignatureType.CanonicalName}" +
+                $"({string.Join(',', signature.Signature.ParameterSignatureTypes.Select(type => type.CanonicalName))})",
+                CliTypeShape.FunctionPointer,
+                CliValueKind.NativeInt,
+                isValueType: true,
+                functionPointerSignature: signature), signature);
     }
 
     public static CliTypeIdentity Modified(
@@ -501,17 +502,33 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     {
         ArgumentNullException.ThrowIfNull(elementType);
         ArgumentNullException.ThrowIfNull(modifier);
-        return new(
+        var derivation = new Derivation(isRequired ? DerivationKind.RequiredModifier : DerivationKind.OptionalModifier, Other: modifier);
+        return elementType.Derived(derivation) ?? elementType.Keep(derivation, new(
             $"{(isRequired ? "modreq" : "modopt")}({modifier.CanonicalName}){elementType.CanonicalName}",
             CliTypeShape.Modified,
             elementType.StackKind,
             elementType.IsValueType,
             elementType,
             customModifier: modifier,
-            isRequiredModifier: isRequired);
+            isRequiredModifier: isRequired));
     }
 
-    public CliTypeIdentity WithStackKind(CliValueKind stackKind) => new(
+    public CliTypeIdentity WithStackKind(CliValueKind stackKind)
+    {
+        if (stackKind == StackKind) return this;
+        var derivation = new Derivation(DerivationKind.StackKind, (int)stackKind);
+        return Derived(derivation) ?? Keep(derivation, Variant(stackKind, StackStorageType));
+    }
+
+    public CliTypeIdentity WithStackStorageType(CliTypeIdentity storageType)
+    {
+        ArgumentNullException.ThrowIfNull(storageType);
+        if (ReferenceEquals(storageType, StackStorageType) && storageType.StackKind == StackKind) return this;
+        var derivation = new Derivation(DerivationKind.StackStorage, Other: storageType);
+        return Derived(derivation) ?? Keep(derivation, Variant(storageType.StackKind, storageType));
+    }
+
+    private CliTypeIdentity Variant(CliValueKind stackKind, CliTypeIdentity? storageType) => new(
         CanonicalName,
         Shape,
         stackKind,
@@ -522,30 +539,53 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
         ArrayRank,
         Assembly,
         FullName,
-        StackStorageType,
+        storageType,
         FunctionPointerSignature,
         CustomModifier,
         IsRequiredModifier);
 
-    public CliTypeIdentity WithStackStorageType(CliTypeIdentity storageType)
+    // The identity this one keeps for a derivation, if it was made.
+    private CliTypeIdentity? Derived(Derivation derivation)
     {
-        ArgumentNullException.ThrowIfNull(storageType);
-        return new(
-            CanonicalName,
-            Shape,
-            storageType.StackKind,
-            IsValueType,
-            ElementType,
-            TypeArguments,
-            GenericParameterIndex,
-            ArrayRank,
-            Assembly,
-            FullName,
-            storageType,
-            FunctionPointerSignature,
-            CustomModifier,
-            IsRequiredModifier);
+        for (var kept = Volatile.Read(ref _derived); kept is not null; kept = kept.Next)
+        {
+            if (kept.Derivation.Is(derivation)) return kept.Identity;
+        }
+        return null;
     }
+
+    // Keeps the identity made for a derivation, unless another thread made it first: then that one is the identity.
+    private CliTypeIdentity Keep(Derivation derivation, CliTypeIdentity made)
+    {
+        while (true)
+        {
+            var first = Volatile.Read(ref _derived);
+            if (Derived(derivation) is { } kept) return kept;
+            if (Interlocked.CompareExchange(ref _derived, new(derivation, made, first), first) == first) return made;
+        }
+    }
+
+    private enum DerivationKind : byte
+    {
+        SzArray,
+        Array,
+        ManagedByReference,
+        UnmanagedPointer,
+        RequiredModifier,
+        OptionalModifier,
+        StackKind,
+        StackStorage,
+        Parameter,
+    }
+
+    // How an identity is made from another: a rank, stack kind or parameter index, or the other identity it takes. An equal
+    // derivation gives the same object, so an instantiation of it is found by reference.
+    private readonly record struct Derivation(DerivationKind Kind, int Number = 0, CliTypeIdentity? Other = null)
+    {
+        public bool Is(Derivation other) => Kind == other.Kind && Number == other.Number && ReferenceEquals(Other, other.Other);
+    }
+
+    private sealed record DerivedIdentity(Derivation Derivation, CliTypeIdentity Identity, DerivedIdentity? Next);
 
     public CliTypeIdentity Substitute(
         ImmutableArray<CliTypeIdentity> typeArguments,

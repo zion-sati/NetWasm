@@ -35,7 +35,7 @@ internal sealed class ValueFlowEngine(
         do
         {
             while (_code.TryTakeMethod(out var method)) _methods.Open(method);
-            while (_code.TryTakeBlock(out var next)) _blocks.Open(next.Method, next.Block);
+            while (_code.TryTakeBlock(out var next)) _blocks.Open(next.Method, next.Block, next.Part);
             _graph.Propagate();
         }
         while (!_code.IsSettled);

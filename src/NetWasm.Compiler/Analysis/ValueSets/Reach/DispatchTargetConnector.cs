@@ -7,7 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.Reach;
 
-// The hub's arguments go to the target's parameters, and the target's result to the hub's. A target's first argument is the
+// The hub's arguments go to the target's parameters, and the target's result to the hub's, which ends once a target does. A target's first argument is the
 // object the call is made on, also where the target is static, as the helpers behind an array's collection interfaces are.
 internal sealed class DispatchTargetConnector(
     IFollowedTypeReader types,
@@ -42,6 +42,7 @@ internal sealed class DispatchTargetConnector(
         _graph.Connect(_types.Read(target.Signature.ReturnSignatureType) == FollowedType.No
             ? ValueSource.Any("a target's result of a type the analysis does not follow")
             : ValueSource.Of(ValueNodeKey.Return(target)), new(ValueNodeKind.Result, hub));
+        _graph.Connect(ValueSource.Of(ValueNodeKey.End(target)), ValueNodeKey.End(hub));
         _code.Reach(target);
     }
 }

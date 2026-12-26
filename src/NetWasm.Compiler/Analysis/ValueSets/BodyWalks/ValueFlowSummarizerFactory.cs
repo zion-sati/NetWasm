@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis.ValueSets.FieldValues;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 
@@ -17,6 +18,7 @@ internal sealed class ValueFlowSummarizerFactory(
     IDispatchSiteKeyBuilder siteKeys,
     IDelegateTypeRecognizer delegates,
     ILaterAnsweredQueryClassifier laterAnswers,
+    IRuntimeIntrinsicRegistry intrinsics,
     ITypeDefinitionResolver typeDefinitions,
     int variableAllowance) : IValueFlowSummarizerFactory
 {
@@ -27,6 +29,7 @@ internal sealed class ValueFlowSummarizerFactory(
     private readonly IDispatchSiteKeyBuilder _siteKeys = siteKeys ?? throw new ArgumentNullException(nameof(siteKeys));
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
     private readonly ILaterAnsweredQueryClassifier _laterAnswers = laterAnswers ?? throw new ArgumentNullException(nameof(laterAnswers));
+    private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
 
     public IValueFlowSummarizer Create(IFollowedTypeReader types, IMembership<string> dispatchSites, bool followsReferences)
@@ -54,7 +57,7 @@ internal sealed class ValueFlowSummarizerFactory(
             new SelectStep(), new AndStep(), new OrStep(),
             new MadeObjectStep(unknown), new NewObjectStep(_calls, passer), new FunctionAddressStep(_calls),
             new CallStep(_calls, passer, _siteKeys, dispatchSites, new ReceiverReadingCallClassifier(), invokes,
-                new CallResultReader(types, invokes, _laterAnswers)),
+                new CallEndReader(invokes, _laterAnswers, _intrinsics), new CallResultReader(types, invokes, _laterAnswers)),
             new ReturnStep(values),
         ];
         return new ValueFlowSummarizer(steps, unknown, new TrackedVariablesFactory(types, _arguments, variableAllowance), carried, new BlockValueConnector(carried));

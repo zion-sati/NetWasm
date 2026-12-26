@@ -14,7 +14,7 @@ internal sealed class RunningCode
     private readonly HashSet<string> _known = new(StringComparer.Ordinal);
     private readonly List<ValueFlowMethod> _methods = [];
     private readonly Queue<MethodInstanceModel> _reached = new();
-    private readonly Queue<(ValueFlowMethod Method, int Block)> _running = new();
+    private readonly Queue<(ValueFlowMethod Method, int Block, int Part)> _running = new();
 
     // The methods with a body that run.
     internal IReadOnlyCollection<ValueFlowMethod> Methods => _methods;
@@ -36,10 +36,13 @@ internal sealed class RunningCode
     {
         if (method.Runs[block]) return;
         method.Runs[block] = true;
-        _running.Enqueue((method, block));
+        Continue(method, block, 0);
     }
+
+    // One of the block's parts runs.
+    internal void Continue(ValueFlowMethod method, int block, int part) => _running.Enqueue((method, block, part));
 
     internal bool TryTakeMethod([MaybeNullWhen(false)] out MethodInstanceModel method) => _reached.TryDequeue(out method);
 
-    internal bool TryTakeBlock(out (ValueFlowMethod Method, int Block) block) => _running.TryDequeue(out block);
+    internal bool TryTakeBlock(out (ValueFlowMethod Method, int Block, int Part) block) => _running.TryDequeue(out block);
 }

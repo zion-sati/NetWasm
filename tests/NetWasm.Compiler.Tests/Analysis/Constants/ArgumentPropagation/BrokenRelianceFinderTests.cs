@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation;
 using static ConstantRewriteTestSupport;
 using static PropagationFixtures;
 
-public sealed class ConstantRelianceVerifierTests
+public sealed class BrokenRelianceFinderTests
 {
     private static readonly ScalarConstant Text =
         new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
@@ -23,14 +23,14 @@ public sealed class ConstantRelianceVerifierTests
     private static readonly ScalarConstant NotNull = new ScalarConstant.NonNull();
 
     private static readonly ManagedMethodBody[] Bodies = [.. Enumerable.Range(1, 4).Select(token => Echo(token))];
-    private static readonly ConstantRelianceVerifier Verifier = new();
+    private static readonly BrokenRelianceFinder Finder = new(new ParameterCallerReader());
 
     private static Dictionary<string, HashSet<ScalarConstant>?[]> Relied(int body, params HashSet<ScalarConstant>?[] sets) =>
         new(StringComparer.Ordinal) { [Bodies[body].Method.CanonicalName] = sets };
 
-    private static void Verify(Dictionary<string, HashSet<ScalarConstant>?[]> relied, HashSet<ScalarConstant>?[]?[] inputs,
+    private static string? Find(Dictionary<string, HashSet<ScalarConstant>?[]> relied, HashSet<ScalarConstant>?[]?[] inputs,
         ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] targets, bool[]? open = null) =>
-        Verifier.Verify(relied, Bodies, open ?? new bool[4], inputs, calls, targets);
+        Finder.Find(relied, Bodies, open ?? new bool[4], inputs, calls, targets).SingleOrDefault()?.Text;
 
     [Fact]
     public void AcceptsWhatItNeedNotCheckOrWhatWasReliedOn()
@@ -39,19 +39,19 @@ public sealed class ConstantRelianceVerifierTests
         int[]?[][] targets = [[], [], [], []];
         HashSet<ScalarConstant>?[]?[] inputs = [[Set(1), null, Set(2), Set(9)], null, [Set(8)], [Set(1)]];
 
-        Verify([], [], [], []);
-        Verify(Relied(0, Set(1), Set(1), null), inputs, calls, targets);
-        Verify(Relied(1, Set(1)), inputs, calls, targets);
-        Verify(Relied(2, Set(1)), inputs, calls, targets, [false, false, true, false]);
+        Assert.Null(Find([], [], [], []));
+        Assert.Null(Find(Relied(0, Set(1), Set(1), null), inputs, calls, targets));
+        Assert.Null(Find(Relied(1, Set(1)), inputs, calls, targets));
+        Assert.Null(Find(Relied(2, Set(1)), inputs, calls, targets, [false, false, true, false]));
         // A body nothing relied on is passed over.
-        Verify(Relied(3, Set(1)), inputs, calls, targets);
+        Assert.Null(Find(Relied(3, Set(1)), inputs, calls, targets));
     }
 
     [Fact]
     public void NamesTheBodiesThatPassAValueNoSpecializationSaw()
     {
         var callee = Bodies[1].Method;
-        var message = Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, Set(1)), [null, [Set(1, 2)], null, null],
+        var message = Assert.IsType<string>(Find(Relied(1, Set(1)), [null, [Set(1, 2)], null, null],
             [
                 // A call that passes the value, one of another body's method and one with too few arguments.
                 [Call(callee, Int(2)), Call(callee, Int(2)), Call(callee, Int(2)), Call(callee)],
@@ -61,7 +61,7 @@ public sealed class ConstantRelianceVerifierTests
                     Call(callee, (ScalarConstant?)null) with { ForwardedParameters = [-1] }],
                 [Call(Bodies[2].Method, Int(2))],
             ],
-            [[[1], null, [0], [1]], [], [[1], [1], [1]], [[2]]])).Message;
+            [[[1], null, [0], [1]], [], [[1], [1], [1]], [[2]]]));
 
         Assert.Contains($"'{callee.CanonicalName}' on parameter 0 being one of [", message);
         Assert.Contains($"'{Bodies[0].Method.CanonicalName}' passes it", message);
@@ -74,10 +74,10 @@ public sealed class ConstantRelianceVerifierTests
         var callee = Bodies[1].Method;
         var forward = Call(callee, (ScalarConstant?)null) with { ForwardedParameters = [0] };
 
-        var looped = Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, Set(1)), [null, [Set(2)], null, null],
-            [[], [forward], [], []], [[], [[1]], [], []])).Message;
-        var none = Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, Set(1)), [null, [Set(2)], null, null],
-            [[], [], [], []], [[], [], [], []])).Message;
+        var looped = Assert.IsType<string>(Find(Relied(1, Set(1)), [null, [Set(2)], null, null],
+            [[], [forward], [], []], [[], [[1]], [], []]));
+        var none = Assert.IsType<string>(Find(Relied(1, Set(1)), [null, [Set(2)], null, null],
+            [[], [], [], []], [[], [], [], []]));
 
         Assert.Equal(4, looped.Split("passes on its parameter 0").Length - 1);
         Assert.Contains("no body's call passes it", none);
@@ -89,13 +89,30 @@ public sealed class ConstantRelianceVerifierTests
         var callee = Bodies[1].Method;
         int[]?[][] targets = [[[1]], [], [], []];
 
-        Verify(Relied(1, [NotNull]), [null, [[Several]], null, null], [[Call(callee, Several)], [], [], []], targets);
-        Verify(Relied(1, [Text]), [null, [[NotNull]], null, null], [[Call(callee, NotNull)], [], [], []], targets);
+        Assert.Null(Find(Relied(1, [NotNull]), [null, [[Several]], null, null], [[Call(callee, Several)], [], [], []], targets));
+        Assert.Null(Find(Relied(1, [Text]), [null, [[NotNull]], null, null], [[Call(callee, NotNull)], [], [], []], targets));
 
-        var other = Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, [Text]), [null, [[Several]], null, null],
-            [[Call(callee, Number)], [], [], []], targets)).Message;
-        Assert.Contains($"'{Bodies[0].Method.CanonicalName}' passes it", other);
-        Assert.Throws<InvalidOperationException>(() => Verify(Relied(1, [Text]), [null, [[Number]], null, null],
+        var other = Assert.IsType<string>(Find(Relied(1, [Text]), [null, [[Several]], null, null],
             [[Call(callee, Number)], [], [], []], targets));
+        Assert.Contains($"'{Bodies[0].Method.CanonicalName}' passes it", other);
+        Assert.IsType<string>(Find(Relied(1, [Text]), [null, [[Number]], null, null],
+            [[Call(callee, Number)], [], [], []], targets));
+    }
+
+    // Each parameter has its own, with the calls of the callers that pass it only what was seen.
+    [Fact]
+    public void TellsOfEachParameterAndOfTheCallersThatPassWhatWasSeen()
+    {
+        var callee = Bodies[1].Method;
+
+        var broken = Finder.Find(Relied(1, Set(1), Set(3), Set(5)), Bodies, new bool[4], [null, [Set(1, 2), Set(3), Set(5, 6)], null, null],
+            [[Call(callee, Int(1), Int(3), Int(5)), Call(callee, Int(1), Int(3), Int(6))], [], [Call(callee, Int(2), Int(3), Int(5))], []],
+            [[[1], [1]], [], [[1]], []]);
+
+        Assert.All(broken, one => Assert.Equal(callee.CanonicalName, one.Method));
+        Assert.Equal([0, 2], broken.Select(static one => one.Parameter));
+        Assert.Equal([Bodies[0].Method.CanonicalName], broken[0].OtherCallers.Keys);
+        Assert.Equal([Bodies[2].Method.CanonicalName], broken[1].OtherCallers.Keys);
+        Assert.Throws<ArgumentNullException>("callers", () => new BrokenRelianceFinder(null!));
     }
 }

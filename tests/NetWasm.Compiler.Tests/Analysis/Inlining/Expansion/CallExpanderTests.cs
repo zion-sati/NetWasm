@@ -250,7 +250,7 @@ public sealed class CallExpanderTests
 
     private sealed class Placer(ConstructedInstance instance) : IConstructedInstancePlacer
     {
-        public ConstructedInstance Place(StackSlotProducers producers, int construction, CliTypeIdentity type, InliningOutput output) =>
+        public ConstructedInstance Place(InliningCaller caller, int construction, CliTypeIdentity type, InliningOutput output) =>
             instance;
     }
 

@@ -23,8 +23,8 @@ internal sealed class NewObjectStep(ICalledMethodResolver calls, ICallArgumentPa
         ArgumentNullException.ThrowIfNull(walk);
         if (_calls.Resolve(instruction) is not { } constructor) return false;
         _arguments.Pass(walk, constructor, null);
-        walk.Parts.Calls.Add(new(ValueCallKind.Direct, "", constructor));
-        if (!constructor.DeclaringType.IsValueType) walk.Parts.Constructed.Add(constructor.DeclaringType);
+        walk.Facts.Calls.Add(new(ValueCallKind.Direct, "", constructor));
+        if (!constructor.DeclaringType.IsValueType) walk.Facts.Constructed.Add(constructor.DeclaringType);
         walk.Push(constructor.DeclaringType.IsValueType ? ValueSource.Unfollowed : ValueSource.Object);
         return true;
     }

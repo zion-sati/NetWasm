@@ -250,6 +250,7 @@ NetWasm.Compiler.Tests.Correctness.NativeMemoryBulkCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.NativeWidthCorpusTests
 NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests
 NetWasm.Compiler.Tests.Correctness.NeverNullFieldCorpusTests
+NetWasm.Compiler.Tests.Correctness.NeverReturningCallCorpusTests
 NetWasm.Compiler.Tests.Correctness.NonGenericArrayCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.NonGenericCollectionCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.NonGenericCollectionFoundationCompatibilityCorpusTests
@@ -264,6 +265,7 @@ NetWasm.Compiler.Tests.Correctness.NumericsVector3StorageCorpusTests
 NetWasm.Compiler.Tests.Correctness.NumericsVectorStorageCorpusTests
 NetWasm.Compiler.Tests.Correctness.NumericsVectorTypesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectModelCollectionCompatibilityCorpusTests
+NetWasm.Compiler.Tests.Correctness.ObjectTypeClassConstructorCorpusTests
 NetWasm.Compiler.Tests.Correctness.OpenGenericAttributeQueryTests
 NetWasm.Compiler.Tests.Correctness.OptimizerSiblingCompilationTests
 NetWasm.Compiler.Tests.Correctness.OrderedComparisonBranchCorpusTests

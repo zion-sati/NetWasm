@@ -15,6 +15,6 @@ internal sealed class TypedValueFlow(IFollowedTypeReader types, IKeptValueReader
     {
         ArgumentNullException.ThrowIfNull(walk);
         walk.Escape(walk.Block, value);
-        if (_types.Read(type) != FollowedType.No) walk.Parts.Edges.Add(new(_kept.Read(walk, value, type).Source, target));
+        if (_types.Read(type) != FollowedType.No) walk.Facts.Edges.Add(new(_kept.Read(walk, value, type).Source, target));
     }
 }

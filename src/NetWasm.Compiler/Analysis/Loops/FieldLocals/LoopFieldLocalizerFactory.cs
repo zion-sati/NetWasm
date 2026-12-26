@@ -14,8 +14,7 @@ internal static class LoopFieldLocalizerFactory
         IControlFlowGraphBuilder graphs,
         ITypedStackValidator stacks,
         IStructFieldUseReader uses,
-        ICalleeKeptAddressReader callees,
-        ICallAddressLifetimeReader lifetimes,
+        IPassedAddressResolver passed,
         ITypeRepository types,
         IFieldRepository fields,
         IMethodBranchLayoutReader layouts,
@@ -29,7 +28,7 @@ internal static class LoopFieldLocalizerFactory
         return new LoopFieldLocalizer(
             layouts,
             loops,
-            new LoopFieldMethodReader(graphs, stacks, handlers, uses, new PassedAddressResolver(callees, lifetimes), new EarliestReturnFinder()),
+            new LoopFieldMethodReader(graphs, stacks, handlers, uses, passed, new EarliestReturnFinder()),
             new WholeSpanFieldFinder(
                 new LoopFieldFinder(paths, new AccessedFieldReader(fields), new RareLoopInstructionFinder(skippable), new CaughtInstructionFinder(),
                     new FieldWriteBackFinder(paths)),

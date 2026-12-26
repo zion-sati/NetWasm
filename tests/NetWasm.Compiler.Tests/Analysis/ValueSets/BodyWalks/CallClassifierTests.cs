@@ -54,6 +54,22 @@ public sealed class CallClassifierTests
         Assert.Equal(ValueSource.Unfollowed, results.Read(Method(1, "Count", Node, false, Int), null));
     }
 
+    // A query's answer, an intrinsic's code and what a delegate was made with are not the bodies the analysis reads.
+    [Fact]
+    public void ACallEndsWhenItsCalleeOrATargetDoesUnlessAnotherBodyRuns()
+    {
+        var ends = new CallEndReader(new DelegateInvokeClassifier(new DelegateTypes()), new LaterAnsweredQueryClassifier(new ProgramFacts()),
+            new Intrinsic(MakeLeaf));
+        Assert.Equal(ValueNodeKey.End(Take), ends.Read(Take, null)!.Node);
+        Assert.Equal(ValueNodeKey.End("site"), ends.Read(Read, "site")!.Node);
+        foreach (var site in new[] { null, "site" })
+        {
+            Assert.Null(ends.Read(Invoke, site));
+            Assert.Null(ends.Read(Method(1, ProgramFacts.Query, Node, false, Bool), site));
+            Assert.Null(ends.Read(MakeLeaf, site));
+        }
+    }
+
     [Theory]
     [InlineData(CliValueKind.I4, false, true)]
     [InlineData(CliValueKind.ManagedReference, false, false)]
@@ -61,4 +77,13 @@ public sealed class CallClassifierTests
     [InlineData(CliValueKind.I8, true, false)]
     public void AStackCarriesIntegersAndFollowedReferences(CliValueKind kind, bool followsReferences, bool expected) =>
         Assert.Equal(expected, new CarriedSlotClassifier(followsReferences).Classify(kind));
+
+    private sealed class Intrinsic(MethodInstanceModel method) : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey key, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = default;
+            return key == method.Definition.Key;
+        }
+    }
 }

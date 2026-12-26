@@ -4,14 +4,18 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.TypeSwitches;
 
 // A body a reduction rewrote after a build folded it keeps that build's fold: a later build that can make such a type
-// fails the compile, because the code its comparison guarded is gone.
-internal sealed class KeptFoldVerifier : IKeptFoldVerifier
+// contradicts it, because the code its comparison guarded is gone.
+internal sealed class KeptFoldVerifier(IProgramContradictionRecorder contradictions) : IKeptFoldVerifier
 {
+    private readonly IProgramContradictionRecorder _contradictions =
+        contradictions ?? throw new ArgumentNullException(nameof(contradictions));
+
     // The rewritten bodies the last build analyzed, and the types whose fold a rewritten body keeps, with that body's method.
     private ImmutableDictionary<string, CilMethodBody>? _lastRewritten;
     private readonly Dictionary<CliTypeIdentity, string> _kept = [];
@@ -28,9 +32,9 @@ internal sealed class KeptFoldVerifier : IKeptFoldVerifier
         {
             if (switches.CanMake(type))
             {
-                throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant,
+                _contradictions.Record(
                     $"A reduction rewrote {method} after a comparison in it with typeof({type.CanonicalName}) was folded, " +
-                    $"and the program can now make that type's Type object."));
+                    $"and the program can now make that type's Type object.");
             }
         }
     }

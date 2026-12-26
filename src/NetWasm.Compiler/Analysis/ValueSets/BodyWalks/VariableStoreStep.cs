@@ -23,7 +23,7 @@ internal sealed class VariableStoreStep(IKeptValueReader kept) : IValueFlowStep
         var stored = walk.Pop();
         walk.Escape(walk.Block, stored);
         if (walk.Variables.TypeOf(variable) is { } type)
-            walk.Variables.Store(walk.Block, variable, _kept.Read(walk, stored, type));
+            walk.Variables.Store(walk.Block, walk.Parts.CurrentIndex, variable, _kept.Read(walk, stored, type));
         return true;
     }
 }

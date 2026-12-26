@@ -29,7 +29,7 @@ internal static class PipelineServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(CompilerParallelism.ForHost(
             OperatingSystem.IsBrowser(), Environment.ProcessorCount));
-        services.AddSingleton<ILargeStackWorkRunner>(LargeStackWorkRunner.Shared);
+        services.AddSingleton<ILargeStackWorkRunner>(LargeStackWorkRunnerFactory.Shared);
         services.AddSingleton<IIndexedWorkExecutor, IndexedWorkExecutor>();
         services.AddSingleton<IComponentExportMerger, ComponentExportMerger>();
         services.AddSingleton<IJsonEnumMemberNameValidator, JsonEnumMemberNameValidator>();

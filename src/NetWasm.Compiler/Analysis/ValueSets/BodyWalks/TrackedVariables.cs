@@ -26,7 +26,7 @@ internal sealed class TrackedVariables
     private readonly IReadOnlyDictionary<TrackedVariable, CliTypeIdentity> _followed;
     // Those with a node for everything the body stores into them.
     private readonly HashSet<TrackedVariable> _whole = [];
-    private readonly List<(int Block, TrackedVariable Variable, ValueSource Source)> _stores = [];
+    private readonly List<(int Block, int Part, TrackedVariable Variable, ValueSource Source)> _stores = [];
     private readonly Dictionary<(int Block, TrackedVariable Variable), ValueSlot> _current = [];
     private readonly Queue<(int Block, TrackedVariable Variable)> _entries = new();
     // Identities below zero are block entries', so they never meet the walk's own.
@@ -51,32 +51,33 @@ internal sealed class TrackedVariables
         return slot;
     }
 
-    internal void Store(int block, TrackedVariable variable, ValueSlot slot)
+    internal void Store(int block, int part, TrackedVariable variable, ValueSlot slot)
     {
-        _stores.Add((block, variable, slot.Source));
+        _stores.Add((block, part, variable, slot.Source));
         _current[(block, variable)] = slot;
     }
 
-    // The edges that feed the nodes read, once every block was walked: from each block before, what it leaves in the
-    // variable as the narrowing says it may cross to this one. A handler is entered from anywhere in the blocks it
+    // The edges that feed the nodes read, once every block was walked, each with the block and its part that adds it. What a block
+    // starts with is there from its first part on, and what it leaves only once its last has run: from each block before, what it
+    // leaves in the variable as the narrowing says it may cross to this one. A handler is entered from anywhere in the blocks it
     // guards, so its entry holds what the whole body may store.
-    internal IEnumerable<(int Block, ValueEdge Edge)> Feed(Func<int, int, ValueSlot, ValueSource> narrow)
+    internal IEnumerable<(int Block, Index Part, ValueEdge Edge)> Feed(Func<int, int, ValueSlot, ValueSource> narrow)
     {
         while (_entries.TryDequeue(out var entry))
         {
             var (block, variable) = entry;
             var node = Entry(block, variable);
-            if (block == 0) yield return (block, new(Initial(variable), node));
-            if (_graph.HandlerEntries.Contains(block)) yield return (block, new(ValueSource.Of(Whole(variable)), node));
+            if (block == 0) yield return (block, 0, new(Initial(variable), node));
+            if (_graph.HandlerEntries.Contains(block)) yield return (block, 0, new(ValueSource.Of(Whole(variable)), node));
             foreach (var before in _graph.Predecessors[block])
-                yield return (before, new(narrow(before, block, Load(before, variable)), node));
+                yield return (before, ^1, new(narrow(before, block, Load(before, variable)), node));
             foreach (var before in _graph.FinallyPredecessors[block])
-                yield return (before, new(Load(before, variable).Source, node));
+                yield return (before, ^1, new(Load(before, variable).Source, node));
         }
         TrackedVariable[] whole = [.. _whole];
-        foreach (var variable in whole) yield return (0, new(Initial(variable), Whole(variable)));
-        foreach (var (block, variable, source) in _stores.Where(store => _whole.Contains(store.Variable)))
-            yield return (block, new(source, Whole(variable)));
+        foreach (var variable in whole) yield return (0, 0, new(Initial(variable), Whole(variable)));
+        foreach (var (block, part, variable, source) in _stores.Where(store => _whole.Contains(store.Variable)))
+            yield return (block, part, new(source, Whole(variable)));
     }
 
     // The node for what the variable holds as the block starts, or its whole node once the allowance is used up.

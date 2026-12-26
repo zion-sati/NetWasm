@@ -29,6 +29,8 @@ internal sealed class ValueWalk(ManagedMethodBody body, TrackedVariables variabl
 
     internal ValueBlockParts Parts => Blocks[Block];
 
+    internal ValuePartFacts Facts => Parts.Current;
+
     internal int Height => _stack.Count;
 
     internal ValueSlot Top => _stack[^1];
@@ -73,13 +75,13 @@ internal sealed class ValueWalk(ManagedMethodBody body, TrackedVariables variabl
     internal void Join(CilInstruction instruction, params ReadOnlySpan<ValueEdge> edges)
     {
         var node = new ValueNodeKey(ValueNodeKind.Joined, Method, instruction.Offset);
-        foreach (var edge in edges) Parts.Edges.Add(edge with { Target = node });
+        foreach (var edge in edges) Facts.Edges.Add(edge with { Target = node });
         Push(ValueSource.Of(node));
     }
 
     // An address that goes where the walk does not follow it lets anything be written to its field.
     internal void Escape(int block, ValueSlot slot)
     {
-        if (slot.Address is { } address) Blocks[block].Edges.Add(new(ValueSource.Any("a field whose address is taken"), address));
+        if (slot.Address is { } address) Blocks[block].Current.Edges.Add(new(ValueSource.Any("a field whose address is taken"), address));
     }
 }

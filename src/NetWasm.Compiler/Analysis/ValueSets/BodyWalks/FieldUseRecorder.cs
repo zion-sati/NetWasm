@@ -14,9 +14,9 @@ internal sealed class FieldUseRecorder(IFollowedTypeReader types) : IFieldUseRec
     {
         ArgumentNullException.ThrowIfNull(walk);
         ArgumentNullException.ThrowIfNull(field);
-        if (field.Definition.IsStatic) walk.Parts.StaticTypes.Add(field.DeclaringType);
+        if (field.Definition.IsStatic) walk.Facts.StaticTypes.Add(field.DeclaringType);
         if (_types.Read(field.Definition.SignatureType) == FollowedType.No) return false;
-        walk.Parts.Fields.Add(field);
+        walk.Facts.Fields.Add(field);
         return true;
     }
 }

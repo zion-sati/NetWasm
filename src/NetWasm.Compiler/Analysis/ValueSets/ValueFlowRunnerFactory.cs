@@ -20,7 +20,7 @@ internal static class ValueFlowRunnerFactory
         ITypeOperandResolver typeOperands, ITypeDefinitionResolver typeDefinitions, ITypeIdentityResolver typeIdentities,
         ITypeRepository typeRepository, IFieldRepository fields, IBaseTypeResolver baseTypes,
         IDispatchSiteKeyBuilder siteKeys, IDelegateTypeRecognizer delegates, IRuntimeIntrinsicRegistry intrinsics,
-        IProgramFactQueries programFacts, IBuiltWithoutILBaseTypes built, int variableAllowance)
+        IProgramFactQueries programFacts, IRunningBodyClassifier runningBodies, IBuiltWithoutILBaseTypes built, int variableAllowance)
     {
         var written = new RuntimeWrittenFields(typeRepository);
         var chains = new BaseTypeChainReader(baseTypes, typeDefinitions);
@@ -33,8 +33,8 @@ internal static class ValueFlowRunnerFactory
                 InitializedFieldFinderFactory.Create(new StackEffectResolver(calls), calls, fields, chains)),
             new ValueFlowEngineFactory(
                 new ValueFlowSummarizerFactory(calls, new ValueFieldReader(fields, typeIdentities), arguments, typeOperands, siteKeys, delegates,
-                    new LaterAnsweredQueryClassifier(programFacts), typeDefinitions, variableAllowance),
-                new MakeableTypeFinder(calls), typeDefinitions, arguments, intrinsics,
+                    new LaterAnsweredQueryClassifier(programFacts), intrinsics, typeDefinitions, variableAllowance),
+                new MakeableTypeFinder(calls), typeDefinitions, arguments, intrinsics, runningBodies,
                 new EntryCalledMethodClassifier(new StartupPreflightClassifier(typeRepository), typeRepository)));
     }
 }

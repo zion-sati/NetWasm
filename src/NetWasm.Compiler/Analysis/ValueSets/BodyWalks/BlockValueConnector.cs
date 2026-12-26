@@ -22,8 +22,8 @@ internal sealed class BlockValueConnector(ICarriedSlotClassifier carried) : IBlo
             if (walk.Blocks[block.Index].Left is { } left && block.Terminator.Operation != CilOperation.Leave) Connect(walk, block.Index, left);
             if (walk.Blocks[block.Index].Tested is { } tested) walk.Blocks[block.Index].Branch = Branch(walk.Graph, block.Index, tested);
         }
-        foreach (var (block, edge) in walk.Variables.Feed((block, successor, slot) => Narrowed(walk, block, successor, slot)))
-            walk.Blocks[block].Edges.Add(edge);
+        foreach (var (block, part, edge) in walk.Variables.Feed((block, successor, slot) => Narrowed(walk, block, successor, slot)))
+            walk.Blocks[block].Parts[part].Edges.Add(edge);
     }
 
     private void Connect(ValueWalk walk, int block, ValueSlot[] left)
@@ -36,7 +36,7 @@ internal sealed class BlockValueConnector(ICarriedSlotClassifier carried) : IBlo
             {
                 if (!_carried.Classify(kinds[successor][slot])) continue;
                 // Another height is after an instruction of unknown effect.
-                walk.Blocks[block].Edges.Add(new(left.Length == kinds[successor].Length
+                walk.Blocks[block].Current.Edges.Add(new(left.Length == kinds[successor].Length
                         ? Narrowed(walk, block, successor, left[slot])
                         : ValueSource.Any("an instruction of unknown effect"),
                     new(ValueNodeKind.StackEntry, walk.Method, successor, slot)));

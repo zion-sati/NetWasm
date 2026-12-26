@@ -60,5 +60,5 @@ internal static class InliningShapes
     internal static ManagedInliningPlan Plan(MethodInstanceModel method, CilMethodBody body) => new(method, body) { ILBytes = 1 };
 
     internal static InliningCaller Caller(StackSlotProducers producers, params (bool IsArgument, int Index)[] exposed) =>
-        new(Instance("Caller", true, Integer, Point), producers, exposed.ToHashSet());
+        new(Instance("Caller", true, Integer, Point), producers, exposed.ToHashSet(), new(ImmutableHashSet<int>.Empty));
 }

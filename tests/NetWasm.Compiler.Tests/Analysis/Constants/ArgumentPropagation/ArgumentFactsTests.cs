@@ -7,6 +7,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation;
 
+using static PropagationFixtures;
+
 public sealed class ArgumentFactsTests
 {
     private static readonly ScalarConstant Text =
@@ -58,6 +60,18 @@ public sealed class ArgumentFactsTests
         Assert.False(ArgumentFacts.Covers(Text, Number));
         Assert.False(ArgumentFacts.Covers(NotNull, new ScalarConstant.Null()));
         Assert.False(ArgumentFacts.Covers(new ScalarConstant.Int32(1), new ScalarConstant.Int32(2)));
+    }
+
+    // An object known less of than the one seen is that one, unless it is known to be of several classes.
+    [Fact]
+    public void AValueWasSeenWhenItIsOneOfThoseSeenOrLessIsKnownOfIt()
+    {
+        Assert.True(ArgumentFacts.WasSeen([Int(1), Int(2)], Int(2)));
+        Assert.False(ArgumentFacts.WasSeen([Int(1), Int(2)], Int(3)));
+        Assert.True(ArgumentFacts.WasSeen([NotNull], Text));
+        Assert.True(ArgumentFacts.WasSeen([Text], NotNull));
+        Assert.False(ArgumentFacts.WasSeen([Text], Several));
+        Assert.False(ArgumentFacts.WasSeen([], NotNull));
     }
 
     [Fact]

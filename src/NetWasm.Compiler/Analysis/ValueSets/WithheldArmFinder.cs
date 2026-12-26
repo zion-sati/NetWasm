@@ -16,7 +16,7 @@ internal sealed class WithheldArmFinder : IWithheldArmFinder
         var blocks = method.Body.ControlFlow.Graph.Blocks;
         foreach (var block in blocks)
         {
-            if (!method.Runs[block.Index] || method.Summary.Blocks[block.Index].Branch is not { } branch) continue;
+            if (!method.Ends(block.Index) || method.Summary.Blocks[block.Index].Branch is not { } branch) continue;
             foreach (var arm in branch.Arms)
             {
                 if (method.Runs[arm.Successor]) continue;

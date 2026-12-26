@@ -35,7 +35,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source) { FailingForks = [2] };
-        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunner.Shared);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunnerFactory.Shared);
 
         Assert.Throws<InvalidOperationException>(() => factory.Create());
 
@@ -51,7 +51,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source) { FailingForks = [3, 1] };
-        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunner.Shared);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 4, workers, LargeStackWorkRunnerFactory.Shared);
 
         var failure = Assert.Throws<InvalidOperationException>(() => factory.Create());
 
@@ -65,7 +65,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
     {
         var source = new FakeForkSource();
         var workers = new FakeWorkerFactory(source);
-        var factory = new ManagedBodyBatchEmitterFactory(source, 2, workers, LargeStackWorkRunner.Shared);
+        var factory = new ManagedBodyBatchEmitterFactory(source, 2, workers, LargeStackWorkRunnerFactory.Shared);
 
         using (factory.Create())
         {
@@ -83,7 +83,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
         var publisher = new RecordingPublisher();
         var source = new FakeForkSource(publisher);
         var workers = new FakeWorkerFactory(source);
-        var batch = new ManagedBodyBatchEmitterFactory(source, 1, workers, LargeStackWorkRunner.Shared).Create();
+        var batch = new ManagedBodyBatchEmitterFactory(source, 1, workers, LargeStackWorkRunnerFactory.Shared).Create();
         var key = new EntityKey(new AssemblyIdentity("Failure"), 1);
 
         Assert.Throws<KeyNotFoundException>(() => batch.Emit(

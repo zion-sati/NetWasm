@@ -40,6 +40,9 @@ internal sealed record ReachabilityInstructionAnalysis(
     ImmutableArray<MethodInstanceModel> CallableMethods,
     ImmutableArray<ManagedCallSite> CallSites)
 {
+    // The types whose Type objects the code reads though it doesn't name them: what an optimization found objects to be of.
+    public ImmutableArray<CliTypeIdentity> TypeObjects { get; init; } = [];
+
     public ImmutableArray<MethodInstanceModel> MethodDescriptors { get; init; } = [];
 
     public ImmutableArray<FieldInstanceModel> FieldDescriptors { get; init; } = [];

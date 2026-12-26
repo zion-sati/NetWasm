@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -38,7 +39,9 @@ internal sealed class ConstantArgumentProgramReducer(
     IOpenMethodFinder boundaries,
     IUnseenSiteOpener unseen,
     IParameterInputSolver solver,
-    IConstantRelianceVerifier verifier,
+    IBrokenRelianceFinder broken,
+    IUnsettledRelianceFinder unsettled,
+    IProgramContradictionRecorder contradictions,
     IConstantRelianceRecorder recorder,
     IConstantArgumentSpecializer specializer,
     IRewrittenCallReader rewrittenCalls) : IReachableProgramReducer
@@ -49,15 +52,21 @@ internal sealed class ConstantArgumentProgramReducer(
     private readonly IOpenMethodFinder _boundaries = boundaries ?? throw new ArgumentNullException(nameof(boundaries));
     private readonly IUnseenSiteOpener _unseen = unseen ?? throw new ArgumentNullException(nameof(unseen));
     private readonly IParameterInputSolver _solver = solver ?? throw new ArgumentNullException(nameof(solver));
-    private readonly IConstantRelianceVerifier _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
+    private readonly IBrokenRelianceFinder _broken = broken ?? throw new ArgumentNullException(nameof(broken));
+    private readonly IUnsettledRelianceFinder _unsettled = unsettled ?? throw new ArgumentNullException(nameof(unsettled));
+    private readonly IProgramContradictionRecorder _contradictions =
+        contradictions ?? throw new ArgumentNullException(nameof(contradictions));
     private readonly IConstantRelianceRecorder _recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
     private readonly IConstantArgumentSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
     private readonly IRewrittenCallReader _rewrittenCalls = rewrittenCalls ?? throw new ArgumentNullException(nameof(rewrittenCalls));
 
     // What each method this reducer specialized relied on its callers passing, by parameter (null where it relied on
     // nothing), across every specialization of it this compile: a later call passing another value is one none of them
-    // saw, and the specialized body would read the wrong value (IConstantRelianceVerifier).
+    // saw, and the specialized body would read the wrong value (IBrokenRelianceFinder).
     private readonly Dictionary<string, HashSet<ScalarConstant>?[]> _relied = new(StringComparer.Ordinal);
+
+    // What was found broken, until a reduction's program shows that it holds.
+    private ImmutableArray<BrokenReliance> _brokenEarlier = [];
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -95,7 +104,16 @@ internal sealed class ConstantArgumentProgramReducer(
         {
             var open = _unseen.Open(boundary, calls, sites, declarations, places);
             var inputs = _solver.Solve(calls, callTargets, open);
-            _verifier.Verify(_relied, bodies, open, inputs, calls, callTargets);
+            var broken = _broken.Find(_relied, bodies, open, inputs, calls, callTargets);
+            if (result.Count == 0)
+            {
+                broken = broken.AddRange(_unsettled.Find(_brokenEarlier, _relied, bodies, open, inputs, calls, callTargets));
+                foreach (var reliance in broken) _contradictions.Record(reliance.Text);
+            }
+            // What this reduction specialized relied on the calls as they were then: the next round's program tells whether the
+            // call is still in it.
+            _brokenEarlier = broken;
+            if (!broken.IsEmpty) return result.ToImmutable();
             var changed = false;
             for (var position = 0; position < bodies.Length; position++)
             {

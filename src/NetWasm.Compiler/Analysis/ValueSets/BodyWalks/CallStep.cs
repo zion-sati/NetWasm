@@ -17,6 +17,7 @@ internal sealed class CallStep(
     IMembership<string> dispatchSites,
     IReceiverReadingCallClassifier readers,
     IDelegateInvokeClassifier invokes,
+    ICallEndReader ends,
     ICallResultReader results) : IValueFlowStep
 {
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
@@ -25,6 +26,7 @@ internal sealed class CallStep(
     private readonly IMembership<string> _dispatchSites = dispatchSites ?? throw new ArgumentNullException(nameof(dispatchSites));
     private readonly IReceiverReadingCallClassifier _readers = readers ?? throw new ArgumentNullException(nameof(readers));
     private readonly IDelegateInvokeClassifier _invokes = invokes ?? throw new ArgumentNullException(nameof(invokes));
+    private readonly ICallEndReader _ends = ends ?? throw new ArgumentNullException(nameof(ends));
     private readonly ICallResultReader _results = results ?? throw new ArgumentNullException(nameof(results));
 
     public IReadOnlyList<CilOperation> Operations { get; } =
@@ -43,9 +45,11 @@ internal sealed class CallStep(
             var receiver = walk.Pop();
             if (!_readers.Classify(callee)) walk.Escape(walk.Block, receiver);
         }
-        if (dispatched is not null) walk.Parts.Calls.Add(new(ValueCallKind.Dispatch, site, callee));
-        else if (!_invokes.Classify(callee)) walk.Parts.Calls.Add(new(ValueCallKind.Direct, site, callee));
-        if (callee.Signature.ReturnType != CliValueKind.Void) walk.Push(_results.Read(callee, dispatched));
+        if (dispatched is not null) walk.Facts.Calls.Add(new(ValueCallKind.Dispatch, site, callee));
+        else if (!_invokes.Classify(callee)) walk.Facts.Calls.Add(new(ValueCallKind.Direct, site, callee));
+        var leavesValue = callee.Signature.ReturnType != CliValueKind.Void;
+        if (_ends.Read(callee, dispatched) is { } end) walk.Parts.EndPart(new(instruction.Offset, new(end, ValueSet.Of(1)), leavesValue));
+        if (leavesValue) walk.Push(_results.Read(callee, dispatched));
         return true;
     }
 }

@@ -330,7 +330,8 @@ public sealed class ValueFlowSummarizerTests
         // A void call leaves nothing on the stack.
         Assert.Equal("{5}", Stored(Number(5), At(CilOperation.StoreLocal, 0), Argument(6), With(CilOperation.Call, MakeLeaf), At(CilOperation.LoadLocal, 0)));
 
-        static ImmutableArray<ValueCall> Calls(IValueFlowSummarizer summarizer, ManagedMethodBody body) => summarizer.Summarize(body).Blocks[0].Calls;
+        static ImmutableArray<ValueCall> Calls(IValueFlowSummarizer summarizer, ManagedMethodBody body) =>
+            [.. summarizer.Summarize(body).Blocks[0].Parts.SelectMany(static part => part.Calls)];
     }
 
     [Fact]
@@ -340,11 +341,29 @@ public sealed class ValueFlowSummarizerTests
             With(CilOperation.NewObject, MakePair), Op(CilOperation.Pop),
             Argument(6), Number(1), With(CilOperation.StoreField, KindField), Argument(6), Number(1), With(CilOperation.StoreField, NumberField),
             With(CilOperation.LoadStaticField, StaticKind), Op(CilOperation.Pop))).Blocks[0];
-        Assert.Equal([Node], block.Constructed);
-        Assert.Equal([Node], block.StaticTypes);
-        Assert.Equal([NodeOf(KindField), NodeOf(StaticKind)], block.Fields.Select(static field => field.Node));
-        Assert.Equal([new(ValueCallKind.Direct, "", Make), new(ValueCallKind.Direct, "", MakePair)], block.Calls);
+        var part = Assert.Single(block.Parts);
+        Assert.Equal([Node], part.Constructed);
+        Assert.Equal([Node], part.StaticTypes);
+        Assert.Equal([NodeOf(KindField), NodeOf(StaticKind)], part.Fields.Select(static field => field.Node));
+        Assert.Equal([new(ValueCallKind.Direct, "", Make), new(ValueCallKind.Direct, "", MakePair)], part.Calls);
+        Assert.Null(part.Ending);
         Assert.Null(block.Branch);
+    }
+
+    // The code after a call, and what a block leaves, wait for the call to end. What a block starts with does not: a call in the
+    // method's first block gets the arguments the method started with.
+    [Fact]
+    public void ACallEndsThePartOfItsBlock()
+    {
+        var parts = Summarizer().Summarize(Body(Take, [], At(CilOperation.LoadArgument, 0), With(CilOperation.Call, Take),
+            With(CilOperation.StoreStaticField, StaticKind), Argument(0), Op(CilOperation.Return))).Blocks[0].Parts;
+        Assert.Equal([new(1, new(ValueSource.Of(ValueNodeKey.End(Take)), ValueSet.Of(1)), LeavesValue: true), null],
+            parts.Select(static part => part.Ending));
+        Assert.Equal([ValueNodeKey.Parameter(Take, 0), new(ValueNodeKind.BlockVariable, Take.CanonicalName, 0, ~0)],
+            parts[0].Edges.Select(static edge => edge.Target));
+        Assert.Equal([NodeOf(StaticKind), ValueNodeKey.Return(Take), ValueNodeKey.End(Take)],
+            parts[1].Edges.Select(static edge => edge.Target).OrderBy(static target => target.Kind == ValueNodeKind.End)
+                .ThenBy(static target => target.Kind == ValueNodeKind.Return));
     }
 
     [Fact]

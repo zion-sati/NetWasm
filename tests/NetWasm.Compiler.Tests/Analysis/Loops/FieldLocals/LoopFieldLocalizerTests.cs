@@ -81,7 +81,7 @@ public sealed class LoopFieldLocalizerTests
     }
 
     private static ILoopStoreForwarder Localizer(bool enabled = true) => LoopFieldLocalizerFactory.Create(Graphs, Stacks, Uses,
-        Keepers(Callees), Outlived, Fields, Fields, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
+        new PassedAddressResolver(Keepers(Callees), Outlived), Fields, Fields, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
         new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), new StackDepthFitter(Graphs, Stacks), enabled);
 
     private static CilBuilder Bump(CilBuilder code) => code.Of(0).Of(0).Read(Count).Int(1).Op(CilOperation.Add).Write(Count);

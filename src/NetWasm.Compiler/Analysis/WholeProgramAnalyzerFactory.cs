@@ -227,6 +227,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Both attribute lowerings allocate objects the first closure build's receiver flow never saw and pass them into
         // code it had settled, so a change by either runs the flow again (ReceiverFlowRestart).
         var receiverFlowRestart = new ReceiverFlow.ReceiverFlowRestart();
+        // The checks of what earlier rounds changed the program by share one recorder, which the rounds' reducer answers.
+        var pendingContradiction = new Contradictions.PendingContradiction();
+        var contradictions = new Contradictions.ProgramContradictionRecorder(pendingContradiction);
         growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.RuntimeTypeAttributeQueries, receiverFlowRestart));
         // Correctness too: DataAnnotations' validation table answers from the run-time types, which the same rewrites
         // change.
@@ -282,7 +285,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                 ]),
                 new MemoizingReachableMethodAnalyzer(parts.CreateAnalyzer(), reducerMemo),
                 calls,
-                new ReachingStores(StoredSlots.Arguments)));
+                new ReachingStores(StoredSlots.Arguments),
+                contradictions));
             // The fields every store fills with a reference that is not null, whose loads then need no null check
             // (List<T>._items in a loop over a list), from the same value flow as the calls that return no null.
             var runtimeFields = new ReceiverFlow.RuntimeWrittenFields(typeRepository);
@@ -359,7 +363,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                     ConstantCalls(),
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
                 ]),
-                programFacts));
+                programFacts,
+                contradictions));
             // A call to a method every return of which returns the same constant keeps the call and reads the constant,
             // so what the result decides folds in the caller (System.Text.Json's polymorphism options once no type
             // declares any). At every level, as the field folds that leave such methods behind, unless constant call
@@ -440,7 +445,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new ProgramQueryCallFinder(structQuery),
                 new ProgramQueryAnswerer(structQuery, FoldedAnswers()),
                 new MemberExecution.StructChangeClassifier(new NullableTypeResolver()),
-                programFacts));
+                programFacts,
+                contradictions));
             // In the speed mode, a callee only a few calls in the whole program make, each outside its caller's loops,
             // inlines at all of them, as Binaryen inlines a function with one caller. It settles before the cut of code no
             // value leads to and before every optimization: a fact one of them derived from the program is checked again on
@@ -662,7 +668,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             // A comparison with typeof(X) answers false where nothing the program reaches can make X's Type object, so a
             // type switch loses its arms for such types at every level, in each closure build.
             new TypeSwitches.TypeSwitchFolder(
-                new TypeSwitches.KeptFoldVerifier(),
+                new TypeSwitches.KeptFoldVerifier(contradictions),
                 new TypeSwitches.TypeSwitchClosedGroupFinder(),
                 new TypeSwitches.TypeSwitchBodyFolder(graphBuilders.Create(),
                     stackValidators.Create(typeRepository, fieldRepository, methodRepository),
@@ -672,8 +678,13 @@ internal sealed class WholeProgramAnalyzerFactory(
             new TypeSwitches.TypeObjectProducibilityAnalyzer(typeFactsClosure));
         ValueSets.IValueFlowRunner ValueFlows(int variableAllowance) =>
             ValueSets.ValueFlowRunnerFactory.Create(receiverFlowServices, calls, types, typeDefinitions, typeIdentities, typeRepository,
-                fieldRepository, baseTypes, dispatchSiteKeys, delegateTypeRecognizer, intrinsics, factQueries, builtWithoutIL, variableAllowance);
+                fieldRepository, baseTypes, dispatchSiteKeys, delegateTypeRecognizer, intrinsics, factQueries,
+                new RunningBodyClassifier(intrinsics, factQueries, suspendPaths), builtWithoutIL, variableAllowance);
+        ValueSets.Cuts.WithheldCodeCutter Cutter() => new(new UnreachableInstructionRewriter(graphBuilders.Create(), new UnreachableInstructionEraser()));
         ValueSets.IValueFlowRunner? valueFlows = null;
+        ValueSets.IValueFlowRunner? closerValueFlows = null;
+        // Where nothing is cut, no cut code can be back: what contradicts a fact fails the compile.
+        IReachableProgramReducer repeatedCut = Attributes.EmptyProgramReducer.Instance;
         var leavesOutUntakenBranches = optimizationSettings.UntakenBranchElimination == UntakenBranchEliminationPolicy.WholeProgram;
         // Value sets follow the whole program, so not where each method is analyzed alone. A compile that writes a trace reports
         // them. The code no value runs is cut, or audited, once the program has stopped growing: what is found is what the
@@ -689,12 +700,11 @@ internal sealed class WholeProgramAnalyzerFactory(
             }
             IReachableProgramReducer? withheld = auditsValueSets
                 ? new ValueSets.Audit.ValueSetAuditReducer(valueFlows,
-                    new ValueSets.Audit.AuditStopFinder(new ValueSets.WithheldArmFinder()),
+                    new ValueSets.Audit.AuditStopFinder(new ValueSets.WithheldArmFinder(), new ValueSets.WithheldRestFinder()),
                     new ValueSets.Audit.AuditStopInserter(new ValueSets.Audit.AuditMethodFinder(typeFinder, methodRepository, "Fail")),
                     new ValueSets.Audit.AuditReturnChecker(new ValueSets.Audit.AuditMethodFinder(typeFinder, methodRepository, "Check")))
-                : leavesOutUntakenBranches ? new ValueSets.Cuts.WithheldCodeReducer(valueFlows, new ValueSets.WithheldArmFinder(),
-                    new ValueSets.Cuts.WithheldCodeCutter(new UnreachableInstructionRewriter(graphBuilders.Create(),
-                        new UnreachableInstructionEraser())))
+                : leavesOutUntakenBranches ? new ValueSets.Cuts.WithheldCodeReducer(valueFlows,
+                    new ValueSets.WithheldArmFinder(), new ValueSets.WithheldRestFinder(), Cutter())
                 : null;
             if (leavesOutUntakenBranches && !auditsValueSets)
             {
@@ -704,19 +714,23 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new ValueSets.Cuts.StructBoxQueryReducer(valueFlows, new ProgramQueryCallFinder(boxQuery), boxQuery,
                         new ProgramQueryAnswerer(boxQuery, FoldedAnswers())),
                     receiverFlowRestart));
+                closerValueFlows = ValueFlows(ValueSets.BodyWalks.TrackedVariables.CloserAllowance);
+                repeatedCut = new ReceiverFlow.ReceiverFlowRestartingReducer(new RecordedProgramReducer("repeated cut",
+                    new ValueSets.Cuts.WithheldCodeReducer(closerValueFlows,
+                        new ValueSets.Cuts.UncutArmFinder(new ValueSets.WithheldArmFinder()), new ValueSets.WithheldRestFinder(), Cutter()), steps), receiverFlowRestart);
             }
             if (withheld is not null)
                 growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(new OnceProgramReducer(withheld), receiverFlowRestart));
         }
         IReachabilityClosureBuilder reduced = new ReducingReachabilityClosureBuilder(closure,
-            new ReachableProgramReductionChain(Recorded(growing),
-                Recorded(reducers)),
+            new Contradictions.ContradictionResolvingReducer(
+                new ReachableProgramReductionChain(Recorded(growing), Recorded(reducers)), pendingContradiction, repeatedCut),
             steps,
             memory,
             reachabilityRoundObserver);
-        if (valueFlows is not null && leavesOutUntakenBranches && !auditsValueSets)
+        if (valueFlows is not null && closerValueFlows is not null)
             reduced = new ValueSets.Cuts.WithheldCodeVerifyingClosureBuilder(reduced,
-                new ValueSets.Cuts.WithheldCodeVerifier(valueFlows, ValueFlows(ValueSets.BodyWalks.TrackedVariables.CloserAllowance)), steps);
+                new ValueSets.Cuts.WithheldCodeVerifier(valueFlows, closerValueFlows), steps);
         reduced = new CollectionFactsClosureBuilder(reduced,
             allocationCapabilities.Create(
                 typeRepository,

@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.ValueSets.Reach;
 
 // It runs the targets whose receiver type running code has made an object of. The calls that share one target list share one
-// set of arguments and one result, the list's hub, so the list is read once.
+// set of arguments, one result and one end, the list's hub, so the list is read once.
 internal sealed class DispatchedCallFollower(
     IEntryLookup<string, DispatchTargetList> targets,
     IFollowedTypeReader types,
@@ -38,6 +38,7 @@ internal sealed class DispatchedCallFollower(
 
     private void Connect(ValueCall call, string hub, bool isNew)
     {
+        _graph.Connect(ValueSource.Of(ValueNodeKey.End(hub)), ValueNodeKey.End(call.Site));
         var parameters = call.Callee.Signature.ParameterSignatureTypes;
         for (var index = 0; index < parameters.Length; index++)
         {

@@ -8,7 +8,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.Cuts;
 
-// The values are followed again, from nothing, through the code the later reductions left. A program with no stop in it is not
+// The values are followed again, from nothing, through the code the later reductions left, and which instructions end is found
+// again with them: nothing is taken from the cut. A program with no stop in it is not
 // analyzed again. A caller that has inlined methods since may hold more variables than are followed block by block, so one no
 // value leads to can look reached: a stop is reported only when following the variables more closely leads to it too.
 internal sealed class WithheldCodeVerifier(IValueFlowRunner runner, IValueFlowRunner closerRunner) : IWithheldCodeVerifier
@@ -38,7 +39,7 @@ internal sealed class WithheldCodeVerifier(IValueFlowRunner runner, IValueFlowRu
         {
             foreach (var block in method.Body.ControlFlow.Graph.Blocks)
             {
-                if (method.Runs[block.Index] && IsStop(block.Terminator)) return (method.Body.Method, block.Terminator);
+                if (method.Ends(block.Index) && IsStop(block.Terminator)) return (method.Body.Method, block.Terminator);
             }
         }
         return null;

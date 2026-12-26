@@ -24,7 +24,7 @@ internal sealed class AllocatedTypeItemReader(IProgramItemHasher hasher) : IHeld
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
         var facts = analysis.Instructions;
-        var named = facts.RuntimeTypes.Select(static type => (Kind: ProgramItemKinds.RuntimeTypes, Type: type))
+        var named = facts.RuntimeTypes.Concat(facts.TypeObjects).Select(static type => (Kind: ProgramItemKinds.RuntimeTypes, Type: type))
             .Concat(facts.ConstructedTypes.Select(static type => (Kind: ProgramItemKinds.ConstructedTypes, Type: type))).ToArray();
         if (named.Length == 0) return [];
         var allocated = program.AllocatedTypes.ToHashSet();

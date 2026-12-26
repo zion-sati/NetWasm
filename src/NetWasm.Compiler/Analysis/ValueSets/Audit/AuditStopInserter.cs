@@ -9,8 +9,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.Audit;
 
-// A call of CoreLib's ValueSetAudit.Fail goes in front of the stop's first instruction, where branches to it land. The code
-// after it stays, so an audited program holds what the program without the audit does.
+// A call of CoreLib's ValueSetAudit.Fail goes in front of the stop's first instruction, where branches to it land, or after the
+// instruction that never ends, over the value it leaves. The code after it stays, so an audited program holds what the program without the audit does.
 internal sealed class AuditStopInserter(IAuditMethodFinder failures) : IAuditStopInserter
 {
     private readonly IAuditMethodFinder _failures = failures ?? throw new ArgumentNullException(nameof(failures));
@@ -18,19 +18,22 @@ internal sealed class AuditStopInserter(IAuditMethodFinder failures) : IAuditSto
     public CilMethodBody Insert(CilMethodBody body, ImmutableArray<AuditStop> stops)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var messages = stops.ToDictionary(static stop => stop.Offset, static stop => stop.Message);
+        var stopped = stops.ToDictionary(static stop => stop.Offset, static stop => stop);
         var fail = new CilOperand.MethodInstance(_failures.Find());
         List<CilInstruction>[] replacements =
         [
-            .. body.Instructions.Select(instruction => messages.TryGetValue(instruction.Offset, out var message)
-                ? new List<CilInstruction>
-                {
-                    instruction with { Operation = CilOperation.LoadString, Operand = new CilOperand.UserString(message) },
-                    instruction with { Operation = CilOperation.Call, Operand = fail },
-                    instruction,
-                }
+            .. body.Instructions.Select(instruction => stopped.TryGetValue(instruction.Offset, out var stop)
+                ? new List<CilInstruction>(stop.After
+                    ? [instruction, .. Fail(instruction, fail, stop.Message)]
+                    : [.. Fail(instruction, fail, stop.Message), instruction])
                 : [instruction]),
         ];
         return RenumberedInstructions.Splice(body, replacements) with { MaxStack = body.MaxStack + 1 };
     }
+
+    private static CilInstruction[] Fail(CilInstruction instruction, CilOperand fail, string message) =>
+    [
+        instruction with { Operation = CilOperation.LoadString, Operand = new CilOperand.UserString(message) },
+        instruction with { Operation = CilOperation.Call, Operand = fail },
+    ];
 }

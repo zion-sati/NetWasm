@@ -31,6 +31,20 @@ public sealed class AuditStopInserterTests
         Assert.Equal(body.MaxStack + 1, stopped.MaxStack);
     }
 
+    // The instruction's value stays under the message.
+    [Fact]
+    public void AStopFailsAfterItsInstruction()
+    {
+        var body = Body(Take, [], Number(1), With(CilOperation.Call, Take), Op(CilOperation.Return)).Body;
+
+        var stopped = new AuditStopInserter(new Failure()).Insert(body, [new(1, "never") { After = true }]);
+
+        Assert.Equal([CilOperation.LoadInt32, CilOperation.Call, CilOperation.LoadString, CilOperation.Call, CilOperation.Return],
+            stopped.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.UserString("never"), stopped.Instructions[2].Operand);
+        Assert.Equal(new CilOperand.MethodInstance(Fail), stopped.Instructions[3].Operand);
+    }
+
     [Fact]
     public void TheBodyIsRequired() => Assert.Throws<ArgumentNullException>(() => new AuditStopInserter(new Failure()).Insert(null!, []));
 

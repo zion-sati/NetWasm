@@ -27,6 +27,9 @@ internal sealed record TypeSwitchFoldCase(string Id, string Run, params string[]
     public string Usings { get; init; } = "";
 
     public bool AllowUnsafe { get; init; }
+
+    // Whether the program loads its type names, which looking a type up by name needs and a host with files provides.
+    public bool LoadsTypeNames { get; init; }
 }
 
 internal static class TypeSwitchFoldCorpus
@@ -67,10 +70,18 @@ internal static class TypeSwitchFoldCorpus
         var assembly = testCase.AllowUnsafe
             ? assets.CompileOptimizedUnsafeSource("TypeSwitchFold" + testCase.Id, Source(testCase))
             : assets.CompileOptimizedSource("TypeSwitchFold" + testCase.Id, Source(testCase));
-        var result = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], Namespace(testCase) + ".EntryPoint", "Run", [], Optimization: optimization,
-            DiagnosticLogPath: diagnosticLog));
         var entry = Namespace(testCase) + ".EntryPoint";
+        var options = new CompilerOptions(
+            assembly, [assets.CoreLib], entry, "Run", [], Optimization: optimization, DiagnosticLogPath: diagnosticLog);
+        var result = NetWasmCompiler.Compile(testCase.LoadsTypeNames
+            ? options with
+            {
+                Exports = [new("run", entry, "Run")],
+                EmitTypeNames = true,
+                WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+                WitWorld = "netwasm:platform/platform@1.0.0",
+            }
+            : options);
 
         Assert.Equal(
             testCase.KeptArms.Order(StringComparer.Ordinal),

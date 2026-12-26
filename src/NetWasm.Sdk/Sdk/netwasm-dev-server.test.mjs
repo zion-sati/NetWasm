@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, open, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
@@ -600,7 +601,8 @@ test("a launcher reports a session that cannot start or join", async () => {
   await withSite(async (site, root) => {
     // The server reports why it cannot listen.
     const failing = inProcessHost(process.pid, {
-      start: (file, arguments_) => void writeFile(sessionStatePath(site),
+      // Written before the launcher looks: a real server renames a finished file into place.
+      start: (file, arguments_) => writeFileSync(sessionStatePath(site),
         JSON.stringify({ token: arguments_[arguments_.indexOf("--token") + 1], error: "the development server cannot listen" })),
     });
     await assert.rejects(launch({ site, port: null }, failing), /cannot listen/u);

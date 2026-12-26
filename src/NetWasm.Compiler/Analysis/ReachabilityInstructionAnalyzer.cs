@@ -134,10 +134,12 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 {
                     facts.RuntimeTypes.Add(constrainedType.Value);
                 }
+                // An optimization found out which class the object is of. The program doesn't name the class there, so it is no
+                // named type (RuntimeTypes): what named types bring into a program would then grow with what is optimized.
                 if (CilTypeMaterialization.IsExactObjectType(instruction))
                 {
                     var exactType = typeOperands.Resolve(instruction, request.Method);
-                    facts.RuntimeTypes.Add(exactType);
+                    facts.TypeObjects.Add(exactType);
                     facts.ConstructedTypes.Add(exactType);
                 }
             }
@@ -362,6 +364,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
     private sealed class Facts
     {
         internal ImmutableArray<CliTypeIdentity>.Builder RuntimeTypes { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        internal ImmutableArray<CliTypeIdentity>.Builder TypeObjects { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
         internal ImmutableArray<CliTypeIdentity>.Builder ConstructedTypes { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
         internal ImmutableArray<CliTypeIdentity>.Builder AllocatedTypes { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
         internal ImmutableArray<EntityKey>.Builder Types { get; } = ImmutableArray.CreateBuilder<EntityKey>();
@@ -408,6 +411,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
             CallableMethods.ToImmutable(),
             CallSites.ToImmutable())
         {
+            TypeObjects = TypeObjects.ToImmutable(),
             MethodDescriptors = MethodDescriptors.ToImmutable(),
             FieldDescriptors = FieldDescriptors.ToImmutable(),
             RequiresTypeFacts = RequiresTypeFacts,

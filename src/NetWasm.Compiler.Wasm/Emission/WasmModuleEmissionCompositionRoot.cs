@@ -88,7 +88,7 @@ internal static class WasmModuleEmissionCompositionRoot
                 new ManagedBodyWorkerFactory(shared));
             services.AddSingleton<IManagedBodyBatchEmitterFactory>(provider =>
                 new ManagedBodyBatchEmitterFactory(layoutForks, workerCount,
-                    provider.GetRequiredService<IManagedBodyWorkerFactory>(), LargeStackWorkRunner.Shared));
+                    provider.GetRequiredService<IManagedBodyWorkerFactory>(), LargeStackWorkRunnerFactory.Shared));
             services.Replace(ServiceDescriptor.Singleton<
                 IManagedDefinitionSetAppender,
                 ParallelManagedDefinitionSetAppender>());

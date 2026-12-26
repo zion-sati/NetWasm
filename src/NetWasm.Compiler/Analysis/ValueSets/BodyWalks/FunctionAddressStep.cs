@@ -21,7 +21,7 @@ internal sealed class FunctionAddressStep(ICalledMethodResolver calls) : IValueF
         ArgumentNullException.ThrowIfNull(instruction);
         ArgumentNullException.ThrowIfNull(walk);
         if (_calls.Resolve(instruction) is not { } function) return false;
-        walk.Parts.Calls.Add(new(ValueCallKind.Escape, "", function));
+        walk.Facts.Calls.Add(new(ValueCallKind.Escape, "", function));
         walk.Push(ValueSource.Unfollowed);
         return true;
     }

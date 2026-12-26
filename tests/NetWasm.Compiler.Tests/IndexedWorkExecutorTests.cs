@@ -83,6 +83,6 @@ public sealed class IndexedWorkExecutorTests
 
     // This test intentionally exercises the injected capability contract.
 #pragma warning disable CA1859
-    private static IIndexedWorkExecutor Create() => new IndexedWorkExecutor(LargeStackWorkRunner.Shared);
+    private static IIndexedWorkExecutor Create() => new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared);
 #pragma warning restore CA1859
 }

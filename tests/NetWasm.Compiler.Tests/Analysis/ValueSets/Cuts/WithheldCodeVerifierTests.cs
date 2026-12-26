@@ -55,6 +55,27 @@ public sealed class WithheldCodeVerifierTests
     [Fact]
     public void AStopOnlyTheFirstLookReachesIsFine() => Assert.Equal(2, Verify(Stops, [true, true, true], closerRuns: [true, false, true]));
 
+    // The stop after a call the cut took never to end. The check finds by itself whether it does.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStopAfterACallThatEndsFailsTheCompile(bool ends)
+    {
+        var callee = Method(70, "Callee", Program, true, NoResult);
+        CilInstruction[] calls = [With(CilOperation.Call, callee), Op(CilOperation.LoadNull), new(0, 1, CilOperation.Throw, new CilOperand.NeverRuns { RuledOut = true })];
+        CilInstruction[] called = ends ? [Op(CilOperation.Return)] : [Op(CilOperation.LoadNull), Op(CilOperation.Throw)];
+        var program = ValidationTestData.Program() with
+        {
+            EntryPoint = Main.Definition,
+            Methods = new[] { Body(Main, [], calls), Body(callee, [], called) }
+                .ToImmutableDictionary(static body => body.Method.Definition.Key).ToProgramDictionary(),
+        };
+        var verifier = new WithheldCodeVerifier(ProgramValueFlows.Runner(), ProgramValueFlows.Runner());
+        if (!ends) verifier.Verify(program, ReachabilityRoots.Empty);
+        else Assert.Contains($"{Main.CanonicalName} at 0002", Assert.Throws<CompilerException>(() => verifier.Verify(program, ReachabilityRoots.Empty)).Message,
+            StringComparison.Ordinal);
+    }
+
     private static int Verify(ManagedMethodBody body, bool[] runs, bool constructed = false, bool[]? closerRuns = null)
     {
         var runner = new Runner(body, runs);

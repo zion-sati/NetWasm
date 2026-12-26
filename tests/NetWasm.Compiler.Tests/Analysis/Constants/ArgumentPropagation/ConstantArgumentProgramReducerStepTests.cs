@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Contradictions;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants.ArgumentPropagation;
 
@@ -22,9 +23,7 @@ public sealed class ConstantArgumentProgramReducerStepTests
     {
         var bodies = Enumerable.Range(1, 5).Select(token => Echo(token)).ToArray();
         bodies[2] = Built(bodies[2].Method, bodies[2].Body with { GenericRecursion = new GenericRecursionCut("cut", "cut") });
-        var program = new ReachableProgram(null,
-            bodies.ToImmutableDictionary(static body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
-            ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
+        var program = Program(bodies);
         var steps = new Steps(bodies[0].Method, bodies[1].Method, bodies[3].Method, bodies[4].Method);
         var reducer = Reducer(steps);
 
@@ -38,32 +37,80 @@ public sealed class ConstantArgumentProgramReducerStepTests
         Assert.Equal(1, steps.Reread);
     }
 
+    // The next round's program tells whether the call is still there after what was specialized before it was found.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void ACallNoSpecializationSawIsToldOnlyOfTheProgramTheReductionBeganWith(int check, bool told)
+    {
+        ManagedMethodBody[] bodies = [Echo(1), Echo(2), Echo(3), Echo(4)];
+        var steps = new Steps(bodies[0].Method, bodies[1].Method, bodies[2].Method, bodies[3].Method) { BrokenAt = check };
+        var program = Program(bodies);
+
+        var result = Reducer(steps).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal(told ? [] : [bodies[1].Method.CanonicalName], result.Keys);
+        Assert.Equal(told ? ["a call it did not see"] : [], _contradictions.Found);
+    }
+
+    // What was found after a specialization is told of in the rounds after it, for as long as the call may still be there.
+    [Fact]
+    public void ACallFoundAfterASpecializationIsToldOfUntilItIsSettled()
+    {
+        ManagedMethodBody[] bodies = [Echo(1), Echo(2), Echo(3), Echo(4)];
+        var steps = new Steps(bodies[0].Method, bodies[1].Method, bodies[2].Method, bodies[3].Method) { BrokenAt = 2 };
+        var program = Program(bodies);
+        var reducer = Reducer(steps);
+        Assert.Single(reducer.Reduce(program, ReachabilityRoots.Empty));
+        Assert.Empty(_contradictions.Found);
+
+        Assert.Empty(reducer.Reduce(program, ReachabilityRoots.Empty));
+        Assert.Empty(reducer.Reduce(program, ReachabilityRoots.Empty));
+        Assert.Equal([Broken.Text, Broken.Text], _contradictions.Found);
+
+        steps.Unsettled = false;
+        reducer.Reduce(program, ReachabilityRoots.Empty);
+        reducer.Reduce(program, ReachabilityRoots.Empty);
+        Assert.Equal(2, _contradictions.Found.Count);
+        Assert.Equal([0, 1, 1, 1, 0], steps.Earlier);
+    }
+
     [Fact]
     public void RejectsMissingStepsAndInputs()
     {
         var s = new Steps(Static(1), Static(2), Static(3), Static(4));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(null!, s, s, s, s, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, null!, s, s, s, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, null!, s, s, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, null!, s, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, null!, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, null!, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, null!, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, null!, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, null!, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, s, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(null!, s, s, s, s, s, s, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, null!, s, s, s, s, s, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, null!, s, s, s, s, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, null!, s, s, s, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, null!, s, s, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, null!, s, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, null!, s, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, null!, _contradictions, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, null!, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, null!, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, null!, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, s, null!));
         var reducer = Reducer(s);
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(ConstantArgumentProgramReducerTests.Program(Echo(1)), null!));
     }
 
-    private static ConstantArgumentProgramReducer Reducer(Steps s) =>
-        new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, s, s);
+    private static ReachableProgram Program(ManagedMethodBody[] bodies) => new(null,
+        bodies.ToImmutableDictionary(static body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
+        ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
+
+    private static readonly BrokenReliance Broken = new("callee", 0, ImmutableDictionary<string, ImmutableHashSet<string>>.Empty, "a call it did not see");
+
+    private readonly RecordingContradictions _contradictions = new();
+
+    private ConstantArgumentProgramReducer Reducer(Steps s) =>
+        new(s, s, s, s, s, s, s, s, _contradictions, s, s, s);
 
     private sealed class Steps(MethodInstanceModel opened, MethodInstanceModel specialized, MethodInstanceModel uncalled,
         MethodInstanceModel unchanged) : ICallArgumentConstantCollector,
         INonNullReturnFinder, ICallReachResolver, IOpenMethodFinder, IUnseenSiteOpener, IParameterInputSolver,
-        IConstantRelianceVerifier, IConstantRelianceRecorder, IConstantArgumentSpecializer, IRewrittenCallReader
+        IBrokenRelianceFinder, IUnsettledRelianceFinder, IConstantRelianceRecorder, IConstantArgumentSpecializer, IRewrittenCallReader
     {
         private bool _specialized;
         private int _uncalled;
@@ -71,6 +118,9 @@ public sealed class ConstantArgumentProgramReducerStepTests
         public ConstantSpecialization Specialization { get; } = new(Echo(9).Body, []);
         public List<string> Recorded { get; } = [];
         public int Verified { get; private set; }
+        public int BrokenAt { get; init; }
+        public List<int> Earlier { get; } = [];
+        public bool Unsettled { get; set; } = true;
         public int Reread { get; private set; }
 
         public ImmutableArray<ConstantCallEvaluation> Collect(ManagedMethodBody method, NonNullCalls nonNull) => [];
@@ -97,8 +147,17 @@ public sealed class ConstantArgumentProgramReducerStepTests
         public HashSet<ScalarConstant>?[]?[] Solve(ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] reached, bool[] open) =>
             [.. Enumerable.Range(0, calls.Length).Select(position => position == _uncalled ? null : Array.Empty<HashSet<ScalarConstant>?>())];
 
-        public void Verify(Dictionary<string, HashSet<ScalarConstant>?[]> relied, ManagedMethodBody[] bodies, bool[] open,
-            HashSet<ScalarConstant>?[]?[] inputs, ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] callTargets) => Verified++;
+        public ImmutableArray<BrokenReliance> Find(Dictionary<string, HashSet<ScalarConstant>?[]> relied, ManagedMethodBody[] bodies, bool[] open,
+            HashSet<ScalarConstant>?[]?[] inputs, ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] callTargets) =>
+            ++Verified == BrokenAt ? [Broken] : [];
+
+        public ImmutableArray<BrokenReliance> Find(ImmutableArray<BrokenReliance> earlier,
+            Dictionary<string, HashSet<ScalarConstant>?[]> relied, ManagedMethodBody[] bodies, bool[] open,
+            HashSet<ScalarConstant>?[]?[] inputs, ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] callTargets)
+        {
+            Earlier.Add(earlier.Length);
+            return Unsettled ? earlier : [];
+        }
 
         public void Record(Dictionary<string, HashSet<ScalarConstant>?[]> relied, string method, HashSet<ScalarConstant>?[] values) =>
             Recorded.Add(method);

@@ -13,6 +13,7 @@ internal sealed class TypeSwitchGroupFactNamer : ITypeSwitchGroupFactNamer
         var names = new List<string>();
         var facts = group.Instructions;
         foreach (var type in facts.RuntimeTypes) names.Add("r:" + type.CanonicalName);
+        foreach (var type in facts.TypeObjects) names.Add("o:" + type.CanonicalName);
         foreach (var type in facts.ConstructedTypes) names.Add("c:" + type.CanonicalName);
         foreach (var type in facts.AllocatedTypes) names.Add("a:" + type.CanonicalName);
         foreach (var type in facts.Types) names.Add("t:" + type);

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Inlining.ArgumentUses;
 using NetWasm.Compiler.Analysis.Inlining.Expansion;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
@@ -19,7 +20,8 @@ internal static class ManagedMethodInlinerFactory
         IManagedInliningResolver resolver,
         ITerminalContinuationInliningPlanner terminalContinuations,
         IJoinedLocalAddressesFactory joinedAddresses,
-        IFieldRepository fields)
+        IFieldRepository fields,
+        IHeldLocalFinder heldLocals)
     {
         var fieldReads = new FieldAddressReadDecider();
         var argumentWrites = new ArgumentWriteDecider();
@@ -34,6 +36,7 @@ internal static class ManagedMethodInlinerFactory
         return new ManagedMethodInliner(
             resolver,
             new ExposedSlotFinder(fieldReads),
+            heldLocals,
             new InliningRequestReaderFactory(
                 joinedAddresses, new ReceiverAddressedLocalFinder(receivers, loopConditions), receivers, loopConditions,
                 new LocalAddressArgumentFinder()),

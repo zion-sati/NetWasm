@@ -77,7 +77,8 @@ public sealed class CalleeReaderCoverageTests
         Fields(part.GetType()).Any(field => (field.FieldType == typeof(ICalleeMethodBodyReader) || field.FieldType == typeof(IMethodBodyReader)) &&
             field.GetValue(part) is not RecordingCalleeMethodBodyReader);
 
-    // Every part of the analysis reached from the root through fields, collections and delegates.
+    // Every part of the analysis reached from the root through fields, collections and delegates. The process's worker threads are
+    // no part of it: their queue holds the work of every compilation running at the time.
     private static List<object> Composed(object root)
     {
         var found = new List<object>();
@@ -85,7 +86,7 @@ public sealed class CalleeReaderCoverageTests
         var pending = new Stack<object>([root]);
         while (pending.TryPop(out var part))
         {
-            if (!seen.Add(part)) continue;
+            if (part is LargeStackWorkRunner || !seen.Add(part)) continue;
             if (part is Delegate { Target: { } target }) pending.Push(target);
             if (part is Array items)
             {

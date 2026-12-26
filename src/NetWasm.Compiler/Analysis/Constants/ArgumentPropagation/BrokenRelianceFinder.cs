@@ -9,15 +9,19 @@ using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 
-// Fails the compile where a call passes a method this reducer specialized a constant that no specialization of it
-// saw: its body would read the wrong value, so the reducer missed a call when it specialized. A value not known
-// proves nothing (a rewritten caller's call can be read with less than it was before), nor does an open method's.
-internal sealed class ConstantRelianceVerifier : IConstantRelianceVerifier
+// Finds the calls that pass a method this reducer specialized a constant that no specialization of it saw: its body
+// would read the wrong value, so the reducer missed a call when it specialized. A value not known proves nothing (a
+// rewritten caller's call can be read with less than it was before), nor does an open method's. The first such value
+// of a parameter speaks for it.
+internal sealed class BrokenRelianceFinder(IParameterCallerReader callers) : IBrokenRelianceFinder
 {
-    public void Verify(Dictionary<string, HashSet<ScalarConstant>?[]> relied, ManagedMethodBody[] bodies, bool[] open,
+    private readonly IParameterCallerReader _callers = callers ?? throw new ArgumentNullException(nameof(callers));
+
+    public ImmutableArray<BrokenReliance> Find(Dictionary<string, HashSet<ScalarConstant>?[]> relied, ManagedMethodBody[] bodies, bool[] open,
         HashSet<ScalarConstant>?[]?[] inputs, ImmutableArray<ConstantCallEvaluation>[] calls, int[]?[][] callTargets)
     {
-        if (relied.Count == 0) return;
+        if (relied.Count == 0) return [];
+        var broken = ImmutableArray.CreateBuilder<BrokenReliance>();
         for (var position = 0; position < bodies.Length; position++)
         {
             if (open[position] || inputs[position] is not { } passed ||
@@ -28,21 +32,16 @@ internal sealed class ConstantRelianceVerifier : IConstantRelianceVerifier
             for (var index = 0; index < needed.Length && index < passed.Length; index++)
             {
                 if (needed[index] is not { } seen || passed[index] is not { } values) continue;
-                foreach (var value in values)
-                {
-                    // An object of a class no longer known is no other value than the one seen, only one known less of.
-                    if (seen.Any(relied => ArgumentFacts.Covers(relied, value) || ArgumentFacts.Covers(value, relied) &&
-                        value is not ScalarConstant.ObjectOfSeveralTypes))
-                    {
-                        continue;
-                    }
-                    throw new InvalidOperationException(
-                        $"The constant argument reducer specialized '{bodies[position].Method.CanonicalName}' on parameter " +
-                        $"{index} being one of [{string.Join(", ", seen)}], and a call it did not see passes {value}: " +
-                        Passers(bodies, calls, callTargets, position, index, value) + ".");
-                }
+                if (values.FirstOrDefault(value => !ArgumentFacts.WasSeen(seen, value)) is not { } value) continue;
+                var name = bodies[position].Method.CanonicalName;
+                var others = _callers.Read(name, index, seen, bodies, open, inputs, calls, callTargets)
+                    .Where(static caller => caller.PassesSeen).ToImmutableDictionary(static caller => caller.Method, static caller => caller.Inlined);
+                broken.Add(new(name, index, others,
+                    $"The constant argument reducer specialized '{name}' on parameter {index} being one of [{string.Join(", ", seen)}], " +
+                    $"and a call it did not see passes {value}: {Passers(bodies, calls, callTargets, position, index, value)}."));
             }
         }
+        return broken.ToImmutable();
     }
 
     // The bodies whose calls to the callee pass the value for the parameter, for the backstop's message: where the call

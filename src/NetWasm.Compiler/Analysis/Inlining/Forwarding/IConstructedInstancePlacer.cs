@@ -10,5 +10,5 @@ internal interface IConstructedInstancePlacer
 {
     // Gives the value type constructed at `construction` its local: the one it is stored to, as Roslyn does for a
     // declaration, or else a fresh one added to the output.
-    ConstructedInstance Place(StackSlotProducers producers, int construction, CliTypeIdentity type, InliningOutput output);
+    ConstructedInstance Place(InliningCaller caller, int construction, CliTypeIdentity type, InliningOutput output);
 }

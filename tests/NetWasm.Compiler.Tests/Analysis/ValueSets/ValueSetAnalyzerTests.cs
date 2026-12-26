@@ -52,6 +52,25 @@ public sealed class ValueSetAnalyzerTests
         Assert.True(values.Nodes > 0);
     }
 
+    // The code after a call that never ends does not run, and what it uses is not listed.
+    [Fact]
+    public void CodeAfterACallThatNeverEndsIsWithheld()
+    {
+        var program = ValidationTestData.Program() with
+        {
+            EntryPoint = Main.Definition,
+            Methods = new[]
+            {
+                Body(Main, [], Number(3), With(CilOperation.StoreStaticField, StaticKind), With(CilOperation.Call, First),
+                    Op(CilOperation.LoadNull), With(CilOperation.StoreStaticField, Root), Op(CilOperation.Return)),
+                Body(First, [], Op(CilOperation.LoadNull), Op(CilOperation.Throw)),
+            }.ToImmutableDictionary(static body => body.Method.Definition.Key).ToProgramDictionary(),
+        };
+        var nulls = Analyzer().Analyze(program, ReachabilityRoots.Empty).Runs[2];
+        Assert.Equal((5L, 3L), (nulls.RunningInstructions, nulls.WithheldInstructions));
+        Assert.Equal([$"{Node.CanonicalName}.Default"], nulls.Fields.Select(static field => field.Field));
+    }
+
     [Fact]
     public void AFieldOfUnknownValuesSaysWhy()
     {
@@ -87,37 +106,6 @@ public sealed class ValueSetAnalyzerTests
         Assert.Equal(runs, !report.Runs[0].UnreachedMethods.Contains(classConstructor.CanonicalName));
     }
 
-    private static ValueSetAnalyzer Analyzer(string? unseen = null, RuntimeIntrinsic? intrinsic = null) => new(new ValueFlowRunner(new NoViews(), new Unseen(unseen), new NoneSet(),
-        new ValueFlowEngineFactory(Summarizers(), new MakeableTypeFinder(new Calls()), new Definitions(), new ArgumentTypeReader(), new Intrinsics(intrinsic), new EntryCalled())),
-        new ValueSetRunReporter(new WithheldArmFinder()));
-
-    private sealed class NoViews : IViewedTypeFinder
-    {
-        public IReadOnlySet<(CliTypeIdentity Type, bool Statics)> Find(IReceiverFlowProgramView view) =>
-            ImmutableHashSet<(CliTypeIdentity Type, bool Statics)>.Empty;
-    }
-
-    private sealed class Unseen(string? reason) : IUnseenFieldValueReaderFactory, IUnseenFieldValueReader
-    {
-        public IUnseenFieldValueReader Create(ReachableProgram program, IReadOnlySet<(CliTypeIdentity Type, bool Statics)> viewed) => this;
-
-        public string? Read(ValueField field) => reason;
-    }
-
-    private sealed class NoneSet : IAlwaysSetFieldFinder, IMembership<EntityKey>
-    {
-        public IMembership<EntityKey> Find(ReachableProgram program, IReadOnlyList<ManagedMethodBody> bodies) => this;
-
-        public bool Contains(EntityKey item) => false;
-    }
-
-    // What Take is.
-    private sealed class Intrinsics(RuntimeIntrinsic? known) : IRuntimeIntrinsicRegistry
-    {
-        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
-        {
-            intrinsic = known.GetValueOrDefault();
-            return known is not null && method == Take.Definition.Key;
-        }
-    }
+    private static ValueSetAnalyzer Analyzer(string? unseen = null, RuntimeIntrinsic? intrinsic = null) =>
+        new(ProgramValueFlows.Runner(unseen, intrinsic), new ValueSetRunReporter(new WithheldArmFinder()));
 }

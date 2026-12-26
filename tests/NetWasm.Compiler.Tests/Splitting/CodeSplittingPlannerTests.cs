@@ -184,7 +184,7 @@ public sealed class CodeSplittingPlannerTests
                 root => root.Lambdas.Select(SplittingFixtures.Key).ToImmutableSortedSet(Rows), StringComparer.Ordinal));
 
     private CodeSplittingPlanner Planner(ILogger<CodeSplittingPlanner> logger) =>
-        new(_reachability, _reachability, _reachability, LargeStackWorkRunner.Shared, logger);
+        new(_reachability, _reachability, _reachability, LargeStackWorkRunnerFactory.Shared, logger);
 
     private static readonly Comparer<EntityKey> Rows = Comparer<EntityKey>.Create((x, y) => Row(x).CompareTo(Row(y)));
 

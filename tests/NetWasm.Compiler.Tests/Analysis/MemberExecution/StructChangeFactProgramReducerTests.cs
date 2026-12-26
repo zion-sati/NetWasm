@@ -8,6 +8,7 @@ using NetWasm.Compiler.Analysis.MemberExecution;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Tests.Analysis.Contradictions;
 
 namespace NetWasm.Compiler.Tests.Analysis.MemberExecution;
 
@@ -19,12 +20,13 @@ public sealed class StructChangeFactProgramReducerTests
 
     private readonly Queries _queries = new();
     private readonly Changes _changes = new();
+    private readonly RecordingContradictions _contradictions = new();
 
     private ImmutableDictionary<string, CilMethodBody> Reduce(IProgramFactRecorder? facts = null) =>
         Reducer(facts).Reduce(Program(), ReachabilityRoots.Empty);
 
     private StructChangeFactProgramReducer Reducer(IProgramFactRecorder? facts = null) =>
-        new(_queries, _queries, _changes, facts ?? UnrecordedProgramFacts.Instance);
+        new(_queries, _queries, _changes, facts ?? UnrecordedProgramFacts.Instance, _contradictions);
 
     [Fact]
     public void TheQueryIsAnsweredFalseWhereNoMemberMayChangeAStruct()
@@ -69,13 +71,14 @@ public sealed class StructChangeFactProgramReducerTests
     }
 
     [Fact]
-    public void AMemberFoundAfterTheFoldFailsTheCompile()
+    public void AMemberFoundAfterTheFoldIsRecorded()
     {
         var reducer = Reducer();
         reducer.Reduce(Program(), ReachabilityRoots.Empty);
         _changes.MayChangeStructs = true;
 
-        Assert.Throws<InvalidOperationException>(() => reducer.Reduce(Program(), ReachabilityRoots.Empty));
+        Assert.Empty(reducer.Reduce(Program(), ReachabilityRoots.Empty));
+        Assert.Contains("member belongs to a struct after", Assert.Single(_contradictions.Found), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -83,10 +86,11 @@ public sealed class StructChangeFactProgramReducerTests
     {
         var facts = UnrecordedProgramFacts.Instance;
 
-        Assert.Throws<ArgumentNullException>("callers", () => new StructChangeFactProgramReducer(null!, _queries, _changes, facts));
-        Assert.Throws<ArgumentNullException>("answers", () => new StructChangeFactProgramReducer(_queries, null!, _changes, facts));
-        Assert.Throws<ArgumentNullException>("changes", () => new StructChangeFactProgramReducer(_queries, _queries, null!, facts));
-        Assert.Throws<ArgumentNullException>("facts", () => new StructChangeFactProgramReducer(_queries, _queries, _changes, null!));
+        Assert.Throws<ArgumentNullException>("callers", () => new StructChangeFactProgramReducer(null!, _queries, _changes, facts, _contradictions));
+        Assert.Throws<ArgumentNullException>("answers", () => new StructChangeFactProgramReducer(_queries, null!, _changes, facts, _contradictions));
+        Assert.Throws<ArgumentNullException>("changes", () => new StructChangeFactProgramReducer(_queries, _queries, null!, facts, _contradictions));
+        Assert.Throws<ArgumentNullException>("facts", () => new StructChangeFactProgramReducer(_queries, _queries, _changes, null!, _contradictions));
+        Assert.Throws<ArgumentNullException>("contradictions", () => new StructChangeFactProgramReducer(_queries, _queries, _changes, facts, null!));
         Assert.Throws<ArgumentNullException>("program", () => Reducer().Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>("roots", () => Reducer().Reduce(Program(), null!));
     }

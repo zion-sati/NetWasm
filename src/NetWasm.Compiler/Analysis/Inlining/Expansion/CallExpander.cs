@@ -47,7 +47,7 @@ internal sealed class CallExpander(
         if (instruction.Operation == CilOperation.NewObject)
         {
             if (_argumentWrites.IsWritten(plan.Body, 0)) return null;
-            instance = _instances.Place(caller.Producers, call, plan.Method.DeclaringType, output);
+            instance = _instances.Place(caller, call, plan.Method.DeclaringType, output);
         }
         else if (!plan.Method.Definition.IsStatic && plan.Method.DeclaringType.IsValueType)
         {

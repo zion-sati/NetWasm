@@ -26,8 +26,11 @@ public sealed class RunningCodeTests
         code.Start(method, 0);
         Assert.False(code.IsSettled);
         Assert.True(code.TryTakeBlock(out var block));
-        Assert.Equal((method, 0), block);
+        Assert.Equal((method, 0, 0), block);
         Assert.False(code.TryTakeBlock(out _));
+        code.Continue(method, 0, 1);
+        Assert.True(code.TryTakeBlock(out block));
+        Assert.Equal((method, 0, 1), block);
         Assert.Equal([method], code.Methods);
     }
 

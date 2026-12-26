@@ -7,7 +7,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 
-// A cast that returns gives what it was given, which is no box of a struct where the type can't hold one.
+// A cast that ends gives what it was given, which is no box of a struct where the type can't hold one: given nothing else, it
+// never ends.
 internal sealed class CastStep(
     IFollowedTypeReader types,
     ITypeOperandResolver typeOperands,
@@ -28,6 +29,7 @@ internal sealed class CastStep(
         if (instruction.Operation == CilOperation.UnboxAny && _types.Read(type) != FollowedType.Reference) return false;
         if (_boxes.Classify(type)) return true;
         var given = walk.Pop();
+        walk.Parts.EndPart(new(instruction.Offset, new(given.Source, ValueSet.StructBox.Complement), LeavesValue: true));
         walk.Push(given with { Source = given.Source.Within(ValueSet.StructBox.Complement) });
         return true;
     }

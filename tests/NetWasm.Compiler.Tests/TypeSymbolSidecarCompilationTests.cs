@@ -23,9 +23,11 @@ public sealed class TypeSymbolSidecarCompilationTests
         public static class EntryPoint
         {
             private static int Check(bool condition, int bit) => condition ? bit : 0;
+            // The message says how to get the names. Without them no lookup returns, so nothing may run after it.
             private static bool NeedsNames(Func<object?> lookup)
             {
-                try { lookup(); return false; } catch (PlatformNotSupportedException) { return true; }
+                try { return lookup()!.GetHashCode() == 0; }
+                catch (PlatformNotSupportedException e) { return e.Message.Contains("build with NetWasmTypeNames"); }
             }
             private static bool Throws(Func<object?> lookup)
             {
@@ -65,15 +67,19 @@ public sealed class TypeSymbolSidecarCompilationTests
         """;
 
     [Theory]
-    [InlineData(false, WasmTarget.Wasm32)]
-    [InlineData(true, WasmTarget.Wasm32)]
-    [InlineData(true, WasmTarget.Wasm64)]
-    public void TypesReadAsTheirIdsWithoutNames(bool optimize, WasmTarget target)
+    [InlineData(FinalWasmOptimization.O0, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm64)]
+    public void TypesReadAsTheirIdsWithoutNames(FinalWasmOptimization optimization, WasmTarget target)
     {
         using var assets = TestAssets.Create();
         ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
         Assert.Equal(63, executor.Execute(new CompilationScenario(
-            "TypeIds", Source, "Sample.Names.EntryPoint", optimize, target, 0, [])));
+            "TypeIds", Source, "Sample.Names.EntryPoint", optimization != FinalWasmOptimization.O0, target, 0, [])
+        {
+            Optimization = optimization,
+        }));
     }
 
     // Only a program that reads a name carries the loader, so one built with names that reads none pays nothing for

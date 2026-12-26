@@ -2,41 +2,38 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.ValueSets.Reach;
 
-internal sealed class BlockOpener(
-    IFieldOpener fields,
-    IEdgeOpener edges,
-    IClassConstructorStarter classConstructors,
-    IMadeTypeRecorder made,
-    IReadOnlyDictionary<ValueCallKind, ICallFollower> calls,
-    IBranchFollower branches,
-    RunningCode code) : IBlockOpener
+// The code after an instruction that may never end runs only once it can (VALUE_SET_REACHABILITY_DESIGN.md, 4.10). That it can
+// is found like every other value, from nothing: a method that only calls itself never ends, and neither does its caller.
+internal sealed class BlockOpener(IBlockPartOpener parts, IBranchFollower branches, ValueFlowGraph values, RunningCode code) : IBlockOpener
 {
-    private readonly IFieldOpener _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IEdgeOpener _edges = edges ?? throw new ArgumentNullException(nameof(edges));
-    private readonly IClassConstructorStarter _classConstructors = classConstructors ?? throw new ArgumentNullException(nameof(classConstructors));
-    private readonly IMadeTypeRecorder _made = made ?? throw new ArgumentNullException(nameof(made));
-    private readonly IReadOnlyDictionary<ValueCallKind, ICallFollower> _calls = calls ?? throw new ArgumentNullException(nameof(calls));
+    private readonly IBlockPartOpener _parts = parts ?? throw new ArgumentNullException(nameof(parts));
     private readonly IBranchFollower _branches = branches ?? throw new ArgumentNullException(nameof(branches));
+    private readonly ValueFlowGraph _values = values ?? throw new ArgumentNullException(nameof(values));
     private readonly RunningCode _code = code ?? throw new ArgumentNullException(nameof(code));
 
-    public void Open(ValueFlowMethod method, int block)
+    public void Open(ValueFlowMethod method, int block, int part)
     {
         ArgumentNullException.ThrowIfNull(method);
-        var added = method.Summary.Blocks[block];
-        foreach (var field in added.Fields) _fields.Open(field);
-        foreach (var edge in added.Edges) _edges.Open(edge);
-        foreach (var type in added.StaticTypes) _classConstructors.Start(type);
-        foreach (var type in added.Constructed) _made.Record(type);
-        foreach (var call in added.Calls) _calls[call.Kind].Follow(call);
-        // An exception anywhere in the block starts its handlers. A leave runs the finally blocks it exits, the only way into one
-        // whose try cannot throw.
         var graph = method.Body.ControlFlow.Graph;
-        foreach (var handler in graph.ExceptionalSuccessors[block]) _code.Start(method, handler);
+        // An exception anywhere in the block starts its handlers, that of a call that never ends too.
+        if (part == 0) foreach (var handler in graph.ExceptionalSuccessors[block]) _code.Start(method, handler);
+        var added = method.Summary.Blocks[block].Parts[part];
+        _parts.Open(added);
+        if (added.Ending is { } ending)
+        {
+            method.Waiting[block] = ending;
+            _values.When(ending.Gate, () =>
+            {
+                method.Waiting[block] = null;
+                _code.Continue(method, block, part + 1);
+            });
+            return;
+        }
+        // A leave runs the finally blocks it exits, the only way into one whose try cannot throw.
         foreach (var next in graph.FinallySuccessors[block]) _code.Start(method, next);
         // A filter ends by choosing whether its handler, the code after it, runs.
         if (graph.Blocks[block].Terminator is { Operation: CilOperation.EndFilter, NextOffset: var filtered })
