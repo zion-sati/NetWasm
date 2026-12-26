@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/zion-sati/NetWasm/security/advisories/new
+    about: Only the maintainers can read it.
+  - name: Ask a question
+    url: https://github.com/zion-sati/NetWasm/discussions
+    about: How to do something, or whether NetWasm supports it.
+  - name: Known limitations
+    url: https://github.com/zion-sati/NetWasm/blob/main/docs/LIMITATIONS.md
+    about: What NetWasm deliberately does differently or doesn't support.

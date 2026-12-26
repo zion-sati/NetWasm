@@ -1,0 +1,20 @@
+name: Feature request
+description: An API, a library or a tool that you need
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you building, and what is missing?
+      description: The program or library that needs it tells us more than the name of the API.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else
+      description: Links to .NET's documentation, a package, or code that should work.
