@@ -1410,6 +1410,68 @@ if [[ "$test_collectors" == false ]]; then
     [[ -f "$1" ]] || { echo "Expected published file is missing: $1" >&2; exit 1; }
   }
 
+  # Bodies longer than one write, through a real server: it says that a response is sent while it still reads the body.
+  qualify_served_bodies() {
+    local service="$consumer_root/Service" port=$((20000 + RANDOM % 20000)) server path received
+    cat > "$service/ServiceExports.cs" <<'EOF'
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Service;
+
+public static partial class ServiceExports
+{
+    public static async partial Task<HttpResponseMessage> Handle(HttpRequestMessage request) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = request.RequestUri!.AbsolutePath switch
+            {
+                "/echo" => new StreamContent(await request.Content!.ReadAsStreamAsync()),
+                "/bytes" => new ByteArrayContent(new byte[100_000]),
+                "/fails" => new StreamContent(new FailingStream()),
+                _ => new StreamContent(new MemoryStream(new byte[100_000])),
+            },
+        };
+
+    private sealed class FailingStream() : MemoryStream(new byte[50_000])
+    {
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Position < Length ? base.ReadAsync(buffer, offset, count, cancellationToken) : throw new IOException("gone");
+    }
+}
+EOF
+    (cd "$service" && run_log "$work_root/serverless-publish.log" \
+      dotnet publish Service.csproj -c Release -o publish --disable-build-servers --nologo)
+    wasmtime serve -Sp3 -Scli --addr "127.0.0.1:$port" "$service/publish/Service.wasm" > "$work_root/serve.log" 2>&1 &
+    server=$!
+    for _ in $(seq 1 240); do (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 0.25; done
+    head -c 1000000 /dev/urandom > "$work_root/sent.bin"
+    for path in bytes stream bytes stream; do
+      received="$(curl -s -m 60 -o /dev/null -w '%{http_code} %{size_download}' "http://127.0.0.1:$port/$path")" || received+=" cut"
+      [[ "$received" = "200 100000" ]] || { echo "/$path answered '$received'" >&2; kill "$server"; exit 1; }
+    done
+    curl -sf -m 60 --data-binary "@$work_root/sent.bin" -o "$work_root/echoed.bin" "http://127.0.0.1:$port/echo" &&
+      cmp "$work_root/sent.bin" "$work_root/echoed.bin" || { echo "/echo changed its body" >&2; kill "$server"; exit 1; }
+    if curl -s -m 60 -o /dev/null "http://127.0.0.1:$port/fails"; then
+      echo "A body that failed halfway looked complete." >&2; kill "$server"; exit 1
+    fi
+    kill "$server"; wait "$server" 2>/dev/null || true
+  }
+
+  if command -v wasmtime >/dev/null 2>&1; then
+    (cd "$work_root" && run_log "$work_root/serverless-create.log" \
+      dotnet new netwasm-serverless -n Service -o "$consumer_root/Service")
+    cp "$app_root/global.json" "$consumer_root/Service/global.json"
+    qualify_served_bodies
+  elif [[ "${NETWASM_QUALIFY_REQUIRE_WASMTIME:-}" = 1 ]]; then
+    echo "The service's responses need wasmtime on the PATH." >&2
+    exit 1
+  fi
+
   create_consumer WitWorker --worker wit
   (cd "$consumer_root/WitWorker" && run_log "$work_root/wit-worker-publish.log" \
     dotnet publish WitWorker.csproj -c Release --disable-build-servers --nologo)

@@ -213,6 +213,7 @@ namespace System.Runtime.InteropServices.WebAssembly
         {
             var managed = new byte[BufferSize];
             var native = CanonicalAbi.Allocate(BufferSize, 1);
+            Exception? failure = null;
             try
             {
                 while (true)
@@ -244,10 +245,19 @@ namespace System.Runtime.InteropServices.WebAssembly
                     }
                 }
             }
+            catch (Exception exception)
+            {
+                // Nothing awaits the copy.
+                failure = exception;
+            }
             finally
             {
                 CanonicalAbi.Free(native);
                 intrinsics.DropWritable(writable);
+                if (source is WitSentStream sent)
+                {
+                    sent.End(failure);
+                }
             }
         }
     }
