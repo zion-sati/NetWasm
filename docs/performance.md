@@ -162,9 +162,9 @@ runtime's, lower is faster:
 | `System.Runtime.Intrinsics` | 588 | 0.27 | 1.10 |
 | All | 2,391 | 0.31 | 0.96 |
 
-Twelve cases never use what they compute, and NetWasm removes some or all of the
-work they time, where desktop .NET does it. They are left out of both means;
-counting them, the overall ratios are 0.31 and 0.95.
+Twelve cases never use what they compute, and both NetWasm and Mono AOT remove
+some or all of the work they time, where desktop .NET does it. They are left out
+of both means; counting them, the overall ratios are 0.31 and 0.95.
 
 [Micro-benchmark results](micro-benchmarks.md) lists every case. The three
 runtimes ran interleaved: the cases went in chunks of 25, each chunk ran on
