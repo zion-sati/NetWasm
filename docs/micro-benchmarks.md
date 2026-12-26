@@ -24,15 +24,21 @@ reproduces every number on this page.
 | `System.Runtime.Intrinsics` | 588 | 0.27 | 1.10 |
 | All | 2,391 | 0.31 | 0.96 |
 
-Twelve cases, marked ‡, never use what they compute, and NetWasm removes some or
-all of the work they time, where desktop .NET does it. They are left out of both
-means; counting them, the overall ratios are 0.31 and 0.95. Ten are the
-`IfStatements` cases, whose calls to methods that only compute go. The other two,
-in `LowLevelPerf`, create delegates they drop: NetWasm times an empty loop of
-about 3 ns, and Mono AOT's LLVM, which removes them too (†), one of about 6 ns.
+Twelve cases never use what they compute, and both NetWasm (‡) and Mono AOT's
+LLVM (†) remove some or all of the work they time, where desktop .NET does it.
+They are left out of both means; counting them, the overall ratios are 0.31 and
+0.95. Ten are the `IfStatements` cases, whose calls to methods that only compute
+go. The other two, in `LowLevelPerf`, create delegates they drop: NetWasm times
+an empty loop of about 3 ns, and Mono AOT one of about 6 ns.
 `PerfLabTests.LowLevelPerfKept` times the same delegates kept in an array.
 `Benchstone.BenchF`'s `NewtE`, `Trap` and `Simpsn` fold every iteration's result
 into the value they return, so every runtime does their work.
+
+Some other cases repeat one operation on the same values and use its result.
+`StoreBlock.LocalAddress`, for example, makes the same small copy or fill 100
+times. NetWasm can do such an operation once instead, and in some of these cases
+Mono AOT does too. The result is used, so these cases carry no mark and count in
+both means.
 
 ## DoomSharp
 
@@ -419,16 +425,16 @@ NetWasm takes less time than Mono AOT in all 171 cases and less than desktop
 | `GuardedDevirtualization.TwoClassVirtual.Call(7)` | 819.9 | 5,813 | 4,067 | 0.14 | 0.20 |
 | `GuardedDevirtualization.TwoClassVirtual.Call(8)` | 750.9 | 4,686 | 2,991 | 0.16 | 0.25 |
 | `GuardedDevirtualization.TwoClassVirtual.Call(9)` | 784.0 | 3,607 | 1,798 | 0.22 | 0.44 |
-| `IfStatements.IfStatements.And()` ‡ | 8,186 | 6,214 | 18,611 | 1.32 | 0.44 |
-| `IfStatements.IfStatements.AndAnd()` ‡ | 10,821 | 9,318 | 20,937 | 1.16 | 0.52 |
-| `IfStatements.IfStatements.AndAndAnd()` ‡ | 13,094 | 10,909 | 21,707 | 1.20 | 0.60 |
-| `IfStatements.IfStatements.AndArray()` ‡ | 47,717 | 79,914 | 48,372 | 0.60 | 0.99 |
-| `IfStatements.IfStatements.AndOr()` ‡ | 10,830 | 9,317 | 48,828 | 1.16 | 0.22 |
-| `IfStatements.IfStatements.Or()` ‡ | 8,182 | 6,214 | 50,146 | 1.32 | 0.16 |
-| `IfStatements.IfStatements.OrArray()` ‡ | 47,152 | 79,128 | 49,645 | 0.60 | 0.95 |
-| `IfStatements.IfStatements.OrOr()` ‡ | 10,828 | 9,319 | 49,786 | 1.16 | 0.22 |
-| `IfStatements.IfStatements.Single()` ‡ | 5,220 | 9,309 | 15,507 | 0.56 | 0.34 |
-| `IfStatements.IfStatements.SingleArray()` ‡ | 12,410 | 23,262 | 18,613 | 0.53 | 0.67 |
+| `IfStatements.IfStatements.And()` † ‡ | 8,186 | 6,214 | 18,611 | 1.32 | 0.44 |
+| `IfStatements.IfStatements.AndAnd()` † ‡ | 10,821 | 9,318 | 20,937 | 1.16 | 0.52 |
+| `IfStatements.IfStatements.AndAndAnd()` † ‡ | 13,094 | 10,909 | 21,707 | 1.20 | 0.60 |
+| `IfStatements.IfStatements.AndArray()` † ‡ | 47,717 | 79,914 | 48,372 | 0.60 | 0.99 |
+| `IfStatements.IfStatements.AndOr()` † ‡ | 10,830 | 9,317 | 48,828 | 1.16 | 0.22 |
+| `IfStatements.IfStatements.Or()` † ‡ | 8,182 | 6,214 | 50,146 | 1.32 | 0.16 |
+| `IfStatements.IfStatements.OrArray()` † ‡ | 47,152 | 79,128 | 49,645 | 0.60 | 0.95 |
+| `IfStatements.IfStatements.OrOr()` † ‡ | 10,828 | 9,319 | 49,786 | 1.16 | 0.22 |
+| `IfStatements.IfStatements.Single()` † ‡ | 5,220 | 9,309 | 15,507 | 0.56 | 0.34 |
+| `IfStatements.IfStatements.SingleArray()` † ‡ | 12,410 | 23,262 | 18,613 | 0.53 | 0.67 |
 | `Inlining.InlineGCStruct.WithFormat()` | 3.7 | 14.0 | 4.3 | 0.27 | 0.86 |
 | `Inlining.InlineGCStruct.WithoutFormat()` | 3.7 | 14.1 | 4.3 | 0.26 | 0.86 |
 | `Inlining.NoThrowInline.Test()` | 4.7 | 23.3 | 5.3 | 0.20 | 0.88 |
