@@ -18,13 +18,14 @@ using NetWasm.Compiler.Wasm.Encoding;
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.MemberExecution;
 
 // Assignment: the value, a reference the field's type accepts or a box of exactly its type, goes into the field;
-// the result is null. Constants and read-only fields cannot be written, and a nullable field's value would need
-// rewrapping, so their descriptors take no case (the interpreter does not compile them).
+// the result is null. A nullable field takes null or a box of its underlying type. Constants and read-only fields
+// cannot be written, so their descriptors take no case (the interpreter does not compile them).
 internal sealed class MemberFieldWriteCaseEmitter(
     IMemberDescriptorLayout descriptors,
     IStaticInitializationEmitter initialization,
     IMemberReferenceCheckEmitter referenceChecks,
     INullableTypeResolver nullableTypes,
+    INullableStoreEmitter nullableStores,
     IMemberFieldLocationEmitter fieldLocations,
     IBoxPayloadAddressEmitter payloads,
     ITargetLayout layouts,
@@ -43,6 +44,8 @@ internal sealed class MemberFieldWriteCaseEmitter(
         throw new ArgumentNullException(nameof(referenceChecks));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ??
         throw new ArgumentNullException(nameof(nullableTypes));
+    private readonly INullableStoreEmitter _nullableStores = nullableStores ??
+        throw new ArgumentNullException(nameof(nullableStores));
     private readonly IMemberFieldLocationEmitter _fieldLocations = fieldLocations ??
         throw new ArgumentNullException(nameof(fieldLocations));
     private readonly IBoxPayloadAddressEmitter _payloads = payloads ??
@@ -70,8 +73,7 @@ internal sealed class MemberFieldWriteCaseEmitter(
         int receiverLocal = request.Local(1, CliValueKind.ManagedReference);
         int valueLocal = request.Local(2, CliValueKind.ManagedReference);
         var cases = plan.Fields.Values
-            .Where(field => !field.Definition.IsLiteral && !field.Definition.IsInitOnly &&
-                _nullableTypes.Resolve(field.FieldType) is null)
+            .Where(field => !field.Definition.IsLiteral && !field.Definition.IsInitOnly)
             .OrderBy(field => field.CanonicalName, StringComparer.Ordinal)
             .ToArray();
         var throwFunction = request.Instruction.Context.ManagedThrowFunction;
@@ -102,6 +104,10 @@ internal sealed class MemberFieldWriteCaseEmitter(
                 ManagedMemoryEmitter.EmitStoreByType(code, _layouts.Target, offset, fieldType, valueLayout.Size,
                     scratch: request.Instruction.Context.VectorScratch);
             }
+            else if (_nullableTypes.Resolve(fieldType) is { } underlying)
+            {
+                EmitNullableStore(request, code, receiverLocal, valueLocal, field, underlying, valueLayout.Size);
+            }
             else
             {
                 _referenceChecks.Check(code, valueLocal, fieldType, throwFunction);
@@ -131,6 +137,27 @@ internal sealed class MemberFieldWriteCaseEmitter(
         }
     }
 
+    private void EmitNullableStore(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, int receiverLocal,
+        int valueLocal, FieldInstanceModel field, CliTypeIdentity underlying, int size)
+    {
+        var context = request.Instruction.Context;
+        _fieldLocations.Emit(code, receiverLocal, field, address: true);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet,
+            WasmInstructionOperand.Unsigned((uint)context.ObjectTemporary)));
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, context.ObjectTemporary, size))
+        {
+            Target(code);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
+            _addresses.Emit(code, size);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Prefixed,
+                WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
+        }
+        _nullableStores.Emit(code, context, Target, valueLocal, underlying);
+
+        void Target(IWasmInstructionWriter writer) => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
+            WasmInstructionOperand.Unsigned((uint)context.ObjectTemporary)));
+    }
+
     // A non-null reference must be of a type the field accepts; object accepts any.
     private void EmitAssignabilityCheck(
         IWasmInstructionWriter code, int valueLocal, CliTypeIdentity fieldType, OptionalFunctionIndex throwFunction,
@@ -145,9 +172,7 @@ internal sealed class MemberFieldWriteCaseEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)valueLocal)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(_types.GetObjectLayout(fieldType).TypeId)));
+        code.Write(WasmInstruction.Constant(_types.GetObjectLayout(fieldType).TypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)_runtimeImports.Resolve(selection.IsAssignable, selection))));

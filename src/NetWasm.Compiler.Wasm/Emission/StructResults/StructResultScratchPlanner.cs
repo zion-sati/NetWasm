@@ -8,6 +8,7 @@ using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 
@@ -17,19 +18,19 @@ internal sealed class StructResultScratchPlanner(IStructResultClassifier classif
 {
     private readonly IStructResultClassifier _classifier = classifier ?? throw new ArgumentNullException(nameof(classifier));
 
-    public ImmutableArray<CliValueKind> Plan(StructuredMethodHeader header, MemberExecutionPlan? memberExecution = null)
+    public ImmutableArray<CliValueKind> Plan(StructuredMethodHeader header, MemberExecutionReads? memberExecution = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         return Plan(header.Instructions, memberExecution, (header.MethodInstance?.Signature ?? header.Method.Signature).ReturnSignatureType);
     }
 
-    public ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionPlan? memberExecution = null)
+    public ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionReads? memberExecution = null)
     {
         ArgumentNullException.ThrowIfNull(instructions);
         return Plan(instructions, memberExecution, null);
     }
 
-    private ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionPlan? memberExecution,
+    private ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionReads? memberExecution,
         CliTypeIdentity? returned)
     {
         var needs = new Dictionary<CliValueKind, int>();
@@ -57,15 +58,15 @@ internal sealed class StructResultScratchPlanner(IStructResultClassifier classif
             if (memberExecution is null) return;
             if (memberExecution.MethodInvokers.Contains(called))
             {
-                foreach (var executed in memberExecution.Methods.Values)
+                foreach (var executed in memberExecution.Plan.Read().Methods.Values)
                 {
                     Add(executed.Descriptor.Signature.ReturnSignatureType);
                     foreach (var target in executed.Targets) Add(target.Method.Signature.ReturnSignatureType);
                 }
             }
-            if (memberExecution.DelegateInvocation is { } invocation && invocation.Invokers.Contains(called))
+            if (memberExecution.DelegateInvokers.Contains(called))
             {
-                foreach (var invoke in invocation.Methods.Values) Add(invoke.Signature.ReturnSignatureType);
+                foreach (var invoke in memberExecution.Plan.Read().DelegateInvocation!.Methods.Values) Add(invoke.Signature.ReturnSignatureType);
             }
         }
         void Add(CliTypeIdentity type)

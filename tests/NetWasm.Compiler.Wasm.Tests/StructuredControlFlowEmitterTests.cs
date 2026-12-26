@@ -24,9 +24,10 @@ public sealed class StructuredControlFlowEmitterTests
     public void ChecksCachedArraysBeforeLoopNotOnBackedge(bool postTest)
     {
         var snapshots = new RecordingEntryChecks(true);
+        var entrySnapshots = new RecordingEntrySnapshots(snapshots);
         IStructuredControlFlowEmitter emitter = new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), snapshots,
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), entrySnapshots, snapshots,
             new LazyRootFrameEmitter(new RecordingLayoutProvider(), WasmRuntimeImports.CreateCatalog()), new RecordingLoopRoots());
         var body = new StructuredSequence([new StructuredCode(Block(1))]);
         StructuredRegion loop = postTest
@@ -37,6 +38,7 @@ public sealed class StructuredControlFlowEmitterTests
         emitter.Emit(code, new StructuredSequence([loop]), CreateContext(),
             (_, _, _) => new ConditionValue(0, CliValueKind.I4), (_, _, _, _, _, _) => { });
 
+        Assert.Equal([new StructuredBlockId(0)], entrySnapshots.Entries);
         Assert.Equal([new StructuredBlockId(0)], snapshots.Entries);
         Assert.Equal(WasmOpcodes.I32Constant, code.ToArray()[0]);
         Assert.Single(code.ToInstructions(), value => value.Opcode == WasmOpcodes.Loop);
@@ -55,7 +57,7 @@ public sealed class StructuredControlFlowEmitterTests
         var loopRoots = new RecordingLoopRoots();
         IStructuredControlFlowEmitter emitter = new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntryChecks(true), frames, loopRoots);
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntrySnapshots(), new RecordingEntryChecks(true), frames, loopRoots);
         var body = new StructuredSequence([new StructuredCode(Block(1))]);
         StructuredRegion Loop() => shape switch
         {
@@ -116,16 +118,19 @@ public sealed class StructuredControlFlowEmitterTests
             code, sequence, context, emitBlock, null!));
         Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntryChecks(), null!, new RecordingLoopRoots()));
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntrySnapshots(), new RecordingEntryChecks(), null!, new RecordingLoopRoots()));
         Assert.Equal("loopRoots", Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntryChecks(), new RecordingLazyRootFrames(), null!)).ParamName);
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntrySnapshots(), new RecordingEntryChecks(), new RecordingLazyRootFrames(), null!)).ParamName);
         Assert.Equal("dispatchers", Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            null!, new RecordingEntryChecks(), new RecordingLazyRootFrames(), new RecordingLoopRoots())).ParamName);
+            null!, new RecordingEntrySnapshots(), new RecordingEntryChecks(), new RecordingLazyRootFrames(), new RecordingLoopRoots())).ParamName);
         Assert.Equal("arrayEntryChecks", Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), null!, new RecordingLazyRootFrames(), new RecordingLoopRoots())).ParamName);
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntrySnapshots(), null!, new RecordingLazyRootFrames(), new RecordingLoopRoots())).ParamName);
+        Assert.Equal("arrayEntrySnapshots", Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
+            new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), null!, new RecordingEntryChecks(), new RecordingLazyRootFrames(), new RecordingLoopRoots())).ParamName);
     }
 
     // An exception group's emission yields its bodies and the groups nested in it; work that is neither fails.
@@ -172,7 +177,7 @@ public sealed class StructuredControlFlowEmitterTests
             new[] { new StructuredControlFlowEmitter(
                 new StructuredConditionValueEmitter(new RecordingLayoutProvider(target)),
                 new ControlFlowDispatcherEmitter(
-                    DispatcherFixtures.Planner()), new RecordingEntryChecks(),
+                    DispatcherFixtures.Planner()), new RecordingEntrySnapshots(), new RecordingEntryChecks(),
                 new LazyRootFrameEmitter(new RecordingLayoutProvider(target), WasmRuntimeImports.CreateCatalog()), new RecordingLoopRoots()) }
                 .Cast<IStructuredControlFlowEmitter>()
                 .Single();
@@ -706,7 +711,7 @@ public sealed class StructuredControlFlowEmitterTests
         var frames = new RecordingLazyRootFrames();
         IStructuredControlFlowEmitter emitter = new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntryChecks(), frames, new RecordingLoopRoots());
+            new ControlFlowDispatcherEmitter(DispatcherFixtures.Planner()), new RecordingEntrySnapshots(), new RecordingEntryChecks(), frames, new RecordingLoopRoots());
         var named = new StructuredLabeledLoop(new StructuredBlockId(1), new StructuredSequence([
             new StructuredCode(Block(1)),
             new StructuredIf(Block(2), new StructuredSequence([new StructuredLoopContinue()]),
@@ -1604,7 +1609,7 @@ public sealed class StructuredControlFlowEmitterTests
         IControlFlowDispatcherEmitter dispatchers) =>
         new[] { new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
-            dispatchers, new RecordingEntryChecks(),
+            dispatchers, new RecordingEntrySnapshots(), new RecordingEntryChecks(),
             new LazyRootFrameEmitter(new RecordingLayoutProvider(), WasmRuntimeImports.CreateCatalog()), new RecordingLoopRoots()) }
             .Cast<IStructuredControlFlowEmitter>()
             .Single();
@@ -1629,6 +1634,18 @@ public sealed class StructuredControlFlowEmitterTests
 
         public void Emit(IWasmInstructionWriter code, StructuredRegion loop, MethodEmissionContext context) =>
             Asked.Add((loop, (code as RecordingInstructionWriter)?.ToInstructions().Length ?? 0));
+    }
+
+    // A loop's entry takes its snapshots before it makes its checks.
+    private sealed class RecordingEntrySnapshots(RecordingEntryChecks? checks = null) : IArrayLoopEntrySnapshotEmitter
+    {
+        public List<StructuredBlockId> Entries { get; } = [];
+
+        public void Emit(IWasmInstructionWriter code, MethodEmissionContext context, StructuredBlockId loopCondition)
+        {
+            if (checks is not null) Assert.Empty(checks.Entries);
+            Entries.Add(loopCondition);
+        }
     }
 
     private sealed class RecordingEntryChecks(bool emitMarker = false) : IArrayLoopEntryNullCheckEmitter

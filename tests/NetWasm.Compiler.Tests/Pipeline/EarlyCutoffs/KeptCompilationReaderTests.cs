@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
 public sealed class KeptCompilationReaderTests
 {
-    private static readonly byte[] Facts = KeptCompilationFacts.Write(new("these options", 96, StageFixtures.Manifest, [], [], 0x06000001, false, null, null));
+    private static readonly byte[] Facts = new KeptCompilationFacts("these options", 96, StageFixtures.Manifest, [], [], 0x06000001, false, null, null).In(new([], [], [], [])).Facts;
 
     // Each thing the cutoff needs of the last compile, missing or different in turn, says so.
     [Theory]

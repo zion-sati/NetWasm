@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -453,6 +454,8 @@ public sealed class RuntimeFunctionAppenderTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

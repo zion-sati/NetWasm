@@ -28,7 +28,7 @@ public sealed class UnitModelCodecTests
         var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O0);
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var program = services.GetRequiredService<INetWasmCompiler>().Compile(options).Program;
+        var program = NetWasmCompiler.Compile(services, options).Program;
         using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var methods = services.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot);
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
@@ -164,7 +164,7 @@ public sealed class UnitModelCodecTests
         var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O1, OptimizationOverrides: KnownConstantCopyCompilationTests.CopiesOnly);
         var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var program = services.GetRequiredService<INetWasmCompiler>().Compile(options).Program;
+        var program = NetWasmCompiler.Compile(services, options).Program;
         var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var copies = program.ConstructedMethods.Values.Select(static body => body.Method)
             .Where(static method => method.KnownArguments is not null)

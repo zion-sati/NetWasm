@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -33,7 +34,7 @@ internal sealed class ArraySetValueIntrinsicEmitter(
         I32(code, 0); Set(code, underlying);
         addresses.Emit(code, 0); Set(code, offset);
         // The element type's id picks the Nullable<T> whose boxes the array's elements unbox, searched among them.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
         {
             // A Nullable<T> that no array holds has no boxed layout and cannot be an element here.
@@ -41,13 +42,13 @@ internal sealed class ArraySetValueIntrinsicEmitter(
             if (type is null || !types.GetObjectLayout(type, out var boxed)) continue;
             cases.Add((descriptor.TypeId, () =>
             {
-                I32(code, boxed.TypeId); Set(code, underlying);
+                code.Write(WasmInstruction.Constant(boxed.TypeId, wide: false)); Set(code, underlying);
                 addresses.Emit(code, WasmTargetLayout.Align(sizeof(byte), values.GetValueLayout(type).Alignment));
                 Set(code, offset);
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(element, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(element, false, cases, () => { }));
         Get(code, request.Local(0, CliValueKind.ManagedReference));
         Get(code, request.Local(1, CliValueKind.I4));
         Get(code, request.Local(2, CliValueKind.ManagedReference));

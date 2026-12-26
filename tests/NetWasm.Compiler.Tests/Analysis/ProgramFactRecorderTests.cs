@@ -12,20 +12,21 @@ public sealed class ProgramFactRecorderTests
     [Fact]
     public void AnswersEachQueryAsItsReducersFoldedIt()
     {
-        var held = new ProgramFactAnswers(false, false, ["held"]);
+        var held = new ProgramFactAnswers(false, false, false, ["held"]);
         var recorder = new ProgramFactRecorderFactory().Create(held);
         Assert.Same(held, recorder.Held);
-        Assert.Equal((true, true, 0), Read(recorder.Answers));
+        Assert.Equal((true, true, true, 0), Read(recorder.Answers));
 
         recorder.Record(new MonitorOwnershipFolded());
         recorder.Record(new ContextChangeAnswered(false));
+        recorder.Record(new StructChangesFolded());
         recorder.Record(new DirectRequestKept("caller"));
-        Assert.Equal((false, false, 1), Read(recorder.Answers));
+        Assert.Equal((false, false, false, 1), Read(recorder.Answers));
         Assert.Equal("caller", Assert.Single(recorder.Answers.DirectVirtualCallers));
 
         // Answered both ways, each in a different round.
         recorder.Record(new ContextChangeAnswered(true));
-        Assert.Equal((false, true, 1), Read(recorder.Answers));
+        Assert.Equal((false, true, false, 1), Read(recorder.Answers));
     }
 
     [Fact]
@@ -49,12 +50,13 @@ public sealed class ProgramFactRecorderTests
         recorder.Record(new ContextChangeAnswered(false));
 
         Assert.Null(recorder.Held);
-        Assert.Equal((true, true, 0), Read(recorder.Answers));
+        Assert.Equal((true, true, true, 0), Read(recorder.Answers));
         Assert.Throws<ArgumentNullException>(() => recorder.Record(null!));
     }
 
-    private static (bool OwnershipObserved, bool ContextsMayChange, int DirectVirtualCallers) Read(ProgramFactAnswers answers) =>
-        (answers.OwnershipObserved, answers.ContextsMayChange, answers.DirectVirtualCallers.Count);
+    private static (bool OwnershipObserved, bool ContextsMayChange, bool MembersMayChangeStructs, int DirectVirtualCallers) Read(
+        ProgramFactAnswers answers) =>
+        (answers.OwnershipObserved, answers.ContextsMayChange, answers.MembersMayChangeStructs, answers.DirectVirtualCallers.Count);
 
     private sealed record UnknownFact : ProgramFact;
 }

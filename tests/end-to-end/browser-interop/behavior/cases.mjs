@@ -14,6 +14,31 @@ const withoutHttp = "the app sends no HTTP requests";
 const withoutPieces = "the app is in one piece";
 const withoutLoader = "the host loads its files itself";
 
+// What the async file program reports on desktop .NET.
+const asyncFiles = `text caf\u00e9 au lait
+marked EFBBBF6E6577
+lines one|two|three
+line one
+line two
+line three
+line one
+line two
+line three
+line four
+bytes True
+few 0102
+empty 0 0
+missing: read FileNotFound
+nowhere/file: read DirectoryNotFound
+nowhere/file: write DirectoryNotFound
+text/file: read DirectoryNotFound
+text/file: write DirectoryNotFound
+.: read UnauthorizedAccess
+.: write UnauthorizedAccess
+no path: Argument
+cancelled: TaskCanceled
+after caf\u00e9 au lait`;
+
 export const cases = {
   // The engine's own errors end a session.
   "a trap ends the session": (app, tools) => crashes(app, tools, () => app.trap(0x7ffffff0), WebAssembly.RuntimeError),
@@ -199,6 +224,83 @@ export const cases = {
   "a file is written and read by async C#": async (app, tools) => {
     if (app.copyLater === undefined) return withoutFiles;
     tools.equal(await app.copyLater("caf\u00e9"), "caf\u00e9", "the text");
+  },
+  "C#'s async file methods do what .NET's do": async (app, tools) => {
+    if (app.asyncFiles === undefined) return withoutFiles;
+    tools.equal(await app.asyncFiles(""), asyncFiles, "the work of the methods");
+    const path = tools.host.ownFiles ? "/tmp" : "/nowhere";
+    tools.check((await app.readBytesLater(`${path}/missing`)).startsWith("call "), "a missing file is not the call's failure");
+  },
+  "C#'s async file methods wait for the app's files": async (app, tools) => {
+    if (!tools.host.ownFiles) return withoutOwnFiles;
+    const open = async () => { await app.delayed(1); return tools.host.openFiles; };
+    // C# keeps the directories it is given, from its first use of a file and of a name on.
+    await app.readBytesLater("/later/missing");
+    const before = await open();
+    tools.equal(await app.asyncFiles("/later/work"), asyncFiles, "the work of the methods");
+    tools.equal(await app.readBytesLater("/later/work/missing"), "task FileNotFoundException", "a missing file");
+    tools.equal(await app.cancelLines("/later/work/cut"), "cancelled, wrote True", "lines that are cancelled");
+    tools.equal(await open(), before, "the files C# has open");
+    await app.close();
+    tools.equal(tools.host.openFiles, 0, "the files open once the session closed");
+  },
+  "C# works on while it waits for a file": async (app, tools) => {
+    if (!tools.host.ownFiles) return withoutOwnFiles;
+    await app.readBytesLater("/later/missing");
+    const before = tools.host.openFiles;
+    let release;
+    tools.host.gate = new Promise(resolve => { release = resolve; });
+    try {
+      const reading = app.readBytesLater("/later/a.txt");
+      const cancelled = app.cancelRead("/later/a.txt");
+      tools.equal(await app.delayed(3), 4, "a timer meanwhile");
+      tools.equal(app.appendText("/tmp/a.txt", "a"), "appended", "another file meanwhile");
+      tools.equal(await cancelled, "cancelled True", "the read that was cancelled");
+      release();
+      tools.equal(await reading, "0 bytes", "the file");
+      await app.delayed(1);
+      tools.equal(tools.host.openFiles, before, "the files C# has open");
+    } finally {
+      release();
+      tools.host.gate = undefined;
+    }
+  },
+  "C# stops one reading of a file's lines": async (app, tools) => {
+    if (!tools.host.ownFiles) return withoutOwnFiles;
+    await app.cancelLines("/later/work/lines");
+    let release;
+    const close = () => { tools.host.gate = new Promise(resolve => { release = resolve; }); };
+    const soon = reading => Promise.race([reading, app.delayed(50).then(() => "it still waits")]);
+    try {
+      close();
+      app.openLines("/later/work/lines");
+      tools.equal(await soon(app.countLines(true)), "stopped", "a reading that is stopped while the file opens");
+      release();
+      tools.equal(await app.countLines(false), "2 lines", "the next one, of the same open");
+      close();
+      tools.equal(await soon(app.countLines(true)), "stopped", "one that is stopped while the file opens again");
+      release();
+      tools.equal(await app.countLines(false), "2 lines", "the last one");
+    } finally {
+      release();
+      tools.host.gate = undefined;
+    }
+  },
+  "C# lets go of a file whose lines nobody read": async (app, tools) => {
+    if (!tools.host.ownFiles) return withoutOwnFiles;
+    await app.cancelLines("/later/work/unread");
+    await app.readBytesLater("/later/missing");
+    app.openLines("/later/work/unread");
+    app.forgetLines();
+    await app.delayed(1);
+    app.forgetLines();
+    const before = tools.host.openFiles;
+    app.openLines("/later/work/unread");
+    await app.delayed(1);
+    tools.equal(tools.host.openFiles, before + 1, "the file while its lines can be read");
+    app.forgetLines();
+    await app.delayed(1);
+    tools.equal(tools.host.openFiles, before, "the files C# has open");
   },
   "C# uses the app's own files, and lets go of them": async (app, tools) => {
     if (!tools.host.ownFiles) return withoutOwnFiles;
@@ -729,7 +831,7 @@ export async function runCases({ collect, files, modules, open: start, server, e
   const chosen = engineOnly ? engineCases.map(name => [name, cases[name]]) : Object.entries(cases);
   for (const [name, run] of chosen) {
     starting(name);
-    Object.assign(host, { nest: undefined, signals: [], errors: [], callbackError: undefined, disposed: 0, openFiles: 0, input: undefined, now: undefined, random: undefined });
+    Object.assign(host, { nest: undefined, signals: [], errors: [], callbackError: undefined, disposed: 0, openFiles: 0, gate: undefined, input: undefined, now: undefined, random: undefined });
     let app;
     try {
       app = await open({ stderr: line => host.errors.push(line) });

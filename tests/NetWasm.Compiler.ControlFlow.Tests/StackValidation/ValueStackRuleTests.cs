@@ -22,6 +22,9 @@ public sealed class ValueStackRuleTests
     [InlineData(CilOperation.Select, "V128 I4 I4", "invalid: operation requires a numeric operand")]
     [InlineData(CilOperation.ShuffleConstant, "V128", "V128")]
     [InlineData(CilOperation.ShuffleConstant, "I4", "invalid: a constant shuffle takes a vector")]
+    [InlineData(CilOperation.ShufflePairConstant, "I4 V128 V128", "I4 V128")]
+    [InlineData(CilOperation.ShufflePairConstant, "V128 I4", "invalid: a constant shuffle of a pair takes two vectors")]
+    [InlineData(CilOperation.ShufflePairConstant, "I4 V128", "invalid: a constant shuffle of a pair takes two vectors")]
     [InlineData(CilOperation.DefaultValue, "F4", "F4 I8")]
     public void LeavesTheValue(CilOperation operation, string entry, string left) =>
         Assert.Equal(left, Run(new ValueStackRule(), operation, entry, LongType));

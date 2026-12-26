@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Planning.ModulePlans;
@@ -13,7 +14,7 @@ namespace NetWasm.Compiler.Wasm.Tests.ModulePlans;
 
 public sealed class RuntimeImportSelectorTests
 {
-    private static readonly FinalizationPlan NoFinalization = new(ImmutableHashSet<int>.Empty, false);
+    private static readonly FinalizationPlan NoFinalization = new(Numbers.Types(), false);
 
     // Each group of runtime functions is imported for any of the intrinsics that need it, and for no other's.
     [Theory]
@@ -53,7 +54,7 @@ public sealed class RuntimeImportSelectorTests
         Assert.Equal(["IncludeStartupSnapshot"], Imports(Select(Quiet() with { SnapshotStartup = true })));
         Assert.Equal(["IncludeReferenceWriteBarrier"], Imports(Select(Quiet() with { ReferenceWriteBarrier = true })));
         Assert.Equal(["IncludeSharedArrays"], Imports(Select(Quiet() with { SharedArrays = new([], Instance(0x06000050)) })));
-        Assert.Equal(["IncludeFinalization"], Imports(Select(Quiet(), new(ImmutableHashSet.Create(3), false))));
+        Assert.Equal(["IncludeFinalization"], Imports(Select(Quiet(), new(Numbers.Types(3), false))));
         Assert.Equal(WasmModuleProfile.ComponentCoreModule, Select(Quiet()).ModuleProfile);
     }
 
@@ -120,7 +121,7 @@ public sealed class RuntimeImportSelectorTests
                 : ImmutableDictionary<string, MethodInstanceModel>.Empty,
         };
 
-        Assert.Equal(raises, Select(request, finalizers ? new(ImmutableHashSet.Create(3), false) : NoFinalization).IncludeTerminalExceptionRaise);
+        Assert.Equal(raises, Select(request, finalizers ? new(Numbers.Types(3), false) : NoFinalization).IncludeTerminalExceptionRaise);
     }
 
     [Theory]

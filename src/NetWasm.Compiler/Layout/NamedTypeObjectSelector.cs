@@ -24,7 +24,7 @@ internal sealed class NamedTypeObjectSelector(
         [.. _program.Methods.Values.Concat(_program.ConstructedMethods.Values)
             .SelectMany(Named)
             .DistinctBy(static type => type.CanonicalName)
-            .Select(type => new TypeObjectSubject(type.CanonicalName, _objectLayouts.Resolve(type).TypeId))];
+            .Select(type => new TypeObjectSubject(type.CanonicalName, _objectLayouts.Resolve(type).TypeId.Value))];
 
     private IEnumerable<CliTypeIdentity> Named(ManagedMethodBody body) =>
         body.ControlFlow.Graph.Blocks

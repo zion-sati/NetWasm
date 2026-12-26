@@ -307,6 +307,22 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             ManagedStartupSnapshot.Enabled => StartupSnapshotPolicy.RuntimeSetup,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
+        // What the whole program's values are depends on every method, so the development mode, whose rebuilds take an edited
+        // body alone, cannot have it.
+        var untakenBranchOverride = options?.UntakenBranchElimination ?? ManagedUntakenBranchElimination.Auto;
+        if (untakenBranchOverride == ManagedUntakenBranchElimination.Enabled && mode == ManagedOptimizationMode.Development)
+        {
+            throw ComponentException.Invalid("Untaken branch elimination requires optimization: use O1, O2, O3, Os or Oz, or leave " +
+                "NetWasmManagedUntakenBranchElimination at Auto.");
+        }
+        var untakenBranches = untakenBranchOverride switch
+        {
+            ManagedUntakenBranchElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? UntakenBranchEliminationPolicy.Disabled : UntakenBranchEliminationPolicy.WholeProgram,
+            ManagedUntakenBranchElimination.Disabled => UntakenBranchEliminationPolicy.Disabled,
+            ManagedUntakenBranchElimination.Enabled => UntakenBranchEliminationPolicy.WholeProgram,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
         // A direct call replaces a dispatch, so it is smaller as well as faster.
         var devirtualizationOverride = options?.Devirtualization ?? ManagedDevirtualization.Auto;
         var devirtualization = devirtualizationOverride switch
@@ -690,7 +706,7 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             // at each call: a fifth of an HttpClient program at Oz. The speed mode shares only at 1,024 targets:
             // a test framework's engine at O3 shrinks from 58.9 MB to 18.3 MB with no slowdown measured
             // (micro screen, run.py, DoomBench), and a small program keeps its calls inline, unchanged.
-            options?.ProgramTypes == ProgramTypesPolicy.Open ? ObjectDispatchPolicy.Unshared
+            options?.ProgramTypes == ProgramTypesPolicy.Open ? ObjectDispatchPolicy.AlwaysShared
                 : mode == ManagedOptimizationMode.Speed ? ObjectDispatchPolicy.SharedAtLargeSites
                 : ObjectDispatchPolicy.Shared,
             conditionalSelects,
@@ -777,6 +793,7 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             },
             snapshot,
             conditionalLoops,
+            untakenBranches,
             checkedMode,
             // It changes which engines run the module, so no level turns it on.
             options?.RelaxedSimd ?? false,

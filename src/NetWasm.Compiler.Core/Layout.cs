@@ -4,18 +4,24 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Core;
 
 public readonly record struct ObjectLayout(
-    int TypeId,
+    ProgramNumber TypeId,
     int Size,
     ImmutableArray<int> ReferenceOffsets)
 {
+    public ObjectLayout(int typeId, int size, ImmutableArray<int> referenceOffsets)
+        : this(new ProgramNumber(ProgramNumberKind.Type, typeId), size, referenceOffsets)
+    {
+    }
+
     // The layout compiler numbers the types in preorder of their base types, so
     // the ids from TypeId through LastSubtypeId are this type and the types
     // derived from it. Zero where no numbering gave the layout one.
-    public int LastSubtypeId { get; init; }
+    public ProgramNumber LastSubtypeId { get; init; } = new(ProgramNumberKind.LastSubtype, 0);
 }
 public readonly record struct ValueLayout(
     CliTypeIdentity Type,
@@ -31,8 +37,23 @@ public readonly record struct FieldLayout(int Offset)
     public int Size { get; init; } = sizeof(int);
     public CliTypeIdentity? Type { get; init; }
 }
-public readonly record struct StaticFieldLayout(int Address);
-public readonly record struct StringLayout(int Address, int Length, int DataOffset);
+public readonly record struct StaticFieldLayout(ProgramNumber Address)
+{
+    public StaticFieldLayout(int address)
+        : this(new ProgramNumber(ProgramNumberKind.StaticField, address))
+    {
+    }
+
+    // Whatever the field's address becomes in a later program, that program's layout aligns it too.
+    public bool IsAligned(int alignment) => Address.Value % alignment == 0;
+}
+public readonly record struct StringLayout(ProgramNumber Address, int Length, int DataOffset)
+{
+    public StringLayout(int address, int length, int dataOffset)
+        : this(new ProgramNumber(ProgramNumberKind.StringLiteral, address), length, dataOffset)
+    {
+    }
+}
 public enum ManagedExceptionKind
 {
     NullReference,
@@ -59,36 +80,59 @@ public enum ManagedExceptionKind
 // IDs a cast to it accepts.
 public readonly record struct TypeDescriptorLayout(
     EntityKey Type,
-    int TypeId,
+    ProgramNumber TypeId,
     int BaseTypeId,
     int ObjectSize,
     ImmutableArray<int> ReferenceOffsets,
     MethodInstanceModel? Finalizer)
 {
+    public TypeDescriptorLayout(EntityKey type, int typeId, int baseTypeId, int objectSize, ImmutableArray<int> referenceOffsets,
+        MethodInstanceModel? finalizer)
+        : this(type, new ProgramNumber(ProgramNumberKind.Type, typeId), baseTypeId, objectSize, referenceOffsets, finalizer)
+    {
+    }
+
     public ImmutableArray<int> AssignableTypeIds { get; init; } = [];
     public bool IsInterface { get; init; }
 }
 public readonly record struct ConstructedTypeDescriptorLayout(
     CliTypeIdentity Type,
-    int TypeId,
+    ProgramNumber TypeId,
     int BaseTypeId,
     int ObjectSize,
     ImmutableArray<int> ReferenceOffsets,
     MethodInstanceModel? Finalizer)
 {
+    public ConstructedTypeDescriptorLayout(CliTypeIdentity type, int typeId, int baseTypeId, int objectSize,
+        ImmutableArray<int> referenceOffsets, MethodInstanceModel? finalizer)
+        : this(type, new ProgramNumber(ProgramNumberKind.Type, typeId), baseTypeId, objectSize, referenceOffsets, finalizer)
+    {
+    }
+
     public ImmutableArray<int> AssignableTypeIds { get; init; } = [];
     public bool IsInterface { get; init; }
 }
 public readonly record struct ValueTypeDescriptorLayout(
     CliTypeIdentity Type,
-    int TypeId,
+    ProgramNumber TypeId,
     int Size,
     int BoxedPayloadOffset,
-    ImmutableArray<int> ReferenceOffsets);
+    ImmutableArray<int> ReferenceOffsets)
+{
+    public ValueTypeDescriptorLayout(CliTypeIdentity type, int typeId, int size, int boxedPayloadOffset, ImmutableArray<int> referenceOffsets)
+        : this(type, new ProgramNumber(ProgramNumberKind.Type, typeId), size, boxedPayloadOffset, referenceOffsets)
+    {
+    }
+}
 public readonly record struct MetadataTypeDescriptorLayout(
     CliTypeIdentity Type,
-    int TypeId)
+    ProgramNumber TypeId)
 {
+    public MetadataTypeDescriptorLayout(CliTypeIdentity type, int typeId)
+        : this(type, new ProgramNumber(ProgramNumberKind.Type, typeId))
+    {
+    }
+
     // A generic parameter's declared name (T), which its scoped identity does not carry.
     public string? GenericParameterName { get; init; }
 }
@@ -108,8 +152,8 @@ public interface ITypeLayoutProvider
     ObjectLayout GetObjectLayout(CliTypeIdentity type);
     bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout);
     ObjectLayout GetObjectLayout(EntityKey type);
-    int StringTypeId { get; }
-    int TypeTypeId { get; }
+    ProgramNumber StringTypeId { get; }
+    ProgramNumber TypeTypeId { get; }
 }
 
 public interface IInstanceFieldLayoutProvider
@@ -136,33 +180,33 @@ public interface IStaticDataLayout
     ImmutableArray<DataSegment> DataSegments { get; }
     // The runtime type table: every registered type's runtime information, which the runtime
     // decodes once at startup and CoreLib reads in place.
-    int TypeTableAddress => 0;
+    ProgramNumber TypeTableAddress => new(ProgramNumberKind.TypeTable, 0);
     // Memory that nothing reads once the runtime's setup is done, so a startup snapshot leaves its contents out.
     ImmutableArray<MemoryRegion> SetupOnlyMemory => [];
 
     // Each type's static Type object by canonical name, which typeof uses
     // instead of asking the runtime.
-    IEntryLookup<string, int> TypeObjectAddresses => Lookups.NoEntries<string, int>();
+    IEntryLookup<string, ProgramNumber> TypeObjectAddresses => Lookups.NoEntries<string, ProgramNumber>();
 
     // The static Type objects, which the runtime initializer registers a run at a time.
     ImmutableArray<TypeObjectRun> TypeObjectRuns => [];
     // A word the runtime initializer fills with the address of the runtime's
-    // Type object cache, indexed by type id; zero when no GetType needs it.
-    int TypeObjectCacheAddress => 0;
+    // Type object cache, indexed by type id; none when no GetType needs it.
+    ProgramNumber TypeObjectCacheAddress => new(ProgramNumberKind.TypeObjectCache, 0);
     // The shared arrays' cast table, which the runtime initializer registers (SharedArrayShapes): the shared type ids
     // by shape, then SharedArrayTargetCount entries; 0 in a program that allocates no shared array.
     int SharedArrayTargetsAddress => 0;
     int SharedArrayTargetCount => 0;
     // The static strings, each at the next object alignment after the one before: where the first starts and the last
     // ends; both 0 in a program without any.
-    int StringLiteralsStart => 0;
-    int StringLiteralsEnd => 0;
+    ProgramNumber StringLiteralsStart => new(ProgramNumberKind.StringLiteralsStart, 0);
+    ProgramNumber StringLiteralsEnd => new(ProgramNumberKind.StringLiteralsEnd, 0);
 }
 
 public interface IMemberDescriptorLayout
 {
-    int GetDescriptorAddress(MethodInstanceModel method);
-    int GetDescriptorAddress(FieldInstanceModel field);
+    ProgramNumber GetDescriptorAddress(MethodInstanceModel method);
+    ProgramNumber GetDescriptorAddress(FieldInstanceModel field);
     int DeclaringTypeIdOffset { get; }
     int RequiresDeclaringTypeOffset { get; }
 }
@@ -220,7 +264,7 @@ public interface IRectangularArrayLayoutProvider
 
 public interface IManagedExceptionObjectProvider
 {
-    int GetExceptionObject(ManagedExceptionKind kind);
+    ProgramNumber GetExceptionObject(ManagedExceptionKind kind);
 }
 
 public interface ITypeDescriptorSource

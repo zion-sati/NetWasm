@@ -491,8 +491,8 @@ namespace System.Linq.Expressions
             ExpressionValidation.ValidateType(
                 type,
                 nameof(type),
-                allowVoid: false);
-            if (type == typeof(void) || type.IsByRef || type.IsPointer)
+                allowVoid: true);
+            if (type.IsByRef || type.IsPointer)
             {
                 throw new NotSupportedException(
                     "This conversion target is outside the NetWasm expression profile.");
@@ -518,15 +518,16 @@ namespace System.Linq.Expressions
                     }
                 }
             }
-            else if (expression.Type != type &&
-                !type.IsAssignableFrom(expression.Type) &&
-                !expression.Type.IsAssignableFrom(type) &&
-                !HasBuiltInNumericOrNullableConversion(expression.Type, type))
+            else if (!expression.Type.HasIdentityPrimitiveOrNullableConversionTo(type) &&
+                !expression.Type.HasReferenceConversionTo(type))
             {
-                // Decimal's conversions to and from the numeric types, which upstream finds by name.
+                // Decimal's conversions to and from the numeric types, which upstream finds by name. Another type's
+                // operator can't be looked for, so its absence is known only where neither type can declare one.
                 method = DecimalOperators.Conversion(expression.Type.GetNonNullableType(), type.GetNonNullableType()) ??
-                    throw new NotSupportedException(
-                        "The requested built-in conversion is outside the NetWasm expression profile.");
+                    throw (DeclaresNoConversion(expression.Type) && DeclaresNoConversion(type)
+                        ? Error.CoercionOperatorNotDefined(expression.Type, type)
+                        : new NotSupportedException(
+                            "The requested built-in conversion is outside the NetWasm expression profile."));
             }
             return new UnaryExpression(
                 ExpressionType.Convert,
@@ -550,14 +551,9 @@ namespace System.Linq.Expressions
                 !(parameters[0].ParameterType == source && method.ReturnType == target);
         }
 
-        private static bool HasBuiltInNumericOrNullableConversion(Type source, Type target)
-        {
-            Type from = Nullable.GetUnderlyingType(source) ?? source;
-            Type to = Nullable.GetUnderlyingType(target) ?? target;
-            return from == to ||
-                IsNumeric(from) && IsNumeric(to) &&
-                from != typeof(decimal) && to != typeof(decimal);
-        }
+        // Void, the enums and the types with a type code of their own, whose only conversion operators are decimal's.
+        private static bool DeclaresNoConversion(Type type) =>
+            type == typeof(void) || Type.GetTypeCode(type.GetNonNullableType()) != TypeCode.Object;
 
         public static UnaryExpression ConvertChecked(Expression expression, Type type)
         {
@@ -570,7 +566,7 @@ namespace System.Linq.Expressions
             // an identity, primitive or nullable conversion (a reference conversion) builds a Convert
             // node, because it cannot overflow.
             UnaryExpression convert = Convert(expression, type, method);
-            if (convert.Method == null && !HasBuiltInNumericOrNullableConversion(expression.Type, type))
+            if (convert.Method == null && !expression.Type.HasIdentityPrimitiveOrNullableConversionTo(type))
             {
                 return convert;
             }

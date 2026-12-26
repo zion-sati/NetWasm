@@ -32,6 +32,7 @@ const targets = new Set(["wasm32", "wasm64"]);
 const supportedRuntimeFeatures = new Set(["local-time"]);
 const digestPattern = /^[0-9a-f]{64}$/u;
 const tokenPattern = /^[a-z0-9][a-z0-9.-]*$/u;
+const identifierNamePattern = /^[a-z0-9][a-z0-9.\-:/]*$/u;
 const versionedIdentifierPattern = new RegExp(`^[a-z0-9][a-z0-9.\\-:/]*@${exactSemanticVersion}$`, "u");
 
 export function validateDeploymentManifest(manifest) {
@@ -208,7 +209,7 @@ function validateFunctions(value, label) {
   const identities = new Set();
   const functions = value.map(func => {
     assertExactDataObject(func, functionKeys, "deployment function");
-    validateVersionedIdentifier(func.interface, "deployment function interface");
+    validateInterface(func.interface);
     validateFunctionName(func.name);
     const identity = `${func.interface}\u0000${func.name}`;
     if (identities.has(identity)) {
@@ -258,6 +259,14 @@ function validateMediaType(value) {
 function validateDigest(value, label) {
   if (typeof value !== "string" || !digestPattern.test(value)) {
     throw new TypeError(`${label} must be a lowercase SHA-256 digest`);
+  }
+}
+
+// The world's own functions, an interface the world declares in place and one of a package without a version have none.
+// An import's interface has one: it is a required import module.
+function validateInterface(value) {
+  if (typeof value !== "string" || !identifierNamePattern.test(value)) {
+    validateVersionedIdentifier(value, "deployment function interface");
   }
 }
 

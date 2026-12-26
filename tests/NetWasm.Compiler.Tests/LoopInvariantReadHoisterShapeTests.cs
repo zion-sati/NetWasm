@@ -95,9 +95,10 @@ public sealed class LoopInvariantReadHoisterShapeTests
     // on (a continue, an exception caught in the loop, a test that may break or go on) keeps every read. An inner loop moves a read through a slot an
     // outer loop's moved read found not null to its own entry, which is in the outer loop, and keeps one through a slot
     // no loop around it read. A loop's facts end with it: a later loop, or one in the other arm of a conditional, keeps a
-    // read through a slot only an earlier loop's moved read found not null (the later loop is versioned on the slot's
-    // null test, and each version keeps its read). Reads in both tests of a nest move ahead of
-    // the outer loop, and the inner loop leaves them there.
+    // read through a slot only an earlier loop's moved read found not null. The later loop is versioned on the slot's
+    // null test, and each version keeps its read; where the slot is never null, as no caller passes a null, the version
+    // for one is left out. Reads in both tests of a nest move ahead of the outer loop, and the inner loop leaves them
+    // there.
     [Theory]
     [InlineData("long", "")]
     [InlineData("shift", "")]
@@ -123,7 +124,8 @@ public sealed class LoopInvariantReadHoisterShapeTests
     [InlineData("nested", "Count,Value")]
     [InlineData("nested-unproven", "Count,Value,Value")]
     [InlineData("nested-tests", "")]
-    [InlineData("sequential", "Value,Value")]
+    [InlineData("sequential", "Value")]
+    [InlineData("sequential-null", "Value,Value")]
     [InlineData("other-arm", "Value")]
     [InlineData("call-then-break", "")]
     [InlineData("call-then-return", "")]
@@ -171,6 +173,7 @@ public sealed class LoopInvariantReadHoisterShapeTests
         ["nested-unproven"] = "int sum = 0; for (int j = 0; j < count; j++) for (int i = 0; i < other.Count; i++) sum += holder.Value; return sum;",
         ["nested-tests"] = "int sum = 0; for (int j = 0; j < holder.Count; j++) for (int i = 0; i < holder.Value; i++) sum += i; return sum;",
         ["sequential"] = "int sum = 0; for (int j = 0; j < holder.Count; j++) sum += j; if (count > 3) holder = other; for (int i = 0; i < count; i++) sum += holder.Value; return sum;",
+        ["sequential-null"] = "int sum = 0; for (int j = 0; j < holder.Count; j++) sum += j; if (count > 3) holder = count > 5 ? null : other; for (int i = 0; i < count; i++) sum += holder.Value; return sum;",
         ["other-arm"] = "int sum = 0; if (count > 3) { for (int j = 0; j < holder.Count; j++) sum += j; } else { for (int i = 0; i < count; i++) sum += holder.Value; } return sum;",
         ["call-then-break"] = "int sum = 0; for (int i = 0; i < holder.Count; i++) { if (i == count) { Touch(); break; } sum += holder.Value; } return sum;",
         ["call-then-return"] = "int sum = 0; for (int i = 0; i < holder.Count; i++) { if (i == count) return Touch(); sum += holder.Value; } return sum;",

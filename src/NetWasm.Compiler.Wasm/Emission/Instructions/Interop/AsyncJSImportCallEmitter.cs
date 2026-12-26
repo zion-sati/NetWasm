@@ -26,8 +26,7 @@ internal sealed class AsyncJSImportCallEmitter(
     {
         var instruction = request.Instruction;
         var context = instruction.Context;
-        var binding = instruction.Target.JavaScriptAsyncBindings[
-            request.Method.Definition.Key];
+        var binding = instruction.Target.MethodPlans.JavaScriptAsyncBindings.Required(request.Method.Definition.Key);
         var taskLayout = typeLayouts.GetObjectLayout(binding.TaskType);
 
         allocationCalls.Emit(code, instruction.Target.ObjectAllocation, taskLayout);
@@ -61,7 +60,7 @@ internal sealed class AsyncJSImportCallEmitter(
                 request.ArgumentBase + index,
                 instruction.Stack[request.ArgumentBase + index]);
             // A callback belongs to JavaScript, which keeps it while the operation runs and after.
-            if (instruction.Target.HostCallbacks.ContainsKey((request.Method.Definition.Key, index)))
+            if (instruction.Target.MethodPlans.HostCallbacks.TryGetValue((request.Method.Definition.Key, index), out _))
             {
                 transferredCallbacks.Emit(code, local);
                 continue;

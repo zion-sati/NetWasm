@@ -9,6 +9,7 @@ using NetWasm.Compiler.ControlFlow.Structuring;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
@@ -721,8 +722,6 @@ internal static class EmitterTestSupport
             Lookups.Of(ImmutableDictionary<string, TypeTestSiteModel>.Empty),
             Lookups.Whole(ImmutableDictionary<string, MethodInstanceModel>.Empty),
             Lookups.Whole<IReadOnlyList<CliTypeIdentity>>([CliTypeIdentity.Named(Assembly, "Test", "Callback", isValueType: false)]),
-            [],
-            ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty,
             StackTraceMethodPlan.Disabled,
             new RuntimeImportSelection(
                 WasmModuleProfile.CoreApplication,
@@ -730,8 +729,7 @@ internal static class EmitterTestSupport
                 IncludeFinalization: true),
             FinalizationPlan.Empty,
             ManagedCallSites: Lookups.Of(ImmutableDictionary<NetWasm.Compiler.Core.IntermediateRepresentation.Calls.ManagedCallSiteKey, NetWasm.Compiler.Core.IntermediateRepresentation.Calls.ManagedCallSite>.Empty),
-            ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty,
-            MemberExecutionPlan.Empty);
+            InstructionModulePlans.None);
     }
 
     internal static IFunctionIndexResolver CreateFunctionIndexResolver(
@@ -1046,6 +1044,8 @@ internal sealed class RecordingLayoutProvider(
     public EntityKey? FieldRequest { get; private set; }
     public EntityKey? StaticFieldRequest { get; private set; }
     public string? StringRequest { get; private set; }
+    private readonly List<(int First, string Member)> _descriptors = [];
+
     public MethodInstanceModel? MethodDescriptorRequest { get; private set; }
     public FieldInstanceModel? FieldDescriptorRequest { get; private set; }
 
@@ -1059,13 +1059,13 @@ internal sealed class RecordingLayoutProvider(
     public int ArrayElementTypeIdOffset => ArrayDataPointerOffset + Target.AddressSize;
     public RectangularArrayLayout Provide() =>
         RectangularArrayLayout.Create(Target, ArrayElementTypeIdOffset);
-    public int StringTypeId => 13;
-    public int TypeTypeId => 14;
+    public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 13);
+    public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 14);
     public int DelegateTargetOffset => 4;
     public int DelegateMethodIdOffset => 8;
     public int DelegateInvocationListOffset => 12;
     public int DelegateInvocationCountOffset => 16;
-    public int GetExceptionObject(ManagedExceptionKind kind) => 300 + (int)kind * 4;
+    public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 300 + (int)kind * 4);
     public int StaticDataEnd => 256;
     public ImmutableArray<TypeDescriptorLayout> TypeDescriptors =>
         [new(TypeKey, 9, 0, 16, [], null)];
@@ -1076,9 +1076,9 @@ internal sealed class RecordingLayoutProvider(
     public ImmutableArray<DataSegment> DataSegments => [];
     public int DeclaringTypeIdOffset => 24;
     public int RequiresDeclaringTypeOffset => 28;
-    public int TypeTableAddress { get; init; } = 160;
-    public IEntryLookup<string, int> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, int>();
-    public int TypeObjectCacheAddress { get; init; }
+    public ProgramNumber TypeTableAddress { get; init; } = new(ProgramNumberKind.TypeTable, 160);
+    public IEntryLookup<string, ProgramNumber> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, ProgramNumber>();
+    public ProgramNumber TypeObjectCacheAddress { get; init; }
 
     // Types the program lays out no object for.
     public ImmutableHashSet<string> TypesWithoutObjectLayout { get; init; } = [];
@@ -1138,16 +1138,23 @@ internal sealed class RecordingLayoutProvider(
         return new StringLayout(220, 1, StringDataOffset);
     }
 
-    public int GetDescriptorAddress(MethodInstanceModel method)
+    public ProgramNumber GetDescriptorAddress(MethodInstanceModel method)
     {
         MethodDescriptorRequest = method;
-        return 224;
+        return new(ProgramNumberKind.MethodDescriptor, DescriptorAddress(method.CanonicalName, 224));
     }
 
-    public int GetDescriptorAddress(FieldInstanceModel field)
+    public ProgramNumber GetDescriptorAddress(FieldInstanceModel field)
     {
         FieldDescriptorRequest = field;
-        return 228;
+        return new(ProgramNumberKind.FieldDescriptor, DescriptorAddress(field.CanonicalName, 228));
+    }
+
+    // The first member asked for is at the first address, the others 8 bytes apart in the order they are asked for.
+    private int DescriptorAddress(string member, int first)
+    {
+        if (!_descriptors.Contains((first, member))) _descriptors.Add((first, member));
+        return first + 8 * _descriptors.Where(entry => entry.First == first).ToList().IndexOf((first, member));
     }
 }
 

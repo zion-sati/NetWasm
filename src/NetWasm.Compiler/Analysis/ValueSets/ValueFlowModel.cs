@@ -1,0 +1,106 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Analysis.ValueSets;
+
+internal enum ValueNodeKind
+{
+    // A method instance's argument by its IL number.
+    Parameter,
+    Return,
+    Field,
+    // A local or argument of a method with too many to follow by block: everything stored into it, and a local's zero.
+    Variable,
+    // What a followed local or argument holds as a block starts, by block and variable (TrackedVariable).
+    BlockVariable,
+    // A value on a block's entry stack, by block and slot.
+    StackEntry,
+    // A dispatched call's argument and result, by site (or the hub the calls of one target list share).
+    Argument,
+    Result,
+    // The result of an instruction that gives one of several values (isinst, select, and, or), by method and offset.
+    Joined,
+}
+
+internal readonly record struct ValueNodeKey(ValueNodeKind Kind, string Owner, int Index = 0, int Slot = 0)
+{
+    public static ValueNodeKey Parameter(MethodInstanceModel method, int argument) =>
+        new(ValueNodeKind.Parameter, method.CanonicalName, argument);
+
+    public static ValueNodeKey Return(MethodInstanceModel method) => new(ValueNodeKind.Return, method.CanonicalName);
+}
+
+// Where a value comes from: a node, or no node and the values themselves. Values are those of the node, or of the literal,
+// that can be here (a test on the way narrows them), before the transform. A literal the analysis does not follow is every
+// value and says why (VALUE_SET_REACHABILITY_DESIGN.md, 4.2).
+internal sealed record ValueSource(ValueNodeKey? Node, ValueSet Values, ValueTransform Transform, string? Cause = null)
+{
+    // An object that is no box of a struct that may change.
+    public static ValueSource Object { get; } = Constant(ValueSet.Of(1));
+
+    public static ValueSource StructBox { get; } = Constant(ValueSet.StructBox);
+
+    public static ValueSource Unfollowed { get; } = Any("a value of a type the analysis does not follow");
+
+    public static ValueSource Constant(ValueSet values) => new(null, values, ValueTransform.Identity);
+
+    public static ValueSource Any(string cause) => new(null, ValueSet.All, ValueTransform.Identity, cause);
+
+    public static ValueSource Of(ValueNodeKey node) => new(node, ValueSet.All, ValueTransform.Identity);
+
+    // The source after one more step, or null where the analysis does not follow both.
+    public ValueSource? Then(ValueTransform next) => Transform.Then(next) is { } joined ? this with { Transform = joined } : null;
+
+    // Whether it can only give 0 or 1.
+    public bool IsBoolean => Transform.Apply(Values).Except(ValueSet.Booleans).IsEmpty;
+
+    // The source where the value it gives is among the accepted ones.
+    public ValueSource Within(ValueSet accepted) => this with { Values = Values.Intersect(Transform.Before(accepted)) };
+}
+
+// What has to be possible first: the source giving one of the accepted values.
+internal sealed record ValueGate(ValueSource Source, ValueSet Accepted);
+
+// A source flowing into a node, once every gate is open.
+internal sealed record ValueEdge(ValueSource Source, ValueNodeKey Target)
+{
+    public ImmutableArray<ValueGate> Gates { get; init; } = [];
+}
+
+// A block a conditional branch goes to, and the tested values that take it there.
+internal sealed record ValueArm(int Successor, ValueSet Accepted);
+
+// The conditional branch a block ends with.
+internal sealed record ValueBranch(ValueSource Tested, ImmutableArray<ValueArm> Arms);
+
+internal enum ValueCallKind
+{
+    // Runs the callee: its argument edges go to the callee's parameters.
+    Direct,
+    // Runs one of the site's targets: its argument edges go to the site's.
+    Dispatch,
+    // Runs the callee from somewhere else, with any arguments: its address was taken.
+    Escape,
+}
+
+// A call a block makes.
+internal sealed record ValueCall(ValueCallKind Kind, string Site, MethodInstanceModel Callee);
+
+// A field a block loads or stores.
+internal sealed record ValueField(ValueNodeKey Node, FieldDefinitionModel Definition, CliTypeIdentity DeclaringType);
+
+// What a block adds once it can run.
+internal sealed record ValueBlock(
+    ImmutableArray<ValueEdge> Edges,
+    ImmutableArray<ValueCall> Calls,
+    ImmutableArray<ValueField> Fields,
+    // Class types it makes objects of, and types whose static fields it uses.
+    ImmutableArray<CliTypeIdentity> Constructed,
+    ImmutableArray<CliTypeIdentity> StaticTypes,
+    ValueBranch? Branch);
+
+// What one method body contributes, by block index.
+internal sealed record ValueFlowSummary(ImmutableArray<ValueBlock> Blocks);

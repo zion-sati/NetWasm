@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -44,7 +45,7 @@ public sealed class SharedVirtualDispatchFunctionTests
         var targets = Enumerable.Range(0, 5).Select(index => Target(index, Reference($"Receiver{index}"))).ToArray();
         var fixture = new Fixture(targets)
         {
-            Cases = [new(targets[0], 10, 10), new(targets[1], 20, 22), new(targets[2], 30, 30), new(targets[3], 41, 41), new(targets[4], 50, 50)],
+            Cases = [new(targets[0], Numbers.Type(10), Numbers.Type(10)), new(targets[1], Numbers.Type(20), Numbers.Type(22)), new(targets[2], Numbers.Type(30), Numbers.Type(30)), new(targets[3], Numbers.Type(41), Numbers.Type(41)), new(targets[4], Numbers.Type(50), Numbers.Type(50))],
         };
 
         fixture.Run(typeId, Address, 5);
@@ -60,7 +61,7 @@ public sealed class SharedVirtualDispatchFunctionTests
     public void AnyOtherReceiverRunsTheFallback(bool hasCases)
     {
         var targets = new[] { Target(0, Reference("Receiver")), Target(1, Reference("Object")) };
-        var fixture = new Fixture(targets) { Cases = hasCases ? [new(targets[0], 10, 10)] : [], Fallback = targets[1] };
+        var fixture = new Fixture(targets) { Cases = hasCases ? [new(targets[0], Numbers.Type(10), Numbers.Type(10))] : [], Fallback = targets[1] };
 
         fixture.Run(12, Address, 5);
 
@@ -78,7 +79,7 @@ public sealed class SharedVirtualDispatchFunctionTests
         var receiver = Value("Receiver");
         var method = Method(0x06000100, own ? receiver : Reference("Base"), OneArgument);
         var called = new DispatchTargetModel(receiver, method);
-        var fixture = new Fixture([called], target, alignment) { Cases = [new(called, 10, 10)] };
+        var fixture = new Fixture([called], target, alignment) { Cases = [new(called, Numbers.Type(10), Numbers.Type(10))] };
 
         fixture.Run(10, Address, 5);
 
@@ -93,7 +94,7 @@ public sealed class SharedVirtualDispatchFunctionTests
     {
         var signature = new MethodSignatureModel(buffer ? Value("Big") : Pair, []);
         var target = new DispatchTargetModel(Reference("Receiver"), Method(0x06000100, Reference("Receiver"), signature));
-        var fixture = new Fixture([target]) { Cases = [new(target, 10, 10)], Declaration = Method(0x06000099, Reference("Base"), signature) };
+        var fixture = new Fixture([target]) { Cases = [new(target, Numbers.Type(10), Numbers.Type(10))], Declaration = Method(0x06000099, Reference("Base"), signature) };
 
         if (buffer) fixture.Run(10, 512, Address);
         else fixture.Run(10, Address);
@@ -105,7 +106,7 @@ public sealed class SharedVirtualDispatchFunctionTests
     public void ATargetsTypeIsInitializedBeforeItRuns()
     {
         var target = Target(0, Reference("Receiver"));
-        var fixture = new Fixture([target]) { Cases = [new(target, 10, 10)], Initializes = true };
+        var fixture = new Fixture([target]) { Cases = [new(target, Numbers.Type(10), Numbers.Type(10))], Initializes = true };
 
         fixture.Run(10, Address, 5);
 

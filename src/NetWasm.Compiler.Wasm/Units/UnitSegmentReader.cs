@@ -9,14 +9,16 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// <summary>Opens a segment over its bytes.</summary>
 internal static class UnitSegmentReader
 {
-    // The segment, or null (with the memory released) when the bytes are not one.
-    internal static unsafe UnitSegment? Read(int sequence, UnitSegmentMemory memory)
+    // The segment, or null (with the memory released) when the bytes are not one. The last compile's values of its numbers
+    // (UnitSegmentNumbers) are none where it wrote them itself, or as many as the segment has.
+    internal static unsafe UnitSegment? Read(int sequence, UnitSegmentMemory memory, ReadOnlyMemory<byte> numbers = default)
     {
         ArgumentNullException.ThrowIfNull(memory);
         if (memory.Length >= UnitStoreFormat.SegmentHeaderSize &&
-            Layout(new(memory.Pointer, UnitStoreFormat.SegmentHeaderSize), memory.Length) is { } layout)
+            Layout(new(memory.Pointer, UnitStoreFormat.SegmentHeaderSize), memory.Length) is { } layout &&
+            (numbers.IsEmpty || numbers.Length == (long)layout.NumberCount * UnitStoreFormat.NumberValueSize))
         {
-            return new(sequence, memory, layout);
+            return new(sequence, memory, layout, numbers);
         }
         memory.Dispose();
         return null;
@@ -31,14 +33,16 @@ internal static class UnitSegmentReader
         var blobLength = BinaryPrimitives.ReadInt64LittleEndian(header[40..]);
         var queries = BinaryPrimitives.ReadInt64LittleEndian(header[48..]);
         var records = BinaryPrimitives.ReadInt64LittleEndian(header[56..]);
+        var numberCount = BinaryPrimitives.ReadInt32LittleEndian(header[64..]);
         var queryIndex = queries + (long)queryCount * UnitStoreFormat.QuerySize;
+        var numbers = queryIndex + UnitQueryIndexFormat.Length(queryCount);
         return BinaryPrimitives.ReadUInt32LittleEndian(header) != UnitStoreFormat.Magic ||
             BinaryPrimitives.ReadInt32LittleEndian(header[4..]) != UnitStoreFormat.Version ||
             BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) != UnitStoreFormat.SegmentKind ||
-            queryCount < 0 || strings < UnitStoreFormat.SegmentHeaderSize || stringChars < 0 ||
+            queryCount < 0 || numberCount < 0 || strings < UnitStoreFormat.SegmentHeaderSize || stringChars < 0 ||
             blob < strings + stringChars * 2 || blobLength < 0 || queries < blob + blobLength ||
-            records < queryIndex + UnitQueryIndexFormat.Length(queryCount) || records > length
+            records < numbers + (long)numberCount * UnitStoreFormat.NumberSize || records > length
             ? null
-            : new(queryCount, strings, stringChars, blob, blobLength, queries, queryIndex, records);
+            : new(queryCount, strings, stringChars, blob, blobLength, queries, queryIndex, numbers, numberCount, records);
     }
 }

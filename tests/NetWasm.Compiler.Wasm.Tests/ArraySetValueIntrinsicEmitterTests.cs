@@ -3,9 +3,11 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -33,7 +35,7 @@ public sealed class ArraySetValueIntrinsicEmitterTests
         { Target = WasmTargetLayout.For(target) };
         var writer = new RecordingInstructionWriter();
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new ArraySetValueIntrinsicEmitter(
-            descriptors, resolver, layout, layout, layout, imports, addresses, new KeyedDispatchEmitter()));
+            descriptors, resolver, layout, layout, layout, imports, addresses, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         emitter.Emit(request, writer);
         var code = writer.ToInstructions();
         Assert.Equal((uint)layout.ArrayElementTypeIdOffset, code[1].Operand.Offset);
@@ -54,6 +56,8 @@ public sealed class ArraySetValueIntrinsicEmitterTests
     }
     private sealed class Addresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public void Emit(IWasmInstructionWriter code, int constant) => Constants.Add(constant);
         public void Emit(IWasmInstructionWriter code, AddressOperation operation) => throw new InvalidOperationException();

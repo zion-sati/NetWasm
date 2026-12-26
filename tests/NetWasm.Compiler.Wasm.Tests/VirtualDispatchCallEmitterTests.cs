@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
@@ -12,6 +13,7 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -450,7 +452,7 @@ public sealed class VirtualDispatchCallEmitterTests
                 CliTypeIdentity.Named(Assembly, "Test", $"E{index}", isValueType: true), convert))
             .ToImmutableArray();
         var runs = Enumerable.Range(0, caseCount)
-            .Select(index => new VirtualDispatchCase(targets[index * 3], 10 * (index + 1), 10 * (index + 1) + 2))
+            .Select(index => new VirtualDispatchCase(targets[index * 3], Numbers.Type(10 * (index + 1)), Numbers.Type(10 * (index + 1) + 2)))
             .ToImmutableArray();
         var enumConvert = new RecordingEnumConvertEmitter();
         var request = CreateDispatchRequest(convert, targets, [CliValueKind.ManagedReference], consumed: 1, out var indices);
@@ -475,9 +477,9 @@ public sealed class VirtualDispatchCallEmitterTests
             .Select(item => instructions[item.index + 1])
             .ToArray();
         Assert.Equal(caseCount, tests.Length);
-        Assert.All(tests, run => Assert.Equal(WasmInstructionOperand.Signed(3), run.Operand));
+        Assert.All(tests, run => Assert.Equal(3, run.Operand.SignedValue));
         Assert.Equal(caseCount > 1, instructions.Any(instruction =>
-            instruction.Opcode == WasmOpcodes.I32Constant && instruction.Operand == WasmInstructionOperand.Signed(30)));
+            instruction.Opcode == WasmOpcodes.I32Constant && instruction.Operand.SignedValue == 30));
     }
 
     private sealed class FixedCases(ImmutableArray<VirtualDispatchCase> cases) : IVirtualDispatchCasePlanner
@@ -1007,12 +1009,12 @@ public sealed class VirtualDispatchCallEmitterTests
             layouts,
             new DispatchCallSiteReader(),
             new VirtualDispatchEmissionPlanBuilder(),
-            cases ?? new VirtualDispatchCasePlanner(layouts, known),
+            cases ?? new VirtualDispatchCasePlanner(layouts, known, new ProgramNumberOrderer()),
             caseSharing ?? new VirtualDispatchCaseSharing(known),
             CreateReceivers(layouts),
             new NoReceiverFlowAudits(),
             targets,
-            new ReceiverTypeDispatchEmitter(new KeyedDispatchEmitter(), targets, new ImplicitExceptionEmitter(layouts)),
+            new ReceiverTypeDispatchEmitter(new KeyedDispatchEmitter(new ProgramNumberOrderer()), targets, new ImplicitExceptionEmitter(layouts)),
             frameAddresses);
     }
 

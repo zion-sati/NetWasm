@@ -24,7 +24,7 @@ internal interface IUnitTargetMaps
     IMembership<T> Answer<T>(IMembership<T> inner, UnitQueryKind kind, Func<T, string> keyText);
 
     // A collection read as a whole: any read is one query.
-    IWholeRead<T> Answer<T>(IWholeRead<T> inner, UnitQueryKind kind, Func<T, UnitFingerprint> answer);
+    IWholeRead<T> Answer<T>(IWholeRead<T> inner, UnitQueryKind kind, Func<T, UnitAnswer> answer);
 }
 
 internal sealed class RecordingTargetMaps(IUnitDependencyRecorder recorder) : IUnitTargetMaps
@@ -36,7 +36,7 @@ internal sealed class RecordingTargetMaps(IUnitDependencyRecorder recorder) : IU
     public IMembership<T> Answer<T>(IMembership<T> inner, UnitQueryKind kind, Func<T, string> keyText) =>
         new RecordingMembership<T>(inner, recorder, kind, keyText);
 
-    public IWholeRead<T> Answer<T>(IWholeRead<T> inner, UnitQueryKind kind, Func<T, UnitFingerprint> answer) =>
+    public IWholeRead<T> Answer<T>(IWholeRead<T> inner, UnitQueryKind kind, Func<T, UnitAnswer> answer) =>
         new RecordingWholeRead<T>(inner, recorder, kind, answer);
 }
 
@@ -50,7 +50,7 @@ internal sealed class ReplayTargetMaps(UnitAnswers answers) : IUnitTargetMaps
     public IMembership<T> Answer<T>(IMembership<T> inner, UnitQueryKind kind, Func<T, string> keyText) =>
         new ReplayMembership<T>(answers, kind, keyText);
 
-    public IWholeRead<T> Answer<T>(IWholeRead<T> inner, UnitQueryKind kind, Func<T, UnitFingerprint> answer) =>
+    public IWholeRead<T> Answer<T>(IWholeRead<T> inner, UnitQueryKind kind, Func<T, UnitAnswer> answer) =>
         new ReplayWholeRead<T>(answers, kind);
 }
 

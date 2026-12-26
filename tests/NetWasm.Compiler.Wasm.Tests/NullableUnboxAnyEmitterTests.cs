@@ -63,10 +63,9 @@ public sealed class NullableUnboxAnyEmitterTests
         {
             new NullableUnboxAnyEmitter(
                 layouts,
-                new AddressInstructionEmitter(layouts),
-                layouts,
-                layouts,
-                new ImplicitExceptionEmitter(layouts)),
+                new NullableFrameStoreEmitter(new AddressInstructionEmitter(layouts), layouts,
+                    new NullableStoreEmitter(layouts, new AddressInstructionEmitter(layouts), layouts, layouts,
+                        new ImplicitExceptionEmitter(layouts)))),
         }.Cast<INullableUnboxAnyEmitter>().Single();
         emitter.Emit(request, GetCodeWriter(request), nullableType, underlyingType);
     }
@@ -86,6 +85,26 @@ public sealed class NullableUnboxAnyEmitterTests
                 ImmutableDictionary<int, int>.Empty.Add(0, 4),
                 []),
         });
+
+    [Fact]
+    public void TheFrameStoreRejectsAMissingCollaboratorOrArgument()
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
+        var addresses = new AddressInstructionEmitter(layouts);
+        var stores = new NullableStoreEmitter(layouts, addresses, layouts, layouts, new ImplicitExceptionEmitter(layouts));
+        var emitter = new NullableFrameStoreEmitter(addresses, layouts, stores);
+        var context = CreateMethodEmissionContext();
+        var code = new RecordingInstructionWriter();
+        var type = NullableType();
+
+        Assert.Throws<ArgumentNullException>("addresses", () => new NullableFrameStoreEmitter(null!, layouts, stores));
+        Assert.Throws<ArgumentNullException>("values", () => new NullableFrameStoreEmitter(addresses, null!, stores));
+        Assert.Throws<ArgumentNullException>("nullableStores", () => new NullableFrameStoreEmitter(addresses, layouts, null!));
+        Assert.Throws<ArgumentNullException>("code", () => emitter.Emit(null!, context, 0, 0, type, type));
+        Assert.Throws<ArgumentNullException>("context", () => emitter.Emit(code, null!, 0, 0, type, type));
+        Assert.Throws<ArgumentNullException>("nullableType", () => emitter.Emit(code, context, 0, 0, null!, type));
+        Assert.Throws<ArgumentNullException>("underlyingType", () => emitter.Emit(code, context, 0, 0, type, null!));
+    }
 
     private static CliTypeIdentity NullableType() =>
         CliTypeIdentity.GenericInstantiation(

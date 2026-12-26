@@ -64,7 +64,7 @@ public sealed class FrameMoveEligibilityDeciderTests
         };
 
         Assert.False(_decider.Decide(Two(), native, Roots(), true));
-        Assert.False(_decider.Decide(Two(), Layout() with { MemberResultOffsets = one }, Roots(), true));
+        Assert.False(_decider.Decide(Two(), Layout() with { MemberScratchOffsets = one }, Roots(), true));
         Assert.False(_decider.Decide(Two(), Layout() with { CallReceiverOffsets = one }, Roots(), true));
     }
 

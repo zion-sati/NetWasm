@@ -1553,17 +1553,32 @@ public sealed class ExpressionTreeCompilationTests
                         n).Compile();
                     if (!ReferenceEquals(rethrown(0), boom.Value)) return 5;
 
-                    // Filters, and a goto out of a finally's protection, are outside the profile.
+                    // A filter chooses the handler, and a goto out of the try runs its finally.
                     var filtered = Expression.Lambda<Func<int, int>>(
-                        Expression.TryCatch(n, Expression.Catch(error, n, Expression.Constant(true))), n);
-                    if (!Throws<NotSupportedException>(() => filtered.Compile())) return 6;
+                        Expression.TryCatch(Expression.Block(Expression.Throw(boom), n),
+                            Expression.Catch(typeof(InvalidOperationException), Expression.Constant(-1), Expression.Constant(false)),
+                            Expression.Catch(typeof(Exception), n, Expression.Constant(true))), n);
+                    if (filtered.Compile()(8) != 8) return 6;
                     var exit = Expression.Label(typeof(int), "exit");
                     var escaping = Expression.Lambda<Func<int, int>>(
                         Expression.Block(
                             Expression.TryFinally(Expression.Return(exit, n), Expression.Empty()),
                             Expression.Label(exit, Expression.Constant(0))),
                         n);
-                    if (!Throws<NotSupportedException>(() => escaping.Compile())) return 7;
+                    if (escaping.Compile()(9) != 9) return 7;
+
+                    // Continue leaves the try too, so its finally runs: a desktop compiled tree skips it on this jump back,
+                    // against the CLI's rules, and desktop's interpreter runs it.
+                    var turn = Expression.Variable(typeof(int));
+                    var cleanups = Expression.Variable(typeof(int));
+                    var (stop, again) = (Expression.Label(), Expression.Label());
+                    var continuing = Expression.Lambda<Func<int>>(Expression.Block([turn, cleanups],
+                        Expression.Loop(Expression.TryFinally(
+                            Expression.IfThenElse(Expression.LessThan(Expression.PreIncrementAssign(turn), Expression.Constant(3)),
+                                Expression.Continue(again), Expression.Break(stop)),
+                            Expression.PreIncrementAssign(cleanups)), stop, again),
+                        cleanups));
+                    if (continuing.Compile()() != 3) return 8;
                     return input + 1;
                 }
             }
@@ -2359,6 +2374,8 @@ public sealed class ExpressionTreeCompilationTests
 
             public static class EntryPoint
             {
+                private static int ChangeByReference(ref int value) => ++value;
+
                 public static int Run(int input)
                 {
                     var model = new Model(40)
@@ -2480,6 +2497,17 @@ public sealed class ExpressionTreeCompilationTests
                     {
                         _ = excludedIntrinsic.Compile();
                         return 13;
+                    }
+                    catch (NotSupportedException)
+                    {
+                    }
+
+                    // A by-reference argument is refused when the tree is built, not passed as a copy.
+                    try
+                    {
+                        Expression<Func<int, int>> byReference = value => ChangeByReference(ref value);
+                        _ = byReference.Compile();
+                        return 14;
                     }
                     catch (NotSupportedException)
                     {
@@ -3044,16 +3072,8 @@ public sealed class ExpressionTreeCompilationTests
                     if (nullableNull.Type != typeof(int?) ||
                         nullableNull.Value is not null)
                         return 21;
-                    var rejectedNonNullNullable = false;
-                    try
-                    {
-                        _ = Expression.Constant(1, typeof(int?));
-                    }
-                    catch (NotSupportedException)
-                    {
-                        rejectedNonNullNullable = true;
-                    }
-                    if (!rejectedNonNullNullable)
+                    var nullableOne = Expression.Constant(1, typeof(int?));
+                    if (nullableOne.Type != typeof(int?) || nullableOne.Value is not 1)
                         return 24;
 
                     var voidLambda = Expression.Lambda<Action>(

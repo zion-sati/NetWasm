@@ -58,7 +58,8 @@ public sealed class DirectRequestPlannerTests
         var ordinary = Method(11, "Ordinary");
         var caller = Request(20, Method(13, "Declared"));
         var facts = new ProgramFactRecorder(held
-            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, [caller.Method.CanonicalName])
+            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, MembersMayChangeStructs: true,
+                [caller.Method.CanonicalName])
             : null);
         _targets.ByCaller[caller.Method.CanonicalName] = [ordinary];
 

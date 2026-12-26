@@ -10,6 +10,7 @@ internal static class StartupGeneratedFunctionServiceCollectionExtensions
     public static IServiceCollection AddStartupGeneratedFunctionEmission(
         this IServiceCollection services)
     {
+        services.AddSingleton<IStartupPreflightClassifier, StartupPreflightClassifier>();
         services.AddSingleton<IStartupPreflightMethodSelector,
             StartupPreflightMethodSelector>();
         return services;

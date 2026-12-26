@@ -31,6 +31,8 @@ public sealed record PageHostEntryRequest(
 public enum PageHostPlatform
 {
     Browser,
+    /// <summary>A browser page of a hot-reload build, whose program takes edits while it runs.</summary>
+    BrowserHotReload,
     Node,
     Custom,
     Command,
@@ -94,6 +96,7 @@ public sealed class PageEntryWriter : IPageEntryWriter
             new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>
             {
                 [PageHostPlatform.Browser] = new GeneratedPageHostWriter("host-page-browser.mjs"),
+                [PageHostPlatform.BrowserHotReload] = new GeneratedPageHostWriter("host-page-hot-reload.mjs"),
                 [PageHostPlatform.Node] = new GeneratedPageHostWriter("host-page-node.mjs"),
                 [PageHostPlatform.Custom] = new CustomHostSourceWriter(),
                 [PageHostPlatform.Command] = new CommandHostSourceWriter(),

@@ -48,7 +48,7 @@ internal sealed class MemberExecutionIntrinsicEmitter(
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(code);
         _validator.Validate(request);
-        MemberExecutionPlan plan = request.Instruction.Target.MemberExecution;
+        MemberExecutionPlan plan = request.Instruction.Target.MethodPlans.MemberExecution.Plan.Read();
         _roots.Emit(request.Instruction, code);
         var cases = request.Intrinsic switch
         {
@@ -58,13 +58,11 @@ internal sealed class MemberExecutionIntrinsicEmitter(
         };
         // The descriptor names the member: its address picks the case, searched among the members' descriptors, and
         // a member the program does not plan for goes to the unsupported target.
-        var ordered = cases.OrderBy(memberCase => memberCase.DescriptorAddress).ToArray();
         var descriptorLocal = request.Local(0, CliValueKind.ManagedReference);
-        _keyedDispatch.Emit(code, new(
+        _keyedDispatch.Emit(code, new NumberedDispatch(
             descriptorLocal,
             _layouts.Target.UsesMemory64,
-            [.. ordered.Select(memberCase => new KeyRange(memberCase.DescriptorAddress, memberCase.DescriptorAddress))],
-            index => ordered[index].Emit(),
+            cases.Select(static memberCase => (memberCase.DescriptorAddress, memberCase.Emit)),
             () =>
             {
                 code.Write(WasmInstruction.WithOperand(

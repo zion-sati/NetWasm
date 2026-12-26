@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Encoding;
 using System;
 using System.Collections.Immutable;
@@ -64,7 +65,8 @@ internal sealed class ConstantsStackEmitter(
         CliValueKind.ManagedReference);
 
     private void EmitTypeToken(InstructionEmissionRequest request, IWasmInstructionWriter code) => EmitConstant(
-        request, code, typeLayouts.GetObjectLayout(types.Resolve(request.Instruction, request.Header.MethodInstance)).TypeId);
+        request, code, typeLayouts.GetObjectLayout(types.Resolve(request.Instruction, request.Header.MethodInstance)).TypeId,
+        CliValueKind.I4);
 
     private void EmitFieldToken(InstructionEmissionRequest request, IWasmInstructionWriter code) =>
         EmitNativeIntConstant(
@@ -112,18 +114,18 @@ internal sealed class ConstantsStackEmitter(
         Store(request, code, type);
     }
 
+    private void EmitConstant(InstructionEmissionRequest request, IWasmInstructionWriter code, ProgramNumber value, CliValueKind type)
+    {
+        code.Write(WasmInstruction.Constant(value, wide: layouts.Target.UsesMemory64 && type == CliValueKind.ManagedReference));
+        Store(request, code, type);
+    }
+
     private void EmitNativeIntConstant(
         InstructionEmissionRequest request,
         IWasmInstructionWriter code,
-        int value)
+        ProgramNumber value)
     {
-        code.Write(layouts.Target.UsesMemory64
-            ? WasmInstruction.WithOperand(
-                WasmOpcodes.I64Constant,
-                WasmInstructionOperand.Signed64(value))
-            : WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(value)));
+        code.Write(WasmInstruction.Constant(value, layouts.Target.UsesMemory64));
         Store(request, code, CliValueKind.NativeInt);
     }
 

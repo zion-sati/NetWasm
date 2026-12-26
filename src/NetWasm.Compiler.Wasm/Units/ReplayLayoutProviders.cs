@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -13,9 +14,9 @@ namespace NetWasm.Compiler.Wasm.Units;
 
 internal sealed class ReplayTypeLayoutProvider(UnitAnswers answers) : ITypeLayoutProvider
 {
-    public int StringTypeId => answers.Get<int>(UnitQueryKind.StringTypeId, "");
+    public ProgramNumber StringTypeId => answers.Get<ProgramNumber>(UnitQueryKind.StringTypeId, "");
 
-    public int TypeTypeId => answers.Get<int>(UnitQueryKind.TypeTypeId, "");
+    public ProgramNumber TypeTypeId => answers.Get<ProgramNumber>(UnitQueryKind.TypeTypeId, "");
 
     public ObjectLayout GetObjectLayout(CliTypeIdentity type) =>
         answers.Get<ObjectLayout>(UnitQueryKind.ObjectLayout, type.CanonicalName);
@@ -70,26 +71,29 @@ internal sealed class ReplayStaticDataLayout(UnitAnswers answers) : IStaticDataL
 
     public ImmutableArray<DataSegment> DataSegments => answers.Get<ImmutableArray<DataSegment>>(UnitQueryKind.DataSegments, "");
 
-    public int TypeTableAddress => answers.Get<int>(UnitQueryKind.TypeTable, "address");
+    public ProgramNumber TypeTableAddress =>
+        answers.Get<ProgramNumber>(UnitQueryKind.TypeTable, "address");
 
+    public IEntryLookup<string, ProgramNumber> TypeObjectAddresses { get; } =
+        new ReplayLookup<string, ProgramNumber>(answers, UnitQueryKind.TypeObjectAddress, static key => key);
 
-    public IEntryLookup<string, int> TypeObjectAddresses { get; } =
-        new ReplayLookup<string, int>(answers, UnitQueryKind.TypeObjectAddress, static key => key);
+    public ProgramNumber StringLiteralsStart =>
+        answers.Get<ProgramNumber>(UnitQueryKind.StringLiterals, "start");
 
-    public int StringLiteralsStart => answers.Get<int>(UnitQueryKind.StringLiterals, "start");
+    public ProgramNumber StringLiteralsEnd =>
+        answers.Get<ProgramNumber>(UnitQueryKind.StringLiterals, "end");
 
-    public int StringLiteralsEnd => answers.Get<int>(UnitQueryKind.StringLiterals, "end");
-
-    public int TypeObjectCacheAddress => answers.Get<int>(UnitQueryKind.TypeObjectCache, "");
+    public ProgramNumber TypeObjectCacheAddress =>
+        answers.Get<ProgramNumber>(UnitQueryKind.TypeObjectCache, "");
 }
 
 internal sealed class ReplayMemberDescriptorLayout(UnitAnswers answers) : IMemberDescriptorLayout
 {
-    public int GetDescriptorAddress(MethodInstanceModel method) =>
-        answers.Get<int>(UnitQueryKind.MethodDescriptorAddress, method.CanonicalName);
+    public ProgramNumber GetDescriptorAddress(MethodInstanceModel method) =>
+        answers.Get<ProgramNumber>(UnitQueryKind.MethodDescriptorAddress, method.CanonicalName);
 
-    public int GetDescriptorAddress(FieldInstanceModel field) =>
-        answers.Get<int>(UnitQueryKind.FieldDescriptorAddress, field.CanonicalName);
+    public ProgramNumber GetDescriptorAddress(FieldInstanceModel field) =>
+        answers.Get<ProgramNumber>(UnitQueryKind.FieldDescriptorAddress, field.CanonicalName);
 
     public int DeclaringTypeIdOffset => answers.Get<int>(UnitQueryKind.MemberDescriptorOffsets, "declaring-type-id");
 
@@ -99,7 +103,8 @@ internal sealed class ReplayMemberDescriptorLayout(UnitAnswers answers) : IMembe
 
 internal sealed class ReplayManagedExceptionObjectProvider(UnitAnswers answers) : IManagedExceptionObjectProvider
 {
-    public int GetExceptionObject(ManagedExceptionKind kind) => answers.Get<int>(UnitQueryKind.ExceptionObject, kind.ToString());
+    public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) =>
+        answers.Get<ProgramNumber>(UnitQueryKind.ExceptionObject, kind.ToString());
 }
 
 internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers) :

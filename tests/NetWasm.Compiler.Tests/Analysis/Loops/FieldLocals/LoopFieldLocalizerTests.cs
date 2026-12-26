@@ -64,7 +64,8 @@ public sealed class LoopFieldLocalizerTests
     public void RejectsMissingInputs()
     {
         var (layouts, loops) = (new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder());
-        var fields = new LoopFieldFinder(Paths, new AccessedFieldReader(Fields), new SkippableLoopInstructionFinder(new LoopExitFinder()),
+        var fields = new LoopFieldFinder(Paths, new AccessedFieldReader(Fields),
+            new RareLoopInstructionFinder(new SkippableLoopInstructionFinder(new LoopExitFinder())),
             new CaughtInstructionFinder(), new FieldWriteBackFinder(Paths));
         var writer = new LoopFieldWriter(new StackDepthFitter(Graphs, Stacks));
 
@@ -80,7 +81,7 @@ public sealed class LoopFieldLocalizerTests
     }
 
     private static ILoopStoreForwarder Localizer(bool enabled = true) => LoopFieldLocalizerFactory.Create(Graphs, Stacks, Uses,
-        new CalleeKeptAddressReader(Callees, new Intrinsics(), Uses, new ArgumentTypeReader()), Fields, Fields, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
+        Keepers(Callees), Outlived, Fields, Fields, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
         new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), new StackDepthFitter(Graphs, Stacks), enabled);
 
     private static CilBuilder Bump(CilBuilder code) => code.Of(0).Of(0).Read(Count).Int(1).Op(CilOperation.Add).Write(Count);

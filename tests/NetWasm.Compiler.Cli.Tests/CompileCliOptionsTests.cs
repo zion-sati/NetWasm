@@ -27,6 +27,7 @@ public sealed class CompileCliOptionsTests
         Assert.Empty(options.Sources);
         Assert.Empty(options.ImportModules);
         Assert.False(options.UseJavaScriptExportBoundary);
+        Assert.False(options.HostFilesAnswerAtOnce);
         Assert.Null(options.DiagnosticLogLevel);
         Assert.False(options.StructuredDiagnostics);
         Assert.Null(options.CompiledUnits);
@@ -54,7 +55,7 @@ public sealed class CompileCliOptionsTests
             "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
             "-gc:NetWasmGen", "-callbackobject:callbacks.o", "-wit:contract.wit", "-world:example:test/test",
             "-importmodule:host_ui", "-importmodule:host_gl", "-diagnostictrace:trace.json",
-            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
+            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+",
             "-structureddiagnostics", "-compiledunits-", "-verifycompiledunits+",
             "-projectdirectory:/project", "-intermediatedirectory:/project/obj",
             "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
@@ -69,6 +70,7 @@ public sealed class CompileCliOptionsTests
             "-managedstaticpreinitialization:Enabled", "-managedconstantmathfolding:Enabled",
             "-startupsnapshot:Enabled",
             "-managedconditionalloopvectorization:Enabled",
+            "-manageduntakenbranchelimination:Disabled",
             "-managedcheckedmode:Proofs",
             "-manageddevirtualization:Enabled", "-managedallocationelimination:Disabled",
             "-managedlooprotation:Disabled", "-managedarraystorecheckelimination:Enabled",
@@ -128,6 +130,7 @@ public sealed class CompileCliOptionsTests
         Assert.Equal("compiler.jsonl", options.DiagnosticLog);
         Assert.Equal(NetWasm.Extensions.Logging.LogLevel.Information, options.DiagnosticLogLevel);
         Assert.True(options.UseJavaScriptExportBoundary);
+        Assert.True(options.HostFilesAnswerAtOnce);
         Assert.True(options.StructuredDiagnostics);
         Assert.False(options.CompiledUnits);
         Assert.True(options.VerifyCompiledUnits);
@@ -157,6 +160,7 @@ public sealed class CompileCliOptionsTests
         Assert.Equal("Enabled", options.ManagedConstantMathFolding);
         Assert.Equal("Enabled", options.StartupSnapshot);
         Assert.Equal("Enabled", options.ManagedConditionalLoopVectorization);
+        Assert.Equal("Disabled", options.ManagedUntakenBranchElimination);
         Assert.Equal("Proofs", options.ManagedCheckedMode);
         Assert.Equal("Enabled", options.ManagedDevirtualization);
         Assert.Equal("Disabled", options.ManagedAllocationElimination);
@@ -409,7 +413,9 @@ public sealed class CompileCliOptionsTests
         Assert.False(options.Barebones);
         Assert.True(Parse("App.dll", "-out:app.wasm", "-barebones+").Barebones);
         Assert.False(options.ReceiverFlowAudit);
+        Assert.False(options.ValueSetAudit);
         Assert.True(Parse("App.dll", "-out:app.wasm", "-receiverflowaudit+").ReceiverFlowAudit);
+        Assert.True(Parse("App.dll", "-out:app.wasm", "-valuesetaudit+").ValueSetAudit);
         Assert.Null(options.CallReplacements);
         Assert.Equal("calls.txt", Parse("App.dll", "-out:app.wasm", "-callreplacements:calls.txt").CallReplacements);
         Assert.Empty(options.HotReloadAssemblies);

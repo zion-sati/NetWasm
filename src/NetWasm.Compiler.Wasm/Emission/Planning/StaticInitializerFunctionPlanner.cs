@@ -27,12 +27,12 @@ internal sealed class StaticInitializerFunctionPlanner(
         var guards = ImmutableDictionary.CreateRange(StringComparer.Ordinal, data.StaticInitializerGuards).ToBuilder();
         var initializers = ImmutableArray.CreateBuilder<StaticInitializerFunction>();
         var next = functions.StaticInitializerFunctionBase;
-        foreach (var (key, guard) in data.StaticInitializerGuards.OrderBy(pair => pair.Value.Address))
+        foreach (var (key, guard) in data.StaticInitializerGuards.OrderBy(pair => pair.Value.Address.Value))
         {
             var initializerIndex = guard.Direct is EntityKey definition
                 ? functions.FunctionIndices.DirectMethods[definition].Value
                 : functions.FunctionIndices.ConstructedMethods[guard.Constructed!].Value;
-            initializers.Add(new(key, next, initializerIndex, guard.Address));
+            initializers.Add(new(key, next, initializerIndex, guard.Address.Value));
             guards[key] = guard with { FunctionIndex = OptionalFunctionIndex.At(next++) };
         }
         var planned = data with
@@ -48,7 +48,7 @@ internal sealed class StaticInitializerFunctionPlanner(
         var exception = descriptors.TypeDescriptors.Single(descriptor =>
             types.GetTypeDefinition(descriptor.Type).FullName == "System.Exception");
         var metadata = new byte[sizeof(int)];
-        BinaryPrimitives.WriteInt32LittleEndian(metadata, exception.TypeId);
+        BinaryPrimitives.WriteInt32LittleEndian(metadata, exception.TypeId.Value);
         var space = new StaticDataSpace(data.StaticDataEnd) { Kept = numbers.StaticData };
         var metadataAddress = allocators.Create(space).Allocate(new(StaticDataKind.StaticInitializerFailure, ""), metadata.Length, sizeof(int));
         return data with

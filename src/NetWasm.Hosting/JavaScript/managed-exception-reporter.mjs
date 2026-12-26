@@ -185,6 +185,8 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
 export async function loadAndValidateArtifacts(loadArtifacts) {
   const artifacts = await loadArtifacts();
   if (artifacts == null || artifacts.typeSymbols === undefined) return null;
+  // A host whose program takes edits gives the names already read, and up to date.
+  if (artifacts.typeSymbols?.types !== undefined) return artifacts.typeSymbols;
   if (!(artifacts.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
   return readTypeSymbols(artifacts.typeSymbols);
 }

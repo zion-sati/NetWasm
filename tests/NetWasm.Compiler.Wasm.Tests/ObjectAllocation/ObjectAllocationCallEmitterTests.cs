@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -44,7 +45,7 @@ public sealed class ObjectAllocationCallEmitterTests
     }
 
     private static ObjectLayout Layout(bool references) =>
-        new RecordingLayoutProvider { ObjectReferenceOffsets = references ? [8] : [] }.GetObjectLayout(TypeKey) with { Size = 24, TypeId = 7 };
+        new RecordingLayoutProvider { ObjectReferenceOffsets = references ? [8] : [] }.GetObjectLayout(TypeKey) with { Size = 24, TypeId = Numbers.Type(7) };
 
     // Records each call, after how many instructions, and writes nothing.
     private sealed class Runtime : IRuntimeImportCallEmitter

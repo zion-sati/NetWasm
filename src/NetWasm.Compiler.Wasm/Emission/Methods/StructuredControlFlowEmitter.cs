@@ -19,6 +19,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 internal sealed class StructuredControlFlowEmitter(
     IStructuredConditionValueEmitter conditions,
     IControlFlowDispatcherEmitter dispatchers,
+    IArrayLoopEntrySnapshotEmitter arrayEntrySnapshots,
     IArrayLoopEntryNullCheckEmitter arrayEntryChecks,
     ILazyRootFrameEmitter lazyRootFrames,
     ILoopRootPublicationEmitter loopRoots,
@@ -47,6 +48,9 @@ internal sealed class StructuredControlFlowEmitter(
 
     private readonly IControlFlowDispatcherEmitter _dispatchers =
         dispatchers ?? throw new ArgumentNullException(nameof(dispatchers));
+
+    private readonly IArrayLoopEntrySnapshotEmitter _arrayEntrySnapshots =
+        arrayEntrySnapshots ?? throw new ArgumentNullException(nameof(arrayEntrySnapshots));
 
     private readonly IArrayLoopEntryNullCheckEmitter _arrayEntryChecks =
         arrayEntryChecks ?? throw new ArgumentNullException(nameof(arrayEntryChecks));
@@ -430,6 +434,7 @@ internal sealed class StructuredControlFlowEmitter(
                 case StructuredLoop { Condition: { } rotatedCondition } loop
                     when Rotates(context.LoopRotation, method, rotatedCondition.Block):
                     emitter.EnterBeforeLoop(code, loop, context);
+                    emitter._arrayEntrySnapshots.Emit(code, context, rotatedCondition.Block);
                     emitter._arrayEntryChecks.Emit(code, context, rotatedCondition.Block);
                     BeginRotatedLoop(loop, rotatedCondition, scope);
                     break;
@@ -437,12 +442,14 @@ internal sealed class StructuredControlFlowEmitter(
                     emitter.EnterBeforeLoop(code, loop, context);
                     if (loop.Condition is { } loopCondition)
                     {
+                        emitter._arrayEntrySnapshots.Emit(code, context, loopCondition.Block);
                         emitter._arrayEntryChecks.Emit(code, context, loopCondition.Block);
                     }
                     BeginLoop(loop, scope);
                     break;
                 case StructuredPostTestLoop loop:
                     emitter.EnterBeforeLoop(code, loop, context);
+                    emitter._arrayEntrySnapshots.Emit(code, context, loop.Condition.Block);
                     emitter._arrayEntryChecks.Emit(code, context, loop.Condition.Block);
                     BeginPostTestLoop(loop, scope);
                     break;

@@ -59,7 +59,7 @@ public sealed class StackTraceMethodPlanBuilderTests
                     symbol.Name);
             });
         Assert.Equal(29, plan.ExceptionTraceOffset);
-        Assert.Equal(layouts.StringTypeId, plan.StringTypeId);
+        Assert.Equal(layouts.StringTypeId.Value, plan.StringTypeId);
         Assert.Equal("_stackTrace", fields.RequestedField);
     }
 

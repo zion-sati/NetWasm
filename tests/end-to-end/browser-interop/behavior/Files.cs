@@ -3,9 +3,11 @@
 
 #if HOST_BEHAVIOR_SERVICES
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.JavaScript;
+using System.Threading;
 using System.Threading.Tasks;
 
 public static class Files
@@ -86,6 +88,57 @@ public static class Files
         var read = await File.ReadAllTextAsync(path);
         File.Delete(path);
         return read;
+    }
+
+    [JSExport("asyncFiles")]
+    public static async Task<string> UseAsyncFiles(string root)
+    {
+        if (root.Length != 0) return await AsyncFiles.UseAsync(root);
+        root = Path.Combine(Path.GetTempPath(), "async");
+        Directory.CreateDirectory(root);
+        try { return await AsyncFiles.UseAsync(root); }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [JSExport("readBytesLater")]
+    public static Task<string> ReadBytesLater(string path) => AsyncFiles.ReadBytesAsync(path);
+
+    [JSExport("cancelRead")]
+    public static Task<string> CancelRead(string path) => AsyncFiles.CancelledAsync(path);
+
+    [JSExport("cancelLines")]
+    public static Task<string> CancelLines(string path) => AsyncFiles.CancelledLinesAsync(path);
+
+    private static IAsyncEnumerable<string>? s_lines;
+
+    // Starts to open a file whose lines are read later, or never.
+    [JSExport("openLines")]
+    public static void OpenLines(string path) => s_lines = File.ReadLinesAsync(path);
+
+    // Reads them all, or stops this reading, and no other, while the file is not there.
+    [JSExport("countLines")]
+    public static async Task<string> CountLines(bool stop)
+    {
+        using var source = new CancellationTokenSource();
+        var counting = CountAsync(source.Token);
+        if (stop) source.Cancel();
+        try { return $"{await counting} lines"; }
+        catch (OperationCanceledException) { return "stopped"; }
+
+        static async Task<int> CountAsync(CancellationToken cancellationToken)
+        {
+            var count = 0;
+            await foreach (var line in s_lines!.WithCancellation(cancellationToken)) count++;
+            return count;
+        }
+    }
+
+    [JSExport("forgetLines")]
+    public static void ForgetLines()
+    {
+        s_lines = null;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
     }
 
     [JSExport("inputLine")]

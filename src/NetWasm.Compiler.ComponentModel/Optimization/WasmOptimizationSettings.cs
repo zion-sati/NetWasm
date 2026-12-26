@@ -105,6 +105,8 @@ public sealed record WasmOptimizationSettings(
     StartupSnapshotPolicy StartupSnapshot = StartupSnapshotPolicy.Disabled,
     // Whether counted loops with one condition, such as a search or a count, run with vectors.
     ConditionalLoopVectorizationPolicy ConditionalLoopVectorization = ConditionalLoopVectorizationPolicy.Disabled,
+    // Whether code no value of the program leads to is left out.
+    UntakenBranchEliminationPolicy UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled,
     // Whether the emitted code checks the optimizer's proofs.
     ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
     // Whether vector operations whose contract lets the result depend on the hardware use relaxed SIMD.

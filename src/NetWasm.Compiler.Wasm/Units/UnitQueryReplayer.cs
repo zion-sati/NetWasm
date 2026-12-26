@@ -23,8 +23,8 @@ internal enum UnitQueryStatus
     Failed,
 }
 
-/// <summary>This compile's answer to a recorded query, fingerprinted as emission recorded it.</summary>
-internal readonly record struct UnitQueryAnswer(UnitQueryStatus Status, UnitFingerprint Fingerprint);
+/// <summary>This compile's answer to a recorded query, as emission records it.</summary>
+internal readonly record struct UnitQueryAnswer(UnitQueryStatus Status, UnitAnswer Answer);
 
 internal interface IUnitQueryReplayer
 {
@@ -224,6 +224,9 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.TypeTestSite:
                 _ = view.TypeTestSites.TryGetValue(key, out _);
                 return true;
+            case UnitQueryKind.TypeTestRuns:
+                _ = view.TypeTests.TryGetValue(key, out _);
+                return true;
             case UnitQueryKind.RootMap:
                 _ = view.RootMaps.TryGetValue(key, out _);
                 return true;
@@ -233,12 +236,12 @@ internal sealed class UnitQueryReplayer(
                         ? view.FunctionIndices.TryGetConstructedMethod(key[2..], out var index)
                         : TryParse(key[2..], out var function) & view.FunctionIndices.TryGetMethod(function, out index);
                     recorder.Record(UnitQueryKind.FunctionAddress, key,
-                        UnitTargetAnswers.FunctionAddress(found, found ? view.FunctionIndices.GetAddress(index) : -1));
+                        UnitTargetAnswers.FunctionAddress(found ? new(ProgramNumberKind.TableSlot, view.FunctionIndices.GetAddress(index)) : null));
                     return true;
                 }
             case UnitQueryKind.Finalizable:
-                if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var typeId)) return false;
-                _ = view.FinalizableTypeIds.Contains(typeId);
+                if (typeResolver.Resolve(key, arguments) is not { } allocated) return false;
+                _ = view.FinalizableTypes.Contains(new(allocated, types.GetObjectLayout(allocated).TypeId));
                 return true;
             case UnitQueryKind.DelegateTypes:
                 _ = view.DelegateTypes.Read();
@@ -249,6 +252,27 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.TargetPlans:
                 recorder.Record(UnitQueryKind.TargetPlans, key, UnitTargetFingerprint.Of(view));
                 return true;
+            case UnitQueryKind.HostCallback:
+                if (!UnitTargetKeys.TryParseHostCallback(key, out var callback)) return false;
+                _ = view.MethodPlans.HostCallbacks.TryGetValue(callback, out _);
+                return true;
+            case UnitQueryKind.JavaScriptAsyncBinding:
+                if (!TryParse(key, out definition)) return false;
+                _ = view.MethodPlans.JavaScriptAsyncBindings.TryGetValue(definition, out _);
+                return true;
+            case UnitQueryKind.ObjectArrayDelegateAdapter:
+                _ = view.MethodPlans.ObjectArrayDelegateAdapters.TryGetValue(key, out _);
+                return true;
+            case UnitQueryKind.MemberExecution:
+                _ = view.MethodPlans.MemberExecution.Plan.Read();
+                return true;
+            case UnitQueryKind.NativeImport:
+                if (!TryParse(key, out definition)) return false;
+                _ = view.MethodPlans.NativeImports.ByMethod.TryGetValue(definition, out _);
+                return true;
+            case UnitQueryKind.NativeCallback:
+                _ = view.MethodPlans.NativeCallbacks.TryGetValue(key, out _);
+                return true;
             case UnitQueryKind.StackTraceDirectMethodId:
                 if (!TryParse(key, out definition)) return false;
                 _ = view.StackTraceLookups.DirectMethodIds.TryGetValue(definition, out _);
@@ -257,8 +281,8 @@ internal sealed class UnitQueryReplayer(
                 _ = view.StackTraceLookups.ConstructedMethodIds.TryGetValue(key, out _);
                 return true;
             case UnitQueryKind.StackTraceLocationSymbols:
-                if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var methodId)) return false;
-                _ = view.StackTraceLookups.LocationSymbols.TryGetValue(methodId, out _);
+                if (Traced(key, view.StackTraceLookups) is not { } traced) return false;
+                _ = view.StackTraceLookups.LocationSymbols.TryGetValue(traced, out _);
                 return true;
             case UnitQueryKind.StaticInitializerGuard:
                 _ = view.StaticInitializerGuards.TryGetValue(key, out _);
@@ -270,6 +294,19 @@ internal sealed class UnitQueryReplayer(
             default:
                 return false;
         }
+    }
+
+    // A traced method by its key (UnitTargetKeys), with the number stack traces give it now.
+    private static TracedMethod? Traced(string key, StackTraceMethodLookups lookups)
+    {
+        if (key.StartsWith("c:", StringComparison.Ordinal))
+        {
+            _ = lookups.ConstructedMethodIds.TryGetValue(key[2..], out var constructed);
+            return new(default, key[2..], new(ProgramNumberKind.TracedMethod, constructed));
+        }
+        if (!key.StartsWith("d:", StringComparison.Ordinal) || !TryParse(key[2..], out var definition)) return null;
+        _ = lookups.DirectMethodIds.TryGetValue(definition, out var direct);
+        return new(definition, null, new(ProgramNumberKind.TracedMethod, direct));
     }
 
     // A field by canonical name: one the arguments name, or a field of a type they name,

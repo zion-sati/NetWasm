@@ -21,11 +21,12 @@ public sealed class CompilationEmissionTests
             ImmutableDictionary<string, StructuredMethod>.Empty);
 
         var types = new NetWasm.Compiler.Symbols.RuntimeTypeSymbolTable([], [], []);
-        var emission = new CompilationEmission(lowering, types, readsTypeNames: true, new(result), NetWasm.Compiler.Core.Numbering.ProgramNumbers.None);
+        var emission = new CompilationEmission(lowering, types, readsTypeNames: true, new(result), NetWasm.Compiler.Core.Numbering.ProgramNumbers.None, NoRuntimeIntrinsics.Instance);
 
         Assert.Same(result, emission.Result);
         Assert.Same(lowering, emission.Lowering);
         Assert.Same(NetWasm.Compiler.Core.Numbering.ProgramNumbers.None, emission.Numbers);
+        Assert.Same(NoRuntimeIntrinsics.Instance, emission.Intrinsics);
         Assert.Same(types, emission.TypeSymbols);
         Assert.True(emission.ReadsTypeNames);
     }
@@ -41,9 +42,11 @@ public sealed class CompilationEmissionTests
         var types = new NetWasm.Compiler.Symbols.RuntimeTypeSymbolTable([], [], []);
         var placed = new NetWasm.Compiler.Pipeline.HotReload.PlacedModule(result);
         var numbers = NetWasm.Compiler.Core.Numbering.ProgramNumbers.None;
-        Assert.Throws<ArgumentNullException>("lowering", () => new CompilationEmission(null!, types, false, placed, numbers));
-        Assert.Throws<ArgumentNullException>("typeSymbols", () => new CompilationEmission(lowering, null!, false, placed, numbers));
-        Assert.Throws<ArgumentNullException>("placement", () => new CompilationEmission(lowering, types, false, null!, numbers));
-        Assert.Throws<ArgumentNullException>("numbers", () => new CompilationEmission(lowering, types, false, placed, null!));
+        var intrinsics = NoRuntimeIntrinsics.Instance;
+        Assert.Throws<ArgumentNullException>("lowering", () => new CompilationEmission(null!, types, false, placed, numbers, intrinsics));
+        Assert.Throws<ArgumentNullException>("typeSymbols", () => new CompilationEmission(lowering, null!, false, placed, numbers, intrinsics));
+        Assert.Throws<ArgumentNullException>("placement", () => new CompilationEmission(lowering, types, false, null!, numbers, intrinsics));
+        Assert.Throws<ArgumentNullException>("numbers", () => new CompilationEmission(lowering, types, false, placed, null!, intrinsics));
+        Assert.Throws<ArgumentNullException>("intrinsics", () => new CompilationEmission(lowering, types, false, placed, numbers, null!));
     }
 }

@@ -314,6 +314,13 @@ test("validateDeploymentManifest validates function inventories and signatures",
 
   for (const interfaceName of [null, "", "WASI@1.0.0", "wasi@1.0"]) {
     expectInvalid(manifest({ requiredImports: [deploymentFunction({ interface: interfaceName })] }), /function interface/i);
+    expectInvalid(manifest({ exports: [deploymentFunction({ interface: interfaceName })] }), /function interface/i);
+  }
+  for (const interfaceName of ["root:component/root", "demo:one/hooks", "hooks"]) {
+    const value = [deploymentFunction({ interface: interfaceName })];
+    assert.equal(validateDeploymentManifest(manifest({ exports: value })).exports[0].interface, interfaceName);
+    expectInvalid(manifest({ requiredImports: value }), /./u);
+    expectInvalid(manifest({ requiredImportModules: [interfaceName] }), /required import module/i);
   }
   for (const name of [
     null, "", "Get", "bad_name", "[method]descriptor", "[method].read",

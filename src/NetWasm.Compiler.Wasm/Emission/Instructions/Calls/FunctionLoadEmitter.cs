@@ -36,7 +36,7 @@ internal sealed class FunctionLoadEmitter(
         IFunctionIndexResolver functionIndices)
     {
         var target = callSites.Resolve(request).Target;
-        if (request.Target.NativeCallbacks.ByMethodIdentity.TryGetValue(
+        if (request.Target.MethodPlans.NativeCallbacks.TryGetValue(
             target.CanonicalName,
             out var callback))
         {
@@ -44,9 +44,7 @@ internal sealed class FunctionLoadEmitter(
         }
         else
         {
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(functionIndices.Resolve(new FunctionAddress(target)))));
+            code.Write(WasmInstruction.Constant(functionIndices.Resolve(new FunctionAddress(target)), wide: false));
             if (layouts.Target.UsesMemory64)
             {
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));

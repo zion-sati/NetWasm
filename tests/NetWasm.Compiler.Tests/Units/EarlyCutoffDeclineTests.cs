@@ -184,6 +184,21 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
+    private const string Unboxed = """
+        public struct Marker { public int Value; }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input) => Measure(new Marker { Value = input }, input);
+
+            private static int Measure(object value, int input) => (value is Marker ? 1 : 0) + Unboxes(value, input);
+
+            private static int Unboxes(object value, int input) => ((Marker)value).Value + input;
+        }
+        """;
+
+    private static readonly string UnboxedAlone = Unboxed.Replace("value is Marker ? 1 : 0", "value is null ? 1 : 0", StringComparison.Ordinal);
+
     // Virtual calls, dispatched by receiver flow: each field holds one allocated shape, and each call's targets are the
     // shapes that reach it.
     private const string Dispatched = """
@@ -429,6 +444,9 @@ public sealed class EarlyCutoffDeclineTests
 
     public static TheoryData<string, string, string, string> Declines => new()
     {
+        // The method unboxed the struct already, so it adds nothing to the program, but no kept answer says what to compare with.
+        { "tests for a type nothing tested for", UnboxedAlone, UnboxedAlone.Replace("+ input;", "+ (value is Marker ? input : 1);", StringComparison.Ordinal),
+            "No unit of the last compile asked TypeTestRuns" },
         // The edit writes the field the last compile folded every load of; a generic type's field is named without its
         // operation, so only the fields it writes tell the edit apart.
         { "store", GenericCounter, GenericCounter.Replace("private static int Touch(int value) => value + Holder<int>.Count;",
@@ -766,34 +784,32 @@ public sealed class EarlyCutoffDeclineTests
         var report = Compile(assets, ReadsItsName, moved, units =>
         {
             var path = Path.Combine(units, "facts.json");
-            var facts = KeptCompilationFacts.Read(File.ReadAllBytes(path))!;
-            string? missing = null;
+            var (types, methods) = (Path.Combine(units, "type-symbols.bin"), Path.Combine(units, "method-symbols.bin"));
             switch (damage)
             {
                 case "no digest":
-                    missing = nameof(KeptCompilationFacts.TypeSymbolsDigest);
+                    var facts = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+                    Assert.True(facts.Remove(nameof(KeptCompilationFacts.TypeSymbolsDigest)));
+                    File.WriteAllText(path, facts.ToJsonString());
                     break;
                 case "no method symbols":
-                    missing = nameof(KeptCompilationFacts.MethodSymbols);
+                    File.Delete(methods);
                     break;
                 case "short method symbols":
-                    facts = facts with { MethodSymbols = [] };
+                    File.WriteAllBytes(methods, []);
                     break;
                 case "no type symbols":
-                    missing = nameof(KeptCompilationFacts.TypeSymbols);
+                    File.Delete(types);
                     break;
                 case "short type symbols":
-                    facts = facts with { TypeSymbols = [] };
+                    File.WriteAllBytes(types, []);
                     break;
                 default:
                     // A custom section after the module's others holds the ID a second time.
-                    byte[] id = facts.MethodSymbols.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
+                    byte[] id = File.ReadAllBytes(methods).AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
                     File.AppendAllBytes(Path.Combine(units, "module.wasm"), [0x00, (byte)(2 + id.Length), 0x01, (byte)'x', .. id]);
                     break;
             }
-            var written = JsonNode.Parse(KeptCompilationFacts.Write(facts))!.AsObject();
-            if (missing is not null) Assert.True(written.Remove(missing), missing);
-            File.WriteAllText(path, written.ToJsonString());
         }, options => options with
         {
             // Reading a name loads the type-symbols sidecar over wasi:filesystem, which the platform world provides.
@@ -945,6 +961,8 @@ public sealed class EarlyCutoffDeclineTests
         // compared with a field, since a comparison with typeof declines the cutoff ("type switch").
         { "reduced sites moved", Reduced, Reduced.Replace("var offset = input;", "var offset = input * 7 + 2;",
             StringComparison.Ordinal) },
+        // The program tests for the struct in another method, whose runs the edited one takes.
+        { "a test for a type tested elsewhere", Unboxed, Unboxed.Replace("+ input;", "+ (value is Marker ? input : 1);", StringComparison.Ordinal) },
     };
 
     [Theory]

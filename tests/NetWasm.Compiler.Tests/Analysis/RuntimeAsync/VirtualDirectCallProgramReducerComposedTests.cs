@@ -81,7 +81,8 @@ public sealed class VirtualDirectCallProgramReducerComposedTests
         var declaration = Method(13, "Declared");
         var caller = Caller(20, declaration, Await("SuspendVirtual"));
         var facts = new ProgramFactRecorder(held
-            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, [caller.Method.CanonicalName])
+            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, MembersMayChangeStructs: true,
+                [caller.Method.CanonicalName])
             : null);
 
         var result = VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new Delegates(), new Intrinsics(), facts)

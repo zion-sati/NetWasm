@@ -54,6 +54,9 @@ internal sealed record CompilationPreparation
     // The program this one takes the place of; none for one that starts by itself.
     public RunningProgram? Running { get; init; }
 
+    // The method that gives a program which takes edits the names of the types they add; none in a build without them.
+    public EntityKey? TypeNameReceiver { get; init; }
+
     // The numbers this one's types, data and functions keep, or the room it leaves edits for more.
     public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
 
@@ -81,6 +84,9 @@ internal sealed record CompilationPreparation
     // When precise dispatch sites check their receivers against the receiver flow analysis's sets, the method a
     // receiver outside its set fails through (CoreLib's ReceiverFlowAudit.Fail, rooted for it).
     public EntityKey? ReceiverFlowAuditFailure { get; init; }
+
+    // Whether code the value sets would leave out fails where it starts (CompilerOptions.ValueSetAudit).
+    public bool AuditsValueSets { get; init; }
 
     // Whether what one reduction round's program build carries over to the next is checked against a fresh build.
     public bool VerifiesRoundReuse { get; init; }

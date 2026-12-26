@@ -163,7 +163,7 @@ public sealed class CompileCliCommandTests
             "-compilermetadata:metadata.json", "-typesymbols:app.wasm.type-symbols", "-typenames:Full", "-gc:NetWasmGen",
             "-methodsymbols:app.wasm.method-symbols", "-callbackobject:native/callbacks.o", "-wit:contract.wit",
             "-world:example:test/test", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+",
+            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+", "-hostfilesatonce+",
             "-structureddiagnostics+", "-verifycompiledunits+",
             "-projectdirectory:/project", "-intermediatedirectory:/project/obj", "-wasmtoolsnode:node",
             "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
@@ -178,6 +178,7 @@ public sealed class CompileCliCommandTests
             "-managedstaticpreinitialization:Disabled", "-managedconstantmathfolding:Disabled",
             "-startupsnapshot:Disabled",
             "-managedconditionalloopvectorization:Disabled",
+            "-manageduntakenbranchelimination:Disabled",
             "-managedcheckedmode:Proofs",
             "-manageddevirtualization:Disabled", "-managedallocationelimination:Enabled",
             "-managedlooprotation:Enabled", "-managedarraystorecheckelimination:Disabled",
@@ -226,6 +227,7 @@ public sealed class CompileCliCommandTests
         Assert.Equal("compiler.jsonl", options.DiagnosticLogPath);
         Assert.Equal(NetWasm.Extensions.Logging.LogLevel.Trace, options.DiagnosticLogLevel);
         Assert.True(options.UseJavaScriptExportBoundary);
+        Assert.True(options.HostFilesAnswerAtOnce);
         Assert.True(options.StructuredDiagnostics);
         Assert.True(options.CompiledUnits);
         Assert.True(options.VerifyCompiledUnits);
@@ -250,6 +252,7 @@ public sealed class CompileCliCommandTests
         Assert.Equal(ManagedConstantMathFolding.Disabled, overrides.ConstantMathFolding);
         Assert.Equal(ManagedStartupSnapshot.Disabled, overrides.StartupSnapshot);
         Assert.Equal(ManagedConditionalLoopVectorization.Disabled, overrides.ConditionalLoopVectorization);
+        Assert.Equal(ManagedUntakenBranchElimination.Disabled, overrides.UntakenBranchElimination);
         Assert.Equal(ManagedCheckedMode.Proofs, overrides.CheckedMode);
         Assert.Equal(ManagedDevirtualization.Disabled, overrides.Devirtualization);
         Assert.Equal(ManagedAllocationElimination.Enabled, overrides.AllocationElimination);

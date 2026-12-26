@@ -14,11 +14,11 @@ namespace NetWasm.Compiler.Pipeline;
 
 /// <summary>
 /// The last compile's stack-trace symbols as the current sources name them, and the symbols each edited method's
-/// locations take, by the method's own.
+/// locations take.
 /// </summary>
 internal sealed record EarlyCutoffStackTraces(
     ImmutableArray<WasmStackTraceSymbol> Symbols,
-    ImmutableDictionary<int, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>> EditedLocations)
+    ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>> EditedLocations)
 {
     // The symbol of each method an edit gives a function; none for one no stack trace shows.
     public ImmutableDictionary<CompiledMethodKey, int?> AppendedMethods { get; init; } = ImmutableDictionary<CompiledMethodKey, int?>.Empty;

@@ -23,8 +23,11 @@ internal sealed class BarebonesEntryPointValidator : IBarebonesEntryPointValidat
             throw Error($"a barebones program is a library, with no Main and no named exports: {EntryPoints}");
         if (options.WitPath is not null)
             throw Error("a barebones program is a plain WebAssembly module, not a component, so it takes no WIT world");
-        if (metadata.EntryAssemblyMethods.FirstOrDefault(static method => method.JSExport is not null || method.WitExport is not null) is { } hosted)
-            throw Error($"{hosted.Name} is exported to a NetWasm host, which a barebones program has none of: {EntryPoints}");
+        // As in .NET, a library's JSExport is the program's export too. Its WIT exports are unused in a program without a world.
+        var hosted = metadata.Methods.FirstOrDefault(static method => method.JSExport is not null) ??
+            metadata.EntryAssemblyMethods.FirstOrDefault(static method => method.WitExport is not null);
+        if (hosted is not null)
+            throw Error($"{hosted.Name} in {hosted.Key.Assembly.Name} is exported to a NetWasm host, which a barebones program has none of: {EntryPoints}");
         if (!metadata.Methods.Any(static method => method.NativeCallback?.EntryPoint is not null))
             throw Error($"a barebones program needs an entry point: {EntryPoints}");
     }

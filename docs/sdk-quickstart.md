@@ -21,6 +21,11 @@ install Microsoft's SDK with the
 [install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual)
 instead. A NetWasm project built with an older SDK stops with `NWSDK086`.
 
+Visual Studio loads a .NET SDK only when it is recent enough for it: SDK
+10.0.3xx and 10.0.4xx need Visual Studio 2026 (18.0) or newer, and SDK 11.0.1xx needs
+18.11 or newer ([Microsoft's table](https://learn.microsoft.com/dotnet/core/porting/versioning-sdk-msbuild-vs#targeting-and-support-rules)).
+Visual Studio 2022 is not supported: it loads none of the SDKs NetWasm accepts.
+
 The supported development hosts are Linux x64/ARM64, macOS ARM64 and Windows
 x64/ARM64. On Windows ARM64, use the native ARM64 .NET SDK; the x64 SDK under
 emulation cannot select the ARM64 host-tools package.
@@ -355,15 +360,15 @@ to a class has its default value in the objects that already exist.
 Some edits start the app again, and the terminal says why:
 
 ```text
-NetWasm: Hot reload starts the app again: App changed a type or member it had, an attribute, a reference or a resource.
+NetWasm: Hot reload starts the app again: App changed a type or member it had, an attribute, a reference, a resource or its first module initializer.
 ```
 
 These are a base type, interface or virtual method added to or removed from a
 type, a field added to a struct, a field taken away or given another type, a
 changed constant, a class, or an iterator or anonymous type in use, taken
 away, an `await` or `yield` that is removed, moved or added before another
-one, and an edit that is the first to use files, sockets, standard input or
-local time. A change of the project file, the page's own JavaScript or its
+one, another form of `Main`, a first module initializer, and an edit that is
+the first to use files, sockets, standard input or local time. A change of the project file, the page's own JavaScript or its
 other files reloads the page.
 
 A delegate made before its lambda was changed to capture another variable, or
@@ -376,11 +381,15 @@ Only code in the solution's own projects is replaced. A build with code
 splitting, or with `NetWasmOptimization` other than `O0`, reloads the page
 instead. Hot reload works in pages and their module workers, but not in Node or
 in components, which `dotnet watch` starts again. A hot-reload build asks the
-host for the console, the clocks and random numbers even if the program does
-not use them yet. If your page has its own WASI host that lacks one, the
+host for the console, the clocks and random numbers, and for files to read its
+type names from, even if the program does not use them yet. If your page has its own WASI host that lacks one, the
 browser console names it. If the project denies the clocks or random numbers,
 each edit reloads the page. To build as without `dotnet watch`, set
-`NetWasmHotReload` to `false`; a published app never contains hot reload.
+`NetWasmHotReload` to `false`.
+
+A Release build never contains hot reload. A Debug build outside `dotnet watch`
+has it when you ask with `NetWasmHotReload=true`, for a
+[development server of your own](hot-reload-servers.md).
 
 The site is every file the project publishes: its content items, NetWasm's own
 files and its workers' files. A target that copies files into the publish

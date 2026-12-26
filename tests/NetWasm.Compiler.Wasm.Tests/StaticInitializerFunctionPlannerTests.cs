@@ -58,8 +58,8 @@ public sealed class StaticInitializerFunctionPlannerTests
 
         var result = planner.Build(request, functions, data);
 
-        Assert.Equal(240, result.StaticInitializerGuards[key].Address);
-        Assert.Equal(244, result.StaticInitializerGuards[closed.CanonicalName].Address);
+        Assert.Equal(240, result.StaticInitializerGuards[key].Address.Value);
+        Assert.Equal(244, result.StaticInitializerGuards[closed.CanonicalName].Address.Value);
         Assert.Equal(100, result.StaticInitializerGuards[key].FunctionIndex.Value);
         Assert.Equal(101, result.StaticInitializerGuards[closed.CanonicalName].FunctionIndex.Value);
         var generated = Assert.IsType<StaticInitializerFunctionPlan>(result.StaticInitializerFunctions);

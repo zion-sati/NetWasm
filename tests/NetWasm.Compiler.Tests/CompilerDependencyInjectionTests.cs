@@ -100,7 +100,6 @@ public sealed class CompilerDependencyInjectionTests
         collection.AddNetWasmCompiler();
         collection.AddSingleton<IMetadataCompilationLoader, RecordingMetadataLoader>();
         using var services = collection.BuildServiceProvider();
-        var compiler = services.GetRequiredService<INetWasmCompiler>();
         var options = new CompilerOptions(
             "entry.dll",
             [],
@@ -109,7 +108,7 @@ public sealed class CompilerDependencyInjectionTests
             []);
 
         var exception = Assert.Throws<StageReplacementObservedException>(() =>
-            compiler.Compile(options));
+            NetWasmCompiler.Compile(services, options));
 
         Assert.Equal("entry.dll", exception.EntryAssemblyPath);
     }

@@ -49,7 +49,7 @@ internal sealed class EditedExceptionGroupPlanner(
                 ImmutableArray<int> caught = [.. group.Clauses.Where(static clause => clause.Kind == CilExceptionRegionKind.Catch)
                     .Select(clause => (clause.CatchTypeIdentity is { } identity
                         ? types.GetObjectLayout(identity)
-                        : types.GetObjectLayout(clause.CatchType!.Value)).TypeId)];
+                        : types.GetObjectLayout(clause.CatchType!.Value)).TypeId.Value)];
                 // The code of a group that only cleans up reads no table.
                 if (caught.IsEmpty)
                 {
@@ -65,7 +65,7 @@ internal sealed class EditedExceptionGroupPlanner(
                     segments.Add(new(table.Address, Bytes(caught)));
                     ledger = ledger with { NextAddress = end, ClauseTables = ledger.ClauseTables.Add(table) };
                 }
-                groups.Add(new(_keys.Create(lowered, id), new(table.Address, caught.Length, HasFilters: false)));
+                groups.Add(new(_keys.Create(lowered, id), new ExceptionGroupMetadata(table.Address, caught.Length, hasFilters: false)));
             }
         }
         return new EditedExceptionGroups(groups.ToImmutable(), segments.ToImmutable(), ledger);

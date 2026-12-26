@@ -5,7 +5,10 @@ using System.Collections.Immutable;
 
 namespace NetWasm.Hosting.Deployment;
 
-/// <summary>An exact versioned interface function imported or exported by the final artifact.</summary>
+/// <summary>
+/// A function the final artifact imports or exports. Its interface has the exact version its WIT package has; an export's has
+/// none if the package has none, the world declares the interface in place, or the function is the world's own.
+/// </summary>
 public sealed record DeploymentFunction(
     string Interface,
     string Name,

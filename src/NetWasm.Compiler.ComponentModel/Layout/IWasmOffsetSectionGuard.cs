@@ -9,6 +9,6 @@ namespace NetWasm.Compiler.ComponentModel.Layout;
 public interface IWasmOffsetSectionGuard
 {
     // Rejects a module holding a custom section whose contents refer to code offsets (debug information, code metadata,
-    // a source map), which a layout of the code would move. customSections: where each custom section starts.
+    // a source map), which an edit of the final code would move. customSections: where each custom section starts.
     void Check(byte[] coreModule, IReadOnlyList<WasmMergeRange> customSections);
 }

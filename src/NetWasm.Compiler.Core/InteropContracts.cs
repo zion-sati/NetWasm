@@ -398,6 +398,9 @@ public sealed record CanonicalAbiFunction(
     public string? ResourceName { get; init; }
 }
 
+// A core export of an asynchronous WIT function under its full canonical name: its `[async-lift]` start or its callback.
+public sealed record AsyncComponentExport(string Name, EntityKey Method);
+
 public sealed record ComponentBoundaryContract(
     string Package,
     string World,
@@ -405,6 +408,8 @@ public sealed record ComponentBoundaryContract(
     ImmutableArray<CanonicalAbiFunction> Exports)
 {
     public static ComponentBoundaryContract Empty { get; } = new("", "", [], []);
+
+    public ImmutableArray<AsyncComponentExport> AsyncExports { get; init; } = [];
 
     // No WIT world is selected. A selected one may declare neither: asynchronous functions bind through the component
     // built-ins, not through this contract.

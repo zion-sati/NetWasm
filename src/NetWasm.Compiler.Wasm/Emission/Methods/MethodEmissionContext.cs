@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
 using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Values;
@@ -40,10 +41,12 @@ internal sealed record MethodEmissionContext(
     int DispatcherProgramCounter,
     StructuredExceptionGroup? ActiveExceptionGroup = null,
     bool IsFilterFunclet = false,
-    int StackTraceMethodId = 0,
+    TracedMethod StackTraceMethod = default,
     RuntimeImportSelection RuntimeImportSelection = default,
     ManagedMethodIdentity CallerIdentity = default)
 {
+    public ProgramNumber StackTraceMethodId => StackTraceMethod.Number;
+
     // Shared exception definitions can have several emitted occurrences. Copies
     // execute normally but must not each claim ownership of definition blocks.
     public HashSet<StructuredExceptionGroupId> EmittedExceptionGroups { get; init; } = [];
@@ -172,6 +175,9 @@ internal sealed record MethodEmissionContext(
 
     // Whether the program reaches a protected block with a filter (WasmEmissionRequest.ReachesFilters).
     public bool ReachesFilters { get; init; } = true;
+
+    // Whether an array may have lower bounds other than zero (WasmEmissionRequest.CreatesBoundedArrays).
+    public bool CreatesBoundedArrays { get; init; } = true;
 
     public ImmutableDictionary<int, int> AnchorLocals { get; init; } = [];
     public ImmutableDictionary<RootSource, int> AuthoritativeRootSlots { get; init; } = [];

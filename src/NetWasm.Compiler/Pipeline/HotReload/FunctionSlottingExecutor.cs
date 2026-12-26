@@ -27,15 +27,19 @@ internal sealed class FunctionSlottingExecutor(ICompilationPipelineExecutor exec
             HotReloadBuild.Identify(outcome.Module.ApplicationModule));
         var module = _builds.Write(
             _slots.Write(new(outcome.Module.ApplicationModule, outcome.Module.SlottedFunctions, PatchReserve.HotReload.Functions)), build);
-        var patch = _patches.Build(outcome.Module) is { } written
-            ? _builds.Write(written, build with { From = outcome.Module.PatchContent!.From })
-            : null;
+        byte[]? patch = null;
+        if (_patches.Build(outcome.Module) is { } written)
+        {
+            build = build with { From = outcome.Module.PatchContent!.From };
+            patch = _builds.Write(written, build);
+        }
         return new(
             outcome.Full is { } full ? full with { ApplicationModule = module } : null,
             outcome.Module with
             {
                 ApplicationModule = module,
                 Patch = patch,
+                HotReloadBuild = build,
                 RestartReason = patch is null && outcome.Module.PatchContent is not null
                     ? "the edit changes a function that the running app calls directly"
                     : outcome.Module.RestartReason,

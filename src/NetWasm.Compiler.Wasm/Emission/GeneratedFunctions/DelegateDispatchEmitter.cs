@@ -201,7 +201,7 @@ internal sealed class DelegateDispatchEmitter(
 
     // What the delegate holds.
     private static int AddressOf(ManagedDelegateBinding binding, IFunctionIndexResolver functionIndices) =>
-        functionIndices.Resolve(new FunctionAddress(binding.Target));
+        functionIndices.Resolve(new FunctionAddress(binding.Target)).Value;
 
     private static void WriteLoad(
         IWasmInstructionWriter code,

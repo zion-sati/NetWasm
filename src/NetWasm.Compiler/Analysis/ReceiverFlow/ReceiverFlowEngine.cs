@@ -55,7 +55,7 @@ internal sealed class ReceiverFlowEngine
 
     // A dispatched call's targets by receiver type, shared by the calls whose target lists are one list (the program
     // builder selects one list per slot use and bound; a closure has one per slot use), and grown as the list grows.
-    private sealed class TargetIndex(int number, Func<CliTypeIdentity, FlowBound, bool> within)
+    private sealed class TargetIndex(int number, ReceiverFlowGraph graph)
     {
         // The receiver types in the order the list gained them, each one's targets, and its place there: its number,
         // which is its number in Calls too.
@@ -64,7 +64,7 @@ internal sealed class ReceiverFlowEngine
         private readonly Dictionary<CliTypeIdentity, int> _numbers = [];
 
         // The calls by what reached their receivers, numbered by their place in Sites.
-        public FlowSiteIndex Calls { get; } = new(within);
+        public FlowSiteIndex Calls { get; } = new(graph.Within);
 
         public HashSet<string> Methods { get; } = new(StringComparer.Ordinal);
 
@@ -75,13 +75,11 @@ internal sealed class ReceiverFlowEngine
         public List<SiteState> Sites { get; } = [];
 
         // The hub nodes' owner, and the targets connected to them.
-        public string Hub { get; } = $"hub#{number}";
+        public string Hub { get; } = HubName(number);
 
-        public HashSet<string> Connected { get; } = new(StringComparer.Ordinal);
+        public FlowEndNodes HubNodes { get; } = new(graph, HubName(number), FlowNodeKind.Argument, ReferentVariable.SiteArgument);
 
-        // The target instances Connected has seen, by reference: a dispatch to a list's target from each of its calls
-        // finds the target here without reading its name. An instance seen once has its name in Connected.
-        public HashSet<MethodInstanceModel> ConnectedInstances { get; } = new(ReferenceEqualityComparer.Instance);
+        public HashSet<FlowTarget> Connected { get; } = [];
 
         public int ReceiverCount => _receivers.Count;
 
@@ -93,6 +91,8 @@ internal sealed class ReceiverFlowEngine
 
         // How many targets each list had when last read: a list read again with no more is skipped.
         public Dictionary<object, int> Seen { get; } = [];
+
+        private static string HubName(int number) => $"hub#{number}";
 
         // The targets the index did not have, added.
         internal List<DispatchTargetModel> Add(IReadOnlyCollection<DispatchTargetModel> targets)
@@ -142,11 +142,14 @@ internal sealed class ReceiverFlowEngine
             numbers.Numbers().Select(number => _receivers[number]);
     }
 
-    private sealed class SiteState(FlowSite site, string caller, TargetIndex? index, bool recordsTargets)
+    private sealed class SiteState(FlowSite site, string caller, TargetIndex? index, FlowEndNodes nodes, bool recordsTargets)
     {
         public FlowSite Site { get; } = site;
         public string Caller { get; } = caller;
         public TargetIndex? Index { get; } = index;
+        // The nodes of the call's arguments, and the targets connected to them.
+        public FlowEndNodes Nodes { get; } = nodes;
+        public HashSet<FlowTarget> Connected { get; } = [];
         // The call's place among its index's sites.
         public int Position { get; set; }
         // The targets the call reached, by name, for the report only (recordsSiteTargets); null when not recorded.
@@ -196,7 +199,6 @@ internal sealed class ReceiverFlowEngine
     private readonly Dictionary<string, SiteState> _sites = new(StringComparer.Ordinal);
     // The dispatched calls that registered or gained receivers or bounds since a release last took them (TakeGrowth).
     private readonly List<SiteState> _grown = [];
-    private readonly HashSet<(string Site, string Target)> _connected = [];
     private readonly Dictionary<object, TargetIndex> _indexes = [];
     // Re-typings of references (Unsafe.As<T>(object), As<TFrom, TTo> of two reference types, data read as a
     // reference), for the report's warnings: the flow trusts each one's declared type, so none views anything. The
@@ -222,7 +224,7 @@ internal sealed class ReceiverFlowEngine
     private readonly Dictionary<CliTypeIdentity, List<CliTypeIdentity>> _constructedByBase = [];
     private readonly DataReferenceBridges _bridges;
     private readonly bool _recordsSiteTargets;
-    private readonly Dictionary<MethodInstanceModel, int> _receiverParameters = new(ReferenceEqualityComparer.Instance);
+    private readonly FlowTargets _targets;
 
     // summaries: told each summary the flow makes. memo: the summaries the last full flow made,
     // which this one takes where they still hold and adds its own to; the observer was told those already.
@@ -238,6 +240,7 @@ internal sealed class ReceiverFlowEngine
         _summarizer = services.Summarizers.Create(memo ?? throw new ArgumentNullException(nameof(memo)),
             summaries ?? throw new ArgumentNullException(nameof(summaries)));
         Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes);
+        _targets = new FlowTargets(Graph);
         var escape = Graph.Id(FlowNodeKey.Escape);
         Graph.Watch(escape, Escaped);
         _bridges = new DataReferenceBridges(Graph, services.FieldLayouts, (type, source) => _reinterpretations.Add((type, source)));
@@ -426,6 +429,9 @@ internal sealed class ReceiverFlowEngine
                 .ThenBy(static site => site.Site, StringComparer.Ordinal)
                 .Take(MaximumListedSites),
         ];
+
+    // The types viewed as another or around an offset address, and whether it is their statics that are.
+    internal IReadOnlySet<(CliTypeIdentity Type, bool Statics)> ViewedTypes => _viewed;
 
     // The layouts viewed as another type or around an offset address, each with why, for the report.
     internal ImmutableArray<string> ViewedLayouts() =>
@@ -765,7 +771,7 @@ internal sealed class ReceiverFlowEngine
             var (list, targets) = _view.DispatchTargets.Required(site.Key);
             if (!_indexes.TryGetValue(list, out index))
             {
-                index = new TargetIndex(_indexes.Count, Graph.Within);
+                index = new TargetIndex(_indexes.Count, Graph);
                 _indexes.Add(list, index);
             }
             // A list the index has read is read again only when it grew, which happens between settles, and each
@@ -777,7 +783,8 @@ internal sealed class ReceiverFlowEngine
                 index.Seen[list] = targets.Count;
             }
         }
-        var state = new SiteState(site, caller, index, _recordsSiteTargets);
+        var state = new SiteState(site, caller, index,
+            new FlowEndNodes(Graph, site.Key, FlowNodeKind.Argument, ReferentVariable.SiteArgument), _recordsSiteTargets);
         _sites.Add(site.Key, state);
         var receiver = Graph.Id(new FlowNodeKey(FlowNodeKind.Receiver, site.Key), site.Declaration.DeclaringType);
         if (site.Kind == FlowSiteKind.Dispatch)
@@ -933,10 +940,9 @@ internal sealed class ReceiverFlowEngine
         state.SharesHub = true;
         for (var argument = 0; argument < state.Site.ArgumentCount; argument++)
         {
-            Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, state.Site.Key, argument)),
-                Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, index.Hub, argument)), []);
+            Graph.AddEdge(state.Nodes.Value(argument, null), index.HubNodes.Value(argument, null), []);
             if (FlowReferents.ReferenceElement(DeclaredParameter(state.Site, argument)) is { } element)
-                Exchange(state.Site.Key, index.Hub, argument, element);
+                Exchange(state.Nodes, index.HubNodes, argument, element);
         }
         if (state.Site.Result is { } result)
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Result, index.Hub)), Graph.Id(result), []);
@@ -955,17 +961,17 @@ internal sealed class ReceiverFlowEngine
         foreach (var target in targets)
         {
             var method = target.Method;
+            var reached = _targets.Get(method);
             state.Targets?.Add(method.CanonicalName);
             if (!method.Definition.IsStatic && !method.DeclaringType.IsValueType)
-                Graph.AddObject(ReceiverParameter(method), new FlowObject.Exact(receiver));
+                Graph.AddObject(reached.Nodes.Value(0, ArgumentType(method, 0)), new FlowObject.Exact(receiver));
             if (throughHubs)
             {
-                if (index.ConnectedInstances.Add(method) && index.Connected.Add(method.CanonicalName))
-                    ConnectHub(index, state.Site, method);
+                if (index.Connected.Add(reached)) ConnectHub(index, state.Site, method, reached);
             }
-            else if (_connected.Add((state.Site.Key, method.CanonicalName)))
+            else if (state.Connected.Add(reached))
             {
-                Connect(state, method, method.FirstParameterArgument);
+                Connect(state, method, reached, method.FirstParameterArgument);
             }
         }
     }
@@ -973,57 +979,61 @@ internal sealed class ReceiverFlowEngine
     private void Invoke(SiteState state, MethodInstanceModel target)
     {
         state.Targets?.Add(target.CanonicalName);
-        if (!_connected.Add((state.Site.Key, target.CanonicalName))) return;
+        var reached = _targets.Get(target);
+        if (!state.Connected.Add(reached)) return;
         // An instance target or a closed static takes the delegate's bound object first.
         var shift = !target.Definition.IsStatic ||
             target.Signature.ParameterTypes.Length == state.Site.ArgumentCount + 1 ? 1 : 0;
-        Connect(state, target, shift);
+        Connect(state, target, reached, shift);
     }
 
     // A target of a shared list takes every call's arguments of that list and gives its returns to all of them.
-    private void ConnectHub(TargetIndex index, FlowSite site, MethodInstanceModel target)
+    private void ConnectHub(TargetIndex index, FlowSite site, MethodInstanceModel target, FlowTarget reached)
     {
         var shift = target.FirstParameterArgument;
         for (var argument = 0; argument < site.ArgumentCount; argument++)
         {
             if (ArgumentType(target, argument + shift) is { } type && IsReference(type))
             {
-                Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, index.Hub, argument)),
-                    Parameter(target, argument + shift, type), []);
+                Graph.AddEdge(index.HubNodes.Value(argument, null), reached.Nodes.Value(argument + shift, type), []);
             }
             else if (FlowReferents.ReferenceElement(ArgumentType(target, argument + shift)) is { } element)
             {
-                PassReferent(index.Hub, argument, target, argument + shift, element);
+                PassReferent(index.HubNodes, argument, reached.Nodes, argument + shift, element);
             }
         }
         if (IsReference(target.Signature.ReturnSignatureType))
         {
-            Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Return, target.CanonicalName),
-                target.Signature.ReturnSignatureType), Graph.Id(new FlowNodeKey(FlowNodeKind.Result, index.Hub)), []);
+            Graph.AddEdge(reached.Nodes.Return(target.Signature.ReturnSignatureType),
+                Graph.Id(new FlowNodeKey(FlowNodeKind.Result, index.Hub)), []);
         }
+        if (reached.Reached) return;
+        // What only the target decides, once for all the calls that connect to it.
+        reached.Reached = true;
         DispatchedReturnByReference(target);
         Reach(target);
     }
 
-    private void Connect(SiteState state, MethodInstanceModel target, int shift)
+    private void Connect(SiteState state, MethodInstanceModel target, FlowTarget reached, int shift)
     {
         for (var index = 0; index < state.Site.ArgumentCount; index++)
         {
             if (ArgumentType(target, index + shift) is { } type && IsReference(type))
             {
-                Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, state.Site.Key, index)),
-                    Parameter(target, index + shift, type), []);
+                Graph.AddEdge(state.Nodes.Value(index, null), reached.Nodes.Value(index + shift, type), []);
             }
             else if (FlowReferents.ReferenceElement(ArgumentType(target, index + shift)) is { } element)
             {
-                PassReferent(state.Site.Key, index, target, index + shift, element);
+                PassReferent(state.Nodes, index, reached.Nodes, index + shift, element);
             }
         }
         if (state.Site.Result is { } result)
         {
-            Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Return, target.CanonicalName),
-                target.Signature.ReturnSignatureType), Graph.Id(result), []);
+            Graph.AddEdge(reached.Nodes.Return(target.Signature.ReturnSignatureType), Graph.Id(result), []);
         }
+        if (reached.Reached) return;
+        // What only the target decides, once for all the calls that connect to it.
+        reached.Reached = true;
         DispatchedReturnByReference(target);
         Reach(target);
     }
@@ -1135,36 +1145,21 @@ internal sealed class ReceiverFlowEngine
     private int Parameter(MethodInstanceModel method, int argument, CliTypeIdentity type) =>
         Graph.Id(new FlowNodeKey(FlowNodeKind.Parameter, method.CanonicalName, argument), type);
 
-    // A dispatched target's receiver parameter, which each call that dispatches a receiver type to the target adds
-    // that type to: found by the method's instance, by reference, without hashing its name into a node key. The first
-    // lookup goes through Graph.Id, which makes the node and sets its declared type; for the same key and type it does
-    // nothing again, and an instance equal to another but not the same one finds the same node there.
-    private int ReceiverParameter(MethodInstanceModel method)
-    {
-        if (!_receiverParameters.TryGetValue(method, out var node))
-            _receiverParameters.Add(method, node = Parameter(method, 0, method.DeclaringType));
-        return node;
-    }
-
     private int Referent(FlowNodeKey key, CliTypeIdentity element) => Graph.Id(key, element);
 
     // A call's (or a shared hub's) by-reference argument reaches a target's by-reference parameter: what the
     // argument's locations hold is what the parameter reads, and what the target stores through it reaches them.
-    private void PassReferent(string owner, int argument, MethodInstanceModel target, int parameter, CliTypeIdentity element)
+    private void PassReferent(FlowEndNodes call, int argument, FlowEndNodes target, int parameter, CliTypeIdentity element)
     {
-        Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, owner, argument), element),
-            Referent(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, target.CanonicalName, parameter), element), []);
-        Graph.AddEdge(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, target.CanonicalName, parameter), element),
-            Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, owner, argument), element), []);
+        Graph.AddEdge(call.ReferentRead(argument, element), target.ReferentRead(parameter, element), []);
+        Graph.AddEdge(target.ReferentWrite(parameter, element), call.ReferentWrite(argument, element), []);
     }
 
     // A call's by-reference argument goes through its shared list's hub: in to the hub's Read, back from its Write.
-    private void Exchange(string site, string hub, int argument, CliTypeIdentity element)
+    private void Exchange(FlowEndNodes site, FlowEndNodes hub, int argument, CliTypeIdentity element)
     {
-        Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, site, argument), element),
-            Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, hub, argument), element), []);
-        Graph.AddEdge(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, hub, argument), element),
-            Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, site, argument), element), []);
+        Graph.AddEdge(site.ReferentRead(argument, element), hub.ReferentRead(argument, element), []);
+        Graph.AddEdge(hub.ReferentWrite(argument, element), site.ReferentWrite(argument, element), []);
     }
 
     // A dispatched call's or invoke's result by reference is an address its caller does not follow: what the caller

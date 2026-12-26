@@ -54,6 +54,10 @@ internal sealed class CompilerReproductionCommandBuilder(
         {
             arguments.Add("-jsexportboundary+");
         }
+        if (options.HostFilesAnswerAtOnce)
+        {
+            arguments.Add("-hostfilesatonce+");
+        }
         return string.Join(' ', arguments.Select(Quote));
     }
 

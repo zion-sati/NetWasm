@@ -13,8 +13,8 @@ namespace NetWasm.Compiler.Wasm.Emission;
 
 internal interface IValueFrameLayoutPlanner
 {
-    ValueFrameLayout Create(StructuredMethod method, NativeImportPlan? nativeImports = null,
-        MemberExecutionPlan? memberExecution = null,
+    ValueFrameLayout Create(StructuredMethod method, NativeImportLookups? nativeImports = null,
+        MemberExecutionReads? memberExecution = null,
         ManagedByRefMethodEffects? byRefEffects = null,
         AddressTakenScalarPromotionPlan? addressTakenScalarPromotions = null,
         AddressTakenAggregatePromotionPlan? addressTakenAggregatePromotions = null,

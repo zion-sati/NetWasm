@@ -66,14 +66,14 @@ internal sealed class VirtualFunctionLoadEmitter(
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)receiverLocal)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, 0)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
-        keyedDispatch.Emit(code, new(
+        keyedDispatch.Emit(code, new KeyedDispatch(
             typeIdLocal,
             wide: false,
             [.. dispatchCases.Select(dispatchCase => new KeyRange(dispatchCase.LowTypeId, dispatchCase.HighTypeId))],
             index =>
             {
-                code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(
-                    functionIndices.Resolve(new FunctionAddress(dispatchCases[index].Target.Method)))));
+                code.Write(WasmInstruction.Constant(
+                    functionIndices.Resolve(new FunctionAddress(dispatchCases[index].Target.Method)), wide: false));
                 if (layouts.Target.UsesMemory64)
                 {
                     code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));

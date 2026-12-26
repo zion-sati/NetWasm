@@ -316,7 +316,7 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
                 ActivatorUtilities.CreateInstance<ReachabilityImportClassifierFactory>(provider), requests))
             .BuildServiceProvider();
 
-        services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(services, options);
 
         var describe = requests.Where(request => request.Method.Definition.Name == "Describe").ToArray();
         Assert.Contains(describe, request => request.Method.KnownArguments is null && request.IsOutwardBoundary);
@@ -389,7 +389,7 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
             .AddNetWasmCompiler()
             .AddSingleton<ILoggerProvider>(logs)
             .BuildServiceProvider();
-        var result = services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        var result = NetWasmCompiler.Compile(services, options);
         return (result, [.. logs.Entries.Where(entry => entry.Level == LogLevel.Warning)]);
     }
 

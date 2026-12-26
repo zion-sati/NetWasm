@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -49,8 +50,8 @@ public sealed class StringLiteralsIntrinsicEmitterTests
 
     private sealed class LiteralRange : IStaticDataLayout
     {
-        public int StringLiteralsStart => 64;
-        public int StringLiteralsEnd => 96;
+        public ProgramNumber StringLiteralsStart => new(ProgramNumberKind.StringLiteralsStart, 64);
+        public ProgramNumber StringLiteralsEnd => new(ProgramNumberKind.StringLiteralsEnd, 96);
         public StringLayout GetStringLayout(string value) => throw new InvalidOperationException();
         public int StaticDataEnd => throw new InvalidOperationException();
         public int StaticRootTableAddress => throw new InvalidOperationException();
@@ -59,6 +60,8 @@ public sealed class StringLiteralsIntrinsicEmitterTests
 
     private sealed class Addresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public void Emit(IWasmInstructionWriter code, int constant) => Constants.Add(constant);
         public void Emit(IWasmInstructionWriter code, AddressOperation operation) => throw new InvalidOperationException();

@@ -11,11 +11,19 @@ namespace System.Linq.Expressions.Interpreter
     {
         private const int Unknown = int.MinValue;
 
-        private int _targetIndex = Unknown;
         private int _stackDepth = Unknown;
+        private int _continuationStackDepth = Unknown;
         private List<BranchFixup>? _forwardFixups;
 
-        internal bool IsMarked => _targetIndex != Unknown;
+        internal int LabelIndex { get; set; } = Unknown;
+
+        internal bool HasRuntimeLabel => LabelIndex != Unknown;
+
+        internal int TargetIndex { get; private set; } = Unknown;
+
+        internal bool IsMarked => TargetIndex != Unknown;
+
+        internal RuntimeLabel ToRuntimeLabel() => new(TargetIndex, _continuationStackDepth, _stackDepth);
 
         internal void Mark(InstructionList instructions)
         {
@@ -25,8 +33,9 @@ namespace System.Linq.Expressions.Interpreter
                     "An interpreted branch label was marked more than once.");
             }
 
-            _targetIndex = instructions.Count;
+            TargetIndex = instructions.Count;
             _stackDepth = instructions.CurrentStackDepth;
+            _continuationStackDepth = instructions.CurrentContinuationsDepth;
             if (_forwardFixups is null)
             {
                 return;
@@ -64,20 +73,14 @@ namespace System.Linq.Expressions.Interpreter
             }
             instructions.FixupBranch(
                 fixup.InstructionIndex,
-                _targetIndex - fixup.InstructionIndex);
+                TargetIndex - fixup.InstructionIndex);
         }
 
-        private readonly struct BranchFixup
+        private readonly struct BranchFixup(int instructionIndex, int targetStackDepth)
         {
-            internal BranchFixup(int instructionIndex, int targetStackDepth)
-            {
-                InstructionIndex = instructionIndex;
-                TargetStackDepth = targetStackDepth;
-            }
+            internal int InstructionIndex { get; } = instructionIndex;
 
-            internal int InstructionIndex { get; }
-
-            internal int TargetStackDepth { get; }
+            internal int TargetStackDepth { get; } = targetStackDepth;
         }
     }
 }

@@ -87,7 +87,7 @@ public sealed class RuntimeCallIntrinsicEmitterTests
                 run.PushI32(allocated);
             }, 21);
 
-        Assert.Equal([0, 21, Layout.StringTypeId], arguments);
+        Assert.Equal([0, 21, Layout.StringTypeId.Value], arguments);
         Assert.Equal(allocated == 0, run.Stopped);
         Assert.Equal(allocated == 0 ? (int)ManagedExceptionKind.OutOfMemory : null, thrown);
         Assert.Equal(allocated, run.I32(request.Local(0, CliValueKind.ManagedReference)));

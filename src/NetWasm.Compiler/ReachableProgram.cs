@@ -181,6 +181,9 @@ public sealed record ReachableProgram(
     // The receiver flow analysis's report, when the compile writes diagnostic artifacts.
     public Analysis.ReceiverFlow.ReceiverFlowReport? ReceiverFlow { get; init; }
 
+    // The value set analysis's report, when the compile writes a diagnostic trace.
+    internal Analysis.ValueSets.ValueSetReport? ValueSets { get; init; }
+
     // The shared body each of object's virtual calls uses at its many-target sites, by declaration
     // (SharedDispatchPolicy).
     public ImmutableDictionary<string, MethodInstanceModel> SharedObjectDispatch { get; init; } =

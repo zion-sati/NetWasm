@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
@@ -56,7 +57,8 @@ public sealed class CalleeReaderCoverageTests
         [typeof(ReturnedArrayTypeReader)] = KeepsVirtualCalls,
         [typeof(ManagedInliningResolver)] = static settings => settings.ManagedMethodInlining == ManagedMethodInliningPolicy.Disabled,
         [typeof(FieldProjectionResolver)] = static settings => settings.LoopInvariantFieldHoisting == LoopInvariantFieldHoistingPolicy.Disabled,
-        [typeof(CalleeKeptAddressReader)] = static settings => ReplacesNoObject(settings) && settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
+        [typeof(KeptArgumentReader)] = static settings => ReplacesNoObject(settings) && settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
+        [typeof(AddressEscapeReader)] = static settings => settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
         [typeof(StaticDataViewResolver)] = static settings => settings.StaticDataViewElimination == StaticDataViewEliminationPolicy.Disabled,
         // These read no other method's body themselves: the first makes the readers above, the second starts a method's own body.
         [typeof(MethodAnalysisParts)] = static _ => true,

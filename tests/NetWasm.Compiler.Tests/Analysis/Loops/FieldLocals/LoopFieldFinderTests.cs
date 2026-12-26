@@ -59,33 +59,48 @@ public sealed class LoopFieldFinderTests
     public void RejectsMissingInputs()
     {
         var caught = new CaughtInstructionFinder();
-        var (accessed, skippable, answers) = (new AccessedFieldReader(Fields), new SkippableLoopInstructionFinder(new LoopExitFinder()), new Answers(null));
+        var (accessed, rare, answers) = (new AccessedFieldReader(Fields), new RareLoopInstructionFinder(new SkippableLoopInstructionFinder(new LoopExitFinder())), new Answers(null));
 
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(null!, accessed, skippable, caught, answers));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, null!, skippable, caught, answers));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(null!, accessed, rare, caught, answers));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, null!, rare, caught, answers));
         Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, accessed, null!, caught, answers));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, accessed, skippable, null!, answers));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, accessed, skippable, caught, null!));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, accessed, rare, null!, answers));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldFinder(Paths, accessed, rare, caught, null!));
         Assert.Throws<ArgumentNullException>(() => Finder(answers).Find(null!, default));
     }
 
-    // The call on the arm, instruction 9, may change the field.
+    // The call on the arm, instruction 13, may change both fields.
     [Theory]
-    [InlineData(9, 0)]
-    [InlineData(8, 1)]
+    [InlineData(13, 0)]
+    [InlineData(12, 2)]
     public void AFieldAThrowMayChangeUnseenStaysInMemory(int thrower, int fields)
     {
         var (method, loop) = Last(Body(static code => code
-            .Loop(2, static inner => ReadCount(inner).Maybe(static arm => arm.Of(0).Call(Harmless))).Int(0).Return()));
+            .Loop(2, static inner => MoveWide(ReadCount(inner)).Maybe(static arm => arm.Of(0).Call(Harmless))).Int(0).Return()));
 
         Assert.Equal(fields, Finder(new Answers(null), new Throws(thrower)).Find(method, loop).Length);
     }
 
+    // An iteration of the outer loop can go by without the inner one, whose own iterations each make the call.
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 2)]
+    public void AFieldThatEachIterationOfAnInnerLoopChangesStaysInMemory(bool onAnArm, int expected)
+    {
+        var (method, _) = Last(Body(code => code.Loop(3, outer => MoveWide(ReadCount(outer)).Loop(2, inner => onAnArm
+            ? inner.Maybe(static arm => arm.Of(0).Call(Harmless))
+            : inner.Of(0).Call(Harmless))).Int(0).Return()));
+
+        Assert.Equal(expected, Finder(new Answers(null)).Find(method, method.Loops.MinBy(static loop => loop.Jump)).Length);
+    }
+
     private static LoopFieldFinder Finder(IFieldWriteBackFinder writeBacks, ICaughtInstructionFinder? caught = null) =>
-        new(Paths, new AccessedFieldReader(Fields), new SkippableLoopInstructionFinder(new LoopExitFinder()), caught ?? new CaughtInstructionFinder(),
-            writeBacks);
+        new(Paths, new AccessedFieldReader(Fields), new RareLoopInstructionFinder(new SkippableLoopInstructionFinder(new LoopExitFinder())),
+            caught ?? new CaughtInstructionFinder(), writeBacks);
 
     private static CilBuilder ReadCount(CilBuilder code) => code.Of(0).Read(Count).Drop();
+
+    private static CilBuilder MoveWide(CilBuilder code, int local = 0) => code.Of(local).Of(local).Read(Wide).Write(Wide);
 
     private static readonly Dictionary<string, (Func<CilBuilder, CilBuilder> Write, string Expected)> Cases = new()
     {
@@ -101,24 +116,32 @@ public sealed class LoopFieldFinderTests
             "0.count reads 4"),
         ["another local's address stored"] = (static code => code.Loop(2, static inner => ReadCount(inner).Of(0).Of(1).Write(Reference)),
             "0.count reads 4"),
-        ["a narrow field stored on an arm"] = (static code => code.Loop(2, static inner => inner.Of(0).Read(Small).Drop()
-            .Maybe(static arm => arm.Of(0).Get(3).Write(Small))), "0.small reads 4 reloads 10"),
+        ["a narrow field stored on an arm"] = (static code => code.Loop(2, static inner => MoveWide(inner.Of(0).Read(Small).Drop())
+            .Maybe(static arm => arm.Of(0).Get(3).Write(Small))), "0.small reads 4 reloads 14, 0.wide reads 8 stores 9"),
         ["a narrow field stored on every iteration"] = (static code => code.Loop(2, static inner => inner.Of(0).Read(Small).Drop()
             .Of(0).Get(3).Write(Small)), ""),
-        ["a value of another kind stored on an arm"] = (static code => code.Loop(2, static inner => inner.Of(0).Read(Native).Drop()
-            .Maybe(static arm => arm.Of(0).Get(3).Write(Native))), "0.native reads 4 reloads 10"),
-        ["a volatile store on an arm"] = (static code => code.Loop(2, static inner => ReadCount(inner)
-            .Maybe(static arm => arm.Of(0).Get(3).Op(CilOperation.Volatile).Write(Count))), "0.count reads 4 reloads 11"),
-        ["a call on an arm"] = (static code => code.Loop(2, static inner => ReadCount(inner).Maybe(static arm => arm.Of(0).Call(Harmless))),
-            "0.count reads 4 reloads 9"),
+        ["a value of another kind stored on an arm"] = (static code => code.Loop(2, static inner => MoveWide(inner.Of(0).Read(Native).Drop())
+            .Maybe(static arm => arm.Of(0).Get(3).Write(Native))), "0.native reads 4 reloads 14, 0.wide reads 8 stores 9"),
+        ["a volatile store on an arm"] = (static code => code.Loop(2, static inner => MoveWide(ReadCount(inner))
+            .Maybe(static arm => arm.Of(0).Get(3).Op(CilOperation.Volatile).Write(Count))), "0.count reads 4 reloads 15, 0.wide reads 8 stores 9"),
+        ["a call on an arm"] = (static code => code.Loop(2, static inner => MoveWide(ReadCount(inner)).Maybe(static arm => arm.Of(0).Call(Harmless))),
+            "0.count reads 4 reloads 13, 0.wide reads 8 stores 9 reloads 13"),
+        ["a call on an arm of a loop that only reads"] =
+            (static code => code.Loop(2, static inner => ReadCount(inner).Maybe(static arm => arm.Of(0).Call(Harmless))), ""),
+        ["a call on an arm of a loop that stores to another local"] = (static code => code.Loop(2, static inner => MoveWide(ReadCount(inner), 1)
+            .Maybe(static arm => arm.Of(0).Call(Harmless))), "1.wide reads 8 stores 9"),
         ["a call on another local"] = (static code => code.Loop(2, static inner => ReadCount(inner).Of(1).Call(Harmless)), "0.count reads 4"),
         ["a call on another field"] = (static code => code.Loop(2, static inner => ReadCount(inner).Of(0).Inner(Segment).Call(Harmless)),
             "0.count reads 4"),
+        ["a call on another field that is done with an address it stored"] = (static code => code.Loop(2, static inner =>
+            MoveWide(ReadCount(inner)).Maybe(static arm => arm.Of(0).Inner(Segment).Call(Grower))), "0.count reads 4 reloads 14, 0.wide reads 8 stores 9 reloads 14"),
+        ["a call that is done with an address it stored, ahead of the loop"] = (static code => code.Of(0).Call(Grower).Loop(2, ReadCount),
+            "0.count reads 6"),
         ["a call on every iteration"] = (static code => code.Loop(2, static inner => ReadCount(inner).Of(0).Call(Harmless)), ""),
-        ["the struct stored on an arm"] = (static code => code.Loop(2, static inner => ReadCount(inner).Maybe(static arm => arm.Get(1).Set(0))),
-            "0.count reads 4 reloads 9"),
-        ["the struct cleared on an arm"] = (static code => code.Loop(2, static inner => ReadCount(inner)
-            .Maybe(static arm => arm.Of(0).Op(CilOperation.InitializeObject, StructType))), "0.count reads 4 reloads 9"),
+        ["the struct stored on an arm"] = (static code => code.Loop(2, static inner => MoveWide(ReadCount(inner)).Maybe(static arm => arm.Get(1).Set(0))),
+            "0.count reads 4 reloads 13, 0.wide reads 8 stores 9 reloads 13"),
+        ["the struct cleared on an arm"] = (static code => code.Loop(2, static inner => MoveWide(ReadCount(inner))
+            .Maybe(static arm => arm.Of(0).Op(CilOperation.InitializeObject, StructType))), "0.count reads 4 reloads 13, 0.wide reads 8 stores 9 reloads 13"),
         ["an address kept ahead of the loop"] = (static code => code.Of(0).Call(Keeper).Loop(2, ReadCount), ""),
         ["another field's address kept ahead of the loop"] =
             (static code => code.Of(0).Inner(Wide).Call(Keeper).Loop(2, ReadCount), ""),

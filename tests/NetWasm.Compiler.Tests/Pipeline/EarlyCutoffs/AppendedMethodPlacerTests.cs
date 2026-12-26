@@ -120,8 +120,7 @@ public sealed class AppendedMethodPlacerTests
             ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty)
         {
             SharedVirtualDispatches = ImmutableDictionary<string, WasmFunctionIndex>.Empty.Add(Own.CanonicalName, new(5)),
-        }, null!, null!, null!, null!, null!, null!, null!, null!, null!, default, null!, null!, null!,
-            null!), null!, Program(Own)),
+        }, null!, null!, null!, null!, null!, null!, null!, default, null!, null!, InstructionModulePlans.None), null!, Program(Own)),
         new(new(UnitStore.Empty), new(Last())), new(new Dictionary<string, int> { [Own.CanonicalName] = 3 }, 0));
 
     private sealed class Reader : IAppendedByRefEffectsReader

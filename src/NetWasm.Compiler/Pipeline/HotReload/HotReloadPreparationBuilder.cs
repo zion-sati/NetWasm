@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
@@ -16,7 +17,8 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 internal sealed class HotReloadPreparationBuilder(
     ICompilationPreparationBuilder inner,
     IHotReloadRequestValidator requests,
-    IEditHostImportFinder hostImports) : ICompilationPreparationBuilder
+    IEditHostImportFinder hostImports,
+    ITypeNameReceiverFinder typeNames) : ICompilationPreparationBuilder
 {
     // The table of a running program's types is written again where it is with those an edit adds.
     private static readonly ImmutableDictionary<StaticDataKind, int> TypeTableRoom =
@@ -25,6 +27,7 @@ internal sealed class HotReloadPreparationBuilder(
     private readonly ICompilationPreparationBuilder _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IHotReloadRequestValidator _requests = requests ?? throw new ArgumentNullException(nameof(requests));
     private readonly IEditHostImportFinder _hostImports = hostImports ?? throw new ArgumentNullException(nameof(hostImports));
+    private readonly ITypeNameReceiverFinder _typeNames = typeNames ?? throw new ArgumentNullException(nameof(typeNames));
 
     public CompilationPreparation Prepare(MetadataCompilationSnapshot metadata, CompilerOptions options)
     {
@@ -42,12 +45,15 @@ internal sealed class HotReloadPreparationBuilder(
                 UnwrittenStaticFieldFolding = ManagedUnwrittenStaticFieldFolding.Disabled,
             },
         });
+        var receiver = options.EmitTypeNames ? _typeNames.Find(metadata) : (EntityKey?)null;
         return prepared with
         {
             ReachabilityRoots = prepared.ReachabilityRoots with
             {
                 Methods = [.. prepared.ReachabilityRoots.Methods, .. _hostImports.Find(metadata, prepared.ComponentContract)],
+                InvokedMethods = receiver is { } method ? [.. prepared.ReachabilityRoots.InvokedMethods, method] : prepared.ReachabilityRoots.InvokedMethods,
             },
+            TypeNameReceiver = receiver,
             Numbers = new()
             {
                 SpareTypeIds = PatchReserve.HotReload.TypeIds,

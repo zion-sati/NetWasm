@@ -88,6 +88,12 @@ public sealed class CompilationPreparationBuilderTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AValueSetAuditIsAskedFor(bool audits) =>
+        Assert.Equal(audits, Prepare(EmissionFixtures.Options with { ValueSetAudit = audits }).AuditsValueSets);
+
+    [Theory]
     [InlineData("trace.json", LogLevel.Debug, true)]
     [InlineData(null, LogLevel.Trace, true)]
     [InlineData(null, LogLevel.Debug, false)]

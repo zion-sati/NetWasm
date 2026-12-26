@@ -52,5 +52,6 @@ public interface IManagedCompilerOptimizationOverridesParser
         string? constantMathFolding = null,
         string? startupSnapshot = null,
         string? conditionalLoopVectorization = null,
+        string? untakenBranchElimination = null,
         string? checkedMode = null);
 }

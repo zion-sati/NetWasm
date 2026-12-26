@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -142,6 +143,8 @@ public sealed class ArrayLengthIntrinsicEmitterTests
 
     private sealed class RecordingAddressInstructionEmitter : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<AddressOperation> Operations { get; } = [];
 
         public void Emit(IWasmInstructionWriter code, int constant) =>

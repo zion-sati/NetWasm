@@ -44,7 +44,7 @@ public sealed class EnumMetadataBuilderTests
 
         Builder().Build();
 
-        Assert.Equal([2, 5, 9], _state.EnumMetadata.Select(metadata => metadata.TypeId));
+        Assert.Equal([2, 5, 9], _state.EnumMetadata.Select(metadata => metadata.TypeId.Value));
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class EnumMetadataBuilderTests
         Builder().Build();
 
         var metadata = Assert.Single(_state.EnumMetadata);
-        Assert.Equal(0, metadata.Address);
+        Assert.Equal(0, metadata.Address.Value);
         Assert.Equal(_fakes.Members, metadata.Members);
         Assert.Equal(["code", "layout"], _fakes.Calls);
     }
@@ -93,7 +93,7 @@ public sealed class EnumMetadataBuilderTests
         Builder().Build();
 
         var metadata = Assert.Single(_state.EnumMetadata);
-        Assert.Equal(_fakes.DescriptorAddress, metadata.Address);
+        Assert.Equal(_fakes.DescriptorAddress, metadata.Address.Value);
         Assert.Equal(_fakes.Members, metadata.Members);
         Assert.Equal(["code", "layout", "descriptor"], _fakes.Calls);
         Assert.Same(pending, _fakes.Described);

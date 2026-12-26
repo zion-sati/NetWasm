@@ -120,7 +120,7 @@ internal sealed class StructMarshallingDataCollector(
                     .Select(field => (field.Name, _types.ValueLayoutState.Fields[field.Key].Offset))];
             }
             var constructor = _program.StructMarshallingConstructors.GetValueOrDefault(type);
-            _state.PendingStructMarshalling.Add(new(type, objectLayout.TypeId, flags, size, payloadOffset, members)
+            _state.PendingStructMarshalling.Add(new(type, objectLayout.TypeId.Value, flags, size, payloadOffset, members)
             {
                 Steps = steps,
                 Constructor = constructor,
@@ -237,12 +237,12 @@ internal sealed class StructMarshallingDataCollector(
 
     // The ID of a type the program lays out: the root planner makes every embedded class and array element a type the
     // program creates.
-    private int TypeId(CliTypeIdentity type) => _types.Objects[_typeDefinitions.ResolveTypeIdentity(type).Key].TypeId;
+    private int TypeId(CliTypeIdentity type) => _types.Objects[_typeDefinitions.ResolveTypeIdentity(type).Key].TypeId.Value;
 
     // The ID of the type that converts a delegate field, or 0 when the program converts none of that type.
     private int MarshallerTypeId(CliTypeIdentity type) =>
         _delegateMarshallers.Resolve(type) is { } marshaller && _types.ConstructedObjects.TryGetValue(marshaller, out var layout)
-            ? layout.TypeId
+            ? layout.TypeId.Value
             : 0;
 
     private static NativeConversionKind Kind(NativeReferenceKind kind) => kind switch

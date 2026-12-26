@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -25,7 +26,7 @@ public sealed class ValueFrameEntryEmitterTests
         var type = CliTypeIdentity.FromStackKind(CliValueKind.I8);
         var context = CreateMethodEmissionContext() with
         {
-            StackTraceMethodId = 17,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(17)),
             RootMap = new(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(new(RootSourceKind.Argument, 0), 0), []),
             ValueLayout = new(16, ImmutableDictionary<int, int>.Empty.Add(0, 0).Add(1, 8), [], [], []),
             AddressTakenScalarPromotions = new(new(ImmutableDictionary<int, CliTypeIdentity>.Empty.Add(0, type), []),
@@ -114,7 +115,7 @@ public sealed class ValueFrameEntryEmitterTests
         fixture.Emitter.Emit(fixture.Code, fixture.Header, CreateMethodEmissionContext() with
         {
             ValueLayout = new(0, [], [], [], []),
-            StackTraceMethodId = 17,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(17)),
         });
         Assert.Empty(fixture.Code.ToInstructions());
         Assert.Equal(0, fixture.Initialization.Calls);

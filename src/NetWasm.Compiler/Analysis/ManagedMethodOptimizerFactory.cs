@@ -12,7 +12,9 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
+using NetWasm.Compiler.Analysis.CalleeAnswers;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Constants;
@@ -147,6 +149,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         var nullableTypes = new Core.Types.NullableTypeResolver();
         // What the inliner puts in a caller: a callee's specialized body.
         var inlinedBodies = new AccessorCanonicalizingMethodSpecializer(specializer, accessors);
+        var selfTailCalls = new SelfTailCallFinder(calledMethods);
         IManagedInliningResolver Resolver(ProtectedMethodInliningPolicy protectedMethods) => InliningResolver(new ManagedInliningResolver(
             calleeBodies,
             inlinedBodies,
@@ -158,7 +161,8 @@ internal sealed class ManagedMethodOptimizerFactory(
             initializationTriggers,
             intrinsics,
             joinedAddresses,
-            new InlineChainRecursionClassifier(),
+            new InlineChainCopyCounter(),
+            selfTailCalls,
             new CompilerHandledCallClassifier(intrinsics),
             new InPlaceReceiverDecider(),
             new LocalAddressArgumentFinder(),
@@ -182,7 +186,8 @@ internal sealed class ManagedMethodOptimizerFactory(
         var plannedResolver = new Inlining.ProtectedCallees.PlannedCallInliningResolver(
             Resolver(ProtectedMethodInliningPolicy.Enabled), inliningResolver);
         var structFieldUses = StructFieldUseReaderFactory.Create(graphBuilder, calledMethods, fields, typeDefinitions);
-        var keptAddresses = new CalleeKeptAddressReader(calleeBodies, intrinsics, structFieldUses, new ArgumentTypeReader());
+        var keptAddresses = new CalleeKeptAddressReader(new SpreadingAnswerReader<PassedAddress>(
+            new KeptArgumentReader(calleeBodies, intrinsics, structFieldUses, new ArgumentTypeReader())));
         var objects = Allocations.NonEscapingAllocationReplacerFactory.Create(graphBuilder, stackValidator, calleeBodies, keptAddresses,
             calledMethods, types, fields, typeDefinitions, finalizers, initializationTriggers, constantGetters,
             settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects);
@@ -331,7 +336,9 @@ internal sealed class ManagedMethodOptimizerFactory(
                     Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls,
                         settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.OneCondition))),
             new LoopStoreForwarders(
-                LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, keptAddresses, types, fields,
+                LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, keptAddresses,
+                    CallAddressLifetimeReaderFactory.Create(calleeBodies, intrinsics, graphBuilder, stackValidator, calledMethods, fields, typeDefinitions),
+                    types, fields,
                     new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), handlerInstructions, skippableInstructions,
                     depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled),
                 new LoopStoreForwarder(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance), intrinsics,
@@ -412,11 +419,14 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new BlockLocalSlotAssigner(), settings.LocalSlotSharing == LocalSlotSharingPolicy.BlockLocals),
             new MethodSpecializer([
                 new ConstantVectorRewriter(new IntrinsicCallReader(calledMethods, intrinsics), new NonFallthroughEntryFinder()),
-                new ConstantShuffleRewriter(
+                new ConstantVectorArithmeticRewriter(
+                    new ConstantVectorFolder(new IntrinsicCallReader(calledMethods, intrinsics)), new NonFallthroughEntryFinder()),
+                CreateConstantShuffleRewriter(graphBuilder, stackValidator,
                     new ShuffleSiteFinder(new IntrinsicCallReader(calledMethods, intrinsics)),
-                    new ConstantShuffleIndexFinder(
-                        new AddressTakenLocalFinder(), new NonFallthroughEntryFinder(), new StoredVectorProducerFinder(graphBuilder, stackValidator)),
-                    new ShuffleLaneComposer()),
+                    new OneVectorShuffleReplacer(new ShuffleLaneComposer())),
+                CreateConstantShuffleRewriter(graphBuilder, stackValidator,
+                    new VectorPairShuffleSiteFinder(new IntrinsicCallReader(calledMethods, intrinsics)),
+                    new VectorPairShuffleReplacer()),
                 new LiteralStringLengthRewriter(graphBuilder, new StringLengthCallClassifier(calledMethods),
                     KnownLengthAnalyzerFactory.Create(stackValidator, calledMethods)),
                 new KnownLengthMemmoveRewriter(graphBuilder, calledMethods, KnownLengthAnalyzerFactory.Create(stackValidator, calledMethods),
@@ -430,12 +440,22 @@ internal sealed class ManagedMethodOptimizerFactory(
             CreateLoopInvariantSlotVersioner(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, vectorLoopMethods,
                 settings, nativeIntegerSize, slotTypes),
             deadLoops,
-            new SelfTailCallLooper(graphBuilder, stackValidator, calledMethods,
+            new SelfTailCallLooper(graphBuilder, stackValidator, selfTailCalls,
                 new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
                 new UnchangedTailArgumentFinder(new StackEffectResolver(calledMethods)), intrinsics,
                 settings.TailRecursionElimination == TailRecursionEliminationPolicy.SelfTailCalls),
             deadValues);
     }
+
+    private static ConstantShuffleRewriter CreateConstantShuffleRewriter(
+        IControlFlowGraphBuilder graphBuilder,
+        ITypedStackValidator stackValidator,
+        IShuffleSiteFinder sites,
+        IConstantShuffleReplacer replacer) =>
+        new(sites,
+            new ConstantShuffleIndexFinder(
+                new AddressTakenLocalFinder(), new NonFallthroughEntryFinder(), new StoredVectorProducerFinder(graphBuilder, stackValidator)),
+            replacer);
 
     // Matching (the body parser, the lane selector), then rewriting (the prefixes).
     // Methods whose functions came out over an engine limit take no inlining; a compile without any keeps the

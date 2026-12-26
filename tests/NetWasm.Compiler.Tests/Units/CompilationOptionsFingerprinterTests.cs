@@ -20,6 +20,7 @@ public sealed class CompilationOptionsFingerprinterTests
     {
         "export", "entry token", "diagnostic trace", "world", "alias", "import module", "stack trace",
         "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly", "reference",
+        "host files",
     };
 
     [Fact]
@@ -47,6 +48,7 @@ public sealed class CompilationOptionsFingerprinterTests
             "call replacement" => Base with { CallReplacements = [Replacement] },
             "hot-reload assembly" => Base with { HotReloadAssemblies = ["app"] },
             "reference" => Base with { ReferencePaths = ["corelib.dll", "library.dll"] },
+            "host files" => Base with { HostFilesAnswerAtOnce = true },
             "native library" => Base with { LinkedNativeLibraries = ["libz"] },
             _ => Base with { EmitStackTrace = true },
         };

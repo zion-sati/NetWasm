@@ -6,6 +6,7 @@ using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -24,12 +25,14 @@ public sealed class FilterFunctionAppenderTests
         var sequences = new RecordingSequenceEmitter();
         var filters = new InvokingFilterEmitter();
         var merger = new RecordingCountMerger();
-        var target = EmitterTestSupport.CreateInstructionModuleTarget(new FakeProgram()) with
+        var target = EmitterTestSupport.CreateInstructionModuleTarget(new FakeProgram()).With(new()
         {
             MemberExecution = MemberExecutionPlan.Empty with
             {
                 MethodInvokers = [EmitterTestSupport.EntryKey],
             },
+        }) with
+        {
             RootMaps = Lookups.Of(ImmutableDictionary<string, MethodRootMap>.Empty.Add(
                 ManagedMethodBodyKey.Resolve(filter.Method), new(EmitterTestSupport.EntryKey, [], []))),
         };
@@ -57,7 +60,7 @@ public sealed class FilterFunctionAppenderTests
         Assert.Equal("filter.9", Assert.Single(functions).Name);
         Assert.Equal([7], functions[0].Body);
         Assert.Same(target, sequences.Target);
-        Assert.Same(target.MemberExecution, filters.MemberExecution);
+        Assert.Same(target.MethodPlans.MemberExecution, filters.MemberExecution);
         // The filter's frame plans its method's native calls by the module's plan.
         Assert.Same(
             target.RootMaps.Required(ManagedMethodBodyKey.Resolve(filter.Method)),
@@ -76,9 +79,11 @@ public sealed class FilterFunctionAppenderTests
         var filters = new InvokingFilterEmitter();
         var final = new MethodRootMap(EmitterTestSupport.EntryKey,
             ImmutableDictionary<RootSource, int>.Empty.Add(new(RootSourceKind.Local, 3), 0), []);
-        var target = EmitterTestSupport.CreateInstructionModuleTarget(new FakeProgram()) with
+        var target = EmitterTestSupport.CreateInstructionModuleTarget(new FakeProgram()).With(new()
         {
             MemberExecution = MemberExecutionPlan.Empty with { MethodInvokers = [EmitterTestSupport.EntryKey] },
+        }) with
+        {
             RootMaps = Lookups.Of(ImmutableDictionary<string, MethodRootMap>.Empty.Add(
                 ManagedMethodBodyKey.Resolve(filter.Method), new(EmitterTestSupport.EntryKey, [], []))),
         };
@@ -181,7 +186,7 @@ public sealed class FilterFunctionAppenderTests
 
     private sealed class InvokingFilterEmitter : IFilterFuncletEmitter
     {
-        public MemberExecutionPlan? MemberExecution { get; private set; }
+        public MemberExecutionReads? MemberExecution { get; private set; }
         public MethodRootMap? RootMap { get; private set; }
 
         public FilterFuncletEmission Emit(
@@ -189,7 +194,7 @@ public sealed class FilterFunctionAppenderTests
             FilterEnvironmentLayout environment,
             MethodRootMap rootMap,
             IFilterSequenceEmitter emitSequence,
-            MemberExecutionPlan? memberExecution = null,
+            MemberExecutionReads? memberExecution = null,
             OptionalFunctionIndex managedThrowFunction = default)
         {
             MemberExecution = memberExecution;
@@ -221,6 +226,8 @@ public sealed class FilterFunctionAppenderTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

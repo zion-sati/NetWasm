@@ -4,7 +4,8 @@
     collection, and project-reference selection remain stock; only the final
     package-construction call is replaced for a registered custom profile.
   -->
-  <Import Project="$(MSBuildToolsPath)/NuGet.Build.Tasks.Pack.targets" />
+  <!-- From the .NET SDK's folder, which is the running MSBuild's own only in the dotnet command, not in Visual Studio. -->
+  <Import Project="$([System.IO.Path]::GetDirectoryName('$(BundledRuntimeIdentifierGraphFile)'))/NuGet.Build.Tasks.Pack.targets" />
 
   <PropertyGroup Condition="'$(NetWasmSdkCustomProfileEnabled)' == 'true'">
     <NetWasmSdkPackTaskAssemblyFile Condition="'$(NetWasmSdkPackTaskAssemblyFile)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\any\NetWasm.Sdk.Pack.dll</NetWasmSdkPackTaskAssemblyFile>
@@ -29,12 +30,18 @@
   </PropertyGroup>
 
   <UsingTask TaskName="NetWasm.Sdk.Pack.CanonicalPackMsBuildTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmSdkCustomProfileEnabled)' == 'true' AND Exists('$(NetWasmSdkPackTaskAssemblyFile)')" />
   <!-- Ref builds this project-reference task assembly as part of Pack, so its
        file does not exist during evaluation.  Register the known path up
        front; MSBuild loads it only when the task executes. -->
   <UsingTask TaskName="NetWasm.Sdk.Pack.CanonicalPackMsBuildTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmSdkRefPackEnabled)' == 'true'" />
 

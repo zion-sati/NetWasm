@@ -17,7 +17,7 @@ internal readonly record struct DescriptorReservation<T>(
     internal byte[] CreateObject()
     {
         var bytes = new byte[Layout.Size];
-        BinaryPrimitives.WriteInt32LittleEndian(bytes, Layout.TypeId);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, Layout.TypeId.Value);
         return bytes;
     }
 }

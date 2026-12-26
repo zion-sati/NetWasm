@@ -13,10 +13,13 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 // A field qualifies when nothing keeps its address before the loop is left and an iteration can go by without anything but
 // a plain store changing it: a field read again on every iteration gains nothing. What may change it must not throw into a
 // handler in the loop, which would skip the read after it.
+//
+// What holding saves is the wait of a load for the store before it. Where a loop only reads a struct that a call in it may
+// change, nothing waits, and a register for each field costs more than its load.
 internal sealed class LoopFieldFinder(
     IFieldPathComparer paths,
     IAccessedFieldReader fields,
-    ISkippableLoopInstructionFinder skippable,
+    IRareLoopInstructionFinder rare,
     ICaughtInstructionFinder caught,
     IFieldWriteBackFinder writeBacks) : ILoopFieldFinder
 {
@@ -25,7 +28,7 @@ internal sealed class LoopFieldFinder(
 
     private readonly IFieldPathComparer _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IAccessedFieldReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly ISkippableLoopInstructionFinder _skippable = skippable ?? throw new ArgumentNullException(nameof(skippable));
+    private readonly IRareLoopInstructionFinder _rare = rare ?? throw new ArgumentNullException(nameof(rare));
     private readonly ICaughtInstructionFinder _caught = caught ?? throw new ArgumentNullException(nameof(caught));
     private readonly IFieldWriteBackFinder _writeBacks = writeBacks ?? throw new ArgumentNullException(nameof(writeBacks));
 
@@ -34,14 +37,18 @@ internal sealed class LoopFieldFinder(
         ArgumentNullException.ThrowIfNull(method);
         var candidates = Candidates(method, loop);
         if (candidates.Count == 0) return [];
-        var skipped = _skippable.Find(method.Layout, method.Handlers, loop);
+        var skipped = _rare.Find(method, loop);
         var caught = _caught.Find(method.Body, loop);
-        var held = candidates
+        var known = candidates
             .Select(candidate => Complete(method, loop, candidate))
             .Where(field => field.Reloads.All(index => skipped[index - loop.Jump - 1] && !caught[index - loop.Jump - 1]))
             .ToImmutableArray();
+        var held = known.Where(field => field.Reloads.IsEmpty || StoresTo(field.Variable, known)).ToImmutableArray();
         return [.. held.Select(field => field with { WriteBacks = _writeBacks.Find(method, loop, field, held, skipped) })];
     }
+
+    private static bool StoresTo(int variable, ImmutableArray<LoopField> fields) =>
+        fields.Any(field => field.Variable == variable && !field.Stores.IsEmpty);
 
     // The fields the loop loads that a local can hold, of structs nothing keeps an address in, with their loads.
     private List<LoopField> Candidates(LoopFieldMethod method, RoslynLoop loop)

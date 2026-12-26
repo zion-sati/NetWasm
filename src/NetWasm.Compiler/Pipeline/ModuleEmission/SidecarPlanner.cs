@@ -79,7 +79,7 @@ internal sealed class SidecarPlanner(
                 continue;
             var type = types.GetTypeDefinition(field.DeclaringType);
             if (type.Namespace == "System.Runtime.InteropServices" && type.Name == "ProgramSidecars")
-                return staticFields.GetStaticFieldLayout(key).Address;
+                return staticFields.GetStaticFieldLayout(key).Address.Value;
         }
         return null;
     }

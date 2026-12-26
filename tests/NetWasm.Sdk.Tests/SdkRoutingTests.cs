@@ -1405,6 +1405,32 @@ public sealed class SdkRoutingTests
         Assert.Equal("command", release.Property("NetWasmWorld"));
     }
 
+    // The toolchain has one WIT package with the diagnostic command and one with the command and service worlds.
+    [Theory]
+    [InlineData("Component", "<NetWasmWorld>service</NetWasmWorld>", "command.wit.wasm")]
+    [InlineData("Exe", "<NetWasmWorld>command</NetWasmWorld>", "command.wit.wasm")]
+    [InlineData("Exe", "<NetWasmWorld>netwasm:component/diagnostic-command@1.0.0</NetWasmWorld>", "diagnostic-command.wit.wasm")]
+    [InlineData("Exe", "", "diagnostic-command.wit.wasm")]
+    public void DebugBuildReadsTheWitPackageThatHoldsItsWorld(string outputType, string world, string package)
+    {
+        using var project = EvaluationProject.Create(
+            $"""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>{outputType}</OutputType>
+            <NetWasmToolchainPackageRoot>$(MSBuildProjectDirectory)/toolchain</NetWasmToolchainPackageRoot>
+            {world}
+            """,
+            configuration: "Debug",
+            files: new Dictionary<string, string>
+            {
+                ["toolchain/tools/wit-packages/command.wit.wasm"] = "package",
+                ["toolchain/tools/wit-packages/diagnostic-command.wit.wasm"] = "package",
+            });
+
+        Assert.Equal("true", project.Property("NetWasmStructuredDiagnostics"));
+        Assert.Equal(package, Path.GetFileName(project.Property("NetWasmWitPath")));
+    }
+
     // net10.0-netwasm is .NET's own target framework on the netwasm platform: NuGet sees .NETCoreApp 10.0 with platform
     // netwasm 1.0, and the build compiles against NetWasm's framework, not Microsoft.NETCore.App, as a netwasm0.1 build
     // does. A dual-target library's net10.0 build stays a desktop build.
@@ -1504,6 +1530,7 @@ public sealed class SdkRoutingTests
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedStaticPreinitialization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConstantMathFolding"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConditionalLoopVectorization"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedUntakenBranchElimination"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmStartupSnapshot"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDevirtualization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedAllocationElimination"));
@@ -1556,6 +1583,7 @@ public sealed class SdkRoutingTests
     [InlineData("NetWasmManagedStaticPreinitialization")]
     [InlineData("NetWasmManagedConstantMathFolding")]
     [InlineData("NetWasmManagedConditionalLoopVectorization")]
+    [InlineData("NetWasmManagedUntakenBranchElimination")]
     [InlineData("NetWasmStartupSnapshot")]
     [InlineData("NetWasmManagedDevirtualization")]
     [InlineData("NetWasmManagedAllocationElimination")]
@@ -1631,6 +1659,7 @@ public sealed class SdkRoutingTests
                      "$(NetWasmManagedStaticPreinitialization)",
                      "$(NetWasmManagedConstantMathFolding)",
                      "$(NetWasmManagedConditionalLoopVectorization)",
+                     "$(NetWasmManagedUntakenBranchElimination)",
                      "$(NetWasmStartupSnapshot)",
                      "$(NetWasmManagedDevirtualization)",
                      "$(NetWasmManagedAllocationElimination)",
@@ -1687,6 +1716,7 @@ public sealed class SdkRoutingTests
         Assert.Equal("$(NetWasmManagedStaticPreinitialization)", (string?)compilation.Attribute("ManagedStaticPreinitialization"));
         Assert.Equal("$(NetWasmManagedConstantMathFolding)", (string?)compilation.Attribute("ManagedConstantMathFolding"));
         Assert.Equal("$(NetWasmManagedConditionalLoopVectorization)", (string?)compilation.Attribute("ManagedConditionalLoopVectorization"));
+        Assert.Equal("$(NetWasmManagedUntakenBranchElimination)", (string?)compilation.Attribute("ManagedUntakenBranchElimination"));
         Assert.Equal("$(NetWasmStartupSnapshot)", (string?)compilation.Attribute("StartupSnapshot"));
         Assert.Equal("$(NetWasmManagedDevirtualization)", (string?)compilation.Attribute("ManagedDevirtualization"));
         Assert.Equal("$(NetWasmManagedAllocationElimination)", (string?)compilation.Attribute("ManagedAllocationElimination"));
@@ -1888,20 +1918,28 @@ public sealed class SdkRoutingTests
         Assert.Equal(restarts, project.Property("HotReloadAutoRestart"));
     }
 
-    // Such a build imports the clocks and random numbers for later edits, which a host the project denies them could not start.
+    // A build that asks for hot reload and cannot have it goes on without and says why; a Debug build's pages still reload.
     [Theory]
-    [InlineData("", "", "true")]
-    [InlineData("", "<NetWasmClockGrant Include=\"monotonic;wall\" />", "true")]
-    [InlineData("", "<NetWasmClockGrant Include=\"wall\" />", "false")]
-    [InlineData("", "<NetWasmClockGrant Include=\"monotonic\" />", "false")]
-    [InlineData("<NetWasmRandomness>false</NetWasmRandomness>", "", "false")]
-    public void AProjectWithoutAllGrantsHasNoHotReload(string properties, string items, string hotReload)
+    [InlineData("", "", "")]
+    [InlineData("", "<NetWasmClockGrant Include=\"monotonic;wall\" />", "")]
+    [InlineData("", "<NetWasmClockGrant Include=\"wall\" />", "it needs both clocks and random numbers, which the project denies with NetWasmClockGrant or NetWasmRandomness.")]
+    [InlineData("", "<NetWasmClockGrant Include=\"monotonic\" />", "it needs both clocks and random numbers, which the project denies with NetWasmClockGrant or NetWasmRandomness.")]
+    [InlineData("<NetWasmRandomness>false</NetWasmRandomness>", "", "it needs both clocks and random numbers, which the project denies with NetWasmClockGrant or NetWasmRandomness.")]
+    [InlineData("<NetWasmCodeSplitting>true</NetWasmCodeSplitting>", "", "it does not work with code splitting. Set NetWasmCodeSplitting to false while you develop.")]
+    [InlineData("<NetWasmOptimization>Oz</NetWasmOptimization>", "", "it needs NetWasmOptimization O0, and this build uses Oz.")]
+    [InlineData("<NetWasmRawWasm>false</NetWasmRawWasm>", "", "it works in browser pages and their module workers only.")]
+    [InlineData("<NetWasmBarebones>true</NetWasmBarebones>", "", "a barebones module has no hot reload.")]
+    [InlineData("", "", "it needs a Debug build, and this one is Staging.", "Staging")]
+    public void ABuildSaysWhyItHasNoHotReload(string properties, string items, string obstacle, string configuration = "Debug")
     {
         using var project = EvaluationProject.Create(
-            "<TargetFramework>net10.0-netwasm</TargetFramework>" + properties, "net10.0-netwasm", includeCompilerTargets: true,
-            projectItems: items, probeTargets: "_NetWasmDenyHotReload", globalProperty: "NetWasmHotReload=true");
+            "<TargetFramework>net10.0-netwasm</TargetFramework><NetWasmRawWasm Condition=\"'$(NetWasmRawWasm)' == ''\">true</NetWasmRawWasm>" + properties,
+            "net10.0-netwasm", configuration: configuration, includeCompilerTargets: true,
+            projectItems: items, probeTargets: "_NetWasmDecideHotReload", globalProperty: "NetWasmHotReload=true");
 
-        Assert.Equal(hotReload, project.Property("NetWasmHotReload"));
+        Assert.Equal(obstacle, project.Property("_NetWasmHotReloadObstacle"));
+        Assert.Equal(obstacle.Length == 0 ? "true" : "false", project.Property("NetWasmHotReload"));
+        Assert.Equal(configuration == "Debug" ? "true" : "", project.Property("_NetWasmHotReloadSite"));
     }
 
     // The wasi:http service bridge is the SDK's, for a netwasm0.1 build with NetWasm.App (it compiles against
@@ -2257,6 +2295,7 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStaticPreinitialization=$(NetWasmManagedStaticPreinitialization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConstantMathFolding=$(NetWasmManagedConstantMathFolding)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConditionalLoopVectorization=$(NetWasmManagedConditionalLoopVectorization)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedUntakenBranchElimination=$(NetWasmManagedUntakenBranchElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmStartupSnapshot=$(NetWasmStartupSnapshot)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDevirtualization=$(NetWasmManagedDevirtualization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedAllocationElimination=$(NetWasmManagedAllocationElimination)" />
@@ -2290,6 +2329,8 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__StartupHookSupport=$(StartupHookSupport)" />
                     <Message Importance="High" Text="__NETWASM_PROP__HotReloadAutoRestart=$(HotReloadAutoRestart)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmHotReload=$(NetWasmHotReload)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmHotReloadObstacle=$(_NetWasmHotReloadObstacle)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmHotReloadSite=$(_NetWasmHotReloadSite)" />
                     <Message Importance="High" Text="__NETWASM_PROP__UseSizeOptimizedLinq=$(UseSizeOptimizedLinq)" />
                     <Message Importance="High" Text="__NETWASM_ITEM__PrunePackageReference=@(PrunePackageReference->'%(Identity)|%(Version)', '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_PROP__NoWarn=$(NoWarn)" />

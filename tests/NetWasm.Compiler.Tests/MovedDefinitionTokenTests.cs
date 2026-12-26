@@ -108,7 +108,7 @@ public sealed class MovedDefinitionTokenTests
     private static byte[] Compile(IServiceCollection services, CompilerOptions options)
     {
         using var provider = services.BuildServiceProvider();
-        return WithoutFunctionNames(provider.GetRequiredService<INetWasmCompiler>().Compile(options).ApplicationModule);
+        return WithoutFunctionNames(NetWasmCompiler.Compile(provider, options).ApplicationModule);
     }
 
     // The name section names an instantiation's method by its token, for whoever reads the module.

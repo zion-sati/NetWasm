@@ -166,6 +166,18 @@ public sealed class CompilerHostApplicationTests
         Assert.Equal(new WasmOptimizationOverrides(StartupSnapshot: snapshot, CheckedMode: mode), compiler.Options!.OptimizationOverrides);
     }
 
+    // Fails in an audit run that does not audit the corpus.
+    [Fact]
+    public void ACorpusCaseIsAuditedInTheAuditRun()
+    {
+        using var files = new HostTestFiles();
+        var compiler = new OptionRecordingCompiler();
+
+        Assert.Equal(0, CreateApplication(compiler, new RecordingMetadataLoader()).Run(Request(files.ModulePath), files.ResponsePath));
+
+        Assert.Equal(Environment.GetEnvironmentVariable("NETWASM_TEST_VALUE_SET_AUDIT") == "1", compiler.Options!.ValueSetAudit);
+    }
+
     [Fact]
     public void ACollectorTheCompilerDoesNotKnowFailsTheRequestBeforeCompiling()
     {

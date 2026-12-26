@@ -65,10 +65,10 @@ public sealed class UnitPreparedAnswersTests
     {
         var units = Enumerable.Range(0, 300).Select(static index => Rooted(Unit($"Program::M{index}",
                 Site(index % 40, index % 3), Site(40 + index % 7, index % 2),
-                new UnitDependency(UnitQueryKind.StringTypeId, $"Program::M{index % 150}", new(1, 2))),
+                new UnitDependency(UnitQueryKind.StringTypeId, $"Program::M{index % 150}", GivenAnswer.Of(1, 2))),
             Site(60 + index % 11, index % 3), Site(index % 40, index % 3))).ToArray();
         var refused = Unit("Program::Refused", Site(200, 0),
-            new UnitDependency(UnitQueryKind.TypeTestSite, $"Program::Run@{5:x8}", new(8, 5)));
+            new UnitDependency(UnitQueryKind.TypeTestSite, $"Program::Run@{5:x8}", GivenAnswer.Of(8, 5)));
         CompiledUnit[] before = units[..150];
         CompiledUnit[] after = [.. units[150..225], refused, .. units[225..]];
 
@@ -102,7 +102,7 @@ public sealed class UnitPreparedAnswersTests
     // A site's answer fingerprint depends only on the site; the value's matching types vary with the variant, as an
     // answer whose fingerprint names a type by its canonical name can encode the type's other facts differently.
     private static UnitDependency Site(int site, int variant) =>
-        new(UnitQueryKind.TypeTestSite, $"Program::Run@{site:x8}", new(7, (ulong)site))
+        new(UnitQueryKind.TypeTestSite, $"Program::Run@{site:x8}", GivenAnswer.Of(7, (ulong)site))
         {
             Value = new UnitLookup<TypeTestSiteModel>(true,
                 new("Program::Run", site, Matching[variant], [.. Matching.Skip(variant)])),

@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Wasm.Tests.Units;
 public sealed class UnitStoreDamageTests
 {
     private static CompiledUnit Unit(string identity) =>
-        new(identity, new(1, 2), [new(UnitQueryKind.StringLayout, "hello", new(3, 4))], [0x00, 0x0B], [], 1)
+        new(identity, new(1, 2), [new(UnitQueryKind.StringLayout, "hello", GivenAnswer.Of(3, 4))], [0x00, 0x0B], [], 1)
         {
             FunctionName = identity,
         };
@@ -50,11 +50,13 @@ public sealed class UnitStoreDamageTests
     [InlineData(48, 0)]
     [InlineData(56, 0)]
     [InlineData(56, int.MaxValue)]
+    [InlineData(64, -1)]
+    [InlineData(64, int.MaxValue)]
     public void ASegmentWhoseHeaderIsNotOneIsNotRead(int field, int value)
     {
         var (segment, _) = Committed("Program::Run");
         var damaged = Pinned(segment);
-        if (field is 0 or 4 or 8 or 12)
+        if (field is 0 or 4 or 8 or 12 or 64)
             BinaryPrimitives.WriteInt32LittleEndian(damaged.AsSpan(field), value);
         else
             BinaryPrimitives.WriteInt64LittleEndian(damaged.AsSpan(field), value);
@@ -90,6 +92,8 @@ public sealed class UnitStoreDamageTests
     [InlineData(20, -1)]
     [InlineData(20, 3)]
     [InlineData(20, 1 << 20)]
+    [InlineData(UnitStoreFormat.ManifestHeaderSize + 20, -1)]
+    [InlineData(UnitStoreFormat.ManifestHeaderSize + 20, 1)]
     public void AManifestWhoseShapeIsNotOneReadsAsNoUnits(int field, int value)
     {
         var (segment, change) = Committed("Program::Run");
@@ -261,7 +265,7 @@ public sealed class UnitStoreDamageTests
         {
             Dependencies = [],
             RootMap = [1, 2, 3, 4],
-            RootMapDependencies = [new(UnitQueryKind.StringLayout, "hello", new(9, 9))],
+            RootMapDependencies = [new(UnitQueryKind.StringLayout, "hello", GivenAnswer.Of(9, 9))],
         };
 
         Assert.False(writer.Add(unit));
@@ -271,7 +275,7 @@ public sealed class UnitStoreDamageTests
 // A store's files beside a compile, and the archive a browser keeps one in.
 public sealed class UnitStoreMediaTests
 {
-    private static readonly UnitKeptCompile Kept = new([1], [2], [3], [4]);
+    private static readonly UnitKeptCompile Kept = new([1], [2], [new byte[] { 3, 5 }, new byte[] { 6 }], [4]) { TypeSymbols = [7, 8], MethodSymbols = [9] };
 
     [Theory]
     [InlineData("units-3.seg", true)]
@@ -290,19 +294,94 @@ public sealed class UnitStoreMediaTests
         var location = Path.Combine(Path.GetTempPath(), "netwasm-kept-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Assert.Null(new FileUnitKeptCompileLoader().Load(location));
+            Assert.Null(new FileUnitKeptCompileLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)).Load(location));
             new FileUnitKeptCompileCommitter(new UnitFileWriter()).Commit(location, Kept);
 
-            var read = new FileUnitKeptCompileLoader().Load(location);
+            var read = new FileUnitKeptCompileLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)).Load(location);
 
             Assert.NotNull(read);
-            Assert.Equal(Kept.Module, read.Module);
-            Assert.Equal(Kept.Facts, read.Facts);
+            AssertSame(Kept, read);
+
+            // Files an earlier compile left do not pass for a later one's.
+            new FileUnitKeptCompileCommitter(new UnitFileWriter()).Commit(location, Kept with { TypeSymbols = null, MethodSymbols = null });
+            read = new FileUnitKeptCompileLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)).Load(location)!;
+            Assert.Null(read.TypeSymbols);
+            Assert.Null(read.MethodSymbols);
         }
         finally
         {
             if (Directory.Exists(location)) Directory.Delete(location, recursive: true);
         }
+    }
+
+    // Half of its files are the new compile's then, and the facts are what says that they are of one.
+    [Fact]
+    public void ACompileThatFailsMidwayLeavesNone()
+    {
+        var location = Path.Combine(Path.GetTempPath(), "netwasm-kept-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            new FileUnitKeptCompileCommitter(new UnitFileWriter()).Commit(location, Kept);
+
+            Assert.Throws<IOException>(() => new FileUnitKeptCompileCommitter(new FullDisk()).Commit(location, Kept));
+
+            Assert.Null(new FileUnitKeptCompileLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)).Load(location));
+        }
+        finally
+        {
+            Directory.Delete(location, recursive: true);
+        }
+    }
+
+    private sealed class FullDisk : IUnitFileWriter
+    {
+        public void Write(string path, Action<Stream> write) => throw new IOException("No space left on device");
+    }
+
+    [Fact]
+    public void ARemovedCompileLeavesNoFile()
+    {
+        var location = Path.Combine(Path.GetTempPath(), "netwasm-kept-" + Guid.NewGuid().ToString("N"));
+        var remover = new FileUnitKeptCompileRemover();
+        try
+        {
+            remover.Remove(location);
+            Assert.False(Directory.Exists(location));
+            new FileUnitKeptCompileCommitter(new UnitFileWriter()).Commit(location, Kept);
+            var units = Path.Combine(UnitStoreFiles.Directory(location), "manifest.bin");
+            File.WriteAllBytes(units, [1]);
+
+            remover.Remove(location);
+
+            Assert.Equal([units], Directory.GetFiles(UnitStoreFiles.Directory(location)));
+            Assert.Throws<ArgumentNullException>(() => remover.Remove(null!));
+        }
+        finally
+        {
+            if (Directory.Exists(location)) Directory.Delete(location, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ACompileIsRemovedFromMemoryAlone()
+    {
+        var memory = new UnitStoreMemory();
+        memory.Keep("app", Kept);
+        memory.Keep("other", Kept);
+        var remover = new MemoryUnitKeptCompileRemover(memory);
+
+        remover.Remove("app");
+
+        Assert.Null(memory.Kept("app"));
+        Assert.Same(Kept, memory.Kept("other"));
+        Assert.Throws<ArgumentNullException>(() => remover.Remove(null!));
+    }
+
+    private static void AssertSame(UnitKeptCompile expected, UnitKeptCompile actual)
+    {
+        Assert.Equal<byte[]>([expected.Module, expected.FunctionIndices, expected.Facts, expected.TypeSymbols!, expected.MethodSymbols!],
+            [actual.Module, actual.FunctionIndices, actual.Facts, actual.TypeSymbols!, actual.MethodSymbols!]);
+        Assert.Equal(expected.Plans.SelectMany(static piece => piece.ToArray()), actual.Plans.SelectMany(static piece => piece.ToArray()));
     }
 
     [Fact]
@@ -337,7 +416,7 @@ public sealed class UnitStoreMediaTests
         Assert.Equal(memory.Manifest("app"), restored.Manifest("app"));
         Assert.Equal(memory.Segment("app", 1), restored.Segment("app", 1));
         Assert.Equal([7], restored.Inputs("app"));
-        Assert.Equal(Kept.Plans, restored.Kept("app")!.Plans);
+        AssertSame(Kept, restored.Kept("app")!);
         Assert.NotNull(restored.Manifest("other"));
     }
 

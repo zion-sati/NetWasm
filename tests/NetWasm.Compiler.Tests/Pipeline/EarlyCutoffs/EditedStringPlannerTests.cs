@@ -21,7 +21,7 @@ public sealed class EditedStringPlannerTests
         var planned = Plan(Ledger, WasmTarget.Wasm32, "c", "a", "b", "a");
 
         Assert.Equal([("a", 104), ("c", 116)], planned.Layouts.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => (pair.Key, pair.Value.Address)));
+            .Select(pair => (pair.Key, pair.Value.Address.Value)));
         Assert.All(planned.Layouts.Values, layout => Assert.Equal((1, 8), (layout.Length, layout.DataOffset)));
         Assert.Equal([104, 116], planned.Added.Select(segment => segment.Address));
         Assert.Equal([7, 0, 0, 0, 1, 0, 0, 0, (byte)'a', 0, 0, 0], planned.Added[0].Data);
@@ -37,7 +37,7 @@ public sealed class EditedStringPlannerTests
 
         var planned = Plan(earlier, WasmTarget.Wasm32, "\uD83D");
 
-        Assert.Equal(104, Assert.Single(planned.Layouts).Value.Address);
+        Assert.Equal(104, Assert.Single(planned.Layouts).Value.Address.Value);
         Assert.Empty(planned.Added);
         Assert.Equal(earlier.NextAddress, planned.Ledger!.NextAddress);
         Assert.Single(planned.Ledger.Strings);

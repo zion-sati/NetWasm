@@ -6,11 +6,14 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -45,7 +48,7 @@ public sealed class EnumIntrinsicBranchTests
         var names = As<IEnumGetNameEmitter>(CreateGetNameEmitter(metadata));
         var values = As<IEnumGetValuesEmitter>(CreateGetValuesEmitter(metadata));
         var defined = As<IEnumIsDefinedEmitter>(new EnumIsDefinedEmitter(
-            metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter()));
+            metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
 
         names.EmitGetName(getName, nameCode);
         defined.EmitIsDefined(isDefined, definedCode);
@@ -413,7 +416,7 @@ public sealed class EnumIntrinsicBranchTests
         var exceptions = new RecordingExceptions();
         var emitter = As<IEnumGetValuesEmitter>(new EnumGetValuesEmitter(
             metadata, metadata, metadata.Layouts, metadata.Layouts, WasmRuntimeImports.CreateCatalog(),
-            metadata.Layouts, new AddressInstructionEmitter(metadata.Layouts), metadata, exceptions, new KeyedDispatchEmitter()));
+            metadata.Layouts, new AddressInstructionEmitter(metadata.Layouts), metadata, exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var request = Request("InternalGetValues", RuntimeIntrinsic.EnumGetValues,
             CliValueKind.ManagedReference, [CliValueKind.ManagedReference, CliValueKind.I4],
             [CliValueKind.ManagedReference, CliValueKind.I4], target: target);
@@ -439,7 +442,7 @@ public sealed class EnumIntrinsicBranchTests
         var entry = metadata.EnumMetadata[0];
         metadata.MetadataOverride =
         [
-            entry with { EnumType = sibling, TypeId = 8 },
+            entry with { EnumType = sibling, TypeId = Numbers.Type(8) },
             entry with { EnumType = selected },
         ];
         metadata.Layouts.ForbiddenTypes.UnionWith([sibling, CliTypeIdentity.SzArray(sibling)]);
@@ -534,11 +537,11 @@ public sealed class EnumIntrinsicBranchTests
         var entry = metadata.EnumMetadata[0];
         metadata.MetadataOverride =
         [
-            entry with { EnumType = sibling, TypeId = 8, Address = 800 },
+            entry with { EnumType = sibling, TypeId = Numbers.Type(8), Address = new(ProgramNumberKind.EnumData, 800) },
             entry with { EnumType = selected },
         ];
         var emitter = As<IRuntimeIntrinsicEmitter>(new EnumGetMetadataIntrinsicEmitter(
-            metadata, metadata, new ImplicitExceptionEmitter(metadata.Layouts), new AddressInstructionEmitter(metadata.Layouts), new KeyedDispatchEmitter()));
+            metadata, metadata, new ImplicitExceptionEmitter(metadata.Layouts), new AddressInstructionEmitter(metadata.Layouts), new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var request = Request("InternalGetMetadata", RuntimeIntrinsic.EnumGetMetadata, CliValueKind.NativeInt,
             generic ? [] : [CliValueKind.ManagedReference], generic ? [] : [CliValueKind.ManagedReference],
             generic ? [selected] : [], target: target);
@@ -579,7 +582,7 @@ public sealed class EnumIntrinsicBranchTests
         var definition = CliTypeIdentity.Named(TestAssembly, "Tests", "Outer`1+Code", true, CliValueKind.I4);
         var missing = CliTypeIdentity.GenericInstantiation(definition, [CliTypeIdentity.FromStackKind(CliValueKind.I4)]);
         var emitter = As<IRuntimeIntrinsicEmitter>(new EnumGetMetadataIntrinsicEmitter(
-            metadata, metadata, new ImplicitExceptionEmitter(metadata.Layouts), new AddressInstructionEmitter(metadata.Layouts), new KeyedDispatchEmitter()));
+            metadata, metadata, new ImplicitExceptionEmitter(metadata.Layouts), new AddressInstructionEmitter(metadata.Layouts), new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var request = Request("InternalGetMetadata", RuntimeIntrinsic.EnumGetMetadata,
             CliValueKind.NativeInt, [], [], [missing]);
         var code = new RecordingInstructionWriter();
@@ -610,7 +613,7 @@ public sealed class EnumIntrinsicBranchTests
         var code = new RecordingInstructionWriter();
 
         new EnumIsDefinedEmitter(
-                metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter())
+                metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter(new ProgramNumberOrderer()))
             .EmitIsDefined(request, code);
 
         Assert.Contains(comparison, code.ToArray());
@@ -633,7 +636,7 @@ public sealed class EnumIntrinsicBranchTests
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             new EnumIsDefinedEmitter(
-                    metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter())
+                    metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter(new ProgramNumberOrderer()))
                 .EmitIsDefined(request, new RecordingInstructionWriter()));
 
         Assert.Contains("one enum type argument", exception.Message);
@@ -659,7 +662,7 @@ public sealed class EnumIntrinsicBranchTests
         var code = new RecordingInstructionWriter();
 
         new EnumIsDefinedEmitter(
-                metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter())
+                metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter(new ProgramNumberOrderer()))
             .EmitIsDefined(request, code);
 
         Assert.Contains(comparison, code.ToArray());
@@ -689,7 +692,7 @@ public sealed class EnumIntrinsicBranchTests
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             new EnumIsDefinedEmitter(
-                    metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter())
+                    metadata, metadata, metadata.Layouts, metadata.Layouts, metadata, new KeyedDispatchEmitter(new ProgramNumberOrderer()))
                 .EmitIsDefined(request, new RecordingInstructionWriter()));
 
         Assert.Contains("metadata is unavailable", exception.Message);
@@ -928,7 +931,7 @@ public sealed class EnumIntrinsicBranchTests
                 new ImplicitExceptionEmitter(metadata.Layouts),
                 new AddressInstructionEmitter(metadata.Layouts),
                 metadata.Layouts,
-                metadata)
+                metadata, new ProgramNumberOrderer())
             .EmitToObject(request, code);
 
         Assert.Contains(WasmOpcodes.Call, code.ToArray());
@@ -958,7 +961,7 @@ public sealed class EnumIntrinsicBranchTests
                 new ImplicitExceptionEmitter(metadata.Layouts),
                 new AddressInstructionEmitter(metadata.Layouts),
                 metadata.Layouts,
-                metadata)
+                metadata, new ProgramNumberOrderer())
             .EmitToObject(request, code);
 
         Assert.True(ContainsManagedThrow(code.ToArray()));
@@ -976,13 +979,13 @@ public sealed class EnumIntrinsicBranchTests
         metadata.MetadataOverride =
         [
             entry with { EnumType = open, IsOpenDefinition = true },
-            entry with { EnumType = closed, TypeId = 8 },
+            entry with { EnumType = closed, TypeId = Numbers.Type(8) },
         ];
         metadata.Layouts.ForbiddenTypes.Add(open);
         var exceptions = new RecordingExceptions();
         var emitter = As<IEnumToObjectEmitter>(new EnumToObjectEmitter(
             metadata, metadata, metadata, metadata.Layouts, metadata.Layouts, WasmRuntimeImports.CreateCatalog(),
-            exceptions, new AddressInstructionEmitter(metadata.Layouts), metadata.Layouts, metadata));
+            exceptions, new AddressInstructionEmitter(metadata.Layouts), metadata.Layouts, metadata, new ProgramNumberOrderer()));
         var request = Request("InternalToObject", RuntimeIntrinsic.EnumToObject,
             CliValueKind.ManagedReference, [CliValueKind.ManagedReference, CliValueKind.ManagedReference],
             [CliValueKind.ManagedReference, CliValueKind.ManagedReference], target: target);
@@ -1007,7 +1010,7 @@ public sealed class EnumIntrinsicBranchTests
         var exceptions = new RecordingExceptions();
         var emitter = As<IEnumToObjectEmitter>(new EnumToObjectEmitter(
             metadata, metadata, metadata, metadata.Layouts, metadata.Layouts, WasmRuntimeImports.CreateCatalog(),
-            exceptions, new AddressInstructionEmitter(metadata.Layouts), metadata.Layouts, metadata));
+            exceptions, new AddressInstructionEmitter(metadata.Layouts), metadata.Layouts, metadata, new ProgramNumberOrderer()));
         var request = Request("InternalToObject", RuntimeIntrinsic.EnumToObject,
             CliValueKind.ManagedReference, [CliValueKind.ManagedReference, CliValueKind.ManagedReference],
             [CliValueKind.ManagedReference, CliValueKind.ManagedReference]);
@@ -1061,7 +1064,7 @@ public sealed class EnumIntrinsicBranchTests
                 new ImplicitExceptionEmitter(metadata.Layouts),
                 new AddressInstructionEmitter(metadata.Layouts),
                 metadata.Layouts,
-                metadata)
+                metadata, new ProgramNumberOrderer())
             .EmitToObject(request, code);
 
         Assert.Contains(WasmOpcodes.Call, code.ToArray());
@@ -1100,7 +1103,7 @@ public sealed class EnumIntrinsicBranchTests
                 new ImplicitExceptionEmitter(metadata.Layouts),
                 new AddressInstructionEmitter(metadata.Layouts),
                 metadata.Layouts,
-                metadata)
+                metadata, new ProgramNumberOrderer())
             .EmitToObject(request, code);
 
         Assert.Contains(conversion, code.ToArray());
@@ -1702,7 +1705,7 @@ public sealed class EnumIntrinsicBranchTests
             metadata.Layouts,
             new AddressInstructionEmitter(metadata.Layouts),
             CreateTypeArgumentValidator(metadata),
-            new KeyedDispatchEmitter());
+            new KeyedDispatchEmitter(new ProgramNumberOrderer()));
 
     private static EnumGetNamesEmitter CreateGetNamesEmitter(
         EnumMetadataFixture metadata) => new(
@@ -1711,7 +1714,7 @@ public sealed class EnumIntrinsicBranchTests
             WasmRuntimeImports.CreateCatalog(),
             metadata.Layouts,
             new AddressInstructionEmitter(metadata.Layouts),
-            CreateTypeArgumentValidator(metadata), new KeyedDispatchEmitter());
+            CreateTypeArgumentValidator(metadata), new KeyedDispatchEmitter(new ProgramNumberOrderer()));
 
     private static EnumGetValuesEmitter CreateGetValuesEmitter(
         EnumMetadataFixture metadata) => new(
@@ -1723,7 +1726,7 @@ public sealed class EnumIntrinsicBranchTests
             metadata.Layouts,
             new AddressInstructionEmitter(metadata.Layouts),
             CreateTypeArgumentValidator(metadata),
-            new ImplicitExceptionEmitter(metadata.Layouts), new KeyedDispatchEmitter());
+            new ImplicitExceptionEmitter(metadata.Layouts), new KeyedDispatchEmitter(new ProgramNumberOrderer()));
 
     private static EnumGetUnderlyingTypeEmitter CreateGetUnderlyingTypeEmitter(
         EnumMetadataFixture metadata) => new(
@@ -1732,7 +1735,7 @@ public sealed class EnumIntrinsicBranchTests
             metadata.Layouts,
             WasmRuntimeImports.CreateCatalog(),
             new AddressInstructionEmitter(metadata.Layouts),
-            CreateTypeArgumentValidator(metadata), new KeyedDispatchEmitter());
+            CreateTypeArgumentValidator(metadata), new KeyedDispatchEmitter(new ProgramNumberOrderer()));
 
     private static EnumToStringEmitter CreateToStringEmitter(
         EnumMetadataFixture metadata) => new(
@@ -1741,7 +1744,7 @@ public sealed class EnumIntrinsicBranchTests
             metadata.Layouts,
             metadata.Layouts,
             new AddressInstructionEmitter(metadata.Layouts),
-            CreateTypeArgumentValidator(metadata), new KeyedDispatchEmitter());
+            CreateTypeArgumentValidator(metadata), new KeyedDispatchEmitter(new ProgramNumberOrderer()));
 
     private static EnumTypeArgumentValidator CreateTypeArgumentValidator(
         EnumMetadataFixture metadata) => new(
@@ -1997,8 +2000,8 @@ public sealed class EnumIntrinsicBranchTests
         public ObjectLayout GetObjectLayout(EntityKey type) =>
             Layouts.GetObjectLayout(type);
 
-        public int StringTypeId => Layouts.StringTypeId;
-        public int TypeTypeId => Layouts.TypeTypeId;
+        public ProgramNumber StringTypeId => Layouts.StringTypeId;
+        public ProgramNumber TypeTypeId => Layouts.TypeTypeId;
         public StringLayout GetStringLayout(string value) => Layouts.GetStringLayout(value);
         public int StaticDataEnd => Layouts.StaticDataEnd;
         public int StaticRootTableAddress => 0;
@@ -2012,7 +2015,7 @@ public sealed class EnumIntrinsicBranchTests
         public int DelegateMethodIdOffset => Layouts.DelegateMethodIdOffset;
         public int DelegateInvocationListOffset => Layouts.DelegateInvocationListOffset;
         public int DelegateInvocationCountOffset => Layouts.DelegateInvocationCountOffset;
-        public int GetExceptionObject(ManagedExceptionKind kind) => 300 + (int)kind * 4;
+        public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 300 + (int)kind * 4);
     }
 
     private sealed class TestLayouts :
@@ -2038,8 +2041,8 @@ public sealed class EnumIntrinsicBranchTests
         }
 
         public WasmTargetLayout Target => _target;
-        public int StringTypeId => 13;
-        public int TypeTypeId => 14;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 13);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 14);
         public int StringLengthOffset => 4;
         public int StringDataOffset => 8;
         public int ArrayLengthOffset => 4;
@@ -2099,7 +2102,7 @@ public sealed class EnumIntrinsicBranchTests
         public StringLayout GetStringLayout(string value) => new(200, value.Length, 8);
         public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
-        public int GetExceptionObject(ManagedExceptionKind kind) => 300 + (int)kind * 4;
+        public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 300 + (int)kind * 4);
     }
 
     private sealed class FixedStorageResolver(
@@ -2109,7 +2112,7 @@ public sealed class EnumIntrinsicBranchTests
         public ImmutableArray<EnumStorage> Resolve() =>
         [
             new(
-                7,
+                Numbers.Type(7),
                 metadata.EnumType,
                 underlying,
                 metadata.Layouts.GetValueLayout(underlying),
@@ -2141,6 +2144,8 @@ public sealed class EnumIntrinsicBranchTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

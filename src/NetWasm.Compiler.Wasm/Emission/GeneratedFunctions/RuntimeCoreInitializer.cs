@@ -17,13 +17,13 @@ internal sealed class RuntimeCoreInitializer(
     public void Initialize(GeneratedFunctionWriterLease code, int staticDataEnd, int? typeCapacity)
     {
         var capacity = typeCapacity ?? descriptors.TypeDescriptors
-            .Select(descriptor => descriptor.TypeId)
+            .Select(descriptor => descriptor.TypeId.Value)
             .Concat(descriptors.ConstructedTypeDescriptors.Select(
-                descriptor => descriptor.TypeId))
+                descriptor => descriptor.TypeId.Value))
             .Concat(descriptors.ValueTypeDescriptors.Select(
-                descriptor => descriptor.TypeId))
+                descriptor => descriptor.TypeId.Value))
             .Concat(descriptors.MetadataTypeDescriptors.Select(
-                descriptor => descriptor.TypeId))
+                descriptor => descriptor.TypeId.Value))
             .DefaultIfEmpty(0)
             .Max() + 1;
         addresses.Emit(code.Instructions, staticDataEnd);

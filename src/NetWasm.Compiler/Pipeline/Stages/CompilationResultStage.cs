@@ -43,7 +43,7 @@ internal sealed class CompilationResultStage(
                 RuntimeFeatures = emission.Result.RuntimeFeatures,
                 NativeCallbackSupport = emission.Result.NativeCallbackSupport,
                 Pieces = emitted.Pieces,
-                SlottedFunctions = [.. _slottedFunctions.Select(run.Options, program, emission.Result.FunctionIndices, emission.Result.Parts)
+                SlottedFunctions = [.. _slottedFunctions.Select(run.Options, program, emission.Intrinsics, emission.Result.FunctionIndices, emission.Result.Parts)
                     .Union(emission.Placement.SlottedFunctions).Order()],
                 PatchLedger = _patchLedgers.Open(run.Options, layouts.Snapshot.StringTypeId, emission.Numbers),
                 PatchContent = emission.Placement.Content,

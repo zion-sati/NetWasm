@@ -602,7 +602,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             Called = true;
             return new ReachableProgramBuilder(
                 delegateBindings,
-                objectDispatchSharing,
+                new SharedObjectCallClassifier(objectDispatchSharing),
                 siteTargets,
                 new AdmittedDispatchTargetSelector(),
                 UnrecordedAnalysisSteps.Instance,

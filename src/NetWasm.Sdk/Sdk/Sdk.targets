@@ -166,7 +166,14 @@
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.Sdk.Tfm.props"
           Condition="'$(TargetFramework)' == '' AND '$(TargetFrameworks)' != ''" />
 
-  <Import Project="$(MSBuildSDKsPath)/Microsoft.NET.Sdk/Sdk/Sdk.targets" />
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+  <!-- MSBuild on .NET runs the SDK's tasks in its own process. MSBuild on .NET Framework, as Visual
+       Studio's is, runs these .NET tasks in a .NET task host, as does a build that sets
+       NetWasmIsolateBuildTasks=true. -->
+  <PropertyGroup>
+    <_NetWasmBuildTaskFactory Condition="'$(MSBuildRuntimeType)' != 'Core' OR '$(NetWasmIsolateBuildTasks)' == 'true'">TaskHostFactory</_NetWasmBuildTaskFactory>
+  </PropertyGroup>
 
   <!-- The SDK deliberately admits standard assets and validates their reached
        requirements during compilation. Suppress only the fallback warning for
@@ -188,6 +195,9 @@
        package-wide build/ or buildTransitive/ file counts as one: such a package (Serilog, Humanizer) would restore
        without its library. The SDK selects that package's nearest .NET Standard library, as the fallback would. -->
   <UsingTask TaskName="NetWasm.Sdk.Pack.Restore.ResolveStandardFallbackAssetsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmSdkCustomProfileEnabled)' == 'true' AND Exists('$(NetWasmSdkPackTaskAssemblyFile)')" />
   <Target Name="NetWasmResolveStandardFallbackAssets"
@@ -239,6 +249,9 @@
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DisableImplicitNetWasmAppReference)' != 'true'" />
 
   <UsingTask TaskName="NetWasm.Sdk.Pack.Restore.CanonicalRestoreGraphMsBuildTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmSdkCustomProfileEnabled)' == 'true'" />
 

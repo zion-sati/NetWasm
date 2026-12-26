@@ -67,7 +67,7 @@ internal sealed class EnumRuntimeDescriptorWriter(
             {
                 WriteAddress(
                     bytes.AsSpan(namesOffset + (index * _target.AddressSize)),
-                    members[index].NameLayout.Address);
+                    members[index].NameLayout.Address.Value);
             }
         }
 

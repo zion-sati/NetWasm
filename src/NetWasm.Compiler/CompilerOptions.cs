@@ -56,6 +56,10 @@ public sealed record CompilerOptions(
 
     public ImmutableArray<CompilationReferenceOrigin> ReferenceOrigins { get; init; } = [];
 
+    // The JavaScript host answers every call about a file at once, so CoreLib leaves out the code that waits for a later
+    // answer. A module whose host may have other files, or is not known, needs that code.
+    public bool HostFilesAnswerAtOnce { get; init; }
+
     // The collector the program runs with, which decides what its code does around a store of a reference.
     // None is the runtime's default collector, which asks nothing of compiled code.
     public RuntimeCollector? Collector { get; init; }
@@ -106,6 +110,10 @@ public sealed record CompilerOptions(
     // Qualification: dispatch sites whose receivers the receiver flow analysis follows precisely check each receiver
     // against its set and fail fast outside it (RECEIVER_TYPE_FLOW_DESIGN.md, step B). Dispatch is unchanged.
     public bool ReceiverFlowAudit { get; init; }
+
+    // Qualification: code that no value the value set analysis found lets run stays and fails fast where it starts
+    // (VALUE_SET_REACHABILITY_DESIGN.md, 5.3). O0, which follows no values, checks nothing.
+    public bool ValueSetAudit { get; init; }
 
     // The least severe entries the diagnostic log keeps. Trace, the most detailed (an entry for each emitted
     // function and each method's metrics), is left out unless asked for: it is nearly all of a large program's log.

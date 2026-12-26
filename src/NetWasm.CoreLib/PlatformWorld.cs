@@ -39,5 +39,10 @@ namespace System.Runtime.InteropServices
         // a task through a JavaScript promise the program awaits.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool HasHostEventLoop() => true;
+
+        // True for a module a JavaScript host runs, unless the build knows that the host's own files, which answer at
+        // once, are the only ones the program can use. A host with others may answer after the call.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool HostFilesCanComeLater() => true;
     }
 }

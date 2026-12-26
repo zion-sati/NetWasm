@@ -39,10 +39,7 @@ internal sealed class DelegateAdapterFieldsEmitter(
             WasmOpcodes.LocalGet,
             WasmInstructionOperand.Unsigned(
                 (uint)request.Instruction.Context.ObjectTemporary)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(
-                request.FunctionIndices.Resolve(plan.Target))));
+        code.Write(WasmInstruction.Constant(request.FunctionIndices.Resolve(new FunctionAddress(plan.Target)), wide: false));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Store,
             WasmInstructionOperand.Memory(

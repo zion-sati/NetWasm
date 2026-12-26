@@ -55,19 +55,6 @@ namespace System.Linq.Expressions
             return IsSupportedInterpreterNonNullableValue(type);
         }
 
-        internal static bool IsSupportedInterpreterEqualityOperand(Type type)
-        {
-            if (!IsSupportedInterpreterValue(type))
-            {
-                return false;
-            }
-
-            Type operandType = type.IsNullable
-                ? Nullable.GetUnderlyingType(type)!
-                : type;
-            return !operandType.IsEnum;
-        }
-
         internal static bool IsSupportedInterpreterNonNullableValue(Type type)
         {
             if (!type.IsValueType)
@@ -178,33 +165,24 @@ namespace System.Linq.Expressions
                     throw new NotSupportedException(
                         "By-reference member arguments are not implemented.");
                 }
-                if (!AreReferenceAssignable(
-                        parameterType,
-                        arguments[index].Type) &&
-                    !TryQuote(parameterType, ref arguments[index]))
+                if (!AreReferenceAssignable(parameterType, arguments[index].Type))
                 {
-                    throw new ArgumentException(
-                        "An argument expression does not match the member signature.",
-                        parameterName);
+                    arguments[index] = QuoteLambda(parameterType, arguments[index]) ??
+                        throw new ArgumentException(
+                            "An argument expression does not match the member signature.",
+                            parameterName);
                 }
             }
         }
 
-        internal static bool TryQuote(
-            Type destination,
-            ref Expression expression)
-        {
-            if (expression is LambdaExpression lambda &&
-                (destination.SemanticTypeId ==
-                    typeof(LambdaExpression).SemanticTypeId ||
-                    destination.SemanticTypeId ==
-                    lambda.PublicType.SemanticTypeId))
-            {
-                expression = Expression.Quote(expression);
-                return true;
-            }
-            return false;
-        }
+        // The lambda quoted, where the destination takes its expression, or null. By value, as the compiler follows which
+        // expressions a value may be, and a program that nests no lambda then keeps no quoting.
+        internal static UnaryExpression? QuoteLambda(Type destination, Expression expression) =>
+            expression is LambdaExpression lambda &&
+                (destination.SemanticTypeId == typeof(LambdaExpression).SemanticTypeId ||
+                    destination.SemanticTypeId == lambda.PublicType.SemanticTypeId)
+                ? Expression.Quote(lambda)
+                : null;
 
         internal static bool SameExpressions(
             ReadOnlyCollection<Expression> current,

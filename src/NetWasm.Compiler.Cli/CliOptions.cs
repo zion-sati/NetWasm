@@ -73,8 +73,8 @@ internal sealed record CompileCliOptions(
         "out", "reference", "r", "metadatareference", "originalcontract", "referenceorigin", "target", "entry", "export", "platform", "optimize", "pathmap", "source", "interopmanifest", "runtimelayout", "compilermetadata",
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
         "nativelibrary", "nativearchive", "callreplacements", "linkednativeonly", "missingapierror", "javascriptinteroperror",
-        "receiverflowaudit", "hotreloadassembly", "featureswitch", "runtimeproperty", "barebones",
-        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "structureddiagnostics",
+        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "featureswitch", "runtimeproperty", "barebones",
+        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "structureddiagnostics",
         "compiledunits", "verifycompiledunits", "codesplitting", "relaxedsimd", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
         "wasmtoolsmodule", "managedloopinvariantfieldhoisting", "managedstaticdataviewelimination",
@@ -92,7 +92,7 @@ internal sealed record CompileCliOptions(
         "managedunwrittenstaticfieldfolding", "managedconditionalselects", "managedbyrefnullcheckelimination",
         "managedknownargumentspecialization", "manageddeadloopdeletion", "managedtailrecursionelimination",
         "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding", "startupsnapshot",
-        "managedconditionalloopvectorization",
+        "managedconditionalloopvectorization", "manageduntakenbranchelimination",
         "managedcheckedmode",
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -133,6 +133,9 @@ internal sealed record CompileCliOptions(
     public bool Barebones { get; init; }
     // -receiverflowaudit+: precise dispatch sites check their receivers against the receiver flow analysis's sets.
     public bool ReceiverFlowAudit { get; init; }
+
+    // -valuesetaudit+: code no value was found to run fails where it starts.
+    public bool ValueSetAudit { get; init; }
     // -hotreloadassembly:name: an assembly whose methods a patch may replace in the running program.
     public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
     // -nativearchive:library=path: a native archive the program links, for its library.
@@ -147,6 +150,7 @@ internal sealed record CompileCliOptions(
     public string? DiagnosticLog { get; init; }
     public LogLevel? DiagnosticLogLevel { get; init; }
     public bool UseJavaScriptExportBoundary { get; init; }
+    public bool HostFilesAnswerAtOnce { get; init; }
     public bool StructuredDiagnostics { get; init; }
     // Keep and reuse compiled units in the intermediate directory; on by default.
     // Absent: on at O0 (and no optimization), off at the optimizing levels.
@@ -211,6 +215,7 @@ internal sealed record CompileCliOptions(
     public string? ManagedStaticPreinitialization { get; init; }
     public string? ManagedConstantMathFolding { get; init; }
     public string? ManagedConditionalLoopVectorization { get; init; }
+    public string? ManagedUntakenBranchElimination { get; init; }
     public string? ManagedCheckedMode { get; init; }
 
     public string? StartupSnapshot { get; init; }
@@ -275,6 +280,7 @@ internal sealed record CompileCliOptions(
             JavaScriptInteropError = options.Toggle("javascriptinteroperror"),
             Barebones = options.Toggle("barebones"),
             ReceiverFlowAudit = options.Toggle("receiverflowaudit"),
+            ValueSetAudit = options.Toggle("valuesetaudit"),
             HotReloadAssemblies = options.Many("hotreloadassembly"),
             NativeArchives = ParseNativeArchives(options.Many("nativearchive")),
             CallReplacements = options.Single("callreplacements"),
@@ -284,6 +290,7 @@ internal sealed record CompileCliOptions(
             DiagnosticLog = options.Single("diagnosticlog"),
             DiagnosticLogLevel = ParseLogLevel(options.Single("diagnosticloglevel")),
             UseJavaScriptExportBoundary = options.Toggle("jsexportboundary"),
+            HostFilesAnswerAtOnce = options.Toggle("hostfilesatonce"),
             StructuredDiagnostics = options.Toggle("structureddiagnostics"),
             CompiledUnits = options.Toggle("compiledunits", absent: null),
             VerifyCompiledUnits = options.Toggle("verifycompiledunits"),
@@ -343,6 +350,7 @@ internal sealed record CompileCliOptions(
             ManagedConstantMathFolding = options.Single("managedconstantmathfolding"),
             StartupSnapshot = options.Single("startupsnapshot"),
             ManagedConditionalLoopVectorization = options.Single("managedconditionalloopvectorization"),
+            ManagedUntakenBranchElimination = options.Single("manageduntakenbranchelimination"),
             ManagedCheckedMode = options.Single("managedcheckedmode"),
         };
     }

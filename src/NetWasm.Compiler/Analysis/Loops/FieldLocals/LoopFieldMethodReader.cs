@@ -17,14 +17,14 @@ internal sealed class LoopFieldMethodReader(
     ITypedStackValidator stacks,
     IHandlerInstructionFinder handlers,
     IStructFieldUseReader uses,
-    IKeptAddressFinder kept,
+    IPassedAddressResolver passed,
     IEarliestReturnFinder returns) : ILoopFieldMethodReader
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IHandlerInstructionFinder _handlers = handlers ?? throw new ArgumentNullException(nameof(handlers));
     private readonly IStructFieldUseReader _uses = uses ?? throw new ArgumentNullException(nameof(uses));
-    private readonly IKeptAddressFinder _kept = kept ?? throw new ArgumentNullException(nameof(kept));
+    private readonly IPassedAddressResolver _passed = passed ?? throw new ArgumentNullException(nameof(passed));
     private readonly IEarliestReturnFinder _returns = returns ?? throw new ArgumentNullException(nameof(returns));
 
     public LoopFieldMethod? Read(CilMethodBody body, MethodBranchLayout layout, IReadOnlyList<RoslynLoop> loops)
@@ -43,14 +43,16 @@ internal sealed class LoopFieldMethodReader(
             .Distinct()
             .ToDictionary(static local => local, local => body.LocalSignatureTypes[local]);
         if (addressed.Count == 0) return null;
-        var uses = _uses.Read(body, CilOperation.LoadLocalAddress, addressed);
+        ImmutableArray<StructFieldUse> uses = [.. _uses.Read(body, CilOperation.LoadLocalAddress, addressed).Select(_passed.Resolve)];
         return new(
             body,
             layout,
+            loops,
             _handlers.Find(body),
             _stacks.Validate(_graphs.Build(body)).InstructionEntryStacks,
             uses.GroupBy(static use => use.Instruction).ToDictionary(static at => at.Key, static at => at.ToImmutableArray()),
-            uses.GroupBy(static use => use.Variable).ToDictionary(static of => of.Key, _kept.Find),
+            uses.GroupBy(static use => use.Variable).ToDictionary(static of => of.Key, static of => of
+                .Where(static use => use.Kind == StructFieldUseKind.Kept).Select(static use => use.Instruction).ToImmutableArray()),
             _returns.Find(layout, body.ExceptionRegions));
     }
 }

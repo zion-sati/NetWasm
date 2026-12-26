@@ -41,6 +41,10 @@ public static class NetWasmEmissionServiceCollectionExtensions
             NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileCommitter,
             NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileCommitter>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileRemover,
+            NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileRemover>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFilePieceReader>(static _ => new NetWasm.Compiler.Wasm.Units.UnitFilePieceReader(NetWasm.Compiler.Wasm.Units.UnitPlanRoom.PieceLength));
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitPlanSizePolicy, NetWasm.Compiler.Wasm.Units.UnitPlanMemoryPolicy>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitInputsLoader,
             NetWasm.Compiler.Wasm.Units.FileUnitInputsLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter,

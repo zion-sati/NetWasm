@@ -24,6 +24,8 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="../NetWasm.Testing.CompilerHost/NetWasm.Testing.CompilerHost.csproj"
                       ReferenceOutputAssembly="false" />
+    <Compile Include="../TestInfrastructure/Numbers.cs" Link="Numbers.cs" />
+    <Compile Include="../TestInfrastructure/WholeUnitAnswers.cs" Link="WholeUnitAnswers.cs" />
     <Compile Include="../TestInfrastructure/StructuredSequenceFixtures.cs" Link="StructuredSequenceFixtures.cs" />
     <Compile Include="../TestInfrastructure/NetWasmCompiler.cs" Link="NetWasmCompiler.cs" />
     <Compile Include="../TestInfrastructure/MethodSignatureModelFactories.cs" Link="MethodSignatureModelFactories.cs" />

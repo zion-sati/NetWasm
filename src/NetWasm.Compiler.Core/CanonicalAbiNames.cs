@@ -46,6 +46,10 @@ public static class CanonicalAbiNames
                 : function.FunctionName,
             target);
 
+    // An asynchronous function's callback-lifted start: its world key and version in full, for either target.
+    public static string AsyncExport(string interfaceName, string functionName) =>
+        interfaceName.Length == 0 ? $"[async-lift]{functionName}" : $"[async-lift]{interfaceName}#{functionName}";
+
     public static string PostReturn(
         CanonicalAbiFunction function,
         WasmTarget target) => $"{Export(function, target)}_post";

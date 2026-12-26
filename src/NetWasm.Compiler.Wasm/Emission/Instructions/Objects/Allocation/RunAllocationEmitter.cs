@@ -88,5 +88,5 @@ internal sealed class RunAllocationEmitter(
     }
 
     private static void EmitTypeId(IWasmInstructionWriter code, ObjectLayout layout) =>
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(layout.TypeId)));
+        code.Write(WasmInstruction.Constant(layout.TypeId, wide: false));
 }

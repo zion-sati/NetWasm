@@ -8,6 +8,7 @@ using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.ModuleEmission;
@@ -16,30 +17,46 @@ internal sealed class EmittedUnitCommitter(
     IUnitStoreCommitter stores,
     IAnalysisStepRecorder steps,
     IKeptLayoutReader kept,
-    IPatchableInstanceReader instances) : IEmittedUnitCommitter
+    IPatchableInstanceReader instances,
+    IUnitPlanSizePolicy sizes,
+    IKeepObstacleReader obstacles) : IEmittedUnitCommitter
 {
     private readonly IUnitStoreCommitter _stores = stores ?? throw new ArgumentNullException(nameof(stores));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly IKeptLayoutReader _kept = kept ?? throw new ArgumentNullException(nameof(kept));
     private readonly IPatchableInstanceReader _instances = instances ?? throw new ArgumentNullException(nameof(instances));
+    private readonly IUnitPlanSizePolicy _sizes = sizes ?? throw new ArgumentNullException(nameof(sizes));
+    private readonly IKeepObstacleReader _obstacles = obstacles ?? throw new ArgumentNullException(nameof(obstacles));
 
     public void Commit(CompiledUnitState? units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers)
     {
         ArgumentNullException.ThrowIfNull(program);
+        if (units is null) return;
+        try
+        {
+            Keep(units, module, layouts, program, numbers);
+        }
+        catch (Exception exception) when (_obstacles.Read(exception) is { } obstacle)
+        {
+            units.KeepObstacle = obstacle;
+        }
+    }
+
+    private void Keep(CompiledUnitState units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers)
+    {
         if (units is { Directory: { } directory, Change: { } change })
             _steps.Record("emission unit commit", () => _stores.Commit(directory, change));
-        if (units is { FunctionIndices: { } functions, Target: { } target })
+        if (units is not { FunctionIndices: { } functions, Target: { } target }) return;
+        // A program that takes no edits is never kept running.
+        var takesEdits = units.PatchableAssemblies.Count != 0;
+        _steps.Record("emission plans", () => units.Kept = new UnitKeptCompile(module, functions, UnitPlanCodec.Encode(target, layouts, ProgramFacts(program) with
         {
-            units.Kept = new UnitKeptCompile(module, functions, UnitPlanCodec.Encode(target, layouts, ProgramFacts(program) with
-            {
-                PatchableInstances = _instances.Read(program, units.PatchableAssemblies),
-                // A program that takes no edits is never kept running.
-                RuntimeTypes = units.PatchableAssemblies.Count != 0 ? [.. program.RuntimeTypes] : [],
-                CallableMethods = units.PatchableAssemblies.Count != 0
-                    ? [.. program.CallableMethods.OrderBy(static method => method.Key, StringComparer.Ordinal).Select(static method => UnitMethodInstanceCodec.Encode(method.Value))]
-                    : [],
-            }, units.PatchableAssemblies.Count != 0 ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers), []);
-        }
+            PatchableInstances = _instances.Read(program, units.PatchableAssemblies),
+            RuntimeTypes = takesEdits ? [.. program.RuntimeTypes] : [],
+            CallableMethods = takesEdits
+                ? [.. program.CallableMethods.OrderBy(static method => method.Key, StringComparer.Ordinal).Select(static method => UnitMethodInstanceCodec.Encode(method.Value))]
+                : [],
+        }, takesEdits ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers, _sizes), []));
     }
 
     // What a later compile's early cutoff derives an edited method's own facts from.

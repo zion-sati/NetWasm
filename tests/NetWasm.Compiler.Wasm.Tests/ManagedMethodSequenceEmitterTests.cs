@@ -113,7 +113,7 @@ public sealed class ManagedMethodSequenceEmitterTests
 
         AsEmitter(CreateEmitter(blocks, locations: locations)).Emit(
             new RecordingInstructionWriter(), method, StructuredSequence.Empty,
-            CreateMethodEmissionContext() with { StackTraceMethodId = 9 }, target,
+            CreateMethodEmissionContext() with { StackTraceMethod = new(default, null, new(ProgramNumberKind.TracedMethod, 9)) }, target,
             CreateFunctionIndexResolver(program));
 
         Assert.Equal((9, expectedSymbol), locations.Updates[0]);
@@ -696,9 +696,9 @@ public sealed class ManagedMethodSequenceEmitterTests
 
         public void Update(
             IWasmInstructionWriter code,
-            int methodId,
-            int symbolId,
+            ProgramNumber methodId,
+            ProgramNumber symbolId,
             RuntimeImportSelection runtimeImportSelection)
-            => Updates.Add((methodId, symbolId));
+            => Updates.Add((methodId.Value, symbolId.Value));
     }
 }

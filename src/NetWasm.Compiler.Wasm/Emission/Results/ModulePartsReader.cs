@@ -33,6 +33,8 @@ internal sealed class ModulePartsReader(IWasmFunctionSymbolBuilder symbols) : IM
             .ToImmutableDictionary(StringComparer.Ordinal), data.DataSegments, data.Placements, data.NextAddress)
         {
             StartFunctions = Defined(RuntimeInitializerFunctionAppender.IsStartFunction),
+            EntryFunctions = Defined(static name =>
+                RuntimeFunctionAppender.IsProcessEntry(name) || RuntimeInitializerFunctionAppender.RunsModuleInitializers(name)),
             RuntimeDispatchers = Defined(static name => name is RuntimeAbi.ManagedFilterDispatcher or RuntimeAbi.ManagedFinalizerDispatcher),
             Filters = data.Filters,
             StackTraces = plan.StackTraceMethods.Symbols.IsEmpty ? null : plan.StackTraceMethods.Numbers ?? Numbers(plan.StackTraceMethods),

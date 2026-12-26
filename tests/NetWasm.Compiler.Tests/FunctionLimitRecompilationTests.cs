@@ -95,7 +95,7 @@ public sealed class FunctionLimitRecompilationTests
     private static CompilationResult Compile(TestAssets assets, string assembly, WasmFunctionLimits limits)
     {
         using var services = new ServiceCollection().AddSingleton(limits).AddNetWasmCompiler().BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(new CompilerOptions(
+        return NetWasmCompiler.Compile(services, new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: WasmTarget.Wasm32, Optimization: FinalWasmOptimization.O3));
     }

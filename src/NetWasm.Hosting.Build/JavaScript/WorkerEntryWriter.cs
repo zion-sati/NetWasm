@@ -38,6 +38,9 @@ public sealed record WorkerHostEntryRequest(
 {
     /// <summary>Whether the program of a generated host uses files, which the page may then mount.</summary>
     public bool FileMounts { get; init; }
+
+    /// <summary>Whether it is the host of a hot-reload build, whose program takes edits while it runs.</summary>
+    public bool HotReload { get; init; }
 }
 
 public sealed record WorkerClientEntryRequest(
@@ -76,7 +79,9 @@ public sealed class WorkerEntryWriter : IWorkerEntryWriter
             new JavaScriptExportValidator(
                 JavaScriptExportReservedNames.Worker,
                 new WorkerUnsupportedJavaScriptExportDescriber()),
-            new GeneratedWorkerHostWriter(),
+            new WorkerHostSourceWriter(
+                new GeneratedWorkerHostWriter("host-worker-browser.mjs"),
+                new GeneratedWorkerHostWriter("host-worker-hot-reload.mjs")),
             new GeneratedWorkerClientWriter(
                 new WorkerFactoryWriter(new ListedWorkerFactoryWriter(new HostFileListWriter()), new LatestWorkerFactoryWriter())))
     {

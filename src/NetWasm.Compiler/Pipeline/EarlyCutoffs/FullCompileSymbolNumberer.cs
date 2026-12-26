@@ -32,12 +32,12 @@ internal sealed class FullCompileSymbolNumberer : ISymbolNumberer
                 .Select(pair => new StackTraceConstructedMethod(pair.Key, numbering.ConstructedDefinitions[pair.Key]))],
             request.Locations);
         if (StackTraceSymbolTable.Fingerprint(table.Symbols, table.LocationSymbols) != numbering.Table) return Changed();
-        var locations = ImmutableDictionary.CreateBuilder<int, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();
+        var locations = ImmutableDictionary.CreateBuilder<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();
         foreach (var method in request.Edited)
         {
             if (!numbering.DirectMethodIds.TryGetValue(method, out var id)) continue;
             var found = table.LocationSymbols.TryGetValue(id, out var symbolsOf);
-            locations[id] = new(found, symbolsOf);
+            locations[new(method, null, new(ProgramNumberKind.TracedMethod, id))] = new(found, symbolsOf);
         }
         return new EarlyCutoffStackTraces(table.Symbols, locations.ToImmutable());
     }

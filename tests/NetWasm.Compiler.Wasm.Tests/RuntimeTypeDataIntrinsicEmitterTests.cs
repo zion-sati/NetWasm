@@ -3,9 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -39,12 +42,12 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
             {
                 Instruction = request.Instruction with
                 {
-                    Target = request.Instruction.Target with { FinalizableTypeIds = Lookups.Of(ImmutableHashSet.Create(32)) },
+                    Target = request.Instruction.Target with { FinalizableTypes = Lookups.Of<NumberedType>(new HashSet<NumberedType> { new(finalizable, Numbers.Type(32)) }) },
                 },
             },
         };
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new AllocateUninitializedObjectIntrinsicEmitter(
-            new Source([plain, finalizable], []), layouts, imports, roots, addresses, exceptions, new KeyedDispatchEmitter()));
+            new Source([plain, finalizable], []), layouts, imports, roots, addresses, exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var writer = new RecordingInstructionWriter();
 
         emitter.Emit(request, writer);
@@ -73,7 +76,7 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
         var addresses = new RecordingAddresses();
         var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.StructMarshallingData, [CliValueKind.I4]);
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new StructMarshallingDataIntrinsicEmitter(
-            new Source([], [new(point, 41, 1000), new(mixed, 42, 2000)]), addresses, new KeyedDispatchEmitter()));
+            new Source([], [new(point, 41, 1000), new(mixed, 42, 2000)]), addresses, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var writer = new RecordingInstructionWriter();
 
         emitter.Emit(request, writer);
@@ -105,7 +108,7 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
                 new(point, 41, 1000) { Constructor = Constructor(point), PayloadOffset = 8 },
                 new(formatted, 42, 2000) { Constructor = Constructor(formatted) },
                 new(bare, 43, 3000),
-            ]), addresses, new KeyedDispatchEmitter()));
+            ]), addresses, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var writer = new RecordingInstructionWriter();
 
         emitter.Emit(request, writer);
@@ -117,8 +120,8 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
         Assert.Equal([100 + 41, 100 + 42], code.Where(i => i.Opcode == WasmOpcodes.Call).Select(i => (int)i.Operand.UnsignedValue));
         Assert.Equal(2, code.Count(i => i.Opcode == WasmOpcodes.LocalGet &&
             i.Operand.UnsignedValue == (uint)request.Local(1, CliValueKind.ManagedReference)));
-        Assert.Throws<ArgumentNullException>(() => new StructMarshallingConstructIntrinsicEmitter(null!, addresses, new KeyedDispatchEmitter()));
-        Assert.Throws<ArgumentNullException>(() => new StructMarshallingConstructIntrinsicEmitter(new Source([], []), null!, new KeyedDispatchEmitter()));
+        Assert.Throws<ArgumentNullException>(() => new StructMarshallingConstructIntrinsicEmitter(null!, addresses, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
+        Assert.Throws<ArgumentNullException>(() => new StructMarshallingConstructIntrinsicEmitter(new Source([], []), null!, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         Assert.Throws<ArgumentNullException>(() => new StructMarshallingConstructIntrinsicEmitter(new Source([], []), addresses, null!));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, writer));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(request, null!));
@@ -138,6 +141,8 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
         public int Resolve(EntityKey method) => 0;
         public int Resolve(string method) => 0;
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
         public int Resolve(InteropImportKey import) => 0;
         public int Resolve(MethodInstanceModel method) => method.DeclaringType.FullName == "Fixtures.Point" ? 141 : 142;
     }
@@ -155,8 +160,8 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => objects[type];
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout) => objects.TryGetValue(type, out layout);
         public ObjectLayout GetObjectLayout(EntityKey type) => throw new NotSupportedException();
-        public int StringTypeId => 13;
-        public int TypeTypeId => 14;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 13);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 14);
     }
 
     private sealed class RecordingRoots : IRootPublicationEmitter
@@ -172,6 +177,8 @@ public sealed class RuntimeTypeDataIntrinsicEmitterTests
 
     private sealed class RecordingAddresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public List<AddressOperation> Operations { get; } = [];
 

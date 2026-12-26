@@ -23,7 +23,7 @@ public sealed class BuiltWithoutILBaseTypesTests
     {
         var types = new Types();
         var chains = new Chains();
-        var built = new BuiltWithoutILBaseTypes(types, chains, chains);
+        var built = new BuiltWithoutILBaseTypes(BuiltWithoutILBaseTypes.EveryName, types, chains, chains);
         Assert.True(built.Contains(Shared));
         Assert.True(built.Contains(Root));
         // Every name of both lists is asked for in turn, on the first question, and each one's type is in.
@@ -38,6 +38,16 @@ public sealed class BuiltWithoutILBaseTypesTests
         var asked = types.Asked.Count;
         Assert.True(built.Contains(Shared));
         Assert.Equal(asked, types.Asked.Count);
+    }
+
+    // A barebones library need not declare tasks or delegates: only the string is asked for.
+    [Fact]
+    public void ABarebonesProgramHasOnlyStrings()
+    {
+        var types = new Types();
+        var chains = new Chains();
+        Assert.True(new BuiltWithoutILBaseTypes(BuiltWithoutILBaseTypes.BarebonesNames, types, chains, chains).Contains(Shared));
+        Assert.Equal(["System.String"], types.Asked);
     }
 
     // Each new name's type gets the next token; a name asked again gets its own again.

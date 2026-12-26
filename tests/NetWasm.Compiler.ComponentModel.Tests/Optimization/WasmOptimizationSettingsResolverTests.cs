@@ -203,6 +203,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? ConditionalLoopVectorizationPolicy.Disabled
             : ConditionalLoopVectorizationPolicy.OneCondition;
 
+    private static UntakenBranchEliminationPolicy UntakenBranchElimination(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? UntakenBranchEliminationPolicy.Disabled
+            : UntakenBranchEliminationPolicy.WholeProgram;
+
     private static PureCallReusePolicy PureCallReuse(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? PureCallReusePolicy.Disabled
@@ -267,8 +272,8 @@ public sealed class WasmOptimizationSettingsResolverTests
 
     // The type an edit adds may be the one that brings object's calls to a threshold, which must not rewrite them all.
     [Fact]
-    public void AnOpenProgramSharesNoObjectDispatchByItsTargetCount() =>
-        Assert.Equal(ObjectDispatchPolicy.Unshared, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())
+    public void AnOpenProgramSharesObjectDispatchAtAnyTargetCount() =>
+        Assert.Equal(ObjectDispatchPolicy.AlwaysShared, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())
             .Resolve(FinalWasmOptimization.O0, new() { ProgramTypes = ProgramTypesPolicy.Open }).ObjectDispatch);
 
     // Every preset dispatches every virtual call by receiver flow, so every level reaches the same host imports; the
@@ -356,6 +361,10 @@ public sealed class WasmOptimizationSettingsResolverTests
                 ? ManagedLoopVectorization.Enabled : ManagedLoopVectorization.Disabled));
             var conditionalLoops = resolver.Resolve(preset, new(ConditionalLoopVectorization: enabled
                 ? ManagedConditionalLoopVectorization.Enabled : ManagedConditionalLoopVectorization.Disabled));
+            var untakenBranches = resolver.Resolve(preset, new(UntakenBranchElimination: !enabled
+                ? ManagedUntakenBranchElimination.Disabled
+                // The dev loop refuses it (TheDevLoopRefusesUntakenBranchElimination).
+                : preset == FinalWasmOptimization.O0 ? ManagedUntakenBranchElimination.Auto : ManagedUntakenBranchElimination.Enabled));
             var pureCalls = resolver.Resolve(preset, new(PureCallReuse: enabled
                 ? ManagedPureCallReuse.Enabled : ManagedPureCallReuse.Disabled));
             var fieldLoads = resolver.Resolve(preset, new(FieldLoadReuse: enabled
@@ -507,6 +516,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             }, conditionalLoops);
             Assert.Equal(baseline with
             {
+                UntakenBranchElimination = enabled && preset != FinalWasmOptimization.O0
+                    ? UntakenBranchEliminationPolicy.WholeProgram : UntakenBranchEliminationPolicy.Disabled,
+            }, untakenBranches);
+            Assert.Equal(baseline with
+            {
                 PureCallReuse = enabled
                     ? PureCallReusePolicy.RepeatedArguments : PureCallReusePolicy.Disabled,
             }, pureCalls);
@@ -625,6 +639,8 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(ConditionalLoopVectorization: (ManagedConditionalLoopVectorization)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(UntakenBranchElimination: (ManagedUntakenBranchElimination)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(PureCallReuse: (ManagedPureCallReuse)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(FieldLoadReuse: (ManagedFieldLoadReuse)255)));
@@ -739,6 +755,7 @@ public sealed class WasmOptimizationSettingsResolverTests
                 ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
                 LoopVectorization: ManagedLoopVectorization.Disabled,
                 ConditionalLoopVectorization: ManagedConditionalLoopVectorization.Disabled,
+                UntakenBranchElimination: ManagedUntakenBranchElimination.Disabled,
                 PureCallReuse: ManagedPureCallReuse.Disabled,
                 FieldLoadReuse: ManagedFieldLoadReuse.Disabled,
                 ConditionalStoreMerging: ManagedConditionalStoreMerging.Disabled,
@@ -865,7 +882,8 @@ public sealed class WasmOptimizationSettingsResolverTests
             StaticPreinitialization: StaticPreinitialization(preset),
             ConstantMathFolding: ConstantMathFolding(preset),
             StartupSnapshot: StartupSnapshot(preset),
-            ConditionalLoopVectorization: ConditionalLoopVectorization(preset));
+            ConditionalLoopVectorization: ConditionalLoopVectorization(preset),
+            UntakenBranchElimination: UntakenBranchElimination(preset));
         var actual = resolver.Resolve(preset);
         Assert.Equal(expected, actual);
         Assert.Equal(preset, actual.BackendPreset);
@@ -907,6 +925,19 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Contains("startup snapshot", error.Diagnostic.Message, StringComparison.Ordinal);
         Assert.Equal(StartupSnapshotPolicy.Disabled,
             Create().Resolve(preset, new(StartupSnapshot: ManagedStartupSnapshot.Disabled)).StartupSnapshot);
+    }
+
+    // The dev loop compiles an edited method alone, so it cannot follow the whole program's values.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    public void TheDevLoopRefusesUntakenBranchElimination(FinalWasmOptimization preset)
+    {
+        var error = Assert.Throws<CompilerException>(() =>
+            Create().Resolve(preset, new(UntakenBranchElimination: ManagedUntakenBranchElimination.Enabled)));
+
+        Assert.Equal(DiagnosticCode.ComponentContract, error.Diagnostic.Code);
+        Assert.Contains("NetWasmManagedUntakenBranchElimination", error.Diagnostic.Message, StringComparison.Ordinal);
     }
 
     // The settings follow the mode the resolver is given, not the level's name.
@@ -1117,7 +1148,8 @@ public sealed class WasmOptimizationSettingsResolverTests
                     StaticPreinitialization: StaticPreinitialization(preset),
                     ConstantMathFolding: ConstantMathFolding(preset),
                     StartupSnapshot: StartupSnapshot(preset),
-                    ConditionalLoopVectorization: ConditionalLoopVectorization(preset)),
+                    ConditionalLoopVectorization: ConditionalLoopVectorization(preset),
+                    UntakenBranchElimination: UntakenBranchElimination(preset)),
                 resolver.Resolve(preset, new(hint)));
         }
     }

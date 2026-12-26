@@ -86,6 +86,7 @@ public sealed record WasmOptimizationOverrides(
     ManagedConstantMathFolding ConstantMathFolding = ManagedConstantMathFolding.Auto,
     ManagedStartupSnapshot StartupSnapshot = ManagedStartupSnapshot.Auto,
     ManagedConditionalLoopVectorization ConditionalLoopVectorization = ManagedConditionalLoopVectorization.Auto,
+    ManagedUntakenBranchElimination UntakenBranchElimination = ManagedUntakenBranchElimination.Auto,
     ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
     // Lowers the vector operations whose contract lets the result depend on the hardware to relaxed SIMD. Opt-in: the
     // output then runs only on engines with relaxed SIMD, and those results may differ between them.

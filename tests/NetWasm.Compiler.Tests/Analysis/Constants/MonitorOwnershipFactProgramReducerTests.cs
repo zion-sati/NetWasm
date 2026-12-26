@@ -99,7 +99,7 @@ public sealed class MonitorOwnershipFactProgramReducerTests
     [InlineData(false, true)]
     public void AHeldAnswerDecidesAndAFoldIsRecorded(bool observed, bool folds)
     {
-        var facts = new ProgramFactRecorder(new ProgramFactAnswers(observed, ContextsMayChange: true, []));
+        var facts = new ProgramFactRecorder(new ProgramFactAnswers(observed, ContextsMayChange: true, MembersMayChangeStructs: true, []));
 
         var changes = new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), new CountingSpecializer(), facts)
             .Reduce(Program(Asking()), ReachabilityRoots.Empty);

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
@@ -15,11 +16,11 @@ public sealed class UnitFingerprintTests
     [Fact]
     public void EqualContentFingerprintsEquallyAndAnyFieldChangesIt()
     {
-        var layout = new ObjectLayout(7, 24, [8, 16]) { LastSubtypeId = 9 };
+        var layout = new ObjectLayout(7, 24, [8, 16]) { LastSubtypeId = Numbers.LastSubtype(9) };
 
         Assert.Equal(Of(layout), Of(layout with { ReferenceOffsets = [8, 16] }));
-        Assert.NotEqual(Of(layout), Of(layout with { TypeId = 8 }));
-        Assert.NotEqual(Of(layout), Of(layout with { LastSubtypeId = 10 }));
+        Assert.NotEqual(Of(layout), Of(layout with { TypeId = Numbers.Type(8) }));
+        Assert.NotEqual(Of(layout), Of(layout with { LastSubtypeId = Numbers.LastSubtype(10) }));
         Assert.NotEqual(Of(layout), Of(layout with { Size = 32 }));
         Assert.NotEqual(Of(layout), Of(layout with { ReferenceOffsets = [8] }));
     }
@@ -237,10 +238,10 @@ public sealed class UnitFingerprintTests
         return builder.Finish();
     }
 
-    private static UnitFingerprint Of(ObjectLayout layout)
+    private static UnitAnswer Of(ObjectLayout layout)
     {
         var builder = new UnitFingerprintBuilder();
         builder.Add(layout);
-        return builder.Finish();
+        return builder.Answer();
     }
 }

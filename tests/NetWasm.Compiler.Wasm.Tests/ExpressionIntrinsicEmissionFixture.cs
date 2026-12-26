@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
@@ -112,13 +113,13 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
             Enumerable.Repeat(CliValueKind.ManagedReference, count), maxStack: count);
         var instruction = original with
         {
-            Target = original.Target with
+            Target = original.Target.With(new()
             {
                 ObjectArrayDelegateAdapters = adapter is null
                     ? ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty
                     : ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty.Add(factory.CanonicalName, adapter),
                 MemberExecution = members ?? MemberExecutionPlan.Empty,
-            },
+            }),
         };
         return new(new CallEmissionRequest(instruction, factory, 0, count), intrinsic, null, Target, Functions);
     }
@@ -174,6 +175,9 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
 
+        public ProgramNumber Resolve(FunctionAddress address) =>
+            new(ProgramNumberKind.TableSlot, Resolve(address.Method));
+
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 
         public List<MethodInstanceModel> Methods { get; } = [];
@@ -219,8 +223,12 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
 
     public sealed class ScalarLayouts(bool memory64) : IValueLayoutProvider, IInstanceFieldLayoutProvider
     {
+        // The sizes of the structs a test gives one, aligned to 8 bytes; any other struct has 4.
+        public Dictionary<CliTypeIdentity, int> Sizes { get; } = [];
+
         public ValueLayout GetValueLayout(CliTypeIdentity type)
         {
+            if (Sizes.TryGetValue(type, out var given)) return new(type, given, 8, []);
             var size = type.CanonicalName switch
             {
                 "primitive:bool" or "primitive:i1" or "primitive:u1" => 1,

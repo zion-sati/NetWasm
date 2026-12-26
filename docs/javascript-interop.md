@@ -219,7 +219,7 @@ export const { now, getResolution } = systemClock;
 
 That package's clocks, random numbers, output and HTTP client work in a NetWasm
 app. Its client needs its `types` too, as `wasi:http/types`. Its files do not
-work: they answer later, and C# needs an answer [at once](#serve-files).
+work there; [serve your own](#serve-files) instead.
 
 TypeScript can check your module against them. The build writes the types to
 `obj/netwasm-wasi.d.ts`; add that file to `include` in your `tsconfig.json`, and
@@ -254,8 +254,9 @@ export async function writeViaStream(data) {
 - An interface is yours as a whole. If the program calls a function your module
   lacks, the build stops and names it; for a `HostSupplied` module, `open()`
   fails and names it.
-- Return the value, not a promise: C# waits for it. Only `waitFor` and `send`
-  may return a promise. If C# cancels the wait, the promise is ignored.
+- Return the value, not a promise: C# waits for it. Only `waitFor`, `send` and
+  [some methods of files](#serve-files) may return a promise. If C# cancels the
+  wait, the promise is ignored.
 - If a function throws, or returns a value of another type, the instance ends:
   C# stopped in the middle of its work. The call into C# fails with a
   `NetWasmHostError` whose `cause` is your error, and `failure` settles with it.
@@ -315,16 +316,55 @@ for `File.Delete`, and so on.
   becomes a `FileNotFoundException`, `{ tag: "access" }` an
   `UnauthorizedAccessException`. An error without one, such as that of a method
   you left out, is a mistake and ends the instance.
-- Every method answers at once, with contents in an array or another iterable. C#
-  waits for its files, also in `File.ReadAllTextAsync`, and cannot in a JavaScript
-  host: a promise or a `ReadableStream` throws `PlatformNotSupportedException` in
-  C#. Load what a database holds before you call `open()`, and save it after the write.
+- `openAt`, `stat` and `statAt` may return a promise, for C# that uses `File`'s
+  async methods. See [Files that come later](#files-that-come-later).
+- Every other method answers at once, with contents in an array or another
+  iterable. A promise or a `ReadableStream` throws `PlatformNotSupportedException`
+  in C#.
 - `writeViaStream` is called when C# has written everything, and gets it all:
   use `for` or `for await`. It may keep the bytes.
 - C# lets go of a file by calling `[Symbol.dispose]()`, if it has that method.
   The session does so for those still open when it closes.
 - `mount()` is not there for such an app. Its own files, such as the names of
   its types, stay with the host.
+
+##### Files that come later
+
+A store that has to look for a file first, such as a database, returns a promise
+from `openAt`. `File`'s async methods wait for it, and other C# runs meanwhile:
+
+```csharp
+string notes = await File.ReadAllTextAsync("/notes.txt", cancellationToken);
+```
+
+- These methods wait: `ReadAllTextAsync`, `ReadAllBytesAsync`,
+  `ReadAllLinesAsync`, `ReadLinesAsync`, and those that write or append.
+- Everything else needs the file at once, as it does in .NET: `new FileStream`,
+  `File.OpenRead`, `File.Exists`, `Directory`. If the answer is a promise, they
+  throw `PlatformNotSupportedException`. So does an `async` method of C# that
+  calls them.
+- For a library that opens a path itself, load the bytes first:
+
+  ```csharp
+  byte[] font = await File.ReadAllBytesAsync("/fonts/text.ttf");
+  using var stream = new MemoryStream(font); // for the library
+  ```
+
+- `ReadAllBytesAsync` and `ReadLinesAsync` throw from the call when a file cannot
+  be opened, as in .NET. For a file that comes later, the task fails instead, or
+  the first line.
+- If C# cancels, it gets its `OperationCanceledException` at once. A descriptor that
+  your promise still brings is disposed.
+- This is for an app that JavaScript runs. In a WASI component each of these
+  methods blocks until its file is open, as in .NET.
+- An app that serves no `wasi:filesystem` interface uses the files of NetWasm's
+  host, which answer at once, so the build leaves out the code that waits. A
+  module that you compile with `nwc` itself has that code: 5 to 12 KB in a small
+  program that reads files this way. `nwc -hostfilesatonce+` leaves it out, for a
+  host that always answers at once.
+- If a host answers later for a file although the app was built without that
+  code, the call throws `PlatformNotSupportedException`, which names the
+  `NetWasmJavaScriptModule` item to add.
 
 #### Send HTTP requests yourself
 

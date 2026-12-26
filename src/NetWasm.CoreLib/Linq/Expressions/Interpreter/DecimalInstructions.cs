@@ -54,13 +54,9 @@ namespace System.Linq.Expressions.Interpreter
         }
     }
 
-    // A conversion to or from decimal; a null source converts to null for a nullable result and throws otherwise.
-    internal sealed class DecimalConvertInstruction(TypeCode from, TypeCode to, bool resultNullable) : Instruction
+    // A number's implicit conversion to decimal; a null source converts to null for a nullable result and throws otherwise.
+    internal sealed class NumberToDecimalInstruction(TypeCode from, bool resultNullable) : Instruction
     {
-        private readonly TypeCode _from = from;
-        private readonly TypeCode _to = to;
-        private readonly bool _resultNullable = resultNullable;
-
         internal override int ConsumedStack => 1;
 
         internal override int ProducedStack => 1;
@@ -70,14 +66,14 @@ namespace System.Linq.Expressions.Interpreter
             var value = frame.Pop();
             if (value is null)
             {
-                if (!_resultNullable)
+                if (!resultNullable)
                 {
                     throw new InvalidOperationException("Nullable object must have a value.");
                 }
                 frame.Push(null);
                 return 1;
             }
-            frame.Push(_from == _to ? value : DecimalOperators.Convert(value, _from, _to));
+            frame.Push(DecimalOperators.FromNumber(value, from));
             return 1;
         }
     }

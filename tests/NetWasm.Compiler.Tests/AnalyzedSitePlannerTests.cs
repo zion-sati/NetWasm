@@ -41,6 +41,8 @@ public sealed class AnalyzedSitePlannerTests
             resolver,
             new DispatchSiteTargetSelector(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
             new EmptyTypeTestPlanner(),
+            new SharedBodies(method),
+            new SharedObjectCallClassifier(new ObjectDispatchSharing(ObjectDispatchPolicy.AlwaysShared)),
             programTypes);
 
         var analyzed = planner.Plan(
@@ -56,6 +58,8 @@ public sealed class AnalyzedSitePlannerTests
         Assert.Equal([Admitted], sites["bb"].Targets.Select(target => target.ReceiverType));
         Assert.Equal([Admitted, Other], sites["ccc"].Targets.Select(target => target.ReceiverType));
         Assert.Equal(sites["bb"].Targets, sites["dddd"].Targets);
+        // As the closure marks them: a virtual call with no bound calls the declaration's shared body.
+        Assert.Equal(["a"], sites.Where(site => site.Value.SharesObjectDispatch).Select(site => site.Key));
         // A patch may add receivers to every site of a program open to more types.
         Assert.All(sites.Values, site => Assert.Equal(open, site.OpenReceivers));
         // The dispatch function of a program open to more types serves every receiver, whatever a site's bound.
@@ -88,6 +92,8 @@ public sealed class AnalyzedSitePlannerTests
             new CountingResolver(),
             new DispatchSiteTargetSelector(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
             new EmptyTypeTestPlanner(),
+            new SharedBodies(null),
+            new SharedObjectCallClassifier(new ObjectDispatchSharing(ObjectDispatchPolicy.AlwaysShared)),
             ProgramTypesPolicy.Open);
 
         var sites = planner.Plan(
@@ -95,6 +101,7 @@ public sealed class AnalyzedSitePlannerTests
             [Abstract]);
 
         Assert.Empty(sites.DispatchCallSites["a"].Targets);
+        Assert.False(sites.DispatchCallSites["a"].SharesObjectDispatch);
         Assert.Empty(sites.DeclarationTargets[method.CanonicalName]);
     }
 
@@ -130,6 +137,11 @@ public sealed class AnalyzedSitePlannerTests
             Calls++;
             return receiver == Abstract ? null : new DispatchTargetModel(receiver, declaration);
         }
+    }
+
+    private sealed class SharedBodies(MethodInstanceModel? body) : ISharedObjectDispatchResolver
+    {
+        public MethodInstanceModel? Resolve(MethodInstanceModel declaration) => body;
     }
 
     private sealed class EmptyTypeTestPlanner : ITypeTestPlanner

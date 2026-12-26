@@ -37,8 +37,7 @@ public sealed class CompilationMetricsIntegrationTests
             "Run",
             []);
 
-        var result = provider.GetRequiredService<INetWasmCompiler>()
-            .Compile(options);
+        var result = NetWasmCompiler.Compile(provider, options);
 
         Assert.NotEmpty(result.ApplicationModule);
     }
@@ -57,7 +56,7 @@ public sealed class CompilationMetricsIntegrationTests
             MetricsObserver = observer,
         };
 
-        var result = provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        var result = NetWasmCompiler.Compile(provider, options);
 
         Assert.NotEmpty(result.ApplicationModule);
         var report = Assert.Single(observer.Reports);
@@ -98,7 +97,7 @@ public sealed class CompilationMetricsIntegrationTests
         };
 
         Assert.ThrowsAny<Exception>(() =>
-            provider.GetRequiredService<INetWasmCompiler>().Compile(options));
+            NetWasmCompiler.Compile(provider, options));
 
         var report = Assert.Single(observer.Reports);
         Assert.Equal(CompilerMetricsOutcome.Failed, report.Outcome);
@@ -127,7 +126,7 @@ public sealed class CompilationMetricsIntegrationTests
         };
 
         Assert.Throws<OperationCanceledException>(() =>
-            provider.GetRequiredService<INetWasmCompiler>().Compile(options));
+            NetWasmCompiler.Compile(provider, options));
 
         var report = Assert.Single(observer.Reports);
         Assert.Equal(CompilerMetricsOutcome.Canceled, report.Outcome);
@@ -153,7 +152,7 @@ public sealed class CompilationMetricsIntegrationTests
         Assert.Same(
             failure,
             Assert.Throws<InvalidOperationException>(() =>
-                provider.GetRequiredService<INetWasmCompiler>().Compile(options)));
+                NetWasmCompiler.Compile(provider, options)));
 
         Assert.Equal(CompilerMetricsOutcome.Succeeded, Assert.Single(observer.Reports).Outcome);
         Assert.DoesNotContain(CompilerProgressStage.Failed, progress.Stages);
@@ -175,7 +174,7 @@ public sealed class CompilationMetricsIntegrationTests
         };
 
         var thrown = Assert.Throws<AggregateException>(() =>
-            provider.GetRequiredService<INetWasmCompiler>().Compile(options));
+            NetWasmCompiler.Compile(provider, options));
 
         Assert.Equal(2, thrown.InnerExceptions.Count);
         Assert.IsAssignableFrom<CompilerException>(thrown.InnerExceptions[0]);

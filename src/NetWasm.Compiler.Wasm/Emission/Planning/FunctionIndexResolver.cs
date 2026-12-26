@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -58,7 +59,8 @@ internal sealed class FunctionIndexResolver(
             ? Resolve(method.CanonicalName)
             : Resolve(method.Definition.Key);
 
-    public int Resolve(FunctionAddress address) => indices.GetAddress(new(Resolve(address.Method)));
+    public ProgramNumber Resolve(FunctionAddress address) =>
+        new(ProgramNumberKind.TableSlot, indices.GetAddress(new(Resolve(address.Method))));
 
     public int Resolve(InteropImportKey import)
     {

@@ -1,6 +1,206 @@
 {
   "schemaVersion": 3,
   "methods": {
+    "NetWasm.Compiler.Tests.Correctness.AddressLeavingCallCorpusTests.LoopsWithACallThatLeavesAnAddressMatchDesktop": {
+      "cases": 3,
+      "durationSeconds": 113.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.OwnVariablePartReaderTests.AnAddressIsFollowedToTheVariableItIsOf": {
+      "cases": 15,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.OwnVariablePartReaderTests.AnAddressIsFollowedFromAnyBlock": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.OwnVariablePartReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.RetypedCarrierFinderTests.ARefStructsMemoryTakenAsAnotherTypeIsFound": {
+      "cases": 24,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.RetypedCarrierFinderTests.WhatAReferenceLocalAddressesIsFollowed": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.RetypedCarrierFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.CarrierReadAsNumberTests.TheAddressOutlivesTheCall": {
+      "cases": 7,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Correctness.GrowingCallLoopCorpusTests.LoopsWithACallThatGrowsMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 166.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldFinderTests.AFieldThatEachIterationOfAnInnerLoopChangesStaysInMemory": {
+      "cases": 2,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.LoopFieldMethodReaderTests.ACallThatWasDoneWithTheAddressReachesTheWholeStruct": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptArgumentReaderTests.AnArgumentThatIsNoTypedAddressIsKept": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptArgumentReaderTests.AMethodWithoutABodyKeepsTheAddress": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.CalleeAnswers.SpreadingAnswerReaderTests.AYesReachesEveryQuestionThatPassesOnToIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptArgumentReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptArgumentReaderTests.AMethodTheCompilerAnswersForKeepsTheAddress": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressEscapeReaderTests.AMethodTheCompilerAnswersForIsClassified": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.RareLoopInstructionFinderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.CalleeAnswers.SpreadingAnswerReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.CalleeAnswers.SpreadingAnswerReaderTests.AQuestionIsAskedOnce": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.RareLoopInstructionFinderTests.AnInnerLoopsEveryIterationCounts": {
+      "cases": 1,
+      "durationSeconds": 0.088
+    },
+    "NetWasm.Compiler.Tests.Analysis.CalleeAnswers.SpreadingAnswerReaderTests.QuestionsThatPassOnToOneAnotherAnswerTheSameInAnyOrder": {
+      "cases": 2,
+      "durationSeconds": 0.0125
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressEscapeReaderTests.AMethodAnswersWithThoseItGivesAnAddress": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.StoredAddressDetectorTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressEscapeReaderTests.AMethodWithoutABodyAnswersForItself": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.StoredAddressDetectorTests.AStoreThatStartsABlockIsFound": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressEscapeReaderTests.AMethodThatPutsAnAddressAwayAnswersForItself": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressEscapeReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressEscapeReaderTests.AMethodThatGivesAnAddressToOneNobodyKnowsAnswersForItself": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.GivenCalleeReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.CallAddressLifetimeReaderTests.TheComposedReaderFollowsAGrowingCall": {
+      "cases": 1,
+      "durationSeconds": 0.035
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptArgumentReaderTests.AMethodKeepsAnAddressThatItOrItsCalleesStoreAway": {
+      "cases": 10,
+      "durationSeconds": 0.047
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PassedAddressResolverTests.APassedAddressIsKeptReachesTheWholeStructOrStaysAsItIs": {
+      "cases": 1,
+      "durationSeconds": 0.015
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PassedAddressResolverTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressCarrierClassifierTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressCarrierClassifierTests.ReferencesAndRefStructsCarryAddresses": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.GivenCalleeReaderTests.ReadsWhichMethodIsGivenAnAddress": {
+      "cases": 11,
+      "durationSeconds": 0.0055
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.StoredAddressDetectorTests.AnAddressStoredPastTheMethodIsFound": {
+      "cases": 18,
+      "durationSeconds": 0.0785
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.GivenCalleeReaderTests.ACallThroughAPointerOrOfAMethodNobodyKnowsIsUnknown": {
+      "cases": 1,
+      "durationSeconds": 0.014
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.ConvertedAddressDetectorTests.AnAddressTakenAsSomethingElseIsFound": {
+      "cases": 9,
+      "durationSeconds": 0.024
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AsksAboutTheMethodAndTheArgument": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.CallAddressLifetimeReaderTests.AnAddressOutlivesACallThatReturnsOrPutsItAway": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.GivenArgumentTypeReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.GivenArgumentTypeReaderTests.AConstructorsNewObjectIsNoneOfItsArguments": {
+      "cases": 1,
+      "durationSeconds": 0.034
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.IntrinsicAddressClassifierTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.0005
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PassedAddressTests.IsTheMethodByNameAndTheArgument": {
+      "cases": 1,
+      "durationSeconds": 0.032
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.AddressedCalleeTests.IsTheMethodByNameAndWhetherItMakesItsObject": {
+      "cases": 1,
+      "durationSeconds": 0.032
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.IntrinsicAddressClassifierTests.GivesBackAnAddressItHasNowhereToPut": {
+      "cases": 5,
+      "durationSeconds": 0.0315
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.ConvertedAddressDetectorTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.026
+    },
+    "NetWasm.Compiler.Tests.Analysis.AddressLifetimes.CallAddressLifetimeReaderTests.RejectsMissingInputs": {
+      "cases": 1,
+      "durationSeconds": 0.025
+    },
     "NetWasm.Compiler.Tests.Correctness.ObjectFieldNeighborCorpusTests.MethodsThatReachTheNextFieldMatchDesktop": {
       "cases": 4,
       "durationSeconds": 66.0
@@ -69,33 +269,9 @@
       "cases": 2,
       "durationSeconds": 0.0015
     },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AMethodTheCompilerAnswersForKeepsTheAddress": {
-      "cases": 1,
-      "durationSeconds": 0.0005
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AMethodWithoutABodyKeepsTheAddress": {
-      "cases": 1,
-      "durationSeconds": 0.0005
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AnAnswerIsFoundOnce": {
-      "cases": 1,
-      "durationSeconds": 0.004
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AnArgumentThatIsNoTypedAddressIsKept": {
-      "cases": 1,
-      "durationSeconds": 0.002
-    },
     "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.RejectsMissingInputs": {
       "cases": 1,
       "durationSeconds": 0.0005
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.MethodsThatCallOneAnotherAnswerTheSameInAnyOrder": {
-      "cases": 2,
-      "durationSeconds": 0.0045
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AMethodKeepsAnAddressThatItOrItsCalleesStoreAway": {
-      "cases": 10,
-      "durationSeconds": 0.072
     },
     "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PartAccessDeciderTests.ACallNobodyKnowsReachesPastThePart": {
       "cases": 1,
@@ -108,14 +284,6 @@
     "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.PartAccessDeciderTests.AnAccessStaysWithinAPartOfItsOwnType": {
       "cases": 21,
       "durationSeconds": 0.011
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptAddressFinderTests.RejectsMissingInputs": {
-      "cases": 1,
-      "durationSeconds": 0.0005
-    },
-    "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.KeptAddressFinderTests.KeptAddressesAreTheUsesOwnAndTheirCallees": {
-      "cases": 1,
-      "durationSeconds": 0.006
     },
     "NetWasm.Compiler.Tests.Correctness.StructLoopFuzzGeneratorTests.ASeedAlwaysGivesTheSameProgram": {
       "cases": 1,
@@ -6165,10 +6333,6 @@
       "cases": 1,
       "durationSeconds": 0.0055871
     },
-    "NetWasm.Compiler.Tests.Analysis.Constants.ReachableProgramReductionChainTests.AStageRunsBeforeTheNext": {
-      "cases": 1,
-      "durationSeconds": 0.0451277
-    },
     "NetWasm.Compiler.Tests.Analysis.Constants.ReachableProgramReductionChainTests.OptimizationsOfDifferentMethodsShareARound": {
       "cases": 1,
       "durationSeconds": 0.0053276
@@ -6268,6 +6432,10 @@
     "NetWasm.Compiler.Tests.Analysis.Constants.RunningBodyClassifierTests.RegisteredIntrinsicDoesNotRun": {
       "cases": 1,
       "durationSeconds": 0.000158
+    },
+    "NetWasm.Compiler.Tests.Analysis.Constants.SettlingProgramReducerTests.ItRunsUntilItChangesNothingAndNeverAgain": {
+      "cases": 1,
+      "durationSeconds": 0.02
     },
     "NetWasm.Compiler.Tests.Analysis.Constants.SingleConstantCallEvaluatorTests.AFunctionIsItsValue": {
       "cases": 2,

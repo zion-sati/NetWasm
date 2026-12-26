@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
@@ -81,9 +82,13 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     private void NumberTypes()
     {
         var numbers = _typeIds.Number([.. _state.ObjectIdentities.Concat(_state.ConstructedObjects)
-            .Select(type => new NumberedType(type.Value.TypeId, _state.BaseTypeIds.GetValueOrDefault(type.Value.TypeId), type.Key.CanonicalName))]);
+            .Select(type => new NumberedType(type.Value.TypeId.Value, _state.BaseTypeIds.GetValueOrDefault(type.Value.TypeId.Value), type.Key.CanonicalName))]);
         ObjectLayout Renumber(ObjectLayout layout) =>
-            layout with { TypeId = numbers[layout.TypeId].TypeId, LastSubtypeId = numbers[layout.TypeId].LastSubtypeId };
+            layout with
+            {
+                TypeId = new(ProgramNumberKind.Type, numbers[layout.TypeId.Value].TypeId),
+                LastSubtypeId = new(ProgramNumberKind.LastSubtype, numbers[layout.TypeId.Value].LastSubtypeId),
+            };
         RenumberAll(_state.Objects, Renumber);
         RenumberAll(_state.ObjectIdentities, Renumber);
         RenumberAll(_state.ObjectsByName, Renumber);

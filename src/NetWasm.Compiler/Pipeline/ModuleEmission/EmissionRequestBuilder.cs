@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
@@ -17,11 +18,14 @@ namespace NetWasm.Compiler.Pipeline.ModuleEmission;
 
 internal sealed class EmissionRequestBuilder(
     IStackTraceSourceLocationReader sourceLocations,
-    IEmissionPolicySelector policies) : IEmissionRequestBuilder
+    IEmissionPolicySelector policies,
+    IBoundedArrayCreationFinder boundedArrays) : IEmissionRequestBuilder
 {
     private readonly IStackTraceSourceLocationReader _sourceLocations =
         sourceLocations ?? throw new ArgumentNullException(nameof(sourceLocations));
     private readonly IEmissionPolicySelector _policies = policies ?? throw new ArgumentNullException(nameof(policies));
+    private readonly IBoundedArrayCreationFinder _boundedArrays =
+        boundedArrays ?? throw new ArgumentNullException(nameof(boundedArrays));
 
     public WasmEmissionRequest Build(MetadataCompilationSnapshot metadata, CompilationPreparation preparation, ReachableProgram program,
         ManagedLayoutSnapshot layouts, CompilerOptions options, WasmMethodLoweringResult lowering, CompiledUnitState? units)
@@ -98,6 +102,9 @@ internal sealed class EmissionRequestBuilder(
             // An edit may bring the program its first filter.
             ReachesFilters = !options.HotReloadAssemblies.IsEmpty || program.Methods.Values.Concat(program.ConstructedMethods.Values)
                 .Any(body => body.Body.ExceptionRegions.Any(region => region.Kind == CilExceptionRegionKind.Filter)),
+            PreloadsTypeNames = options.HotReloadAssemblies.IsEmpty || options.EmitTypeNames,
+            // An edit may bring the running program its first one.
+            CreatesBoundedArrays = !options.HotReloadAssemblies.IsEmpty || _boundedArrays.Finds(program),
             SourceLocations = _sourceLocations.Read(metadata, options),
             RegisteredTypeCount = layouts.RegisteredTypeCount,
             Numbers = program.Numbers,

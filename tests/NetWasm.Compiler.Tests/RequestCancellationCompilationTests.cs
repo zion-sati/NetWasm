@@ -351,8 +351,9 @@ public sealed class RequestCancellationCompilationTests
                     }
                 }
             }
-            catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+            catch (Exception exception) when (exception is SocketException or InvalidOperationException)
             {
+                // The test has ended: a waiting accept ends with either, and one that starts after Stop with the second.
             }
         }
 

@@ -29,6 +29,6 @@ public sealed class StringDataBuilderTests
             types, target, state, new StaticDataAllocator(state.Space), new StringObjectEncoder()).Build();
 
         var (first, last) = (state.Strings["a"], state.Strings["bc"]);
-        Assert.Equal(running ? (4096, 4120) : (first.Address, last.Address + state.Segments[1].Data.Length), (state.StringLiteralsStart, state.StringLiteralsEnd));
+        Assert.Equal(running ? (4096, 4120) : (first.Address.Value, last.Address.Value + state.Segments[1].Data.Length), (state.StringLiteralsStart, state.StringLiteralsEnd));
     }
 }

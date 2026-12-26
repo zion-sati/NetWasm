@@ -222,7 +222,7 @@ public sealed class ConstantShuffleComposedTests
             new AddressTakenLocalFinder(),
             new NonFallthroughEntryFinder(),
             new StoredVectorProducerFinder(new ControlFlowGraphBuilderFactory().Create(), Validator())),
-        new ShuffleLaneComposer());
+        new OneVectorShuffleReplacer(new ShuffleLaneComposer()));
 
     private static MethodSpecializer Rules() => new([new ConstantVectorRewriter(new IntrinsicCallReader(new Calls(), new Intrinsics()), new NonFallthroughEntryFinder()), Shuffles()]);
 }

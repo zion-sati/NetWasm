@@ -100,8 +100,8 @@ internal sealed class ArrayMetadataCachingPlanner(
             ? candidate
             : null;
         // Method entry snapshots each argument and each store snapshots its slot, and no loop stores a candidate, so the
-        // snapshot a loop reads is current whenever it starts: a loop entry takes none. Every collector is non-moving, so
-        // a snapshot's data address holds until its slot is stored.
+        // snapshot a loop reads is current whenever it starts. Every collector is non-moving, so a snapshot's data address
+        // holds until its slot is stored.
         return new(
             [.. selected.OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index)],
             selectedAccesses)

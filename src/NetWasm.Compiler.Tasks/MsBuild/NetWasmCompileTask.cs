@@ -94,8 +94,13 @@ public sealed class NetWasmCompileTask : ToolTask
     // NetWasmReceiverFlowAudit: a qualification build whose precise dispatch sites fail fast on a receiver outside
     // the receiver flow analysis's set.
     public bool ReceiverFlowAudit { get; set; }
+
+    // NetWasmValueSetAudit: a qualification build that fails where code runs that no value was found to run.
+    public bool ValueSetAudit { get; set; }
+
     // NetWasmHotReload: the assemblies the solution builds, whose methods a patch may replace in the running program.
     public ITaskItem[] HotReloadAssemblies { get; set; } = [];
+
     // The project's RuntimeHostConfigurationOption items; those marked Trim="true" with a Boolean value are folded,
     // as ILLink folds them.
     public ITaskItem[] RuntimeHostConfigurationOptions { get; set; } = [];
@@ -120,6 +125,8 @@ public sealed class NetWasmCompileTask : ToolTask
     // A plain core module of the selected WIT world, without WASI (-target:coremodule).
     public bool PlainCoreModule { get; set; }
     public bool UseJavaScriptExportBoundary { get; set; }
+    // The JavaScript host's own files, which answer at once, are the only ones the program can use.
+    public bool HostFilesAnswerAtOnce { get; set; }
     public bool NoLogo { get; set; }
     public string Optimization { get; set; } = "Oz";
     public string ManagedLoopInvariantFieldHoisting { get; set; } = "Auto";
@@ -172,6 +179,7 @@ public sealed class NetWasmCompileTask : ToolTask
     public string ManagedConstantMathFolding { get; set; } = "Auto";
 
     public string ManagedConditionalLoopVectorization { get; set; } = "Auto";
+    public string ManagedUntakenBranchElimination { get; set; } = "Auto";
     public string StartupSnapshot { get; set; } = "Auto";
 
     protected override string ToolName => "nwc";
@@ -335,6 +343,10 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitch("-receiverflowaudit+");
         }
+        if (ValueSetAudit)
+        {
+            builder.AppendSwitch("-valuesetaudit+");
+        }
         foreach (var assembly in HotReloadAssemblies)
         {
             builder.AppendSwitchIfNotNull("-hotreloadassembly:", assembly.ItemSpec);
@@ -353,6 +365,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (UseJavaScriptExportBoundary)
         {
             builder.AppendSwitch("-jsexportboundary+");
+        }
+        if (HostFilesAnswerAtOnce)
+        {
+            builder.AppendSwitch("-hostfilesatonce+");
         }
         if (StructuredDiagnostics)
         {
@@ -433,6 +449,7 @@ public sealed class NetWasmCompileTask : ToolTask
                      ("staticpreinitialization", ManagedStaticPreinitialization),
                      ("constantmathfolding", ManagedConstantMathFolding),
                      ("conditionalloopvectorization", ManagedConditionalLoopVectorization),
+                     ("untakenbranchelimination", ManagedUntakenBranchElimination),
                  })
         {
             if (value is not ("" or "Auto"))

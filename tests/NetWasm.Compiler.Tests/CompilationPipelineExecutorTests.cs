@@ -16,6 +16,7 @@ using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Wasm;
@@ -381,7 +382,7 @@ public sealed class CompilationPipelineExecutorTests
                 BuildId = new string('b', 32),
                 FunctionIndices = new([], [], [], []),
                 Parts = new([], [], [], 96),
-            }), new() { NextAddress = 96, EndAddress = 200, NextFunction = 2, EndFunction = 20 });
+            }), new() { NextAddress = 96, EndAddress = 200, NextFunction = 2, EndFunction = 20 }, NoRuntimeIntrinsics.Instance);
             var lease = Capability<IMetadataCompilationLease>("lease", invoke: (method, _) =>
             {
                 Calls.Add((method.Name == "Dispose" ? "lease-dispose" : "lease-snapshot", []));
@@ -394,8 +395,8 @@ public sealed class CompilationPipelineExecutorTests
             var analysis = Capability<ICompilationAnalysisBuilder>("analysis", new CompilationAnalysis(Program));
             var emissionArtifacts = new RecordingEmissionArtifacts((options, bytes) => Calls.Add(("emission-artifact", [options, bytes])));
             var inputRecorder = Capability<ICompilationInputRecorder>("inputs-record");
-            NetWasm.Compiler.Wasm.Units.IUnitKeptCompileCommitter keptCompiles =
-                cutoff is null ? new NoKeptCompiles() : new RecordingKeptCompiles(Calls);
+            var dropper = Capability<IKeptCompileDropper>("kept-drop");
+            var keptCompiles = new KeptCompileWriter(cutoff is null ? new NoKeptCompiles() : new RecordingKeptCompiles(Calls), new KeepObstacleReader(), dropper);
             Executor = new(
                 Capability<ICompilationMetricsRequestFactory>("metrics-create", metrics),
                 progress,
@@ -471,11 +472,11 @@ public sealed class CompilationPipelineExecutorTests
                 new CompilationResultStage(
                     Capability<NetWasm.Compiler.Symbols.ICompilationSymbolSidecarBinder>("symbol-binding", invoke: (_, args) =>
                         SymbolBoundResult = Assert.IsType<CompilationResult>(args[0]) with { }),
-                    new NetWasm.Compiler.Pipeline.HotReload.SlottedFunctionSelector(new NetWasm.Compiler.Pipeline.HotReload.InlineDispatchCallerFinder()),
+                    new NetWasm.Compiler.Pipeline.HotReload.SlottedFunctionSelector([new NetWasm.Compiler.Pipeline.HotReload.InlineDispatchCallerFinder()]),
                     new NetWasm.Compiler.Pipeline.HotReload.PatchLedgerOpener(),
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
-                new CompilationKeeper(inputRecorder, keptCompiles, new CompilationOptionsFingerprinter()),
+                new CompilationKeeper(inputRecorder, keptCompiles, dropper, new CompilationOptionsFingerprinter()),
                 new CompilationFailureReporter(
                     new NetWasm.Compiler.Analysis.CompilerDiagnosticDependencyPathBinder(),
                     new CompilerDiagnosticOriginBinder(),

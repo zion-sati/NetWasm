@@ -37,14 +37,18 @@ public sealed class BarebonesEntryPointValidatorTests
         Refuses("needs an entry point", Library, ValidationTestData.Method(), Callback(null));
     }
 
-    // An export that no host would find is an error, not a missing export. A library's own is not the program's.
+    // An export that no host would find is an error, not a missing export. A library's JSExport is the program's too, as in .NET;
+    // its WIT exports are not.
     [Fact]
     public void AnExportToANetWasmHostIsRefused()
     {
-        Refuses("Run is exported to a NetWasm host", Library, ValidationTestData.Method() with { JSExport = new("run") });
-        Refuses("Run is exported to a NetWasm host", Library, ValidationTestData.Method() with { WitExport = new("test:app/api", "run") });
-        new BarebonesEntryPointValidator().Validate(new MetadataCompilationSnapshot([], EmissionFixtures.App, [],
-            [Callback("add"), ValidationTestData.Method() with { JSExport = new("run") }], []), Library);
+        var javaScript = ValidationTestData.Method() with { JSExport = new("run") };
+        var wit = ValidationTestData.Method() with { WitExport = new("test:app/api", "run") };
+        var expected = $"Run in {javaScript.Key.Assembly.Name} is exported to a NetWasm host";
+        Refuses(expected, Library, javaScript);
+        Refuses(expected, Library, wit);
+        Assert.Contains(expected, Assert.Throws<CompilerException>(() => ValidateWithLibrary(javaScript)).Message, StringComparison.Ordinal);
+        ValidateWithLibrary(wit);
     }
 
     [Fact]
@@ -65,6 +69,10 @@ public sealed class BarebonesEntryPointValidatorTests
 
     private static void Validate(CompilerOptions options, params MethodDefinitionModel[] methods) =>
         new BarebonesEntryPointValidator().Validate(new MetadataCompilationSnapshot([], EmissionFixtures.App, [], [.. methods], [.. methods]), options);
+
+    private static void ValidateWithLibrary(MethodDefinitionModel exported) =>
+        new BarebonesEntryPointValidator().Validate(new MetadataCompilationSnapshot([], EmissionFixtures.App, [],
+            [Callback("add"), exported], [Callback("add")]), Library);
 
     private static MethodDefinitionModel Callback(string? name) =>
         ValidationTestData.Method() with { NativeCallback = new([], name, false, false) };

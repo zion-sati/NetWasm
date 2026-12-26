@@ -25,6 +25,25 @@ public sealed class DeploymentManifestValidatorTests
             Exports = [],
         });
 
+    [Theory]
+    [InlineData("root:component/root")]
+    [InlineData("demo:one/hooks")]
+    [InlineData("hooks")]
+    public void OnlyAnExportsInterfaceMayHaveNoVersion(string name)
+    {
+        var manifest = ManifestFixture.Create();
+        _subject.Validate(manifest with { Exports = [manifest.Exports[0] with { Interface = name }] });
+
+        Assert.Throws<ArgumentException>(() => _subject.Validate(manifest with
+        {
+            RequiredImports = [manifest.RequiredImports[0] with { Interface = name }],
+        }));
+        Assert.Throws<ArgumentException>(() => _subject.Validate(manifest with
+        {
+            RequiredImportModules = [.. manifest.RequiredImportModules, name],
+        }));
+    }
+
     // A WIT package version is a full semantic version: wasi:tls is a prerelease (0.3.0-draft).
     [Fact]
     public void AcceptsPrereleaseAndBuildInterfaceVersions()
@@ -225,6 +244,7 @@ public sealed class DeploymentManifestValidatorTests
 
         foreach (var identifier in new[] { null, "", " ", "@1.0.0", "wasi-command@", "a@b@1.0.0", "Wasi@1.0.0", "wasi_command@1.0.0", "wasi@1.0", "wasi@1..0", "wasi@1.x.0", "bad\0id@1.0.0", "wasi@01.0.0", "wasi@1.0.0-", "wasi@1.0.0+", "wasi@1.0.0-a..b", "wasi@1.0.0-dr_aft" })
         {
+            data.Add(valid with { Exports = [import with { Interface = identifier! }] });
             data.Add(valid with { ExecutionContract = identifier! });
             data.Add(valid with { RequiredImports = [import with { Interface = identifier! }] });
         }

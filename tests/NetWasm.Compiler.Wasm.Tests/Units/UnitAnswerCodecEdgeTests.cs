@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
 
@@ -42,9 +44,9 @@ public sealed class UnitAnswerCodecEdgeTests
     {
         var (kind, value) = Answer(answer);
 
-        var bytes = UnitAnswerCodec.Encode(kind, "Program::Run@00000004", value)!;
+        var bytes = WholeUnitAnswers.Encode(kind, "Program::Run@00000004", value)!;
 
-        Assert.Equal(bytes, UnitAnswerCodec.Encode(kind, "Program::Run@00000004",
+        Assert.Equal(bytes, WholeUnitAnswers.Encode(kind, "Program::Run@00000004",
             UnitAnswerCodec.Decode(kind, "Program::Run@00000004", bytes, new NoMethods(), new NoFields())));
     }
 
@@ -65,8 +67,8 @@ public sealed class UnitAnswerCodecEdgeTests
         IReadOnlyDictionary<string, MethodInstanceModel> Table(IComparer<string> order) =>
             new SortedDictionary<string, MethodInstanceModel>(methods, order);
 
-        var ascending = UnitAnswerCodec.Encode(UnitQueryKind.CallableMethods, string.Empty, Table(StringComparer.Ordinal));
-        var descending = UnitAnswerCodec.Encode(UnitQueryKind.CallableMethods, string.Empty,
+        var ascending = WholeUnitAnswers.Encode(UnitQueryKind.CallableMethods, string.Empty, Table(StringComparer.Ordinal));
+        var descending = WholeUnitAnswers.Encode(UnitQueryKind.CallableMethods, string.Empty,
             Table(Comparer<string>.Create(static (left, right) => string.CompareOrdinal(right, left))));
 
         Assert.NotNull(ascending);
@@ -76,7 +78,7 @@ public sealed class UnitAnswerCodecEdgeTests
     [Fact]
     public void BytesThatAreNotAnAnswerOfTheirKindAreRefused()
     {
-        var bytes = UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", 7)!;
+        var bytes = WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", Numbers.Type(7))!;
 
         Assert.Throws<InvalidDataException>(() =>
             UnitAnswerCodec.Decode(UnitQueryKind.StringTypeId, "", [(byte)(bytes[0] + 1), .. bytes[1..]], new NoMethods(), new NoFields()));
@@ -84,14 +86,52 @@ public sealed class UnitAnswerCodecEdgeTests
             UnitAnswerCodec.Decode(UnitQueryKind.StringTypeId, "", [.. bytes, 0], new NoMethods(), new NoFields()));
     }
 
+    // An answer that is one number says of what, which its kind decides.
+    [Theory]
+    [InlineData((byte)UnitQueryKind.TypeTable, (byte)ProgramNumberKind.TypeTable)]
+    [InlineData((byte)UnitQueryKind.TypeObjectCache, (byte)ProgramNumberKind.TypeObjectCache)]
+    [InlineData((byte)UnitQueryKind.MethodDescriptorAddress, (byte)ProgramNumberKind.MethodDescriptor)]
+    [InlineData((byte)UnitQueryKind.FieldDescriptorAddress, (byte)ProgramNumberKind.FieldDescriptor)]
+    [InlineData((byte)UnitQueryKind.ExceptionObject, (byte)ProgramNumberKind.ExceptionObject)]
+    [InlineData((byte)UnitQueryKind.StringTypeId, (byte)ProgramNumberKind.Type)]
+    [InlineData((byte)UnitQueryKind.TypeTypeId, (byte)ProgramNumberKind.Type)]
+    public void ANumberReadsBackAsWhatItIsOf(byte query, byte of)
+    {
+        var (kind, number) = ((UnitQueryKind)query, new ProgramNumber((ProgramNumberKind)of, 7));
+
+        Assert.Equal(number, UnitAnswerCodec.Decode(kind, "", WholeUnitAnswers.Encode(kind, "", number)!, new NoMethods(), new NoFields()));
+    }
+
+    [Theory]
+    [InlineData((byte)UnitQueryKind.StaticDataEnd)]
+    [InlineData((byte)UnitQueryKind.StaticRootTable)]
+    [InlineData((byte)UnitQueryKind.MemberDescriptorOffsets)]
+    public void AnAnswerThatNamesNothingOfTheProgramIsAPlainNumber(byte query)
+    {
+        var kind = (UnitQueryKind)query;
+
+        Assert.Equal(7, UnitAnswerCodec.Decode(kind, "", WholeUnitAnswers.Encode(kind, "", 7)!, new NoMethods(), new NoFields()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATypeObjectsAddressReadsBackWhetherOrNotItHasOne(bool found)
+    {
+        var address = new UnitLookup<ProgramNumber>(found, new(ProgramNumberKind.TypeObject, found ? 64 : 0));
+
+        Assert.Equal(address, UnitAnswerCodec.Decode(UnitQueryKind.TypeObjectAddress, "T",
+            WholeUnitAnswers.Encode(UnitQueryKind.TypeObjectAddress, "T", address)!, new NoMethods(), new NoFields()));
+    }
+
     // The whole-program plans are kept beside the module, never as an answer.
     [Fact]
     public void AKindThatKeepsNoAnswerIsNotWrittenOrRead()
     {
-        Assert.Null(UnitAnswerCodec.Encode(UnitQueryKind.TargetPlans, "", new object()));
-        Assert.Null(UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", null));
+        Assert.Null(WholeUnitAnswers.Encode(UnitQueryKind.TargetPlans, "", new object()));
+        Assert.Null(WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", null));
         Assert.Throws<NotSupportedException>(() =>
-            UnitAnswerCodec.Decode(UnitQueryKind.TargetPlans, "", [UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", 7)![0]],
+            UnitAnswerCodec.Decode(UnitQueryKind.TargetPlans, "", [WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", Numbers.Type(7))![0]],
                 new NoMethods(), new NoFields()));
     }
 
@@ -110,7 +150,7 @@ public sealed class UnitAnswerCodecEdgeTests
             new(point, 8, 200),
         ];
 
-        var bytes = UnitAnswerCodec.Encode(UnitQueryKind.StructMarshalling, "", layouts)!;
+        var bytes = WholeUnitAnswers.Encode(UnitQueryKind.StructMarshalling, "", layouts)!;
         var decoded = (ImmutableArray<StructMarshallingLayout>)UnitAnswerCodec.Decode(
             UnitQueryKind.StructMarshalling, "", bytes, new OneMethod(definition), new NoFields())!;
 
@@ -136,7 +176,7 @@ public sealed class UnitAnswerCodecEdgeTests
         DispatchCallSiteModel site = new("Program::Run", 4, method, [new(shape, method)]) { PreciseTargets = true, OpenReceivers = audited };
         if (audited) site = site with { AuditedReceivers = [shape], AuditMessage = "outside", AuditFailure = method };
 
-        var bytes = UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite, "Program::Run@00000004",
+        var bytes = WholeUnitAnswers.Encode(UnitQueryKind.DispatchCallSite, "Program::Run@00000004",
             new UnitLookup<DispatchCallSiteModel>(true, site))!;
         var read = ((UnitLookup<DispatchCallSiteModel>)UnitAnswerCodec.Decode(UnitQueryKind.DispatchCallSite,
             "Program::Run@00000004", bytes, new OneMethod(definition), new NoFields())).Value!;

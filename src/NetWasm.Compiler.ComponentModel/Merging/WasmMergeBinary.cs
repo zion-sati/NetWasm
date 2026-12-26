@@ -26,6 +26,19 @@ internal static partial class WasmMergeRead
         }
     }
 
+    // A signed LEB128 value of up to 64 bits.
+    public static long Signed(ReadOnlySpan<byte> bytes, ref int at)
+    {
+        long value = 0;
+        for (var shift = 0; ; shift += 7)
+        {
+            var current = Byte(bytes, ref at);
+            value |= (long)(current & 0x7F) << shift;
+            if ((current & 0x80) != 0) continue;
+            return shift + 7 < 64 && (current & 0x40) != 0 ? value | (-1L << (shift + 7)) : value;
+        }
+    }
+
     // A LEB128 value of up to 64 bits, signed or not, which the merger copies as it is.
     public static void Skip(ReadOnlySpan<byte> bytes, ref int at)
     {

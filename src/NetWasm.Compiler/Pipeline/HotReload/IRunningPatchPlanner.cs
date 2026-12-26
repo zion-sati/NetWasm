@@ -13,5 +13,5 @@ internal interface IRunningPatchPlanner
     // What the running program takes of an edit an ordinary compile wrote into its module, given the functions and data that
     // changed, or why it must start again.
     CutoffFinding<PatchContent> Plan(RunningProgram running, WasmModuleEmissionResult placed, ManagedLayoutSnapshot layouts, UnitKeptLayouts kept,
-        RuntimeImportSelection imports, PatchContent changed);
+        RuntimeImportSelection imports, PatchContent changed, ProgramTypeNames? names);
 }

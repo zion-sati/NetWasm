@@ -3,7 +3,10 @@
 
 using System.Buffers.Binary;
 using System.Globalization;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
 
@@ -12,13 +15,13 @@ public sealed class UnitQueryIndexTests
 {
     private const UnitQueryKind Kind = UnitQueryKind.StringLayout;
 
-    private static UnitDependency Query(string key, ulong answer = 1, UnitQueryKind kind = Kind) => new(kind, key, new(answer, answer));
+    private static UnitDependency Query(string key, ulong answer = 1, UnitQueryKind kind = Kind) => new(kind, key, GivenAnswer.Of(answer, answer));
 
     private static CompiledUnit Unit(string identity, params UnitDependency[] queries) =>
         new(identity, new(1, 1), [.. queries], [0x00, 0x0B], [], 1) { FunctionName = identity };
 
     private static ulong? Answer(UnitStore store, string key, UnitQueryKind kind = Kind) =>
-        store.TryFindQuery(kind, key, out var query) ? query.Answer.First : null;
+        store.TryFindQuery(kind, key, out var query) ? query.Answer.Fingerprint.First : null;
 
     private static string Key(int index) => index.ToString(CultureInfo.InvariantCulture);
 
@@ -28,7 +31,7 @@ public sealed class UnitQueryIndexTests
         var state = new CompiledUnitState("units") { Store = store };
         foreach (var identity in restored) state.Carried.Add(store.Find(identity)!.Value);
         foreach (var unit in emitted) state.EmittedSegments.Add(unit);
-        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
+        UnitActorFixture.Publisher(state).Publish();
         foreach (var segment in state.Change!.Value.Segments) bytes[segment.Sequence] = UnitActorFixture.Pinned(segment.Writer!);
         return UnitStoreReader.Read(state.Change.Value.Manifest!, sequence => new PinnedUnitSegmentMemory(bytes[sequence]));
     }
@@ -99,12 +102,12 @@ public sealed class UnitQueryIndexTests
     {
         var layouts = new UnitKeptLayouts(new Dictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>>
         {
-            [(UnitQueryKind.StringTypeId, "")] = UnitAnswerCodec.Encode(UnitQueryKind.StringTypeId, "", 7),
+            [(UnitQueryKind.StringTypeId, "")] = WholeUnitAnswers.Encode(UnitQueryKind.StringTypeId, "", Numbers.Type(7)),
         });
         var answers = UnitAnswers.Over(UnitStore.Empty, new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields(), layouts);
 
         Assert.True(answers.Holds(UnitQueryKind.StringTypeId, ""));
-        Assert.Equal(7, answers.Get<int>(UnitQueryKind.StringTypeId, ""));
+        Assert.Equal(Numbers.Type(7), answers.Get<ProgramNumber>(UnitQueryKind.StringTypeId, ""));
     }
 
     // A root map's facts are asked as the body's are.
@@ -210,6 +213,7 @@ public sealed class UnitQueryIndexTests
         Assert.Throws<ArgumentNullException>(() => UnitQueryIndexFormat.Write(null!));
         Assert.Throws<ArgumentNullException>(() => new UnitAskedQueryReader().Read(null!, []));
         Assert.Throws<ArgumentNullException>(() => new UnitAskedQueryReader().Read(store.Segments[0]!, null!));
-        Assert.Throws<ArgumentNullException>(() => new CompiledUnitPublisher(new(null), null!));
+        Assert.Throws<ArgumentNullException>("askedQueries", () => new CompiledUnitPublisher(new(null), null!, null!));
+        Assert.Throws<ArgumentNullException>("records", () => new CompiledUnitPublisher(new(null), new UnitAskedQueryReader(), null!));
     }
 }

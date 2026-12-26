@@ -68,16 +68,24 @@ public sealed class UnitQueryReplayerTests
         { nameof(UnitQueryKind.ByRefEffects), "callee" },
         { nameof(UnitQueryKind.DispatchCallSite), "caller@4" },
         { nameof(UnitQueryKind.TypeTestSite), "caller@8" },
+        { nameof(UnitQueryKind.TypeTestRuns), "Program::Point" },
         { nameof(UnitQueryKind.RootMap), "callee" },
         { nameof(UnitQueryKind.FunctionAddress), "c:constructed" },
         { nameof(UnitQueryKind.FunctionAddress), "d:Program:0x06000001" },
-        { nameof(UnitQueryKind.Finalizable), "7" },
+        { nameof(UnitQueryKind.Finalizable), Point.CanonicalName },
         { nameof(UnitQueryKind.DelegateTypes), "" },
         { nameof(UnitQueryKind.CallableMethods), "" },
         { nameof(UnitQueryKind.TargetPlans), "" },
+        { nameof(UnitQueryKind.HostCallback), "Program:0x06000001@1" },
+        { nameof(UnitQueryKind.JavaScriptAsyncBinding), "Program:0x06000001" },
+        { nameof(UnitQueryKind.ObjectArrayDelegateAdapter), "factory" },
+        { nameof(UnitQueryKind.MemberExecution), "" },
+        { nameof(UnitQueryKind.NativeImport), "Program:0x06000001" },
+        { nameof(UnitQueryKind.NativeCallback), "callback" },
         { nameof(UnitQueryKind.StackTraceDirectMethodId), "Program:0x06000001" },
         { nameof(UnitQueryKind.StackTraceConstructedMethodId), "constructed" },
-        { nameof(UnitQueryKind.StackTraceLocationSymbols), "3" },
+        { nameof(UnitQueryKind.StackTraceLocationSymbols), "c:constructed" },
+        { nameof(UnitQueryKind.StackTraceLocationSymbols), "d:Program:0x06000001" },
         { nameof(UnitQueryKind.StaticInitializerGuard), "Program::Point" },
         { nameof(UnitQueryKind.ExceptionMetadata), "Program:0x06000001\u001F\u001F2" },
     };
@@ -91,7 +99,7 @@ public sealed class UnitQueryReplayerTests
         var answer = replayer.Replay(Enum.Parse<UnitQueryKind>(kind), key, Arguments, EmitterTestSupport.CreateInstructionModuleTarget());
 
         Assert.Equal(UnitQueryStatus.Answered, answer.Status);
-        Assert.NotEqual(default, answer.Fingerprint);
+        Assert.NotEqual(default, answer.Answer);
         Assert.Contains(log.Answers, dependency => dependency.Kind == Enum.Parse<UnitQueryKind>(kind) && dependency.Key == key);
     }
 
@@ -115,7 +123,12 @@ public sealed class UnitQueryReplayerTests
         { nameof(UnitQueryKind.ManagedCallSite), "caller" },
         { nameof(UnitQueryKind.ManagedCallSite), "caller@zz" },
         { nameof(UnitQueryKind.ManagedCallSite), "caller@1f" },
-        { nameof(UnitQueryKind.Finalizable), "seven" },
+        { nameof(UnitQueryKind.Finalizable), "Program::Missing" },
+        { nameof(UnitQueryKind.HostCallback), "Program:0x06000001" },
+        { nameof(UnitQueryKind.HostCallback), "method@1" },
+        { nameof(UnitQueryKind.HostCallback), "Program:0x06000001@last" },
+        { nameof(UnitQueryKind.JavaScriptAsyncBinding), "method" },
+        { nameof(UnitQueryKind.NativeImport), "method" },
         { nameof(UnitQueryKind.StackTraceDirectMethodId), "method" },
         { nameof(UnitQueryKind.StackTraceLocationSymbols), "three" },
         { nameof(UnitQueryKind.ExceptionMetadata), "Program:0x06000001" },
@@ -200,7 +213,7 @@ public sealed class UnitQueryReplayerTests
 
         Assert.Equal(UnitQueryStatus.Answered, answer.Status);
         Assert.Contains(new UnitDependency(UnitQueryKind.FunctionAddress, key,
-            UnitTargetAnswers.FunctionAddress(true, index)), log.Answers);
+            UnitTargetAnswers.FunctionAddress(new(ProgramNumberKind.TableSlot, index))), log.Answers);
     }
 
     private static (UnitQueryReplayer Replayer, UnitDependencyLog Log) Replayer()
@@ -229,8 +242,8 @@ public sealed class UnitQueryReplayerTests
 
     private sealed class Layouts : ITypeLayoutProvider
     {
-        public int StringTypeId => 2;
-        public int TypeTypeId => 3;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 2);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 3);
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => new(9, 16, []);
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
         {
@@ -263,27 +276,28 @@ public sealed class UnitQueryReplayerTests
     private sealed class Data : IStaticDataLayout
     {
         public StringLayout GetStringLayout(string value) => new(64, value.Length, 12);
-        public int StringLiteralsStart => 64;
-        public int StringLiteralsEnd => 96;
+        public ProgramNumber StringLiteralsStart => new(ProgramNumberKind.StringLiteralsStart, 64);
+        public ProgramNumber StringLiteralsEnd => new(ProgramNumberKind.StringLiteralsEnd, 96);
         public int StaticDataEnd => 256;
         public int StaticRootTableAddress => 192;
         public ImmutableArray<DataSegment> DataSegments => [new(16, [1, 2])];
-        public int TypeTableAddress => 512;
-        public IEntryLookup<string, int> TypeObjectAddresses => Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });
-        public int TypeObjectCacheAddress => 2048;
+        public ProgramNumber TypeTableAddress => new(ProgramNumberKind.TypeTable, 512);
+        public IEntryLookup<string, ProgramNumber> TypeObjectAddresses =>
+            Lookups.Of(new Dictionary<string, ProgramNumber> { ["Program::Point"] = new(ProgramNumberKind.TypeObject, 128) });
+        public ProgramNumber TypeObjectCacheAddress => new(ProgramNumberKind.TypeObjectCache, 2048);
     }
 
     private sealed class Members : IMemberDescriptorLayout
     {
-        public int GetDescriptorAddress(MethodInstanceModel method) => 100;
-        public int GetDescriptorAddress(FieldInstanceModel field) => 200;
+        public ProgramNumber GetDescriptorAddress(MethodInstanceModel method) => new(ProgramNumberKind.MethodDescriptor, 100);
+        public ProgramNumber GetDescriptorAddress(FieldInstanceModel field) => new(ProgramNumberKind.FieldDescriptor, 200);
         public int DeclaringTypeIdOffset => 4;
         public int RequiresDeclaringTypeOffset => 8;
     }
 
     private sealed class Exceptions : IManagedExceptionObjectProvider
     {
-        public int GetExceptionObject(ManagedExceptionKind kind) => 300;
+        public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 300);
     }
 
     private sealed class Descriptors : ITypeDescriptorSource, IEnumMetadataSource

@@ -143,6 +143,9 @@ var componentReallocate = (oldAddress, oldSize, alignment, newSize) => {
 };
 var randomByte = 0;
 var wasiRandom = {
+  "get-random-u64"() {
+    return BigInt(++randomByte);
+  },
   "get-random-bytes"(length, result) {
     var count = Number(length);
     var address = componentReallocate(0, 0, 1, count);
@@ -309,6 +312,7 @@ var componentBuiltIns = {
   "[waitable-set-new]": () => newComponentHandle({ kind: "waitable-set" }),
   "[waitable-join]"() {},
   "[waitable-set-wait]"() {
+    if (openStarted) return 0;
     throw new Error("the oracle completes every operation, so no waitable has an event");
   },
   "[subtask-drop]"(handle) { componentHandles.delete(handle); forgetWait(handle); },
@@ -322,6 +326,9 @@ var componentBuiltIns = {
   "[thread-yield]"() { return 0; },
 };
 var subtaskReturned = 2;
+// A file named "later" is one that the host is still opening: a wait for it reports no event, as in NetWasm's JavaScript
+// hosts, which cannot stop the program.
+var openStarted = false;
 var copyCompleted = 0;
 var copyDropped = 1;
 var wasiFilesystem = {
@@ -350,6 +357,10 @@ var wasiFilesystemBuiltIns = {
     var pathAddress = readAddress(8);
     var pathLength = readAddress(8 + width);
     var path = new TextDecoder().decode(new Uint8Array(memory.buffer, pathAddress, pathLength));
+    if (path === "later") {
+      openStarted = true;
+      return newComponentHandle({ kind: "subtask" }) * 16 + subtaskStarted;
+    }
     var suffix = [...sidecarFiles.keys()].find(name => path.endsWith(name));
     if (directoryHandle !== 1 || path.includes("/") || suffix === undefined) {
       view.setUint8(asNumber(result), 1);

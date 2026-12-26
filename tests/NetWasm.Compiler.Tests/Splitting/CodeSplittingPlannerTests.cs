@@ -44,7 +44,7 @@ public sealed class CodeSplittingPlannerTests
     [Fact]
     public void AnalyzesTheProgramWithoutEachPiecesLambdas()
     {
-        var facts = new ProgramFactAnswers(true, false, []);
+        var facts = new ProgramFactAnswers(true, false, true, []);
         var program = Program([1, 2, 3, 4, 5], []) with { Facts = facts };
         _reachability.Without[3] = _reachability.Without[4] = new([1, 2], []);
 

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Analysis.Constants;
 
@@ -71,6 +72,9 @@ internal sealed class MethodContributionItemReader(
         foreach (var index in _fieldWrites.Find(analysis.Body.Body))
             items.Add(CilOperands.FieldKey(instructions[index].Operand).ToString());
         Give(19);
+        // Whether any method makes an array with lower bounds decides how every method reads a rectangular one.
+        if (instructions.Any(static instruction => instruction.Operation == CilOperation.NewBoundedRectangularArray))
+            items.Add(nameof(CilOperation.NewBoundedRectangularArray));
         if (facts.RequiresTypeFacts) items.Add(nameof(facts.RequiresTypeFacts));
         if (facts.RequiresGenericArguments) items.Add(nameof(facts.RequiresGenericArguments));
         if (facts.RequiresMemberNames) items.Add(nameof(facts.RequiresMemberNames));

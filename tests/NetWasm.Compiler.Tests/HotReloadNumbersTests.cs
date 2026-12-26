@@ -45,6 +45,10 @@ public sealed class HotReloadNumbersTests
         UnitQueryKind.DispatchCallSite, UnitQueryKind.TypeTestSite, UnitQueryKind.RootMap, UnitQueryKind.EnumMetadata, UnitQueryKind.TargetPlans,
         UnitQueryKind.CallableMethods, UnitQueryKind.Finalizable, UnitQueryKind.DelegateTypes, UnitQueryKind.AllocatingMethod,
         UnitQueryKind.AllocatingConstructedMethod, UnitQueryKind.StructMarshalling, UnitQueryKind.UninitializedObjectTypes,
+        UnitQueryKind.HostCallback, UnitQueryKind.JavaScriptAsyncBinding, UnitQueryKind.ObjectArrayDelegateAdapter,
+        UnitQueryKind.MemberExecution, UnitQueryKind.NativeImport, UnitQueryKind.NativeCallback,
+        // It holds numbers, but a hot-reload build's type tests ask the runtime, so none of its methods asks for it.
+        UnitQueryKind.TypeTestRuns,
     ];
 
     private const string Before = """
@@ -121,7 +125,7 @@ public sealed class HotReloadNumbersTests
         Assert.Equal(DataAndStart, Numbers.Except(running.Keys.Select(static query => query.Kind)));
     }
 
-    private static Dictionary<(UnitQueryKind Kind, string Key), UnitFingerprint> Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target,
+    private static Dictionary<(UnitQueryKind Kind, string Key), UnitAnswer> Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target,
         string source)
     {
         var options = new CompilerOptions(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
@@ -137,7 +141,7 @@ public sealed class HotReloadNumbersTests
         var report = memory.InputReport(Program) ?? "";
         Assert.True(first || report.Contains("running program: takes", StringComparison.Ordinal), report);
         using var store = services.GetRequiredService<IUnitStoreLoader>().Load(Program);
-        var answers = new Dictionary<(UnitQueryKind Kind, string Key), UnitFingerprint>();
+        var answers = new Dictionary<(UnitQueryKind Kind, string Key), UnitAnswer>();
         foreach (var unit in store.LiveUnits())
         {
             var segment = store.Segments[unit.Segment]!;

@@ -319,14 +319,13 @@ public sealed class BrowserHostDeepNestingCompilationTests
         var registrations = new ServiceCollection().AddNetWasmCompiler();
         registrations.Replace(ServiceDescriptor.Singleton(new CompilerParallelism(1, ThreadsAvailable: false)));
         using var services = registrations.BuildServiceProvider();
-        var compiler = services.GetRequiredService<INetWasmCompiler>();
         CompilationResult? result = null;
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                result = compiler.Compile(options);
+                result = NetWasmCompiler.Compile(services, options);
             }
             catch (Exception exception)
             {

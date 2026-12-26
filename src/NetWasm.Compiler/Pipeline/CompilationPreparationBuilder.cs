@@ -175,6 +175,7 @@ internal sealed class CompilationPreparationBuilder(
             options.UseJavaScriptExportBoundary || options.WitPath is null) with
         {
             HostEventLoop = options.UseJavaScriptExportBoundary,
+            HostFilesCanComeLater = options.UseJavaScriptExportBoundary && !options.HostFilesAnswerAtOnce,
             Barebones = options.Barebones,
             // CoreLib's type-names switch follows NetWasmTypeNames, so a program built without names carries no
             // loader for them.
@@ -206,6 +207,7 @@ internal sealed class CompilationPreparationBuilder(
                 MonotonicClock = false,
                 ProcessExit = false,
                 HostEventLoop = false,
+                HostFilesCanComeLater = false,
                 Wasi = false,
             };
         }
@@ -234,6 +236,7 @@ internal sealed class CompilationPreparationBuilder(
             ReportsReceiverFlow = options.ReceiverFlowAudit || options.DiagnosticTracePath is not null ||
                 options.DiagnosticLogLevel <= NetWasm.Extensions.Logging.LogLevel.Trace,
             ReceiverFlowAuditFailure = auditFailure,
+            AuditsValueSets = options.ValueSetAudit,
             VerifiesRoundReuse = options.VerifyRoundReuse,
             ClosureOrderSeed = options.ClosureOrderSeed,
         };

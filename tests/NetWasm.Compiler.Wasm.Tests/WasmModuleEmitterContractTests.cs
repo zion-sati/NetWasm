@@ -333,7 +333,10 @@ public sealed class WasmModuleEmitterContractTests
                     new NetWasm.Compiler.Wasm.Units.WasmFunctionSymbolBuilder()),
                 new NetWasm.Compiler.Wasm.Units.CompiledUnitPublisher(
                     new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null),
-                    new NetWasm.Compiler.Wasm.Units.UnitAskedQueryReader()),
+                    new NetWasm.Compiler.Wasm.Units.UnitAskedQueryReader(),
+                    new NetWasm.Compiler.Wasm.Units.UnitRecordReader(
+                        new NetWasm.Compiler.Wasm.Units.UnitCodeRenumberer(new NetWasm.Compiler.Wasm.Emission.NumberOrders.ProgramNumberOrderer()),
+                        new NetWasm.Compiler.Wasm.Units.UnitBodyRewriter())),
                 Capability<NetWasm.Compiler.Wasm.Emission.ImplicitThrows.IImplicitThrowFolder>("implicitThrows"),
                 Capability<NetWasm.Compiler.Wasm.Outlining.IWasmFunctionOutliner>("outliner"),
                 new FixedOutlineSelectors(outlines is true ? Selector : null),

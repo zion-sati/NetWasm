@@ -8,10 +8,10 @@ namespace NetWasm.Compiler.Wasm.Tests.Units;
 
 public sealed class CompiledUnitStoreTests
 {
-    private static CompiledUnit Unit(string identity, UnitFingerprint stringAnswer) =>
+    private static CompiledUnit Unit(string identity, UnitAnswer stringAnswer) =>
         new(identity,
             new(1, 2),
-            [new(UnitQueryKind.StringLayout, "hello", stringAnswer), new(UnitQueryKind.StringTypeId, "", new(5, 6))],
+            [new(UnitQueryKind.StringLayout, "hello", stringAnswer), new(UnitQueryKind.StringTypeId, "", GivenAnswer.Of(5, 6))],
             [0x00, 0x10, 0xAC, 0x02, 0x0B],
             [new(2, 2, WasmIndexSpace.Function, "method:Program::Helper", false)],
             3)
@@ -39,7 +39,7 @@ public sealed class CompiledUnitStoreTests
     public void ASegmentSealedBeforeTheCommitIsWrittenWhereTheStoreKeepsItsSegments()
     {
         var writer = new UnitSegmentWriter();
-        Assert.True(writer.Add(Unit("Program::Run", new(3, 4))));
+        Assert.True(writer.Add(Unit("Program::Run", GivenAnswer.Of(3, 4))));
         var expected = UnitStoreMemory.Bytes(writer);
 
         var memory = new UnitStoreMemory();
@@ -62,7 +62,7 @@ public sealed class CompiledUnitStoreTests
     [Fact]
     public void AUnitIsReadInPlaceAsItWasWritten()
     {
-        var unit = Unit("Program::Run", new(3, 4));
+        var unit = Unit("Program::Run", GivenAnswer.Of(3, 4));
         var writer = new UnitSegmentWriter();
         Assert.True(writer.Add(unit));
         var memory = new UnitStoreMemory();
@@ -72,7 +72,7 @@ public sealed class CompiledUnitStoreTests
 
         var location = Assert.IsType<UnitLocation>(store.Find("Program::Run"));
         var segment = store.Segments[location.Segment]!;
-        var restored = UnitRecordReader.Read(segment.Record(location.Offset));
+        var restored = UnitActorFixture.Read(segment, segment.Record(location.Offset));
         Assert.Equal(unit.Identity, restored.Identity);
         Assert.Equal(unit.Input, restored.Input);
         Assert.Equal(unit.Dependencies, restored.Dependencies);
@@ -93,10 +93,10 @@ public sealed class CompiledUnitStoreTests
     [Fact]
     public void AUnitsCallSitesReadBackPastItsRootMap()
     {
-        var unit = Unit("Program::Run", new(3, 4)) with
+        var unit = Unit("Program::Run", GivenAnswer.Of(3, 4)) with
         {
             RootMap = [1, 2, 3, 4],
-            RootMapDependencies = [new(UnitQueryKind.StringTypeId, "rooted", new(7, 8))],
+            RootMapDependencies = [new(UnitQueryKind.StringTypeId, "rooted", GivenAnswer.Of(7, 8))],
             CallSites = [5, 0, long.MinValue | 9],
         };
         var writer = new UnitSegmentWriter();
@@ -110,16 +110,16 @@ public sealed class CompiledUnitStoreTests
         var record = store.Segments[location.Segment]!.Record(location.Offset);
         Assert.Equal(3, record.CallSiteCount);
         Assert.Equal(unit.CallSites, record.CallSites());
-        Assert.Equal(unit.CallSites, UnitRecordReader.Read(record).CallSites);
-        Assert.Equal(unit.RootMapDependencies, UnitRecordReader.Read(record).RootMapDependencies);
-        Assert.Equal(unit.Body, UnitRecordReader.Read(record).Body);
+        Assert.Equal(unit.CallSites, UnitActorFixture.Read(store.Segments[0]!, record).CallSites);
+        Assert.Equal(unit.RootMapDependencies, UnitActorFixture.Read(store.Segments[0]!, record).RootMapDependencies);
+        Assert.Equal(unit.Body, UnitActorFixture.Read(store.Segments[0]!, record).Body);
     }
 
     // A function returning several values keeps the results after its first with its parameters.
     [Fact]
     public void AUnitsFurtherResultsReadBack()
     {
-        var unit = Unit("Program::Pair", new(3, 4)) with
+        var unit = Unit("Program::Pair", GivenAnswer.Of(3, 4)) with
         {
             MoreResults = [NetWasm.Compiler.Core.CliValueKind.F8, NetWasm.Compiler.Core.CliValueKind.I4],
         };
@@ -132,10 +132,10 @@ public sealed class CompiledUnitStoreTests
 
         var location = Assert.IsType<UnitLocation>(store.Find("Program::Pair"));
         var record = store.Segments[location.Segment]!.Record(location.Offset);
-        Assert.Equal(unit.MoreResults, UnitRecordReader.Read(record).MoreResults);
-        Assert.Equal(unit.Parameters, UnitRecordReader.Read(record).Parameters);
-        Assert.Equal(unit.Relocations, UnitRecordReader.Read(record).Relocations);
-        Assert.Equal(unit.BlockEmissionCounts, UnitRecordReader.Read(record).BlockEmissionCounts);
+        Assert.Equal(unit.MoreResults, UnitActorFixture.Read(store.Segments[0]!, record).MoreResults);
+        Assert.Equal(unit.Parameters, UnitActorFixture.Read(store.Segments[0]!, record).Parameters);
+        Assert.Equal(unit.Relocations, UnitActorFixture.Read(store.Segments[0]!, record).Relocations);
+        Assert.Equal(unit.BlockEmissionCounts, UnitActorFixture.Read(store.Segments[0]!, record).BlockEmissionCounts);
     }
 
     // A unit a segment cannot hold is declined as full, so another segment can take it; one it
@@ -143,14 +143,14 @@ public sealed class CompiledUnitStoreTests
     [Fact]
     public void ASegmentDeclinesAUnitAsFullOnlyWhenItDoesNotFit()
     {
-        Assert.False(new UnitSegmentWriter(sectionLimit: 1).Add(Unit("Program::A", new(3, 4)), out var full));
+        Assert.False(new UnitSegmentWriter(sectionLimit: 1).Add(Unit("Program::A", GivenAnswer.Of(3, 4)), out var full));
         Assert.True(full);
         var writer = new UnitSegmentWriter();
-        Assert.True(writer.Add(Unit("Program::A", new(3, 4)), out full));
+        Assert.True(writer.Add(Unit("Program::A", GivenAnswer.Of(3, 4)), out full));
         Assert.False(full);
-        Assert.False(writer.Add(Unit("Program::A", new(3, 4)), out full));
+        Assert.False(writer.Add(Unit("Program::A", GivenAnswer.Of(3, 4)), out full));
         Assert.False(full);
-        Assert.False(writer.Add(Unit("Program::B", new(9, 9)), out full));
+        Assert.False(writer.Add(Unit("Program::B", GivenAnswer.Of(9, 9)), out full));
         Assert.False(full);
     }
 
@@ -158,10 +158,10 @@ public sealed class CompiledUnitStoreTests
     public void ASegmentStoresEachQueryOnceAndRefusesADisagreeingAnswer()
     {
         var writer = new UnitSegmentWriter();
-        Assert.True(writer.Add(Unit("Program::A", new(3, 4))));
-        Assert.True(writer.Add(Unit("Program::B", new(3, 4))));
-        Assert.False(writer.Add(Unit("Program::C", new(9, 9))));
-        Assert.False(writer.Add(Unit("Program::A", new(3, 4))));
+        Assert.True(writer.Add(Unit("Program::A", GivenAnswer.Of(3, 4))));
+        Assert.True(writer.Add(Unit("Program::B", GivenAnswer.Of(3, 4))));
+        Assert.False(writer.Add(Unit("Program::C", GivenAnswer.Of(9, 9))));
+        Assert.False(writer.Add(Unit("Program::A", GivenAnswer.Of(3, 4))));
         var memory = new UnitStoreMemory();
         new MemoryUnitStoreCommitter(memory).Commit("app", Change(writer));
 
@@ -177,7 +177,7 @@ public sealed class CompiledUnitStoreTests
     public void AManifestOfAnotherVersionReadsAsNoUnits()
     {
         var writer = new UnitSegmentWriter();
-        writer.Add(Unit("Program::Run", new(3, 4)));
+        writer.Add(Unit("Program::Run", GivenAnswer.Of(3, 4)));
         var change = Change(writer);
         change.Manifest![4] = 4;
         var memory = new UnitStoreMemory();
@@ -196,10 +196,10 @@ public sealed class CompiledUnitStoreTests
         try
         {
             var first = new UnitSegmentWriter();
-            first.Add(Unit("Program::Run", new(3, 4)));
+            first.Add(Unit("Program::Run", GivenAnswer.Of(3, 4)));
             new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change(first, 1));
             var second = new UnitSegmentWriter();
-            second.Add(Unit("Program::Next", new(3, 4)));
+            second.Add(Unit("Program::Next", GivenAnswer.Of(3, 4)));
             new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter()).Commit(location, Change(second, 2));
 
             using (var store = new MappedFileUnitStoreLoader(new NoUnitMemoryPrefetcher()).Load(location))
@@ -223,7 +223,7 @@ public sealed class CompiledUnitStoreTests
     public void ATruncatedSegmentLeavesItsUnitsUnfound()
     {
         var writer = new UnitSegmentWriter();
-        writer.Add(Unit("Program::Run", new(3, 4)));
+        writer.Add(Unit("Program::Run", GivenAnswer.Of(3, 4)));
         var change = Change(writer);
         var memory = new UnitStoreMemory();
         new MemoryUnitStoreCommitter(memory).Commit("app", change);

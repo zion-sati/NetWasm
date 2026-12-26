@@ -78,7 +78,7 @@ public sealed class ManagedLayoutTests
             typeFinder.FindType("System.Array", "a test").Key);
         var literal = staticData.GetStringLayout("x");
         var literalSegment = layouts.DataSegments.Single(segment =>
-            segment.Address == literal.Address);
+            segment.Address == literal.Address.Value);
 
         Assert.Equal(WasmTarget.Wasm64, layouts.Target.Target);
         Assert.Equal(8, layouts.Target.ObjectHeaderSize);
@@ -98,7 +98,7 @@ public sealed class ManagedLayoutTests
         {
             var found = layouts.DataSegments.Single(segment => segment.Address == next).Data;
             Assert.Equal(layouts.StringTypeId, BinaryPrimitives.ReadInt32LittleEndian(found.AsSpan()));
-            if (next == literal.Address) seen++;
+            if (next == literal.Address.Value) seen++;
             next = (next + found.Length + 7) & -8;
         }
         Assert.Equal(1, seen);
@@ -272,12 +272,12 @@ public sealed class ManagedLayoutTests
         // The image also freezes the OutOfMemoryException thrown when not even
         // a new one fits, and its reference fields are roots as Root is.
         var outOfMemory = CompilerTestSupport.CreateExceptionObjects(layouts)
-            .GetExceptionObject(ManagedExceptionKind.OutOfMemory);
+            .GetExceptionObject(ManagedExceptionKind.OutOfMemory).Value;
         var outOfMemoryLayout = typeLayouts.GetObjectLayout(
             typeFinder.FindType("System.OutOfMemoryException", "a test").Key);
         Assert.Equal(
             [
-                staticFields.GetStaticFieldLayout(nodeFields["Root"].Key).Address,
+                staticFields.GetStaticFieldLayout(nodeFields["Root"].Key).Address.Value,
                 .. outOfMemoryLayout.ReferenceOffsets.Select(offset => outOfMemory + offset),
             ],
             layouts.StaticRootAddresses.ToArray());
@@ -412,7 +412,7 @@ public sealed class ManagedLayoutTests
         Assert.Equal(20, holderField.Size);
         Assert.True(typeLayouts.GetObjectLayout(holder.Key).ReferenceOffsets
             .AsSpan().SequenceEqual([8, 12]));
-        var staticAddress = staticFields.GetStaticFieldLayout(staticRoot.Key).Address;
+        var staticAddress = staticFields.GetStaticFieldLayout(staticRoot.Key).Address.Value;
         Assert.True(layouts.StaticRootAddresses.AsSpan().SequenceEqual(
             [staticAddress + 4, staticAddress + 8]));
         CliTypeIdentity Named(string name) => CliTypeIdentity.Named(

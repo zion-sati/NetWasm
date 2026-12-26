@@ -39,6 +39,17 @@ public sealed class ModulePartsReaderTests
     }
 
     [Fact]
+    public void TheEntrysFunctionsAndTheModuleInitializersAreHowTheProgramStarts()
+    {
+        var parts = Reader().Read(Plan(StackTraceMethodPlan.Disabled), ModuleDataPlan.Empty, [],
+            [Function("runtime.initialize"), Function("runtime.initialize-entry"), Function("own"), Function("netwasm.entry"),
+                Function("netwasm.entry.callback"), Function("netwasm.entry.exit_code")]);
+
+        Assert.Equal([0], parts.StartFunctions);
+        Assert.Equal([1, 3, 4, 5], parts.EntryFunctions.Order());
+    }
+
+    [Fact]
     public void TheRuntimesDispatchersAndTheFiltersNumbersAreRead()
     {
         var data = ModuleDataPlan.Empty with { Filters = ImmutableDictionary<string, int>.Empty.Add("M@4", 1) };

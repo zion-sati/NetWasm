@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { createTestProgram, moduleBytes } from "./host-app.test-support.mjs";
-import { startHostWorker } from "./host-worker-browser.mjs";
 import { createWorkerFactory } from "./host-worker-client.mjs";
 import { createWorkerFileMounts } from "./worker-file-mounts.mjs";
 
@@ -200,7 +199,7 @@ test("a client keeps its worker's file mounts until it ends", async () => {
   assert.equal(refusing.terminated(), 1);
 });
 
-test("a page and its worker run a program together", async context => {
+for (const entry of ["host-worker-browser.mjs", "host-worker-hot-reload.mjs"]) test(`a page and its worker run a program together: ${entry}`, async context => {
   const inWorker = {};
   const toPage = {};
   context.mock.method(globalThis, "fetch", async url => {
@@ -215,6 +214,8 @@ test("a page and its worker run a program together", async context => {
   context.after(() => { delete globalThis.addEventListener; delete globalThis.postMessage; });
   let notify;
   const modules = { app: { createWorkerImports(tell) { notify = tell; return {}; } } };
+  // The host of a hot-reload build listens for edits as it loads.
+  const { startHostWorker } = await import(`./${entry}`);
   startHostWorker({
     arguments: [], baseUrl: "https://example.test/App.worker.mjs", environment: [], fileMounts: { hostFiles: undefined }, modules,
     program: createTestProgram({ call: value => { notify("progress", [value]); return value * 2; } }),
@@ -231,6 +232,10 @@ test("a page and its worker run a program together", async context => {
   });
   const client = await createWorker({ onNotification: ({ arguments: [value] }) => seen.push(value) });
   assert.deepEqual([await client.call(21), seen], [42, [21]]);
+  const edit = { pending: [] };
+  inWorker["netwasm-hot-reload-hosts"]?.(edit);
+  await Promise.all(edit.pending);
+  assert.equal(edit.pending.length, entry === "host-worker-hot-reload.mjs" ? 1 : 0);
   inWorker.messageerror();
   await assert.rejects(client.call(1), /could not read a message of its page/u);
 });

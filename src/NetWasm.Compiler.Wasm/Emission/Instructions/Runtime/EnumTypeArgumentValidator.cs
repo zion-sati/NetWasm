@@ -25,7 +25,7 @@ internal sealed class EnumTypeArgumentValidator(
         foreach (var entry in metadata.EnumMetadata)
         {
             Get(code, typeIdLocal);
-            WriteI32(code, entry.TypeId);
+            code.Write(WasmInstruction.Constant(entry.TypeId, wide: false));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Or));
         }

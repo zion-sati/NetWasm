@@ -58,7 +58,7 @@ internal static class BatchFixtures
         new(owner ?? new Owner(), ordinary!, constructed!, sharedDispatches!,
             new MethodBufferedLogger(logger ?? NullLogger<WasmModuleEmitterFactory>.Instance))
         {
-            Dependencies = dependencies,
+            Recording = dependencies is null ? null : new(dependencies, new(), new()),
             Restorer = restorer,
             VerifiesUnits = verifies,
             Replay = replay,

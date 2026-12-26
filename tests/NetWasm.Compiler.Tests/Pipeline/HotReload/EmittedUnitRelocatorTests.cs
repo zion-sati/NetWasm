@@ -51,5 +51,5 @@ public sealed class EmittedUnitRelocatorTests
 
     // Plans of a module without functions, in which nothing reads the program's own.
     internal static InstructionModuleTarget Target(RuntimeImportSelection imports) => new(new([], [], [], []), null!, new(new Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>(), [], [], ImmutableDictionary<string, StaticInitializerGuard>.Empty, 0), null!, null!, null!, null!,
-        [], ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty, StackTraceMethodPlan.Disabled, imports, null!, null!, [], null!);
+        StackTraceMethodPlan.Disabled, imports, null!, null!, InstructionModulePlans.None);
 }

@@ -148,7 +148,7 @@ public sealed class GenericRecursionCompilationTests
             .AddNetWasmCompiler()
             .AddSingleton<ILoggerProvider>(logs)
             .BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        return NetWasmCompiler.Compile(services, options);
     }
 
     private sealed class CapturingLoggerProvider : ILoggerProvider, ILogger

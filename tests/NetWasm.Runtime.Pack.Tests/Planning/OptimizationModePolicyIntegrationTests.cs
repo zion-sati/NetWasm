@@ -49,7 +49,10 @@ public sealed class OptimizationModePolicyIntegrationTests
                     new WasmOffsetSectionGuard(), new WasmFunctionSignatureReader(), new WasmLoopBodyLayout(new WasmLoopBodyPlanner(), new WasmLoopBodyWriter()),
                     new WasmCodeSectionRebuilder())),
             new WasmCoreModuleCommutativeOperandOrderEditor(
-                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder())).Optimize(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder()),
+            new WasmCoreModuleTrapBranchSplitEditor(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmTrapBranchSplitter(
+                    new WasmOffsetSectionGuard(), new WasmTrapBranchSplitPlanner(), new WasmCodeSectionRebuilder()))).Optimize(
                 input,
                 output,
                 ComponentTarget.Wasm32Wasi02,

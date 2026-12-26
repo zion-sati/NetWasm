@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -244,6 +245,8 @@ public sealed class EntryPointEmitterTests
             method == EntryKey ? 30 : method == preflight ? 32 : throw new InvalidOperationException();
         public int Resolve(string method) => throw new InvalidOperationException();
         public int Resolve(MethodInstanceModel method) => throw new InvalidOperationException();
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
         public int Resolve(InteropImportKey import) => throw new InvalidOperationException();
     }
 
@@ -255,6 +258,8 @@ public sealed class EntryPointEmitterTests
         public int Resolve(string method) => throw new InvalidOperationException();
         public int Resolve(MethodInstanceModel method) =>
             method == completion ? 31 : throw new InvalidOperationException();
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
         public int Resolve(InteropImportKey import) => throw new InvalidOperationException();
     }
 

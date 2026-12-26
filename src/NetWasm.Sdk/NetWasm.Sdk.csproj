@@ -66,7 +66,10 @@
     <None Include="Sdk/NuGetBuildTasksPackTargets.targets" Pack="true" PackagePath="Sdk/NuGetBuildTasksPackTargets.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NuGetBuildTasksPackTargets.targets" />
     <None Include="Sdk/netwasm-serve.mjs" Pack="true" PackagePath="Sdk/netwasm-serve.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-serve.mjs" />
     <None Include="Sdk/netwasm-dev-server.mjs" Pack="true" PackagePath="Sdk/netwasm-dev-server.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-dev-server.mjs" />
-    <None Include="Sdk/netwasm-hot-reload.js" Pack="true" PackagePath="Sdk/netwasm-hot-reload.js" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-hot-reload.js" />
+    <None Include="Sdk/netwasm-site-sources.mjs" Pack="true" PackagePath="Sdk/netwasm-site-sources.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-site-sources.mjs" />
+    <None Include="Sdk/netwasm-reload.js" Pack="true" PackagePath="Sdk/netwasm-reload.js" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-reload.js" />
+    <None Include="Sdk/netwasm-hot-reload.d.ts" Pack="true" PackagePath="Sdk/netwasm-hot-reload.d.ts" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-hot-reload.d.ts" />
+    <None Include="Sdk/netwasm-hot-reload.mjs" Pack="true" PackagePath="Sdk/netwasm-hot-reload.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-hot-reload.mjs" />
     <None Include="Sdk/netwasm-site-changes.mjs" Pack="true" PackagePath="Sdk/netwasm-site-changes.mjs" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-site-changes.mjs" />
     <None Include="Sdk/netwasm-wasi.d.ts" Pack="true" PackagePath="Sdk/netwasm-wasi.d.ts" LogicalSourcePath="src/NetWasm.Sdk/Sdk/netwasm-wasi.d.ts" />
     <None Include="README.md" Pack="true" PackagePath="README.md" LogicalSourcePath="src/NetWasm.Sdk/README.md" Condition="Exists('README.md')" />

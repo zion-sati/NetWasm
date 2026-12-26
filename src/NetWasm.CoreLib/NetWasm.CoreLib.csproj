@@ -483,6 +483,7 @@
     <Compile Include="Runtime/InteropServices/Sidecars/SidecarDescriptor.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecar.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecarLoader.cs" />
+    <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecarMerger.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/SymbolSidecarParser.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/TypeSymbolInstaller.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/WasiSidecarFileReader.cs" />
@@ -1720,6 +1721,7 @@
     <Compile Include="Runtime/CompilerServices/TrueReadOnlyCollection.cs" />
     <Compile Include="Runtime/CompilerServices/ArrayLoops.cs" />
     <Compile Include="Runtime/CompilerServices/ReceiverFlowAudit.cs" />
+    <Compile Include="Runtime/CompilerServices/ValueSetAudit.cs" />
     <Compile Include="Runtime/CompilerServices/InBoundsIndex.cs" />
     <Compile Include="Runtime/CompilerServices/NonZeroAddress.cs" />
     <Compile Include="Runtime/CompilerServices/ObjectArrayDelegateAdapter.cs" />
@@ -1737,8 +1739,11 @@
     <Compile Include="Linq/Expressions/Interpreter/LocalAccess.cs" />
     <Compile Include="Linq/Expressions/Interpreter/MemberInstructions.cs" />
     <Compile Include="Linq/Expressions/Interpreter/BranchLabel.cs" />
+    <Compile Include="Linq/Expressions/Interpreter/LabelInfo.cs" />
     <Compile Include="Linq/Expressions/Interpreter/ControlFlowInstructions.cs" />
     <Compile Include="Linq/Expressions/Interpreter/LocalVariables.cs" />
+    <Compile Include="Linq/Expressions/Interpreter/RuntimeVariables.cs" />
+    <Compile Include="Linq/Expressions/Interpreter/NullableObjectCallInstruction.cs" />
     <Compile Include="Linq/Expressions/Interpreter/InstructionList.cs" />
     <Compile Include="Linq/Expressions/Interpreter/NumericInstructions.cs" />
     <Compile Include="Linq/Expressions/Interpreter/NullableValueInstruction.cs" />
@@ -2031,6 +2036,21 @@
     <Compile Include="Collections/Concurrent/SingleProducerSingleConsumerQueue.cs" />
     <Compile Include="Collections/Concurrent/MultiProducerMultiConsumerQueue.cs" />
     <Compile Include="TupleSlim.cs" />
+    <Compile Include="Runtime/InteropServices/Concurrency/SubtaskStateWaiter.cs" />
+    <Compile Include="PlatformServiceContracts.FileSystem.Opening.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/SynchronousFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/IOpenedFileAdopter.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/AdoptingFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/SafeFileHandleAdopter.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiFileSystemComposition.Opening.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/IWaitingFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/IWasiCallStarters.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/ParentCheckingFileOpener.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiFileOpenerFactory.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiCallStarters.cs" />
+    <Compile Include="Runtime/InteropServices/FileSystem/WasiWaitingFileOpener.cs" />
+    <Compile Include="Microsoft/Win32/SafeHandles/SafeFileHandle.NetWasm.cs" />
+    <Compile Include="IO/File.NetWasm.cs" />
   </ItemGroup>
   <ItemGroup>
   </ItemGroup>

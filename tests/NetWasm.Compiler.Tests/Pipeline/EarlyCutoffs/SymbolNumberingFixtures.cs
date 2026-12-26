@@ -53,11 +53,19 @@ internal static class SymbolNumberingFixtures
         {
             var symbols = default(ImmutableArray<StackTraceLocationSymbol>);
             var found = table?.LocationSymbols.TryGetValue(id, out symbols) == true;
-            return (UnitQueryKind.StackTraceLocationSymbols, $"{id}", (object)new UnitLookup<ImmutableArray<StackTraceLocationSymbol>>(found, symbols));
+            return (UnitQueryKind.StackTraceLocationSymbols, UnitTargetKeys.TracedMethod(Traced(id)), (object)new UnitLookup<ImmutableArray<StackTraceLocationSymbol>>(found, symbols));
         })]);
         return new(new([], [], [], []), new("", 96, StageFixtures.Manifest, [], [], null, false, null, table is null ? null : Sidecar(table.Symbols))
         { PatchLedger = ledger }, new(null!, null!, null!) { StackTraces = numbering }, new(new(UnitStore.Empty), new(answers)), UnitFunctionIndices.Empty);
     }
+
+    // The method with one of the last compile's symbols.
+    public static TracedMethod Traced(int id) =>
+        new(id switch { 1 => A, 2 => B, 3 => L, _ => Generic }, id == 4 ? "G<int>" : null, new(ProgramNumberKind.TracedMethod, id));
+
+    // What the locations of the method with a symbol take.
+    public static UnitLookup<ImmutableArray<StackTraceLocationSymbol>> LocationsOf(EarlyCutoffStackTraces numbered, int id) =>
+        Assert.Single(numbered.EditedLocations, method => method.Key.Number.Value == id).Value;
 
     public static byte[] Sidecar(ImmutableArray<WasmStackTraceSymbol> symbols) => new SymbolSidecarWriter().Write(SymbolSidecarKind.Method,
         new string('b', SymbolSidecarWriter.BuildIdLength), [.. symbols.Select(symbol => new SymbolSidecarEntry(symbol.Id, [symbol.Name]))]).Bytes;

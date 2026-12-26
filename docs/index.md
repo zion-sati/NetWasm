@@ -56,6 +56,8 @@ repository.
   callbacks, tasks, typed arrays and JavaScript objects within the supported ABI.
 - [DOM and Canvas from C#](dom-and-canvas.md): read and write the page, handle
   events, and draw C#-computed pixels to a Canvas every animation frame.
+- [Hot reload in your own development server](hot-reload-servers.md): what a
+  server builds, serves and announces, with servers in Node.js and ASP.NET Core.
 - [Static native C interop](static-native-interop.md): link Wasm `.a`
   archives with `[LibraryImport]` and expose managed callbacks with
   `[UnmanagedCallersOnly]`.

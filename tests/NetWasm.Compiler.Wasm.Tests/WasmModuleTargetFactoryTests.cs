@@ -19,6 +19,9 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 
 public sealed class WasmModuleTargetFactoryTests
 {
@@ -47,7 +50,8 @@ public sealed class WasmModuleTargetFactoryTests
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
             new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
             new JSImportForwarderPlanner(program),
-            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()),
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
 
         var target = factory.Create(request);
 
@@ -57,7 +61,7 @@ public sealed class WasmModuleTargetFactoryTests
             factory.Create(request with { PatchReserve = PatchReserve.HotReload }).ModuleData.StaticDataEnd);
         Assert.Equal(target.Plan.FunctionIndices, target.Instructions.FunctionIndices);
         Assert.Equal(target.ModuleData, target.Instructions.ModuleData);
-        Assert.Same(target.Plan.NativeImports, target.Instructions.NativeImports);
+        Assert.Same(target.Plan.NativeImports, target.Instructions.Plans.NativeImports);
         Assert.True(target.Instructions.ManagedByRefEffects.TryGetValue("method", out var effects));
         Assert.Same(byRefEffects.Methods["method"], effects);
         // A method's emission looks up the module's plans through the target.
@@ -102,7 +106,8 @@ public sealed class WasmModuleTargetFactoryTests
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
             new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
             new JSImportForwarderPlanner(program),
-            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()),
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
 
         var target = factory.Create(request);
 
@@ -173,7 +178,7 @@ public sealed class WasmModuleTargetFactoryTests
 
         var target = CreateFactory(program).Create(request with { HostCallbacks = [callback] });
 
-        var found = Assert.Single(target.Instructions.HostCallbacks);
+        var found = Assert.Single(target.Instructions.Plans.HostCallbacks);
         Assert.Equal((EntryKey, 2), found.Key);
         Assert.Same(callback, found.Value);
     }
@@ -226,7 +231,8 @@ public sealed class WasmModuleTargetFactoryTests
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
             new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
             new JSImportForwarderPlanner(program),
-            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()),
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
     }
 
     private static WasmEmissionRequest WithEntryPointCallable(WasmEmissionRequest request)

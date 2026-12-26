@@ -1,6 +1,9 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- A guest build has the pack task assembly, which projects the framework references. -->
   <UsingTask TaskName="NetWasm.Sdk.Pack.References.GenerateFrameworkReferenceViewsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(NetWasmSdkPackTaskAssemblyFile)"
              Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmSdkPackTaskAssemblyFile)' != ''" />
 

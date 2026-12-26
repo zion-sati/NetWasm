@@ -27,7 +27,7 @@ internal sealed class EnumValueBoxEmitter(
             layouts.Target.ObjectHeaderSize,
             valueLayout.Alignment);
         addresses.Emit(code, objectLayout.Size);
-        WriteI32(code, entry.TypeId);
+        code.Write(WasmInstruction.Constant(entry.TypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned(

@@ -62,11 +62,12 @@ public sealed class ArrayMetadataSnapshotEmitterTests
     }
 
     // The snapshot reads each lower bound and length from the shape, and the
-    // data, only for a non-null array; a null one leaves them zero.
+    // data, only for a non-null array; a null one leaves them zero. A program whose arrays have no lower bounds reads none.
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void RectangularSnapshotReadsEachDimensionAndTheData(WasmTarget target)
+    [InlineData(WasmTarget.Wasm32, true)]
+    [InlineData(WasmTarget.Wasm64, true)]
+    [InlineData(WasmTarget.Wasm32, false)]
+    public void RectangularSnapshotReadsEachDimensionAndTheData(WasmTarget target, bool boundedArrays)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var emitter = new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
@@ -74,6 +75,7 @@ public sealed class ArrayMetadataSnapshotEmitterTests
         var slot = new ArrayReferenceSlot(true, 0);
         var context = CreateMethodEmissionContext() with
         {
+            CreatesBoundedArrays = boundedArrays,
             ArrayMetadata = new(new ArrayMetadataCachingPlan([slot], []), [])
             {
                 RectangularSlots = ImmutableDictionary<ArrayReferenceSlot, RectangularArraySnapshotLocals>.Empty
@@ -90,16 +92,17 @@ public sealed class ArrayMetadataSnapshotEmitterTests
         Assert.Single(instructions, instruction => instruction.Opcode == WasmOpcodes.If);
         for (var dimension = 0; dimension < 3; dimension++)
         {
-            Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.I32Load,
-                WasmInstructionOperand.Memory(2, (uint)shape.LowerBoundOffset(3, dimension))), instructions[guard..]);
+            Assert.Equal(boundedArrays, instructions[guard..].Contains(WasmInstruction.WithOperand(WasmOpcodes.I32Load,
+                WasmInstructionOperand.Memory(2, (uint)shape.LowerBoundOffset(3, dimension)))));
             Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.I32Load,
                 WasmInstructionOperand.Memory(2, (uint)(dimension * shape.DimensionSize))), instructions[guard..]);
         }
         foreach (var local in new[] { 30, 31, 32, 33, 34, 35, 36 })
         {
             var set = WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)local));
-            Assert.Contains(set, instructions[..guard]);
-            Assert.Contains(set, instructions[guard..]);
+            var written = boundedArrays || local is not (30 or 32 or 34);
+            Assert.Equal(written, instructions[..guard].Contains(set));
+            Assert.Equal(written, instructions[guard..].Contains(set));
         }
     }
 }

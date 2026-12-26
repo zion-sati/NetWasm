@@ -28,7 +28,7 @@ public sealed class ReachableProgramBuilderTests
         }
     }
 
-    private static readonly ObjectDispatchSharing SizeSharing = new(ObjectDispatchPolicy.Shared);
+    private static readonly SharedObjectCallClassifier SizeSharing = new(new ObjectDispatchSharing(ObjectDispatchPolicy.Shared));
     private static readonly AdmittedDispatchTargetSelector AdmittedTargets = new();
     private static readonly DispatchSiteTargetSelector SiteTargets =
         new(new TestTypeRelationshipClassifier(), UnboundedTypeRelationshipKeys.Instance);

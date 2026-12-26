@@ -200,6 +200,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<MemberExecution.IMemberObjectAllocator, MemberExecution.MemberObjectAllocator>();
         services.AddSingleton<MemberExecution.IMemberResultBoxEmitter, MemberExecution.MemberResultBoxEmitter>();
         services.AddSingleton<MemberExecution.IMemberNullableResultEmitter, MemberExecution.MemberNullableResultEmitter>();
+        services.AddSingleton<MemberExecution.IMemberArgumentSlotEmitter, MemberExecution.MemberArgumentSlotEmitter>();
+        services.AddSingleton<MemberExecution.IMemberNullableArgumentEmitter, MemberExecution.MemberNullableArgumentEmitter>();
         services.AddSingleton<MemberExecution.IMemberArgumentEmitter, MemberExecution.MemberArgumentEmitter>();
         services.AddSingleton<MemberExecution.IMemberArgumentCountCheckEmitter, MemberExecution.MemberArgumentCountCheckEmitter>();
         services.AddSingleton<MemberExecution.IMemberMethodCaseEmitter, MemberExecution.MemberMethodCaseEmitter>();

@@ -8,6 +8,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
 using NetWasm.Compiler.Analysis.Inlining.ReceiverDereferences;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -25,7 +26,8 @@ internal sealed class ManagedInliningResolver(
     IMethodInitializationTriggerClassifier initializationTriggers,
     IRuntimeIntrinsicRegistry intrinsics,
     IJoinedLocalAddressesFactory joinedAddresses,
-    IRecursiveInlineClassifier recursion,
+    IInlinedCopyCounter copies,
+    ISelfTailCallFinder tailCalls,
     ICompilerHandledCallClassifier handledCalls,
     IInPlaceReceiverDecider inPlaceReceivers,
     ILocalAddressArgumentFinder localAddresses,
@@ -50,7 +52,8 @@ internal sealed class ManagedInliningResolver(
     private readonly IProtectedCalleeClassifier _protectedCallees = protectedCallees ?? NoProtectedCallees.Instance;
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
-    private readonly IRecursiveInlineClassifier _recursion = recursion ?? throw new ArgumentNullException(nameof(recursion));
+    private readonly IInlinedCopyCounter _copies = copies ?? throw new ArgumentNullException(nameof(copies));
+    private readonly ISelfTailCallFinder _tailCalls = tailCalls ?? throw new ArgumentNullException(nameof(tailCalls));
     private readonly IJoinedLocalAddressesFactory _joinedAddresses = joinedAddresses ??
         throw new ArgumentNullException(nameof(joinedAddresses));
     private readonly ICompilerHandledCallClassifier _handledCalls = handledCalls ??
@@ -68,6 +71,12 @@ internal sealed class ManagedInliningResolver(
         ManagedMethodInliningPolicy.Loops => policy,
         _ => throw new ArgumentOutOfRangeException(nameof(policy)),
     };
+    // How many copies of its own body a method's call of itself may stand in and still be inlined. The speed policy takes
+    // two, so a small recursive method is inlined into itself twice, at each of its calls: two of three calls in a row
+    // go, with their frames and argument moves. Methods that call each other in a cycle are inlined once round it, which
+    // leaves one call for the whole cycle already. .NET's JIT takes no copy (IsDisallowedRecursiveInline); its calls cost
+    // less than a Wasm engine's. The policies that weigh size take none.
+    private readonly int _recursiveCopies = policy == ManagedMethodInliningPolicy.Speed ? 2 : 0;
     private readonly int _smallBodyInstructionLimit = smallBodyInstructionLimit >= 0
         ? smallBodyInstructionLimit
         : throw new ArgumentOutOfRangeException(nameof(smallBodyInstructionLimit));
@@ -184,7 +193,8 @@ internal sealed class ManagedInliningResolver(
     // The plan for the call as a call to the method; a forwarder's call resolves once more, as a call to its callee.
     private ManagedInliningPlan? Resolve(ManagedInliningRequest request, MethodInstanceModel method, bool forwarded)
     {
-        if (!MayInline(request.Caller, request.Call, method))
+        var copies = _copies.Count(request.Caller, request.Call, method);
+        if (copies.OfCallee > (copies.CallsItself ? _recursiveCopies : 0) || !MayInline(request.Caller, request.Call, method))
         {
             return null;
         }
@@ -205,6 +215,13 @@ internal sealed class ManagedInliningResolver(
         if (!forwarded && !chosen && _policy == ManagedMethodInliningPolicy.Speed && candidate.ForwardsTo is { } target)
         {
             return Resolve(request, target, forwarded: true);
+        }
+        // A recursion's copy takes the callee's code once more for one call less, so only a small body is worth it. One
+        // that calls itself in tail position is to become a loop (SelfTailCallLooper), which takes one frame however deep
+        // the recursion goes; a call left in a copy of it is no tail call any more.
+        if (copies.OfCallee > 0 && (!candidate.Small || candidate.TailCallsItself))
+        {
+            return null;
         }
         // A wrapper that counts as small once the next round composes its priority callees into it does so only for a
         // call in the caller's own body (see IsSmall).
@@ -264,7 +281,7 @@ internal sealed class ManagedInliningResolver(
     // array's address to an InlineArray accessor: inlined, the caller passes the local's address in its place.
     private bool FreesTheLocal(MethodInstanceModel caller, LocalReceiverCalls calls) =>
         calls.Inlinable ??= calls.Calls.All(received =>
-            MayInline(caller, received.Call, received.Method) &&
+            _copies.Count(caller, received.Call, received.Method).OfCallee == 0 && MayInline(caller, received.Call, received.Method) &&
             _candidates.GetOrAdd(received.Method.CanonicalName, _ => Examine(received.Method)) is { Allocates: false } candidate &&
             (candidate.Plan.Body.NonNopInstructionCount <= _leafBodyInstructionLimit ||
              received.InLoop && candidate.ReceiverLoopBody || received.ConditionsLoop && candidate.LoopCondition) &&
@@ -280,7 +297,6 @@ internal sealed class ManagedInliningResolver(
         !method.Definition.RequiresJavaScriptHost &&
         !_handledCalls.Handles(method) &&
         !(_initializationTriggers.Classify(method.Definition) && !TriggeredByCaller(caller, method)) &&
-        !_recursion.Classify(caller, call, method) &&
         HasSupportedCallMetadata(call, method);
 
     // A call that triggers its type's initialization stays a call, except a static method of the caller's own type:
@@ -348,6 +364,7 @@ internal sealed class ManagedInliningResolver(
                 WithinByReferenceBudget = withinByReferenceBudget,
                 ReceiverLoopBody = receiverLoopBody,
                 LoopCondition = loopCondition,
+                TailCallsItself = !_tailCalls.Find(body).IsEmpty,
             }
             : null;
     }
@@ -400,6 +417,9 @@ internal sealed class ManagedInliningResolver(
         // A value type's instance method that a loop takes where its result is the loop's condition and it is called on
         // a local's address, though it loops itself (see LoopConditionBodyILBytes).
         public bool LoopCondition { get; init; }
+
+        // A static method that calls itself in tail position.
+        public bool TailCallsItself { get; init; }
     }
 
     // The IL bytes of a body as read whose code specialization left, as .NET's JIT measures a callee after ILLink has

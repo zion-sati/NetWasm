@@ -9,6 +9,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -17,6 +18,9 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 
 public sealed class WasmModulePlannerTests
 {
@@ -24,7 +28,7 @@ public sealed class WasmModulePlannerTests
     public void FinalizationPlanSelectsItsRuntimeImportsAndFlowsToEmission()
     {
         var program = new FakeProgram();
-        var finalization = new FinalizationPlan(ImmutableHashSet.Create(9), false);
+        var finalization = new FinalizationPlan(Numbers.Types(9), false);
         var finalizationPlans = new FixedFinalizationPlanBuilder(finalization);
         var planner = TestWasmModulePlanner.Create(
             program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
@@ -756,7 +760,8 @@ public sealed class WasmModulePlannerTests
                 new TestCilTypeIdentityResolver()),
             new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
             new JSImportForwarderPlanner(program),
-            new FunctionNumberer(new WasmFunctionSymbolBuilder()));
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()),
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
 
         var target = targetFactory.Create(request);
 

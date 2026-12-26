@@ -38,7 +38,8 @@ public static class BrowserRawCoreModules
             new BrowserLinkStartupSnapshotSkip(),
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
                 new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
-                new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip()),
+                new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip(),
+                new BrowserLinkTrapBranchSplitSkip()),
             new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()),
             new ModuleInterfaceSectionWriter(
                 new WasmFunctionImportReader(), new InteropManifestContentReader(), new ModuleInterfaceIdWriter()),

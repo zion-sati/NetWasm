@@ -67,7 +67,7 @@ internal sealed class SharedArrayTargetDataBuilder(
             {
                 continue;
             }
-            entries.Add((layout.TypeId, shapes[shape], elementId));
+            entries.Add((layout.TypeId.Value, shapes[shape], elementId));
         }
         entries.Sort((left, right) => left.Target.CompareTo(right.Target));
         var bytes = new byte[(ShapeCount + entries.Count * 3) * sizeof(int)];
@@ -119,11 +119,11 @@ internal sealed class SharedArrayTargetDataBuilder(
     {
         if (types.ConstructedObjects.TryGetValue(type, out var constructed))
         {
-            return constructed.TypeId;
+            return constructed.TypeId.Value;
         }
         return type.Shape is CliTypeShape.Named or CliTypeShape.Primitive &&
             types.Objects.TryGetValue(typeDefinitions.ResolveTypeIdentity(type).Key, out var named)
-                ? named.TypeId
+                ? named.TypeId.Value
                 : null;
     }
 }

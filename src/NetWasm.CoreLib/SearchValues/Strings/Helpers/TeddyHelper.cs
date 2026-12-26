@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/SearchValues/Strings/Helpers/TeddyHelper.cs
+// RightShift1 and RightShift2 use PackedSimd.Shuffle, as in dotnet/runtime b48d9e4e4bafd1e6776b28d6d6a430b287768087 (.NET 12).
 
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -370,15 +371,8 @@ namespace System.Buffers
             }
             else if (PackedSimd.IsSupported)
             {
-                // Call PackedSimd.Swizzle directly (i8x16.swizzle) rather than through
-                // Vector128.ShuffleNative's dispatcher chain, which the Mono SIMD intrinsic
-                // recognizer doesn't always lower cleanly. Swizzle clamps out-of-range
-                // indices (>= 16) to 0 so we can compose the two halves with OR.
-                Vector128<byte> leftPart = PackedSimd.Swizzle(left,
-                    Vector128.Create((byte)15, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF));
-                Vector128<byte> rightPart = PackedSimd.Swizzle(right,
-                    Vector128.Create((byte)0xFF, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14));
-                return leftPart | rightPart;
+                return PackedSimd.Shuffle(left, right,
+                    Vector128.Create((byte)15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30));
             }
             else
             {
@@ -410,11 +404,8 @@ namespace System.Buffers
             }
             else if (PackedSimd.IsSupported)
             {
-                Vector128<byte> leftPart = PackedSimd.Swizzle(left,
-                    Vector128.Create((byte)14, 15, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF));
-                Vector128<byte> rightPart = PackedSimd.Swizzle(right,
-                    Vector128.Create((byte)0xFF, 0xFF, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13));
-                return leftPart | rightPart;
+                return PackedSimd.Shuffle(left, right,
+                    Vector128.Create((byte)14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29));
             }
             else
             {

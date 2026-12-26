@@ -149,6 +149,12 @@ public sealed class CanonicalAbiNamesTests
     public void NamesTheStartupSnapshotForItsTarget(WasmTarget target, string expected) =>
         Assert.Equal(expected, CanonicalAbiNames.StartupSnapshot(target));
 
+    [Theory]
+    [InlineData("", "run", "[async-lift]run")]
+    [InlineData("pkg:api/iface@1.2.0", "[method]file.read", "[async-lift]pkg:api/iface@1.2.0#[method]file.read")]
+    public void NamesAnAsynchronousExportByItsFullWorldKey(string interfaceName, string function, string expected) =>
+        Assert.Equal(expected, CanonicalAbiNames.AsyncExport(interfaceName, function));
+
     [Fact]
     public void RejectsUnknownTargets()
     {

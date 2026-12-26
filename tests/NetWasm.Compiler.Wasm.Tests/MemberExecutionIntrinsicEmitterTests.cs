@@ -2,19 +2,23 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
-using NetWasm.Compiler.Wasm.Emission;
 using System.Reflection;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.MemberExecution;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
+using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Encoding;
 using static NetWasm.Compiler.Wasm.Tests.ExpressionIntrinsicEmissionFixture;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -72,23 +76,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod,
             members: Members(descriptor, dispatch,
                 dispatch ? [new(implementation.DeclaringType, implementation)] : []));
-        var instruction = request.Instruction;
-        request = request with
-        {
-            Call = request.Call with
-            {
-                Instruction = instruction with
-                {
-                    Context = instruction.Context with
-                    {
-                        ValueLayout = instruction.Context.ValueLayout with
-                        {
-                            MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(instruction.Instruction.Offset, 32),
-                        }
-                    },
-                }
-            }
-        };
+        request = WithScratch(request);
 
         Create(fixture).Emit(request, fixture.Writer);
 
@@ -111,6 +99,54 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Equal(call + 3, box.CodeIndex);
         Assert.Equal(dispatch ? implementation : descriptor,
             Assert.Single(fixture.Functions.Methods, method => method.Definition.Name != "Unsupported"));
+    }
+
+    // A nullable's own method runs on a Nullable<T> made from the receiver, null or the value's box, so a null receiver is
+    // no error.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANullablesOwnMethodRunsOnTheNullableMadeInTheFrame(bool memory64)
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
+        var underlying = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
+        fixture.NullableTypes.Add(nullable, underlying);
+        var request = WithScratch(fixture.Request(RuntimeIntrinsic.MemberExecuteMethod,
+            members: Members(TypedMethod("GetValueOrDefault", underlying, nullable, false))));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var code = fixture.Code;
+        var receiver = Local(WasmOpcodes.LocalGet, request.Local(1, CliValueKind.ManagedReference));
+        var call = code.IndexOf(Local(WasmOpcodes.Call, 71));
+        var made = code.IndexOf(Local(WasmOpcodes.LocalSet, request.Instruction.Context.ObjectTemporary));
+        Assert.True(made >= 0 && made < code.IndexOf(receiver) && code.IndexOf(receiver) < call);
+        Assert.Equal((32, call - 1), (Assert.Single(fixture.ValueAddresses).Offset, fixture.ValueAddresses[0].CodeIndex));
+        Assert.DoesNotContain(ManagedExceptionKind.NullReference, fixture.Exceptions.Kinds);
+        Assert.DoesNotContain(fixture.TypeValidator.Requests, entry => entry.Type.Equals(nullable));
+    }
+
+    private static RuntimeIntrinsicEmissionRequest WithScratch(RuntimeIntrinsicEmissionRequest request)
+    {
+        var instruction = request.Instruction;
+        var context = instruction.Context;
+        return request with
+        {
+            Call = request.Call with
+            {
+                Instruction = instruction with
+                {
+                    Context = context with
+                    {
+                        ValueLayout = context.ValueLayout with
+                        {
+                            MemberScratchOffsets = ImmutableDictionary<int, int>.Empty.Add(instruction.Instruction.Offset, 32),
+                        },
+                    },
+                },
+            },
+        };
     }
 
     [Theory]
@@ -141,16 +177,19 @@ public sealed class MemberExecutionIntrinsicEmitterTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NullableGetterWithoutReturnStorageFailsBeforePublishingRoots(bool memory64)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ANullableResultOrReceiverWithoutStorageFailsBeforePublishingRoots(bool memory64, bool isReceiver)
     {
         var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
         var underlying = CliTypeIdentity.FromStackKind(CliValueKind.I4);
         var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
         fixture.NullableTypes.Add(nullable, underlying);
         var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod,
-            members: Members(TypedMethod("Get", nullable, Type("Owner"), false)));
+            members: Members(isReceiver
+                ? TypedMethod("GetValueOrDefault", underlying, nullable, false)
+                : TypedMethod("Get", nullable, Type("Owner"), false)));
 
         var error = Assert.Throws<CompilerException>(() => Create(fixture).Emit(request, fixture.Writer));
 
@@ -547,6 +586,29 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Equal(WasmOpcodes.End, fixture.Code[invalidCast + 1].Opcode);
     }
 
+    // An intrinsic target has no function of its own: the plan names a static body that takes the receiver first.
+    [Fact]
+    public void ASharedBodyTakesTheReceiverThenTheMembersArguments()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var (reference, int32) = (CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference), CliTypeIdentity.FromStackKind(CliValueKind.I4));
+        var member = TypedMethod("Equals", int32, Type("Base"), isStatic: false, isVirtual: true, parameters: [reference]);
+        var body = TypedMethod("Dispatch", int32, Type("Shared"), isStatic: true, parameters: [reference, reference]);
+        var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod,
+            members: Members(member, dispatch: true, targets: [new(Type("Boxed", true), body)]));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        Assert.Equal([body], fixture.Functions.Methods.Where(method => method.Definition.Name != "Unsupported"));
+        var call = fixture.Code.IndexOf(Local(WasmOpcodes.Call, 71));
+        var receiver = fixture.Code.LastIndexOf(
+            Local(WasmOpcodes.LocalGet, request.Local(1, CliValueKind.ManagedReference)), call);
+        // The box itself is passed, and the one argument is read right after it.
+        var arguments = Local(WasmOpcodes.LocalGet, request.Local(2, CliValueKind.ManagedReference));
+        Assert.Equal(arguments, fixture.Code[receiver + 1]);
+        Assert.Single(fixture.Code.Skip(receiver).Take(call - receiver), arguments);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -667,6 +729,9 @@ public sealed class MemberExecutionIntrinsicEmitterTests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
     public void EmitRejectsContradictoryMethodPlansBeforePublishingRoots(int defect)
     {
         var fixture = new ExpressionIntrinsicEmissionFixture(false);
@@ -690,7 +755,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
                 owner,
                 isStatic: true,
                 isVirtual: true),
-            3 or 4 => TypedMethod(
+            3 or 4 or 6 or 7 or 8 => TypedMethod(
                 "Virtual",
                 reference,
                 owner,
@@ -728,6 +793,10 @@ public sealed class MemberExecutionIntrinsicEmitterTests
                 boolean,
                 Type("Concrete"),
                 isStatic: false),
+            // A shared body without a receiver, with one that is no reference, and with another argument type.
+            6 => TypedMethod("Target", reference, Type("Shared"), isStatic: true),
+            7 => TypedMethod("Target", reference, Type("Shared"), isStatic: true, parameters: [int32, int32]),
+            8 => TypedMethod("Target", reference, Type("Shared"), isStatic: true, parameters: [reference, boolean]),
             _ => TypedMethod(
                 "Target",
                 reference,
@@ -954,7 +1023,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod, members: Members(constructor));
         var target = request.Instruction.Target with
         {
-            FinalizableTypeIds = Lookups.Of<int>(new HashSet<int> { fixture.Layouts.GetObjectLayout(created).TypeId }),
+            FinalizableTypes = Lookups.Of<NumberedType>(new HashSet<NumberedType> { new(created, fixture.Layouts.GetObjectLayout(created).TypeId) }),
         };
         request = request with { Call = request.Call with { Instruction = request.Instruction with { Target = target } } };
 
@@ -1193,6 +1262,64 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Contains(code[source..], instruction => instruction.Opcode is WasmOpcodes.I32Store or WasmOpcodes.Prefixed);
     }
 
+    public static TheoryData<bool, bool> NullableFields => new() { { false, false }, { true, false }, { false, true } };
+
+    // A nullable field is zeroed, by memory.fill when it is large, then takes the value of a box of its underlying type
+    // unless the value is null; no check of the value throws for the null.
+    [Theory]
+    [MemberData(nameof(NullableFields))]
+    public void ANullableFieldIsZeroedThenTakesTheValuesBox(bool memory64, bool isLarge)
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
+        var underlying = CliTypeIdentity.FromStackKind(CliValueKind.I8);
+        var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
+        fixture.NullableTypes.Add(nullable, underlying);
+        if (isLarge) fixture.Scalars.Sizes[nullable] = 80;
+        var request = fixture.Request(RuntimeIntrinsic.MemberWriteField,
+            members: Members(field: Field("Value", nullable, Type("Owner"))));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var code = fixture.Code;
+        var value = Local(WasmOpcodes.LocalGet, request.Local(2, CliValueKind.ManagedReference));
+        var target = code.IndexOf(Local(WasmOpcodes.LocalSet, request.Instruction.Context.ObjectTemporary));
+        var flag = code.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.I32Store8, WasmInstructionOperand.Memory(0, 0)));
+        Assert.True(target >= 0 && target < code.IndexOf(value) && code.IndexOf(value) < flag);
+        Assert.Equal(isLarge, code.Any(instruction => instruction.Opcode == WasmOpcodes.Prefixed &&
+            instruction.Operand == WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
+        Assert.DoesNotContain(fixture.TypeValidator.Requests, entry => entry.Type.Equals(nullable));
+        Assert.Contains(ManagedExceptionKind.InvalidCast, fixture.Exceptions.Kinds);
+    }
+
+    // A nullable argument is put into an object of its own before the call's other arguments are read, and the object
+    // takes the argument's place in the array, where the collector finds it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANullableArgumentBecomesAnObjectOfTheArgumentArray(bool memory64)
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
+        var underlying = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
+        fixture.NullableTypes.Add(nullable, underlying);
+        var method = TypedMethod("Take", CliTypeIdentity.FromStackKind(CliValueKind.Void), Type("Owner"), true, false,
+            underlying, nullable);
+        var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod, members: Members(method));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var code = fixture.Code;
+        var holder = request.Local(0, CliValueKind.ManagedReference);
+        var allocation = AllocationCall(fixture, request, code);
+        var stored = Enumerable.Range(allocation, code.Length - allocation).First(index =>
+            code[index].Opcode == (memory64 ? WasmOpcodes.I64Store : WasmOpcodes.I32Store) &&
+            code[index - 1] == Local(WasmOpcodes.LocalGet, holder));
+        var firstCheck = code.IndexOf(Local(WasmOpcodes.Call, 71));
+        Assert.True(allocation < stored && stored < firstCheck);
+        Assert.Equal([underlying, nullable], fixture.TypeValidator.Requests.Select(entry => entry.Type));
+        Assert.Empty(fixture.AllocationRootPublications);
+    }
+
     // A struct's own field is written through its box, checked against the struct.
     [Fact]
     public void AStructsFieldIsWrittenThroughItsCheckedBox()
@@ -1220,8 +1347,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
 
         var code = fixture.Code;
         var value = Local(WasmOpcodes.LocalGet, request.Local(2, CliValueKind.ManagedReference));
-        var typeId = code.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(fixture.Layouts.GetObjectLayout(animal).TypeId)));
+        var typeId = code.IndexOf(WasmInstruction.Constant(fixture.Layouts.GetObjectLayout(animal).TypeId, wide: false));
         Assert.Equal(value, code[typeId - 1]);
         Assert.Equal([WasmOpcodes.I32EqualZero, WasmOpcodes.I32EqualZero, WasmOpcodes.If],
             code[(typeId - 4)..(typeId - 1)].Select(instruction => instruction.Opcode));
@@ -1297,7 +1423,14 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             var results = new MemberResultBoxEmitter(fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses,
                 fixture.Imports, fixture.Exceptions);
             var nullable = new MemberNullableResultEmitter(fixture);
-            var arguments = new MemberArgumentEmitter(fixture.Layouts, fixture.Layouts, _addresses, fixture.Scalars, checks,
+            var slots = new MemberArgumentSlotEmitter(fixture.Layouts, fixture.Layouts, _addresses);
+            var stores = new NullableStoreEmitter(fixture.Layouts, _addresses, fixture.Layouts, fixture.Scalars,
+                fixture.Exceptions);
+            var nullableReceivers = new NullableFrameStoreEmitter(_addresses, fixture.Scalars, stores);
+            var barrier = new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars));
+            var nullableArguments = new MemberNullableArgumentEmitter(fixture, slots, allocator, payloads, stores,
+                fixture.Layouts, barrier);
+            var arguments = new MemberArgumentEmitter(fixture.Layouts, slots, _addresses, fixture.Scalars, checks,
                 payloads, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory());
             var counts = new MemberArgumentCountCheckEmitter(_addresses, fixture.Layouts, fixture.Exceptions);
             yield return (typeof(MemberReferenceCheckEmitter), [_addresses, fixture.Exceptions, fixture.TypeValidator]);
@@ -1309,16 +1442,19 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             yield return (typeof(MemberResultBoxEmitter),
                 [fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions]);
             yield return (typeof(MemberNullableResultEmitter), [fixture]);
+            yield return (typeof(MemberArgumentSlotEmitter), [fixture.Layouts, fixture.Layouts, _addresses]);
+            yield return (typeof(MemberNullableArgumentEmitter),
+                [fixture, slots, allocator, payloads, stores, fixture.Layouts, barrier]);
             yield return (typeof(MemberArgumentEmitter),
-                [fixture.Layouts, fixture.Layouts, _addresses, fixture.Scalars, checks, payloads, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory()]);
+                [fixture.Layouts, slots, _addresses, fixture.Scalars, checks, payloads, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory()]);
             yield return (typeof(MemberArgumentCountCheckEmitter), [_addresses, fixture.Layouts, fixture.Exceptions]);
             yield return (typeof(MemberExecutionPlanValidator), [fixture]);
             yield return (typeof(MemberMethodCaseEmitter),
             [
-                fixture.Layouts, counts, arguments, checks, allocator, payloads, results, nullable, fixture,
-                fixture.Initialization, fixture, fixture, new VirtualDispatchCasePlanner(fixture.Layouts, new FakeIntrinsics()),
-                new KeyedDispatchEmitter(), fixture.Exceptions, _addresses,
-                new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars)),
+                fixture.Layouts, counts, nullableArguments, nullableReceivers, arguments, checks, allocator, payloads, results, nullable, fixture,
+                fixture.Initialization, fixture, fixture, new VirtualDispatchCasePlanner(fixture.Layouts, new FakeIntrinsics(), new ProgramNumberOrderer()),
+                new KeyedDispatchEmitter(new ProgramNumberOrderer()), fixture.Exceptions, _addresses,
+                barrier,
                 new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(),
             ]);
             yield return (typeof(MemberFieldReadCaseEmitter),
@@ -1328,9 +1464,9 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             ]);
             yield return (typeof(MemberFieldWriteCaseEmitter),
             [
-                fixture.Layouts, fixture.Initialization, checks, fixture, locations, payloads, fixture.Layouts,
+                fixture.Layouts, fixture.Initialization, checks, fixture, stores, locations, payloads, fixture.Layouts,
                 fixture.Scalars, fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions,
-                new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars)),
+                barrier,
             ]);
         }
 
@@ -1344,7 +1480,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
                 (IMemberMethodCaseEmitter)built[typeof(MemberMethodCaseEmitter)],
                 (IMemberFieldReadCaseEmitter)built[typeof(MemberFieldReadCaseEmitter)],
                 (IMemberFieldWriteCaseEmitter)built[typeof(MemberFieldWriteCaseEmitter)],
-                new KeyedDispatchEmitter(),
+                new KeyedDispatchEmitter(new ProgramNumberOrderer()),
                 fixture.Layouts);
         }
     }
@@ -1359,7 +1495,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         [
             built[typeof(MemberExecutionPlanValidator)], fixture.Roots, built[typeof(MemberMethodCaseEmitter)],
             built[typeof(MemberFieldReadCaseEmitter)], built[typeof(MemberFieldWriteCaseEmitter)],
-            new KeyedDispatchEmitter(), fixture.Layouts,
+            new KeyedDispatchEmitter(new ProgramNumberOrderer()), fixture.Layouts,
         ];
         var constructor = Assert.Single(typeof(MemberExecutionIntrinsicEmitter).GetConstructors());
         for (var index = 0; index < arguments.Length; index++)

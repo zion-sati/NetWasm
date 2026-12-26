@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Wasm.Tests.Units;
 public sealed class EmittedUnitSegmentsTests
 {
     private static CompiledUnit Unit(string identity, int size = 4) => new(identity, new(1, 1),
-        [new(UnitQueryKind.StringLayout, "shared", new(7, 7))], [.. Enumerable.Repeat((byte)0x01, size)], [], 1)
+        [new(UnitQueryKind.StringLayout, "shared", GivenAnswer.Of(7, 7))], [.. Enumerable.Repeat((byte)0x01, size)], [], 1)
     {
         FunctionName = identity,
     };
@@ -64,7 +64,7 @@ public sealed class SealedUnitSegmentsTests
     private static readonly string[] Identities = ["A", "B", "C"];
 
     private static CompiledUnit Unit(string identity) => new(identity, new(1, 1),
-        [new(UnitQueryKind.StringLayout, "shared", new(7, 7))], [0x01, 0x02, 0x03, 0x04], [], 1)
+        [new(UnitQueryKind.StringLayout, "shared", GivenAnswer.Of(7, 7))], [0x01, 0x02, 0x03, 0x04], [], 1)
     {
         FunctionName = identity,
     };
@@ -97,7 +97,7 @@ public sealed class SealedUnitSegmentsTests
         Assert.Equal(1, Assert.Single(state.EmittedSegments.Writers).Count);
 
         state.Store = new UnitStoreForSequence(5).Store;
-        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
+        UnitActorFixture.Publisher(state).Publish();
 
         var change = state.Change!.Value;
         Assert.Equal([5, 6, 7], change.Segments.Select(segment => segment.Sequence));

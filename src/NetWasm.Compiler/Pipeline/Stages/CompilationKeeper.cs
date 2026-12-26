@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -9,13 +10,15 @@ namespace NetWasm.Compiler.Pipeline.Stages;
 
 internal sealed class CompilationKeeper(
     ICompilationInputRecorder inputRecorder,
-    IUnitKeptCompileCommitter keptCompiles,
+    IKeptCompileWriter keptCompiles,
+    IKeptCompileDropper dropper,
     ICompilationOptionsFingerprinter optionFingerprints) : ICompilationKeeper
 {
     private readonly ICompilationInputRecorder _inputRecorder =
         inputRecorder ?? throw new ArgumentNullException(nameof(inputRecorder));
-    private readonly IUnitKeptCompileCommitter _keptCompiles =
+    private readonly IKeptCompileWriter _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
+    private readonly IKeptCompileDropper _dropper = dropper ?? throw new ArgumentNullException(nameof(dropper));
     private readonly ICompilationOptionsFingerprinter _optionFingerprints =
         optionFingerprints ?? throw new ArgumentNullException(nameof(optionFingerprints));
 
@@ -30,12 +33,10 @@ internal sealed class CompilationKeeper(
             StartsAgain = module.RestartReason is not null,
         }, program);
         // The compile is kept for the next to patch once its facts are known.
-        if (units is not { Directory: { } directory, Kept: { } kept })
-            return;
-        _keptCompiles.Commit(directory, kept with
-        {
-            Facts = KeptCompilationFacts.Write(
-                KeptCompilationFacts.Of(_optionFingerprints.Fingerprint(options), module) with { TypeSymbolsDigest = [.. typeSymbols.Digest] }),
-        });
+        if (units is not { Directory: { } directory }) return;
+        if (units.KeepObstacle is { } obstacle) _dropper.Drop(directory, obstacle);
+        if (units.Kept is not { } kept) return;
+        _keptCompiles.Write(directory, () =>
+            (KeptCompilationFacts.Of(_optionFingerprints.Fingerprint(options), module) with { TypeSymbolsDigest = [.. typeSymbols.Digest] }).In(kept));
     }
 }

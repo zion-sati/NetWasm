@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -61,7 +62,7 @@ public sealed class MethodFrameEntryEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var context = CreateMethodEmissionContext() with
         {
-            StackTraceMethodId = 17,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(17)),
             JoinsCallerStackTraceFrame = joins,
             RuntimeImportSelection = CreateMethodEmissionContext().RuntimeImportSelection with { IncludeStackTrace = true },
         };
@@ -345,7 +346,7 @@ public sealed class MethodFrameEntryEmitterTests
             FilterEnvironment = includeFilterAndTrace
                 ? new FilterEnvironmentLayout(16, 1, 0, [])
                 : FilterEnvironmentLayout.Empty,
-            StackTraceMethodId = includeFilterAndTrace ? 1 : 0,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(includeFilterAndTrace ? 1 : 0)),
             RuntimeImportSelection = new(WasmModuleProfile.CoreApplication,
                 IncludeTerminalExceptionReporter: true, IncludeStackTrace: true),
         };

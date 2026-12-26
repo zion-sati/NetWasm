@@ -1,21 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-// What a build changed of a site, by its files' contents: a build writes files again that say the same.
+// Whether a build changed a site, by its files' contents: a build writes files again that say the same.
 
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { posix } from "node:path";
-
-// Beside a hot-reload build's module, when a program that runs the build before can take the edit.
-const patchSuffix = ".patch.wasm";
-// What a build says about its module, which a page reads only as the program starts.
-const describesModule = [".type-symbols", ".method-symbols"];
-
-// What a build says about its site, which a page reads as it opens a program.
-const describesSite = ["deployment.json", "startup.json"];
-
-export const patchFile = program => program + patchSuffix;
 
 // The contents of a site's files: for each path its file, and a digest, null for one that cannot be read. A file whose time and size are those of `before` is not read again.
 export async function readContents(files, before = new Map()) {
@@ -31,16 +20,5 @@ export async function readContents(files, before = new Map()) {
   })));
 }
 
-// The paths of the programs whose patches bring a running page from `before` to `after`: none when nothing changed, and
-// null when something else did, which only a page that loads again sees.
-export async function findPatchedPrograms(before, after) {
-  const changed = [...new Set([...before.keys(), ...after.keys()])]
-    .filter(path => before.get(path)?.digest !== after.get(path)?.digest);
-  const programs = [];
-  for (const path of changed.filter(path => path.endsWith(".wasm") && after.has(path))) {
-    if (await stat(patchFile(after.get(path).file)).then(info => info.isFile(), () => false)) programs.push(path);
-  }
-  const covered = new Set(programs.flatMap(program => [program, ...describesModule.map(suffix => program + suffix),
-    ...describesSite.map(name => posix.join(posix.dirname(program), name))]));
-  return changed.every(path => covered.has(path)) ? programs : null;
-}
+export const haveChanged = (before, after) => before.size !== after.size
+  || [...after].some(([path, { digest }]) => before.get(path)?.digest !== digest);

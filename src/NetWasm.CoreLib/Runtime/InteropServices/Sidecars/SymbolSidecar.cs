@@ -65,6 +65,12 @@ namespace System.Runtime.InteropServices.Sidecars
 
         internal int StringsPerEntry => _stringsPerEntry;
 
+        internal ReadOnlySpan<byte> Header => _bytes.AsSpan(0, HeaderSize);
+
+        internal ReadOnlySpan<byte> Entry(int entry) => _bytes.AsSpan(HeaderSize + entry * _entrySize, _entrySize);
+
+        internal ReadOnlySpan<byte> Characters => _bytes.AsSpan(_characters);
+
         // A little-endian int32 of the file, whose entries SymbolSidecarParser has checked lie inside it before anything
         // reads them: one read with no bounds check of its own, as WebAssembly memory is little-endian.
         private int ReadInt32(int offset) =>

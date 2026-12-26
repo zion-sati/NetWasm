@@ -540,6 +540,8 @@ internal sealed class StandaloneMethodAnalyzerFactory(
             new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys, parts.RememberedRelationships), parts.DispatchTargets,
             new DispatchSiteTargetSelector(parts.Relationships, parts.RelationshipKeys),
             typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys, optimizationSettings.ProgramTypes),
+            new SharedObjectDispatchResolver(typeFinder, methodRepository, methodInstances, symbols),
+            new SharedObjectCallClassifier(new ObjectDispatchSharing(optimizationSettings.ObjectDispatch)),
             optimizationSettings.ProgramTypes),
             optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.NoCall
                 ? new OwnContributionReader()

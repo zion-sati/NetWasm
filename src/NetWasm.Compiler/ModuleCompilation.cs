@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -51,6 +52,9 @@ public sealed record ModuleCompilationResult(
     // In a hot-reload build, why a program running the last compile's module has to start again; null where it takes the
     // patch, and where there is no last compile.
     public string? RestartReason { get; init; }
+
+    // Which hot-reload build the application module is, and which one the patch applies to; null in any other build.
+    public HotReloadBuild? HotReloadBuild { get; init; }
 
     internal PatchLedger? PatchLedger { get; init; }
 

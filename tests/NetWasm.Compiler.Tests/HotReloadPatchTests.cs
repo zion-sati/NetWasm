@@ -561,6 +561,25 @@ public sealed class HotReloadPatchTests
     public void WhatAnOrdinaryEditAddsOutlivesCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Ordinary, OrdinarySource, "Edit(int value)", fromLastCompile: false);
 
+    // Expressions of delegate types the program did not have. A compiled expression's delegate holds the table slot of the method
+    // it calls, and the running program has that method in another place than a build of the edited source alone.
+    private static readonly string[] Expressions =
+    [
+        " { Expression<Func<int, int>> add = x => x + 1; return add.Compile()(value); }",
+        " { Expression<Func<int, long, long>> times = (x, y) => x * y; return (int)times.Compile()(value, 5L) + 100; }",
+        " { Expression<Func<int, int>> add = x => x + 2; Expression<Func<long, long>> thrice = x => x * 3; return (int)thrice.Compile()(value) * 1000 + add.Compile()(value); }",
+        " { Expression<Func<int, long, int, long>> all = (x, y, z) => x + y * z; return (int)all.Compile()(value, 7L, 9) + 2000; }",
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayCompileAnExpressionOfANewType(WasmTarget target) => Reloads(target, Expressions, ExpressionSource, "Edit(int value)",
+        fromLastCompile: false, hasWorld: true);
+
+    private static readonly string ExpressionSource = OrdinarySource.Replace("using System;", "using System;\nusing System.Linq.Expressions;", StringComparison.Ordinal)
+        .Replace("Edit(int value) => value;", "Edit(int value)" + Expressions[0], StringComparison.Ordinal);
+
     // Fields added to a class of which the program keeps an object: an array and a struct that holds a reference, set in the old
     // object and read from it and from new ones, and written through a reference that outlives its object.
     private static readonly string[] Grown =
@@ -882,16 +901,16 @@ public sealed class HotReloadPatchTests
     }
 
     private static void Reloads(WasmTarget target, string[] bodies, string source = Source, string edited = "", bool stackTraces = false,
-        bool fromLastCompile = true)
+        bool fromLastCompile = true, bool hasWorld = false)
     {
         using var assets = TestAssets.Create();
-        var compiles = CompileEdits(assets, target, bodies, source, edited, stackTraces, fromLastCompile);
+        var compiles = CompileEdits(assets, target, bodies, source, edited, stackTraces, fromLastCompile, hasWorld);
 
         AssertPatchedAsFresh(assets, target, compiles, ExecutePatchedWithStandardWasiNode(compiles[0].ApplicationModule,
             [.. compiles[1..].Select(compile => compile.Patch!)], assets.Directory, 3, target, compiles[0].StaticDataEnd,
             compiles[0].MethodSymbols?.Bytes));
         // The same from nothing but the edited source.
-        var last = Compile(assets, new UnitStoreMemory(), target, Edited(source, edited, bodies, bodies[^1]), stackTraces).Module;
+        var last = Compile(assets, new UnitStoreMemory(), target, Edited(source, edited, bodies, bodies[^1]), stackTraces, hasWorld).Module;
         Assert.False(last.PatchedLastCompile);
         Assert.Equal(Execute(assets, target, last), Execute(assets, target, compiles[^1]));
     }
@@ -932,17 +951,18 @@ public sealed class HotReloadPatchTests
     // The program with each body in turn after the edited method's name, every compile after the first served from the one
     // before it, unless edits may need an ordinary compile, whose program takes the running one's place.
     private static ModuleCompilationResult[] CompileEdits(TestAssets assets, WasmTarget target, string[] bodies, string source, string edited,
-        bool stackTraces, bool fromLastCompile)
+        bool stackTraces, bool fromLastCompile, bool hasWorld = false)
     {
         var memory = new UnitStoreMemory();
-        var compiles = bodies.Select(body => Compile(assets, memory, target, Edited(source, edited, bodies, body), stackTraces)).ToArray();
+        var compiles = bodies.Select(body => Compile(assets, memory, target, Edited(source, edited, bodies, body), stackTraces, hasWorld)).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.PatchedLastCompile || !fromLastCompile, compile.Report));
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
         return [.. compiles.Select(compile => compile.Module)];
     }
 
     private static (ModuleCompilationResult Module, string Report) Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source,
-        bool stackTraces = false) => CompileProgram(assets.CompileSourceWithPortablePdb(Program, source), assets, memory, target, stackTraces);
+        bool stackTraces = false, bool hasWorld = false) =>
+        CompileProgram(assets.CompileSourceWithPortablePdb(Program, source), assets, memory, target, stackTraces, hasWorld);
 
     private static (ModuleCompilationResult Module, string Report) CompileProgram(string assembly, TestAssets assets, UnitStoreMemory memory,
         WasmTarget target, bool stackTraces = false, bool hasWorld = false, string[]? references = null)

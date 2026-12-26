@@ -47,6 +47,7 @@ public sealed class NetWasmCompileTaskTests
         task.DiagnosticLogPath = "compiler.jsonl";
         task.DiagnosticLogLevel = "Information";
         task.UseJavaScriptExportBoundary = true;
+        task.HostFilesAnswerAtOnce = true;
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "false";
         task.VerifyCompiledUnits = true;
@@ -73,6 +74,7 @@ public sealed class NetWasmCompileTaskTests
         task.ManagedUnwrittenStaticFieldFolding = "Disabled";
         task.ManagedConstantMathFolding = "Enabled";
         task.ManagedConditionalLoopVectorization = "Enabled";
+        task.ManagedUntakenBranchElimination = "Disabled";
         task.StartupSnapshot = "Disabled";
 
         Assert.Equal(
@@ -87,7 +89,7 @@ public sealed class NetWasmCompileTaskTests
                 "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
                 "-gc:NetWasmGen", "-wit:app.wit",
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
+                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+",
                 "-structureddiagnostics+", "-compiledunits-", "-verifycompiledunits+",
                 "-codesplitting+", "-relaxedsimd+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
                 "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
@@ -107,6 +109,7 @@ public sealed class NetWasmCompileTaskTests
                 "-managedunwrittenstaticfieldfolding:Disabled",
                 "-managedconstantmathfolding:Enabled",
                 "-managedconditionalloopvectorization:Enabled",
+                "-manageduntakenbranchelimination:Disabled",
                 "-startupsnapshot:Disabled",
             ],
             Lines(task.ResponseFileCommands));
@@ -201,12 +204,14 @@ public sealed class NetWasmCompileTaskTests
         var task = CreateTask();
         task.Timings = report;
         task.ReceiverFlowAudit = report;
+        task.ValueSetAudit = report;
         task.Barebones = report;
 
         var lines = Lines(task.ResponseFileCommands);
 
         Assert.Equal(report, lines.Contains("-timings+"));
         Assert.Equal(report, lines.Contains("-receiverflowaudit+"));
+        Assert.Equal(report, lines.Contains("-valuesetaudit+"));
         Assert.Equal(report, lines.Contains("-barebones+"));
     }
 

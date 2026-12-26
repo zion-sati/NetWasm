@@ -148,7 +148,7 @@ Append this world to `wit/service.wit`:
 ```wit
 world worker {
   include service;
-  include netwasm:platform/async-platform@1.0.0;
+  include netwasm:platform/platform@1.0.0;
 }
 ```
 
@@ -288,8 +288,16 @@ keep their plain names.
 The bindings, and the methods that implement a world's exports, can live in a
 library the application references. The selected world binds each of its
 exports to exactly one `[WitExport]` method, and its post-return cleanup to at
-most one `[WitPostReturn]` method, in any assembly of the application. When the
-application selects no world, a library's WIT exports are unused.
+most one `[WitPostReturn]` method, in any assembly of the application. An
+`async func` export binds to one assembly's `[ComponentExport]` methods in the
+same way. The application's own methods come before a library's, and two
+libraries that bind the same export are an error. When the application selects
+no world, a library's WIT exports are unused.
+
+A program with `Main` (`<OutputType>Exe</OutputType>`) is a command, and
+exports only the `async func` exports its own project implements beside
+`wasi:cli/run`. Set `OutputType` to `Component` to export a world, whether the
+project or its libraries implement it.
 
 An `async func` binds to a method returning `Task` or `Task<T>`: an import is
 awaited, and an export is implemented by an async method. A component runs one
@@ -302,9 +310,9 @@ ways, while a future without a value binds to `Task`. A stream without an
 element type, `map` types and a world placing one interface twice remain
 unsupported by the binding generator. WIT feature gates use their defaults:
 items behind `@unstable(feature = ...)` are excluded. WIT Web Worker application
-exports additionally reject resource-bearing contracts even though the general
-binding generator supports resources. These are explicit generation failures,
-not silently reduced contracts.
+exports additionally reject resource-bearing contracts and `async func` exports,
+although the general binding generator supports both. These are explicit
+generation failures, not silently reduced contracts.
 
 ### Cancel an import
 

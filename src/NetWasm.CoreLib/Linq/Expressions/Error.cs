@@ -906,5 +906,96 @@ namespace System.Linq.Expressions
         {
             return new InvalidOperationException(Strings.MustRewriteWithoutMethod(p0, p1));
         }
+        /// <summary>
+        /// InvalidOperationException with message like "No coercion operator is defined between types '{0}' and '{1}'."
+        /// </summary>
+        internal static InvalidOperationException CoercionOperatorNotDefined(object? p0, object? p1)
+        {
+            return new InvalidOperationException(Strings.CoercionOperatorNotDefined(p0, p1));
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Cannot redefine label '{0}' in an inner block."
+        /// </summary>
+        internal static InvalidOperationException LabelTargetAlreadyDefined(object? p0)
+        {
+            return new InvalidOperationException(Strings.LabelTargetAlreadyDefined(p0));
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Cannot jump to undefined label '{0}'."
+        /// </summary>
+        internal static InvalidOperationException LabelTargetUndefined(object? p0)
+        {
+            return new InvalidOperationException(Strings.LabelTargetUndefined(p0));
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Control cannot leave a finally block."
+        /// </summary>
+        internal static InvalidOperationException ControlCannotLeaveFinally()
+        {
+            return new InvalidOperationException(Strings.ControlCannotLeaveFinally);
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Control cannot leave a filter test."
+        /// </summary>
+        internal static InvalidOperationException ControlCannotLeaveFilterTest()
+        {
+            return new InvalidOperationException(Strings.ControlCannotLeaveFilterTest);
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Cannot jump to ambiguous label '{0}'."
+        /// </summary>
+        internal static InvalidOperationException AmbiguousJump(object? p0)
+        {
+            return new InvalidOperationException(Strings.AmbiguousJump(p0));
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Control cannot enter a try block."
+        /// </summary>
+        internal static InvalidOperationException ControlCannotEnterTry()
+        {
+            return new InvalidOperationException(Strings.ControlCannotEnterTry);
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Control cannot enter an expression--only statements can be jumped into."
+        /// </summary>
+        internal static InvalidOperationException ControlCannotEnterExpression()
+        {
+            return new InvalidOperationException(Strings.ControlCannotEnterExpression);
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Cannot jump to non-local label '{0}' with a value. Only jumps to labels defined in outer blocks can pass values."
+        /// </summary>
+        internal static InvalidOperationException NonLocalJumpWithValue(object? p0)
+        {
+            return new InvalidOperationException(Strings.NonLocalJumpWithValue(p0));
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Rethrow statement is valid only inside a Catch block."
+        /// </summary>
+        internal static InvalidOperationException RethrowRequiresCatch()
+        {
+            return new InvalidOperationException(Strings.RethrowRequiresCatch);
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Try expression is not allowed inside a filter body."
+        /// </summary>
+        internal static InvalidOperationException TryNotAllowedInFilter()
+        {
+            return new InvalidOperationException(Strings.TryNotAllowedInFilter);
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Cannot auto initialize members of value type through property '{0}', use assignment instead"
+        /// </summary>
+        internal static InvalidOperationException CannotAutoInitializeValueTypeMemberThroughProperty(object? p0)
+        {
+            return new InvalidOperationException(Strings.CannotAutoInitializeValueTypeMemberThroughProperty(p0));
+        }
+        /// <summary>
+        /// InvalidOperationException with message like "Cannot auto initialize elements of value type through property '{0}', use assignment instead"
+        /// </summary>
+        internal static InvalidOperationException CannotAutoInitializeValueTypeElementThroughProperty(object? p0)
+        {
+            return new InvalidOperationException(Strings.CannotAutoInitializeValueTypeElementThroughProperty(p0));
+        }
     }
 }

@@ -15,7 +15,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 public sealed class ProgramReachabilityBuilderTests
 {
     private static readonly ReachableProgram Program = ValidationTestData.Program();
-    private static readonly ProgramFactAnswers Answers = new(false, true, []);
+    private static readonly ProgramFactAnswers Answers = new(false, true, true, []);
 
     private readonly StageCapabilities _capabilities = new();
 

@@ -66,11 +66,11 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
         Assert.Equal(ManagedExceptionKind.DivideByZero, requirement.Kind);
     }
 
-    // A PackedSimd lane index outside the vector throws as upstream does; the other shapes, the internal Shuffle
-    // among them (any index is defined: zero beyond 31), throw nothing.
+    // A PackedSimd lane index outside the vector, or an index of Shuffle outside both, throws as upstream does; the other
+    // shapes throw nothing.
     [Theory]
     [InlineData("Add", "v:i4,v:i4", false)]
-    [InlineData("Shuffle", "v:u1,v:u1,v:u1", false)]
+    [InlineData("Shuffle", "v:u1,v:u1,v:u1", true)]
     [InlineData("ExtractScalar", "v:i4,s:u1", true)]
     [InlineData("LoadScalarAndInsert", "p:i4,v:i4,s:u1", true)]
     [InlineData("StoreSelectedScalar", "p:i4,v:i4,s:u1", true)]

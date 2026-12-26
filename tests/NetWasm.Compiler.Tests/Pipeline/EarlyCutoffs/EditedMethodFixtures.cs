@@ -66,7 +66,7 @@ internal static class EditedMethodFixtures
                 ImmutableDictionary<string, WasmFunctionIndex>.Empty, ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty)
         { SharedVirtualDispatches = dispatches ?? ImmutableDictionary<string, WasmFunctionIndex>.Empty },
             null!, new(new Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>(), [], [], new Dictionary<string, StaticInitializerGuard>(), 0)
-            { SidecarDescriptorAddress = 42 }, null!, null!, null!, null!, null!, null!, null!, default, null!, null!, null!, null!),
+            { SidecarDescriptorAddress = 42 }, null!, null!, null!, null!, null!, default, null!, null!, InstructionModulePlans.None),
         null!, program);
 
     public static EditedMethods Edited(DispatchCallSiteModel[] sites, params ReachableMethodAnalysis[] methods) => new([.. methods],

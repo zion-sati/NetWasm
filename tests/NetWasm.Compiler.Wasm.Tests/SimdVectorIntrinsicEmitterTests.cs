@@ -192,6 +192,29 @@ public sealed class SimdVectorIntrinsicEmitterTests
         Assert.Equal(expected, string.Join(',', described));
     }
 
+    // Two vectors by constant lanes: always the one immediate shuffle, the first vector its first operand, and one vector left.
+    [Fact]
+    public void AConstantShuffleOfAPairIsOneImmediateShuffle()
+    {
+        var request = CreateInstructionRequest(CilOperation.ShufflePairConstant, [CliValueKind.I4, CliValueKind.V128, CliValueKind.V128],
+            new CilOperand.VectorBytes(0x1303120211011000L, 0x1F0F1E0E1D0D1C0CL), maxStack: 3);
+        var command = new ConstantVectorEmitter(new RecordingLayoutProvider()).Commands
+            .Single(static command => command.Operation == CilOperation.ShufflePairConstant);
+
+        command.Emit(request, GetCodeWriter(request), CreateFunctionIndexResolver());
+
+        var emitted = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        Assert.Equal([WasmOpcodes.LocalGet, WasmOpcodes.LocalGet, WasmOpcodes.SimdPrefixed, WasmOpcodes.LocalSet],
+            emitted.Select(static instruction => instruction.Opcode));
+        var lower = emitted[0].Operand.UnsignedValue;
+        Assert.NotEqual(lower, emitted[1].Operand.UnsignedValue);
+        Assert.Equal(lower, emitted[3].Operand.UnsignedValue);
+        Assert.Equal(
+            new byte[] { (byte)WasmSimdOpcodes.I8x16Shuffle, 0, 16, 1, 17, 2, 18, 3, 19, 12, 28, 13, 29, 14, 30, 15, 31 },
+            emitted[2].Operand.Bytes.ToArray());
+        Assert.Equal([CliValueKind.I4, CliValueKind.V128], request.Stack);
+    }
+
     // A constant vector is one v128.const of its bytes, lowest first, pushed as a vector.
     [Fact]
     public void AConstantVectorIsOneVectorConstant()
@@ -212,12 +235,12 @@ public sealed class SimdVectorIntrinsicEmitterTests
         Assert.Equal([CliValueKind.V128], request.Stack);
     }
 
-    // Upstream's internal PackedSimd.Shuffle takes its indices as a vector: a swizzle of the first source, one of the
-    // second with the indices less 16, joined.
+    // PackedSimd.Shuffle of indices only known at run time: ArgumentOutOfRangeException when one is past 31, then a swizzle of
+    // the first source and one of the second with the indices less 16, joined.
     [Theory]
     [InlineData("u1")]
     [InlineData("i1")]
-    public void PackedSimdShuffleIsTwoSwizzles(string element)
+    public void PackedSimdShuffleChecksItsIndicesThenSwizzlesTwice(string element)
     {
         var vector = Vector(element);
         var signature = MethodSignatureModel.Create(vector, vector, vector, vector);
@@ -230,22 +253,30 @@ public sealed class SimdVectorIntrinsicEmitterTests
             new CallEmissionRequest(instruction, method, 0, 3),
             RuntimeIntrinsic.PackedSimdInstruction, null, WasmTargetLayout.Wasm32, CreateFunctionIndexResolver());
 
-        PackedSimdIntrinsicEmitterFactory.Create(new NoExceptions()).Emit(request, GetCodeWriter(instruction));
+        var exceptions = new RecordingExceptions();
+
+        PackedSimdIntrinsicEmitterFactory.Create(exceptions).Emit(request, GetCodeWriter(instruction));
 
         var locals = Enumerable.Range(0, 3).ToDictionary(argument => (uint)request.Local(argument, CliValueKind.V128));
         var described = ((RecordingInstructionWriter)GetCodeWriter(instruction)).ToInstructions().Select(item =>
             item.Opcode == WasmOpcodes.LocalGet ? $"get {locals[item.Operand.UnsignedValue]}"
             : item.Opcode == WasmOpcodes.LocalSet ? $"set {locals[item.Operand.UnsignedValue]}"
             : item.Operand.Bytes is [(byte)WasmSimdOpcodes.V128Constant, .. var lanes] ? $"const {string.Join(' ', lanes.Distinct())}"
+            : item.Opcode == WasmOpcodes.If ? "if"
+            : item.Opcode == WasmOpcodes.End ? "end"
             : item.Opcode != WasmOpcodes.SimdPrefixed ? "other"
             : item.Operand.UnsignedValue switch
             {
+                WasmSimdOpcodes.V128And => "and",
+                WasmSimdOpcodes.V128AnyTrue => "any",
                 WasmSimdOpcodes.I8x16Swizzle => "swizzle",
                 WasmSimdOpcodes.I8x16Subtract => "sub",
                 WasmSimdOpcodes.V128Or => "or",
                 _ => "other",
             });
-        Assert.Equal("get 0,get 2,swizzle,get 1,get 2,const 16,sub,swizzle,or,set 0", string.Join(',', described));
+        Assert.Equal(
+            "get 2,const 224,and,any,if,end,get 0,get 2,swizzle,get 1,get 2,const 16,sub,swizzle,or,set 0", string.Join(',', described));
+        Assert.Equal([ManagedExceptionKind.ArgumentOutOfRange], exceptions.Kinds);
     }
 
     // PackedSimd lowers only the overloads in its table.

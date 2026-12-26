@@ -204,6 +204,36 @@ public sealed class BarebonesInteropCompilationTests
     }
 
     // Without the last character's high byte: wasm-opt leaves out the zeros a segment ends with, as memory starts zero.
+    // What a referenced library exports is the program's, whichever way it is marked.
+    [Fact]
+    public void AReferencedLibrarysExportsAreTheProgramsOwn()
+    {
+        using var assets = TestAssets.Create();
+        var system = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
+            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var native = assets.CompileSourceWithoutCoreLib("BarebonesNativeExports", """
+            public static class NativeExports
+            {
+                [System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "run")] public static int Run(int input) => input + 3;
+            }
+            """, system);
+        var hosted = assets.CompileSourceWithoutCoreLib("BarebonesHostedExports", """
+            namespace System.Runtime.InteropServices.JavaScript { public sealed class JSExportAttribute : System.Attribute { } }
+            public static class HostedExports
+            {
+                [System.Runtime.InteropServices.JavaScript.JSExport] public static int Hosted(int input) => input + 4;
+            }
+            """, system);
+        var program = assets.CompileSourceWithoutCoreLib("BarebonesProgram", "public static class Program { }", system);
+
+        var compiled = BarebonesModule.Compile(program, [native, system], FinalWasmOptimization.Oz);
+        var failure = Assert.Throws<CompilerException>(() =>
+            BarebonesModule.Compile(program, [native, hosted, system], FinalWasmOptimization.Oz));
+
+        Assert.Equal("10", BarebonesModule.Run(compiled, assets.Directory, 7));
+        Assert.Contains("Hosted in BarebonesHostedExports is exported to a NetWasm host", failure.Message, StringComparison.Ordinal);
+    }
+
     private static bool Holds(CompilationResult compiled, string text) =>
         compiled.ApplicationModule.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes(text).AsSpan()[..^1]) >= 0;
 

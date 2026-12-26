@@ -43,7 +43,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var metadata = Snapshot([]);
         var symbols = new Symbols();
 
@@ -98,7 +98,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(functionDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var contract = functionResolver.Resolve(
             Snapshot([method, secondExport]),
             symbols,
@@ -107,6 +107,7 @@ public sealed class InteropContractCoverageTests
         Assert.Equal("pkg", contract.Package);
         Assert.Equal("world", contract.World);
         Assert.Equal("run", Assert.Single(contract.Imports).FunctionName);
+        Assert.Equal("fixed", Assert.Single(contract.AsyncExports).Name);
         Assert.Equal(
             ["another-export", "run-export"],
             contract.Exports.Select(function => function.FunctionName));
@@ -154,7 +155,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var options = Options() with { WitPath = "fixture.wit" };
 
         var contract = resolver.Resolve(
@@ -220,7 +221,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
 
         var contract = resolver.Resolve(
             Snapshot([second, first]),
@@ -250,7 +251,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
 
         var unbound = resolver.Resolve(
             metadata,
@@ -276,7 +277,7 @@ public sealed class InteropContractCoverageTests
             new FixedSignatures(),
             new FixedCanonicalTypes(),
             new FixedBindings(),
-            new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var asyncInterface = new WitInterface(0, "iface", "pkg", [], [asynchronous]);
         Assert.Empty(AsyncResolver(
                 new WitWorld(0, "world", "pkg", [new WitWorldItem("run", null, asynchronous)], []), [])
@@ -318,7 +319,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(exportDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var missingExport = Assert.Throws<CompilerException>(() => exportResolver.Resolve(
             metadata,
             symbols,
@@ -344,7 +345,7 @@ public sealed class InteropContractCoverageTests
             [new WitTypeDefinition(0, "own", parsed.RootElement.Clone(), null)],
             "{}");
         var resolver = new ComponentContractResolver(new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
 
         var contract = resolver.Resolve(Snapshot([]), new Symbols(), Options() with { WitPath = "types.wit" });
 
@@ -403,7 +404,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(resourceDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
 
         var resourceContract = resourceResolver.Resolve(
             Snapshot([.. resourceMethods]),
@@ -440,7 +441,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(resourceDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new WitManagedBindingSelector(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var aliasContract = aliasResolver.Resolve(
             Snapshot([.. resourceMethods, equivalentDrop]),
             new Symbols(),
@@ -490,7 +491,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(noResultDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var noResultContract = noResultResolver.Resolve(
             Snapshot([noisyMethod, wrongExport, noResultMethod]),
             new Symbols(),
@@ -501,7 +502,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(noResultDocument),
             new ManagedAddressSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var managedAddressMethod = noResultMethod with
         {
             Key = new EntityKey(Assembly, 30),
@@ -557,7 +558,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(functionDocument),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
         var validContract = postReturnResolver.Resolve(
             Snapshot([validExport, validPostReturn]),
             new Symbols(),
@@ -635,7 +636,7 @@ public sealed class InteropContractCoverageTests
             new FixedDocuments(document),
             new FixedSignatures(),
             new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports());
 
         var contract = resolver.Resolve(
             Snapshot([method]),
@@ -658,24 +659,27 @@ public sealed class InteropContractCoverageTests
         var options = Options();
 
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            null!, new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
+            null!, new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), null!, new FixedCanonicalTypes(), new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
+            new FixedDocuments(document), null!, new FixedCanonicalTypes(), new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), null!, new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())));
+            new FixedDocuments(document), new FixedSignatures(), null!, new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), null!, new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(), null!));
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(), null!, new FixedAsyncExports()));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())).Resolve(null!, symbols, options));
-        Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
-            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())).Resolve(metadata, null!, options));
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(), new FixedBindings(),
+            new WitWorldSelector(new WitWorldSpecifierFormatter()), null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
             new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
-            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter())).Resolve(metadata, symbols, null!));
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()).Resolve(null!, symbols, options));
+        Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()).Resolve(metadata, null!, options));
+        Assert.Throws<ArgumentNullException>(() => new ComponentContractResolver(
+            new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()).Resolve(metadata, symbols, null!));
     }
 
     [Fact]
@@ -1631,6 +1635,13 @@ public sealed class InteropContractCoverageTests
             [CliValueKind.ManagedAddress],
             false,
             false);
+    }
+
+    private sealed class FixedAsyncExports : IAsyncComponentExportResolver
+    {
+        public ImmutableArray<AsyncComponentExport> Resolve(
+            MetadataCompilationSnapshot metadata, WitDocument document, WitWorld world) =>
+            [new("fixed", new EntityKey(Assembly, 0x060000ff))];
     }
 
     private sealed class FixedBindings : IWitManagedBindingSelector

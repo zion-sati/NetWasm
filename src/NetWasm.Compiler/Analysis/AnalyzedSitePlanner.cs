@@ -33,6 +33,8 @@ internal sealed class AnalyzedSitePlanner(
     IDispatchTargetResolver targets,
     IDispatchSiteTargetSelector siteTargets,
     ITypeTestPlanner typeTests,
+    ISharedObjectDispatchResolver sharedObjectBodies,
+    ISharedObjectCallClassifier sharedObjectCalls,
     ProgramTypesPolicy programTypes) : IAnalyzedSitePlanner
 {
     public AnalyzedSites Plan(IReadOnlyCollection<ReachableMethodAnalysis> analyses, IReadOnlyCollection<CliTypeIdentity> allocatedTypes)
@@ -75,9 +77,10 @@ internal sealed class AnalyzedSitePlanner(
         foreach (var (key, declaration) in sites)
         {
             var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
-            dispatch[key] = new(declaration.Caller, declaration.IlOffset, declaration.Declaration,
-                siteTargets.Select(declaration.ReceiverBound, ordered.GetValueOrDefault(slot, [])))
+            var selected = siteTargets.Select(declaration.ReceiverBound, ordered.GetValueOrDefault(slot, []));
+            dispatch[key] = new(declaration.Caller, declaration.IlOffset, declaration.Declaration, selected)
             {
+                SharesObjectDispatch = sharedObjectCalls.Shares(declaration, selected, sharedObjectBodies.Resolve(declaration.Declaration)),
                 OpenReceivers = open,
             };
         }

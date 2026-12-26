@@ -27,7 +27,7 @@ internal sealed class MutantApplicationCompiler(
         services.AddSingleton(provider => MutatedOptimizerFactory.Around(
             (IManagedMethodOptimizerFactory)ActivatorUtilities.CreateInstance(provider, optimizers.ImplementationType!), mutate));
         using var provider = services.BuildServiceProvider();
-        var result = provider.GetRequiredService<INetWasmCompiler>().Compile(new CompilerOptions(
+        var result = NetWasmCompiler.Compile(provider, new CompilerOptions(
             request.EntryAssemblyPath, request.ReferencePaths, request.EntryTypeName, request.EntryMethodName, request.Exports,
             request.Target, ReferenceAssemblyAliases: request.ReferenceAssemblyAliases, EntryPointKind: request.EntryPointKind,
             Optimization: request.Optimization,

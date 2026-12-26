@@ -6,6 +6,7 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ControlFlow.Structuring;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm;
@@ -52,10 +53,10 @@ public sealed class EditedExceptionGroupPlannerTests
     {
         var first = Plan(Ledger, (New, [Catch(Overflow)]), (Other, [Catch(Overflow)]));
         Assert.Single(first.Added);
-        Assert.Equal([104, 104], first.Groups.Select(static group => group.Value.Address));
+        Assert.Equal([104, 104], first.Groups.Select(static group => group.Value.Address.Value));
 
         var second = Plan(first.Ledger, (New, [Catch(Overflow)]), (Other, [Catch(DivideByZero)]));
-        Assert.Equal([104, 108], second.Groups.Select(static group => group.Value.Address).Order());
+        Assert.Equal([104, 108], second.Groups.Select(static group => group.Value.Address.Value).Order());
         Assert.Equal(108, Assert.Single(second.Added).Address);
     }
 
@@ -156,9 +157,9 @@ public sealed class EditedExceptionGroupPlannerTests
     // A definition's ID is its row, and an identity's 77.
     private sealed class Types : ITypeLayoutProvider
     {
-        public int StringTypeId => throw new NotSupportedException();
+        public ProgramNumber StringTypeId => throw new NotSupportedException();
 
-        public int TypeTypeId => throw new NotSupportedException();
+        public ProgramNumber TypeTypeId => throw new NotSupportedException();
 
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => new(77, 8, []);
 

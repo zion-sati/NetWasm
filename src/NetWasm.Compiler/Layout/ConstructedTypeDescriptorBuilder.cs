@@ -58,7 +58,7 @@ internal sealed class ConstructedTypeDescriptorBuilder(
 
     public void Build()
     {
-        var ordered = _types.ConstructedObjects.OrderBy(pair => pair.Value.TypeId).ToArray();
+        var ordered = _types.ConstructedObjects.OrderBy(pair => pair.Value.TypeId.Value).ToArray();
         // Classifying each type against every runtime type it may convert to is most of this step, and each type's list
         // is its own (the classifier is concurrent), so the lists are built on every core before the descriptors are
         // filed in order.
@@ -75,15 +75,15 @@ internal sealed class ConstructedTypeDescriptorBuilder(
                     ? _typeFinder.FindType("System.Object", "an array of pointers")
                     : _typeDefinitions.ResolveTypeIdentity(type);
             var baseTypeId = type.Shape is CliTypeShape.SzArray or CliTypeShape.Array
-                ? _objectLayouts.Resolve(definition.Key).TypeId
+                ? _objectLayouts.Resolve(definition.Key).TypeId.Value
                 : isElementModifier
                     ? 0
                 : _baseTypes.GetBaseType(type) is CliTypeIdentity baseType
-                    ? _objectLayouts.Resolve(baseType).TypeId
+                    ? _objectLayouts.Resolve(baseType).TypeId.Value
                     : 0;
             var descriptor = new ConstructedTypeDescriptorLayout(
                 type,
-                layout.TypeId,
+                layout.TypeId.Value,
                 baseTypeId,
                 layout.Size,
                 layout.ReferenceOffsets,
@@ -93,7 +93,7 @@ internal sealed class ConstructedTypeDescriptorBuilder(
                 IsInterface = !isElementModifier && definition.IsInterface,
             };
             _state.ConstructedTypeDescriptors.Add(descriptor);
-            _state.PendingTypeFacts.Add(new PendingRuntimeTypeFacts(type, definition, descriptor.TypeId));
+            _state.PendingTypeFacts.Add(new PendingRuntimeTypeFacts(type, definition, descriptor.TypeId.Value));
         }
     }
 }

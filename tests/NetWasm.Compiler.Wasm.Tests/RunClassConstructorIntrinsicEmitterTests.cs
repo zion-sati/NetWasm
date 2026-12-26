@@ -3,8 +3,10 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -49,7 +51,7 @@ public sealed class RunClassConstructorIntrinsicEmitterTests
         };
         var addresses = new RecordingAddresses();
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(
-            new RunClassConstructorIntrinsicEmitter(program, program, program, program, program, addresses, new KeyedDispatchEmitter()));
+            new RunClassConstructorIntrinsicEmitter(program, program, program, program, program, addresses, new KeyedDispatchEmitter(new ProgramNumberOrderer())));
         var writer = new RecordingInstructionWriter();
 
         emitter.Emit(request, writer);
@@ -117,12 +119,14 @@ public sealed class RunClassConstructorIntrinsicEmitterTests
             return found;
         }
         public ObjectLayout GetObjectLayout(EntityKey type) => throw new NotSupportedException();
-        public int StringTypeId => 13;
-        public int TypeTypeId => 14;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 13);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 14);
     }
 
     private sealed class RecordingAddresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public void Emit(IWasmInstructionWriter code, int constant) => Constants.Add(constant);
         public void Emit(IWasmInstructionWriter code, AddressOperation operation) => Assert.Fail(operation.ToString());

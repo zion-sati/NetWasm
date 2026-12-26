@@ -27,6 +27,9 @@ const app = await createHost(await WebAssembly.compile(module), { modules: { pag
 `modules` holds the modules the program's `[JSImport]` methods name. The app has
 the program's exports as its methods, and `close()`.
 
+This host's files answer at once. Set `CompilerOptions.HostFilesAnswerAtOnce` for a
+program that it runs, and the module leaves out the code that waits for files.
+
 A page with a Content Security Policy needs `blob:` in `script-src` for this
 import, beside `'wasm-unsafe-eval'` and the origin of the hosting folder. The
 pages that `dotnet publish` writes for JavaScript module apps don't need `blob:`.

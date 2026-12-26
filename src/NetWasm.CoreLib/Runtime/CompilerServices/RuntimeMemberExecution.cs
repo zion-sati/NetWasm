@@ -23,6 +23,19 @@ namespace System.Runtime.CompilerServices
             throw new InvalidOperationException(
                 "The NetWasm compiler did not lower bounded delegate execution.");
 
+        // Whether a member the program's trees name may change the struct it runs on: true, which the compiler folds to
+        // false where no such member belongs to a struct (StructChangeFactProgramReducer). A call, so the compiler finds it
+        // after it has inlined small calls.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool MembersMayChangeStructs() => true;
+
+        // Whether the object may be a box of a struct that may change: not a number, an enum, a decimal or a date
+        // (ChangeableStructClassifier). True as written, so the caller tests the type as well; the compiler folds it to
+        // false where none of the objects the program asks about is such a box (StructBoxQueryReducer). A call for the
+        // same reason.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool IsChangeableStruct(object? value) => true;
+
         internal static object? ReadField(FieldInfo field, object? receiver) =>
             throw new InvalidOperationException(
                 "The NetWasm compiler did not lower bounded field execution.");

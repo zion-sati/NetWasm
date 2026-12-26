@@ -8,13 +8,13 @@ namespace NetWasm.Compiler.Tests.Analysis;
 
 public sealed class ObjectDispatchSharingTests
 {
-    // The size presets share at 32 targets, the speed presets at 1,024, and a program a patch may add types to never.
+    // The size presets share at 32 targets, the speed presets at 1,024, and a program a patch may add types to always.
     [Theory]
     [InlineData(ObjectDispatchPolicy.Shared, 31, false)]
     [InlineData(ObjectDispatchPolicy.Shared, 32, true)]
     [InlineData(ObjectDispatchPolicy.SharedAtLargeSites, 1023, false)]
     [InlineData(ObjectDispatchPolicy.SharedAtLargeSites, 1024, true)]
-    [InlineData(ObjectDispatchPolicy.Unshared, 100_000, false)]
+    [InlineData(ObjectDispatchPolicy.AlwaysShared, 0, true)]
     public void SharesFromThePolicysThreshold(ObjectDispatchPolicy policy, int targets, bool shares) =>
         Assert.Equal(shares, new ObjectDispatchSharing(policy).Shares(targets));
 

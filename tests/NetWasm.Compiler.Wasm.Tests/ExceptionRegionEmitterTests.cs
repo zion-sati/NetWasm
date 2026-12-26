@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -238,7 +239,7 @@ public sealed class ExceptionRegionEmitterTests
         var context = CreateContext(group) with
         {
             ValueLayout = new ValueFrameLayout(4, [], [], [], []),
-            StackTraceMethodId = 17,
+            StackTraceMethod = new(default, null, Numbers.TracedMethod(17)),
         };
 
         CreateEmitter(program, layouts, imports).Emit(

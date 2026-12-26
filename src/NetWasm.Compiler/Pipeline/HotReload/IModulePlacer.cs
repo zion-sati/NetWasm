@@ -9,5 +9,5 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 internal interface IModulePlacer
 {
-    PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units);
+    PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units, ProgramTypeNames? names);
 }

@@ -18,7 +18,8 @@ internal sealed class KeptLayoutReader : IKeptLayoutReader
         var answers = new Dictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>>();
         void Keep<T>(UnitQueryKind kind, IEnumerable<(string Key, T Answer)> laidOut)
         {
-            foreach (var (key, answer) in laidOut) answers.TryAdd((kind, key), UnitAnswerCodec.Encode(kind, key, answer));
+            // A layout's encoding ends in no list others share, so its head is the whole of it.
+            foreach (var (key, answer) in laidOut) answers.TryAdd((kind, key), UnitAnswerCodec.Encode(kind, key, answer)!.Value.Head);
         }
 
         Keep(UnitQueryKind.ObjectLayout, types.ConstructedObjects.Concat(types.ObjectIdentities).Select(static type => (type.Key.CanonicalName, type.Value)));

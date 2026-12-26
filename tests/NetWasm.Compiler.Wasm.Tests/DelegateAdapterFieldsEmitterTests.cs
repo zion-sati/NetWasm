@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DelegateAdapter;
@@ -51,7 +52,8 @@ public sealed class DelegateAdapterFieldsEmitterTests
             i.Opcode == (memory64 ? WasmOpcodes.I64Store : WasmOpcodes.I32Store));
         Assert.Equal((uint)(memory64 ? 3 : 2), targetStore.Operand!.Alignment);
         Assert.Equal(Local(WasmOpcodes.LocalGet, temporary), fixture.Code[3]);
-        Assert.Equal(71, fixture.Code[4].Operand!.SignedValue);
+        // The id is the method's slot in the function table, which an edit elsewhere may move.
+        Assert.Equal(WasmInstruction.Constant(new(ProgramNumberKind.TableSlot, 71), wide: false), fixture.Code[4]);
         Assert.Equal(WasmOpcodes.I32Store, fixture.Code[5].Opcode);
         Assert.Equal((uint)fixture.Layouts.DelegateMethodIdOffset, fixture.Code[5].Operand!.Offset);
         Assert.Equal(Local(WasmOpcodes.LocalGet, temporary), fixture.Code[6]);

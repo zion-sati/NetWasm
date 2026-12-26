@@ -22,7 +22,7 @@ public sealed class EditedMethodAnalysisTests
         var options = new CompilerOptions(assets.CompileOptimizedSource("EditedMethods", CompiledUnitRestoreTests.BaseSource),
             [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0);
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var program = services.GetRequiredService<INetWasmCompiler>().Compile(options).Program;
+        var program = NetWasmCompiler.Compile(services, options).Program;
         using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var preparation = services.GetRequiredService<ICompilationPreparationBuilder>().Prepare(lease.Snapshot, options);
 

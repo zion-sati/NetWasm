@@ -9,6 +9,7 @@ using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
 using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Extensions.DependencyInjection.Extensions;
@@ -113,6 +114,7 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<ILoopRootPublicationPlanner, LoopRootPublicationPlanner>();
         services.AddSingleton<IRootSourceLocalFinder, RootSourceLocalFinder>();
         services.AddSingleton<ILoopRootPublicationEmitter, LoopRootPublicationEmitter>();
+        services.AddSingleton<IIntegerConstantLog, NoIntegerConstantLog>();
         services.AddSingleton<IInstructionCountingWriterFactory,
             InstructionCountingWriterFactory>();
         services.TryAddSingleton<IWasmIndexOperandScanner, WasmIndexOperandScanner>();

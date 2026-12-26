@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -38,7 +39,7 @@ internal sealed class EnumGetValuesEmitter(
         var enumType = request.Method.MethodArguments[0];
         var entry = metadata.EnumMetadata
             .SingleOrDefault(candidate => candidate.EnumType.Equals(enumType));
-        if (entry.TypeId == 0)
+        if (entry.TypeId.IsNone)
             throw new InvalidOperationException($"enum metadata is unavailable for '{enumType.CanonicalName}'");
 
         var result = request.Local(0, CliValueKind.ManagedReference);
@@ -51,8 +52,8 @@ internal sealed class EnumGetValuesEmitter(
         var arrayTypeId = typeLayouts.GetObjectLayout(
             CliTypeIdentity.SzArray(elementType)).TypeId;
         WriteI32(code, entry.Members.Length);
-        WriteI32(code, arrayTypeId);
-        WriteI32(code, typeLayouts.GetObjectLayout(elementType).TypeId);
+        code.Write(WasmInstruction.Constant(arrayTypeId, wide: false));
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(elementType).TypeId, wide: false));
         WriteI32(code, elementLayout.Size);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
@@ -101,7 +102,7 @@ internal sealed class EnumGetValuesEmitter(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)result)));
         // The enum type's id picks its metadata, searched among the enums the program describes.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var entry in metadata.EnumMetadata)
         {
             var definition = types.GetTypeDefinition(entry.Type);
@@ -151,7 +152,7 @@ internal sealed class EnumGetValuesEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private void EmitArray(
@@ -161,14 +162,14 @@ internal sealed class EnumGetValuesEmitter(
         EnumMetadataLayout entry,
         CliTypeIdentity element,
         ValueLayout elementLayout,
-        int arrayTypeId,
-        int elementTypeId,
+        ProgramNumber arrayTypeId,
+        ProgramNumber elementTypeId,
         bool inlineData,
         OptionalFunctionIndex throwFunction)
     {
         WriteI32(code, entry.Members.Length);
-        WriteI32(code, arrayTypeId);
-        WriteI32(code, elementTypeId);
+        code.Write(WasmInstruction.Constant(arrayTypeId, wide: false));
+        code.Write(WasmInstruction.Constant(elementTypeId, wide: false));
         WriteI32(code, elementLayout.Size);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,

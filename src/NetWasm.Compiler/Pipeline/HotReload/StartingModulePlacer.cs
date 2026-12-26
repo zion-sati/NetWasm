@@ -10,5 +10,6 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 /// <summary>Leaves the module of a program that starts by itself as it was emitted.</summary>
 internal sealed class StartingModulePlacer : IModulePlacer
 {
-    public PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units) => new(emission);
+    public PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units, ProgramTypeNames? names) =>
+        new(emission);
 }

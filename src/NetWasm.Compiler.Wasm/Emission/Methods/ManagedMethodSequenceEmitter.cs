@@ -288,13 +288,13 @@ internal sealed class ManagedMethodSequenceEmitter(
         InstructionModuleTarget target,
         IFunctionIndexResolver functionIndices)
     {
-        if (context.StackTraceMethodId != 0)
+        if (!context.StackTraceMethodId.IsNone)
         {
             stackTraceLocations.Update(
                 code,
                 context.StackTraceMethodId,
                 target.StackTraceLookups.ResolveSymbolId(
-                    context.StackTraceMethodId,
+                    context.StackTraceMethod,
                     instruction.LineOffset),
                 context.RuntimeImportSelection);
         }

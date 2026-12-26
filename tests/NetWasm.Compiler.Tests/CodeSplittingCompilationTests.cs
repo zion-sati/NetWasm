@@ -897,7 +897,7 @@ public sealed class CodeSplittingCompilationTests
         if (logs is not null) collection.AddSingleton(logs);
         configure?.Invoke(collection);
         using var services = collection.BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        return NetWasmCompiler.Compile(services, options);
     }
 
     [Theory]

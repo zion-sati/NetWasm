@@ -140,8 +140,8 @@ internal sealed class ModuleDataPlanner(
         var catches = group.Clauses
             .Where(clause => clause.Kind == CilExceptionRegionKind.Catch)
             .Select(clause => clause.CatchTypeIdentity is { } identity
-                ? types.GetObjectLayout(identity).TypeId
-                : types.GetObjectLayout(clause.CatchType!.Value).TypeId)
+                ? types.GetObjectLayout(identity).TypeId.Value
+                : types.GetObjectLayout(clause.CatchType!.Value).TypeId.Value)
             .ToArray();
         if (catches.Length == 0)
         {
@@ -179,8 +179,8 @@ internal sealed class ModuleDataPlanner(
                     BinaryPrimitives.WriteInt32LittleEndian(
                         bytes.AsSpan(entry + sizeof(int), sizeof(int)),
                         clause.CatchTypeIdentity is { } identity
-                            ? types.GetObjectLayout(identity).TypeId
-                            : types.GetObjectLayout(clause.CatchType!.Value).TypeId);
+                            ? types.GetObjectLayout(identity).TypeId.Value
+                            : types.GetObjectLayout(clause.CatchType!.Value).TypeId.Value);
                     break;
                 case CilExceptionRegionKind.Filter:
                     BinaryPrimitives.WriteInt32LittleEndian(

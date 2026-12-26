@@ -118,18 +118,18 @@ class Descriptor {
   }
 }
 
-// A directory whose files come later, which C# cannot wait for.
+// The files of an app that has to ask for them: opening one and its status come later, or once the gate of the cases opens.
+const later = answer => Promise.resolve(globalThis.behaviorState.gate).then(answer);
+
 class LaterDescriptor extends Descriptor {
-  openAt() {
-    const file = Promise.resolve().then(() => new Descriptor(create("regular-file", new Uint8Array(0))));
-    globalThis.behaviorState.lateFile = file;
-    return file;
-  }
+  openAt(...request) { return globalThis.behaviorState.lateFile = later(() => super.openAt(...request)); }
+  stat() { return later(() => super.stat()); }
+  statAt(...request) { return later(() => super.statAt(...request)); }
 }
 
 (globalThis.behaviorState ??= {}).ownFiles = true;
 
 export const getDirectories = () => [
   [new Descriptor(directory({ tmp: directory({}) })), "/"],
-  [new LaterDescriptor(directory({})), "/later"],
+  [new LaterDescriptor(directory({ "a.txt": create("regular-file", new Uint8Array(0)), work: directory({}) })), "/later"],
 ];

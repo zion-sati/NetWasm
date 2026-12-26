@@ -29,7 +29,7 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
     public ITaskItem[] Modules { get; set; } = [];
     public ITaskItem[] Arguments { get; set; } = [];
     public ITaskItem[] EnvironmentVariables { get; set; } = [];
-    // browser, node for a host that Node.js code imports, custom for one whose caller loads the program, command for one
+    // browser, browser-hot-reload for the page of a hot-reload build, node for a host that Node.js code imports, custom for one whose caller loads the program, command for one
     // that runs the program's Main in a page, or local for one that runs it on this machine.
     public string Platform { get; set; } = "browser";
     // The module NetWasmWriteHostProgramTask generated.
@@ -46,11 +46,12 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
             var platform = Platform switch
             {
                 "browser" => PageHostPlatform.Browser,
+                "browser-hot-reload" => PageHostPlatform.BrowserHotReload,
                 "node" => PageHostPlatform.Node,
                 "custom" => PageHostPlatform.Custom,
                 "command" => PageHostPlatform.Command,
                 "local" => PageHostPlatform.Local,
-                _ => throw new InvalidTaskInputException($"Page host platform '{Platform}' must be browser, node, custom, command or local."),
+                _ => throw new InvalidTaskInputException($"Page host platform '{Platform}' must be browser, browser-hot-reload, node, custom, command or local."),
             };
             // A page may supply a required module to open() instead of bundling
             // it. A declared module that no import uses, such as one for a

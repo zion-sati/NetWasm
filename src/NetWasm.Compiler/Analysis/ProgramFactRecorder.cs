@@ -9,12 +9,14 @@ namespace NetWasm.Compiler.Analysis;
 
 // What a whole-program analysis answered to the questions its reducers fold from every method it reaches:
 // Monitor.OwnershipObserved (MonitorOwnershipFactProgramReducer), RuntimeAsync.ContextsMayChange
-// (ContextChangeFactProgramReducer), and which methods keep a direct-call request before a virtual or interface call
+// (ContextChangeFactProgramReducer), RuntimeMemberExecution.MembersMayChangeStructs (StructChangeFactProgramReducer), and
+// which methods keep a direct-call request before a virtual or interface call
 // (VirtualDirectCallProgramReducer), by canonical name. Each answer that folds code away is false only where the program
 // folded it so.
 internal sealed record ProgramFactAnswers(
     bool OwnershipObserved,
     bool ContextsMayChange,
+    bool MembersMayChangeStructs,
     ImmutableHashSet<string> DirectVirtualCallers);
 
 // One answer a fact reducer decides.
@@ -25,6 +27,9 @@ internal sealed record MonitorOwnershipFolded : ProgramFact;
 
 // ContextChangeFactProgramReducer answered RuntimeAsync.ContextsMayChange.
 internal sealed record ContextChangeAnswered(bool MayChange) : ProgramFact;
+
+// StructChangeFactProgramReducer folded RuntimeMemberExecution.MembersMayChangeStructs to false.
+internal sealed record StructChangesFolded : ProgramFact;
 
 // VirtualDirectCallProgramReducer kept a method's direct-call request before a virtual or interface call.
 internal sealed record DirectRequestKept(string Caller) : ProgramFact;
@@ -51,6 +56,7 @@ internal sealed class ProgramFactRecorder(ProgramFactAnswers? held) : IProgramFa
     private readonly object _gate = new();
     private readonly HashSet<string> _directVirtualCallers = new(StringComparer.Ordinal);
     private bool _ownershipFolded;
+    private bool _structChangesFolded;
     private bool _contextsFolded;
     private bool _contextsKept;
 
@@ -62,7 +68,7 @@ internal sealed class ProgramFactRecorder(ProgramFactAnswers? held) : IProgramFa
         {
             lock (_gate)
             {
-                return new(!_ownershipFolded, _contextsKept || !_contextsFolded, [.. _directVirtualCallers]);
+                return new(!_ownershipFolded, _contextsKept || !_contextsFolded, !_structChangesFolded, [.. _directVirtualCallers]);
             }
         }
     }
@@ -76,6 +82,9 @@ internal sealed class ProgramFactRecorder(ProgramFactAnswers? held) : IProgramFa
             {
                 case MonitorOwnershipFolded:
                     _ownershipFolded = true;
+                    break;
+                case StructChangesFolded:
+                    _structChangesFolded = true;
                     break;
                 case ContextChangeAnswered { MayChange: true }:
                     _contextsKept = true;
@@ -97,7 +106,7 @@ internal sealed class ProgramFactRecorder(ProgramFactAnswers? held) : IProgramFa
 // answers as an unheld analysis that folded nothing would, every query true.
 internal sealed class UnrecordedProgramFacts : IProgramFactRecorder
 {
-    private static readonly ProgramFactAnswers FoldedNothing = new(true, true, []);
+    private static readonly ProgramFactAnswers FoldedNothing = new(true, true, true, []);
 
     private UnrecordedProgramFacts()
     {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Symbols;
@@ -15,7 +16,8 @@ internal sealed class CompilationEmission(
     RuntimeTypeSymbolTable typeSymbols,
     bool readsTypeNames,
     PlacedModule placement,
-    ProgramNumbers numbers)
+    ProgramNumbers numbers,
+    IRuntimeIntrinsicRegistry intrinsics)
 {
     // The module in its place, of a program that starts by itself or of a running one with an edit in it.
     public PlacedModule Placement { get; } = placement ?? throw new ArgumentNullException(nameof(placement));
@@ -24,6 +26,9 @@ internal sealed class CompilationEmission(
 
     // The numbers a hot-reload build's program knows its parts by; none in another build.
     public ProgramNumbers Numbers { get; } = numbers ?? throw new ArgumentNullException(nameof(numbers));
+
+    // The methods the compiler writes itself where they are called.
+    public IRuntimeIntrinsicRegistry Intrinsics { get; } = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
 
     public WasmMethodLoweringResult Lowering { get; } = lowering ??
         throw new ArgumentNullException(nameof(lowering));

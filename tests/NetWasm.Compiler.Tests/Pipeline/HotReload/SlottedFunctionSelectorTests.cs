@@ -48,8 +48,8 @@ public sealed class SlottedFunctionSelectorTests
             SharedVirtualDispatches = ImmutableDictionary<string, WasmFunctionIndex>.Empty.Add("Object::ToString", new(8)),
         };
 
-        Assert.Equal([7, 8, 9, 10, 12, 14], Selector().Select(Options, program, functions, Parts));
-        Assert.Empty(Selector().Select(EmissionFixtures.Options, program, functions, Parts));
+        Assert.Equal([7, 8, 9, 10, 12, 14], Selector().Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
+        Assert.Empty(Selector().Select(EmissionFixtures.Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
     }
 
     // Another assembly's method whose body rests on what the program never does, plain or constructed: an edit may do it.
@@ -72,7 +72,7 @@ public sealed class SlottedFunctionSelectorTests
             ReducedMethods = ["reduced", reduced.Method.CanonicalName],
         };
 
-        Assert.Equal([7, 11, 13], Selector().Select(Options, program, functions, Parts));
+        Assert.Equal([7, 11, 13], Selector().Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
 
         static ManagedMethodBody Body(EntityKey key) => ValidationTestData.ManagedMethodBody(
             [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())], ValidationTestData.ManagedMethodBody().Method.Definition with { Key = key });
@@ -84,11 +84,12 @@ public sealed class SlottedFunctionSelectorTests
         var program = ValidationTestData.Program();
         var selector = Selector();
 
-        Assert.Empty(selector.Select(EmissionFixtures.Options, program, null, null));
-        Assert.Throws<ArgumentNullException>("options", () => { selector.Select(null!, program, null, null); });
-        Assert.Throws<ArgumentNullException>("program", () => { selector.Select(Options, null!, null, null); });
-        Assert.Throws<ArgumentNullException>("functions", () => { selector.Select(Options, program, null, Parts); });
-        Assert.Throws<ArgumentNullException>("parts", () => { selector.Select(Options, program, NoFunctions, null); });
+        Assert.Empty(selector.Select(EmissionFixtures.Options, program, NoRuntimeIntrinsics.Instance, null, null));
+        Assert.Throws<ArgumentNullException>("options", () => { selector.Select(null!, program, NoRuntimeIntrinsics.Instance, null, null); });
+        Assert.Throws<ArgumentNullException>("program", () => { selector.Select(Options, null!, NoRuntimeIntrinsics.Instance, null, null); });
+        Assert.Throws<ArgumentNullException>("intrinsics", () => { selector.Select(Options, program, null!, null, null); });
+        Assert.Throws<ArgumentNullException>("functions", () => { selector.Select(Options, program, NoRuntimeIntrinsics.Instance, null, Parts); });
+        Assert.Throws<ArgumentNullException>("parts", () => { selector.Select(Options, program, NoRuntimeIntrinsics.Instance, NoFunctions, null); });
     }
 
     [Fact]
@@ -106,14 +107,14 @@ public sealed class SlottedFunctionSelectorTests
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("dispatches", body).Add("calls", body).ToProgramDictionary(),
         };
 
-        Assert.Equal([7, 13], Selector("dispatches").Select(Options, program, functions, Parts));
-        Assert.Throws<ArgumentNullException>("inlineDispatches", static () => new SlottedFunctionSelector(null!));
+        Assert.Equal([7, 13], Selector("dispatches").Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
+        Assert.Throws<ArgumentNullException>("editDependent", static () => new SlottedFunctionSelector(null!));
     }
 
-    private static SlottedFunctionSelector Selector(params string[] dispatching) => new(new KnownCallers(dispatching));
+    private static SlottedFunctionSelector Selector(params string[] dispatching) => new([new KnownCallers([]), new KnownCallers(dispatching)]);
 
-    private sealed class KnownCallers(string[] names) : IInlineDispatchCallerFinder
+    private sealed class KnownCallers(string[] names) : IEditDependentMethodFinder
     {
-        public IReadOnlySet<string> Find(ReachableProgram program) => new HashSet<string>(names, StringComparer.Ordinal);
+        public IReadOnlySet<string> Find(ReachableProgram program, IRuntimeIntrinsicRegistry intrinsics) => new HashSet<string>(names, StringComparer.Ordinal);
     }
 }

@@ -8,7 +8,9 @@ using System.Globalization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
@@ -103,7 +105,7 @@ internal static class UnitActorFixture
 
     // A segment whose units are all listed.
     internal static UnitManifestSegment Listed(int sequence, UnitSegmentWriter writer) =>
-        new(sequence, writer.Count, writer.Length, writer.QueryCount, UnitQueryBits.All(writer.QueryCount));
+        new(sequence, writer.Count, writer.Length, writer.QueryCount, UnitQueryBits.All(writer.QueryCount), []);
 
     internal static UnitStore Store(params CompiledUnit[] units) => Segments([units]).Store;
 
@@ -117,7 +119,7 @@ internal static class UnitActorFixture
         var queries = BinaryPrimitives.ReadInt32LittleEndian(segment.AsSpan(12));
         var records = BinaryPrimitives.ReadInt64LittleEndian(segment.AsSpan(56));
         BinaryPrimitives.WriteInt32LittleEndian(segment.AsSpan((int)records + location.Offset + 56), -1);
-        return UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, segment.Length, queries, UnitQueryBits.All(queries))],
+        return UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, segment.Length, queries, UnitQueryBits.All(queries), [])],
             [new(UnitStoreFormat.HashOf(unit.Identity), 0, location.Offset)], 2), _ => new PinnedUnitSegmentMemory(segment));
     }
 
@@ -128,10 +130,19 @@ internal static class UnitActorFixture
         foreach (var writer in state.EmittedSegments.Writers.Where(writer => writer.Count != 0))
         {
             using var segment = UnitSegmentReader.Read(0, new PinnedUnitSegmentMemory(Pinned(writer)))!;
-            units.AddRange(writer.Entries.Select(entry => UnitRecordReader.Read(segment.Record(entry.Offset))));
+            units.AddRange(writer.Entries.Select(entry => UnitActorFixture.Read(segment, segment.Record(entry.Offset))));
         }
         return units;
     }
+
+    internal static UnitCodeRenumberer Renumberer => new(new ProgramNumberOrderer());
+
+    // The unit at an offset, with the numbers it has now.
+    internal static CompiledUnit Read(UnitSegment segment, UnitRecord record) =>
+        new UnitRecordReader(Renumberer, new UnitBodyRewriter()).Read(segment, record);
+
+    internal static CompiledUnitPublisher Publisher(CompiledUnitState state) =>
+        new(state, new UnitAskedQueryReader(), new UnitRecordReader(Renumberer, new UnitBodyRewriter()));
 
     internal static byte[] Pinned(UnitSegmentWriter writer)
     {
@@ -151,7 +162,7 @@ internal static class UnitActorFixture
         new("record", "key", new(body, 2, 0, null, "key", FilterEnvironmentLayout.Empty,
             ImmutableDictionary<int, int>.Empty.Add(0, 1))))
     {
-        Dependencies = [new(UnitQueryKind.StringTypeId, "", new(5, 6))],
+        Dependencies = [new(UnitQueryKind.StringTypeId, "", GivenAnswer.Of(5, 6))],
     };
 }
 
@@ -221,7 +232,7 @@ public sealed class CompiledUnitCapturerTests
         var rootMap = UnitActorFixture.RootMap(method);
         emission ??= UnitActorFixture.Emission(Body);
         if (prepare) new CompiledUnitPreparer(state).Prepare([(identity, emission)]);
-        new CompiledUnitCapturer(state, scanner ?? new Scanner(Calls), new NoGroups())
+        new CompiledUnitCapturer(state, scanner ?? new Scanner(Calls), new UnitNumberPlacer(), new NoGroups())
             .Capture(identity, emission, UnitActorFixture.Structured(method), rootMap);
         return (state, emission, rootMap, identity);
     }
@@ -249,7 +260,7 @@ public sealed class CompiledUnitCapturerTests
     [Fact]
     public void ARootMapIsKeptWithTheFactsItsAnalysisRead()
     {
-        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", new(1, 1))];
+        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", GivenAnswer.Of(1, 1))];
 
         var (state, _, rootMap, _) = Captured((state, identity) => state.RootMapDependencies[identity] = facts);
 
@@ -264,7 +275,7 @@ public sealed class CompiledUnitCapturerTests
     [InlineData(true)]
     public void APreparedUnitWritesTheBytesOfOneCapturedInTurn(bool rooted)
     {
-        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", new(1, 1))];
+        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", GivenAnswer.Of(1, 1))];
         void Arrange(CompiledUnitState state, string identity)
         {
             if (rooted) state.RootMapDependencies[identity] = facts;
@@ -285,7 +296,7 @@ public sealed class CompiledUnitCapturerTests
     public void ARootMapTakenFromAUnitKeepsThatUnitsFacts(bool corrupt)
     {
         var method = UnitActorFixture.Method();
-        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", new(1, 1))];
+        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", GivenAnswer.Of(1, 1))];
 
         var (state, _, rootMap, _) = Captured((state, identity) =>
         {
@@ -308,7 +319,7 @@ public sealed class CompiledUnitCapturerTests
     {
         var (state, _, _, _) = Captured((state, identity) =>
         {
-            state.Store = UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, 64, 0, [])], [new(UnitStoreFormat.HashOf(identity), 0, 64)], 2),
+            state.Store = UnitStoreReader.Read(UnitManifestFormat.Write([new(1, 1, 64, 0, [], [])], [new(UnitStoreFormat.HashOf(identity), 0, 64)], 2),
                 _ => null);
             state.RootMapSources[identity] = new UnitLocation(0, 64);
         });
@@ -357,7 +368,7 @@ public sealed class CompiledUnitCapturerTests
     {
         var method = UnitActorFixture.Method();
         using var state = new CompiledUnitState(null) { Inputs = UnitActorFixture.Inputs(method) };
-        var capturer = new CompiledUnitCapturer(state, new Scanner(Calls), new NoGroups());
+        var capturer = new CompiledUnitCapturer(state, new Scanner(Calls), new UnitNumberPlacer(), new NoGroups());
 
         capturer.Capture(UnitActorFixture.Name(method), UnitActorFixture.Emission(Body), UnitActorFixture.Structured(method),
             UnitActorFixture.RootMap(method));
@@ -420,7 +431,7 @@ public sealed class CompiledUnitPublisherTests
         foreach (var unit in captured) state.EmittedSegments.Add(unit);
         arrange?.Invoke(state);
 
-        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
+        UnitActorFixture.Publisher(state).Publish();
 
         var change = state.Change!.Value;
         foreach (var segment in change.Segments) bytes[segment.Sequence] = UnitActorFixture.Pinned(segment.Writer!);
@@ -436,7 +447,47 @@ public sealed class CompiledUnitPublisherTests
 
         Assert.Null(change.Manifest);
         Assert.Empty(change.Segments);
-        Assert.StartsWith("restored 0 emitted 0 kept 2 in 1 segments;", change.Summary, StringComparison.Ordinal);
+        Assert.StartsWith("restored 0 renumbered 0 emitted 0 kept 2 in 1 segments;", change.Summary, StringComparison.Ordinal);
+    }
+
+    // Every unit was restored, but with other numbers: the manifest says them, and the segment stays as it is.
+    [Fact]
+    public void MovedNumbersRewriteTheManifestAlone()
+    {
+        CompiledUnit[] units = [Numbered("A", 5), Numbered("B", 6)];
+
+        var (change, next) = Publish([units], ["A", "B"], [], state => Give(state.Store.Segments[0]!, 70, 80));
+
+        Assert.Empty(change.Segments);
+        Assert.Equal([70, 80], Enumerable.Range(0, 2).Select(next.Segments[0]!.Numbers.Now));
+    }
+
+    // Units that move to the new segment are written with the numbers they have now.
+    [Fact]
+    public void AMergedUnitIsWrittenWithItsNumbersNow()
+    {
+        var (change, next) = Publish([[Numbered("A", 5), Unit("B"), Unit("C")]], ["A"], [Unit("D")],
+            state => Give(state.Store.Segments[0]!, 70));
+
+        Assert.Equal(2, Assert.Single(change.Segments).Count);
+        var segment = next.Segments[next.Find("A")!.Value.Segment]!;
+        var merged = UnitActorFixture.Read(segment, segment.Record(next.Find("A")!.Value.Offset));
+        Assert.False(segment.Numbers.HasMoved);
+        Assert.Equal([0x00, 0x41, 0xC6, 0x00, 0x0B], merged.Body);
+        Assert.Equal([Numbers.Type(70)], Assert.Single(merged.Dependencies).Answer.Numbers);
+    }
+
+    // A unit whose code is i32.const <type>; end, and the query that gave the number.
+    private static CompiledUnit Numbered(string identity, int type) => new(identity, new(1, 1),
+        [new(UnitQueryKind.ObjectLayout, identity, GivenAnswer.Of(1, 1, Numbers.Type(type)))], [0x00, 0x41, (byte)type, 0x0B], [], 1)
+    {
+        FunctionName = identity,
+        Numbers = new([new(2, 1, new(Numbers.Type(type)))], []),
+    };
+
+    private static void Give(UnitSegment segment, params int[] types)
+    {
+        for (var id = 0; id < types.Length; id++) segment.Take(id, GivenAnswer.Of(1, 1, Numbers.Type(types[id])));
     }
 
     // Units no longer restored drop out of the manifest; their segments stay while mostly live.
@@ -519,10 +570,12 @@ public sealed class CompiledUnitPublisherTests
             state.UnbuildableKinds[UnitQueryKind.ValueLayout] = 2;
             state.UnbuildableKinds[UnitQueryKind.ObjectLayout] = 1;
             state.ChangedKinds[UnitQueryKind.StringLayout] = 3;
+            state.FailedRenumberings[UnitRenumberingFailure.Reordered] = 1;
+            state.FailedRenumberings[UnitRenumberingFailure.Split] = 4;
             state.UnbuildableKeys["ValueLayout T (asked by M)"] = 0;
         });
 
-        Assert.Contains("\nunbuildable: ValueLayout 2, ObjectLayout 1\nchanged: StringLayout 3\nValueLayout T (asked by M)\n",
+        Assert.Contains("\nunbuildable: ValueLayout 2, ObjectLayout 1\nnot renumbered: Split 4, Reordered 1\nchanged: StringLayout 3\nValueLayout T (asked by M)\n",
             change.Summary, StringComparison.Ordinal);
     }
 
@@ -531,7 +584,7 @@ public sealed class CompiledUnitPublisherTests
     {
         using var state = new CompiledUnitState(null);
 
-        new CompiledUnitPublisher(state, new UnitAskedQueryReader()).Publish();
+        UnitActorFixture.Publisher(state).Publish();
 
         Assert.Null(state.Change);
     }
@@ -541,7 +594,7 @@ public sealed class CompiledUnitPublisherTests
 // unit recorded answers the same, and every symbol its body names exists; each miss is counted.
 public sealed class CompiledUnitRestorerTests
 {
-    private static readonly UnitFingerprint Hello = new(1, 2);
+    private static readonly UnitAnswer Hello = GivenAnswer.Of(1, 2);
 
     private static (CompiledUnitState State, ManagedMethodBody[] Methods) State(int count = 1)
     {
@@ -550,7 +603,7 @@ public sealed class CompiledUnitRestorerTests
     }
 
     private static ManagedBodyEmission? Restore(CompiledUnitState state, ManagedMethodBody method, Replayer? replayer = null) =>
-        new CompiledUnitRestorer(state, replayer ?? new Replayer(), new WasmIndexOperandRewriter()).Restore(
+        new CompiledUnitRestorer(state, replayer ?? new Replayer(), UnitActorFixture.Renumberer, new UnitBodyRewriter()).Restore(
             UnitActorFixture.Name(method), "record", UnitActorFixture.Structured(method), UnitActorFixture.RootMap(method), null!);
 
     [Theory]
@@ -613,6 +666,44 @@ public sealed class CompiledUnitRestorerTests
         }, (state.MissingUnits, state.InputChanged, state.UnresolvedSymbols, state.CorruptUnits));
     }
 
+    // The program gained types, so the unit's answers are the same but for their numbers: its code takes them, and its calls
+    // are rebound beside them. The next method with the same answer does not ask again.
+    [Fact]
+    public void AUnitWhoseNumbersMovedIsRestoredWithTheNewOnes()
+    {
+        var (state, methods) = State(2);
+        state.Symbols = UnitActorFixture.Symbols((300, "method:Callee"));
+        state.Store = UnitActorFixture.Store([.. methods.Select(method => UnitActorFixture.Unit(state, method, UnitActorFixture.RootMap(method),
+            queries: [new(UnitQueryKind.ObjectLayout, "T", GivenAnswer.Of(1, 1, Numbers.Type(5), Numbers.LastSubtype(5)))],
+            relocations: [new(4, 1, WasmIndexSpace.Function, "method:Callee", false)],
+            body: [0x00, 0x41, 0x05, 0x10, 0x00, 0x41, 0x05, 0x0B]) with
+        {
+            Numbers = new([new(2, 1, new(Numbers.Type(5))), new(6, 1, new(Numbers.LastSubtype(5)))], []),
+        })]);
+        var replayer = new Replayer(new UnitQueryAnswer(UnitQueryStatus.Answered, GivenAnswer.Of(1, 1, Numbers.Type(70), Numbers.LastSubtype(71))));
+
+        foreach (var method in methods)
+        {
+            Assert.Equal([0x00, 0x41, 0xC6, 0x00, 0x10, 0xAC, 0x02, 0x41, 0xC7, 0x00, 0x0B], Restore(state, method, replayer)!.Function.Body);
+        }
+        Assert.Equal((2, 0), (state.Renumbered, state.ChangedAnswers));
+    }
+
+    // Its answers hold, but its code depends on what no longer does.
+    [Fact]
+    public void AUnitWhoseCodeCannotTakeTheNumbersIsNotRestored()
+    {
+        var (state, methods) = State();
+        state.Store = UnitActorFixture.Store(UnitActorFixture.Unit(state, methods[0], UnitActorFixture.RootMap(methods[0]),
+            queries: [new(UnitQueryKind.ObjectLayout, "T", GivenAnswer.Of(1, 1, Numbers.Type(5), Numbers.Type(6)))]) with
+        {
+            Numbers = new([], [[Numbers.Type(5), Numbers.Type(6)]]),
+        });
+
+        Assert.Null(Restore(state, methods[0], new Replayer(new UnitQueryAnswer(UnitQueryStatus.Answered, GivenAnswer.Of(1, 1, Numbers.Type(9), Numbers.Type(8))))));
+        Assert.Equal((0, 1), (state.Renumbered, state.FailedRenumberings[UnitRenumberingFailure.Reordered]));
+    }
+
     // A recorded query answered differently, not rebuilt or failing keeps the unit stale; a
     // query the method's own identities cannot rebuild is asked again with the program's.
     [Theory]
@@ -630,7 +721,7 @@ public sealed class CompiledUnitRestorerTests
         var replayer = new Replayer(answer switch
         {
             "same" => [new(UnitQueryStatus.Answered, Hello)],
-            "changed" => [new(UnitQueryStatus.Answered, new(3, 4))],
+            "changed" => [new(UnitQueryStatus.Answered, GivenAnswer.Of(3, 4))],
             "failed" => [new(UnitQueryStatus.Failed, default)],
             _ => [new(UnitQueryStatus.Unbuildable, default), new(UnitQueryStatus.Answered, Hello)],
         });
@@ -675,7 +766,7 @@ public sealed class CompiledUnitRestorerTests
         structured = structured with { Header = structured.Header with { MethodInstance = null } };
 
         Assert.Null(new CompiledUnitRestorer(state, new Replayer(new UnitQueryAnswer(UnitQueryStatus.Unbuildable, default)),
-            new WasmIndexOperandRewriter()).Restore(UnitActorFixture.Name(methods[0]), "record", structured,
+            UnitActorFixture.Renumberer, new UnitBodyRewriter()).Restore(UnitActorFixture.Name(methods[0]), "record", structured,
             UnitActorFixture.RootMap(methods[0]), null!));
 
         Assert.Equal($"StringLayout hello (asked by {methods[0].Method.Definition.Key})", Assert.Single(state.UnbuildableKeys.Keys));
@@ -783,7 +874,7 @@ public sealed class UnitRootMapRecorderTests
         var map = UnitActorFixture.RootMap(method, anchor: reason == "anchor type" ? other : null);
         using var state = UnitActorFixture.State(method);
         static Func<ImmutableArray<UnitDependency>, ImmutableArray<UnitDependency>> Fact(UnitQueryKind kind, string key) =>
-            recorded => [.. recorded, new(kind, key, new(1, 1))];
+            recorded => [.. recorded, new(kind, key, GivenAnswer.Of(1, 1))];
         state.Store = reason switch
         {
             "no map" => Kept(method, map, keepMap: false),

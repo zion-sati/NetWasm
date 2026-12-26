@@ -91,7 +91,7 @@ public sealed class AsyncJSImportCallEmitterTests
             new CilOperand.Entity(EntryKey),
             context) with
         {
-            Target = CreateInstructionModuleTarget(program) with
+            Target = CreateInstructionModuleTarget(program).With(new()
             {
                 JavaScriptAsyncBindings =
                     ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty.Add(
@@ -102,7 +102,7 @@ public sealed class AsyncJSImportCallEmitterTests
                     ? ImmutableDictionary<(EntityKey, int), HostCallbackDeclaration>.Empty.Add(
                         (EntryKey, 0), new HostCallbackDeclaration(EntryKey, 0, method))
                     : ImmutableDictionary<(EntityKey, int), HostCallbackDeclaration>.Empty,
-            },
+            }),
         };
         var arguments = new RecordingArgumentEmitter();
         var transferred = new RecordingTransferredCallbackEmitter();

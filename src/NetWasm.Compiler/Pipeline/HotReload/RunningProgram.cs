@@ -19,6 +19,9 @@ internal sealed record RunningProgram(byte[] Module, ProgramNumbers Numbers, Uni
     public ImmutableArray<CliTypeIdentity> AllocatedTypes { get; init; } = [];
     public ImmutableArray<CliTypeIdentity> RuntimeTypes { get; init; } = [];
 
+    // The types its file of type names has.
+    public ImmutableHashSet<int> NamedTypes { get; init; } = [];
+
     // The methods its delegates may call.
     public ImmutableArray<MethodInstanceModel> CallableMethods { get; init; } = [];
 }

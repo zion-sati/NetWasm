@@ -80,6 +80,8 @@ internal sealed class CompilerHostApplication(
                 VerifyImportParity = Environment.GetEnvironmentVariable("NETWASM_TEST_OPTIMIZATION") is "O0" or "None",
                 // Every corpus compile checks what a reduction round carries over against a fresh selection.
                 VerifyRoundReuse = Environment.GetEnvironmentVariable("NETWASM_TEST_VERIFY_ROUND_REUSE") != "0",
+                // NETWASM_TEST_VALUE_SET_AUDIT=1 fails a corpus case that runs code no value was found to run.
+                ValueSetAudit = Environment.GetEnvironmentVariable("NETWASM_TEST_VALUE_SET_AUDIT") == "1",
                 // NETWASM_TEST_HOT_RELOAD=1 makes every O0 corpus compile a hot-reload build of its own program's assembly.
                 HotReloadAssemblies = Environment.GetEnvironmentVariable("NETWASM_TEST_HOT_RELOAD") == "1" &&
                     request.Optimization == NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O0
@@ -105,7 +107,7 @@ internal sealed class CompilerHostApplication(
                     request.ReferencePaths,
                     request.ReferenceAssemblyAliases);
             var typeNames = result.Layouts.TypeDescriptors.ToImmutableDictionary(
-                descriptor => descriptor.TypeId,
+                descriptor => descriptor.TypeId.Value,
                 descriptor => metadata.Snapshot.Types
                     .Single(type => type.Key == descriptor.Type)
                     .FullName);

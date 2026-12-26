@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
@@ -10,6 +11,7 @@ using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.StackTraces;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
@@ -76,11 +78,11 @@ public sealed class EmissionRequestBuilderTests
         var program = ValidationTestData.Program();
         ManagedLayoutSnapshot layouts = new(
             new([], [], [], [], new(), WasmTargetLayout.Wasm32, 0, 0, 0, 0),
-            new(96, [], [], [], [], [], [default(TypeDescriptorLayout) with { TypeId = declared }],
-                [default(ConstructedTypeDescriptorLayout) with { TypeId = constructed }],
-                [default(ValueTypeDescriptorLayout) with { TypeId = value }], [])
+            new(96, [], [], [], [], [], [default(TypeDescriptorLayout) with { TypeId = Numbers.Type(declared) }],
+                [default(ConstructedTypeDescriptorLayout) with { TypeId = Numbers.Type(constructed) }],
+                [default(ValueTypeDescriptorLayout) with { TypeId = Numbers.Type(value) }], [])
             {
-                MetadataTypeDescriptors = [default(MetadataTypeDescriptorLayout) with { TypeId = metadata }],
+                MetadataTypeDescriptors = [default(MetadataTypeDescriptorLayout) with { TypeId = Numbers.Type(metadata) }],
             });
 
         var request = Builder().Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program, layouts,
@@ -98,8 +100,9 @@ public sealed class EmissionRequestBuilderTests
     {
         var locations = EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => null);
 
-        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(null!, new RotatingLoops()));
-        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(locations, null!));
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(null!, new RotatingLoops(), new BoundedArrays(false)));
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(locations, null!, new BoundedArrays(false)));
+        Assert.Throws<ArgumentNullException>(() => new EmissionRequestBuilder(locations, new RotatingLoops(), null!));
     }
 
     [Fact]
@@ -155,6 +158,8 @@ public sealed class EmissionRequestBuilderTests
         Assert.Equal((true, true, true, units), (carried.CollectManagedMethodMemoryMetrics, carried.StructuredDiagnostics,
             carried.ReferenceWriteBarrier, carried.CompiledUnits));
         Assert.False(carried.ReachesFilters);
+        // A build with units is the one without them.
+        Assert.Equal((false, false), (plain.CreatesBoundedArrays, carried.CreatesBoundedArrays));
         Assert.Equal(program.EntryPoint.Key, carried.RequestedExports["run"]);
         Assert.Equal((new EntityKey(EmissionFixtures.App, 0x06000008), new EntityKey(EmissionFixtures.App, 0x06000009)),
             (carried.EntryPointArgumentFactory!.Value, carried.EntryPointExit!.Value));
@@ -197,6 +202,38 @@ public sealed class EmissionRequestBuilderTests
         Assert.Equal(hotReload, request.ReachesFilters);
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void AHotReloadBuildWithoutNamesPreloadsNone(bool hotReload, bool names, bool preloads)
+    {
+        var options = EmissionFixtures.Options with { HotReloadAssemblies = hotReload ? ["App"] : [], EmitTypeNames = names };
+
+        Assert.Equal(preloads, Build(ValidationTestData.Program(), options).PreloadsTypeNames);
+    }
+
+    // An edit may bring the first array with lower bounds as well.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void AnArrayWithLowerBoundsIsReported(bool created, bool hotReload, bool expected)
+    {
+        var program = ValidationTestData.Program();
+
+        var request = Builder(created).Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program,
+            EmissionFixtures.Layouts(), EmissionFixtures.Options with { HotReloadAssemblies = hotReload ? ["App"] : [] },
+            ValidationTestData.Lower(program), null);
+
+        Assert.Equal(expected, request.CreatesBoundedArrays);
+    }
+
+    private sealed class BoundedArrays(bool created) : IBoundedArrayCreationFinder
+    {
+        public bool Finds(ReachableProgram program) => created;
+    }
+
     private static readonly ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> Locations =
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty.Add(First, []);
 
@@ -204,8 +241,8 @@ public sealed class EmissionRequestBuilderTests
         Builder().Build(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), program,
             EmissionFixtures.Layouts(preinitialized), options, ValidationTestData.Lower(program), null);
 
-    private static EmissionRequestBuilder Builder() => new(
-        EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => Locations), new RotatingLoops());
+    private static EmissionRequestBuilder Builder(bool boundedArrays = false) => new(
+        EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, _) => Locations), new RotatingLoops(), new BoundedArrays(boundedArrays));
 
     private static MethodInstanceModel Method(int token, NativeCallbackDeclaration? callback)
     {

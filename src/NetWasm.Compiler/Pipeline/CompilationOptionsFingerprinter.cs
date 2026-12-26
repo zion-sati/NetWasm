@@ -48,6 +48,7 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         Add("reference-write-barrier", options.Collector?.HasGenerations ?? false);
         Add("stack-trace", options.EmitStackTrace);
         Add("javascript-boundary", options.UseJavaScriptExportBoundary);
+        Add("host-files-at-once", options.HostFilesAnswerAtOnce);
         Add("project", options.ProjectDirectory);
         Add("path-map", options.PathMap);
         Add("structured-diagnostics", options.StructuredDiagnostics);

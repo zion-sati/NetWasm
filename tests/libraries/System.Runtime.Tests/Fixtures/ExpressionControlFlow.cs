@@ -146,11 +146,10 @@ public static class EntryPoint
 #else
         if (Expression.Lambda(one) is not Expression<Func<int>>) return 27;
 #endif
-#if !DESKTOP_ORACLE
-        // The interpreter does not run a coalesce whose operand needs a conversion.
-        if (!Throws<NotSupportedException>(() => Expression.Lambda<Func<int, long>>(
-                Expression.Coalesce(Expression.Convert(x, typeof(int?)), Expression.Constant(0L), convert), x).Compile())) return 26;
-#endif
+        // A coalesce runs the conversion lambda on its left operand.
+        if (Expression.Lambda<Func<int, long>>(
+                Expression.Coalesce(Expression.Convert(x, typeof(int?)), Expression.Constant(0L), convert), x).Compile()(input) !=
+            convert.Compile()(input)) return 26;
 
         return input + 1;
     }

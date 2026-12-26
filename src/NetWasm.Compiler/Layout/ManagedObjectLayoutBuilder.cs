@@ -287,7 +287,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
     private int NewTypeId(ObjectLayout? baseLayout)
     {
         var typeId = _state.NextTypeId++;
-        _state.BaseTypeIds.Add(typeId, baseLayout?.TypeId ?? 0);
+        _state.BaseTypeIds.Add(typeId, baseLayout?.TypeId.Value ?? 0);
         return typeId;
     }
 

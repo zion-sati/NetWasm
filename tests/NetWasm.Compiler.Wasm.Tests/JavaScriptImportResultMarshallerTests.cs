@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
@@ -144,7 +146,10 @@ public sealed class JavaScriptImportResultMarshallerTests
 
         var code = writer.ToInstructions();
         var call = code.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(23)));
-        Assert.Equal(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(inlineObjectAllocation ? 0 : 9)),
+        Assert.Equal(
+            inlineObjectAllocation
+                ? WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0))
+                : WasmInstruction.Constant(Numbers.Type(9), wide: false),
             code[call - 1]);
         Assert.Equal([CliValueKind.ManagedReference], stack);
         Assert.Equal(1, captures.Count);
@@ -476,6 +481,8 @@ public sealed class JavaScriptImportResultMarshallerTests
 
     private sealed class RecordingAddressInstructionEmitter : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public int Count { get; private set; }
 
         public void Emit(IWasmInstructionWriter code, int constant) => Count++;

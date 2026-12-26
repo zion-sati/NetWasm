@@ -77,9 +77,9 @@ public sealed class LayoutProviderContractTests
         Assert.Equal(dataSegment, Assert.Single(staticDataProvider.DataSegments));
         Assert.Equal(192, staticDataProvider.StaticRootTableAddress);
         Assert.Equal(56, exceptionObjects.GetExceptionObject(
-            ManagedExceptionKind.NullReference));
+            ManagedExceptionKind.NullReference).Value);
         Assert.Equal(64, staticDataProvider.StaticDataEnd);
-        Assert.Equal(0, staticDataProvider.TypeTableAddress);
+        Assert.Equal(0, staticDataProvider.TypeTableAddress.Value);
         Assert.IsType<MemberDescriptorLayoutProvider>(memberDescriptors);
         Assert.IsNotAssignableFrom<IMemberDescriptorLayout>(staticDataProvider);
     }

@@ -181,6 +181,7 @@ public sealed partial class PageEntryWriterTests
 
     [Theory]
     [InlineData(PageHostPlatform.Browser, "host-page-browser.mjs")]
+    [InlineData(PageHostPlatform.BrowserHotReload, "host-page-hot-reload.mjs")]
     [InlineData(PageHostPlatform.Node, "host-page-node.mjs")]
     public void WritesAGeneratedHostsEntryAroundItsProgram(PageHostPlatform platform, string root)
     {

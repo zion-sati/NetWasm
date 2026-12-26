@@ -61,7 +61,7 @@ public sealed class UnitQueryDeterminismTests
             CompiledUnits = true,
         };
         using var provider = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
-        provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(provider, options);
 
         using var store = new MemoryUnitStoreLoader(memory).Load(Name);
         // A unit is named by its method's token; the compiler numbers methods in declaration order: Run, First, Second.

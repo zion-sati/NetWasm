@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -26,7 +27,7 @@ internal sealed class StructMarshallingDataIntrinsicEmitter(
         addresses.Emit(code, 0);
         Set(code, result);
         // The type's id picks its marshalling data, searched among the marshalled types.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var descriptor in descriptors.StructMarshalling)
         {
             cases.Add((descriptor.TypeId, () =>
@@ -36,7 +37,7 @@ internal sealed class StructMarshallingDataIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private static void Get(IWasmInstructionWriter code, int local) => code.Write(

@@ -179,5 +179,18 @@ namespace System.Linq.Expressions
         internal static string IncorrectNumberOfTypeArgsForFunc => global::System.SR.UsingResourceKeys() ? "IncorrectNumberOfTypeArgsForFunc" : "An incorrect number of type arguments were specified for the declaration of a Func type.";
         internal static string IncorrectNumberOfTypeArgsForAction => global::System.SR.UsingResourceKeys() ? "IncorrectNumberOfTypeArgsForAction" : "An incorrect number of type arguments were specified for the declaration of an Action type.";
         internal static string MustRewriteWithoutMethod => global::System.SR.UsingResourceKeys() ? "MustRewriteWithoutMethod" : "Rewritten expression calls operator method '{0}', but the original node had no operator method. If this is intentional, override '{1}' and change it to allow this rewrite.";
+        internal static string CoercionOperatorNotDefined => global::System.SR.UsingResourceKeys() ? "CoercionOperatorNotDefined" : "No coercion operator is defined between types '{0}' and '{1}'.";
+        internal static string LabelTargetAlreadyDefined => global::System.SR.UsingResourceKeys() ? "LabelTargetAlreadyDefined" : "Cannot redefine label '{0}' in an inner block.";
+        internal static string LabelTargetUndefined => global::System.SR.UsingResourceKeys() ? "LabelTargetUndefined" : "Cannot jump to undefined label '{0}'.";
+        internal static string ControlCannotLeaveFinally => global::System.SR.UsingResourceKeys() ? "ControlCannotLeaveFinally" : "Control cannot leave a finally block.";
+        internal static string ControlCannotLeaveFilterTest => global::System.SR.UsingResourceKeys() ? "ControlCannotLeaveFilterTest" : "Control cannot leave a filter test.";
+        internal static string AmbiguousJump => global::System.SR.UsingResourceKeys() ? "AmbiguousJump" : "Cannot jump to ambiguous label '{0}'.";
+        internal static string ControlCannotEnterTry => global::System.SR.UsingResourceKeys() ? "ControlCannotEnterTry" : "Control cannot enter a try block.";
+        internal static string ControlCannotEnterExpression => global::System.SR.UsingResourceKeys() ? "ControlCannotEnterExpression" : "Control cannot enter an expression--only statements can be jumped into.";
+        internal static string NonLocalJumpWithValue => global::System.SR.UsingResourceKeys() ? "NonLocalJumpWithValue" : "Cannot jump to non-local label '{0}' with a value. Only jumps to labels defined in outer blocks can pass values.";
+        internal static string RethrowRequiresCatch => global::System.SR.UsingResourceKeys() ? "RethrowRequiresCatch" : "Rethrow statement is valid only inside a Catch block.";
+        internal static string TryNotAllowedInFilter => global::System.SR.UsingResourceKeys() ? "TryNotAllowedInFilter" : "Try expression is not allowed inside a filter body.";
+        internal static string CannotAutoInitializeValueTypeMemberThroughProperty => global::System.SR.UsingResourceKeys() ? "CannotAutoInitializeValueTypeMemberThroughProperty" : "Cannot auto initialize members of value type through property '{0}', use assignment instead";
+        internal static string CannotAutoInitializeValueTypeElementThroughProperty => global::System.SR.UsingResourceKeys() ? "CannotAutoInitializeValueTypeElementThroughProperty" : "Cannot auto initialize elements of value type through property '{0}', use assignment instead";
     }
 }

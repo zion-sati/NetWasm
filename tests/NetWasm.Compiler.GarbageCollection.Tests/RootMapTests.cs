@@ -1222,6 +1222,10 @@ public sealed class RootMapTests
     [InlineData("runtime", 0)]
     [InlineData("dispatch", 2)]
     [InlineData("dispatch initializer", 0)]
+    // A patch may add targets to an open site, so those it has now decide nothing: the shared body of a call on object is
+    // compiled, and any other target may not be.
+    [InlineData("dispatch open", 0)]
+    [InlineData("dispatch open shared initializer", 2)]
     public void ACallHandsReferenceArgumentsOnlyToACompiledCallee(string callee, int expected)
     {
         var program = new FakeProgram(
@@ -1251,14 +1255,18 @@ public sealed class RootMapTests
             new CilOperand.MethodInstance(target));
         var caller = StructuredWithLocals(program, Method(EntryKey), [], 2, instructions[0],
             [.. instructions.Skip(1), call, I(call.Offset + 1, CilOperation.Return)]);
-        var dispatchTarget = callee == "dispatch initializer"
+        var dispatchTarget = callee.EndsWith("initializer", StringComparison.Ordinal)
             ? Instance(program.GetMethod(LeafKey), owner)
             : target;
         var dispatch = callee.StartsWith("dispatch", StringComparison.Ordinal)
             ? new Dictionary<string, DispatchCallSiteModel>
             {
                 [$"{caller.Method.CanonicalName}@{call.Offset:x8}"] = new(caller.Method.CanonicalName,
-                    call.Offset, target, [new DispatchTargetModel(owner, dispatchTarget)]),
+                    call.Offset, target, [new DispatchTargetModel(owner, dispatchTarget)])
+                {
+                    OpenReceivers = callee.Contains("open", StringComparison.Ordinal),
+                    SharesObjectDispatch = callee.Contains("shared", StringComparison.Ordinal),
+                },
             }
             : null;
         var classifier = new CalleeArgumentRootingClassifier(program, program, dispatch is null ? null : Lookups.Of(dispatch),

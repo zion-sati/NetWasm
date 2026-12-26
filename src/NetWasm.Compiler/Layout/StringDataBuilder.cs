@@ -53,7 +53,7 @@ internal sealed class StringDataBuilder(
         var end = 0;
         foreach (var value in values)
         {
-            var bytes = _encoder.Encode(value, stringObject.TypeId, _target);
+            var bytes = _encoder.Encode(value, stringObject.TypeId.Value, _target);
             var address = _allocator.Allocate(new(StaticDataKind.StringLiteral, value), bytes.Length, _target.ObjectReferenceAlignment);
             first = end == 0 ? address : first;
             end = address + bytes.Length;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -14,6 +15,7 @@ internal static class LoopFieldLocalizerFactory
         ITypedStackValidator stacks,
         IStructFieldUseReader uses,
         ICalleeKeptAddressReader callees,
+        ICallAddressLifetimeReader lifetimes,
         ITypeRepository types,
         IFieldRepository fields,
         IMethodBranchLayoutReader layouts,
@@ -27,9 +29,10 @@ internal static class LoopFieldLocalizerFactory
         return new LoopFieldLocalizer(
             layouts,
             loops,
-            new LoopFieldMethodReader(graphs, stacks, handlers, uses, new KeptAddressFinder(callees), new EarliestReturnFinder()),
+            new LoopFieldMethodReader(graphs, stacks, handlers, uses, new PassedAddressResolver(callees, lifetimes), new EarliestReturnFinder()),
             new WholeSpanFieldFinder(
-                new LoopFieldFinder(paths, new AccessedFieldReader(fields), skippable, new CaughtInstructionFinder(), new FieldWriteBackFinder(paths)),
+                new LoopFieldFinder(paths, new AccessedFieldReader(fields), new RareLoopInstructionFinder(skippable), new CaughtInstructionFinder(),
+                    new FieldWriteBackFinder(paths)),
                 paths, types, fields),
             new LoopFieldWriter(depths),
             enabled);

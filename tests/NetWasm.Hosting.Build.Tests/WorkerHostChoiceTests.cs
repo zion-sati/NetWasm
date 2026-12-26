@@ -21,7 +21,7 @@ public sealed class WorkerHostChoiceTests
     [InlineData(true)]
     public void TheGeneratedHostStartsTheProgram(bool fileMounts)
     {
-        var source = new GeneratedWorkerHostWriter().Write(Host with
+        var source = new GeneratedWorkerHostWriter("host-worker-browser.mjs").Write(Host with
         {
             FileMounts = fileMounts,
             Modules = [new("b.module", "/b.mjs"), new("a.module", "/a.mjs")],
@@ -59,6 +59,23 @@ public sealed class WorkerHostChoiceTests
         var writer = new WorkerFactoryWriter(new Named("listed"), new Named("latest"));
         Assert.Equal("listed", writer.Write(Client, "make"));
         Assert.Equal("latest", writer.Write(Client with { OpensLatestBuild = true }, "make"));
+    }
+
+    [Theory]
+    [InlineData(false, "host-worker-browser.mjs")]
+    [InlineData(true, "host-worker-hot-reload.mjs")]
+    public void AHotReloadBuildsWorkerRunsOnItsOwnHost(bool hotReload, string root)
+    {
+        using var directory = TemporaryDirectory.Create();
+        var request = Host with
+        {
+            HostingJavaScriptRoot = directory.Path,
+            OutputPath = Path.Combine(directory.Path, "worker.mjs"),
+            ProgramPath = Path.Combine(directory.Path, "program.mjs"),
+            HotReload = hotReload,
+        };
+        new WorkerEntryWriter().WriteHost(request);
+        Assert.Contains($"/{root}\";", File.ReadAllText(request.OutputPath), StringComparison.Ordinal);
     }
 
     // The files are read before the worker is made, whose first failure the page would miss while it waits.
@@ -105,7 +122,12 @@ public sealed class WorkerHostChoiceTests
         Assert.Throws<ArgumentNullException>("files", () => new ListedPageBuildWriter(null!));
         Assert.Throws<ArgumentNullException>("files", () => files.Write("files", null!));
         Assert.Throws<ArgumentException>("name", () => files.Write(" ", Files));
-        Assert.Throws<ArgumentNullException>("request", () => new GeneratedWorkerHostWriter().Write(null!));
+        Assert.Throws<ArgumentNullException>("request", () => new GeneratedWorkerHostWriter("host-worker-browser.mjs").Write(null!));
+        var host = new GeneratedWorkerHostWriter("host.mjs");
+        Assert.Throws<ArgumentNullException>("root", () => new GeneratedWorkerHostWriter(null!));
+        Assert.Throws<ArgumentNullException>("ordinary", () => new WorkerHostSourceWriter(null!, host));
+        Assert.Throws<ArgumentNullException>("hotReload", () => new WorkerHostSourceWriter(host, null!));
+        Assert.Throws<ArgumentNullException>("request", () => new WorkerHostSourceWriter(host, host).Write(null!));
         Assert.Throws<ArgumentNullException>("request", () => new GeneratedWorkerClientWriter(named).Write(null!));
     }
 

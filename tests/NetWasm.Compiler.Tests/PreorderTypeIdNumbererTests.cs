@@ -83,7 +83,7 @@ public sealed class PreorderTypeIdNumbererTests
             .Concat(layouts.ConstructedObjects)
             .First(pair => pair.Key.CanonicalName.EndsWith(name, StringComparison.Ordinal)).Value;
         bool Within(ObjectLayout type, ObjectLayout interval) =>
-            type.TypeId >= interval.TypeId && type.TypeId <= interval.LastSubtypeId;
+            type.TypeId.Value >= interval.TypeId.Value && type.TypeId.Value <= interval.LastSubtypeId.Value;
 
         var animal = Layout("TypeIdPreorderFixture.Animal");
         Assert.All(["TypeIdPreorderFixture.Dog", "TypeIdPreorderFixture.Cat", "TypeIdPreorderFixture.Puppy"],
@@ -96,6 +96,6 @@ public sealed class PreorderTypeIdNumbererTests
         Assert.True(Within(Layout("primitive:string[]"), array));
         Assert.True(Within(Layout("TypeIdPreorderFixture.Color"), Layout("System.Enum")));
         Assert.All(layouts.ObjectIdentities.Values.Concat(layouts.ConstructedObjects.Values),
-            layout => Assert.InRange(layout.LastSubtypeId, layout.TypeId, int.MaxValue));
+            layout => Assert.InRange(layout.LastSubtypeId.Value, layout.TypeId.Value, int.MaxValue));
     }
 }

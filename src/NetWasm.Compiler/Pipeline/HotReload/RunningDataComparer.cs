@@ -17,12 +17,13 @@ internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningD
     // Equal bytes shorter than a segment's own header do not end one.
     private const int ShortestGap = 8;
 
-    // What a program writes as it runs, or holds references to.
-    private static readonly ImmutableHashSet<StaticDataKind> Stored =
+    // What a program writes as it runs or holds references to, and what it knows of its files: those a host gives it are of the
+    // build it started from, and it may read one only after an edit.
+    private static readonly ImmutableHashSet<StaticDataKind> Own =
     [
         StaticDataKind.StaticField, StaticDataKind.ConstructedStaticField, StaticDataKind.StringLiteral, StaticDataKind.ExceptionObject,
         StaticDataKind.TypeObjectCache, StaticDataKind.TypeObject, StaticDataKind.StaticInitializerGuard,
-        StaticDataKind.StaticInitializerFailure, StaticDataKind.NativeCallbackReadiness,
+        StaticDataKind.StaticInitializerFailure, StaticDataKind.NativeCallbackReadiness, StaticDataKind.SidecarDescriptor,
     ];
 
     private readonly IStaticImageReader _images = images ?? throw new ArgumentNullException(nameof(images));
@@ -32,7 +33,7 @@ internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningD
         ArgumentNullException.ThrowIfNull(running);
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(placements);
-        var stored = placements.Where(placement => Stored.Contains(placement.Key.Kind) &&
+        var own = placements.Where(placement => Own.Contains(placement.Key.Kind) &&
             running.Numbers.StaticData.TryGetValue(placement.Key, out var kept) && kept.Address == placement.Value.Address)
             .Select(static placement => placement.Value.Address).ToHashSet();
         var image = _images.Read(running.Module, running.Numbers.EndAddress!.Value);
@@ -43,7 +44,7 @@ internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningD
             foreach (var difference in Differences(segment, image))
             {
                 all.Add(difference);
-                if (!stored.Contains(segment.Address)) patch.Add(difference);
+                if (!own.Contains(segment.Address)) patch.Add(difference);
             }
         }
         return new(all.ToImmutable(), patch.ToImmutable());

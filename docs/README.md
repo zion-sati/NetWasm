@@ -19,6 +19,7 @@ use, their `net10.0`, `net8.0` or .NET Standard builds, as it would for any
 | [JavaScript interop](javascript-interop.md) | `[JSImport]` and `[JSExport]`, the generated `open()` module, hosts, the types that cross, callbacks, tasks and cancellation |
 | [DOM and Canvas from C#](dom-and-canvas.md) | Read and change the page, handle events, draw every animation frame |
 | [C# Web Workers](web-workers.md) | Run C# off the page's thread and call it through a generated client |
+| [Hot reload in your own server](hot-reload-servers.md) | What a development server does to have hot reload, with servers in Node.js and ASP.NET Core |
 | [HTTP services](http-services.md) | Serve HTTP from a `wasi:http` component with `HttpRequestMessage` and `HttpResponseMessage` |
 | [Running on cloud providers](cloud-providers.md) | Cloudflare Workers, Deno, Netlify, Vercel, Akamai Functions, Kubernetes, Cloud Run, Container Apps, Fargate, Lambda, Azure Functions and Cloud Run functions |
 | [Files, network and other host capabilities](host-capabilities.md) | What a program can reach and how a host grants it |

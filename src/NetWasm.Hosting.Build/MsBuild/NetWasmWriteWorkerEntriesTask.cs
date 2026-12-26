@@ -34,6 +34,8 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     [Required] public string ProgramPath { get; set; } = string.Empty;
     // Whether that program uses files, which the page then mounts.
     public bool FileMounts { get; set; }
+    // Whether it is the host of a hot-reload build, whose program takes edits while it runs.
+    public bool HotReload { get; set; }
 
     public override bool Execute()
     {
@@ -63,6 +65,7 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
                 Path.GetFullPath(ProgramPath))
             {
                 FileMounts = FileMounts,
+                HotReload = HotReload,
             });
             return true;
         }

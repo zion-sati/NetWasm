@@ -155,7 +155,7 @@ public sealed class ComponentModelCoverageTests
         var optimizer = new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder());
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopTrapBranchSplit());
         Assert.Throws<CompilerException>(() => optimizer.Optimize(
             files.PathFor("missing.wasm"), files.PathFor("output.wasm"),
             ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
@@ -251,11 +251,11 @@ public sealed class ComponentModelCoverageTests
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             null!, new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopTrapBranchSplit()));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), null!,
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopTrapBranchSplit()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
             null!, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
@@ -551,6 +551,11 @@ public sealed class ComponentModelCoverageTests
     private sealed class NoopOperandOrder : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleCommutativeOperandOrderEditor
     {
         public int Order(string inputPath, string outputPath) => 0;
+    }
+
+    private sealed class NoopTrapBranchSplit : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleTrapBranchSplitEditor
+    {
+        public int Split(string inputPath, string outputPath) => 0;
     }
 
     private sealed class NoopCoreExecution : IComponentCoreModuleLinkExecution

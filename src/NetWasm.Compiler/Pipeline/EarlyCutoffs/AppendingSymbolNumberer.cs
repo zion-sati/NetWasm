@@ -66,18 +66,21 @@ internal sealed class AppendingSymbolNumberer(
             if (isShown) names.Add(method.Constructed ?? symbols.Format(definition));
         }
         var held = ledger.Methods.ToDictionary(static method => method.Method);
-        var locations = ImmutableDictionary.CreateBuilder<int, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();
-        foreach (var (id, definition) in numbering.DirectMethodIds.Select(static method => (method.Value, method.Key))
-            .Concat(numbering.ConstructedMethodIds.Select(method => (method.Value, numbering.ConstructedDefinitions[method.Key])))
-            .Concat(appended.Where(static method => method.Value is not null).Select(static method => (method.Value!.Value, method.Key.Definition)))
-            .Where(method => changed.Contains(method.Item2.Assembly.Name) || editedMethods.Contains(method.Item2)).OrderBy(static method => method.Value))
+        var locations = ImmutableDictionary.CreateBuilder<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();
+        foreach (var method in numbering.DirectMethodIds.Select(static method => Traced(method.Key, null, method.Value))
+            .Concat(numbering.ConstructedMethodIds.Select(method => Traced(numbering.ConstructedDefinitions[method.Key], method.Key, method.Value)))
+            .Concat(appended.Where(static method => method.Value is not null)
+                .Select(static method => Traced(method.Key.Definition, method.Key.Constructed, method.Value!.Value)))
+            .Where(method => changed.Contains(method.Definition.Assembly.Name) || editedMethods.Contains(method.Definition))
+            .OrderBy(static method => method.Number.Value))
         {
+            var (definition, id) = (method.Definition, method.Number.Value);
             var now = request.Locations.GetValueOrDefault(definition, []);
-            var own = held.GetValueOrDefault(id) ?? new(id, Emitted(kept.Units.Answers, id), [], []);
+            var own = held.GetValueOrDefault(id) ?? new(id, Emitted(kept.Units.Answers, method), [], []);
             if (editedMethods.Contains(definition))
             {
                 held[id] = _edited.Plan(own, now, names);
-                locations[id] = new(!now.IsEmpty, now.IsEmpty ? default : held[id].Locations);
+                locations[method] = new(!now.IsEmpty, now.IsEmpty ? default : held[id].Locations);
             }
             else if (!_moved.TryName(own, now, names))
             {
@@ -98,10 +101,13 @@ internal sealed class AppendingSymbolNumberer(
         };
     }
 
+    private static TracedMethod Traced(EntityKey definition, string? constructed, int id) =>
+        new(definition, constructed, new(ProgramNumberKind.TracedMethod, id));
+
     // The symbols the method's code took in the last full compile; none for one that asked for none.
-    private static ImmutableArray<StackTraceLocationSymbol> Emitted(UnitAnswers answers, int method)
+    private static ImmutableArray<StackTraceLocationSymbol> Emitted(UnitAnswers answers, TracedMethod method)
     {
-        var key = method.ToString(CultureInfo.InvariantCulture);
+        var key = UnitTargetKeys.TracedMethod(method);
         return answers.Holds(UnitQueryKind.StackTraceLocationSymbols, key) &&
             answers.Get<UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>(UnitQueryKind.StackTraceLocationSymbols, key) is { Found: true } found
             ? found.Value

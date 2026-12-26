@@ -16,10 +16,10 @@ public sealed class StartupGeneratedFunctionServiceCollectionExtensionsTests
         var result = services.AddStartupGeneratedFunctionEmission();
 
         Assert.Same(services, result);
-        Assert.Contains(services, descriptor =>
-            descriptor.ServiceType == typeof(IStartupPreflightMethodSelector) &&
-            descriptor.ImplementationType == typeof(StartupPreflightMethodSelector) &&
-            descriptor.Lifetime == ServiceLifetime.Singleton);
-        Assert.Single(services);
+        Assert.Equal(
+        [
+            (typeof(IStartupPreflightClassifier), typeof(StartupPreflightClassifier), ServiceLifetime.Singleton),
+            (typeof(IStartupPreflightMethodSelector), typeof(StartupPreflightMethodSelector), ServiceLifetime.Singleton),
+        ], services.Select(static service => (service.ServiceType, service.ImplementationType, service.Lifetime)));
     }
 }

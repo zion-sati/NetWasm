@@ -5,10 +5,13 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -167,7 +170,7 @@ public sealed class TypeTestInstructionEmitterTests
         var request = WithSite(
             CreateRequest(CilOperation.CastClass),
             caller,
-            [ValueType(), ReferenceType()]);
+            [ValueType(), ReferenceType()], new IdentifiedTypes(new() { [ValueType()] = 5, [ReferenceType()] = 7 }));
 
         AsTypeTest(CreateEmitter(new IdentifiedTypes(new() { [ValueType()] = 5, [ReferenceType()] = 7 }))).Test(
             request,
@@ -235,7 +238,7 @@ public sealed class TypeTestInstructionEmitterTests
     public void ConsecutiveMatchingIdsBecomeOneRangeCheck()
     {
         var types = Types(Enumerable.Range(20, 8));
-        var request = WithSite(CreateRequest(CilOperation.CastClass), CreateCaller(), [.. types.Keys]);
+        var request = WithSite(CreateRequest(CilOperation.CastClass), CreateCaller(), [.. types.Keys], new IdentifiedTypes(types));
 
         AsTypeTest(CreateEmitter(new IdentifiedTypes(types))).Test(
             request,
@@ -254,7 +257,7 @@ public sealed class TypeTestInstructionEmitterTests
     public void ScatteredMatchingIdsAreSearched()
     {
         var types = Types(Enumerable.Range(1, 12).Select(index => index * 2));
-        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [.. types.Keys]);
+        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [.. types.Keys], new IdentifiedTypes(types));
 
         AsTypeTest(CreateEmitter(new IdentifiedTypes(types))).Test(
             request,
@@ -276,7 +279,7 @@ public sealed class TypeTestInstructionEmitterTests
     {
         var types = Types([12, 15, 21, 30, 39]);
         types[ValueType()] = 10;
-        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [.. types.Keys.Where(type => types[type] != 10)]);
+        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [.. types.Keys.Where(type => types[type] != 10)], new IdentifiedTypes(types, new() { [ValueType()] = 40 }));
 
         AsTypeTest(CreateEmitter(new IdentifiedTypes(types, new() { [ValueType()] = 40 }))).Test(
             request,
@@ -295,7 +298,7 @@ public sealed class TypeTestInstructionEmitterTests
     {
         var types = Types([12, 30, 70]);
         types[ValueType()] = 10;
-        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [.. types.Keys.Where(type => types[type] != 10)]);
+        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [.. types.Keys.Where(type => types[type] != 10)], new IdentifiedTypes(types, new() { [ValueType()] = 40 }));
 
         AsTypeTest(CreateEmitter(new IdentifiedTypes(types, new() { [ValueType()] = 40 }))).Test(
             request,
@@ -321,7 +324,7 @@ public sealed class TypeTestInstructionEmitterTests
         types[outside] = 50;
         types[inside] = 20;
         var sited = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(),
-            [outside, .. types.Keys.Where(type => types[type] is not (10 or 50))]);
+            [outside, .. types.Keys.Where(type => types[type] is not (10 or 50))], new IdentifiedTypes(types, new() { [ValueType()] = 40 }));
         var request = sited with
         {
             Target = sited.Target with
@@ -341,6 +344,32 @@ public sealed class TypeTestInstructionEmitterTests
         Assert.Equal(2, code.Count(opcode => opcode == WasmOpcodes.I32Equal));
     }
 
+    // The code compares no type id when only shared arrays match.
+    [Fact]
+    public void ATestThatOnlySharedArraysPassAsksTheRuntimeAlone()
+    {
+        var types = Types([]);
+        types[ValueType()] = 10;
+        var array = CliTypeIdentity.SzArray(CliTypeIdentity.Named(Assembly, "System", "SharedArrayElement", false));
+        types[array] = 50;
+        var layouts = new IdentifiedTypes(types);
+        var sited = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [array], layouts);
+        var request = sited with
+        {
+            Target = sited.Target with
+            {
+                RuntimeImportSelection = sited.Target.RuntimeImportSelection with { IncludeSharedArrays = true },
+            },
+        };
+        RegisterInstructionWriter(request, new RecordingInstructionWriter());
+
+        AsTypeTest(CreateEmitter(layouts)).Test(request, GetCodeWriter(request), returnNullOnFailure: true);
+
+        var code = GetCodeBytes(request).ToArray();
+        Assert.DoesNotContain(WasmOpcodes.I32LessThanUnsigned, code);
+        Assert.Single(code, WasmOpcodes.I32Equal);
+    }
+
     private static Dictionary<CliTypeIdentity, int> Types(IEnumerable<int> ids) =>
         ids.ToDictionary(id => CliTypeIdentity.Named(Assembly, "Tests", $"Type{id}", false), id => id);
 
@@ -352,7 +381,7 @@ public sealed class TypeTestInstructionEmitterTests
     {
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => new(ids[type], 16, [])
         {
-            LastSubtypeId = lastSubtypeIds?.GetValueOrDefault(type) ?? 0,
+            LastSubtypeId = Numbers.LastSubtype(lastSubtypeIds?.GetValueOrDefault(type) ?? 0),
         };
 
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
@@ -364,9 +393,9 @@ public sealed class TypeTestInstructionEmitterTests
         public ObjectLayout GetObjectLayout(EntityKey type) => throw new NotSupportedException();
 
 
-        public int StringTypeId => 0;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 0);
 
-        public int TypeTypeId => 0;
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 0);
     }
 
     private static TypeTestInstructionEmitter CreateEmitter(ITypeLayoutProvider? typeLayouts = null)
@@ -431,7 +460,8 @@ public sealed class TypeTestInstructionEmitterTests
     private static InstructionEmissionRequest WithSite(
         InstructionEmissionRequest request,
         MethodInstanceModel caller,
-        ImmutableArray<CliTypeIdentity> matchingTypes)
+        ImmutableArray<CliTypeIdentity> matchingTypes,
+        ITypeLayoutProvider? layouts = null)
     {
         var site = new TypeTestSiteModel(
             caller.CanonicalName,
@@ -447,6 +477,8 @@ public sealed class TypeTestInstructionEmitterTests
                 {
                     [site.Key] = site,
                 }),
+                TypeTests = new TypeTestRunLookup([site], new TypeTestRunPlanner(layouts ?? new RecordingLayoutProvider(),
+                    new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer()))),
             },
         };
         RegisterInstructionWriter(updated, new RecordingInstructionWriter());

@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -17,16 +18,16 @@ internal sealed class MemberDescriptorLayoutProvider(
     public int RequiresDeclaringTypeOffset =>
         _snapshot.StaticData.MemberDescriptorRequiresDeclaringTypeOffset;
 
-    public int GetDescriptorAddress(MethodInstanceModel method) =>
+    public ProgramNumber GetDescriptorAddress(MethodInstanceModel method) =>
         _snapshot.StaticData.MethodDescriptors.TryGetValue(
             method.CanonicalName,
             out var address)
-            ? address
+            ? new(ProgramNumberKind.MethodDescriptor, address)
             : throw Missing("method", method.CanonicalName);
 
-    public int GetDescriptorAddress(FieldInstanceModel field) =>
+    public ProgramNumber GetDescriptorAddress(FieldInstanceModel field) =>
         _snapshot.StaticData.FieldDescriptors.TryGetValue(field.CanonicalName, out var address)
-            ? address
+            ? new(ProgramNumberKind.FieldDescriptor, address)
             : throw Missing("field", field.CanonicalName);
 
     private static CompilerException Missing(string kind, string identity) => new(

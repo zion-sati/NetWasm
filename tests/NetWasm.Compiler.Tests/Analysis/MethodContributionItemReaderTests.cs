@@ -53,6 +53,22 @@ public sealed class MethodContributionItemReaderTests
         Assert.Contains($"19:{field.Key}", items);
     }
 
+    // The types are the same for an array with lower bounds and one without.
+    [Theory]
+    [InlineData(CilOperation.NewRectangularArray, false)]
+    [InlineData(CilOperation.NewBoundedRectangularArray, true)]
+    public void AnArrayWithLowerBoundsIsAnItem(CilOperation operation, bool given)
+    {
+        var array = new CilOperand.TypeIdentity(CliTypeIdentity.Array(CliTypeIdentity.Primitive("System.Int32", CliValueKind.I4), 2));
+        var method = Method("Fixture.Owner", "Make", 1);
+        var analysis = MethodAnalysis() with
+        {
+            Body = Managed(method, new CilMethodBody(method.Definition, 1, [], [Instruction(0, operation, array), Instruction(1, CilOperation.Return, new CilOperand.None())])),
+        };
+
+        Assert.Equal(given, Items(analysis).Contains($"22:{nameof(CilOperation.NewBoundedRectangularArray)}"));
+    }
+
     [Fact]
     public void RejectsWhatItNeedsAndIsNotGiven()
     {

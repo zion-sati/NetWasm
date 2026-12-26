@@ -38,7 +38,7 @@ public sealed class EditedAnswerPlannerTests
         var locations = new UnitLookup<ImmutableArray<StackTraceLocationSymbol>>(true, [new(0, 8)]);
 
         var answers = Plan(new(analyzed, new([]), Effects()), new([],
-            ImmutableDictionary<int, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty.Add(12, locations)));
+            ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty.Add(new(default, "Instance", new(ProgramNumberKind.TracedMethod, 12)), locations)));
 
         Assert.Equal(5, answers.Count);
         Assert.Equal(new UnitLookup<ManagedCallSite>(true, call), answers[(UnitQueryKind.ManagedCallSite, $"{Caller.CanonicalName}@00000003")]);
@@ -46,7 +46,7 @@ public sealed class EditedAnswerPlannerTests
         Assert.Equal(new UnitLookup<TypeTestSiteModel>(true, test), answers[(UnitQueryKind.TypeTestSite, test.Key)]);
         Assert.Equal(new UnitLookup<ManagedByRefMethodEffects>(true, ManagedByRefMethodEffects.Empty),
             answers[(UnitQueryKind.ByRefEffects, Caller.CanonicalName)]);
-        Assert.Equal(locations, answers[(UnitQueryKind.StackTraceLocationSymbols, "12")]);
+        Assert.Equal(locations, answers[(UnitQueryKind.StackTraceLocationSymbols, "c:Instance")]);
     }
 
     // Its targets are the last compile's, at the offset the edited body has it now.
@@ -125,7 +125,7 @@ public sealed class EditedAnswerPlannerTests
         var hidden = EditedMethodFixtures.Method(0x06000003).Definition.Key;
         var shown = Caller.Definition.Key;
 
-        var answers = Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), new([], ImmutableDictionary<int, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
+        var answers = Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), new([], ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
         { AppendedMethods = ImmutableDictionary<CompiledMethodKey, int?>.Empty.Add(new(hidden), null).Add(new(shown), 9).Add(new(hidden, "Unit::M<Unit>"), 11) });
 
         Assert.Equal(new UnitLookup<int>(true, 9), answers[(UnitQueryKind.StackTraceDirectMethodId, UnitQueryKeys.Of(shown))]);

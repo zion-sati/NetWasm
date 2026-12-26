@@ -85,6 +85,7 @@ internal sealed class CompiledUnitPreparer(CompiledUnitState state) : ICompiledU
 internal sealed class CompiledUnitCapturer(
     CompiledUnitState state,
     IWasmIndexOperandScanner scanner,
+    IUnitNumberPlacer numbers,
     IUnitExceptionGroupDescriber exceptionGroups) : ICompiledUnitCapturer
 {
     // The facts a root map taken from a unit was built from; none if that unit cannot be read.
@@ -163,6 +164,7 @@ internal sealed class CompiledUnitCapturer(
             IsAggressiveInlining = emission.Function.IsAggressiveInlining,
             IsNoInlining = emission.Function.IsNoInlining,
             CallSites = emission.Function.CallSites,
+            Numbers = new(numbers.Place(emission.Function.Body, emission.Numbers), emission.Numbers.Orders),
             EnvironmentKey = emission.EnvironmentKey,
             BlockEmissionCounts = emission.Record.Emission.OriginalBlockEmissionCounts,
             ExceptionGroups = groups,
@@ -179,11 +181,13 @@ internal sealed class CompiledUnitCapturer(
 /// so the store's size follows the program and each compile writes what it changed. The
 /// change is left on the state for the pipeline to commit through its storage.
 /// </summary>
-internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQueryReader askedQueries) : ICompiledUnitPublisher
+internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQueryReader askedQueries, IUnitRecordReader records)
+    : ICompiledUnitPublisher
 {
     private const int SegmentBudget = 16;
 
     private readonly IUnitAskedQueryReader _askedQueries = askedQueries ?? throw new ArgumentNullException(nameof(askedQueries));
+    private readonly IUnitRecordReader _records = records ?? throw new ArgumentNullException(nameof(records));
 
     public void Publish()
     {
@@ -204,7 +208,8 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQ
     {
         var carried = new HashSet<UnitLocation>(state.Carried);
         var emittedSegments = state.EmittedSegments;
-        if (emittedSegments.Count == 0 && carried.Count == store.Count)
+        if (emittedSegments.Count == 0 && carried.Count == store.Count &&
+            !store.Segments.OfType<UnitSegment>().Any(static segment => segment.Numbers.HasGiven))
             return new([], null, new HashSet<int>(), Summary(store.Count, store.Segments.Count));
         var emittedIdentities = emittedSegments.Identities.GetAlternateLookup<ReadOnlySpan<char>>();
         var segments = store.Segments;
@@ -238,7 +243,7 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQ
         // Emitted units are in the segments already, as emission captured them; merged units follow.
         foreach (var unit in kept)
         {
-            if (merge[unit.Segment]) emittedSegments.Write(UnitRecordReader.Read(segments[unit.Segment]!.Record(unit.Offset)));
+            if (merge[unit.Segment]) emittedSegments.Write(_records.Read(segments[unit.Segment]!, segments[unit.Segment]!.Record(unit.Offset)));
         }
         var added = emittedSegments.Segments(store.NextSequence);
         var manifestSegments = new List<UnitManifestSegment>();
@@ -250,12 +255,12 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQ
             foreach (var offset in offsets)
                 entries.Add(new(UnitStoreFormat.HashOf(segment.Record(offset).Identity), manifestSegments.Count, offset));
             manifestSegments.Add(new(segment.Sequence, store.UnitsAtWrite(units.Key), segment.Length, segment.QueryCount,
-                _askedQueries.Read(segment, offsets)));
+                _askedQueries.Read(segment, offsets), segment.Numbers.Kept()));
         }
         foreach (var segment in added)
         {
             var ordinal = manifestSegments.Count;
-            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length, segment.QueryCount, UnitQueryBits.All(segment.QueryCount)));
+            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length, segment.QueryCount, UnitQueryBits.All(segment.QueryCount), []));
             foreach (var (hash, offset) in segment.Entries) entries.Add(new(hash, ordinal, offset));
         }
         return new(added,
@@ -266,13 +271,15 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQ
 
     // A plain summary of the compile's reuse.
     private string Summary(int kept, int segments) =>
-        $"restored {state.Restored} emitted {state.Emitted} kept {kept} in {segments} segments; " +
+        $"restored {state.Restored} renumbered {state.Renumbered} emitted {state.Emitted} kept {kept} in {segments} segments; " +
         $"outlined {state.Outlined}; root maps {state.RestoredRootMaps}; " +
         $"missing {state.MissingUnits} input {state.InputChanged} symbols {state.UnresolvedSymbols} " +
         $"unbuildable {state.UnbuildableQueries} failed {state.ProviderFailures} changed {state.ChangedAnswers} " +
         $"corrupt {state.CorruptUnits}\n" +
         (state.Replay is { } replay ? replay.Describe() + "\n" : "") +
         "unbuildable: " + string.Join(", ", state.UnbuildableKinds.OrderByDescending(pair => pair.Value)
+            .Select(pair => $"{pair.Key} {pair.Value}")) + "\n" +
+        "not renumbered: " + string.Join(", ", state.FailedRenumberings.OrderBy(pair => pair.Key)
             .Select(pair => $"{pair.Key} {pair.Value}")) + "\n" +
         "changed: " + string.Join(", ", state.ChangedKinds.OrderByDescending(pair => pair.Value)
             .Select(pair => $"{pair.Key} {pair.Value}")) + "\n" +

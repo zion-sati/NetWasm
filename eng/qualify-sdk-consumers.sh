@@ -1432,6 +1432,14 @@ if [[ "$test_collectors" == false ]]; then
     dotnet publish HostWorker.csproj -c Release --disable-build-servers --nologo)
   require_file "$consumer_root/HostWorker/bin/Release/$app_target_framework/publish/browser/HostWorker.worker-client.mjs"
 
+  # The serverless template: its world is not the one a Debug command builds against.
+  (cd "$work_root" && run_log "$work_root/serverless-create.log" \
+    dotnet new netwasm-serverless -n Service -o "$consumer_root/Service")
+  cp "$app_root/global.json" "$consumer_root/Service/global.json"
+  (cd "$consumer_root/Service" && run_log "$work_root/serverless-build-debug.log" \
+    dotnet build Service.csproj -c Debug --disable-build-servers --nologo)
+  require_file "$consumer_root/Service/bin/Debug/$app_target_framework/Service.wasm"
+
   # The barebones template, from its restore to its module's results: dotnet run starts run.mjs in the host tools' Node.js.
   (cd "$work_root" && run_log "$work_root/barebones-create.log" \
     dotnet new netwasm-barebones -n Barebones -o "$consumer_root/Barebones")

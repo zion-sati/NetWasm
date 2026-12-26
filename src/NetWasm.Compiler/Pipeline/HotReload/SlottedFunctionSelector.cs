@@ -5,29 +5,32 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Results;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
 // A patch replaces the methods of the assemblies the build names, as edited; the functions the compiler writes for the whole
-// program's delegates and shared virtual calls, which gain the patch's own methods; the methods that dispatch over the
-// program's types in their own code; and the methods whose bodies hold only while the program does no more than it does (it
+// program's delegates and shared virtual calls, which gain the patch's own methods; the methods whose own code lists the
+// program's types (IEditDependentMethodFinder); and the methods whose bodies hold only while the program does no more than it does (it
 // writes a field for the first time, say), which an edit may end.
-internal sealed class SlottedFunctionSelector(IInlineDispatchCallerFinder inlineDispatches) : ISlottedFunctionSelector
+internal sealed class SlottedFunctionSelector(IEnumerable<IEditDependentMethodFinder> editDependent) : ISlottedFunctionSelector
 {
-    private readonly IInlineDispatchCallerFinder _inlineDispatches =
-        inlineDispatches ?? throw new ArgumentNullException(nameof(inlineDispatches));
+    private readonly ImmutableArray<IEditDependentMethodFinder> _editDependent =
+        [.. editDependent ?? throw new ArgumentNullException(nameof(editDependent))];
 
-    public ImmutableArray<int> Select(CompilerOptions options, ReachableProgram program, FunctionIndexMap? functions, ModuleParts? parts)
+    public ImmutableArray<int> Select(CompilerOptions options, ReachableProgram program, IRuntimeIntrinsicRegistry intrinsics,
+        FunctionIndexMap? functions, ModuleParts? parts)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.HotReloadAssemblies.IsEmpty) return [];
         ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(intrinsics);
         ArgumentNullException.ThrowIfNull(functions);
         ArgumentNullException.ThrowIfNull(parts);
         var own = options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal);
-        var dependent = _inlineDispatches.Find(program).ToHashSet(StringComparer.Ordinal);
+        var dependent = _editDependent.SelectMany(finder => finder.Find(program, intrinsics)).ToHashSet(StringComparer.Ordinal);
         dependent.UnionWith(program.ReducedMethods);
         var indices = new SortedSet<int>();
         foreach (var (method, index) in functions.DirectMethods)

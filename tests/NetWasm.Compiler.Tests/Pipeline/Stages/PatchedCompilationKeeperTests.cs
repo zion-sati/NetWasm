@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Units;
@@ -60,14 +61,17 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Equal(methodSymbols == 1, module.MethodSymbols is not null);
         var kept = Assert.Single(_kept);
         Assert.Equal("units", kept[0]);
-        Assert.Equal([9], Assert.IsType<UnitKeptCompile>(kept[1]).Module);
+        var compile = Assert.IsType<Func<UnitKeptCompile>>(kept[1])();
+        Assert.Equal([9], compile.Module);
+        Assert.Equal([5], compile.TypeSymbols);
+        Assert.NotEmpty(compile.Facts);
         Assert.Equal(StageFixtures.Inputs.Report + "patched\n",
             Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).Report);
         Assert.Equal([9], Assert.Single(_written.Modules));
     }
 
     private ModuleCompilationResult? Keep(EarlyCutoffEmission served) => new PatchedCompilationKeeper(
-        StageFixtures.Recording<IUnitKeptCompileCommitter>(_kept),
+        StageFixtures.Recording<IKeptCompileWriter>(_kept),
         StageFixtures.Recording<ICompilationInputRecorder>(_recorded), _written).Keep(EmissionFixtures.Options, EmissionFixtures.Snapshot,
         StageFixtures.Inputs, served);
 }

@@ -1,0 +1,27 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Analysis.Constants;
+
+// Composes the finder of the fields constructors store before anything can read them.
+internal static class InitializedFieldFinderFactory
+{
+    internal static IInitializedFieldFinder Create(IStackEffectResolver effects, ICalledMethodResolver calls,
+        IFieldRepository fields, IBaseTypeChainReader chains)
+    {
+        var unsetFields = new UnsetFieldFailer();
+        var accesses = new ConstructorFieldAccessRecorder();
+        var escapes = new ConstructorEscapeRecorder(unsetFields);
+        var constructorCalls = new ConstructorCallReader();
+        var walk = new ConstructorFieldWalk(effects, calls, unsetFields, escapes);
+        var instanceFlow = new InstanceConstructorFieldFlow(walk,
+            new InstanceConstructorStepFactory(new BaseConstructedFieldReader(fields, chains), accesses, escapes, constructorCalls));
+        return new InitializedFieldFinder(
+            new InstanceConstructorFieldStores(instanceFlow),
+            new ConstructorObjectKeeping(instanceFlow),
+            new ClassConstructorFieldStores(walk, new ClassConstructorStep(fields, accesses, escapes, constructorCalls)),
+            chains);
+    }
+}

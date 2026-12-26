@@ -18,6 +18,7 @@
     "LoadRectangularArrayElementAddress",
     "Select",
     "ShuffleConstant",
+    "ShufflePairConstant",
     "LoadVector128"
   ],
   "families": {
@@ -758,6 +759,7 @@
         "OnesComplement",
         "Select",
         "ShuffleConstant",
+        "ShufflePairConstant",
         "AddChecked",
         "AddCheckedUnsigned",
         "SubtractChecked",

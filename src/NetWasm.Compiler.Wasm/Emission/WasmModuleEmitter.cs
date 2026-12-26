@@ -222,7 +222,7 @@ internal sealed class WasmModuleEmitter(
                     var guard = moduleData.StaticInitializerGuards[
                         StaticInitializerGuard.KeyFor(initializer)];
                     return new ModuleInitializerCall(
-                        guard.Address,
+                        guard.Address.Value,
                         guard.FunctionIndex.Value);
                 })
             ],

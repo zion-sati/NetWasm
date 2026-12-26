@@ -81,7 +81,7 @@ namespace System.Runtime.InteropServices.WebAssembly
         public FileSystemEntryKind Kind { get; }
     }
 
-    public interface IFileSystem
+    public partial interface IFileSystem
     {
         // Opens or creates the file as the mode says, for the access asked; file is its handle. A
         // directory is IsDirectory.

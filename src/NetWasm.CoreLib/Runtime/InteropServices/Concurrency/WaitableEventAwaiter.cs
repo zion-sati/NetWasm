@@ -68,8 +68,10 @@ internal sealed class WaitableEventAwaiter : IWaitableEventAwaiter, IWaitablePai
 
         if (waited.Code == EventNone)
         {
-            throw new PlatformNotSupportedException(
-                "This host cannot suspend the program for a synchronous wait on asynchronous I/O; use the asynchronous API, or a component host.");
+            // A build whose files answer at once has no async method that waits for a file either.
+            throw new PlatformNotSupportedException(PlatformWorld.HasHostEventLoop() && !PlatformWorld.HostFilesCanComeLater()
+                ? "This host cannot wait: use an async method, and for late files a NetWasmJavaScriptModule that serves wasi:filesystem/preopens."
+                : "This host cannot suspend the program to wait; use an async method (File.ReadAllBytesAsync etc. for files) or a component host.");
         }
 
         return waited;

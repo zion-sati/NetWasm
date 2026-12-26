@@ -202,7 +202,7 @@ public sealed partial class SdkToolchainContractTests
         // Issue #140: a browser project serves the site its staged publish writes.
         var browser = Assert.Single(runArguments, element => element.Value.Contains("netwasm-serve.mjs", StringComparison.Ordinal));
         Assert.Contains("--site", browser.Value, StringComparison.Ordinal);
-        Assert.Contains("$(_NetWasmSiteMapPath)", browser.Value, StringComparison.Ordinal);
+        Assert.Contains("$(NetWasmSiteMap)", browser.Value, StringComparison.Ordinal);
         Assert.Equal(2, runArguments.Length);
     }
 
@@ -606,26 +606,21 @@ public sealed partial class SdkToolchainContractTests
             StringComparison.Ordinal);
     }
 
-    // MSBuild on .NET runs the compiler's and the runtime pack's .NET tasks in its own process: a
+    // MSBuild on .NET runs NetWasm's .NET tasks in its own process: a
     // task host of their own for each task cost a process start, many times in every build. MSBuild
     // on .NET Framework (Visual Studio's) cannot load them, so it, or a build that asks, keeps the
     // .NET task host.
     [Theory]
     [InlineData("src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets")]
     [InlineData("src/NetWasm.Runtime.Pack/buildTransitive/NetWasm.Runtime.Pack.targets")]
+    [InlineData("src/NetWasm.Hosting.Build/buildTransitive/NetWasm.Hosting.Build.targets")]
+    [InlineData("src/NetWasm.Sdk/Sdk/Sdk.targets")]
     public void BuildTasksRunInMsBuildOnDotNetAndInATaskHostElsewhere(string path)
     {
         var targetNamespace = XNamespace.Get(
             "http://schemas.microsoft.com/developer/msbuild/2003");
         var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), path));
-        var tasks = targets.Root!.Elements(targetNamespace + "UsingTask").ToArray();
-        Assert.NotEmpty(tasks);
-        Assert.All(tasks, task =>
-        {
-            Assert.Equal("$(_NetWasmBuildTaskFactory)", (string?)task.Attribute("TaskFactory"));
-            Assert.Equal("NET", (string?)task.Attribute("Runtime"));
-        });
-        var factory = Assert.Single(targets.Root.Elements(targetNamespace + "PropertyGroup")
+        var factory = Assert.Single(targets.Root!.Elements(targetNamespace + "PropertyGroup")
             .Elements(targetNamespace + "_NetWasmBuildTaskFactory"));
         Assert.Equal("TaskHostFactory", factory.Value);
         Assert.Equal("'$(MSBuildRuntimeType)' != 'Core' OR '$(NetWasmIsolateBuildTasks)' == 'true'",

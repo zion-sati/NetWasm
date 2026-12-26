@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -31,7 +32,7 @@ internal sealed class StructMarshallingConstructIntrinsicEmitter(
         ArgumentNullException.ThrowIfNull(code);
         var typeId = request.Local(0, CliValueKind.I4);
         var instance = request.Local(1, CliValueKind.ManagedReference);
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var descriptor in _descriptors.StructMarshalling)
         {
             if (descriptor.Constructor is not { } constructor)
@@ -51,6 +52,6 @@ internal sealed class StructMarshallingConstructIntrinsicEmitter(
             }
             ));
         }
-        _keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        _keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 }

@@ -59,9 +59,10 @@ internal sealed class CompilationEmissionBuilder(
         var planned = _sidecars.Plan(metadata, services, program, layouts.Snapshot, options);
         var emission = _steps.Record("emission module", () => emitter.Emit(request with { Sidecars = planned.Request }));
         _steps.Record("emission invariants", () => _invariants.Validate(emission.Module, options.Target));
-        var placed = _steps.Record("emission placement", () => _placers.Create(preparation.Running).Place(emission, layouts.Snapshot, units));
+        var placed = _steps.Record("emission placement", () => _placers.Create(preparation.Running).Place(emission, layouts.Snapshot, units,
+            preparation.TypeNameReceiver is { } receiver ? new(receiver, planned.TypeSymbols.Symbols) : null));
         var numbers = _numbers.Read(placed.Emission, layouts.Snapshot, program.Numbers);
         _unitCommitter.Commit(units, placed.Emission.Module, layouts.Snapshot, program, numbers);
-        return new CompilationEmission(lowering, planned.TypeSymbols, planned.Request.LoadTypeSymbols, placed, numbers);
+        return new CompilationEmission(lowering, planned.TypeSymbols, planned.Request.LoadTypeSymbols, placed, numbers, services.Intrinsics);
     }
 }

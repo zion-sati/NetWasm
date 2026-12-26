@@ -17,7 +17,8 @@ internal static class LinkedHotReloadProgram
     private static readonly JsonSerializerOptions Layout = new(Json) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     // Runs the program, then again after each patch; returns every run's value.
-    public static int[] Run(string directory, WasmTarget target, ModuleCompilationResult program, IReadOnlyList<byte[]> patches, int input)
+    public static int[] Run(string directory, WasmTarget target, ModuleCompilationResult program, IReadOnlyList<byte[]> patches, int input,
+        string? namesFile = null)
     {
         var environment = CompilerCorrectnessEnvironment.Discover();
         using var services = new ServiceCollection().AddSingleton(environment)
@@ -58,6 +59,7 @@ internal static class LinkedHotReloadProgram
                 Path.Combine(environment.RepositoryRoot, "tests", "NetWasm.Compiler.Tests", "Correctness", "hot-reload-runner.mjs"),
                 targetName, plan.OutputModulePath, manifest,
                 program.MethodSymbols is { } symbols ? Write("reload.wasm.method-symbols", symbols.Bytes) : "",
+                namesFile is not null ? Write(namesFile, program.TypeSymbols!.Bytes) : "",
                 input.ToString(CultureInfo.InvariantCulture),
                 .. patches.Select((patch, number) => Write($"reload.patch{number}.wasm", patch)),
             ], environment.ProcessTimeout), TestContext.Current.CancellationToken);

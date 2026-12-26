@@ -66,7 +66,9 @@ public sealed class WholeProgramReductionOptionsCompilationTests
                         ConstantArgumentPropagation: constants ? ManagedConstantArgumentPropagation.Enabled : ManagedConstantArgumentPropagation.Disabled,
                         StaticArrayPopulationElimination: population ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled,
                         // Copies off: a copy of Choose for its null format would decide IsDefault and drop Slow too.
-                        KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
+                        KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled,
+                        // Untaken branches kept: only null reaches Choose's format, which leaves the call to Slow out too.
+                        UntakenBranchElimination: ManagedUntakenBranchElimination.Disabled),
                 };
                 var first = NetWasmCompiler.Compile(selected);
                 var warm = NetWasmCompiler.Compile(selected);

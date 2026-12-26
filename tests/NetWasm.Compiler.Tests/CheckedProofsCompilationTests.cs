@@ -228,7 +228,7 @@ public sealed class CheckedProofsCompilationTests
                 (IWasmMethodLowerer)lowerer.ImplementationFactory!(provider), victims));
         }
         using var provider = services.BuildServiceProvider();
-        return provider.GetRequiredService<INetWasmCompiler>().Compile(new CompilerOptions(
+        return NetWasmCompiler.Compile(provider, new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization, EmitTypeNames: true,
             OptimizationOverrides: new WasmOptimizationOverrides(CheckedMode: mode)));
     }

@@ -36,7 +36,7 @@ internal sealed class RunningModulePlacer(
     private readonly IEmittedUnitRelocator _units = units ?? throw new ArgumentNullException(nameof(units));
     private readonly IRunningPatchPlanner _patches = patches ?? throw new ArgumentNullException(nameof(patches));
 
-    public PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units)
+    public PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units, ProgramTypeNames? names)
     {
         ArgumentNullException.ThrowIfNull(emission);
         ArgumentNullException.ThrowIfNull(layouts);
@@ -55,11 +55,12 @@ internal sealed class RunningModulePlacer(
             Functions = _running.Numbers.Functions.SetItems(
                 parts.Functions.Select(function => KeyValuePair.Create(function.Key, functions[function.Value]))),
             StartFunctions = [.. parts.StartFunctions.Select(function => functions[function])],
+            EntryFunctions = [.. parts.EntryFunctions.Select(function => functions[function])],
             RuntimeDispatchers = [.. parts.RuntimeDispatchers.Select(function => functions[function])],
         };
         _units.Relocate(units, functions);
         var placed = emission with { Module = written.Bytes, FunctionCount = count, Parts = own, FunctionIndices = units.Target!.FunctionIndices };
-        var patch = _patches.Plan(_running, placed, layouts, _layouts.Read(layouts), units.Target!.RuntimeImportSelection, new(written.Changed, changes.Patch));
+        var patch = _patches.Plan(_running, placed, layouts, _layouts.Read(layouts), units.Target!.RuntimeImportSelection, new(written.Changed, changes.Patch), names);
         ImmutableArray<int> slotted =
             [.. _running.SlottedFunctions, .. Enumerable.Range(_running.Numbers.NextFunction, count - _running.Numbers.NextFunction)];
         return patch.Holds(out var content, out var obstacle)

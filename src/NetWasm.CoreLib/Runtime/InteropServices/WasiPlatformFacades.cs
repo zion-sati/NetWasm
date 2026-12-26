@@ -83,7 +83,7 @@ namespace System.Runtime.InteropServices.FileSystem
     using System.IO;
     using System.Runtime.InteropServices.WebAssembly;
 
-    internal sealed class WasiFileSystem : IFileSystem
+    internal sealed partial class WasiFileSystem : IFileSystem
     {
         private IFileOpener? _opener;
         private IFileCloser? _closer;

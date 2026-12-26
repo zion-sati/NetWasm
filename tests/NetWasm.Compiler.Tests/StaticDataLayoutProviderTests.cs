@@ -33,8 +33,8 @@ public sealed class StaticDataLayoutProviderTests
         Assert.Equal(256, provider.StaticDataEnd);
         Assert.Equal(192, provider.StaticRootTableAddress);
         Assert.Equal(segment, Assert.Single(provider.DataSegments));
-        Assert.Equal(128, provider.TypeTableAddress);
-        Assert.Equal((64, 84), (provider.StringLiteralsStart, provider.StringLiteralsEnd));
+        Assert.Equal(128, provider.TypeTableAddress.Value);
+        Assert.Equal((64, 84), (provider.StringLiteralsStart.Value, provider.StringLiteralsEnd.Value));
         Assert.IsNotAssignableFrom<IMemberDescriptorLayout>(provider);
         var error = Assert.Throws<CompilerException>(() =>
             provider.GetStringLayout("missing"));

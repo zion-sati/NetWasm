@@ -33,6 +33,7 @@ public sealed class NwcCompilerSessionTests
             NativeCallbackSupport = callbacks,
             Patch = [5],
             RestartReason = "gone",
+            HotReloadBuild = new("App", "b2", "b1"),
         };
         var compiler = new RecordingCompiler(result);
         var options = Options(target);
@@ -52,6 +53,7 @@ public sealed class NwcCompilerSessionTests
         Assert.Same(callbacks, actual.NativeCallbackSupport);
         Assert.Same(result.Patch, actual.Patch);
         Assert.Equal("gone", actual.RestartReason);
+        Assert.Same(result.HotReloadBuild, actual.HotReloadBuild);
         Assert.Null(actual.EntryPoint);
         Assert.True(actual.SynchronousEntry);
     }

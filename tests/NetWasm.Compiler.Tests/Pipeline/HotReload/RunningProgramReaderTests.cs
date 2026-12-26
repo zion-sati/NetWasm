@@ -9,6 +9,7 @@ using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
@@ -40,12 +41,13 @@ public sealed class RunningProgramReaderTests
         Assert.Equal([Shape], running.AllocatedTypes);
         Assert.Equal([Name], running.RuntimeTypes);
         Assert.Equal([Call], running.CallableMethods);
+        Assert.Equal([5, 9], running.NamedTypes.Order());
     }
 
     [Fact]
     public void AnotherSetOfAssembliesStartsAgain()
     {
-        Assert.Equal("App changed a type or member it had, an attribute, a reference or a resource", Blocked(Request(AssemblyInputChange.ShapeChanged), Kept()));
+        Assert.Equal("App changed a type or member it had, an attribute, a reference, a resource or its first module initializer", Blocked(Request(AssemblyInputChange.ShapeChanged), Kept()));
         Assert.Equal("App was replaced", Blocked(Request(AssemblyInputChange.Unknown), Kept()));
         Assert.Equal("the app no longer has an assembly it had", Blocked(Request(AssemblyInputChange.Unchanged, removed: 1), Kept()));
     }
@@ -87,16 +89,21 @@ public sealed class RunningProgramReaderTests
         var types = Fake<IRunningTypeReader>(null);
         var numbers = Fake<IRunningNumbersReader>(null);
         var callables = Fake<IRunningCallableReader>(null);
-        Assert.Throws<ArgumentNullException>("metadataServices", () => new RunningProgramReader(null!, kept, identities, types, callables, numbers));
-        Assert.Throws<ArgumentNullException>("keptCompilations", () => new RunningProgramReader(metadata, null!, identities, types, callables, numbers));
-        Assert.Throws<ArgumentNullException>("identities", () => new RunningProgramReader(metadata, kept, null!, types, callables, numbers));
-        Assert.Throws<ArgumentNullException>("types", () => new RunningProgramReader(metadata, kept, identities, null!, callables, numbers));
-        Assert.Throws<ArgumentNullException>("callables", () => new RunningProgramReader(metadata, kept, identities, types, null!, numbers));
-        Assert.Throws<ArgumentNullException>("numbers", () => new RunningProgramReader(metadata, kept, identities, types, callables, null!));
-        Assert.Throws<ArgumentNullException>("request", () => new RunningProgramReader(metadata, kept, identities, types, callables, numbers).Read(null!));
+        var names = new TypeSymbolIdReader();
+        Assert.Throws<ArgumentNullException>("metadataServices", () => new RunningProgramReader(null!, kept, identities, types, callables, numbers, names));
+        Assert.Throws<ArgumentNullException>("keptCompilations", () => new RunningProgramReader(metadata, null!, identities, types, callables, numbers, names));
+        Assert.Throws<ArgumentNullException>("identities", () => new RunningProgramReader(metadata, kept, null!, types, callables, numbers, names));
+        Assert.Throws<ArgumentNullException>("types", () => new RunningProgramReader(metadata, kept, identities, null!, callables, numbers, names));
+        Assert.Throws<ArgumentNullException>("callables", () => new RunningProgramReader(metadata, kept, identities, types, null!, numbers, names));
+        Assert.Throws<ArgumentNullException>("numbers", () => new RunningProgramReader(metadata, kept, identities, types, callables, null!, names));
+        Assert.Throws<ArgumentNullException>("typeNames", () => new RunningProgramReader(metadata, kept, identities, types, callables, numbers, null!));
+        Assert.Throws<ArgumentNullException>("request", () => new RunningProgramReader(metadata, kept, identities, types, callables, numbers, names).Read(null!));
     }
 
     private static T Fake<T>(object? result) where T : class => EmissionFixtures.Fake<T>((_, _) => result);
+
+    private static byte[] TypeNames(params int[] types) => new SymbolSidecarWriter().Write(SymbolSidecarKind.Type, new('0', 32),
+        [.. types.Select(static type => new SymbolSidecarEntry(type, ["Name", null, "Name", "Name"]))]).Bytes;
 
     private static KeptCompilation Kept()
     {
@@ -104,7 +111,7 @@ public sealed class RunningProgramReaderTests
         return kept with
         {
             Compile = new([7, 7], [], [], []),
-            Facts = kept.Facts with { SlottedFunctions = [3, 4], RuntimeFeatures = ["feature"] },
+            Facts = kept.Facts with { SlottedFunctions = [3, 4], RuntimeFeatures = ["feature"], TypeSymbols = TypeNames(5, 9) },
             Plans = new(null!, null!, new UnitProgramFacts([Shape], new Dictionary<EntityKey, string>(), new HashSet<string>(),
                 new Dictionary<string, ManagedByRefMethodEffects>(), new Dictionary<string, ImmutableArray<string>>())
             { RuntimeTypes = [Name] }),
@@ -134,5 +141,5 @@ public sealed class RunningProgramReaderTests
             Fake<IRunningCallableReader>(uncallable is null
                 ? (CutoffFinding<MethodInstanceModel[]>)new[] { Call }
                 : CutoffFinding<MethodInstanceModel[]>.Blocked(uncallable)),
-            Fake<IRunningNumbersReader>(Numbers)).Read(request);
+            Fake<IRunningNumbersReader>(Numbers), new TypeSymbolIdReader()).Read(request);
 }

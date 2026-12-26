@@ -11,10 +11,10 @@ internal sealed class UnitQueryMarks(int count)
     internal const int Unbuildable = 2;
     internal const int Failed = 3;
     internal const int Changed = 4;
+    // Valid, with other numbers than the segment holds.
+    internal const int Renumbered = 5;
 
     private readonly int[] _marks = new int[count];
-
-    internal int Count => _marks.Length;
 
     internal ref int Of(int id) => ref _marks[id];
 }

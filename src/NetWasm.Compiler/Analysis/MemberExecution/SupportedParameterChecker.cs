@@ -3,18 +3,26 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.MemberExecution;
 
-internal sealed class SupportedParameterChecker(ISupportedStructChecker structs) : ISupportedParameterChecker
+internal sealed class SupportedParameterChecker(ISupportedStructChecker structs, INullableTypeResolver nullableTypes) : ISupportedParameterChecker
 {
     private readonly ISupportedStructChecker _structs = structs ?? throw new ArgumentNullException(nameof(structs));
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ??
+        throw new ArgumentNullException(nameof(nullableTypes));
 
-    public bool Check(CliTypeIdentity type) => IsSupportedValue(type) || _structs.Check(type);
+    public bool Check(CliTypeIdentity type) =>
+        type.StackKind == CliValueKind.ValueType && !type.ContainsGenericParameters &&
+            _nullableTypes.Resolve(type) is { } underlying
+            ? IsSupported(underlying)
+            : IsSupported(type);
 
-    private static bool IsSupportedValue(CliTypeIdentity type) =>
+    private bool IsSupported(CliTypeIdentity type) =>
         type.StackKind is
             CliValueKind.ManagedReference or
             CliValueKind.I4 or CliValueKind.I8 or
-            CliValueKind.F4 or CliValueKind.F8;
+            CliValueKind.F4 or CliValueKind.F8 ||
+        _structs.Check(type);
 }

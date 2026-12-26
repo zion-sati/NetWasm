@@ -27,6 +27,17 @@ public sealed class LoopFieldMethodReaderTests
         Assert.Equal(method.Body.Instructions.Length, method.Handlers.Length);
     }
 
+    // Whichever field a call that is done with the address was given, it may have changed any, inside the loop or out.
+    [Fact]
+    public void ACallThatWasDoneWithTheAddressReachesTheWholeStruct()
+    {
+        var (method, _) = Last(Body(static code => code.Of(0).Inner(Wide).Call(Grower)
+            .Loop(2, static inner => inner.Of(0).Inner(Wide).Call(Grower)).Int(0).Return()));
+
+        Assert.Equal(["all", "all"], method.Uses.OrderBy(static at => at.Key).Select(static at => Render(at.Value.Single().Path)));
+        Assert.All(method.Kept.Values, static kept => Assert.Empty(kept));
+    }
+
     public static TheoryData<string> Shapes() => [.. Cases.Keys];
 
     [Theory]
@@ -36,7 +47,7 @@ public sealed class LoopFieldMethodReaderTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        var (handlers, kept, returns) = (new HandlerInstructionFinder(), new KeptAddressFinder(Keepers(Callees)),
+        var (handlers, kept, returns) = (new HandlerInstructionFinder(), new PassedAddressResolver(Keepers(Callees), Outlived),
             new EarliestReturnFinder());
         var body = Body(static code => code.Int(0).Return());
         var layout = Layouts.Read(body);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The app's own files: descriptors are objects of the app's, whose methods are those of wasi:filesystem/types. A method
-// returns its value. A promise of it serves only a program that can wait, which C#'s own file classes cannot. One that
+// returns its value, or for an open and a status a promise of it, which the async methods of C#'s File wait for. One that
 // fails throws an error whose payload is an error-code. The imports' functions are in host-wasi-file-paths.mjs and
 // host-served-file-streams.mjs.
 

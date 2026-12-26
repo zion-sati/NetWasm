@@ -17,8 +17,8 @@ public enum PackedSimdShape
     ReplaceLane,
     LoadLane,
     StoreLane,
-    // Upstream's internal i8x16.shuffle with its lane indices in a vector, which
-    // need not be constant: two swizzles, one of each source.
+    // i8x16.shuffle with its lane indices in a vector, which need not be constant:
+    // a check of the indices, then two swizzles, one of each source.
     Shuffle,
 }
 

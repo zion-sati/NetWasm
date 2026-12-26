@@ -7,11 +7,12 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
-
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -26,7 +27,7 @@ internal sealed record WasmModuleTarget(
     // The build ID that binds the module to its symbols sidecars.
     public string BuildId { get; init; } = "";
 
-    public InstructionModuleTarget Instructions { get; } = new(
+    public InstructionModuleTarget Instructions { get; init; } = new(
         Plan.FunctionIndices,
         Plan.InteropImports,
         ModuleData,
@@ -34,23 +35,26 @@ internal sealed record WasmModuleTarget(
         Lookups.Of(Request.TypeTestSites),
         Lookups.Whole(Request.CallableMethods),
         Lookups.Whole<IReadOnlyList<CliTypeIdentity>>(Request.DelegateTypes),
-        HostCallbacks,
-        Request.JavaScriptAsyncBindings,
         Plan.StackTraceMethods,
         Plan.RuntimeImportSelection,
         Plan.Finalization,
         Lookups.Of(Request.ManagedCallSites),
-        Request.ObjectArrayDelegateAdapters,
-        Request.MemberExecution,
+        new InstructionModulePlans
+        {
+            HostCallbacks = HostCallbacks,
+            JavaScriptAsyncBindings = Request.JavaScriptAsyncBindings,
+            ObjectArrayDelegateAdapters = Request.ObjectArrayDelegateAdapters,
+            MemberExecution = Request.MemberExecution,
+            NativeImports = Plan.NativeImports,
+            NativeCallbacks = Plan.NativeCallbacks,
+        },
         Request.CollectManagedMethodMemoryMetrics,
         Request.EnableAddressTakenAggregatePromotion)
     {
         SharedObjectDispatch = Request.SharedObjectDispatch,
         SharedArrays = Request.SharedArrays,
-        NativeImports = Plan.NativeImports,
-        NativeCallbacks = Plan.NativeCallbacks,
         ManagedByRefEffects = Lookups.Of(Request.ManagedByRefEffects.Methods),
-        FinalizableTypeIds = Lookups.Of(Plan.Finalization.FinalizableTypeIds),
+        FinalizableTypes = new NumberedTypeMembership(Plan.Finalization.FinalizableTypeIds),
         StackTraceLookups = StackTraceMethodLookups.Of(Plan.StackTraceMethods),
         StaticInitializerGuards = Lookups.Of(ModuleData.StaticInitializerGuards),
         ExceptionMetadata = Lookups.Of(ModuleData.ExceptionMetadata),
@@ -66,6 +70,7 @@ internal sealed record WasmModuleTarget(
         InlineArrayData = Request.InlineArrayData,
         InlineObjectAllocation = Request.InlineObjectAllocation,
         ReachesFilters = Request.ReachesFilters,
+        CreatesBoundedArrays = Request.CreatesBoundedArrays,
         RootMaps = Lookups.Of(Request.Methods.Values.Select(method =>
                 (ManagedMethodBodyKey.Resolve(method), Request.RootMaps[method.Header.Method.Key]))
             .Concat(Request.ConstructedMethods.Select(pair =>
@@ -82,16 +87,11 @@ internal sealed record InstructionModuleTarget(
     IEntryLookup<string, TypeTestSiteModel> TypeTestSites,
     IWholeRead<IReadOnlyDictionary<string, MethodInstanceModel>> CallableMethods,
     IWholeRead<IReadOnlyList<CliTypeIdentity>> DelegateTypes,
-    ImmutableDictionary<(EntityKey Method, int ParameterIndex), HostCallbackDeclaration>
-        HostCallbacks,
-    IReadOnlyDictionary<EntityKey, JavaScriptAsyncMethodBinding> JavaScriptAsyncBindings,
     StackTraceMethodPlan StackTraceMethods,
     RuntimeImportSelection RuntimeImportSelection,
     FinalizationPlan Finalization,
     IEntryLookup<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites,
-    ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>
-        ObjectArrayDelegateAdapters,
-    MemberExecutionPlan MemberExecution,
+    InstructionModulePlans Plans,
     bool CollectManagedMethodMemoryMetrics = false,
     bool EnableAddressTakenAggregatePromotion = false)
 {
@@ -107,8 +107,12 @@ internal sealed record InstructionModuleTarget(
     public bool InlineArrayData { get; init; }
     public bool InlineObjectAllocation { get; init; }
     public bool ReachesFilters { get; init; } = true;
+    public bool CreatesBoundedArrays { get; init; } = true;
     public ObjectAllocationPolicy ObjectAllocation => new(RuntimeImportSelection, InlineObjectAllocation);
-    public NativeImportPlan NativeImports { get; init; } = NativeImportPlan.Empty;
+
+    // What a method's emission reads of the plans.
+    public MethodPlanLookups MethodPlans { get; init; } = MethodPlanLookups.Of(Plans);
+
     // The shared body each of object's virtual calls uses at its many-target sites, by declaration. A site's use
     // of it follows from its own target count (SharedDispatchPolicy), which a unit's answers record.
     public IReadOnlyDictionary<string, MethodInstanceModel> SharedObjectDispatch { get; init; } =
@@ -116,19 +120,24 @@ internal sealed record InstructionModuleTarget(
     // The shared arrays the program allocates and their GetType (SharedArrayShapes); null when it allocates none. GetType
     // of an object of unknown type asks for them, so every unit's emission depends on them (TargetPlans).
     public SharedArrayPlan? SharedArrays { get; init; }
-    public NativeCallbackPlan NativeCallbacks { get; init; } = NativeCallbackPlan.Empty;
+    // What a test for a type compares with, by the type's canonical name (TypeTestRunLookup).
+    public IEntryLookup<string, TypeTestRuns> TypeTests { get; init; } = Lookups.NoEntries<string, TypeTestRuns>();
     public IEntryLookup<string, MethodRootMap> RootMaps { get; init; } = Lookups.NoEntries<string, MethodRootMap>();
     public IEntryLookup<string, ManagedByRefMethodEffects> ManagedByRefEffects { get; init; } =
         Lookups.NoEntries<string, ManagedByRefMethodEffects>();
 
     // What a method's emission looks up in the module's plans, one entry at a time; the
     // plans themselves serve the module's own emission.
-    public IMembership<int> FinalizableTypeIds { get; init; } = Lookups.NoItems<int>();
+    public IMembership<NumberedType> FinalizableTypes { get; init; } = Lookups.NoItems<NumberedType>();
     public StackTraceMethodLookups StackTraceLookups { get; init; } = StackTraceMethodLookups.None;
     public IEntryLookup<string, StaticInitializerGuard> StaticInitializerGuards { get; init; } =
         Lookups.NoEntries<string, StaticInitializerGuard>();
     public IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> ExceptionMetadata { get; init; } =
         Lookups.NoEntries<StructuredExceptionGroupKey, ExceptionGroupMetadata>();
+
+    // This target with other plans, which its methods read too.
+    public InstructionModuleTarget With(InstructionModulePlans plans) =>
+        this with { Plans = plans, MethodPlans = MethodPlanLookups.Of(plans) };
 }
 
 internal interface IWasmModuleTargetFactory
@@ -143,7 +152,8 @@ ISymbolBuildIdCalculator buildIds,
 IStructuredMethodEmissionPlanner methodEmissions,
 IStaticInitializerFunctionPlanner staticInitializers,
 IJSImportForwarderPlanner jsImportForwarders,
-IFunctionNumberer functionNumbers) : IWasmModuleTargetFactory
+IFunctionNumberer functionNumbers,
+ITypeTestRunPlanner typeTests) : IWasmModuleTargetFactory
 {
     public WasmModuleTarget Create(WasmEmissionRequest request)
     {
@@ -169,7 +179,7 @@ IFunctionNumberer functionNumbers) : IWasmModuleTargetFactory
                 : null,
             request.Numbers));
         var running = functionNumbers.Number(plan, moduleData, request.Numbers);
-        return new(
+        var target = new WasmModuleTarget(
             request,
             running.IsEmpty ? plan : plan with { FunctionIndices = plan.FunctionIndices with { RunningIndices = running } },
             moduleData with
@@ -181,6 +191,10 @@ IFunctionNumberer functionNumbers) : IWasmModuleTargetFactory
                 callback => (callback.ImportMethod, callback.ParameterIndex)))
         {
             BuildId = buildId,
+        };
+        return target with
+        {
+            Instructions = target.Instructions with { TypeTests = new TypeTestRunLookup(request.TypeTestSites.Values, typeTests) },
         };
     }
 }

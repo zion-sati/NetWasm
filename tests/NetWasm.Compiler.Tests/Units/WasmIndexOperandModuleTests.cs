@@ -64,7 +64,7 @@ public sealed class WasmIndexOperandModuleTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
             Optimization: optimization)).ApplicationModule;
         var scanner = new WasmIndexOperandScanner();
-        var rewriter = new WasmIndexOperandRewriter();
+        var rewriter = new UnitBodyRewriter();
         var bodies = CodeSectionBodies(module);
         var calls = 0;
 
@@ -72,8 +72,8 @@ public sealed class WasmIndexOperandModuleTests
         foreach (var body in bodies)
         {
             var operands = scanner.Scan(body);
-            Assert.Equal(body, rewriter.Rewrite(body, operands, new Shift(0)));
-            var shifted = rewriter.Rewrite(body, operands, new Shift(1_000));
+            Assert.Equal(body, rewriter.Rewrite(body, Shifted(operands, 0)).Body);
+            var shifted = rewriter.Rewrite(body, Shifted(operands, 1_000)).Body;
             var rescanned = scanner.Scan(shifted);
             Assert.Equal(operands.Select(operand => (operand.Space, operand.Index + 1_000)),
                 rescanned.Select(operand => (operand.Space, operand.Index)));
@@ -138,8 +138,6 @@ public sealed class WasmIndexOperandModuleTests
         }
     }
 
-    private sealed class Shift(uint by) : IWasmIndexRemapping
-    {
-        public uint Remap(WasmIndexSpace space, uint index) => index + by;
-    }
+    private static UnitBodyEdit[] Shifted(IEnumerable<WasmIndexOperand> operands, uint by) =>
+        [.. operands.Select(operand => UnitBodyEdit.Of(operand with { Index = operand.Index + by }))];
 }

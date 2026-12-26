@@ -55,6 +55,7 @@ public sealed class FunctionSlottingExecutorTests
         Assert.EndsWith($"{build} before", System.Text.Encoding.UTF8.GetString(outcome.Module.Patch!), StringComparison.Ordinal);
         Assert.Equal(8, outcome.Module.Patch![0]);
         Assert.Null(outcome.Module.RestartReason);
+        Assert.Equal(new(Path.GetFileNameWithoutExtension(options.EntryAssemblyPath), build, "before"), outcome.Module.HotReloadBuild);
         Assert.Equal(full, outcome.Full is not null);
         if (full) Assert.Same(outcome.Module.ApplicationModule, outcome.Full!.ApplicationModule);
         Assert.Equal([1], _module.ApplicationModule);
@@ -66,6 +67,7 @@ public sealed class FunctionSlottingExecutorTests
     {
         var unwritten = Execute(_module);
         Assert.Null(unwritten.Patch);
+        Assert.Equal((HotReloadBuild.Identify([1]), null), (unwritten.HotReloadBuild!.Id, unwritten.HotReloadBuild.From));
         Assert.Equal("the edit changes a function that the running app calls directly", unwritten.RestartReason);
         Assert.Equal("gone", Execute(_module with { PatchContent = null, RestartReason = "gone" }).RestartReason);
         Assert.Null(Execute(_module with { PatchContent = null }).RestartReason);

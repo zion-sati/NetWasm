@@ -59,6 +59,10 @@ public sealed record WasmEmissionRequest(
     // reads local time and symbols at first use, as a raw module does: a component's instantiation may never wait.
     internal bool RunsStartupPreflights => EntryPoint is not null && EntryPointProfile == WasmEntryPointProfile.Process;
 
+    // Whether the program loads type names as it starts, if it reads one. A hot-reload build without a file of names does not:
+    // the first edit to read a name would change how the program starts, and there is nothing to load.
+    public bool PreloadsTypeNames { get; init; } = true;
+
     // Whether the program may wait to load its symbols files: a module with synchronous WIT exports, whose tasks may
     // never wait, reads type and method IDs instead. A JavaScript host's raw module still loads them, as its host
     // completes the read or answers that it cannot.
@@ -145,6 +149,8 @@ public sealed record WasmEmissionRequest(
     // Whether the program reaches a protected block with a filter: without one, no first pass runs filters, so a catch
     // never makes itself known to it.
     public bool ReachesFilters { get; init; } = true;
+    // Whether the program reaches code that creates an array with lower bounds: without it, every array's are zero.
+    public bool CreatesBoundedArrays { get; init; } = true;
     // Each delegate type's multicast function dispatches its entries itself rather than
     // calling the type's invoke function.
     public bool InlineMulticastDispatch { get; init; }

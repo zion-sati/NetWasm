@@ -66,6 +66,8 @@ public sealed partial class PackedSimdCompilationTests
                 Sink(PackedSimd.ReplaceScalar(Vector128.Create((double)1), (byte)0, (double)1));
                 Sink(PackedSimd.ReplaceScalar(Vector128.Create((nint)1), (byte)0, (nint)1));
                 Sink(PackedSimd.ReplaceScalar(Vector128.Create((nuint)1), (byte)0, (nuint)1));
+                Sink(PackedSimd.Shuffle(Vector128.Create((sbyte)1), Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)));
+                Sink(PackedSimd.Shuffle(Vector128.Create((byte)1), Vector128.Create((byte)1), Vector128.Create((byte)1)));
                 Sink(PackedSimd.Swizzle(Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)));
                 Sink(PackedSimd.Swizzle(Vector128.Create((byte)1), Vector128.Create((byte)1)));
                 Sink(PackedSimd.Add(Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)));
@@ -625,41 +627,86 @@ public sealed partial class PackedSimdCompilationTests
         }
     }
 
-    // Upstream's internal Shuffle (Matrix4x4 reaches it when its lane indices are constants) has a body that calls
-    // itself, which the JIT always replaces. It takes a lane of the first vector for an index below 16, of the
-    // second for 16 to 31, and zero for any other, as i8x16.shuffle does; every index value, for both overloads.
+    // Shuffle as .NET 12's tests check it: constant indices written in place, kept in a local or viewed from wider lanes;
+    // indices only known at run time, from every lane of either vector; and an index of 32 or more, constant or not, which
+    // throws. Both overloads.
     private const string ShuffleSource = """
+        using System;
         using System.Runtime.CompilerServices;
         using System.Runtime.Intrinsics;
+        using System.Runtime.Intrinsics.Wasm;
 
         public static class EntryPoint
         {
-            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "Shuffle")]
-            private static extern Vector128<byte> ShuffleBytes(
-                [UnsafeAccessorType("System.Runtime.Intrinsics.Wasm.PackedSimd")] object? owner,
-                Vector128<byte> lower, Vector128<byte> upper, Vector128<byte> indices);
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Vector128<byte> Interleave(Vector128<byte> lower, Vector128<byte> upper) =>
+                PackedSimd.Shuffle(lower, upper, Vector128.Create((byte)0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23));
 
-            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "Shuffle")]
-            private static extern Vector128<sbyte> ShuffleSignedBytes(
-                [UnsafeAccessorType("System.Runtime.Intrinsics.Wasm.PackedSimd")] object? owner,
-                Vector128<sbyte> lower, Vector128<sbyte> upper, Vector128<sbyte> indices);
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Vector128<sbyte> Reverse(Vector128<sbyte> lower, Vector128<sbyte> upper)
+            {
+                var indices = Vector128.Create((sbyte)31, 30, 29, 28, 27, 26, 25, 24, 7, 6, 5, 4, 3, 2, 1, 0);
+                return PackedSimd.Shuffle(lower, upper, indices);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Vector128<byte> Columns(Vector128<byte> lower, Vector128<byte> upper) => PackedSimd.Shuffle(lower, upper,
+                ((Vector128.Create(0, 1, 0, 1) * Vector128.Create(0x04040404)) +
+                    Vector128.Create(0x03020100, 0x03020100, 0x13121110, 0x13121110)).AsByte());
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Vector128<byte> PastTheEnd(Vector128<byte> lower, Vector128<byte> upper) =>
+                PackedSimd.Shuffle(lower, upper, Vector128.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 32));
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Vector128<byte> Variable(Vector128<byte> lower, Vector128<byte> upper, Vector128<byte> indices) =>
+                PackedSimd.Shuffle(lower, upper, indices);
+
+            private static bool Throws(Func<Vector128<byte>> shuffle)
+            {
+                try
+                {
+                    shuffle();
+                    return false;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return true;
+                }
+            }
 
             public static int Run(int input)
             {
-                var lower = Vector128.Create((byte)(input + 1), 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
-                var upper = Vector128.Create((byte)(input + 101), 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
-                    113, 114, 115, 116);
-                for (var first = 0; first < 256; first += 16)
+                var lower = Vector128.Create((byte)input, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+                var upper = lower + Vector128.Create((byte)16);
+                if (Interleave(lower, upper) != Vector128.Create((byte)input, (byte)(input + 16), 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23)) return 1;
+                if (Reverse(lower.AsSByte(), upper.AsSByte()) !=
+                    Vector128.Create((sbyte)31, 30, 29, 28, 27, 26, 25, 24, 7, 6, 5, 4, 3, 2, 1, (sbyte)input)) return 2;
+                if (Columns(lower, upper) != Vector128.Create((byte)input, 1, 2, 3, 4, 5, 6, 7, (byte)(input + 16), 17, 18, 19, 20, 21, 22, 23)) return 3;
+                for (var first = 0; first < 32; first++)
                 {
-                    var indices = Vector128.Create((byte)first) + Vector128.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-                        11, 12, 13, 14, 15);
-                    var bytes = ShuffleBytes(null, lower, upper, indices);
-                    var signed = ShuffleSignedBytes(null, lower.AsSByte(), upper.AsSByte(), indices.AsSByte());
-                    for (var lane = 0; lane < 16; lane++)
+                    for (var step = 0; step < 32; step += 5)
                     {
-                        var index = first + lane;
-                        var expected = index < 16 ? lower[index] : index < 32 ? upper[index - 16] : (byte)0;
-                        if (bytes[lane] != expected || (byte)signed[lane] != expected) return index + 1;
+                        Span<byte> lanes = stackalloc byte[16];
+                        for (var lane = 0; lane < 16; lane++) lanes[lane] = (byte)((first + lane * step) & 31);
+                        var indices = Vector128.Create<byte>(lanes);
+                        var bytes = PackedSimd.Shuffle(lower, upper, indices);
+                        var signed = PackedSimd.Shuffle(lower.AsSByte(), upper.AsSByte(), indices.AsSByte());
+                        for (var lane = 0; lane < 16; lane++)
+                        {
+                            var expected = lanes[lane] < 16 ? lower[lanes[lane]] : upper[lanes[lane] - 16];
+                            if (bytes[lane] != expected || (byte)signed[lane] != expected) return 4;
+                        }
+                    }
+                }
+                if (!Throws(() => PastTheEnd(lower, upper))) return 5;
+                for (var lane = 0; lane < 16; lane++)
+                {
+                    foreach (var index in (ReadOnlySpan<byte>)[32, 64, 128, 255])
+                    {
+                        var indices = Vector128<byte>.Zero.WithElement(lane, index);
+                        if (!Throws(() => Variable(lower, upper, indices))) return 6;
+                        if (!Throws(() => PackedSimd.Shuffle(lower.AsSByte(), upper.AsSByte(), indices.AsSByte()).AsByte())) return 7;
                     }
                 }
                 return 0;
@@ -670,27 +717,39 @@ public sealed partial class PackedSimdCompilationTests
     [Theory]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.None)]
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.None)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
-    public void ShuffleTakesEachIndexFromEitherVectorOrZero(WasmTarget target, FinalWasmOptimization preset)
+    public void ShuffleTakesEachIndexFromEitherVectorOrThrows(WasmTarget target, FinalWasmOptimization preset)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedUnsafeSource("PackedSimdShuffle", ShuffleSource);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: preset));
 
-        var module = Path.Combine(assets.Directory, "application.wasm");
-        File.WriteAllBytes(module, result.ApplicationModule);
-        using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var printed = services.GetRequiredService<IWasmTools>().Run("print", module);
-        Assert.True(printed.ExitCode == 0, printed.StandardError);
-        var call = PackedSimdCall().Match(printed.StandardOutput);
-        Assert.False(call.Success, call.Value);
+        // Constant indices make one instruction at every level, and an index past both vectors keeps the call that throws.
+        Assert.Equal((1, 0), Shuffles(result, "Interleave"));
+        Assert.Equal((1, 0), Shuffles(result, "Reverse"));
+        Assert.Equal((1, 0), Shuffles(result, "Columns"));
+        Assert.Equal((0, 1), Shuffles(result, "PastTheEnd"));
+        Assert.Equal((0, 1), Shuffles(result, "Variable"));
         foreach (var input in new[] { 0, 1 })
         {
             Assert.Equal(0,
                 ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
+    }
+
+    // The method's constant shuffles, and its calls of Shuffle.
+    private static (int Constant, int Calls) Shuffles(CompilationResult result, string name)
+    {
+        var instructions = result.Program.Methods.Values
+            .Where(method => method.Method.DeclaringType.FullName == "EntryPoint" && method.Method.Definition.Name == name)
+            .SelectMany(static method => method.Body.Instructions)
+            .ToArray();
+        return (instructions.Count(static instruction => instruction.Operation == CilOperation.ShufflePairConstant),
+            instructions.Count(static instruction => instruction.Operation == CilOperation.Call));
     }
 
     // RuntimeHelpers.IsKnownConstant answers as .NET's JIT does: true where constant folding knows its argument

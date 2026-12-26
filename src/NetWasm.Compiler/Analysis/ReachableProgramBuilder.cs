@@ -18,7 +18,7 @@ namespace NetWasm.Compiler.Analysis;
 
 internal sealed class ReachableProgramBuilder(
     IDelegateBindingPlanner delegateBindings,
-    IObjectDispatchSharing objectDispatchSharing,
+    ISharedObjectCallClassifier sharedObjectCalls,
     IDispatchSiteTargetSelector siteTargets,
     IAdmittedDispatchTargetSelector admittedTargets,
     IAnalysisStepRecorder steps,
@@ -29,8 +29,8 @@ internal sealed class ReachableProgramBuilder(
 {
     private readonly IDelegateBindingPlanner _delegateBindings = delegateBindings ??
         throw new ArgumentNullException(nameof(delegateBindings));
-    private readonly IObjectDispatchSharing _objectDispatchSharing = objectDispatchSharing ??
-        throw new ArgumentNullException(nameof(objectDispatchSharing));
+    private readonly ISharedObjectCallClassifier _sharedObjectCalls = sharedObjectCalls ??
+        throw new ArgumentNullException(nameof(sharedObjectCalls));
     private readonly IDispatchSiteTargetSelector _siteTargets = siteTargets ??
         throw new ArgumentNullException(nameof(siteTargets));
     private readonly IAdmittedDispatchTargetSelector _admittedTargets = admittedTargets ??
@@ -248,7 +248,8 @@ internal sealed class ReachableProgramBuilder(
             models.Add(key, new DispatchCallSiteModel(declaration.Caller, declaration.IlOffset, declaration.Declaration,
                 siteTargets)
             {
-                SharesObjectDispatch = SharesObjectDispatch(declaration, siteTargets, state),
+                SharesObjectDispatch = _sharedObjectCalls.Shares(declaration, siteTargets,
+                    state.SharedObjectDispatch.GetValueOrDefault(declaration.Declaration.CanonicalName)),
                 PreciseTargets = admission >= 0 && !bounded,
                 BoundedTargets = admission >= 0 && bounded,
                 SlotUnimplemented = selections[use].SlotTargets.IsDefaultOrEmpty,
@@ -294,16 +295,4 @@ internal sealed class ReachableProgramBuilder(
         method,
         ImmutableDictionary<RootSource, int>.Empty,
         ImmutableDictionary<int, SafepointRootMap>.Empty);
-
-    // An unbounded virtual call on object with as many targets as the preset shares at uses the shared body the
-    // analysis reached for it; the shared body's own call dispatches.
-    private bool SharesObjectDispatch(
-        DispatchDeclaration declaration,
-        ImmutableArray<DispatchTargetModel> targets,
-        ReachabilityLedgerSnapshot state) =>
-        declaration.Operation == CilOperation.CallVirtual &&
-        declaration.ReceiverBound is null &&
-        !targets.IsDefault && _objectDispatchSharing.Shares(targets.Length) &&
-        state.SharedObjectDispatch.TryGetValue(declaration.Declaration.CanonicalName, out var shared) &&
-        declaration.Caller != shared.CanonicalName;
 }

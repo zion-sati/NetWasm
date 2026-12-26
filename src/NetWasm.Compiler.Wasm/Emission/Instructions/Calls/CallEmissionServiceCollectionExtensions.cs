@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ internal static class CallEmissionServiceCollectionExtensions
             VirtualDispatchEmissionPlanBuilder>();
         services.AddSingleton<IVirtualDispatchCasePlanner, VirtualDispatchCasePlanner>();
         services.AddSingleton<IVirtualDispatchCaseSharing, VirtualDispatchCaseSharing>();
+        services.AddSingleton<IProgramNumberOrderer, ProgramNumberOrderer>();
         services.AddSingleton<IKeyedDispatchEmitter, KeyedDispatchEmitter>();
         services.AddSingleton<IReceiverFlowAuditEmitter, ReceiverFlowAuditEmitter>();
         services.AddDispatchTargetEmission();

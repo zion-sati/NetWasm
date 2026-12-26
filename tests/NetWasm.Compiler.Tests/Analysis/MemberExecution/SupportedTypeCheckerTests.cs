@@ -130,6 +130,11 @@ public sealed class ConstructibleTypeCheckerTests
 
 public sealed class SupportedParameterCheckerTests
 {
+    private static readonly CliTypeIdentity Pair = Type("Pair", valueType: true);
+
+    private static bool Check(ExecutionPlannerFixture f, TypeAnswers structs, CliTypeIdentity type) =>
+        new SupportedParameterChecker(structs, f).Check(type);
+
     [Theory]
     [InlineData(CliValueKind.ManagedReference)]
     [InlineData(CliValueKind.I4)]
@@ -140,7 +145,7 @@ public sealed class SupportedParameterCheckerTests
     {
         var structs = new TypeAnswers(false);
 
-        Assert.True(new SupportedParameterChecker(structs).Check(CliTypeIdentity.FromStackKind(kind)));
+        Assert.True(Check(new(), structs, CliTypeIdentity.FromStackKind(kind)));
         Assert.Empty(structs.Asked);
     }
 
@@ -152,28 +157,8 @@ public sealed class SupportedParameterCheckerTests
         var structs = new TypeAnswers(supported);
         var type = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
 
-        Assert.Equal(supported, new SupportedParameterChecker(structs).Check(type));
+        Assert.Equal(supported, Check(new(), structs, type));
         Assert.Equal([type], structs.Asked);
-    }
-
-    [Fact]
-    public void RejectsAMissingStructCheck() =>
-        Assert.Throws<ArgumentNullException>(() => new SupportedParameterChecker(null!));
-}
-
-public sealed class SupportedResultCheckerTests
-{
-    private static readonly CliTypeIdentity Pair = Type("Pair", valueType: true);
-
-    private static bool Check(ExecutionPlannerFixture f, bool parameters, CliTypeIdentity type) =>
-        new SupportedResultChecker(new TypeAnswers(parameters), f).Check(type);
-
-    [Fact]
-    public void WhatAParameterMayBeIsAResultWithoutAskingAboutNullables()
-    {
-        var f = new ExecutionPlannerFixture();
-
-        Assert.True(Check(f, parameters: true, Pair));
     }
 
     [Theory]
@@ -182,47 +167,235 @@ public sealed class SupportedResultCheckerTests
     [InlineData(CliValueKind.F4, true)]
     [InlineData(CliValueKind.F8, true)]
     [InlineData(CliValueKind.NativeInt, false)]
-    public void ANullableOfAnIntegerOrFloatIsAResult(CliValueKind underlying, bool supported)
+    public void ANullableIsSupportedWhenItsValueIs(CliValueKind underlying, bool supported)
     {
         var f = new ExecutionPlannerFixture();
         f.NullableTypes[Pair] = CliTypeIdentity.FromStackKind(underlying);
 
-        Assert.Equal(supported, Check(f, parameters: false, Pair));
+        Assert.Equal(supported, Check(f, new(false), Pair));
     }
 
-    [Fact]
-    public void AStructThatIsNoNullableIsNoResultWhenAParameterMayNotBeIt()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANullableOfAStructIsSupportedWhenTheStructIs(bool supported)
     {
         var f = new ExecutionPlannerFixture();
+        var structs = new TypeAnswers(supported);
+        f.NullableTypes[Pair] = Type("Point", valueType: true);
 
-        Assert.False(Check(f, parameters: false, Pair));
+        Assert.Equal(supported, Check(f, structs, Pair));
+        Assert.Equal([Type("Point", valueType: true)], structs.Asked);
     }
 
+    // The struct check refuses it, as it refuses every open type.
     [Fact]
-    public void ATypeThatIsNoStructIsNoResultWhenAParameterMayNotBeIt()
+    public void ANullableWithGenericParametersIsAskedAboutAsAStruct()
     {
         var f = new ExecutionPlannerFixture();
-        f.NullableTypes[Type("Reference")] = Scalar;
+        var structs = new TypeAnswers(false);
+        var open = MemberExecutionFixtures.OpenGeneric("Nullable`1");
+        f.NullableTypes[open] = Scalar;
 
-        Assert.False(Check(f, parameters: false, Type("Reference")));
+        Assert.False(Check(f, structs, open));
+        Assert.Equal([open], structs.Asked);
     }
 
     [Fact]
-    public void ANullableWithGenericParametersIsNoResult()
+    public void RejectsMissingCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>(() => new SupportedParameterChecker(null!, new ExecutionPlannerFixture()));
+        Assert.Throws<ArgumentNullException>(() => new SupportedParameterChecker(new TypeAnswers(true), null!));
+    }
+}
+
+public sealed class SupportedReceiverCheckerTests
+{
+    private static readonly CliTypeIdentity Maybe = Type("Maybe", valueType: true);
+
+    private static bool Check(ExecutionPlannerFixture f, bool owner, TypeAnswers parameters, CliTypeIdentity type) =>
+        new SupportedReceiverChecker(new TypeAnswers(owner), parameters, f).Check(type);
+
+    [Fact]
+    public void AMembersOwnerIsAReceiver()
+    {
+        var parameters = new TypeAnswers(false);
+
+        Assert.True(Check(new(), owner: true, parameters, Maybe));
+        Assert.Empty(parameters.Asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANullableIsAReceiverWhenAParameterMayBeIt(bool supported)
+    {
+        var f = new ExecutionPlannerFixture();
+        f.NullableTypes[Maybe] = Scalar;
+
+        Assert.Equal(supported, Check(f, owner: false, new(supported), Maybe));
+    }
+
+    [Fact]
+    public void AStructNoMemberCanBelongToIsNoReceiver() =>
+        Assert.False(Check(new(), owner: false, new(true), Maybe));
+
+    [Fact]
+    public void AnOpenNullableIsNoReceiver()
     {
         var f = new ExecutionPlannerFixture();
         var open = MemberExecutionFixtures.OpenGeneric("Nullable`1");
         f.NullableTypes[open] = Scalar;
 
-        Assert.False(Check(f, parameters: false, open));
+        Assert.False(Check(f, owner: false, new(true), open));
     }
 
     [Fact]
     public void RejectsMissingCollaborators()
     {
         var f = new ExecutionPlannerFixture();
+        var answers = new TypeAnswers(true);
 
-        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(null!, f));
-        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(new TypeAnswers(true), null!));
+        Assert.Throws<ArgumentNullException>("owners", () => new SupportedReceiverChecker(null!, answers, f));
+        Assert.Throws<ArgumentNullException>("parameters", () => new SupportedReceiverChecker(answers, null!, f));
+        Assert.Throws<ArgumentNullException>("nullableTypes", () => new SupportedReceiverChecker(answers, answers, null!));
+    }
+}
+
+public sealed class SupportedResultCheckerTests
+{
+    private static readonly CliTypeIdentity Pair = Type("Pair", valueType: true);
+    private static readonly CliTypeIdentity Point = Type("Point", valueType: true);
+
+    private static bool Check(ExecutionPlannerFixture f, bool parameters, TypeAnswers referenceFree) =>
+        new SupportedResultChecker(new TypeAnswers(parameters), f, referenceFree).Check(Pair);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatIsNoNullableIsAResultWhenAParameterMayBeIt(bool supported)
+    {
+        var referenceFree = new TypeAnswers(false);
+
+        Assert.Equal(supported, Check(new(), supported, referenceFree));
+        Assert.Empty(referenceFree.Asked);
+    }
+
+    [Fact]
+    public void ANullableOfAScalarIsAResultWithoutAskingAboutItsFields()
+    {
+        var f = new ExecutionPlannerFixture();
+        var referenceFree = new TypeAnswers(false);
+        f.NullableTypes[Pair] = Scalar;
+
+        Assert.True(Check(f, parameters: true, referenceFree));
+        Assert.Empty(referenceFree.Asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANullableOfAStructIsAResultWhenTheStructHoldsNoReference(bool isFree)
+    {
+        var f = new ExecutionPlannerFixture();
+        var referenceFree = new TypeAnswers(isFree);
+        f.NullableTypes[Pair] = Point;
+
+        Assert.Equal(isFree, Check(f, parameters: true, referenceFree));
+        Assert.Equal([Point], referenceFree.Asked);
+    }
+
+    [Fact]
+    public void RejectsMissingCollaborators()
+    {
+        var f = new ExecutionPlannerFixture();
+        var answers = new TypeAnswers(true);
+
+        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(null!, f, answers));
+        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(answers, null!, answers));
+        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(answers, f, null!));
+    }
+}
+
+public sealed class ReferenceFreeStructCheckerTests
+{
+    private static readonly CliTypeIdentity Outer = Type("Outer", valueType: true);
+    private static readonly CliTypeIdentity Inner = Type("Inner", valueType: true);
+
+    private readonly ExecutionPlannerFixture _f = new();
+
+    private void Define(int row, CliTypeIdentity type, params (CliTypeIdentity Type, bool IsStatic)[] fields)
+    {
+        var owner = new EntityKey(Assembly, 0x02000100 + row);
+        var keys = fields.Select((field, index) =>
+        {
+            var key = new EntityKey(Assembly, 0x04000100 + row * 16 + index);
+            _f.Fields.Add(key, new(key, owner, "F" + index, field.Type, field.IsStatic));
+            return key;
+        });
+        _f.Definitions[type] = new(owner, "Fixture", "S" + row, true, [.. keys], []);
+    }
+
+    private bool Check(CliTypeIdentity type) => new ReferenceFreeStructChecker(_f, _f).Check(type);
+
+    [Theory]
+    [InlineData(CliValueKind.I4, true)]
+    [InlineData(CliValueKind.F8, true)]
+    [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.ManagedReference, false)]
+    [InlineData(CliValueKind.ManagedAddress, false)]
+    public void AFieldThatIsAReferenceOrAByrefIsFound(CliValueKind kind, bool isFree)
+    {
+        Define(0, Outer, (Scalar, false), (CliTypeIdentity.FromStackKind(kind), false));
+
+        Assert.Equal(isFree, Check(Outer));
+    }
+
+    [Theory]
+    [InlineData(CliValueKind.I8, true)]
+    [InlineData(CliValueKind.ManagedReference, false)]
+    public void AStructInTheStructIsReadToo(CliValueKind kind, bool isFree)
+    {
+        Define(0, Outer, (Inner, false));
+        Define(1, Inner, (CliTypeIdentity.FromStackKind(kind), false));
+
+        Assert.Equal(isFree, Check(Outer));
+    }
+
+    [Fact]
+    public void AStaticFieldIsNoPartOfTheValue()
+    {
+        Define(0, Outer, (CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference), true));
+
+        Assert.True(Check(Outer));
+    }
+
+    [Fact]
+    public void AGenericStructsFieldIsReadWithItsTypeArguments()
+    {
+        var holder = CliTypeIdentity.GenericInstantiation(Outer, [CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference)]);
+        Define(0, holder, (CliTypeIdentity.GenericParameter(false, 0), false));
+
+        Assert.False(Check(holder));
+    }
+
+    [Fact]
+    public void AStructIsReadOnce()
+    {
+        Define(0, Outer, (Inner, false), (Inner, false));
+        Define(1, Inner, (Scalar, false));
+        var checker = new ReferenceFreeStructChecker(_f, _f);
+
+        Assert.True(checker.Check(Outer));
+        Assert.True(checker.Check(Outer));
+        Assert.Equal([Outer, Inner], _f.DefinitionLookups);
+    }
+
+    [Fact]
+    public void RejectsMissingArguments()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ReferenceFreeStructChecker(null!, _f));
+        Assert.Throws<ArgumentNullException>(() => new ReferenceFreeStructChecker(_f, null!));
+        Assert.Throws<ArgumentNullException>(() => Check(null!));
     }
 }

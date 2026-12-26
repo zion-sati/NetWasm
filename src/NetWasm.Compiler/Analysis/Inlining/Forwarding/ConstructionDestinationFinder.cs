@@ -22,6 +22,7 @@ internal sealed class ConstructionDestinationFinder : IConstructionDestinationFi
         CilOperation.BitwiseAnd, CilOperation.BitwiseOr, CilOperation.BitwiseXor,
         CilOperation.ShiftLeft, CilOperation.ShiftRightSigned, CilOperation.ShiftRightUnsigned,
         CilOperation.Negate, CilOperation.OnesComplement, CilOperation.Select, CilOperation.ShuffleConstant,
+        CilOperation.ShufflePairConstant,
     }.ToFrozenSet();
 
     public int? Find(StackSlotProducers producers, int construction, CliTypeIdentity type)

@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -25,11 +26,11 @@ internal sealed class RecordingFunctionIndexResolver(
 
     public int Resolve(InteropImportKey import) => inner.Resolve(import);
 
-    public int Resolve(FunctionAddress address)
+    public ProgramNumber Resolve(FunctionAddress address)
     {
-        var index = inner.Resolve(address);
+        var slot = inner.Resolve(address);
         recorder.Record(UnitQueryKind.FunctionAddress, UnitTargetKeys.FunctionAddress(address.Method),
-            UnitTargetAnswers.FunctionAddress(true, index), new UnitLookup<int>(true, index));
-        return index;
+            UnitTargetAnswers.FunctionAddress(slot), new UnitLookup<int>(true, slot.Value));
+        return slot;
     }
 }

@@ -89,6 +89,7 @@ internal static class DiagnosticsServiceCollectionExtensions
         services.AddSingleton<ICompilerProgramDiagnosticArtifactWriter,
             CompilerProgramDiagnosticArtifactWriter>();
         services.AddSingleton<ICompilerReceiverFlowReportWriter, CompilerReceiverFlowReportWriter>();
+        services.AddSingleton<ICompilerValueSetReportWriter, CompilerValueSetReportWriter>();
         services.AddSingleton<ICompilerLayoutDiagnosticArtifactWriter,
             CompilerLayoutDiagnosticArtifactWriter>();
         services.AddSingleton<ICompilerRootMapDiagnosticArtifactWriter,

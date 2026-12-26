@@ -16,6 +16,7 @@ internal sealed record PatchContent(ImmutableArray<int> Functions, ImmutableArra
     // What the running program's runtime learns of the patch's data.
     public ImmutableArray<PatchStartCall> Registrations { get; init; } = [];
 
-    // The stack-trace symbols the running program has under another name or not at all; none where its names hold.
+    // The stack-trace symbols the running program has under another name or not at all, and the types its names lack; none where
+    // it has them all.
     public PatchSymbolNames? Names { get; init; }
 }

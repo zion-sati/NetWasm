@@ -4,9 +4,9 @@
 // (op_Addition, op_Implicit and the rest), which NetWasm does not carry. Decimal's binary operators and its ++ and --
 // and unary plus are described here by DecimalOperatorMethod, a MethodInfo that runs the operator when invoked (C#
 // keeps no node for a unary plus, so no tree names that method). Its unary minus and its conversions are decimal's own
-// methods, taken once from a C# expression tree (C# names them by token
-// there), so a tree C# builds and one the factories build carry the same MethodInfo. The interpreter runs both kinds
-// itself (Classify).
+// methods, taken once from a C# expression tree (C# names them by token there), so a tree C# builds and one the
+// factories build carry the same MethodInfo. The interpreter runs a described operator itself (Apply), and calls a method
+// of decimal's own as it calls any type's operator.
 
 using System.Collections.Generic;
 using System.Globalization;
@@ -27,17 +27,16 @@ namespace System.Linq.Expressions
         LessThanOrEqual,
         GreaterThan,
         GreaterThanOrEqual,
-        Negate,
         UnaryPlus,
         Increment,
         Decrement,
-        Convert,
     }
 
     internal static class DecimalOperators
     {
         private static DecimalOperatorMethod[]? s_synthetic;
-        private static Captured? s_captured;
+        private static MethodInfo? s_negate;
+        private static Dictionary<(TypeCode From, TypeCode To), MethodInfo>? s_conversions;
 
         // The binary operator decimal declares under the name, or null for a name it does not declare.
         internal static MethodInfo? Binary(string name) => name switch
@@ -59,7 +58,7 @@ namespace System.Linq.Expressions
         // The unary operator decimal declares under the name, or null.
         internal static MethodInfo? Unary(string name) => name switch
         {
-            "op_UnaryNegation" => Capture().Negate,
+            "op_UnaryNegation" => s_negate ??= CaptureNegate(),
             "op_UnaryPlus" => Synthetic(DecimalOperatorKind.UnaryPlus),
             "op_Increment" => Synthetic(DecimalOperatorKind.Increment),
             "op_Decrement" => Synthetic(DecimalOperatorKind.Decrement),
@@ -68,24 +67,10 @@ namespace System.Linq.Expressions
 
         // Decimal's implicit or explicit conversion between the two non-nullable types, or null where it declares none.
         internal static MethodInfo? Conversion(Type from, Type to) =>
-            (from == typeof(decimal) || to == typeof(decimal)) &&
-            Capture().Conversions.TryGetValue((Type.GetTypeCode(from), Type.GetTypeCode(to)), out var method)
+            (from == typeof(decimal) || to == typeof(decimal)) && !from.IsEnum && !to.IsEnum &&
+            (s_conversions ??= CaptureConversions()).TryGetValue((Type.GetTypeCode(from), Type.GetTypeCode(to)), out var method)
                 ? method
                 : null;
-
-        // Which of decimal's operators a node's method is, or null for any other method.
-        internal static DecimalOperatorKind? Classify(MethodInfo? method)
-        {
-            if (method is DecimalOperatorMethod synthetic)
-            {
-                return synthetic.Kind;
-            }
-            if (method is null || method.DeclaringType != typeof(decimal))
-            {
-                return null;
-            }
-            return Capture().Kinds.TryGetValue(method, out var kind) ? kind : null;
-        }
 
         internal static object Apply(DecimalOperatorKind kind, decimal left, decimal right) => kind switch
         {
@@ -105,45 +90,28 @@ namespace System.Linq.Expressions
 
         internal static object Apply(DecimalOperatorKind kind, decimal operand) => kind switch
         {
-            DecimalOperatorKind.Negate => -operand,
             DecimalOperatorKind.UnaryPlus => +operand,
             DecimalOperatorKind.Increment => operand + 1m,
             DecimalOperatorKind.Decrement => operand - 1m,
             _ => throw new InvalidOperationException("The decimal operator is not unary."),
         };
 
-        // A conversion to or from decimal, as decimal's op_Implicit and op_Explicit compute it.
-        internal static object Convert(object value, TypeCode from, TypeCode to) => from == TypeCode.Decimal
-            ? to switch
-            {
-                TypeCode.Byte => (object)(byte)(decimal)value,
-                TypeCode.SByte => (object)(sbyte)(decimal)value,
-                TypeCode.Int16 => (object)(short)(decimal)value,
-                TypeCode.UInt16 => (object)(ushort)(decimal)value,
-                TypeCode.Char => (object)(char)(decimal)value,
-                TypeCode.Int32 => (object)(int)(decimal)value,
-                TypeCode.UInt32 => (object)(uint)(decimal)value,
-                TypeCode.Int64 => (object)(long)(decimal)value,
-                TypeCode.UInt64 => (object)(ulong)(decimal)value,
-                TypeCode.Single => (object)(float)(decimal)value,
-                TypeCode.Double => (object)(double)(decimal)value,
-                _ => throw new InvalidOperationException("Decimal has no conversion to that type."),
-            }
-            : from switch
-            {
-                TypeCode.Byte => (decimal)(byte)value,
-                TypeCode.SByte => (decimal)(sbyte)value,
-                TypeCode.Int16 => (decimal)(short)value,
-                TypeCode.UInt16 => (decimal)(ushort)value,
-                TypeCode.Char => (decimal)(char)value,
-                TypeCode.Int32 => (decimal)(int)value,
-                TypeCode.UInt32 => (decimal)(uint)value,
-                TypeCode.Int64 => (decimal)(long)value,
-                TypeCode.UInt64 => (decimal)(ulong)value,
-                TypeCode.Single => (decimal)(float)value,
-                TypeCode.Double => (decimal)(double)value,
-                _ => throw new InvalidOperationException("Decimal has no conversion from that type."),
-            };
+        // The number's decimal, as decimal's op_Implicit and op_Explicit compute it.
+        internal static object FromNumber(object value, TypeCode from) => from switch
+        {
+            TypeCode.Byte => (decimal)(byte)value,
+            TypeCode.SByte => (decimal)(sbyte)value,
+            TypeCode.Int16 => (decimal)(short)value,
+            TypeCode.UInt16 => (decimal)(ushort)value,
+            TypeCode.Char => (decimal)(char)value,
+            TypeCode.Int32 => (decimal)(int)value,
+            TypeCode.UInt32 => (decimal)(uint)value,
+            TypeCode.Int64 => (decimal)(long)value,
+            TypeCode.UInt64 => (decimal)(ulong)value,
+            TypeCode.Single => (decimal)(float)value,
+            TypeCode.Double => (decimal)(double)value,
+            _ => throw new InvalidOperationException("Decimal has no conversion from that type."),
+        };
 
         private static DecimalOperatorMethod Synthetic(DecimalOperatorKind kind)
         {
@@ -173,51 +141,30 @@ namespace System.Linq.Expressions
             }
         }
 
-        private static Captured Capture() => s_captured ??= new Captured();
-
-        // Decimal's own MethodInfos for unary minus and its conversions, from the tree C# builds for this
-        // lambda: each conversion and operator in Sink's arguments carries its method.
-        private sealed class Captured
+        // From the tree C# builds for the lambda, whose node carries the method.
+        private static MethodInfo CaptureNegate()
         {
-            internal readonly MethodInfo Negate;
-            internal readonly Dictionary<(TypeCode From, TypeCode To), MethodInfo> Conversions = new();
-            internal readonly Dictionary<MethodInfo, DecimalOperatorKind> Kinds = new();
-
-            internal Captured()
-            {
-                Expression<Func<byte, sbyte, short, ushort, char, int, uint, long, ulong, float, double, decimal, int>> sample =
-                    (b, sb, s, us, c, i, ui, l, ul, f, d, m) => Sink(
-                        b, sb, s, us, c, i, ui, l, ul, (decimal)f, (decimal)d,
-                        (byte)m, (sbyte)m, (short)m, (ushort)m, (char)m, (int)m, (uint)m, (long)m, (ulong)m, (float)m, (double)m,
-                        -m);
-                MethodInfo? negate = null;
-                foreach (var argument in ((MethodCallExpression)sample.Body).Arguments)
-                {
-                    if (argument is not UnaryExpression { Method: { } method } unary)
-                    {
-                        throw new InvalidOperationException("Decimal's operator methods are missing from the sample tree.");
-                    }
-                    if (unary.NodeType == ExpressionType.Negate)
-                    {
-                        negate = method;
-                        Kinds[method] = DecimalOperatorKind.Negate;
-                    }
-                    else
-                    {
-                        Conversions[(Type.GetTypeCode(unary.Operand.Type), Type.GetTypeCode(unary.Type))] = method;
-                        Kinds[method] = DecimalOperatorKind.Convert;
-                    }
-                }
-                Negate = negate ?? throw new InvalidOperationException("Decimal's unary minus is missing from the sample tree.");
-            }
-
-            // Implicit conversions to decimal reach Sink's decimal parameters as Convert nodes too.
-            private static int Sink(
-                decimal fromByte, decimal fromSByte, decimal fromInt16, decimal fromUInt16, decimal fromChar, decimal fromInt32,
-                decimal fromUInt32, decimal fromInt64, decimal fromUInt64, decimal fromSingle, decimal fromDouble,
-                byte toByte, sbyte toSByte, short toInt16, ushort toUInt16, char toChar, int toInt32, uint toUInt32,
-                long toInt64, ulong toUInt64, float toSingle, double toDouble, decimal negated) => 0;
+            Expression<Func<decimal, decimal>> sample = value => -value;
+            return MethodOf((UnaryExpression)sample.Body);
         }
+
+        // From one chain of conversions out of decimal and back, each of whose nodes carries its method. The lambda has no
+        // other kind of node, as a program that converts would keep what runs it.
+        private static Dictionary<(TypeCode From, TypeCode To), MethodInfo> CaptureConversions()
+        {
+            Expression<Func<decimal, decimal>> sample = value =>
+                (decimal)(byte)(decimal)(sbyte)(decimal)(short)(decimal)(ushort)(decimal)(char)(decimal)(int)
+                (decimal)(uint)(decimal)(long)(decimal)(ulong)(decimal)(float)(decimal)(double)value;
+            var conversions = new Dictionary<(TypeCode From, TypeCode To), MethodInfo>();
+            for (var node = sample.Body as UnaryExpression; node is not null; node = node.Operand as UnaryExpression)
+            {
+                conversions[(Type.GetTypeCode(node.Operand.Type), Type.GetTypeCode(node.Type))] = MethodOf(node);
+            }
+            return conversions;
+        }
+
+        private static MethodInfo MethodOf(UnaryExpression node) =>
+            node.Method ?? throw new InvalidOperationException("Decimal's operator method is missing from the sample tree.");
     }
 
     // One of decimal's operators that the factories supply without looking it up: public, static and special-named

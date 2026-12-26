@@ -19,8 +19,12 @@ namespace NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 
 public sealed class CompilationEmissionBuilderTests
 {
-    [Fact]
-    public void TheModuleIsLoweredPlannedEmittedValidatedAndKept()
+    private static readonly EntityKey Receiver = new(new("NetWasm.CoreLib"), 0x06000123);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheModuleIsLoweredPlannedEmittedValidatedAndKept(bool takesNames)
     {
         List<string> calls = [];
         var program = ValidationTestData.Program();
@@ -28,7 +32,8 @@ public sealed class CompilationEmissionBuilderTests
         var lowering = ValidationTestData.Lower(program);
         var request = WasmEmissionRequest.Create(program.EntryPoint, lowering.Methods, program.RootMaps, [],
             new Dictionary<string, EntityKey>());
-        var planned = new PlannedSidecars(new("app", true, [1], 8), new([], [], [1]));
+        var planned = new PlannedSidecars(new("app", true, [1], 8), new([new(5, "Shape", null, "Shape", "Shape")], [], [1]));
+        ProgramTypeNames? names = null;
         var emission = new WasmModuleEmissionResult([41, 42], 96, [], []);
         var placed = new PlacedModule(new([43], 96, [], []));
         var numbers = new ProgramNumbers();
@@ -51,12 +56,17 @@ public sealed class CompilationEmissionBuilderTests
             Step<IEmissionRequestBuilder>("request", request),
             Step<ISidecarPlanner>("sidecars", planned),
             new Invariants(calls),
-            Step<IModulePlacerFactory>("placer", Step<IModulePlacer>("place", placed)),
+            Step<IModulePlacerFactory>("placer", EmissionFixtures.Fake<IModulePlacer>((_, arguments) =>
+            {
+                calls.Add("place");
+                names = (ProgramTypeNames?)arguments[3];
+                return placed;
+            })),
             Step<IProgramNumbersReader>("numbers", numbers),
             Step<IEmittedUnitCommitter>("commit", null),
             new NamedSteps(calls));
 
-        var built = builder.Emit(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program), new(program),
+        var built = builder.Emit(EmissionFixtures.Snapshot, EmissionFixtures.Preparation(program) with { TypeNameReceiver = takesNames ? Receiver : null }, new(program),
             new(EmissionFixtures.Layouts()), EmissionFixtures.Options, units);
 
         Assert.Equal(["services", "lower", "emitter", "request", "sidecars", "emission module", "emit", "emission invariants",
@@ -67,6 +77,9 @@ public sealed class CompilationEmissionBuilderTests
         Assert.Same(lowering, built.Lowering);
         Assert.Same(planned.TypeSymbols, built.TypeSymbols);
         Assert.True(built.ReadsTypeNames);
+        // A program that takes edits gets the names of the types they add.
+        Assert.Equal(takesNames ? Receiver : (EntityKey?)null, names?.Receiver);
+        Assert.Equal(takesNames ? [.. planned.TypeSymbols.Symbols] : [], names?.Types ?? []);
     }
 
     // A span cannot be boxed for a dispatch proxy.

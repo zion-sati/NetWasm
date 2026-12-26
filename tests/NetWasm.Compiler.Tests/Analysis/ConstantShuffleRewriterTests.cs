@@ -14,7 +14,7 @@ public sealed class ConstantShuffleRewriterTests
 {
     private readonly Sites _sites = new();
     private readonly Indices _indices = new();
-    private readonly Lanes _lanes = new();
+    private readonly Replacer _replacer = new();
 
     [Theory]
     [InlineData(0)]
@@ -24,7 +24,7 @@ public sealed class ConstantShuffleRewriterTests
         Assert.Throws<ArgumentNullException>(() => new ConstantShuffleRewriter(
             missing == 0 ? null! : _sites,
             missing == 1 ? null! : _indices,
-            missing == 2 ? null! : _lanes));
+            missing == 2 ? null! : _replacer));
 
     [Fact]
     public void RewriteRejectsAMissingBody() => Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
@@ -67,12 +67,12 @@ public sealed class ConstantShuffleRewriterTests
         Assert.Same(body, Rewriter().Rewrite(body));
         Assert.Equal(body, _indices.AskedBody);
         Assert.Equal([new ShuffleSite(2, 4)], _indices.AskedSites);
-        Assert.Empty(_lanes.Composed);
+        Assert.Empty(_replacer.Asked);
     }
 
-    // `ldarg; ldvec; shuffle; ret` becomes `ldarg; shuffle-constant; ret`, numbered from 0.
+    // `ldarg; ldvec; shuffle; ret` becomes `ldarg; the replacement; ret`, numbered from 0.
     [Fact]
-    public void AShuffleOfConstantIndicesBecomesTheShuffleConstantAndItsIndicesLoadGoes()
+    public void AShuffleOfConstantIndicesBecomesItsReplacementAndItsIndicesLoadGoes()
     {
         var body = Body([Op(CilOperation.LoadVector128, new CilOperand.VectorBytes(1, 2)), Op(CilOperation.Nop)]);
         _sites.Found = [new(2, 4)];
@@ -82,9 +82,9 @@ public sealed class ConstantShuffleRewriterTests
 
         Assert.Equal([CilOperation.LoadArgument, CilOperation.ShuffleConstant, CilOperation.Return],
             rewritten.Instructions.Select(static instruction => instruction.Operation));
-        Assert.Equal(new CilOperand.VectorBytes(7 + 4, 8), rewritten.Instructions[1].Operand);
+        Assert.Equal(new CilOperand.VectorBytes(7, 8), rewritten.Instructions[1].Operand);
         Assert.Equal([0, 1, 2], rewritten.Instructions.Select(static instruction => instruction.Offset));
-        Assert.Equal([(new CilOperand.VectorBytes(7, 8), 4)], _lanes.Composed);
+        Assert.Equal([(CilOperation.Nop, new ConstantShuffle(2, 4, new(7, 8)))], _replacer.Asked);
     }
 
     [Fact]
@@ -101,7 +101,27 @@ public sealed class ConstantShuffleRewriterTests
         Assert.Equal(
             [CilOperation.LoadArgument, CilOperation.Pop, CilOperation.Nop, CilOperation.ShuffleConstant, CilOperation.Return],
             rewritten.Instructions.Select(static instruction => instruction.Operation));
-        Assert.Equal([(new CilOperand.VectorBytes(5, 6), 2)], _lanes.Composed);
+        Assert.Equal([(CilOperation.Nop, new ConstantShuffle(4, 2, new(5, 6)))], _replacer.Asked);
+    }
+
+    // A call without a replacement keeps the load of its indices, alone in the body or beside one that has a replacement.
+    [Fact]
+    public void ACallTheReplacerLeavesKeepsItsIndices()
+    {
+        var body = Body([
+            Op(CilOperation.LoadVector128, new CilOperand.VectorBytes(1, 2)), Op(CilOperation.Nop),
+            Op(CilOperation.LoadVector128, new CilOperand.VectorBytes(3, 4)), Op(CilOperation.Nop)]);
+        _sites.Found = [new(2, 1), new(4, 1)];
+        _replacer.Left = 2;
+        _indices.Answers = [new(2, 1, new(1, 2))];
+
+        Assert.Same(body, Rewriter().Rewrite(body));
+
+        _indices.Answers = [new(2, 1, new(1, 2)), new(4, 1, new(3, 4))];
+
+        Assert.Equal(
+            [CilOperation.LoadArgument, CilOperation.LoadVector128, CilOperation.Nop, CilOperation.ShuffleConstant, CilOperation.Return],
+            Rewriter().Rewrite(body).Instructions.Select(static instruction => instruction.Operation));
     }
 
     [Fact]
@@ -117,10 +137,10 @@ public sealed class ConstantShuffleRewriterTests
 
         Assert.Equal([CilOperation.LoadArgument, CilOperation.ShuffleConstant, CilOperation.ShuffleConstant, CilOperation.Return],
             rewritten.Instructions.Select(static instruction => instruction.Operation));
-        Assert.Equal([(new CilOperand.VectorBytes(1, 2), 4), (new CilOperand.VectorBytes(3, 4), 1)], _lanes.Composed);
+        Assert.Equal([2, 4], _replacer.Asked.Select(static asked => asked.Shuffle.Index));
     }
 
-    private ConstantShuffleRewriter Rewriter() => new(_sites, _indices, _lanes);
+    private ConstantShuffleRewriter Rewriter() => new(_sites, _indices, _replacer);
 
     private sealed class Sites : IShuffleSiteFinder
     {
@@ -154,15 +174,17 @@ public sealed class ConstantShuffleRewriterTests
         }
     }
 
-    // Composes the indices' low half plus the lane size into the low half, so the answer shows what it was asked.
-    private sealed class Lanes : IShuffleLaneComposer
+    // Makes a ShuffleConstant of the indices as they are, but for the call at the index it leaves.
+    private sealed class Replacer : IConstantShuffleReplacer
     {
-        public List<(CilOperand.VectorBytes Indices, int LaneSize)> Composed { get; } = [];
+        public int? Left { get; set; }
 
-        public CilOperand.VectorBytes Compose(CilOperand.VectorBytes indices, int laneSize)
+        public List<(CilOperation Call, ConstantShuffle Shuffle)> Asked { get; } = [];
+
+        public CilInstruction? Replace(CilInstruction call, ConstantShuffle shuffle)
         {
-            Composed.Add((indices, laneSize));
-            return new(indices.Low + laneSize, indices.High);
+            Asked.Add((call.Operation, shuffle));
+            return shuffle.Index == Left ? null : call with { Operation = CilOperation.ShuffleConstant, Operand = shuffle.Indices };
         }
     }
 }

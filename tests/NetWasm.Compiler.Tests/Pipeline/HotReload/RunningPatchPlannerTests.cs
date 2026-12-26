@@ -7,8 +7,10 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Results;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -24,8 +26,9 @@ public sealed class RunningPatchPlannerTests
     private readonly RunningProgram _running = new([1, 2, 3], new() { NextFunction = 10 }, UnitKeptLayouts.None, [5, 6]);
     private string? _moved;
     private CutoffFinding<PatchStartCalls> _registered = new PatchStartCalls([Registration]);
-    private PatchSymbolNames? _told = Told;
-    private readonly List<ImmutableArray<WasmStackTraceSymbol>> _renamed = [];
+    private static readonly ProgramTypeNames Names = new(new(new("NetWasm.CoreLib"), 0x06000123), []);
+    private CutoffFinding<PatchSymbolNames> _named = new PatchSymbolNames([], []);
+    private int[] _entries = [];
 
     [Fact]
     public void ThePatchTakesTheChangedFunctionsAndTheAddedOnesButNotThoseThatStartAProgram()
@@ -37,12 +40,23 @@ public sealed class RunningPatchPlannerTests
         Assert.Equal([Registration], content.Registrations);
         Assert.Equal(HotReloadBuild.Identify([1, 2, 3]), content.From);
         Assert.Null(content.Names);
-        Assert.Empty(_renamed);
     }
 
     [Fact]
     public void AFunctionTheRunningProgramCallsDirectlyStartsItAgain() =>
         Assert.Equal("the edit changes 2 functions of its libraries, a first", Obstacle(_running, [5, 7, 9]));
+
+    // The program is past them: what the edit adds there should have run before Main.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void AnotherStartStartsItAgain(int entry)
+    {
+        _entries = [entry];
+
+        Assert.Equal("the edit changes how the program starts: the form of its Main, or its module initializers", Obstacle(_running, [entry]));
+    }
 
     [Fact]
     public void ATypeLaidOutDifferentlyStartsItAgain()
@@ -60,29 +74,20 @@ public sealed class RunningPatchPlannerTests
         Assert.Equal("no room", Obstacle(_running, [5]));
     }
 
-    // Symbol 1 keeps its name, 2 has another and 3 is new.
     [Fact]
-    public void SymbolsTheRunningProgramNamesDifferentlyAreTold()
+    public void NamesTheRunningProgramLacksAreTold()
     {
-        var content = Plan(Traced(), [5]);
+        _named = Told;
 
-        Assert.Same(Told, content.Names);
-        Assert.Equal([2, 3], Assert.Single(_renamed).Select(static symbol => symbol.Id));
-    }
-
-    [Fact]
-    public void ANameThatHoldsIsNotTold()
-    {
-        Assert.Null(Plan(Traced((1, "M"), (2, "N"), (3, "O")), [5]).Names);
-        Assert.Empty(_renamed);
+        Assert.Same(Told, Plan(_running, [5]).Names);
     }
 
     [Fact]
     public void NamesWithoutRoomStartItAgain()
     {
-        _told = null;
+        _named = CutoffFinding<PatchSymbolNames>.Blocked("no room for names");
 
-        Assert.Equal("the names of the lines the edit moved do not fit the room for edits", Obstacle(Traced(), [5]));
+        Assert.Equal("no room for names", Obstacle(_running, [5]));
     }
 
     [Fact]
@@ -95,10 +100,10 @@ public sealed class RunningPatchPlannerTests
         Assert.Throws<ArgumentNullException>("layouts", () => new RunningPatchPlanner(null!, registrations, names));
         Assert.Throws<ArgumentNullException>("registrations", () => new RunningPatchPlanner(layouts, null!, names));
         Assert.Throws<ArgumentNullException>("names", () => new RunningPatchPlanner(layouts, registrations, null!));
-        Assert.Throws<ArgumentNullException>("running", () => planner.Plan(null!, Placed([]), EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, changed));
-        Assert.Throws<ArgumentNullException>("placed", () => planner.Plan(_running, null!, EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, changed));
-        Assert.Throws<ArgumentNullException>("layouts", () => planner.Plan(_running, Placed([]), null!, UnitKeptLayouts.None, Imports, changed));
-        Assert.Throws<ArgumentNullException>("changed", () => planner.Plan(_running, Placed([]), EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, null!));
+        Assert.Throws<ArgumentNullException>("running", () => planner.Plan(null!, Placed([]), EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, changed, null));
+        Assert.Throws<ArgumentNullException>("placed", () => planner.Plan(_running, null!, EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, changed, null));
+        Assert.Throws<ArgumentNullException>("layouts", () => planner.Plan(_running, Placed([]), null!, UnitKeptLayouts.None, Imports, changed, null));
+        Assert.Throws<ArgumentNullException>("changed", () => planner.Plan(_running, Placed([]), EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, null!, null));
     }
 
     private PatchContent Plan(RunningProgram running, ImmutableArray<int> changed, params int[] starts)
@@ -117,29 +122,20 @@ public sealed class RunningPatchPlannerTests
     {
         var (layouts, registrations, names) = Collaborators();
         return new RunningPatchPlanner(layouts, registrations, names)
-            .Plan(running, Placed(starts), EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, new(changed, [new(64, [1])]));
+            .Plan(running, Placed(starts), EmissionFixtures.Layouts(), UnitKeptLayouts.None, Imports, new(changed, [new(64, [1])]), Names);
     }
 
-    private (IRunningLayoutComparer, IRunningRegistrationPlanner, IPatchSymbolNamePlanner) Collaborators() => (
+    private (IRunningLayoutComparer, IRunningRegistrationPlanner, IRunningNamePlanner) Collaborators() => (
         EmissionFixtures.Fake<IRunningLayoutComparer>((_, _) => _moved),
         EmissionFixtures.Fake<IRunningRegistrationPlanner>((_, _) => _registered),
-        EmissionFixtures.Fake<IPatchSymbolNamePlanner>((_, arguments) =>
+        EmissionFixtures.Fake<IRunningNamePlanner>((_, arguments) =>
         {
-            _renamed.Add((ImmutableArray<WasmStackTraceSymbol>)arguments[0]!);
-            Assert.Equal((128, 256), ((int)arguments[1]!, (int)arguments[2]!));
-            return _told;
+            Assert.Equal([_running, Imports, Names], [arguments[0], arguments[2], arguments[3]]);
+            return _named;
         }));
 
-    private RunningProgram Traced(params (int Id, string Name)[] names) => _running with
+    private WasmModuleEmissionResult Placed(int[] starts) => new([], 256)
     {
-        Numbers = _running.Numbers with
-        {
-            StackTraces = new((names.Length == 0 ? [(1, "M"), (2, "N in a.cs:line 1")] : names).ToImmutableDictionary(static symbol => symbol.Item1, static symbol => symbol.Item2), [], [], []),
-        },
-    };
-
-    private static WasmModuleEmissionResult Placed(int[] starts) => new([], 256, StackTraceSymbols: [new(1, "M"), new(2, "N"), new(3, "O")])
-    {
-        Parts = new(ImmutableDictionary<string, int>.Empty.Add("b", 7).Add("a", 9).Add("own", 5), [], [], 128) { StartFunctions = [.. starts] },
+        Parts = new(ImmutableDictionary<string, int>.Empty.Add("b", 7).Add("a", 9).Add("own", 5), [], [], 128) { StartFunctions = [.. starts], EntryFunctions = [.. _entries] },
     };
 }

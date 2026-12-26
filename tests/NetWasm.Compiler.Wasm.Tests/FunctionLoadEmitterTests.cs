@@ -89,7 +89,7 @@ public sealed class FunctionLoadEmitterTests
         ]);
         request = request with
         {
-            Target = request.Target with { NativeCallbacks = callbackPlan },
+            Target = request.Target.With(new() { NativeCallbacks = callbackPlan }),
         };
         var code = new RecordingInstructionWriter();
         var loader = AsLoader(CreateEmitter(program, target));

@@ -89,7 +89,7 @@ public sealed class EarlyCutoffEmitterTests
     [Fact]
     public void NeedsARequest() => Assert.Throws<ArgumentNullException>("request", () => new Steps().Emitter().Emit(null!));
 
-    private static EarlyCutoffStackTraces Moved => new([], ImmutableDictionary<int, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
+    private static EarlyCutoffStackTraces Moved => new([], ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
     {
         Renamed = [new(5, "Unit::M6000001 in a.cs:line 4")],
         Ledger = Symbols,

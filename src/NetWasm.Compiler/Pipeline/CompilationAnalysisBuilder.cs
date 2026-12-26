@@ -29,11 +29,14 @@ internal sealed class CompilationAnalysisBuilder(
     IUntypedDelegateMarshallingReporter untypedDelegates,
     IYoungConstructorProverFactory youngConstructors,
     ICompilerReceiverFlowReportWriter receiverFlowReports,
+    ICompilerValueSetReportWriter valueSetReports,
     IJsonEnumMemberNameValidator jsonEnumMemberNames,
     IFieldAttributeDescriptorReaderFactory fieldAttributes) : ICompilationAnalysisBuilder
 {
     private readonly IProgramReachabilityBuilder _reachability = reachability ??
         throw new ArgumentNullException(nameof(reachability));
+    private readonly ICompilerValueSetReportWriter _valueSetReports =
+        valueSetReports ?? throw new ArgumentNullException(nameof(valueSetReports));
     private readonly ICompilerReceiverFlowReportWriter _receiverFlowReports =
         receiverFlowReports ?? throw new ArgumentNullException(nameof(receiverFlowReports));
     private readonly IJsonEnumMemberNameValidator _jsonEnumMemberNames =
@@ -89,6 +92,7 @@ internal sealed class CompilationAnalysisBuilder(
         if (preparation.Options is { } options)
         {
             _receiverFlowReports.Write(options, program.ReceiverFlow);
+            _valueSetReports.Write(options, program.ValueSets);
         }
         _reachabilityInvariants.Validate(
             methodInstances,

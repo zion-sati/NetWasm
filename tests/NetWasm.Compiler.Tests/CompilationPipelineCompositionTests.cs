@@ -83,7 +83,7 @@ public sealed class CompilationPipelineCompositionTests
             DiagnosticTracePath = tracePath,
         };
 
-        var result = provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        var result = NetWasmCompiler.Compile(provider, options);
 
         Assert.NotEmpty(result.ApplicationModule);
         Assert.NotEmpty(result.FunctionImports);
@@ -140,11 +140,10 @@ public sealed class CompilationPipelineCompositionTests
                 ValidateOnBuild = true,
                 ValidateScopes = true,
             });
-        var compiler = provider.GetRequiredService<INetWasmCompiler>();
 
         var compilations = await Task.WhenAll(
             Enumerable.Range(0, 4)
-                .Select(_ => Task.Run(() => compiler.Compile(options))));
+                .Select(_ => Task.Run(() => NetWasmCompiler.Compile(provider, options))));
 
         Assert.All(compilations, result =>
             Assert.Equal(expected.ApplicationModule, result.ApplicationModule));
@@ -168,7 +167,7 @@ public sealed class CompilationPipelineCompositionTests
                 ValidateScopes = true,
             });
 
-        var result = provider.GetRequiredService<INetWasmCompiler>().Compile(
+        var result = NetWasmCompiler.Compile(provider,
             CompilerTestSupport.Options(
                 assets,
                 [new RequestedExport(
@@ -267,7 +266,7 @@ public sealed class CompilationPipelineCompositionTests
                 "NetWasm.CoreLib"),
         };
 
-        Assert.NotEmpty(provider.GetRequiredService<INetWasmCompiler>().Compile(options)
+        Assert.NotEmpty(NetWasmCompiler.Compile(provider, options)
             .ApplicationModule);
     }
 
@@ -405,7 +404,8 @@ public sealed class CompilationPipelineCompositionTests
             bool reportsReceiverFlow = false,
             EntityKey? receiverFlowAuditFailure = null,
             bool verifiesRoundReuse = false,
-            int? closureOrderSeed = null)
+            int? closureOrderSeed = null,
+            bool auditsValueSets = false)
         {
             calls.Add("analysis-create");
             return new RecordingAnalyzer(inner.Create(

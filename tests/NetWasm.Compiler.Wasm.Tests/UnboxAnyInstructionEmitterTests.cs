@@ -8,6 +8,7 @@ using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 
@@ -68,7 +69,7 @@ public sealed class UnboxAnyInstructionEmitterTests
             new BoxedValueTypeValidator(
                 layouts,
                 new EmptyEnumStorageResolver(),
-                exceptions, new KeyedDispatchEmitter()),
+                exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())),
             new ValueFrameAddressEmitter(layouts));
         var typeTests = new TypeTestInstructionEmitter(layouts, new AddressInstructionEmitter(layouts), layouts, types,
             WasmRuntimeImports.CreateCatalog(),
@@ -81,10 +82,8 @@ public sealed class UnboxAnyInstructionEmitterTests
             new NullableTypeResolver(),
             new NullableUnboxAnyEmitter(
                 layouts,
-                addresses,
-                layouts,
-                layouts,
-                exceptions));
+                new NullableFrameStoreEmitter(addresses, layouts,
+                    new NullableStoreEmitter(layouts, addresses, layouts, layouts, exceptions))));
     }
 
     private static InstructionEmissionRequest CreateRequest(CliTypeIdentity type)

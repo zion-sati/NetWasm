@@ -187,7 +187,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         var plan = TestRuntimeInitialization.Create(512);
 
         new InitializerHarness(
-            new FixedStaticDataLayout(0) { TypeObjectCacheAddress = word },
+            new FixedStaticDataLayout(0) { TypeObjectCacheAddress = new(ProgramNumberKind.TypeObjectCache, word) },
             imports,
             addresses,
             new RecordingRuntimeCoreInitializer(),
@@ -211,7 +211,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
     [Fact]
     public void RegistersEveryTypeAndEveryStaticRootThroughOneTableCallEach()
     {
-        var staticData = new FixedStaticDataLayout(200) { TypeTableAddress = 300 };
+        var staticData = new FixedStaticDataLayout(200) { TypeTableAddress = new(ProgramNumberKind.TypeTable, 300) };
         var imports = new RecordingRuntimeImportResolver();
         var addresses = new RecordingAddressEmitter();
         var core = new RecordingRuntimeCoreInitializer();
@@ -424,7 +424,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         var core = new RecordingRuntimeCoreInitializer();
 
         new InitializerHarness(
-            new FixedStaticDataLayout(200) { TypeTableAddress = 280 },
+            new FixedStaticDataLayout(200) { TypeTableAddress = new(ProgramNumberKind.TypeTable, 280) },
             WasmRuntimeImports.CreateCatalog(),
             new RecordingAddressEmitter(),
             core).Initialize(
@@ -490,9 +490,9 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         public int StaticDataEnd => 0;
         public int StaticRootTableAddress => rootTable;
         public ImmutableArray<DataSegment> DataSegments => [];
-        public int TypeTableAddress { get; init; }
+        public ProgramNumber TypeTableAddress { get; init; }
         public ImmutableArray<TypeObjectRun> TypeObjectRuns { get; init; } = [];
-        public int TypeObjectCacheAddress { get; init; }
+        public ProgramNumber TypeObjectCacheAddress { get; init; }
         public int SharedArrayTargetsAddress { get; init; }
         public int SharedArrayTargetCount { get; init; }
 
@@ -518,6 +518,8 @@ public sealed class RuntimeInitializerFunctionEmitterTests
 
     private sealed class RecordingAddressEmitter : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
 
         public void Emit(IWasmInstructionWriter code, int constant) =>

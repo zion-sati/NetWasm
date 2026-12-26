@@ -5,7 +5,8 @@ using System.Diagnostics;
 
 namespace NetWasm.Compiler.Tasks.Tests.Integration;
 
-// The compiler writes an edit's patch beside the core module, and the development server looks for it beside the module it serves.
+// The compiler writes what it says about a hot-reload build, and an edit's patch, beside the core module, and a site's files
+// are found beside the module it serves.
 public sealed class HotReloadPatchPlacementTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("netwasm-hot-reload-patch-").FullName;
@@ -16,13 +17,20 @@ public sealed class HotReloadPatchPlacementTests : IDisposable
     public async Task AnEditsPatchIsBesideTheLinkedModuleUntilTheNextEdit()
     {
         await File.WriteAllTextAsync(At("App.core.wasm.patch.wasm"), "first", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(At("App.core.wasm.hot-reload.json"), "build", TestContext.Current.CancellationToken);
         await LinkAsync("/sdk/DotnetTools/dotnet-watch/11.0.101/tools/MSBuild.dll");
         Assert.Equal("first", await File.ReadAllTextAsync(At("App.wasm.patch.wasm"), TestContext.Current.CancellationToken));
+        Assert.Equal("build", await File.ReadAllTextAsync(At("App.wasm.hot-reload.json"), TestContext.Current.CancellationToken));
 
         // An edit without one needs a new start.
         File.Delete(At("App.core.wasm.patch.wasm"));
         await LinkAsync("/sdk/DotnetTools/dotnet-watch/11.0.101/tools/MSBuild.dll");
         Assert.False(File.Exists(At("App.wasm.patch.wasm")));
+        Assert.True(File.Exists(At("App.wasm.hot-reload.json")));
+
+        // A build without hot reload leaves neither.
+        await LinkAsync("/sdk/MSBuild.dll");
+        Assert.False(File.Exists(At("App.wasm.hot-reload.json")));
     }
 
     // Only dotnet watch keeps a program that could take one.

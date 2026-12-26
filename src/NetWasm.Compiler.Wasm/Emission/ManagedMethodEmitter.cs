@@ -8,6 +8,7 @@ using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -48,6 +49,7 @@ internal sealed class ManagedMethodEmitter(
     IInstructionCountingWriterFactory instructionWriters,
     ITerminalBranchValueFramePlanner branchValueFrames,
     IArrayMetadataCachingPlanner arrayMetadata,
+    IArrayLoopEntrySnapshotPlanner arrayLoopEntries,
     IArrayLengthRunPlanner arrayLengthRuns,
     IArrayMetadataSnapshotEmitter arraySnapshots,
     IArrayStoreCheckPlanner arrayStoreChecks,
@@ -78,11 +80,11 @@ internal sealed class ManagedMethodEmitter(
         StructuredMethod structured,
         MethodRootMap rootMap,
         MethodInstanceModel? methodInstance,
-        int stackTraceMethodId,
+        TracedMethod stackTraceMethod,
         RuntimeImportSelection runtimeImportSelection,
         Action<IWasmInstructionWriter, StructuredMethod, MethodEmissionContext> emitBody,
-        NativeImportPlan? nativeImports = null,
-        MemberExecutionPlan? memberExecution = null,
+        NativeImportLookups? nativeImports = null,
+        MemberExecutionReads? memberExecution = null,
         ManagedByRefMethodEffects? byRefEffects = null,
         AddressTakenScalarPromotionPlan? addressTakenScalarPromotions = null,
         AddressTakenAggregatePromotionPlan? addressTakenAggregatePromotions = null,
@@ -98,7 +100,8 @@ internal sealed class ManagedMethodEmitter(
         bool inlineSmallBlocks = false,
         bool inlineArrayData = false,
         bool conditionalAllocationRoots = false,
-        bool reachesFilters = true)
+        bool reachesFilters = true,
+        bool createsBoundedArrays = true)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(structured);
@@ -192,6 +195,10 @@ internal sealed class ManagedMethodEmitter(
                 index => index, index => emissionStructure.Header.LocalSignatureTypes[index]), []),
         };
         var arrayPlan = arrayMetadata.Plan(emissionStructure, enableArrayMetadataCaching, hoistArrayNullChecks);
+        if (enableScalarCallPreservation)
+        {
+            arrayPlan = arrayPlan with { LoopEntries = arrayLoopEntries.Plan(emissionStructure, arrayPlan) };
+        }
         var lengthRuns = arrayLengthRuns.Plan(emissionStructure, arrayPlan, enableArrayMetadataCaching);
         // A collection reads the frame storage its map covers, so no safepoint
         // publishes it; a frame placed on terminal branches keeps publishing.
@@ -269,7 +276,7 @@ internal sealed class ManagedMethodEmitter(
             ArgumentLaneLocals = laneLocalsByTemporary.ToImmutable(),
             ReturnLanes = returnLanes,
             CallResultLanes = callResultLanes,
-            StackTraceMethodId = stackTraceMethodId,
+            StackTraceMethod = stackTraceMethod,
             JoinsCallerStackTraceFrame = method.LoopTwinOf is not null,
             RuntimeImportSelection = runtimeImportSelection,
             ManagedThrowFunction = managedThrowFunction,
@@ -278,6 +285,7 @@ internal sealed class ManagedMethodEmitter(
             LoopRotation = loopRotation,
             InlineSmallBlocks = inlineSmallBlocks,
             InlineArrayData = inlineArrayData,
+            CreatesBoundedArrays = createsBoundedArrays,
             ConditionalAllocationRoots = conditionalAllocationRoots,
             ReachesFilters = reachesFilters,
             ExactArrayStores = arrayStoreChecks.Plan(emissionStructure, eliminateArrayStoreChecks),

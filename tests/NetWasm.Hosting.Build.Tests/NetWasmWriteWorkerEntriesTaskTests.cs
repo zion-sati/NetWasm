@@ -35,6 +35,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         Assert.Equal(new BrowserJavaScriptModule("consumer.worker", Path.GetFullPath("consumer.mjs")), Assert.Single(request.Modules));
         Assert.Equal(["argument"], request.Arguments.ToArray());
         Assert.Equal(new WorkerEnvironmentVariable("MODE", "test"), Assert.Single(request.Environment));
+        Assert.False(request.HotReload);
+
+        task.HotReload = true;
+        Assert.True(task.Execute());
+        Assert.True(writer.Host!.HotReload);
     }
 
     // The final module calls an import module's functions, and JSHost.ImportAsync names a module that no import does.

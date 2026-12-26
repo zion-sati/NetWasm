@@ -4,6 +4,8 @@
 using System.IO.Hashing;
 using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
@@ -82,13 +84,13 @@ public sealed class UnitDependencyLogTests
         {
             log.Begin();
             var keys = Enumerable.Range(0, count).Select(index => $"{count}:{index}").ToArray();
-            foreach (var key in keys.Reverse()) log.Record(UnitQueryKind.ObjectLayout, key, new(1, (ulong)count));
+            foreach (var key in keys.Reverse()) log.Record(UnitQueryKind.ObjectLayout, key, GivenAnswer.Of(1, (ulong)count));
             var answers = log.End();
 
             Assert.Equal(
                 keys.OrderBy(key => XxHash3.HashToUInt64(MemoryMarshal.AsBytes(key.AsSpan()))),
                 answers.Select(answer => answer.Key));
-            Assert.All(answers, answer => Assert.Equal(new UnitFingerprint(1, (ulong)count), answer.Answer));
+            Assert.All(answers, answer => Assert.Equal(GivenAnswer.Of(1, (ulong)count), answer.Answer));
         }
     }
 
@@ -113,7 +115,7 @@ public sealed class UnitDependencyLogTests
 
         Assert.Equal(first, second);
         Assert.Equal(found, foundAgain);
-        Assert.Equal(new ObjectLayout(9, 16, []) { LastSubtypeId = 9 }.TypeId, found.TypeId);
+        Assert.Equal(new ObjectLayout(9, 16, []) { LastSubtypeId = Numbers.LastSubtype(9) }.TypeId, found.TypeId);
         Assert.Equal(firstAnswers.Select(answer => (answer.Kind, answer.Key, answer.Answer)),
             secondAnswers.Select(answer => (answer.Kind, answer.Key, answer.Answer)));
         Assert.Equal(3, secondAnswers.Length);
@@ -132,10 +134,10 @@ public sealed class UnitDependencyLogTests
     {
         var log = new UnitDependencyLog();
         log.Begin();
-        log.Record(UnitQueryKind.StringTypeId, "", new(1, 1));
+        log.Record(UnitQueryKind.StringTypeId, "", GivenAnswer.Of(1, 1));
 
         Assert.Throws<InvalidOperationException>(() =>
-            log.Record(UnitQueryKind.StringTypeId, "", new(2, 2)));
+            log.Record(UnitQueryKind.StringTypeId, "", GivenAnswer.Of(2, 2)));
     }
 
     [Fact]
@@ -147,7 +149,7 @@ public sealed class UnitDependencyLogTests
         log.Begin();
         _ = data.GetStringLayout("hello");
         Assert.True(data.TypeObjectAddresses.TryGetValue("Program::Point", out var address));
-        Assert.Equal(128, address);
+        Assert.Equal(128, address.Value);
         Assert.False(data.TypeObjectAddresses.TryGetValue("Program::Missing", out _));
         _ = data.DataSegments;
         _ = data.DataSegments;
@@ -189,8 +191,8 @@ public sealed class UnitDependencyLogTests
         public int StaticDataEnd => 256;
         public int StaticRootTableAddress => 0;
         public System.Collections.Immutable.ImmutableArray<DataSegment> DataSegments => [new(16, [1, 2])];
-        public IEntryLookup<string, int> TypeObjectAddresses =>
-            Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });
+        public IEntryLookup<string, ProgramNumber> TypeObjectAddresses =>
+            Lookups.Of(new Dictionary<string, ProgramNumber> { ["Program::Point"] = new(ProgramNumberKind.TypeObject, 128) });
     }
 
     // Finds Point only, and counts what it is asked.
@@ -198,19 +200,19 @@ public sealed class UnitDependencyLogTests
     {
         public int Layouts { get; private set; }
         public int Lookups { get; private set; }
-        public int StringTypeId => 2;
-        public int TypeTypeId => 3;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 2);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 3);
 
         public ObjectLayout GetObjectLayout(CliTypeIdentity type)
         {
             Layouts++;
-            return new(9, 16, []) { LastSubtypeId = 9 };
+            return new(9, 16, []) { LastSubtypeId = Numbers.LastSubtype(9) };
         }
 
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
         {
             Lookups++;
-            layout = type == Point ? new(9, 16, []) { LastSubtypeId = 9 } : default;
+            layout = type == Point ? new(9, 16, []) { LastSubtypeId = Numbers.LastSubtype(9) } : default;
             return type == Point;
         }
 
@@ -219,8 +221,8 @@ public sealed class UnitDependencyLogTests
 
     private sealed class FixedLayouts : ITypeLayoutProvider
     {
-        public int StringTypeId => 2;
-        public int TypeTypeId => 3;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 2);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 3);
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => new(9, 16, []);
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
         {

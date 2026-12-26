@@ -8,6 +8,7 @@ NetWasm version may change.
 | Requirement | Supported |
 | --- | --- |
 | .NET SDK | 10.0.303 or newer, including .NET 11. Linux distributions' own `dotnet` packages carry the 10.0.1xx SDK, which is too old; install Microsoft's SDK instead. An older SDK stops with `NWSDK086`. |
+| Visual Studio | Visual Studio 2026: 18.0 or newer for SDK 10.0.3xx and 10.0.4xx, 18.11 or newer for SDK 11.0.1xx. Visual Studio 2022 is not supported. |
 | Linux | x64 and ARM64, glibc 2.28 or newer. Musl-based distributions such as Alpine are not supported (`NWSDK041`). |
 | macOS | ARM64, macOS 13.5 or newer. |
 | Windows | x64 and ARM64. On ARM64, use the native ARM64 .NET SDK. |

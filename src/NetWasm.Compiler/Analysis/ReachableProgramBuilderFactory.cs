@@ -22,7 +22,7 @@ internal sealed class ReachableProgramBuilderFactory(IAnalysisStepRecorder steps
         bool verifiesRoundReuse = false) =>
         new ReachableProgramBuilder(
             delegateBindings,
-            objectDispatchSharing,
+            new SharedObjectCallClassifier(objectDispatchSharing),
             siteTargets,
             new AdmittedDispatchTargetSelector(),
             _steps,

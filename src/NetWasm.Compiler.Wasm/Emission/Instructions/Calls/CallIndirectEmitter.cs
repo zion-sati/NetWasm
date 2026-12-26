@@ -49,7 +49,7 @@ internal sealed class CallIndirectEmitter(
         {
             // Native code is called through its pointer by the trampoline for the call's C ABI
             // signature, the arguments lowered as a DllImport's (issue 226).
-            var native = request.Target.NativeImports.CallSites.For(signature);
+            var native = request.Target.MethodPlans.NativeImports.CallSites.For(signature);
             nativeCalls.Emit(new(
                 request,
                 native.Lowering,
@@ -76,15 +76,11 @@ internal sealed class CallIndirectEmitter(
             .Where(target => target.Definition.IsStatic &&
                 targets.Matches(target.Signature, signature))
             .OrderBy(target => target.CanonicalName, StringComparer.Ordinal)
-            .Select(target => (Address: functionIndices.Resolve(new FunctionAddress(target)), Target: target))
-            .DistinctBy(entry => entry.Address)
-            .OrderBy(entry => entry.Address)
-            .ToArray();
-        keyedDispatch.Emit(code, new(
+            .Select(target => (Key: functionIndices.Resolve(new FunctionAddress(target)), Emit: (Action)(() => EmitTargetCall(target))));
+        keyedDispatch.Emit(code, new NumberedDispatch(
             GetStackLocal(request.Context, functionSlot, CliValueKind.NativeInt),
             layouts.Target.UsesMemory64,
-            [.. compatible.Select(entry => new KeyRange(entry.Address, entry.Address))],
-            index => EmitTargetCall(compatible[index].Target),
+            compatible,
             () => exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, request.Context.ManagedThrowFunction)));
 
         void EmitTargetCall(MethodInstanceModel target)

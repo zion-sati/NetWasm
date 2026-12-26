@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Core.Tests;
 
@@ -415,14 +416,14 @@ public sealed class CoreModelTests
         Assert.Equal(4, value.Alignment);
         Assert.Equal(valueType, field.Type);
         Assert.Equal(finalizer, descriptor.Finalizer);
-        Assert.Equal(11, constructed.TypeId);
+        Assert.Equal(11, constructed.TypeId.Value);
         Assert.Equal(10, constructed.BaseTypeId);
         Assert.Equal(32, constructed.ObjectSize);
         Assert.Equal([16, 24], constructed.ReferenceOffsets);
         Assert.Equal([10, 11], constructed.AssignableTypeIds);
         Assert.Equal(constructedFinalizer, constructed.Finalizer);
         Assert.Equal(valueType, valueDescriptor.Type);
-        Assert.Equal(12, valueDescriptor.TypeId);
+        Assert.Equal(12, valueDescriptor.TypeId.Value);
         Assert.Equal(8, valueDescriptor.Size);
         Assert.Equal(4, valueDescriptor.BoxedPayloadOffset);
         Assert.Equal([0], valueDescriptor.ReferenceOffsets);
@@ -918,25 +919,25 @@ public sealed class CoreModelTests
             CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference))
             .ContainsReferences);
         Assert.Equal(7, layout.GetFieldLayout(fieldInstance).Offset);
-        Assert.Equal(11, layout.GetStaticFieldLayout(fieldInstance).Address);
-        Assert.Equal(1, layout.GetObjectLayout(constructed).TypeId);
-        Assert.Equal(3, layout.TypeTypeId);
+        Assert.Equal(11, layout.GetStaticFieldLayout(fieldInstance).Address.Value);
+        Assert.Equal(1, layout.GetObjectLayout(constructed).TypeId.Value);
+        Assert.Equal(3, layout.TypeTypeId.Value);
         Assert.Equal(-1, layout.DelegateTargetOffset);
         Assert.Equal(-1, layout.DelegateMethodIdOffset);
         Assert.Equal(-1, layout.DelegateInvocationListOffset);
         Assert.Equal(-1, layout.DelegateInvocationCountOffset);
         var staticDataLayout = (IStaticDataLayout)layout;
-        Assert.Equal(0, staticDataLayout.TypeTableAddress);
+        Assert.Equal(0, staticDataLayout.TypeTableAddress.Value);
         // A layout without static Type objects has none to name.
         Assert.False(staticDataLayout.TypeObjectAddresses.TryGetValue("Program::Point", out _));
         Assert.Empty(staticDataLayout.TypeObjectRuns);
-        Assert.Equal(0, staticDataLayout.TypeObjectCacheAddress);
+        Assert.Equal(0, staticDataLayout.TypeObjectCacheAddress.Value);
         // Nor a shared arrays' cast table.
         Assert.Equal(0, staticDataLayout.SharedArrayTargetsAddress);
         Assert.Equal(0, staticDataLayout.SharedArrayTargetCount);
         // Nor static strings.
-        Assert.Equal(0, staticDataLayout.StringLiteralsStart);
-        Assert.Equal(0, staticDataLayout.StringLiteralsEnd);
+        Assert.Equal(0, staticDataLayout.StringLiteralsStart.Value);
+        Assert.Equal(0, staticDataLayout.StringLiteralsEnd.Value);
         // Nor memory that only the runtime's setup reads.
         Assert.Empty(staticDataLayout.SetupOnlyMemory);
         Assert.Empty(layout.ConstructedTypeDescriptors);
@@ -1087,20 +1088,20 @@ public sealed class CoreModelTests
     {
         var objectLayout = new ObjectLayout(2, 12, [8]);
         var data = new DataSegment(8, [1, 2, 3]);
-        Assert.Equal(2, objectLayout.TypeId);
+        Assert.Equal(2, objectLayout.TypeId.Value);
         Assert.Equal(12, objectLayout.Size);
         Assert.Equal(8, Assert.Single(objectLayout.ReferenceOffsets));
         var descriptor = new TypeDescriptorLayout(TypeKey, 2, 1, 12, [8], null);
         Assert.Equal(TypeKey, descriptor.Type);
-        Assert.Equal(2, descriptor.TypeId);
+        Assert.Equal(2, descriptor.TypeId.Value);
         Assert.Equal(1, descriptor.BaseTypeId);
         Assert.Equal(12, descriptor.ObjectSize);
         Assert.Equal([8], descriptor.ReferenceOffsets);
         Assert.Empty(descriptor.AssignableTypeIds);
         Assert.Equal(8, new FieldLayout(8).Offset);
-        Assert.Equal(16, new StaticFieldLayout(16).Address);
+        Assert.Equal(16, new StaticFieldLayout(16).Address.Value);
         var stringLayout = new StringLayout(20, 4, 8);
-        Assert.Equal(20, stringLayout.Address);
+        Assert.Equal(20, stringLayout.Address.Value);
         Assert.Equal(4, stringLayout.Length);
         Assert.Equal(8, stringLayout.DataOffset);
         Assert.Equal(8, data.Address);
@@ -1148,13 +1149,13 @@ public sealed class CoreModelTests
         public StaticFieldLayout GetStaticFieldLayout(FieldInstanceModel field) => new(11);
         public StaticFieldLayout GetStaticFieldLayout(EntityKey field) => new(11);
         public StringLayout GetStringLayout(string value) => new(0, value.Length, 8);
-        public int StringTypeId => 2;
-        public int TypeTypeId => 3;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 2);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 3);
         public int DelegateTargetOffset => -1;
         public int DelegateMethodIdOffset => -1;
         public int DelegateInvocationListOffset => -1;
         public int DelegateInvocationCountOffset => -1;
-        public int GetExceptionObject(ManagedExceptionKind kind) => 0;
+        public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 0);
         public int StringLengthOffset => 4;
         public int StringDataOffset => 8;
         public int ArrayLengthOffset => 4;

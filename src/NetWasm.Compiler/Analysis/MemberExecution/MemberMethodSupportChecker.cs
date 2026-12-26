@@ -12,7 +12,7 @@ internal sealed class MemberMethodSupportChecker(
     IDelegateTypeRecognizer delegateTypes,
     ISupportedParameterChecker parameters,
     IConstructibleTypeChecker constructibles,
-    ISupportedOwnerChecker owners,
+    ISupportedReceiverChecker receivers,
     ISupportedResultChecker results) : IMemberMethodSupportChecker
 {
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
@@ -23,7 +23,7 @@ internal sealed class MemberMethodSupportChecker(
         throw new ArgumentNullException(nameof(parameters));
     private readonly IConstructibleTypeChecker _constructibles = constructibles ??
         throw new ArgumentNullException(nameof(constructibles));
-    private readonly ISupportedOwnerChecker _owners = owners ?? throw new ArgumentNullException(nameof(owners));
+    private readonly ISupportedReceiverChecker _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
     private readonly ISupportedResultChecker _results = results ?? throw new ArgumentNullException(nameof(results));
 
     public bool Check(MethodInstanceModel method)
@@ -42,7 +42,7 @@ internal sealed class MemberMethodSupportChecker(
             return _constructibles.Check(method.DeclaringType);
         }
         return (!definition.IsAbstract || definition.IsVirtual) &&
-            (definition.IsStatic || _owners.Check(method.DeclaringType)) &&
+            (definition.IsStatic || _receivers.Check(method.DeclaringType)) &&
             (method.Signature.ReturnSignatureType.StackKind == CliValueKind.Void ||
                 _results.Check(method.Signature.ReturnSignatureType));
     }

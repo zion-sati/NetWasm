@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -30,7 +31,7 @@ internal sealed class EnumIsDefinedEmitter(
         var enumType = request.Method.MethodArguments[0];
         var entry = metadata.EnumMetadata
             .SingleOrDefault(candidate => candidate.EnumType.Equals(enumType));
-        if (entry.TypeId == 0)
+        if (entry.TypeId.IsNone)
             throw new InvalidOperationException($"enum metadata is unavailable for '{enumType.CanonicalName}'");
 
         var storageKind = entry.UnderlyingType.StackKind;
@@ -70,7 +71,7 @@ internal sealed class EnumIsDefinedEmitter(
         WriteI32(code, 0);
         Set(code, result);
         // The enum type's id picks its metadata, searched among the enums the program describes.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var entry in metadata.EnumMetadata)
         {
             var underlying = types.GetTypeDefinition(entry.Type).EnumUnderlyingType;
@@ -95,7 +96,7 @@ internal sealed class EnumIsDefinedEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private static void WriteI32(IWasmInstructionWriter code, int value) => code.Write(

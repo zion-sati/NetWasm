@@ -20,6 +20,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 
 public sealed class RunningModulePlacerTests
 {
+    private static readonly ProgramTypeNames Names = new(default, []);
     private static readonly RuntimeImportSelection Imports = new(WasmModuleProfile.CoreApplication, false);
     private static readonly RunningDataChanges Data = new([new(8, [1])], [new(12, [2])]);
     private static readonly PatchContent Taken = new([3, 10], []);
@@ -50,6 +51,7 @@ public sealed class RunningModulePlacerTests
         Assert.Equal(new Dictionary<string, int> { ["a"] = 0, ["gone"] = 1, ["c"] = 3, ["b"] = 12, ["d"] = 13 },
             placed.Emission.Parts!.Functions.OrderBy(static pair => pair.Value).ToDictionary());
         Assert.Equal([3], placed.Emission.Parts.StartFunctions);
+        Assert.Equal([13], placed.Emission.Parts.EntryFunctions);
         Assert.Equal([3], placed.Emission.Parts.RuntimeDispatchers);
         Assert.Equal([9, 9], placed.Emission.Module);
         Assert.Equal(14, placed.Emission.FunctionCount);
@@ -114,7 +116,7 @@ public sealed class RunningModulePlacerTests
         var emission = Emission(("a", 0));
         var factory = Factory();
 
-        var placed = Assert.IsType<StartingModulePlacer>(factory.Create(null)).Place(emission, EmissionFixtures.Layouts(), null);
+        var placed = Assert.IsType<StartingModulePlacer>(factory.Create(null)).Place(emission, EmissionFixtures.Layouts(), null, null);
 
         Assert.Equal(new(emission), placed);
         Assert.IsType<RunningModulePlacer>(factory.Create(Running));
@@ -140,9 +142,9 @@ public sealed class RunningModulePlacerTests
         Assert.Throws<ArgumentNullException>("layouts", () => new ModulePlacerFactory(interfaces, data, modules, null!, relocator, patches));
         Assert.Throws<ArgumentNullException>("units", () => new ModulePlacerFactory(interfaces, data, modules, layouts, null!, patches));
         Assert.Throws<ArgumentNullException>("patches", () => new ModulePlacerFactory(interfaces, data, modules, layouts, relocator, null!));
-        Assert.Throws<ArgumentNullException>("emission", () => placer.Place(null!, EmissionFixtures.Layouts(), units));
-        Assert.Throws<ArgumentNullException>("layouts", () => placer.Place(Emission(("a", 0)), null!, units));
-        Assert.Throws<ArgumentNullException>("units", () => placer.Place(Emission(("a", 0)), EmissionFixtures.Layouts(), null));
+        Assert.Throws<ArgumentNullException>("emission", () => placer.Place(null!, EmissionFixtures.Layouts(), units, null));
+        Assert.Throws<ArgumentNullException>("layouts", () => placer.Place(Emission(("a", 0)), null!, units, null));
+        Assert.Throws<ArgumentNullException>("units", () => placer.Place(Emission(("a", 0)), EmissionFixtures.Layouts(), null, null));
     }
 
     private PlacedModule Place(WasmModuleEmissionResult emission, (int Index, int Running)? given = null, ManagedLayoutSnapshot? layouts = null,
@@ -155,7 +157,7 @@ public sealed class RunningModulePlacerTests
             {
                 RunningIndices = given is { } known ? ImmutableDictionary<int, int>.Empty.Add(known.Index, known.Running) : [],
             },
-        }, layouts ?? EmissionFixtures.Layouts(), units);
+        }, layouts ?? EmissionFixtures.Layouts(), units, Names);
     }
 
     private ModulePlacerFactory Factory()
@@ -182,6 +184,7 @@ public sealed class RunningModulePlacerTests
         {
             _planned.Add(arguments);
             Assert.Equal(Imports, arguments[4]);
+            Assert.Same(Names, arguments[6]);
             return _patch;
         }));
 
@@ -189,7 +192,7 @@ public sealed class RunningModulePlacerTests
     private static WasmModuleEmissionResult Emission(params (string Name, int Index)[] functions) => new([4], 100)
     {
         FunctionCount = functions.Length,
-        Parts = new(functions.ToImmutableDictionary(static function => function.Name, static function => function.Index), [], [], 50) { StartFunctions = [0], RuntimeDispatchers = [0] },
+        Parts = new(functions.ToImmutableDictionary(static function => function.Name, static function => function.Index), [], [], 50) { StartFunctions = [0], EntryFunctions = [functions.Length - 1], RuntimeDispatchers = [0] },
     };
 
     private static ManagedLayoutSnapshot Layouts(int types)

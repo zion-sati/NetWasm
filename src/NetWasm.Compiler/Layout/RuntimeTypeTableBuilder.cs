@@ -64,20 +64,20 @@ internal sealed class RuntimeTypeTableBuilder(
         var registrations = new Dictionary<int, Registration>();
         foreach (var descriptor in _state.TypeDescriptors)
         {
-            Register(descriptor.TypeId, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
+            Register(descriptor.TypeId.Value, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
                 descriptor.AssignableTypeIds, descriptor.Finalizer is not null, descriptor.IsInterface));
         }
         foreach (var descriptor in _state.ConstructedTypeDescriptors)
         {
-            Register(descriptor.TypeId, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
+            Register(descriptor.TypeId.Value, new(descriptor.BaseTypeId, descriptor.ObjectSize, descriptor.ReferenceOffsets,
                 descriptor.AssignableTypeIds, descriptor.Finalizer is not null, descriptor.IsInterface));
         }
         // Metadata-only identities can become Type objects but are never allocated.
         foreach (var descriptor in _state.MetadataTypeDescriptors)
         {
-            Register(descriptor.TypeId, new(0, 0, [], [], false, false));
+            Register(descriptor.TypeId.Value, new(0, 0, [], [], false, false));
         }
-        var values = _state.ValueTypeDescriptors.ToDictionary(descriptor => descriptor.TypeId);
+        var values = _state.ValueTypeDescriptors.ToDictionary(descriptor => descriptor.TypeId.Value);
         var types = _state.PendingTypeFacts.ToDictionary(facts => facts.TypeId);
         var ids = _state.PendingTypeFacts.ToDictionary(facts => facts.Identity.CanonicalName, facts => facts.TypeId,
             StringComparer.Ordinal);

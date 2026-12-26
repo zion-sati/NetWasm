@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Numerics;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Encoding;
 using System;
 using System.Collections.Immutable;
@@ -100,13 +101,13 @@ internal sealed class TypeMaterializationEmitter(
     }
 
     // The type ids of the shared arrays the program allocates, and the function of their GetType, or null.
-    private (ImmutableArray<int> TypeIds, int TypeOf)? SharedArrayTypes(
+    private (ImmutableArray<ProgramNumber> TypeIds, int TypeOf)? SharedArrayTypes(
         SharedArrayPlan? plan, IFunctionIndexResolver functionIndices)
     {
         if (plan is null) return null;
         var ids = plan.Types
-            .Select(type => typeLayouts.GetObjectLayout(type, out var layout) ? layout.TypeId : 0)
-            .Where(id => id != 0)
+            .Select(type => typeLayouts.GetObjectLayout(type, out var layout) ? layout.TypeId : default)
+            .Where(id => !id.IsNone)
             .ToImmutableArray();
         return ids.IsEmpty ? null : (ids, functionIndices.Resolve(plan.TypeOf));
     }
@@ -117,7 +118,7 @@ internal sealed class TypeMaterializationEmitter(
         IWasmInstructionWriter code)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (staticData.TypeTableAddress <= 0)
+        if (staticData.TypeTableAddress.IsNone)
         {
             throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.RuntimeContract,
@@ -137,7 +138,7 @@ internal sealed class TypeMaterializationEmitter(
         InstructionEmissionRequest request, IWasmInstructionWriter code,
         bool readObjectHeader,
         CliTypeIdentity? constrainedType = null,
-        (ImmutableArray<int> TypeIds, int TypeOf)? sharedArrays = null)
+        (ImmutableArray<ProgramNumber> TypeIds, int TypeOf)? sharedArrays = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         Materialize(
@@ -155,17 +156,14 @@ internal sealed class TypeMaterializationEmitter(
         MethodEmissionContext context,
         bool readObjectHeader,
         CliTypeIdentity? constrainedType,
-        (ImmutableArray<int> TypeIds, int TypeOf)? sharedArrays)
+        (ImmutableArray<ProgramNumber> TypeIds, int TypeOf)? sharedArrays)
     {
         var slot = stack.Count - 1;
         var typeIdLocal = GetStackLocal(context, slot, CliValueKind.I4);
         var typeLocal = GetStackLocal(context, slot, CliValueKind.ManagedReference);
         if (constrainedType is { IsValueType: true })
         {
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(
-                    typeLayouts.GetObjectLayout(constrainedType).TypeId)));
+            code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(constrainedType).TypeId, wide: false));
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.LocalSet,
                 WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
@@ -198,7 +196,7 @@ internal sealed class TypeMaterializationEmitter(
                 for (var index = 0; index < shared.TypeIds.Length; index++)
                 {
                     code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)id)));
-                    code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(shared.TypeIds[index])));
+                    code.Write(WasmInstruction.Constant(shared.TypeIds[index], wide: false));
                     code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
                     if (index != 0) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Or));
                 }
@@ -233,7 +231,7 @@ internal sealed class TypeMaterializationEmitter(
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         // The type id and the Type object can share the slot's local, so the
         // cached object stays in the object temporary until the id is no longer needed.
-        var cached = readObjectHeader && staticData.TypeObjectCacheAddress != 0;
+        var cached = readObjectHeader && !staticData.TypeObjectCacheAddress.IsNone;
         var cachedLocal = context.ObjectTemporary;
         if (cached)
         {
@@ -243,7 +241,7 @@ internal sealed class TypeMaterializationEmitter(
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(typeIdLocal))));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(typeLayouts.TypeTypeId)));
+        code.Write(WasmInstruction.Constant(typeLayouts.TypeTypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.GetTypeObject)))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(typeLocal))));
         EmitAllocationFailureCheck(code, typeLocal, context.ManagedThrowFunction);

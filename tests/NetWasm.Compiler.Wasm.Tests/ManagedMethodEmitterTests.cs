@@ -1,28 +1,29 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
-using System;
 using System.Collections.Immutable;
-using NetWasm.Compiler.ControlFlow;
+using System;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 using NetWasm.Compiler.ControlFlow.Structured;
-using NetWasm.Compiler.ComponentModel.Optimization;
-using NetWasm.Compiler.Core;
+using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
-using NetWasm.Compiler.Wasm.Emission;
-using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
-using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
-using NetWasm.Compiler.Wasm.Units;
-using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
-using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
-using NetWasm.Compiler.Wasm.Emission.Methods;
-using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
-using NetWasm.Compiler.Wasm.Emission.StructResults;
-using NetWasm.Compiler.Wasm.Emission.Planning;
-using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
+using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
+using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
+using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -55,7 +56,7 @@ public sealed class ManagedMethodEmitterTests
         var emitter = ThroughContract(CreateEmitter(program, new RecordingValueFramePlanner(layout), placement, frameEntry));
         MethodEmissionContext? bodyContext = null;
 
-        emitter.Emit(method, new("Tests.Caller"), structured, new(EntryKey, [], []), null, 0, default,
+        emitter.Emit(method, new("Tests.Caller"), structured, new(EntryKey, [], []), null, default, default,
             (code, _, context) =>
             {
                 bodyContext = context;
@@ -91,10 +92,10 @@ public sealed class ManagedMethodEmitterTests
         var structured = Structure(program, method,
             I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
             I(1, CilOperation.Return));
-        var plan = MemberExecutionPlan.Empty with { MethodInvokers = [EntryKey] };
+        var plan = MemberExecutionReads.Of(MemberExecutionPlan.Empty with { MethodInvokers = [EntryKey] });
         var expectedLayout = new ValueFrameLayout(32, [], [], [], [])
         {
-            MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(7, 8),
+            MemberScratchOffsets = ImmutableDictionary<int, int>.Empty.Add(7, 8),
         };
         var valueFrames = new RecordingValueFramePlanner(expectedLayout);
         var emitter = ThroughContract(CreateEmitter(program, valueFrames));
@@ -106,7 +107,7 @@ public sealed class ManagedMethodEmitterTests
             structured,
             new MethodRootMap(EntryKey, [], []),
             null,
-            0,
+            default,
             new RuntimeImportSelection(WasmModuleProfile.CoreApplication,
                 IncludeTerminalExceptionReporter: true),
             (code, _, context) =>
@@ -120,7 +121,7 @@ public sealed class ManagedMethodEmitterTests
         Assert.Equal(structured, valueFrames.Method);
         Assert.NotNull(emittedContext);
         Assert.Equal(expectedLayout, emittedContext.ValueLayout);
-        Assert.Equal(8, emittedContext.ValueLayout.MemberResultOffsets[7]);
+        Assert.Equal(8, emittedContext.ValueLayout.MemberScratchOffsets[7]);
         Assert.Equal(32, emittedContext.ValueLayout.Size);
         Assert.NotEmpty(emission.Body);
     }
@@ -372,8 +373,9 @@ public sealed class ManagedMethodEmitterTests
             ExceptionGroupShapes.Enumerator(),
             frameEntry,
             new GeneratedFunctionWriterFactory(),
-            new InstructionCountingWriterFactory(), branchFrames ?? TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
+            new InstructionCountingWriterFactory(new NoIntegerConstantLog()), branchFrames ?? TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
             new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+            new ArrayLoopEntrySnapshotPlanner(new HeldArraySnapshotFinder(NetWasm.Compiler.Wasm.Emission.CallLifetimes.CallingInstructionClassifier.Instance)),
             new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
             new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
             new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
@@ -419,13 +421,13 @@ public sealed class ManagedMethodEmitterTests
 
     private sealed class RecordingValueFramePlanner(ValueFrameLayout result) : IValueFrameLayoutPlanner
     {
-        public MemberExecutionPlan? MemberExecution { get; private set; }
+        public MemberExecutionReads? MemberExecution { get; private set; }
         public StructuredMethod? Method { get; private set; }
 
         public ValueFrameLayout Create(
             StructuredMethod method,
-            NativeImportPlan? nativeImports = null,
-            MemberExecutionPlan? memberExecution = null,
+            NativeImportLookups? nativeImports = null,
+            MemberExecutionReads? memberExecution = null,
             ManagedByRefMethodEffects? byRefEffects = null,
             NetWasm.Compiler.Wasm.Emission.AddressTakenValues.AddressTakenScalarPromotionPlan?
                 addressTakenScalarPromotions = null,
@@ -458,7 +460,7 @@ public sealed class ManagedMethodEmitterTests
                 structured,
                 rootMap,
                 methodInstance,
-                0,
+                default,
                 new RuntimeImportSelection(
                     WasmModuleProfile.CoreApplication,
                     IncludeTerminalExceptionReporter: true),

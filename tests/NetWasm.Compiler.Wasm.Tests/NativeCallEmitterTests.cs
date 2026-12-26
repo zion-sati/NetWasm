@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
@@ -393,7 +394,7 @@ public sealed class NativeCallEmitterTests
         }
         else
             Assert.Equal([CliValueKind.I4], instruction.Stack);
-        Assert.Same(plan, instruction.Target.NativeImports.ByMethod[method.Definition.Key].Abi);
+        Assert.Same(plan, instruction.Target.Plans.NativeImports.ByMethod[method.Definition.Key].Abi);
         Assert.Same(method, indices.LastMethod);
         Assert.Equal(method.Definition.DeclaringType, initialization.Request!.TypeDefinition);
         Assert.Equal(method.DeclaringType, initialization.Request.DeclaringType);
@@ -567,11 +568,11 @@ public sealed class NativeCallEmitterTests
     private static InstructionEmissionRequest Publish(InstructionEmissionRequest instruction,
         MethodInstanceModel method, NativeAbiPlan plan) => instruction with
         {
-            Target = instruction.Target with
+            Target = instruction.Target.With(new()
             {
                 NativeImports = new([new(method, plan, new(RuntimeAbi.RuntimeModule, plan.Import.EntryPoint,
                 new(plan.Signature.ParameterTypes, plan.Signature.ReturnType)))]),
-            },
+            }),
         };
 
     private sealed class RecordingExceptions : IImplicitExceptionEmitter
@@ -593,6 +594,8 @@ public sealed class NativeCallEmitterTests
     private sealed class RecordingIndices(CompilerException? error = null) : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

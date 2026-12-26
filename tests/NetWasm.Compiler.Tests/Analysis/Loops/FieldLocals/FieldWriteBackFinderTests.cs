@@ -60,7 +60,7 @@ public sealed class FieldWriteBackFinderTests
     private static LoopField Field(LoopFieldMethod method, RoslynLoop loop) => Held(method, loop)[0];
 
     private static ImmutableArray<LoopField> Held(LoopFieldMethod method, RoslynLoop loop) =>
-        new LoopFieldFinder(Paths, new AccessedFieldReader(Fields), new SkippableLoopInstructionFinder(new LoopExitFinder()),
+        new LoopFieldFinder(Paths, new AccessedFieldReader(Fields), new RareLoopInstructionFinder(new SkippableLoopInstructionFinder(new LoopExitFinder())),
             new CaughtInstructionFinder(), new EveryStore()).Find(method, loop);
 
     // count++, in instructions 3 to 8 where it starts the loop.

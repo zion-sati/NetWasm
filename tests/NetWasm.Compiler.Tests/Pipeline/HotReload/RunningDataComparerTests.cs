@@ -40,12 +40,17 @@ public sealed class RunningDataComparerTests
         Assert.Empty(changes.Patch);
     }
 
-    // The module starts a field at its value, but in the running program it holds what the program stored.
-    [Fact]
-    public void WhatTheProgramStoresStaysInThePatchedProgram()
+    // The module starts a field at its value, but in the running program it holds what the program stored. What the program
+    // knows of its files is of the build it started from, as the files its host gives it are.
+    [Theory]
+    [InlineData((int)StaticDataKind.StaticField)]
+    [InlineData((int)StaticDataKind.SidecarDescriptor)]
+    public void WhatIsTheRunningProgramsOwnStaysInIt(int kind)
     {
-        var changes = Compare([new(4, [7]), new(8, [8])], [KeyValuePair.Create(Field, new StaticDataPlacement(4, 4)),
-            KeyValuePair.Create(Descriptor, new StaticDataPlacement(8, 4))], (Field, 4), (Descriptor, 8));
+        var own = new StaticDataKey((StaticDataKind)kind, "");
+
+        var changes = Compare([new(4, [7]), new(8, [8])], [KeyValuePair.Create(own, new StaticDataPlacement(4, 4)),
+            KeyValuePair.Create(Descriptor, new StaticDataPlacement(8, 4))], (own, 4), (Descriptor, 8));
 
         Assert.Equal([4, 8], changes.Module.Select(static segment => segment.Address));
         Assert.Equal([8], changes.Patch.Select(static segment => segment.Address));

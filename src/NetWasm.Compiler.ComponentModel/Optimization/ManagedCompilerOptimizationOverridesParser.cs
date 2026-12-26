@@ -171,6 +171,14 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             ["Enabled"] = ManagedConditionalLoopVectorization.Enabled,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    private static readonly FrozenDictionary<string, ManagedUntakenBranchElimination> UntakenBranchEliminationValues =
+        new Dictionary<string, ManagedUntakenBranchElimination>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedUntakenBranchElimination.Auto,
+            ["Disabled"] = ManagedUntakenBranchElimination.Disabled,
+            ["Enabled"] = ManagedUntakenBranchElimination.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
     private static readonly FrozenDictionary<string, ManagedStartupSnapshot> StartupSnapshotValues =
         new Dictionary<string, ManagedStartupSnapshot>(StringComparer.Ordinal)
         {
@@ -455,6 +463,7 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
         string? constantMathFolding = null,
         string? startupSnapshot = null,
         string? conditionalLoopVectorization = null,
+        string? untakenBranchElimination = null,
         string? checkedMode = null)
     {
         var fieldHoisting = ParseFieldHoisting(loopInvariantFieldHoisting);
@@ -639,6 +648,10 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             conditionalLoopVectorization ?? "Auto", out var conditionalLoopsParsed)
             ? conditionalLoopsParsed
             : throw ComponentException.Invalid("Managed conditional loop vectorization must be Auto, Disabled or Enabled.");
+        var untakenBranchesValue = UntakenBranchEliminationValues.TryGetValue(
+            untakenBranchElimination ?? "Auto", out var untakenBranchesParsed)
+            ? untakenBranchesParsed
+            : throw ComponentException.Invalid("Managed untaken branch elimination must be Auto, Disabled or Enabled.");
         var checkedModeValue = checkedMode switch
         {
             null or "Disabled" => ManagedCheckedMode.Disabled,
@@ -692,6 +705,7 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                constantMathValue == ManagedConstantMathFolding.Auto &&
                startupSnapshotValue == ManagedStartupSnapshot.Auto &&
                conditionalLoopsValue == ManagedConditionalLoopVectorization.Auto &&
+               untakenBranchesValue == ManagedUntakenBranchElimination.Auto &&
                checkedModeValue == ManagedCheckedMode.Disabled
             ? null
             : new(
@@ -741,6 +755,7 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                 ConstantMathFolding: constantMathValue,
                 StartupSnapshot: startupSnapshotValue,
                 ConditionalLoopVectorization: conditionalLoopsValue,
+                UntakenBranchElimination: untakenBranchesValue,
                 CheckedMode: checkedModeValue);
     }
 

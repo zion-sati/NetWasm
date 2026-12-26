@@ -61,7 +61,7 @@ internal sealed class TypeObjectDataBuilder(
         foreach (var (name, typeId) in subjects.OrderBy(static subject => subject.Name, StringComparer.Ordinal))
         {
             var bytes = new byte[size];
-            BinaryPrimitives.WriteInt32LittleEndian(bytes, facade.TypeId);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, facade.TypeId.Value);
             BinaryPrimitives.WriteInt32LittleEndian(
                 bytes.AsSpan(_target.ObjectHeaderSize),
                 typeId);

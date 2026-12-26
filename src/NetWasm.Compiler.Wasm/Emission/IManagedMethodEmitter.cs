@@ -6,6 +6,7 @@ using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -24,11 +25,11 @@ internal interface IManagedMethodEmitter
         StructuredMethod structured,
         MethodRootMap rootMap,
         MethodInstanceModel? methodInstance,
-        int stackTraceMethodId,
+        TracedMethod stackTraceMethod,
         RuntimeImportSelection runtimeImportSelection,
         Action<IWasmInstructionWriter, StructuredMethod, MethodEmissionContext> emitBody,
-        NativeImportPlan? nativeImports = null,
-        MemberExecutionPlan? memberExecution = null,
+        NativeImportLookups? nativeImports = null,
+        MemberExecutionReads? memberExecution = null,
         ManagedByRefMethodEffects? byRefEffects = null,
         AddressTakenScalarPromotionPlan? addressTakenScalarPromotions = null,
         AddressTakenAggregatePromotionPlan? addressTakenAggregatePromotions = null,
@@ -44,5 +45,6 @@ internal interface IManagedMethodEmitter
         bool inlineSmallBlocks = false,
         bool inlineArrayData = false,
         bool conditionalAllocationRoots = false,
-        bool reachesFilters = true);
+        bool reachesFilters = true,
+        bool createsBoundedArrays = true);
 }

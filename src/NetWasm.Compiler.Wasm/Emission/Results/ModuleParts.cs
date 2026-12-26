@@ -22,6 +22,10 @@ internal sealed record ModuleParts(
     // The functions that ready a program as it starts, which a program that runs is past.
     public ImmutableHashSet<int> StartFunctions { get; init; } = [];
 
+    // The functions that say how a program starts: its entry, in the form of its Main, and the one that runs its module
+    // initializers. What an edit adds to one should have run before the program did.
+    public ImmutableHashSet<int> EntryFunctions { get; init; } = [];
+
     // The functions the runtime calls for an exception filter or a finalizer. Each has a case for every one the program has.
     public ImmutableHashSet<int> RuntimeDispatchers { get; init; } = [];
 

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -48,11 +49,11 @@ public sealed class ModuleDataPlannerTests
             false);
 
         Assert.Equal(256, plan.StaticInitializerGuards[
-            StaticInitializerGuard.KeyFor(earlier)].Address);
+            StaticInitializerGuard.KeyFor(earlier)].Address.Value);
         Assert.Equal(260, plan.StaticInitializerGuards[
-            StaticInitializerGuard.KeyFor(later)].Address);
-        Assert.Equal(264, plan.StaticInitializerGuards["a-generic"].Address);
-        Assert.Equal(268, plan.StaticInitializerGuards["z-generic"].Address);
+            StaticInitializerGuard.KeyFor(later)].Address.Value);
+        Assert.Equal(264, plan.StaticInitializerGuards["a-generic"].Address.Value);
+        Assert.Equal(268, plan.StaticInitializerGuards["z-generic"].Address.Value);
         Assert.Equal(272, plan.StaticDataEnd);
         Assert.Equal([256, 260, 264, 268],
             plan.DataSegments.Select(segment => segment.Address));
@@ -318,8 +319,8 @@ public sealed class ModuleDataPlannerTests
     private sealed class ClosedCatchLayouts(CliTypeIdentity first, CliTypeIdentity second) : ITypeLayoutProvider
     {
         internal int Calls;
-        public int StringTypeId => throw new NotSupportedException();
-        public int TypeTypeId => throw new NotSupportedException();
+        public ProgramNumber StringTypeId => throw new NotSupportedException();
+        public ProgramNumber TypeTypeId => throw new NotSupportedException();
         public ObjectLayout GetObjectLayout(EntityKey type) => throw new NotSupportedException();
         public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout) =>
             throw new NotSupportedException();

@@ -21,8 +21,11 @@ internal sealed class RuntimeInitializerFunctionAppender(
     private readonly IStartupSnapshotFunctionEmitter _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
     private readonly IRuntimeImportResolver _runtimeImports = runtimeImports ?? throw new ArgumentNullException(nameof(runtimeImports));
 
-    // Whether the function of that name only runs as a program starts.
-    internal static bool IsStartFunction(string name) => name is StateInitializer or EntryInitializer;
+    // Whether the function of that name only readies the runtime as a program starts.
+    internal static bool IsStartFunction(string name) => name == StateInitializer;
+
+    // Whether the function of that name runs the program's module initializers.
+    internal static bool RunsModuleInitializers(string name) => name == EntryInitializer;
 
     public RuntimeInitializationPlan Append(IList<WasmFunctionDefinition> functions, int importCount, RuntimeInitializationPlan plan)
     {

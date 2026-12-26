@@ -39,17 +39,17 @@ public sealed class NetWasmWriteDeploymentTaskTests
         task.DeploymentKind = kind;
         task.Artifacts[0].SetMetadata("SchemaVersion", "3");
         task.RuntimeFeatures = [new TaskItem("threads")];
-        task.RequiredImportModules = [new TaskItem("wasi:cli/run")];
-        task.RequiredImports = [Function("wasi:cli/run", "run", "[\"i32\"]", "[]")];
+        task.RequiredImportModules = [new TaskItem("wasi:cli/run@0.3.2")];
+        task.RequiredImports = [Function("wasi:cli/run@0.3.2", "run", "[\"i32\"]", "[]")];
 
         Assert.False(task.Execute());
 
         Assert.Equal(expected, writer.Request!.DeploymentKind);
         Assert.Equal(3, Assert.Single(writer.Request.Artifacts).SchemaVersion);
         Assert.Equal(["threads"], writer.Request.RuntimeFeatures.ToArray());
-        Assert.Equal(["wasi:cli/run"], writer.Request.RequiredImportModules.ToArray());
+        Assert.Equal(["wasi:cli/run@0.3.2"], writer.Request.RequiredImportModules.ToArray());
         var function = Assert.Single(writer.Request.RequiredImports);
-        Assert.Equal(("wasi:cli/run", "run"), (function.Interface, function.Name));
+        Assert.Equal(("wasi:cli/run@0.3.2", "run"), (function.Interface, function.Name));
         Assert.Equal(["i32"], function.Parameters.ToArray());
         Assert.Contains("writer failed", Assert.Single(((RecordingBuildEngine)task.BuildEngine).Errors), StringComparison.Ordinal);
     }
@@ -71,6 +71,19 @@ public sealed class NetWasmWriteDeploymentTaskTests
         Assert.StartsWith("NWSDK043: ", error, StringComparison.Ordinal);
         Assert.Contains(message, error, StringComparison.Ordinal);
         Assert.Empty(task.PublishedFiles);
+    }
+
+    [Fact]
+    public void AnImportWithoutAVersionIsNamed()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var task = CreateTask(directory.Path, new NetWasmWriteDeploymentTask());
+        task.RequiredImportModules = [new TaskItem("example:reports/notifications")];
+
+        Assert.False(task.Execute());
+
+        Assert.StartsWith("NWSDK043: The program imports from 'example:reports/notifications', which has no version",
+            Assert.Single(((RecordingBuildEngine)task.BuildEngine).Errors), StringComparison.Ordinal);
     }
 
     [Fact]

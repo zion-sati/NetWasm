@@ -5,12 +5,20 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 
 // The keys Low through High, which one case serves.
-internal readonly record struct KeyRange(long Low, long High);
+internal readonly record struct KeyRange(DispatchKey Low, DispatchKey High)
+{
+    public KeyRange(DispatchKey key)
+        : this(key, key)
+    {
+    }
+}
 
 // A choice among cases by a key a local holds: a type id, a function's address, a descriptor's or an enum value. Keys
 // compare unsigned, so ranges are disjoint and ordered by their keys as unsigned values; a narrow key's constants are its
@@ -36,24 +44,7 @@ internal sealed class KeyedDispatch(
     // Writes the key where no local holds it, as an object's type id read from its header; each test reads it again.
     public Action<IWasmInstructionWriter>? LoadKey { get; init; }
 
-    // Whether the key is one of the given keys: one case, for the runs of consecutive keys, and the fallback for the
-    // rest. LoadKey, when given, writes the key where no local holds it.
-    public static KeyedDispatch Membership(int keyLocal, IEnumerable<int> keys, Action whenIn, Action whenOut,
-        Action<IWasmInstructionWriter>? loadKey = null)
-    {
-        ArgumentNullException.ThrowIfNull(keys);
-        var ranges = new List<KeyRange>();
-        foreach (var key in keys.Select(key => (long)unchecked((uint)key)).Distinct().Order())
-        {
-            if (ranges.Count != 0 && ranges[^1].High + 1 == key)
-                ranges[^1] = ranges[^1] with { High = key };
-            else
-                ranges.Add(new(key, key));
-        }
-        return new(keyLocal, wide: false, [.. ranges], _ => whenIn(), whenOut) { LoadKey = loadKey };
-    }
-
-    // A case per key, as a test of each key in turn writes them: ordered by key, and a repeated key's first case, which
+    // A case per constant, as a test of each in turn writes them: ordered by key, and a repeated key's first case, which
     // a test in turn reaches first, kept.
     public static KeyedDispatch Of(int keyLocal, bool wide, IEnumerable<(long Key, Action Emit)> cases, Action fallback)
     {
@@ -63,7 +54,7 @@ internal sealed class KeyedDispatch(
             .DistinctBy(item => item.Key)
             .OrderBy(item => unchecked((ulong)item.Key))
             .ToArray();
-        return new(keyLocal, wide, [.. ordered.Select(item => new KeyRange(item.Key, item.Key))],
+        return new(keyLocal, wide, [.. ordered.Select(item => new KeyRange(item.Key))],
             index => ordered[index].Emit(), fallback);
     }
 }
@@ -71,14 +62,45 @@ internal sealed class KeyedDispatch(
 internal interface IKeyedDispatchEmitter
 {
     void Emit(IWasmInstructionWriter code, KeyedDispatch dispatch);
+
+    void Emit(IWasmInstructionWriter code, NumberedDispatch dispatch);
+
+    void Emit(IWasmInstructionWriter code, NumberMembership membership);
 }
 
 // A few ranges are tested in turn. More are searched, halving them at each branch, so a key takes a branch per halving
 // and one range test, and the code nests as deep as the halvings: a test of each range in turn nests an if per range,
 // which grows with the program and runs past the stack of a tool that recurses on each nested if.
-internal sealed class KeyedDispatchEmitter : IKeyedDispatchEmitter
+internal sealed class KeyedDispatchEmitter(IProgramNumberOrderer numbers) : IKeyedDispatchEmitter
 {
     internal const int MinimumSearchedRanges = 4;
+
+    private readonly IProgramNumberOrderer _numbers = numbers ?? throw new ArgumentNullException(nameof(numbers));
+
+    public void Emit(IWasmInstructionWriter code, NumberedDispatch dispatch)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        ImmutableArray<(ProgramNumber Key, Action Emit)> cases = [.. _numbers.Order(dispatch.Cases, static item => item.Key)
+            .Where(static item => item.Step != NumberStep.Same).Select(static item => item.Item)];
+        Emit(code, new KeyedDispatch(dispatch.KeyLocal, dispatch.Wide, [.. cases.Select(static item => new KeyRange(item.Key))],
+            index => cases[index].Emit(), dispatch.EmitFallback));
+    }
+
+    // One case for all the numbers, with a range for each run of consecutive ones.
+    public void Emit(IWasmInstructionWriter code, NumberMembership membership)
+    {
+        ArgumentNullException.ThrowIfNull(membership);
+        var ranges = new List<KeyRange>();
+        foreach (var (number, step) in _numbers.Order(membership.Numbers, static number => number))
+        {
+            if (step == NumberStep.Apart) ranges.Add(new(number));
+            else ranges[^1] = ranges[^1] with { High = number };
+        }
+        Emit(code, new KeyedDispatch(keyLocal: 0, wide: false, [.. ranges], _ => membership.WhenIn(), membership.WhenOut)
+        {
+            LoadKey = membership.LoadKey,
+        });
+    }
 
     public void Emit(IWasmInstructionWriter code, KeyedDispatch dispatch)
     {
@@ -150,24 +172,36 @@ internal sealed class KeyedDispatchEmitter : IKeyedDispatchEmitter
             return;
         }
         EmitComparison(code, dispatch, range.Low, dispatch.Wide ? WasmOpcodes.I64Subtract : WasmOpcodes.I32Subtract);
-        EmitConstant(code, dispatch, unchecked(range.High - range.Low + 1));
+        code.Write(Constant(dispatch, range));
         code.Write(WasmInstruction.NoOperand(LessThanUnsigned(dispatch)));
     }
 
-    private static void EmitComparison(IWasmInstructionWriter code, KeyedDispatch dispatch, long value, byte operation)
+    private static void EmitComparison(IWasmInstructionWriter code, KeyedDispatch dispatch, DispatchKey value, byte operation)
     {
         if (dispatch.LoadKey is { } load)
             load(code);
         else
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)dispatch.KeyLocal)));
-        EmitConstant(code, dispatch, value);
+        code.Write(Constant(dispatch, value));
         code.Write(WasmInstruction.NoOperand(operation));
     }
 
-    private static void EmitConstant(IWasmInstructionWriter code, KeyedDispatch dispatch, long value) =>
-        code.Write(dispatch.Wide
-            ? WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(value))
-            : WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(unchecked((int)value))));
+    private static WasmInstruction Constant(KeyedDispatch dispatch, DispatchKey key) => key switch
+    {
+        { Number: null } => Constant(dispatch, key.Constant),
+        { Number: { } number, IsUpperHalf: true } => WasmInstruction.UpperHalfConstant(number, (uint)key.Constant),
+        { Number: { } number } => WasmInstruction.Constant(number, dispatch.Wide),
+    };
+
+    // How many keys a range has.
+    private static WasmInstruction Constant(KeyedDispatch dispatch, KeyRange range) =>
+        range is { Low.Number: { } low, High.Number: { } high }
+            ? WasmInstruction.LengthConstant(low, high, dispatch.Wide)
+            : Constant(dispatch, unchecked(range.High.Constant - range.Low.Constant + 1));
+
+    private static WasmInstruction Constant(KeyedDispatch dispatch, long value) => dispatch.Wide
+        ? WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(value))
+        : WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(unchecked((int)value)));
 
     private static byte LessThanUnsigned(KeyedDispatch dispatch) =>
         dispatch.Wide ? WasmOpcodes.I64LessThanUnsigned : WasmOpcodes.I32LessThanUnsigned;

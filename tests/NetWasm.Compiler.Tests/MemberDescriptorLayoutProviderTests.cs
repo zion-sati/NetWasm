@@ -35,8 +35,8 @@ public sealed class MemberDescriptorLayoutProviderTests
         };
         var provider = new MemberDescriptorLayoutProviderFactory().Create(Snapshot(target, data));
 
-        Assert.Equal(64, provider.GetDescriptorAddress(method));
-        Assert.Equal(80, provider.GetDescriptorAddress(field));
+        Assert.Equal(64, provider.GetDescriptorAddress(method).Value);
+        Assert.Equal(80, provider.GetDescriptorAddress(field).Value);
         Assert.Equal(targetLayout.ObjectHeaderSize, provider.DeclaringTypeIdOffset);
         Assert.Equal(targetLayout.ObjectHeaderSize + sizeof(int), provider.RequiresDeclaringTypeOffset);
 

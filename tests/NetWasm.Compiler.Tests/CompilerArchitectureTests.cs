@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.GarbageCollection;
@@ -80,6 +81,21 @@ public sealed partial class CompilerArchitectureTests
         Assert.Contains("AddCompilerEntryPoints()", source, StringComparison.Ordinal);
         Assert.Contains("AddCompilerComponentModel()", source, StringComparison.Ordinal);
         Assert.Contains("AddCompilerPipeline()", source, StringComparison.Ordinal);
+    }
+
+    // A test that resolves the compiler and calls it itself is not audited in the audit run. Two only resolve it.
+    [Fact]
+    public void EveryCompileOfATestGoesThroughTheOnePlaceTheAuditRunAudits()
+    {
+        var root = Path.Combine(TestAssets.FindRepositoryRoot(), "tests", "NetWasm.Compiler.Tests");
+        var separator = Path.DirectorySeparatorChar;
+        var resolving = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal) &&
+                !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal) &&
+                !path.Contains($"{separator}.tmp{separator}", StringComparison.Ordinal))
+            .Where(static path => File.ReadAllText(path).Contains("GetRequiredService<" + nameof(INetWasmCompiler) + ">", StringComparison.Ordinal))
+            .Select(static path => Path.GetFileName(path)).Order(StringComparer.Ordinal);
+        Assert.Equal(["CompilationPipelineCompositionTests.cs", "CompilerDependencyInjectionTests.cs"], resolving);
     }
 
     [Fact]
@@ -388,7 +404,8 @@ public sealed partial class CompilerArchitectureTests
                         BindingFlags.DeclaredOnly)
                     .Where(method => !method.IsSpecialName)
                     .Where(method => method.Name != nameof(IDisposable.Dispose))
-                    .Where(method => method.GetBaseDefinition().DeclaringType != typeof(object))
+                    // The class a framework's caller knows is the contract of what overrides it.
+                    .Where(method => !FrameworkContracts.Contains(method.GetBaseDefinition().DeclaringType!))
                     .Select(method => method.Name)
                     .Distinct(StringComparer.Ordinal)
                     .ToArray(),
@@ -434,6 +451,8 @@ public sealed partial class CompilerArchitectureTests
             capabilityRecords.Length == 0,
             string.Join(Environment.NewLine, capabilityRecords));
     }
+
+    private static readonly Type[] FrameworkContracts = [typeof(object), typeof(System.Text.Json.Serialization.JsonConverter<ProgramNumber>)];
 
     private static IEnumerable<Type> GetProductionTypes() =>
         typeof(ManagedWasmEmitter).Assembly.GetTypes()

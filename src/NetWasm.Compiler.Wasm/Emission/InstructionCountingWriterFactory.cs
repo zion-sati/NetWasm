@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission;
@@ -12,16 +13,18 @@ internal interface IInstructionCountingWriterFactory
     CountingInstructionWriter Create(IWasmInstructionWriter writer);
 }
 
-internal sealed class InstructionCountingWriterFactory :
+internal sealed class InstructionCountingWriterFactory(IIntegerConstantLog constants) :
     IInstructionCountingWriterFactory
 {
+    private readonly IIntegerConstantLog _constants = constants ?? throw new ArgumentNullException(nameof(constants));
+
     public CountingInstructionWriter Create(IWasmInstructionWriter writer) =>
-        new(writer);
+        new(writer, _constants);
 }
 
 // Counts the instructions written through it and records each call: the function it names and the call of the program
-// as read it makes. Emission writes no return_call.
-internal sealed class CountingInstructionWriter(IWasmInstructionWriter writer) :
+// as read it makes. Emission writes no return_call. The integer constants go to a log.
+internal sealed class CountingInstructionWriter(IWasmInstructionWriter writer, IIntegerConstantLog constants) :
     IWasmInstructionWriter
 {
     private readonly IWasmInstructionWriter _writer = writer ??
@@ -39,6 +42,8 @@ internal sealed class CountingInstructionWriter(IWasmInstructionWriter writer) :
         InstructionCount++;
         if (instruction.Opcode == WasmOpcodes.Call)
             _calls.Add(new(instruction.Operand.UnsignedValue, instruction.CallSite));
+        if (instruction.Opcode is WasmOpcodes.I32Constant or WasmOpcodes.I64Constant)
+            constants.Add(instruction.Operand.Number);
     }
 }
 

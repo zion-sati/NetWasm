@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Analysis.CalleeAnswers;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -188,8 +189,8 @@ public sealed class NonEscapingAllocationReplacerTests
     {
         var program = new Program();
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var kept = new CalleeKeptAddressReader(program, new FieldLocalsKit.Intrinsics(),
-            StructFieldUseReaderFactory.Create(graphs, program, program, program), new ArgumentTypeReader());
+        var kept = new CalleeKeptAddressReader(new SpreadingAnswerReader<PassedAddress>(new KeptArgumentReader(program,
+            new FieldLocalsKit.Intrinsics(), StructFieldUseReaderFactory.Create(graphs, program, program, program), new ArgumentTypeReader())));
         return NonEscapingAllocationReplacerFactory.Create(graphs, Validator(), program, kept, program, program,
             program, program, program, program, program, enabled: true);
     }

@@ -41,6 +41,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
 
     // Issue #178: the same host, for Node.js code to import.
     [Theory]
+    [InlineData("browser-hot-reload", PageHostPlatform.BrowserHotReload)]
     [InlineData("node", PageHostPlatform.Node)]
     [InlineData("custom", PageHostPlatform.Custom)]
     [InlineData("command", PageHostPlatform.Command)]

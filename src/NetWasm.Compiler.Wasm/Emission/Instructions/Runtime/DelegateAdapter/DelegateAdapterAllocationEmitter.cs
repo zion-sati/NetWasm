@@ -29,9 +29,7 @@ internal sealed class DelegateAdapterAllocationEmitter(
     {
         var layout = _types.GetObjectLayout(plan.DelegateType);
         _addresses.Emit(code, layout.Size);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(layout.TypeId)));
+        code.Write(WasmInstruction.Constant(layout.TypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned(

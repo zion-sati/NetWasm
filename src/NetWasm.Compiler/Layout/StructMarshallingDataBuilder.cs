@@ -99,7 +99,7 @@ internal sealed class StructMarshallingDataBuilder(
                 throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.RuntimeContract,
                     $"marshalled field name '{name}' was not assigned static storage"));
             }
-            WriteAddress(bytes.AsSpan(namesOffset + (index * target.AddressSize)), nameLayout.Address);
+            WriteAddress(bytes.AsSpan(namesOffset + (index * target.AddressSize)), nameLayout.Address.Value);
         }
         _state.Segments.Add(new DataSegment(address, [.. bytes]));
         return address;

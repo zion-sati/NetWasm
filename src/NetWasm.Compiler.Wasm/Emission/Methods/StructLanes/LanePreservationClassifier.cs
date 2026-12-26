@@ -22,5 +22,5 @@ internal sealed class LanePreservationClassifier : ILanePreservationClassifier
         CilOperation.ConvertNumeric or CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
         CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or
         CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select or
-        CilOperation.ShuffleConstant;
+        CilOperation.ShuffleConstant or CilOperation.ShufflePairConstant;
 }

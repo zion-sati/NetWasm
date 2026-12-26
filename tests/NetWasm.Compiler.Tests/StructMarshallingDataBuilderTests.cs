@@ -37,8 +37,8 @@ public sealed class StructMarshallingDataBuilderTests
 
         var descriptor = Assert.Single(state.StructMarshalling);
         Assert.Equal(point, descriptor.Type);
-        Assert.Equal(40, descriptor.TypeId);
-        Assert.Equal(24, descriptor.Address);
+        Assert.Equal(40, descriptor.TypeId.Value);
+        Assert.Equal(24, descriptor.Address.Value);
         var segment = Assert.Single(state.Segments);
         Assert.Equal(24, segment.Address);
         var bytes = segment.Data.AsSpan();

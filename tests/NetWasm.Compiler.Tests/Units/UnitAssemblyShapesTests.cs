@@ -91,6 +91,15 @@ public sealed class CompiledUnitStateFactoryTests
     }
 
     [Fact]
+    public void TheHostFilesPolicyTellsWhetherTheyAnswerAtOnce()
+    {
+        var options = new CompilerOptions("app.dll", [], "Program", "Main", []);
+
+        Assert.Equal("files:later", CompiledUnitStateFactory.HostFilesPolicy(options));
+        Assert.Equal("files:at-once", CompiledUnitStateFactory.HostFilesPolicy(options with { HostFilesAnswerAtOnce = true }));
+    }
+
+    [Fact]
     public void TheNativeBindingPolicyNamesEachLinkedLibraryOnceInOrderOrEveryLibrary()
     {
         var options = new CompilerOptions("app.dll", [], "Program", "Main", []);

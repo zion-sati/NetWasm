@@ -26,6 +26,8 @@ internal static class InteropServiceCollectionExtensions
             HostInteropManifestBuilder>();
         services.AddSingleton<IComponentContractResolver,
             ComponentContractResolver>();
+        services.AddSingleton<IAsyncComponentExportResolver,
+            AsyncComponentExportResolver>();
         services.AddSingleton<IWitManagedBindingSelector,
             WitManagedBindingSelector>();
         services.AddSingleton<IJavaScriptAsyncBindingResolverFactory,

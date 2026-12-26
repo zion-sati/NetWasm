@@ -74,7 +74,7 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
                     HostingVersion, ToolchainVersion),
                 [.. RuntimeFeatures.Select(item => item.ItemSpec)],
                 [.. Artifacts.Select(CreateArtifact)],
-                [.. RequiredImportModules.Select(item => item.ItemSpec)],
+                [.. RequiredImportModules.Select(RequireVersion)],
                 [.. RequiredImports.Select(CreateFunction)],
                 [.. Exports.Select(CreateFunction)])
             {
@@ -112,6 +112,12 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
         "browser" => Hosting.Deployment.DeploymentKind.Browser,
         _ => throw new InvalidTaskInputException("DeploymentKind must be component, raw, or browser."),
     };
+
+    private static string RequireVersion(ITaskItem importModule) => importModule.ItemSpec.Contains('@')
+        ? importModule.ItemSpec
+        : throw new InvalidTaskInputException(
+            $"The program imports from '{importModule.ItemSpec}', which has no version, and a host provides imports by exact version. " +
+            "Import through an interface of a WIT package that has a version, such as 'package example:reports@1.0.0;'.");
 
     private static DeploymentArtifactSource CreateArtifact(ITaskItem item)
     {

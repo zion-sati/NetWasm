@@ -22,7 +22,7 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(fields);
         if (_keptCompiles.Load(request.Inputs.Directory) is not { } kept) return Blocked("no compile was kept");
-        if (KeptCompilationFacts.Read(kept.Facts) is not { } facts) return Blocked("the last compile kept no facts");
+        if (KeptCompilationFacts.Read(kept) is not { } facts) return Blocked("the last compile kept no facts");
         if (facts.Options != _optionFingerprints.Fingerprint(request.Options))
             return Blocked("the last compile ran with other options");
         if (facts.EntryPointToken != request.Preparation.Entry.EntryPoint?.Key.MetadataToken)

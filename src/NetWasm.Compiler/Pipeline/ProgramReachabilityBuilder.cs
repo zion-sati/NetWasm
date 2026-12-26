@@ -178,6 +178,7 @@ internal sealed class ProgramReachabilityBuilder(
             preparation.ReceiverFlowAuditFailure,
             preparation.VerifiesRoundReuse,
             preparation.ClosureOrderSeed,
+            preparation.AuditsValueSets,
             facts).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,

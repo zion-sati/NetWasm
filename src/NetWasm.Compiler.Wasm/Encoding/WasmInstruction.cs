@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Encoding;
 
@@ -35,4 +36,18 @@ public sealed record WasmInstruction
 
     public static WasmInstruction WithOperand(byte opcode, WasmInstructionOperand operand) =>
         new(opcode, operand);
+
+    // A number of the program as a constant of 64 or 32 bits.
+    public static WasmInstruction Constant(ProgramNumber number, bool wide) => wide
+        ? new(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(new NumberConstant(number)))
+        : new(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(new NumberConstant(number)));
+
+    // How many numbers there are from the first through the last.
+    public static WasmInstruction LengthConstant(ProgramNumber first, ProgramNumber last, bool wide) => wide
+        ? new(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(new NumberConstant(last) { From = first }))
+        : new(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(new NumberConstant(last) { From = first }));
+
+    // A 64-bit constant with the number in its upper half.
+    public static WasmInstruction UpperHalfConstant(ProgramNumber number, uint lower) =>
+        new(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(new NumberConstant(number) { Lower = lower }));
 }

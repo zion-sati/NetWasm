@@ -49,7 +49,7 @@ internal sealed class ExceptionObjectBuilder(
         var bytes = new byte[layout.Size];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(
             bytes,
-            layout.TypeId);
+            layout.TypeId.Value);
         if (HResultOffset() is { } hResult)
         {
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(

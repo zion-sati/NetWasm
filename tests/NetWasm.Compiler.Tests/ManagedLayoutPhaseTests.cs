@@ -9,6 +9,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -233,7 +234,7 @@ public sealed class ManagedLayoutPhaseTests
             new StaticDataAllocator(state.Space))));
 
         var segment = Assert.Single(state.Segments);
-        Assert.Equal(state.StaticFields[fieldKey].Address, segment.Address);
+        Assert.Equal(state.StaticFields[fieldKey].Address.Value, segment.Address);
         Assert.Equal(field.InitialData, segment.Data);
 
         var invalidField = field with { InitialData = [0, 1, 2] };
@@ -323,7 +324,7 @@ public sealed class ManagedLayoutPhaseTests
             new TypeRepository([owner]), new FieldRepository([field]),
             program, layouts, state, new StaticDataAllocator(state.Space))));
 
-        Assert.Equal(expectedAddress, state.StaticFields[field.Key].Address);
+        Assert.Equal(expectedAddress, state.StaticFields[field.Key].Address.Value);
         var segment = Assert.Single(state.Segments);
         Assert.Equal(expectedAddress, segment.Address);
         Assert.Equal(field.InitialData, segment.Data);
@@ -331,7 +332,7 @@ public sealed class ManagedLayoutPhaseTests
         Assert.Empty(state.StaticRoots);
         Assert.Equal(genericOwner ? 2 : 0, state.ConstructedStaticFields.Count);
         Assert.All(state.ConstructedStaticFields.Values,
-            layout => Assert.Equal(expectedAddress, layout.Address));
+            layout => Assert.Equal(expectedAddress, layout.Address.Value));
 
         CilInstruction Creation(
             int alignment,
@@ -1076,7 +1077,7 @@ public sealed class ManagedLayoutPhaseTests
         var second = BuildObject(builder, key);
 
         Assert.Equal(first, second);
-        Assert.Equal(1, first.TypeId);
+        Assert.Equal(1, first.TypeId.Value);
         Assert.Equal(target.ObjectHeaderSize, first.Size);
         Assert.Empty(first.ReferenceOffsets);
     }
@@ -1215,7 +1216,7 @@ public sealed class ManagedLayoutPhaseTests
 
         var layout = BuildObject(builder, key);
 
-        Assert.Equal(1, layout.TypeId);
+        Assert.Equal(1, layout.TypeId.Value);
         Assert.Equal(target.ObjectHeaderSize, layout.Size);
         Assert.Empty(layout.ReferenceOffsets);
         Assert.Empty(values.Types);
@@ -1259,7 +1260,7 @@ public sealed class ManagedLayoutPhaseTests
 
         var layout = BuildObject(builder, key);
 
-        Assert.Equal(1, layout.TypeId);
+        Assert.Equal(1, layout.TypeId.Value);
         Assert.Equal(target.ObjectHeaderSize, layout.Size);
         Assert.Empty(layout.ReferenceOffsets);
         Assert.Empty(values.Types);
@@ -1386,11 +1387,11 @@ public sealed class ManagedLayoutPhaseTests
         Assert.Contains(
             state.ConstructedTypeDescriptors,
             descriptor => descriptor.Type == byReference &&
-                descriptor.TypeId == byReferenceLayout.TypeId);
+                descriptor.TypeId.Value == byReferenceLayout.TypeId.Value);
         Assert.Contains(
             state.ConstructedTypeDescriptors,
             descriptor => descriptor.Type == pointer &&
-                descriptor.TypeId == pointerLayout.TypeId);
+                descriptor.TypeId.Value == pointerLayout.TypeId.Value);
     }
 
     [Fact]
@@ -1471,7 +1472,7 @@ public sealed class ManagedLayoutPhaseTests
             new UnusedTypeIdentities(), types, target, state));
         var descriptor = Assert.Single(state.ValueTypeDescriptors);
         Assert.Equal(pointer, descriptor.Type);
-        Assert.Equal(7, descriptor.TypeId);
+        Assert.Equal(7, descriptor.TypeId.Value);
         Assert.Equal(target.ObjectReferenceSize, descriptor.Size);
         // A pointer is not a reference: the collector traces nothing in it.
         Assert.Empty(descriptor.ReferenceOffsets);
@@ -1490,7 +1491,7 @@ public sealed class ManagedLayoutPhaseTests
             ConstructedObjects =
                 ImmutableDictionary<CliTypeIdentity, ObjectLayout>.Empty
                     .Add(byReference, layout)
-                    .Add(pointer, layout with { TypeId = 2 }),
+                    .Add(pointer, layout with { TypeId = Numbers.Type(2) }),
         };
         var state = new ManagedStaticDataBuildState();
 
@@ -1692,7 +1693,7 @@ public sealed class ManagedLayoutPhaseTests
             ImmutableDictionary<CliTypeIdentity, ObjectLayout>.Empty
                 .Add(valueIdentity, new ObjectLayout(4, 8, [])),
             objectLayouts.ToImmutableDictionary(
-                pair => pair.Value.TypeId.ToString(CultureInfo.InvariantCulture),
+                pair => pair.Value.TypeId.Value.ToString(CultureInfo.InvariantCulture),
                 pair => pair.Value),
             ImmutableDictionary<CliTypeIdentity, ObjectLayout>.Empty
                 .Add(arrayIdentity, new ObjectLayout(5, 16, [])),
@@ -2062,7 +2063,7 @@ public sealed class ManagedLayoutPhaseTests
         var facts = Assert.Single(state.PendingTypeFacts);
         Assert.Equal(constructed, facts.Identity);
         Assert.Equal(definition, facts.Definition);
-        Assert.Equal(layout.TypeId, facts.TypeId);
+        Assert.Equal(layout.TypeId.Value, facts.TypeId);
         Assert.Empty(facts.GenericArgumentTypeIds);
     }
 
@@ -2241,7 +2242,7 @@ public sealed class ManagedLayoutPhaseTests
         var facts = Assert.Single(state.PendingTypeFacts);
         Assert.Equal(identity, facts.Identity);
         Assert.Equal(definition, facts.Definition);
-        Assert.Equal(layout.TypeId, facts.TypeId);
+        Assert.Equal(layout.TypeId.Value, facts.TypeId);
     }
 
     [Theory]
@@ -2283,7 +2284,7 @@ public sealed class ManagedLayoutPhaseTests
         Assert.Equal(expected.Order(StringComparer.Ordinal), state.Strings.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(expected.Length, state.Segments.Count);
         Assert.All(state.Strings.Values, layout =>
-            Assert.Equal(0, layout.Address % target.ObjectReferenceAlignment));
+            Assert.Equal(0, layout.Address.Value % target.ObjectReferenceAlignment));
     }
 
     [Fact]

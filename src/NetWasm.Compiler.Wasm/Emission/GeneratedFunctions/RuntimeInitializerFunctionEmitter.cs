@@ -139,7 +139,7 @@ internal sealed class RuntimeInitializerFunctionEmitter(
         }
         // GetType on a receiver of unknown type reads the runtime's cache of
         // Type objects through this word.
-        if (staticData.TypeObjectCacheAddress != 0)
+        if (!staticData.TypeObjectCacheAddress.IsNone)
         {
             addresses.Emit(code.Instructions, staticData.TypeObjectCacheAddress);
             code.Instructions.Write(WasmInstruction.WithOperand(

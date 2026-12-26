@@ -49,7 +49,7 @@ internal sealed class StackTraceMethodPlanBuilder(
             throw new InvalidOperationException(
                 "stack traces require the reachable System.Exception._stackTrace field");
         return new(table.DirectMethodIds, table.ConstructedMethodIds, table.Symbols, table.LocationSymbols,
-            traceOffset, typeLayouts.StringTypeId)
+            traceOffset, typeLayouts.StringTypeId.Value)
         {
             ConstructedDefinitions = shownConstructed.ToImmutableDictionary(
                 method => method.Name, method => method.DefinitionKey, StringComparer.Ordinal),

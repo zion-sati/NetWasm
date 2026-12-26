@@ -6,6 +6,9 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -61,16 +64,15 @@ public sealed class UnitTargetQueryTests
         Assert.Equal(Answer(("a", plain), ("b", Method(arguments: Integer))), Answer(("b", Method(arguments: Integer)), ("a", plain)));
         MethodInstanceModel[] others = [Method(arguments: Integer), Method(isStatic: false), Method(result: Long),
             Method(parameters: [Integer]), Method(parameters: [Long])];
-        UnitFingerprint[] answers = [answer, Answer(), Answer(("other", plain)), .. others.Select(method => Answer(("run", method)))];
+        UnitAnswer[] answers = [answer, Answer(), Answer(("other", plain)), .. others.Select(method => Answer(("run", method)))];
         Assert.Equal(answers.Length, answers.Distinct().Count());
     }
 
     [Fact]
     public void AMissingFunctionAddressAnswersApartFromEveryIndex()
     {
-        Assert.Equal(UnitTargetAnswers.FunctionAddress(false, 4), UnitTargetAnswers.FunctionAddress(false, 5));
-        Assert.NotEqual(UnitTargetAnswers.FunctionAddress(true, 4), UnitTargetAnswers.FunctionAddress(true, 5));
-        Assert.NotEqual(UnitTargetAnswers.FunctionAddress(false, -1), UnitTargetAnswers.FunctionAddress(true, -1));
+        Assert.NotEqual(UnitTargetAnswers.FunctionAddress(new(ProgramNumberKind.TableSlot, 4)), UnitTargetAnswers.FunctionAddress(new(ProgramNumberKind.TableSlot, 5)));
+        Assert.NotEqual(UnitTargetAnswers.FunctionAddress(null), UnitTargetAnswers.FunctionAddress(new(ProgramNumberKind.TableSlot, -1)));
     }
 
     // Only an index written as a value is recorded: a call's operand is rebound by its symbol.
@@ -87,9 +89,9 @@ public sealed class UnitTargetQueryTests
         Assert.Empty(log.End());
 
         log.Begin();
-        Assert.Equal(5, resolver.Resolve(new FunctionAddress(method)));
+        Assert.Equal(5, resolver.Resolve(new FunctionAddress(method)).Value);
         var recorded = Assert.Single(log.End());
-        Assert.Equal((UnitQueryKind.FunctionAddress, "d:App:0x06000001", UnitTargetAnswers.FunctionAddress(true, 5)),
+        Assert.Equal((UnitQueryKind.FunctionAddress, "d:App:0x06000001", UnitTargetAnswers.FunctionAddress(new(ProgramNumberKind.TableSlot, 5))),
             (recorded.Kind, recorded.Key, recorded.Answer));
     }
 
@@ -129,6 +131,46 @@ public sealed class UnitTargetQueryTests
         Assert.Contains(UnitTargetAnswers.DelegateTypes([Owner]), recorded.Values);
     }
 
+    // Runs whose numbers alone moved still serve a method; a run more, or one of several types instead of one, does not.
+    [Fact]
+    public void ATypeTestsAnswerTellsItsRunsFromTheirNumbers()
+    {
+        static UnitAnswer Answer(params TypeRun[] matching) => Answered([.. matching], []);
+        static UnitAnswer Answered(ImmutableArray<TypeRun> matching, ImmutableArray<ProgramNumber> shared)
+        {
+            var answer = new UnitFingerprintBuilder();
+            UnitTargetAnswers.Add(ref answer, new TypeTestRuns(matching, shared));
+            return answer.Answer();
+        }
+        var one = Answer(new TypeRun(Numbers.Type(4), Numbers.Type(4), true));
+
+        var moved = Answer(new TypeRun(Numbers.Type(5), Numbers.Type(5), true));
+
+        Assert.Equal(one.Fingerprint, moved.Fingerprint);
+        Assert.NotEqual(one, moved);
+        Assert.NotEqual(one.Fingerprint, Answer(new TypeRun(Numbers.Type(4), Numbers.Type(4), false)).Fingerprint);
+        Assert.NotEqual(one.Fingerprint, Answer(new TypeRun(Numbers.Type(4), Numbers.LastSubtype(4), true)).Fingerprint);
+        Assert.NotEqual(one.Fingerprint, Answered([new(Numbers.Type(4), Numbers.Type(4), true)], [Numbers.Type(9)]).Fingerprint);
+        // Three runs write as much as seven shared arrays do.
+        var range = new TypeRun(Numbers.Type(4), Numbers.Type(4), false);
+        Assert.NotEqual(Answer(range, range, range).Fingerprint, Answered([], [.. Enumerable.Repeat(Numbers.Type(9), 7)]).Fingerprint);
+        Assert.Equal([Numbers.Type(4), Numbers.Type(4), Numbers.Type(9)], Answered([new(Numbers.Type(4), Numbers.Type(4), true)], [Numbers.Type(9)]).Numbers);
+    }
+
+    // An edited method reads the kept plans themselves: no unit keeps a value for their entries.
+    [Fact]
+    public void AReplayedCompileReadsTheKeptPlans()
+    {
+        var invoker = Method().Definition.Key;
+        var plans = EmitterTestSupport.CreateInstructionModuleTarget();
+        plans = plans.With(plans.Plans with { MemberExecution = plans.Plans.MemberExecution with { UnsupportedTarget = Method() } });
+
+        var view = UnitTargetViews.Replay(plans, UnitAnswers.Over(UnitStore.Empty, new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields()));
+
+        Assert.Same(plans.Plans.MemberExecution, view.MethodPlans.MemberExecution.Plan.Read());
+        Assert.False(view.MethodPlans.NativeImports.ByMethod.TryGetValue(invoker, out _));
+    }
+
     [Fact]
     public void AUnitsInputsNeedTheirBodiesPolicyAndAssemblyShapes()
     {
@@ -140,7 +182,7 @@ public sealed class UnitTargetQueryTests
         Assert.Equal("assemblyShapes", Assert.Throws<ArgumentNullException>(() => new CompiledUnitInputs(bodies, "", null!)).ParamName);
     }
 
-    private static UnitFingerprint Answer(params (string Key, MethodInstanceModel Method)[] methods) =>
+    private static UnitAnswer Answer(params (string Key, MethodInstanceModel Method)[] methods) =>
         UnitTargetAnswers.CallableMethods(methods.ToDictionary(entry => entry.Key, entry => entry.Method));
 
     private static MethodInstanceModel Method(CliTypeIdentity? arguments = null, bool isStatic = true, CliTypeIdentity? result = null,
@@ -158,6 +200,6 @@ public sealed class UnitTargetQueryTests
         public int Resolve(string method) => 2;
         public int Resolve(MethodInstanceModel method) => 3;
         public int Resolve(InteropImportKey import) => 4;
-        public int Resolve(FunctionAddress address) => 5;
+        public ProgramNumber Resolve(FunctionAddress address) => new(ProgramNumberKind.TableSlot, 5);
     }
 }

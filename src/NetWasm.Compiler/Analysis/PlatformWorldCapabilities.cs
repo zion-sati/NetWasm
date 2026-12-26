@@ -32,6 +32,9 @@ public sealed record PlatformWorldCapabilities(bool EventLoop, bool MonotonicClo
     // complete a task through a JavaScript promise the program awaits.
     public bool HostEventLoop { get; init; }
 
+    // Whether that host may answer a call about a file after the call: CompilerOptions.HostFilesAnswerAtOnce rules it out.
+    public bool HostFilesCanComeLater { get; init; }
+
     // Whether the program has WASI, so that NetWasm's WASI 0.3 platform services are the
     // defaults; a plain core module has none.
     public bool Wasi { get; init; } = true;

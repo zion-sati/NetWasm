@@ -5,16 +5,16 @@ using System;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Symbols;
-using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Pipeline.Keeping;
 
 namespace NetWasm.Compiler.Pipeline.Stages;
 
 internal sealed class PatchedCompilationKeeper(
-    IUnitKeptCompileCommitter keptCompiles,
+    IKeptCompileWriter keptCompiles,
     ICompilationInputRecorder inputRecorder,
     ICompilerEmissionDiagnosticArtifactWriter emissionArtifacts) : IPatchedCompilationKeeper
 {
-    private readonly IUnitKeptCompileCommitter _keptCompiles =
+    private readonly IKeptCompileWriter _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
     private readonly ICompilationInputRecorder _inputRecorder =
         inputRecorder ?? throw new ArgumentNullException(nameof(inputRecorder));
@@ -30,7 +30,7 @@ internal sealed class PatchedCompilationKeeper(
         // lines now, with the sidecars and build ID the cutoff took again over them (its facts).
         if (served is not { Module: { } patched, Kept: { } kept, Facts: { TypeSymbols: { } typeSymbols } facts })
             return null;
-        _keptCompiles.Commit(inputs.Directory, kept with { Module = patched, Facts = KeptCompilationFacts.Write(facts) });
+        _keptCompiles.Write(inputs.Directory, () => facts.In(kept with { Module = patched }));
         _inputRecorder.Record(inputs with { Report = inputs.Report + served.Account });
         _emissionArtifacts.WriteEmission(options, patched);
         return new ModuleCompilationResult(patched, facts.InteropManifest, facts.StaticDataEnd)

@@ -17,6 +17,27 @@ internal static class UnitTargetKeys
         ? "c:" + method.CanonicalName
         : "d:" + UnitQueryKeys.Of(method.Definition.Key);
 
+    // A traced method's key: an instance of a generic one by canonical name, any other by its definition.
+    public static string TracedMethod(TracedMethod method) =>
+        method.Constructed is { } instance ? "c:" + instance : "d:" + UnitQueryKeys.Of(method.Definition);
+
+    // A callback parameter's key: its method and the parameter's index.
+    public static string HostCallback((EntityKey Method, int ParameterIndex) key) =>
+        string.Create(CultureInfo.InvariantCulture, $"{UnitQueryKeys.Of(key.Method)}@{key.ParameterIndex}");
+
+    public static bool TryParseHostCallback(string text, out (EntityKey Method, int ParameterIndex) key)
+    {
+        key = default;
+        var separator = text.LastIndexOf('@');
+        if (separator < 0 || !UnitQueryReplayer.TryParse(text[..separator], out var method) ||
+            !int.TryParse(text.AsSpan(separator + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parameter))
+        {
+            return false;
+        }
+        key = (method, parameter);
+        return true;
+    }
+
     // An exception group's key as text: method, instance name and group id, separated by a
     // character no name holds.
     public static string ExceptionGroup(StructuredExceptionGroupKey key) =>

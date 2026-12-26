@@ -33,6 +33,21 @@ public sealed class StartupPreflightMethodSelectorTests
         Assert.True(result.UsesLocalTime);
     }
 
+    [Fact]
+    public void AProgramThatDoesNotPreloadTypeNamesStartsWithoutThem()
+    {
+        var repositories = new Repositories(
+            Method(LocalTimeKey, PlatformTypeKey, "EnsureLocalTimeReady"),
+            Method(MethodSymbolsKey, SidecarsTypeKey, "LoadMethodSymbols"),
+            Method(TypeSymbolsKey, SidecarsTypeKey, "LoadTypeSymbols"));
+
+        var result = CreateSelector(repositories).Select(
+            CreateRequest(LocalTimeKey, MethodSymbolsKey, TypeSymbolsKey) with { PreloadsTypeNames = false });
+
+        Assert.Equal([MethodSymbolsKey, LocalTimeKey], result.Methods);
+        Assert.True(result.UsesLocalTime);
+    }
+
     // A module without a process entry initializes in its first export's task; a synchronous WIT
     // export's task may not wait, so a module with one reads no symbols files. One without (an async
     // export, or a core function) loads them, and so does a raw module, whose JavaScript host completes
@@ -114,7 +129,9 @@ public sealed class StartupPreflightMethodSelectorTests
         var repositories = new Repositories();
 
         Assert.Throws<ArgumentNullException>(() => new StartupPreflightMethodSelector(null!, repositories));
-        Assert.Throws<ArgumentNullException>(() => new StartupPreflightMethodSelector(repositories, null!));
+        Assert.Throws<ArgumentNullException>(() => new StartupPreflightMethodSelector(new StartupPreflightClassifier(repositories), null!));
+        Assert.Throws<ArgumentNullException>(() => new StartupPreflightClassifier(null!));
+        Assert.Throws<ArgumentNullException>(() => new StartupPreflightClassifier(repositories).Classify(null!));
         Assert.Throws<ArgumentNullException>(() => CreateSelector(repositories).Select(null!));
     }
 
@@ -122,7 +139,7 @@ public sealed class StartupPreflightMethodSelectorTests
         key, type, name, true, MethodSignatureModel.Create(CliValueKind.Void), 1);
 
     private static StartupPreflightMethodSelector CreateSelector(Repositories repositories) =>
-        new StartupPreflightMethodSelector(repositories, repositories);
+        new StartupPreflightMethodSelector(new StartupPreflightClassifier(repositories), repositories);
 
     private static WasmEmissionRequest CreateRequest(params EntityKey[] keys) =>
         EmitterTestSupport.CreateEmissionRequest() with

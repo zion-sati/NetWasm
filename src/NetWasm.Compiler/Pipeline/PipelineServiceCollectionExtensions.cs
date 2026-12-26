@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
@@ -11,6 +12,7 @@ using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.Symbols;
@@ -49,11 +51,13 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<CompilationPreparationBuilder>();
         services.AddSingleton<IHotReloadRequestValidator, HotReloadRequestValidator>();
         services.AddSingleton<IEditHostImportFinder, EditHostImportFinder>();
+        services.AddSingleton<ITypeNameReceiverFinder, TypeNameReceiverFinder>();
         services.AddSingleton<IPatchLedgerOpener, PatchLedgerOpener>();
         services.AddSingleton<ICompilationPreparationBuilder>(static provider => new HotReloadPreparationBuilder(
             provider.GetRequiredService<CompilationPreparationBuilder>(), provider.GetRequiredService<IHotReloadRequestValidator>(),
-            provider.GetRequiredService<IEditHostImportFinder>()));
-        services.AddSingleton<IInlineDispatchCallerFinder, InlineDispatchCallerFinder>();
+            provider.GetRequiredService<IEditHostImportFinder>(), provider.GetRequiredService<ITypeNameReceiverFinder>()));
+        services.AddSingleton<IEditDependentMethodFinder, InlineDispatchCallerFinder>();
+        services.AddSingleton<IEditDependentMethodFinder, TypeListingMethodFinder>();
         services.AddSingleton<ISlottedFunctionSelector, SlottedFunctionSelector>();
         services.AddSingleton<IProgramReachabilityBuilder, ProgramReachabilityBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
@@ -75,10 +79,14 @@ internal static class PipelineServiceCollectionExtensions
             new Barebones.BarebonesRootMapBuilder(provider.GetRequiredService<CompilationRootMapBuilder>()));
         services.AddSingleton<IStartupSnapshotSelector, StartupSnapshotSelector>();
         services.AddSingleton<IEmissionPolicySelector, EmissionPolicySelector>();
+        services.AddSingleton<IBoundedArrayCreationFinder, BoundedArrayCreationFinder>();
         services.AddSingleton<IEmissionRequestBuilder, EmissionRequestBuilder>();
         services.AddSingleton<IKeptLayoutReader, KeptLayoutReader>();
         services.AddSingleton<IPatchableInstanceReader, PatchableInstanceReader>();
         services.AddSingleton<IEmittedUnitCommitter, EmittedUnitCommitter>();
+        services.AddSingleton<IKeepObstacleReader, KeepObstacleReader>();
+        services.AddSingleton<IKeptCompileDropper, KeptCompileDropper>();
+        services.AddSingleton<IKeptCompileWriter, KeptCompileWriter>();
         services.AddSingleton<IProgramEmitterFactory, ProgramEmitterFactory>();
         services.AddSingleton<IProgramLowerer, ProgramLowerer>();
         services.AddSingleton<ISidecarPlanner, SidecarPlanner>();
@@ -97,6 +105,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IKeptCompilationReader, KeptCompilationReader>();
         services.AddSingleton<ISymbolRenamingPlanner, SymbolRenamingPlanner>();
         services.AddSingleton<ISymbolSidecarReader, SymbolSidecarReader>();
+        services.AddSingleton<ITypeSymbolIdReader, TypeSymbolIdReader>();
         services.TryAddSingleton<IStackTraceMethodClassifier,
             StackTraceMethodClassifier>();
         services.TryAddSingleton<IEditedSymbolPlanner, EditedSymbolPlanner>();
@@ -105,6 +114,8 @@ internal static class PipelineServiceCollectionExtensions
             new AppendingSymbolNumberer(provider.GetRequiredService<ISymbolSidecarReader>(), provider.GetRequiredService<IEditedSymbolPlanner>(),
                 provider.GetRequiredService<IMovedLineNamer>(),
                 provider.GetRequiredService<IStackTraceMethodClassifier>())));
+        services.AddSingleton<IPatchTypeNamePlanner, PatchTypeNamePlanner>();
+        services.AddSingleton<IRunningNamePlanner, RunningNamePlanner>();
         services.AddSingleton<IPatchSymbolNamePlanner>(static _ => new PatchSymbolNamePlanner(NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog()));
         services.AddSingleton<IKeptSymbolNamer, KeptSymbolNamer>();
         services.AddSingleton<IBuildIdReplacer, BuildIdReplacer>();

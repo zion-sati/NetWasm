@@ -108,10 +108,10 @@ internal sealed class UnitRootMapRecorder
                 var status = Volatile.Read(ref slot);
                 if (status == UnitQueryMarks.Unknown)
                 {
-                    status = Check(segment.Query(id), method, ref arguments);
+                    status = Check(segment, id, method, ref arguments);
                     Volatile.Write(ref slot, status);
                 }
-                if (status != UnitQueryMarks.Valid)
+                if (status is not (UnitQueryMarks.Valid or UnitQueryMarks.Renumbered))
                     return null;
             }
             _state.RootMapSources[identity] = location;
@@ -126,8 +126,9 @@ internal sealed class UnitRootMapRecorder
 
     // Whether a recorded fact holds in this compile, asked through the recording providers
     // that recorded it.
-    private int Check(UnitQuery query, ManagedMethodBody method, ref UnitQueryArguments? arguments)
+    private int Check(UnitSegment segment, int id, ManagedMethodBody method, ref UnitQueryArguments? arguments)
     {
+        var query = segment.Query(id);
         var key = query.Key.ToString();
         bool asked;
         _log.Begin();
@@ -151,7 +152,7 @@ internal sealed class UnitRootMapRecorder
         foreach (var answer in answers)
         {
             if (answer.Kind == query.Kind && string.Equals(answer.Key, key, StringComparison.Ordinal))
-                return answer.Answer == query.Answer ? UnitQueryMarks.Valid : UnitQueryMarks.Changed;
+                return segment.Take(id, answer.Answer);
         }
         return UnitQueryMarks.Unbuildable;
     }

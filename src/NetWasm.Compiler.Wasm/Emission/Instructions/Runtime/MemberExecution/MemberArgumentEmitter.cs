@@ -19,7 +19,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.MemberExecution;
 
 internal sealed class MemberArgumentEmitter(
     ITargetLayout layouts,
-    IRuntimeObjectLayout objects,
+    IMemberArgumentSlotEmitter slots,
     IAddressInstructionEmitter addresses,
     IValueLayoutProvider values,
     IMemberReferenceCheckEmitter referenceChecks,
@@ -28,8 +28,8 @@ internal sealed class MemberArgumentEmitter(
 {
     private readonly ITargetLayout _layouts = layouts ??
         throw new ArgumentNullException(nameof(layouts));
-    private readonly IRuntimeObjectLayout _objects = objects ??
-        throw new ArgumentNullException(nameof(objects));
+    private readonly IMemberArgumentSlotEmitter _slots = slots ??
+        throw new ArgumentNullException(nameof(slots));
     private readonly IAddressInstructionEmitter _addresses = addresses ??
         throw new ArgumentNullException(nameof(addresses));
     private readonly IValueLayoutProvider _values = values ??
@@ -50,7 +50,8 @@ internal sealed class MemberArgumentEmitter(
         for (var index = 0; index < parameters.Count; index++)
         {
             var parameter = parameters[index];
-            EmitArgumentReference(code, argumentsLocal, index);
+            _slots.Emit(code, argumentsLocal, index);
+            ManagedMemoryEmitter.EmitReferenceLoad(code, _layouts.Target, 0);
             if (parameter.StackKind == CliValueKind.ManagedReference)
             {
                 continue;
@@ -64,7 +65,8 @@ internal sealed class MemberArgumentEmitter(
             if (parameter.StackKind == CliValueKind.ValueType)
             {
                 // A struct goes by its box's contents (a callee that writes its parameter copies it first), its
-                // address or its fields as the parameter's convention takes it.
+                // address or its fields as the parameter's convention takes it. A nullable's box, which the nullable
+                // argument emitter made, holds the Nullable<T> itself.
                 _argumentConventions.Create(parameter).Emit(code, writer => _payloads.Emit(writer, argumentLocal, parameter), new(Scratch: request.Instruction.Context.VectorScratch));
                 continue;
             }
@@ -84,25 +86,5 @@ internal sealed class MemberArgumentEmitter(
                 parameter,
                 valueLayout.Size, scratch: request.Instruction.Context.VectorScratch);
         }
-    }
-
-    private void EmitArgumentReference(
-        IWasmInstructionWriter code,
-        int argumentsLocal,
-        int index)
-    {
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalGet,
-            WasmInstructionOperand.Unsigned((uint)argumentsLocal)));
-        ManagedMemoryEmitter.EmitReferenceLoad(
-            code,
-            _layouts.Target,
-            _objects.ArrayDataPointerOffset);
-        if (index != 0)
-        {
-            _addresses.Emit(code, checked(index * _layouts.Target.ObjectReferenceSize));
-            _addresses.Emit(code, AddressOperation.Add);
-        }
-        ManagedMemoryEmitter.EmitReferenceLoad(code, _layouts.Target, 0);
     }
 }

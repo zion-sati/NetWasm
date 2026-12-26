@@ -53,7 +53,7 @@ internal sealed class MethodFrameExitEmitter(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(RuntimeImportSymbol.RootFrameLeave))));
         }
-        if (context.StackTraceMethodId != 0 && !context.JoinsCallerStackTraceFrame)
+        if (!context.StackTraceMethodId.IsNone && !context.JoinsCallerStackTraceFrame)
         {
             stackTraceFrames.Leave(
                 code,

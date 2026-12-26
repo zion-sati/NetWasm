@@ -29,6 +29,23 @@ test("wrapped nonzero counts remain covered and untracked modules do not affect 
   );
 });
 
+test("files a source generator writes do not count, and other files with such a name or folder do", () => {
+  const generated = "/_/src/Tracked/obj/Release/net10.0/Generator/Registrations.g.cs";
+  withFixture(
+    { "Tracked.dll": { ...moduleCoverage(1, 1), ...moduleCoverage(0, 0, generated) } },
+    baselineFor("Tracked.dll"),
+    ({ result, reportPath }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(readFileSync(reportPath, "utf8"))["Tracked.dll"].lines, 1);
+    },
+  );
+  for (const written of ["/_/src/Tracked/Tables.g.cs", "/_/src/Tracked/obj/Written.cs"]) {
+    withFixture({ "Tracked.dll": moduleCoverage(0, 0, written) }, baselineFor("Tracked.dll"), ({ result }) => {
+      assert.match(result.stderr, /Tracked\.dll line coverage 0\.00%/);
+    });
+  }
+});
+
 test("all threshold failures are reported and the report is still written", () => {
   withFixture(
     {
@@ -73,9 +90,9 @@ function withFixture(coverage, baseline, verify) {
   }
 }
 
-function moduleCoverage(lineHits, branchHits) {
+function moduleCoverage(lineHits, branchHits, file = "source.cs") {
   return {
-    "source.cs": {
+    [file]: {
       Type: {
         Method: {
           Lines: { 1: lineHits },

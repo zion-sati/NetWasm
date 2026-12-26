@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Immutable;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
@@ -72,13 +72,14 @@ public sealed class ManagedLayoutSnapshot :
         StaticData.MetadataTypeDescriptors;
     // The number of each type, by its canonical name.
     internal ImmutableDictionary<string, TypeNumber> TypeNumbers => TypeLayouts.ObjectIdentities.Concat(TypeLayouts.ConstructedObjects)
-        .Select(static type => KeyValuePair.Create(type.Key.CanonicalName, new TypeNumber(type.Value.TypeId, type.Value.LastSubtypeId)))
+        .Select(static type => KeyValuePair.Create(type.Key.CanonicalName, new TypeNumber(type.Value.TypeId.Value, type.Value.LastSubtypeId.Value)))
+        .Concat(MetadataTypeDescriptors.Select(static type => KeyValuePair.Create(type.Type.CanonicalName, new TypeNumber(type.TypeId.Value, type.TypeId.Value))))
         .ToImmutableDictionary(StringComparer.Ordinal);
     /// <summary>The types runtime setup registers: their IDs start at 1, and a type may have a descriptor of two kinds.</summary>
-    public int RegisteredTypeCount => TypeDescriptors.Select(descriptor => descriptor.TypeId)
-        .Concat(ConstructedTypeDescriptors.Select(descriptor => descriptor.TypeId))
-        .Concat(ValueTypeDescriptors.Select(descriptor => descriptor.TypeId))
-        .Concat(MetadataTypeDescriptors.Select(descriptor => descriptor.TypeId))
+    public int RegisteredTypeCount => TypeDescriptors.Select(descriptor => descriptor.TypeId.Value)
+        .Concat(ConstructedTypeDescriptors.Select(descriptor => descriptor.TypeId.Value))
+        .Concat(ValueTypeDescriptors.Select(descriptor => descriptor.TypeId.Value))
+        .Concat(MetadataTypeDescriptors.Select(descriptor => descriptor.TypeId.Value))
         .DefaultIfEmpty(0)
         .Max();
     // The type IDs the runtime sets up room for, zero included; none for just the registered ones.
@@ -95,6 +96,6 @@ public sealed class ManagedLayoutSnapshot :
     private int GetTypeId(string fullName) => TypeLayouts.ObjectsByName.TryGetValue(
         fullName,
         out var layout)
-        ? layout.TypeId
+        ? layout.TypeId.Value
         : 0;
 }

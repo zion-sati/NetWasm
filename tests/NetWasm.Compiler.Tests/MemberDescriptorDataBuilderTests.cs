@@ -163,13 +163,13 @@ public sealed class MemberDescriptorDataBuilderTests
             state.Segments.Count(segment =>
                 BinaryPrimitives.ReadInt32LittleEndian(segment.Data.AsSpan()) == 103));
         Assert.Equal(
-            layouts.ObjectIdentities[declaringType].TypeId,
+            layouts.ObjectIdentities[declaringType].TypeId.Value,
             ReadDeclaringTypeId(state, state.MethodDescriptors[method.CanonicalName]));
         Assert.Equal(
-            layouts.ObjectIdentities[declaringType].TypeId,
+            layouts.ObjectIdentities[declaringType].TypeId.Value,
             ReadDeclaringTypeId(state, state.FieldDescriptors[directField.CanonicalName]));
         Assert.Equal(
-            layouts.ConstructedObjects[constructedType].TypeId,
+            layouts.ConstructedObjects[constructedType].TypeId.Value,
             ReadDeclaringTypeId(
                 state,
                 state.FieldDescriptors[constructedField.CanonicalName]));
@@ -193,13 +193,13 @@ public sealed class MemberDescriptorDataBuilderTests
                 state.MethodDescriptors[method.CanonicalName],
                 layouts.ValueLayoutState.Fields[RuntimeMethodFlagsFieldKey].Offset));
         Assert.Equal(
-            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId,
+            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId.Value,
             ReadField(
                 state,
                 state.MethodDescriptors[method.CanonicalName],
                 layouts.ValueLayoutState.Fields[RuntimeMethodReturnTypeFieldKey].Offset));
         Assert.Equal(
-            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId,
+            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId.Value,
             ReadField(
                 state,
                 ReadAddress(
@@ -428,7 +428,7 @@ public sealed class MemberDescriptorDataBuilderTests
             setterAddress,
             layouts.ValueLayoutState.Fields[RuntimeMethodFlagsFieldKey].Offset));
         Assert.Equal(
-            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId,
+            layouts.ObjectIdentities[CliTypeIdentity.FromStackKind(CliValueKind.I4)].TypeId.Value,
             ReadField(
                 state,
                 propertyAddress,

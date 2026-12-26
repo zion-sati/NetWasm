@@ -39,7 +39,7 @@ public sealed class ContextChangeFactProgramReducerTests
             I(4, CilOperation.Return)]);
         var specializer = new CountingSpecializer();
 
-        var changes = Reducer(written ? [Made.Key] : [], specializer).Reduce(Program(asking), ReachabilityRoots.Empty);
+        var changes = Reducer(new(written ? [Made.Key] : []), specializer, UnrecordedProgramFacts.Instance).Reduce(Program(asking), ReachabilityRoots.Empty);
 
         var folded = Assert.Single(changes).Value;
         Assert.Equal([CilOperation.LoadInt32, CilOperation.Call, CilOperation.Pop, CilOperation.Pop, CilOperation.Return],
@@ -56,10 +56,9 @@ public sealed class ContextChangeFactProgramReducerTests
     {
         var asking = Body([I(0, CilOperation.Call, Call(Query)), I(1, CilOperation.Pop), I(2, CilOperation.Return)]);
         var writes = new Writes(mayChange ? [] : [Made.Key]);
-        var facts = new ProgramFactRecorder(new ProgramFactAnswers(OwnershipObserved: true, mayChange, []));
+        var facts = new ProgramFactRecorder(new ProgramFactAnswers(OwnershipObserved: true, mayChange, MembersMayChangeStructs: true, []));
 
-        var changes = new ContextChangeFactProgramReducer(writes, new Types(), new Members(), new Members(),
-            new CountingSpecializer(), facts).Reduce(Program(asking), ReachabilityRoots.Empty);
+        var changes = Reducer(writes, new CountingSpecializer(), facts).Reduce(Program(asking), ReachabilityRoots.Empty);
 
         Assert.Equal(new CilOperand.ConstantI4(mayChange ? 1 : 0), Assert.Single(changes).Value.Instructions[0].Operand);
         Assert.Equal(0, writes.Collections);
@@ -72,16 +71,18 @@ public sealed class ContextChangeFactProgramReducerTests
         var quiet = Body([I(0, CilOperation.Call, Call(Namesake)), I(1, CilOperation.Pop), I(2, CilOperation.Return)]);
         var writes = new Writes([]);
 
-        var changes = new ContextChangeFactProgramReducer(writes, new Types(), new Members(), new Members(), new CountingSpecializer(),
-            UnrecordedProgramFacts.Instance)
-            .Reduce(Program(quiet), ReachabilityRoots.Empty);
+        var changes = Reducer(writes, new CountingSpecializer(), UnrecordedProgramFacts.Instance).Reduce(Program(quiet), ReachabilityRoots.Empty);
 
         Assert.Empty(changes);
         Assert.Equal(0, writes.Collections);
     }
 
-    private static ContextChangeFactProgramReducer Reducer(ImmutableHashSet<EntityKey> written, IMethodSpecializer specializer) =>
-        new(new Writes(written), new Types(), new Members(), new Members(), specializer, UnrecordedProgramFacts.Instance);
+    private static ContextChangeFactProgramReducer Reducer(Writes writes, IMethodSpecializer specializer, IProgramFactRecorder facts)
+    {
+        var query = new ProgramQueryCallClassifier(new Types(), new Members(), "System.Runtime.CompilerServices.RuntimeAsync",
+            "ContextsMayChange", "a runtime async method");
+        return new(writes, new Types(), new Members(), new ProgramQueryCallFinder(query), new ProgramQueryAnswerer(query, specializer), facts);
+    }
 
     private static CilOperand.MethodInstance Call(MethodDefinitionModel method) => new(new MethodInstanceModel(method,
         CliTypeIdentity.Named(CoreLib, "", method.DeclaringType == RuntimeKey ? "RuntimeAsync" : "Other", false), [],

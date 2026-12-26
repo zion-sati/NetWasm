@@ -187,7 +187,7 @@ public sealed class MemberExecutionPlannerTests
         _f.RegisterType("System.Runtime.CompilerServices.RuntimeMemberExecution", _f.Method(2, "ThrowUnsupported", isStatic: true));
         var method = _f.Method(3, "Run");
 
-        var plan = MemberExecutionPlannerFactory.Create(new MemberExecutionDemandClassifier(_f), _f, _f, _f, _f, _f, _f, _f, _f)
+        var plan = MemberExecutionPlannerFactory.Create(new MemberExecutionDemandClassifier(_f), _f, _f, _f, _f, _f, _f, _f, _f, _f)
             .Plan([demand], [method], []);
 
         Assert.Same(method, Assert.Single(plan.Methods).Value.Descriptor);

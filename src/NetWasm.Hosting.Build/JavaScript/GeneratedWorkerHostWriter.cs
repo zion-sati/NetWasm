@@ -5,15 +5,17 @@ using System.Text;
 
 namespace NetWasm.Hosting.Build.JavaScript;
 
-/// <summary>The entry of a worker host built around the program's own import and export lines.</summary>
-internal sealed class GeneratedWorkerHostWriter : IWorkerHostSourceWriter
+/// <summary>The entry of a worker host built around the program's own import and export lines, for the hosting module it runs on.</summary>
+internal sealed class GeneratedWorkerHostWriter(string root) : IWorkerHostSourceWriter
 {
+    private readonly string _root = root ?? throw new ArgumentNullException(nameof(root));
+
     public string Write(WorkerHostEntryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
-        BrowserHostSource.AppendProgramImports(source, "startHostWorker", "host-worker-browser.mjs",
+        BrowserHostSource.AppendProgramImports(source, "startHostWorker", _root,
             new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: true), modules);
         source.AppendLine("startHostWorker({");
         BrowserHostSource.AppendArgumentsAndEnvironment(source, "  ", request.Arguments, request.Environment);

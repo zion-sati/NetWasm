@@ -111,17 +111,19 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 39: an import selection says both what a build that takes edits imports and whether JavaScript calls the module.
-    private const int Version = 39;
+    // 40: a string is written once.
+    private const int Version = 40;
 
-    public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program,
-        UnitKeptLayouts layouts, ProgramNumbers numbers)
+    // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
+    public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
+        UnitProgramFacts program, UnitKeptLayouts layouts, ProgramNumbers numbers, IUnitPlanSizePolicy sizes)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(runtimeObjects);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(layouts);
-        var writer = new UnitModelWriter();
+        var room = new UnitPlanRoom(sizes);
+        var writer = new UnitModelWriter(new UnitNumberedStringWriter(), room, UnitPlanRoom.PieceLength);
         writer.Int(unchecked((int)Magic));
         writer.Int(Version);
         var stackTraces = target.StackTraceMethods;
@@ -129,8 +131,8 @@ internal static class UnitPlanCodec
         Functions(writer, target.FunctionIndices);
         Interop(writer, target.InteropImports);
         Data(writer, target.ModuleData);
-        Callbacks(writer, target.HostCallbacks);
-        Async(writer, target.JavaScriptAsyncBindings);
+        Callbacks(writer, target.Plans.HostCallbacks);
+        Async(writer, target.Plans.JavaScriptAsyncBindings);
         writer.Bool(!stackTraces.Symbols.IsEmpty);
         if (!stackTraces.Symbols.IsEmpty)
         {
@@ -155,8 +157,8 @@ internal static class UnitPlanCodec
         writer.Int(stackTraces.StringTypeId);
         Runtime(writer, target.RuntimeImportSelection);
         writer.Bool(target.Finalization.UsesExplicitFinalizationApi);
-        Adapters(writer, target.ObjectArrayDelegateAdapters);
-        Members(writer, target.MemberExecution);
+        Adapters(writer, target.Plans.ObjectArrayDelegateAdapters);
+        Members(writer, target.Plans.MemberExecution);
         writer.Bool(target.CollectManagedMethodMemoryMetrics);
         writer.Bool(target.EnableAddressTakenAggregatePromotion);
         writer.Int((int)target.BranchPrefixDuplication);
@@ -171,6 +173,7 @@ internal static class UnitPlanCodec
         writer.Bool(target.InlineArrayData);
         writer.Bool(target.InlineObjectAllocation);
         writer.Bool(target.ReachesFilters);
+        writer.Bool(target.CreatesBoundedArrays);
         // The shared object dispatch bodies a sharing call site calls, by the declaration it dispatches.
         writer.Int(target.SharedObjectDispatch.Count);
         foreach (var (declaration, body) in target.SharedObjectDispatch.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -186,7 +189,7 @@ internal static class UnitPlanCodec
             foreach (var type in shared.Types) writer.Type(type);
             writer.Method(shared.TypeOf);
         }
-        UnitNativePlanCodec.Write(writer, target.NativeImports, target.NativeCallbacks);
+        UnitNativePlanCodec.Write(writer, target.Plans.NativeImports, target.Plans.NativeCallbacks);
         writer.Int(runtimeObjects.StringLengthOffset);
         writer.Int(runtimeObjects.StringDataOffset);
         writer.Int(runtimeObjects.ArrayLengthOffset);
@@ -206,14 +209,15 @@ internal static class UnitPlanCodec
             writer.Bytes(answer.Span);
         }
         UnitProgramNumbersCodec.Write(writer, numbers);
-        return writer.ToArray();
+        writer.Finish();
+        return [.. room.Pieces];
     }
 
     // The plans written, with the per-key maps empty; null for bytes of another format.
-    public static UnitPlans? Decode(ReadOnlyMemory<byte> bytes, IMethodRepository methods, IFieldRepository fields)
+    public static UnitPlans? Decode(ImmutableArray<ReadOnlyMemory<byte>> plans, IMethodRepository methods, IFieldRepository fields)
     {
-        if (bytes.Length < 8) return null;
-        var reader = new UnitModelReader(bytes, methods, fields);
+        if (plans.Sum(static piece => (long)piece.Length) < sizeof(int) * 2) return null;
+        var reader = new UnitModelReader(default, new UnitPieceByteSource(plans), new UnitNumberedStringReader(), methods, fields);
         if (reader.Int() != unchecked((int)Magic) || reader.Int() != Version) return null;
 
         var functions = Functions(reader);
@@ -246,7 +250,7 @@ internal static class UnitPlanCodec
             ImmutableDictionary<EntityKey, int>.Empty, ImmutableDictionary<string, int>.Empty, [],
             ImmutableDictionary<int, ImmutableArray<StackTraceLocationSymbol>>.Empty, reader.Int(), reader.Int());
         var runtime = Runtime(reader);
-        var finalization = new FinalizationPlan(ImmutableHashSet<int>.Empty, reader.Bool());
+        var finalization = new FinalizationPlan(ImmutableHashSet<ProgramNumber>.Empty, reader.Bool());
         var adapters = Adapters(reader);
         var members = Members(reader);
         var metrics = reader.Bool();
@@ -257,9 +261,9 @@ internal static class UnitPlanCodec
             Lookups.NoEntries<string, TypeTestSiteModel>(),
             Lookups.Whole<IReadOnlyDictionary<string, MethodInstanceModel>>(ImmutableDictionary<string, MethodInstanceModel>.Empty),
             Lookups.Whole<IReadOnlyList<CliTypeIdentity>>([]),
-            callbacks, async, stackTraces, runtime, finalization,
+            stackTraces, runtime, finalization,
             Lookups.NoEntries<Core.IntermediateRepresentation.Calls.ManagedCallSiteKey, Core.IntermediateRepresentation.Calls.ManagedCallSite>(),
-            adapters, members, metrics, promotion)
+            InstructionModulePlans.None, metrics, promotion)
         {
             BranchPrefixDuplication = (BranchPrefixDuplicationPolicy)reader.Int(),
             EnableAggregateReferenceLanes = reader.Bool(),
@@ -273,11 +277,20 @@ internal static class UnitPlanCodec
             InlineArrayData = reader.Bool(),
             InlineObjectAllocation = reader.Bool(),
             ReachesFilters = reader.Bool(),
+            CreatesBoundedArrays = reader.Bool(),
             SharedObjectDispatch = SharedObjectDispatch(reader),
             SharedArrays = SharedArrays(reader),
         };
         var native = UnitNativePlanCodec.Read(reader);
-        target = target with { NativeImports = native.Imports, NativeCallbacks = native.Callbacks };
+        target = target.With(new InstructionModulePlans
+        {
+            HostCallbacks = callbacks,
+            JavaScriptAsyncBindings = async,
+            ObjectArrayDelegateAdapters = adapters,
+            MemberExecution = members,
+            NativeImports = native.Imports,
+            NativeCallbacks = native.Callbacks,
+        });
         var runtimeObjects = new UnitRuntimeObjectLayout(reader.Int(), reader.Int(), reader.Int(), reader.Int(), reader.Int(),
             reader.Int(), reader.Int(), reader.Int(), reader.Int());
         var program = Program(reader);

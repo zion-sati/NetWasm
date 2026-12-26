@@ -5,6 +5,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Tests.Evaluation;
 
@@ -83,7 +84,7 @@ public sealed class ArrayPrimitiveElementTypeIntrinsicEmitterTests
 
         new ArrayPrimitiveElementTypeIntrinsicEmitter(
             new ProgramTypes([.. program.Select((type, index) => (type, 200 + index))]), layout, layout, receivers,
-            new KeyedDispatchEmitter(), new NoDefinitions()).Emit(request, writer);
+            new KeyedDispatchEmitter(new ProgramNumberOrderer()), new NoDefinitions()).Emit(request, writer);
 
         Assert.Equal([request.Local(0, CliValueKind.ManagedReference)], receivers.Validated);
         var run = new WasmEvaluator(writer.ToInstructions());

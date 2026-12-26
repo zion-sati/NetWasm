@@ -87,6 +87,25 @@ public sealed class PipelineActorTests
     }
 
     [Fact]
+    public void ExportMergerAddsAsynchronousExportsOnce()
+    {
+        var first = new EntityKey(ValidationTestData.Assembly, 0x06000002);
+        var contract = new ComponentBoundaryContract("", "world", [], [])
+        {
+            AsyncExports = [new("[async-lift]run", first)],
+        };
+        var merger = new ComponentExportMerger();
+
+        var added = merger.Merge([], contract, WasmTarget.Wasm32);
+
+        Assert.Equal([new ProgramExport("[async-lift]run", first)], added);
+        Assert.Equal(added.ToArray(), merger.Merge(added, contract, WasmTarget.Wasm32).ToArray());
+        var conflict = Assert.Throws<CompilerException>(() => merger.Merge(
+            [new ProgramExport("[async-lift]run", new EntityKey(ValidationTestData.Assembly, 0x06000003))], contract, WasmTarget.Wasm32));
+        Assert.Contains("'[async-lift]run' has conflicting managed bindings", conflict.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ExportMergerRejectsConflictingBindings()
     {
         var program = ValidationTestData.Program();

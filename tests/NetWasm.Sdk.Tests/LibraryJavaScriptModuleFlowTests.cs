@@ -132,6 +132,30 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
         if (expected) Assert.Contains("declare module \"netwasm:wasi\"", File.ReadAllText(types.FullName), StringComparison.Ordinal);
     }
 
+    // The host that the build writes has files of its own, which answer at once. A module that serves the app's files, and a
+    // host that the build does not write, may answer later.
+    [Theory]
+    [InlineData("JsModule", "", "", true)]
+    [InlineData("JsModule", "", "<NetWasmJavaScriptHosts>custom</NetWasmJavaScriptHosts>", true)]
+    [InlineData("JsModule", """<NetWasmJavaScriptModule Include="own.mjs" Module="wasi:clocks/system-clock" />""", "", true)]
+    [InlineData("JsModule", """<NetWasmJavaScriptModule Include="own.mjs" Module="wasi:filesystem/preopens" />""", "", false)]
+    [InlineData("JsModule", """<NetWasmJavaScriptModule Include="own.mjs" Module="wasi:filesystem/types" />""", "", false)]
+    [InlineData("JsModule", """<NetWasmJavaScriptModule Include="wasi:filesystem/preopens" HostSupplied="true" />""", "", false)]
+    [InlineData("Exe", "", "<NetWasmRawWasm>true</NetWasmRawWasm><NetWasmPublishTarget>browser</NetWasmPublishTarget>", true)]
+    [InlineData("Exe", "", "<NetWasmRawWasm>true</NetWasmRawWasm>", true)]
+    [InlineData("Library", "", "<NetWasmRawWasm>true</NetWasmRawWasm>", false)]
+    [InlineData("Exe", "", "", false)]
+    [InlineData("Library", "", "", false)]
+    public void OnlyTheHostsOwnFilesAnswerAtOnce(string outputType, string item, string properties, bool expected)
+    {
+        Project("App", outputType, item, properties, files: ["own.mjs"]);
+
+        var (exit, output) = Run("App", "ProbeModules");
+
+        Assert.True(exit == 0, output);
+        Assert.Equal([expected ? "true" : "false"], Lines(output, "__AT_ONCE__"));
+    }
+
     [Fact]
     public void AHostSuppliedDeclarationDoesNotFlowToConsumers()
     {
@@ -184,6 +208,7 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
                          Condition="'@(_NetWasmBundledJavaScriptModule)' != ''" />
                 <Message Importance="High" Text="__SERVED__%(_NetWasmServedWasiInterface.Identity)|%(_NetWasmServedWasiInterface.Path)"
                          Condition="'@(_NetWasmServedWasiInterface)' != ''" />
+                <Message Importance="High" Text="__AT_ONCE__$(_NetWasmHostFilesAnswerAtOnce)" />
               </Target>
               <Target Name="ProbeFlowed" DependsOnTargets="GetNetWasmJavaScriptModules">
                 <Message Importance="High" Text="__FLOWED__%(_NetWasmFlowedJavaScriptModule.Module)|%(_NetWasmFlowedJavaScriptModule.NetWasmJavaScriptModuleOwner)|%(_NetWasmFlowedJavaScriptModule.Identity)"

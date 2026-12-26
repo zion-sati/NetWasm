@@ -581,7 +581,7 @@ public sealed class WholeProgramAnalyzerDirectTests
         var fixture = new ClosureFixture();
         fixture.CreateBuilder();
 
-        Assert.Equal(27, fixture.Constructions.Count);
+        Assert.Equal(28, fixture.Constructions.Count);
         foreach (var (type, arguments) in fixture.Constructions)
         {
             var constructor = Assert.Single(type.GetConstructors());
@@ -1183,8 +1183,9 @@ public sealed class WholeProgramAnalyzerDirectTests
                         VerifiesRoundReuse),
                     UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
-                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
-                    new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
+                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution),
+                    Make<MemberDispatchTargetExpander>(_dispatchTargets,
+                        new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics()), new NoSharedObjectDispatch())),
                 Make<TypeFactsReachabilityExpander>(typeFacts, typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
             return Make<ReachabilityClosureBuilder>(

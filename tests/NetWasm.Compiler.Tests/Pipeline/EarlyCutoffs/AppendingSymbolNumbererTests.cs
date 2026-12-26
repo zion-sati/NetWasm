@@ -29,8 +29,8 @@ public sealed class AppendingSymbolNumbererTests
         var numbered = Number(Kept(Table(Last), Ledger),
             Sources((A, Lines((0, 3), (6, 4), (9, 5))), (B, Lines((0, 8))), (L, Lines((0, 2))), (Generic, Lines((0, 10)))), A);
 
-        Assert.Equal([new(0, 5), new(6, 6), new(9, 10)], numbered.EditedLocations[1].Value);
-        Assert.Equal([1], numbered.EditedLocations.Keys);
+        Assert.Equal([new(0, 5), new(6, 6), new(9, 10)], LocationsOf(numbered, 1).Value);
+        Assert.Equal([Traced(1)], numbered.EditedLocations.Keys);
         Assert.Equal([new(7, "B in a.cs:line 8"), new(9, "G<int> in a.cs:line 10"), new(10, "A in a.cs:line 5")], numbered.Renamed);
         // Lib's file is the last compile's, whatever is asked of it.
         Assert.Equal(["A", "B", "L", "G<int>", "A in a.cs:line 3", "A in a.cs:line 4", "B in a.cs:line 8", "L in a.cs:line 1", "G<int> in a.cs:line 10",
@@ -62,7 +62,7 @@ public sealed class AppendingSymbolNumbererTests
 
         var second = Number(kept, Sources((A, Lines((0, 4), (6, 5), (9, 6))), (B, Lines((0, 9), (2, 10))), (Generic, Lines((0, 12)))), B);
 
-        Assert.Equal([new(0, 11), new(2, 12)], second.EditedLocations[2].Value);
+        Assert.Equal([new(0, 11), new(2, 12)], LocationsOf(second, 2).Value);
         Assert.Equal([new(5, "A in a.cs:line 4"), new(6, "A in a.cs:line 5"), new(9, "G<int> in a.cs:line 12"), new(10, "A in a.cs:line 6"),
             new(11, "B in a.cs:line 9"), new(12, "B in a.cs:line 10")], second.Renamed);
         Assert.Equal([1, 2], second.Ledger!.Methods.Select(method => method.Method));
@@ -78,7 +78,7 @@ public sealed class AppendingSymbolNumbererTests
         var first = NumberAdding(Kept(Table(Last), Ledger), sources, new(Hidden), new(New));
 
         Assert.Equal(ImmutableDictionary<CompiledMethodKey, int?>.Empty.Add(new(New), 10).Add(new(Hidden), null), first.AppendedMethods);
-        Assert.Equal([new(0, 11)], first.EditedLocations[10].Value);
+        Assert.Equal([new(0, 11)], LocationsOf(first, 10).Value);
         Assert.Equal([new(10, "New"), new(11, "New in a.cs:line 20")], first.Renamed);
         Assert.Equal([new(new(New), 10), new(new(Hidden), null)], first.Ledger!.Appended);
 
@@ -89,7 +89,7 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Equal(10, moved.AppendedMethods[new(New)]);
         Assert.Equal([new(11, "New in a.cs:line 21")], moved.Renamed);
         // Written again, it is numbered on.
-        Assert.Equal([new(0, 12)], NumberAdding(kept, Last.SetItem(New, Lines((0, 21))), new CompiledMethodKey(New)).EditedLocations[10].Value);
+        Assert.Equal([new(0, 12)], LocationsOf(NumberAdding(kept, Last.SetItem(New, Lines((0, 21))), new CompiledMethodKey(New)), 10).Value);
     }
 
     // Each instantiation has a symbol of its own, called by its name, as a full compile gives it.
@@ -102,12 +102,13 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Equal(10, numbered.AppendedMethods[added]);
         Assert.Equal([new(10, "Unit::0x0600000a<Unit>"), new(11, "Unit::0x0600000a<Unit> in a.cs:line 20")], numbered.Renamed);
         Assert.Equal([new(added, 10)], numbered.Ledger!.Appended);
+        Assert.Equal([new(New, "Unit::0x0600000a<Unit>", new(ProgramNumberKind.TracedMethod, 10))], numbered.EditedLocations.Keys);
     }
 
     // A symbol the ledger gave and no name holds yet is not given again.
     [Fact]
-    public void TheLedgersNextSymbolIsTheFirstGiven() => Assert.Equal(new StackTraceLocationSymbol(0, 40), Assert.Single(Number(
-        Kept(Table(Last), Ledger with { Symbols = new(40, []) }), Last.SetItem(A, Lines((0, 30))), A).EditedLocations[1].Value));
+    public void TheLedgersNextSymbolIsTheFirstGiven() => Assert.Equal(new StackTraceLocationSymbol(0, 40), Assert.Single(LocationsOf(Number(
+        Kept(Table(Last), Ledger with { Symbols = new(40, []) }), Last.SetItem(A, Lines((0, 30))), A), 1).Value));
 
     // Code that asked for no symbols reports none, so a method's lines may be anywhere; a method without lines takes none.
     [Fact]
@@ -115,7 +116,7 @@ public sealed class AppendingSymbolNumbererTests
     {
         var numbered = Number(Kept(Table(Last), Ledger, unasked: 2), Last.SetItem(B, Lines((3, 7), (5, 8))).Remove(A), A);
 
-        Assert.False(numbered.EditedLocations[1].Found);
+        Assert.False(LocationsOf(numbered, 1).Found);
         Assert.Empty(numbered.Renamed);
     }
 

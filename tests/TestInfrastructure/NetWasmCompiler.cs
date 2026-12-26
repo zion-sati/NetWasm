@@ -34,6 +34,17 @@ internal static class NetWasmCompiler
         using var services = new ServiceCollection()
             .AddNetWasmCompiler()
             .BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        return Compile(services, options);
     }
+
+    // With a compiler the test composed. Every compile of a test goes through here (CompilerArchitectureTests), so that the audit
+    // run audits it: NETWASM_TEST_VALUE_SET_AUDIT=1 compiles every program with the value set audit.
+    public static CompilationResult Compile(IServiceProvider services, CompilerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        return services.GetRequiredService<INetWasmCompiler>().Compile(options with { ValueSetAudit = options.ValueSetAudit || AuditsValueSets });
+    }
+
+    internal static bool AuditsValueSets { get; } = Environment.GetEnvironmentVariable("NETWASM_TEST_VALUE_SET_AUDIT") == "1";
 }

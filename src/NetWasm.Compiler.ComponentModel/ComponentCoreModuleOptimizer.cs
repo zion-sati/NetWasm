@@ -22,7 +22,8 @@ public interface IComponentCoreModuleOptimizer
     // makes functions that differ only in constants and call targets one function, which calls
     // through typed function references. The commutative operand order and then the loop branch
     // layout run on the result of the last wasm-opt pass (WasmCommutativeOperandOrder,
-    // WasmLoopBranchLayout). Relaxed SIMD lets the module use those instructions.
+    // WasmLoopBranchLayout), and after a preset that shrinks, which joins checks, so does the split of
+    // the joined branches to a trap (WasmTrapBranchSplitter). Relaxed SIMD lets the module use those instructions.
     void Optimize(
         string inputPath,
         string outputPath,
@@ -43,7 +44,8 @@ public sealed class ComponentCoreModuleOptimizer(
     IWasmCoreModuleValidator validator,
     IWasmCoreModuleInlineAnnotationEditor inlineAnnotations,
     IWasmCoreModuleLoopBranchLayoutEditor loopBranchLayout,
-    IWasmCoreModuleCommutativeOperandOrderEditor commutativeOperandOrder) : IComponentCoreModuleOptimizer
+    IWasmCoreModuleCommutativeOperandOrderEditor commutativeOperandOrder,
+    IWasmCoreModuleTrapBranchSplitEditor trapBranches) : IComponentCoreModuleOptimizer
 {
     private static readonly FrozenDictionary<FinalWasmOptimization, string>
         OptimizationFlags = new Dictionary<FinalWasmOptimization, string>
@@ -73,6 +75,8 @@ public sealed class ComponentCoreModuleOptimizer(
         throw new ArgumentNullException(nameof(loopBranchLayout));
     private readonly IWasmCoreModuleCommutativeOperandOrderEditor _commutativeOperandOrder = commutativeOperandOrder ??
         throw new ArgumentNullException(nameof(commutativeOperandOrder));
+    private readonly IWasmCoreModuleTrapBranchSplitEditor _trapBranches = trapBranches ??
+        throw new ArgumentNullException(nameof(trapBranches));
 
     public void Optimize(
         string inputPath,
@@ -184,8 +188,12 @@ public sealed class ComponentCoreModuleOptimizer(
         if (result.ExitCode == 0)
         {
             _inlineAnnotations.Rewrite(outputPath, outputPath, WasmInlineAnnotationSelection.Remove);
-            // After the last wasm-opt pass, which would undo the order and the layout.
+            // After the last wasm-opt pass, which would undo the order, the layout and the split.
             EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder);
+            if (optimization is FinalWasmOptimization.Os or FinalWasmOptimization.Oz)
+            {
+                _trapBranches.Split(outputPath, outputPath);
+            }
             _validator.Validate(outputPath, target, functionReferences: mergeSimilarFunctions, relaxedSimd: relaxedSimd);
             return;
         }

@@ -106,6 +106,7 @@ internal sealed class CompileCliCommand(
             options.ManagedConstantMathFolding,
             options.StartupSnapshot,
             options.ManagedConditionalLoopVectorization,
+            options.ManagedUntakenBranchElimination,
             options.ManagedCheckedMode);
         if (options.RelaxedSimd)
         {
@@ -150,7 +151,9 @@ internal sealed class CompileCliCommand(
             MissingApiAsError = options.MissingApiError,
             JavaScriptInteropAsError = options.JavaScriptInteropError,
             Barebones = options.Barebones,
+            HostFilesAnswerAtOnce = options.HostFilesAnswerAtOnce,
             ReceiverFlowAudit = options.ReceiverFlowAudit,
+            ValueSetAudit = options.ValueSetAudit,
             HotReloadAssemblies = options.HotReloadAssemblies,
             DiagnosticLogLevel = options.DiagnosticLogLevel ?? LogLevel.Debug,
             NativeArchives = options.NativeArchives,

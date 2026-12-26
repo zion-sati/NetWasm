@@ -77,6 +77,8 @@ public enum DiagnosticCode
     // A warning: a reached Marshal.GetFunctionPointerForDelegate(Delegate) or GetDelegateForFunctionPointer(IntPtr, Type),
     // which names no delegate type to compile the conversion for, so it throws PlatformNotSupportedException.
     UntypedDelegateMarshalling = 1029,
+    // A warning: the compile is done but could not be kept for the next one, which compiles the whole program again.
+    CompileNotKept = 1030,
     GenericExpansion = 2001,
 }
 

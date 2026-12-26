@@ -4,7 +4,9 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.CalleeAnswers;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
@@ -64,19 +66,24 @@ internal static class FieldLocalsKit
     internal static StructFieldUseReader Uses { get; } = new(Graphs, new StackEffectResolver(new Calls()), new Calls(),
         new AccessedFieldReader(Fields), new Parts());
 
-    // A method that stores its argument, a struct's address, away, and one that only takes it.
+    // A method that stores its argument, a struct's address, away, one that only takes it, and one that is done with an
+    // address it stored when it returns.
     internal static MethodInstanceModel Keeper { get; } = Method(20);
 
     internal static MethodInstanceModel Harmless { get; } = Method(21);
 
+    internal static MethodInstanceModel Grower { get; } = Method(22);
+
     internal static Bodies Callees { get; } = new(BodyOf(Keeper, static code => code.Argument(0).Set(1).Return()),
-        BodyOf(Harmless, static code => code.Return()));
+        BodyOf(Harmless, static code => code.Return()), BodyOf(Grower, static code => code.Argument(0).Set(1).Return()));
+
+    internal static Lifetimes Outlived { get; } = new(Keeper);
 
     internal static LoopFieldMethodReader Methods { get; } = new(Graphs, Stacks, new HandlerInstructionFinder(), Uses,
-        new KeptAddressFinder(Keepers(Callees)), new EarliestReturnFinder());
+        new PassedAddressResolver(Keepers(Callees), Outlived), new EarliestReturnFinder());
 
     internal static CalleeKeptAddressReader Keepers(ICalleeMethodBodyReader bodies, params MethodInstanceModel[] intrinsics) =>
-        new(bodies, new Intrinsics(intrinsics), Uses, new ArgumentTypeReader());
+        new(new SpreadingAnswerReader<PassedAddress>(new KeptArgumentReader(bodies, new Intrinsics(intrinsics), Uses, new ArgumentTypeReader())));
 
     // The method's facts, and its last loop.
     internal static (LoopFieldMethod Method, RoslynLoop Loop) Last(CilMethodBody body)
@@ -201,6 +208,11 @@ internal static class FieldLocalsKit
 
         public bool TryReadMethodBody(MethodInstanceModel method, [NotNullWhen(true)] out CilMethodBody? body) =>
             TryReadMethodBody(method.Definition, out body);
+    }
+
+    internal sealed class Lifetimes(params MethodInstanceModel[] outlived) : ICallAddressLifetimeReader
+    {
+        public bool Outlives(MethodInstanceModel callee) => outlived.Contains(callee);
     }
 
     internal sealed class Intrinsics(params MethodInstanceModel[] methods) : IRuntimeIntrinsicRegistry

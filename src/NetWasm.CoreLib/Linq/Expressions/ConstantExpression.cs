@@ -58,11 +58,6 @@ namespace System.Linq.Expressions
                 }
                 return new ConstantExpression(null, type);
             }
-            if (type.IsNullable)
-            {
-                throw new NotSupportedException(
-                    "Non-null nullable constants are outside the NetWasm profile.");
-            }
             Type valueType = value.GetType();
             if (type != valueType && !type.IsAssignableFrom(valueType))
             {

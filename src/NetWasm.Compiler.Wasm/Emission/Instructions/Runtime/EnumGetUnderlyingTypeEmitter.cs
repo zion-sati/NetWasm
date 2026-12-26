@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -28,14 +29,14 @@ internal sealed class EnumGetUnderlyingTypeEmitter(
         addresses.Emit(code, 0);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)result)));
         // The enum type's id picks its metadata, searched among the enums the program describes.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var entry in metadata.EnumMetadata)
         {
             var underlying = types.GetTypeDefinition(entry.Type).EnumUnderlyingType;
             cases.Add((entry.TypeId, () =>
             {
-                WriteI32(code, typeLayouts.GetObjectLayout(underlying).TypeId);
-                WriteI32(code, typeLayouts.TypeTypeId);
+                code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(underlying).TypeId, wide: false));
+                code.Write(WasmInstruction.Constant(typeLayouts.TypeTypeId, wide: false));
                 code.Write(WasmInstruction.WithOperand(
                     WasmOpcodes.Call,
                     WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(RuntimeImportSymbol.GetTypeObject))));
@@ -43,7 +44,7 @@ internal sealed class EnumGetUnderlyingTypeEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private static void WriteI32(IWasmInstructionWriter code, int value) => code.Write(

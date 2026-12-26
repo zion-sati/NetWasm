@@ -269,6 +269,7 @@ public sealed class UnitQueryKindTests
         asked.UnionWith(Asked(assets, handles, "MemberHandles.EntryPoint", target));
         asked.UnionWith(Asked(assets, assets.CompileOptimizedSource("UnitBase", CompiledUnitRestoreTests.BaseSource),
             "EntryPoint", target));
+        asked.UnionWith(Asked(assets, assets.CompileOptimizedUnsafeSource("UnitPlanned", PlanNamedProgram.Source()), "EntryPoint", target));
 
         var missing = Enum.GetValues<UnitQueryKind>().Where(kind => !asked.Contains(kind) && !Unasked.Contains(kind)).ToArray();
         Assert.True(missing.Length == 0, "never asked: " + string.Join(", ", missing));
@@ -329,9 +330,9 @@ public sealed class UnitQueryKindTests
         Assert.Equal(Unasked, answers.Select(answer => answer.Kind).ToHashSet());
         foreach (var (kind, value) in answers)
         {
-            var bytes = UnitAnswerCodec.Encode(kind, "", value);
+            var bytes = WholeUnitAnswers.Encode(kind, "", value);
             Assert.NotNull(bytes);
-            Assert.Equal(bytes, UnitAnswerCodec.Encode(kind, "", UnitAnswerCodec.Decode(kind, "", bytes, methods, fields)));
+            Assert.Equal(bytes, WholeUnitAnswers.Encode(kind, "", UnitAnswerCodec.Decode(kind, "", bytes, methods, fields)));
         }
     }
 
@@ -348,7 +349,7 @@ public sealed class UnitQueryKindTests
             CompiledUnits = true,
         };
         using var provider = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
-        provider.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(provider, options);
 
         using var lease = provider.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath,
             options.ReferencePaths, options.ReferenceAssemblyAliases);
@@ -366,7 +367,7 @@ public sealed class UnitQueryKindTests
                 if (query.Value.IsEmpty) continue;
                 var key = query.Key.ToString();
                 var value = UnitAnswerCodec.Decode(query.Kind, key, query.Value, methods, fields);
-                var again = UnitAnswerCodec.Encode(query.Kind, key, value);
+                var again = WholeUnitAnswers.Encode(query.Kind, key, value);
                 Assert.True(again is not null && query.Value.SequenceEqual(again), $"{query.Kind} '{key}' reads back differently");
             }
         }

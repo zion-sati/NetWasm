@@ -5,6 +5,7 @@ using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
@@ -18,6 +19,8 @@ internal static class ObjectInstructionServiceCollectionExtensions
         services.AddSingleton<IObjectAllocationCallEmitter, ObjectAllocationCallEmitter>();
         services.AddSingleton<IRunAllocationEmitter, RunAllocationEmitter>();
         services.AddSingleton<INullableBoxEmitter, NullableBoxEmitter>();
+        services.AddSingleton<INullableStoreEmitter, NullableStoreEmitter>();
+        services.AddSingleton<INullableFrameStoreEmitter, NullableFrameStoreEmitter>();
         services.AddSingleton<INullableUnboxAnyEmitter, NullableUnboxAnyEmitter>();
         services.AddSingleton<IBoxedValueTypeValidator, BoxedValueTypeValidator>();
         services.AddSingleton<IUnboxEmitter, BoxedValueUnboxEmitter>();
@@ -54,6 +57,8 @@ internal static class ObjectInstructionServiceCollectionExtensions
         services.AddInstructionCommandProvider<
             RectangularArrayElementAddressInstructionEmitter>();
         services.AddInstructionCommandProvider<BoxingInstructionEmitter>();
+        services.AddSingleton<ITypeRunFinder, TypeRunFinder>();
+        services.AddSingleton<ITypeTestRunPlanner, TypeTestRunPlanner>();
         services.AddInstructionCommandProvider<TypeTestInstructionEmitter>();
         services.AddSingleton<ITypeTestEmitter>(provider =>
             provider.GetRequiredService<TypeTestInstructionEmitter>());
