@@ -26,7 +26,7 @@ internal sealed class ComponentExportMerger : IComponentExportMerger
         WasmTarget target)
     {
         ArgumentNullException.ThrowIfNull(contract);
-        if (contract.Exports.IsEmpty)
+        if (contract.Exports.IsEmpty && contract.AsyncExports.IsEmpty)
         {
             return exports;
         }
@@ -66,6 +66,10 @@ internal sealed class ComponentExportMerger : IComponentExportMerger
             {
                 Add(CanonicalAbiNames.PostReturn(function, target), postReturn);
             }
+        }
+        foreach (var (name, method) in contract.AsyncExports)
+        {
+            Add(name, method);
         }
         return result.ToImmutable();
 

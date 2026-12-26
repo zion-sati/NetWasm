@@ -403,7 +403,9 @@ public sealed record ComponentBoundaryContract(
 {
     public static ComponentBoundaryContract Empty { get; } = new("", "", [], []);
 
-    public bool IsEmpty => Imports.IsEmpty && Exports.IsEmpty;
+    public ImmutableArray<(string Name, EntityKey Method)> AsyncExports { get; init; } = [];
+
+    public bool IsEmpty => Imports.IsEmpty && Exports.IsEmpty && AsyncExports.IsEmpty;
 }
 
 /// <summary>
