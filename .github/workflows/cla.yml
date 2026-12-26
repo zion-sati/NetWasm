@@ -22,7 +22,7 @@ jobs:
           github.event_name == 'pull_request_target' ||
           github.event.comment.body == 'recheck' ||
           github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
-        uses: contributor-license/cla-action@v1.0.1
+        uses: contributor-license/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2 # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

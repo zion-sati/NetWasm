@@ -1,0 +1,61 @@
+name: Bug report
+description: Something builds, runs or behaves differently than it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't report a security problem here. Use [**Report a vulnerability**](https://github.com/zion-sati/NetWasm/security/advisories/new), which only the maintainers can read.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+      description: If the same code works on desktop .NET, say what it does there.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The smallest C# code that shows it
+      description: A `Program.cs` that we can paste into a new project is best. A link to a repository works too.
+      render: csharp
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NetWasm version
+      placeholder: 0.18.0
+    validations:
+      required: true
+  - type: dropdown
+    id: runs
+    attributes:
+      label: Where does the program run?
+      options:
+        - Browser
+        - Node.js
+        - Wasmtime, or dotnet run
+        - Another WASI host
+        - It doesn't build
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: The output of `dotnet --version`, your operating system, and the editor and its version if the problem is in an editor.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Project settings
+      description: Your `.csproj`, and whether you build Debug or Release.
+      render: xml
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message or log
+      description: The whole message, including its code (such as NW1011) and the stack trace.
+      render: text
