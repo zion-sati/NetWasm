@@ -148,7 +148,7 @@ Append this world to `wit/service.wit`:
 ```wit
 world worker {
   include service;
-  include netwasm:platform/async-platform@1.0.0;
+  include netwasm:platform/platform@1.0.0;
 }
 ```
 
