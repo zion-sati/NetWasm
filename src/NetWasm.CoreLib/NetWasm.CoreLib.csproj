@@ -714,6 +714,7 @@
     <Compile Include="CommandWorldDelays.cs" />
     <Compile Include="ComponentExportTask.cs" />
     <Compile Include="SynchronousExportScope.cs" />
+    <Compile Include="WitSentStream.cs" />
     <Compile Include="WitStreams.cs" />
     <Compile Include="WitBlockedReads.cs" />
     <Compile Include="WitSentHandles.cs" />

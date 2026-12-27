@@ -297,9 +297,10 @@ jobs:
 
   # A green Validation or Coverage run of this repository from the last 7 days
   # (a validate/** push, or one started by hand) counts for a preview tag when
-  # git diff from the commit it tested to the tag's changes documentation only,
-  # or nothing: eng/ci-qualification.py find-run, with the classifier pull
-  # requests use, and the receipt each run writes when all its jobs pass.
+  # git diff from the commit it tested to the tag's changes nothing those runs
+  # test: documentation, or SDK files its CI tests (SDK_ONLY_FILES).
+  # eng/ci-qualification.py find-run decides, with the classifier pull requests
+  # use and the receipt each run writes when all its jobs pass.
   # Whatever it cannot prove runs again below.
   qualified:
     name: Reuse earlier validation and coverage

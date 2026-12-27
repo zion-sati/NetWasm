@@ -751,9 +751,27 @@ jobs:
               if expected is None or expected['bytes'] != path.stat().st_size or expected['sha256'] != actual:
                   raise SystemExit(f'Candidate package does not match its receipt: {path.name}')
           PY
+      - name: Install pinned Wasmtime
+        if: ${{ matrix.rid == 'linux-x64' }}
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-x86_64-linux.tar.xz"
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors \
+            --output "$archive" \
+            https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz
+          printf '%s  %s\n' \
+            '685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5' \
+            "$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/wasmtime"
+          tar --extract --xz --file "$archive" \
+            --directory "$RUNNER_TEMP/wasmtime" \
+            --strip-components=1
+          echo "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
       - name: Qualify SDK consumers with restored host tools
         shell: bash
         env:
+          NETWASM_QUALIFY_REQUIRE_WASMTIME: ${{ matrix.rid == 'linux-x64' && '1' || '' }}
           NETWASM_QUALIFY_SDK_VERSION: ${{ steps.isolated-dotnet.outputs.sdk-version }}
         run: |
           bash eng/qualify-sdk-consumers.sh \

@@ -3,7 +3,7 @@
 
 // What the SDK's wasi:http service bridge (src/NetWasm.Sdk/Sdk/HttpServiceExports.cs.template) calls of the generated
 // wasi:http bindings and of NetWasm's canonical ABI types, in memory: a request is its method, URI, headers and body,
-// and a lowered response keeps what it was given and is sent when a test says so. A test sets the application's handler
+// and a lowered response keeps what it was given and is read when a test says so. A test sets the application's handler
 // (ServiceExports.Handler) and the request; the fakes record what the bridge gave them.
 
 // The bridge calls WitResult's and WitOption's static factories on the closed types, as it does on CoreLib's.
@@ -137,10 +137,10 @@ namespace NetWasm.Sdk.Tests.HttpService.Bridge.WasiHttp
 
     internal static class WasiHttpTypesImports
     {
-        // The last response the bridge lowered, and the host's word that it was sent, which a test completes.
+        // The last response the bridge lowered, and its trailers.
         internal static Response? Lowered { get; private set; }
 
-        internal static TaskCompletionSource<WitResult<WitUnit, WasiHttpTypesErrorCode>>? Sent { get; private set; }
+        internal static Task<WitResult<WitOption<Fields>, WasiHttpTypesErrorCode>>? Trailers { get; private set; }
 
         // Header names the host refuses, and whether it refuses every status code.
         internal static string? RefusedHeader { get; set; }
@@ -150,7 +150,7 @@ namespace NetWasm.Sdk.Tests.HttpService.Bridge.WasiHttp
         internal static void Reset()
         {
             Lowered = null;
-            Sent = null;
+            Trailers = null;
             RefusedHeader = null;
             RefusesStatus = false;
         }
@@ -180,8 +180,10 @@ namespace NetWasm.Sdk.Tests.HttpService.Bridge.WasiHttp
             Fields headers, WitOption<Stream> contents, Task<WitResult<WitOption<Fields>, WasiHttpTypesErrorCode>> trailers)
         {
             Lowered = new Response(headers, contents.HasValue ? contents.Value : null);
-            Sent = new TaskCompletionSource<WitResult<WitUnit, WasiHttpTypesErrorCode>>();
-            return (Lowered, Sent.Task);
+            Trailers = trailers;
+
+            // As Wasmtime does: the response is with the client while its body is still read.
+            return (Lowered, Task.FromResult(WitResult<WitUnit, WasiHttpTypesErrorCode>.FromOk(default)));
         }
 
         internal static WitResult<WitUnit, WitUnit> SetStatusCode(Response response, ushort status)

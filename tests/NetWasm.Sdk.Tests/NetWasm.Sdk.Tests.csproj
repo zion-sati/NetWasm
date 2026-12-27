@@ -23,6 +23,10 @@
 
   <!-- The SDK's wasi:http service bridge, generated from its template as the SDK does, compiles here against fakes of
        the bindings it calls (HttpService/FakeWasiHttpBindings.cs), so its tests drive the template's own code. -->
+  <ItemGroup>
+    <Compile Include="../../src/NetWasm.CoreLib/WitSentStream.cs" Link="HttpService/WitSentStream.cs" />
+  </ItemGroup>
+
   <Target Name="GenerateHttpServiceBridgeUnderTest" BeforeTargets="CoreCompile">
     <PropertyGroup>
       <_HttpServiceBridgeUnderTest>$(IntermediateOutputPath)HttpServiceExports.g.cs</_HttpServiceBridgeUnderTest>
