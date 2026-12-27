@@ -31,8 +31,10 @@
     <Error Condition="!$([System.String]::Equals('$(_NetWasmMicrosoftAssemblyArchiveHash)', '$(NetWasmMicrosoftAssemblyPackageHash)', StringComparison.OrdinalIgnoreCase))"
            Code="NWRF016"
            Text="'$(NetWasmMicrosoftAssemblyArchive)' has SHA-512 $(_NetWasmMicrosoftAssemblyArchiveHash), not the pinned $(NetWasmMicrosoftAssemblyPackageHash)." />
+    <!-- The ';' keeps a single pattern a list: Unzip on Windows matches no entry with a lone pattern that has forward
+         slashes. -->
     <Unzip SourceFiles="$(NetWasmMicrosoftAssemblyArchive)" DestinationFolder="$(_NetWasmMicrosoftAssemblyExtraction)"
-           Include="@(NetWasmMicrosoftImplementation->'runtimes/linux-x64/%(Folder)/%(Identity).dll')" />
+           Include="@(NetWasmMicrosoftImplementation->'runtimes/linux-x64/%(Folder)/%(Identity).dll');" />
     <Touch Files="@(NetWasmMicrosoftImplementation->'$(NetWasmMicrosoftAssemblyRoot)%(Folder)/%(Identity).dll')" />
   </Target>
 </Project>
