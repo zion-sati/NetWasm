@@ -31,6 +31,9 @@ namespace System.Runtime.InteropServices.WebAssembly
 
         // Ends the read early if it can.
         void End();
+
+        // Blocks the program until the read that Await waits for has completed. False if there is none, or it cannot.
+        bool FinishInPlace();
     }
 
     // A read that ends only when bytes arrive or the writer drops the stream.
@@ -45,16 +48,22 @@ namespace System.Runtime.InteropServices.WebAssembly
         public void End()
         {
         }
+
+        public bool FinishInPlace() => false;
     }
 
     // A read its token can end. The bytes that had arrived are not lost: the read returns them.
     internal sealed class CancellableWitBlockedRead(int readable, WitCancellableStreamIntrinsics intrinsics) : IWitBlockedRead
     {
         private CancellableWait? _wait;
+        private CancellationToken _token;
+        private bool _finishing;
 
         public Task<int> Await(CancellationToken cancellationToken)
         {
-            _wait = CanonicalAbi.CancellableCopy(readable, () => intrinsics.CancelRead(readable));
+            _token = cancellationToken;
+            _wait = CanonicalAbi.CancellableCopy(
+                readable, () => _finishing ? AwaitInPlace(() => _token.IsCancellationRequested) : intrinsics.CancelRead(readable));
             return _wait?.EndFromLoopWith(cancellationToken) ??
                 Task.FromResult(AwaitInPlace(() => cancellationToken.IsCancellationRequested));
         }
@@ -63,5 +72,28 @@ namespace System.Runtime.InteropServices.WebAssembly
             PlatformServices.AwaitCopyInPlace(readable, ended, () => intrinsics.CancelRead(readable));
 
         public void End() => _wait?.CancelFromLoop();
+
+        // Cancelling takes the read from the event loop; here its result is then waited for instead. What cannot wait
+        // is refused first, as the event loop no longer has the read after that.
+        public bool FinishInPlace()
+        {
+            if (_wait is null || _wait.Completion.IsCompleted || PlatformWorld.HasHostEventLoop())
+            {
+                return false;
+            }
+
+            SynchronousExportScope.RequireWait();
+            _finishing = true;
+            try
+            {
+                _wait.Cancel();
+            }
+            finally
+            {
+                _finishing = false;
+            }
+
+            return true;
+        }
     }
 }

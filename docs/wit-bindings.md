@@ -333,7 +333,8 @@ passed. A program that never uses the overload is no larger for it.
 
 A read of a received `stream<u8>` ends the same way when its token is canceled or
 the `Stream` is disposed. Bytes that had already arrived are not lost: the read
-returns them. Nothing ends a pending read of another `stream<T>`, an
+returns them. A read started while another one waits is served after it, in the
+order they started. Nothing ends a pending read of another `stream<T>`, an
 `IAsyncEnumerable<T>`, until the writer sends or closes.
 
 ## Use the same world at runtime
