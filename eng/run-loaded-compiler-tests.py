@@ -62,7 +62,9 @@ NOT_FOR_WINDOWS = {
 }
 ONLY_FOR_WINDOWS = {
     "CheckedCopierTests.NobodyChangesACopyThatIsHeld": "only Windows refuses it to everybody",
+    "PipeFinderTests.FindsAPipeOfWindows": "elsewhere a pipe is no file of that folder",
     "RequestServerTests.APipeThatIsOpenToEverybodyIsNotJoined": "only a pipe of Windows has an access list",
+    "RunningProcessTests.OneThatWindowsRefusesToOpenRuns": "elsewhere a process is not opened",
     "RunningProcessTests.NothingOfAProcessIsInUseOnceItIsWaitedFor": "elsewhere a file in use can be deleted",
     "UnusedCopyRemoverTests.ACopyThatRunsStays": "elsewhere the file of a program that runs can be deleted",
     "WindowsClosedFolderTests.AFolderThatEverybodyMayReadIsNotClosed": "only Windows has such lists",
@@ -71,8 +73,9 @@ ONLY_FOR_WINDOWS = {
     "WindowsClosedFolderTests.RejectsWhatIsMissing": "only Windows has such lists",
 }
 ONLY_FOR_LINUX = {
-    "RunningProcessTests.AKernelThreadHasNoProgram": "only Linux has a kernel thread at a number that is known",
-    "RunningProcessTests.AnotherUsersProcessIsNone": "only on Linux is the first process known to be another user's",
+    "LoadedCompilerProcessTests.AnNwcWhoseLoadedCompilerIsEndedByAnotherBuildWritesNothing": "only on Linux are a process's open files read",
+    "RunningProcessTests.AnotherUsersProcessRunsWithoutItsProgram": "only on Linux is the first process known to be another user's",
+    "RunningProcessTests.OneWhoseParentHasNotAskedYetHasEnded": "only on Linux is a process's state read",
 }
 
 

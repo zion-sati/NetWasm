@@ -18,11 +18,12 @@ public sealed class WasmLinearMemoryReaderTests
     [InlineData(0x07, true, true)]
     public void AMemorysFlagsAreRead(byte flags, bool is64, bool shared)
     {
-        byte[] type = (flags & 1) == 0 ? [flags, 1] : [flags, 1, 1];
+        // 130 pages.
+        byte[] type = (flags & 1) == 0 ? [flags, 0x82, 1] : [flags, 0x82, 1, 0x82, 1];
         byte[] import = [1, .. Name("env"), .. Name("memory"), 2, .. type];
 
-        Assert.Equal(new(is64, shared), Read([5, (byte)(1 + type.Length), 1, .. type]));
-        Assert.Equal(new(is64, shared), Read([2, (byte)import.Length, .. import]));
+        Assert.Equal(new(is64, shared, 130 * 65536), Read([5, (byte)(1 + type.Length), 1, .. type]));
+        Assert.Equal(new(is64, shared, 130 * 65536), Read([2, (byte)import.Length, .. import]));
     }
 
     [Fact]

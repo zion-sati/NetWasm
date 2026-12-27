@@ -51,7 +51,7 @@ internal sealed class WatchedProject : IDisposable
 
     public string NotePath => Path.Combine(Folder, "obj", "loaded-compiler.json");
 
-    public LoadedCompilerNote? Loaded => new LoadedCompilerNoteReader().Read(NotePath);
+    public LoadedCompilerNote? Loaded => RunningProcesses.Notes.Read(NotePath);
 
     // For a test that needs one: a machine that is short of memory has none, and nwc doesn't say so.
     public LoadedCompilerNote Needed => Loaded ?? throw new InvalidOperationException(Missing);
@@ -127,6 +127,10 @@ internal sealed class WatchedProject : IDisposable
         new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), new BuildVerdict(), TimeProvider.System)
             .Call(loaded, request, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(120));
 
+    // Null for none. One that ends says why.
+    public static void AssertAnswer(LoadedCompilerAnswerKind? expected, LoadedCompilerAnswer? actual) =>
+        Assert.True(actual?.Kind == expected, $"Expected {expected?.ToString() ?? "no answer"}, got {actual?.Kind.ToString() ?? "none"}: {string.Join(", ", actual?.Lines ?? [])}");
+
     public LoadedCompilerRequest Request(LoadedCompilerNote loaded)
     {
         var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().ToDictionary(static variable => (string)variable.Key, static variable => (string)variable.Value!);
@@ -134,7 +138,7 @@ internal sealed class WatchedProject : IDisposable
             new CompilerProgramDescriber(), new CommandLineDescriber(), new EnvironmentDescriber(), new TextListDigester());
         return new LoadedCompilerRequest(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile)
         {
-            Versions = versions.Read(new(loaded.Process.Program!, [Nwc], AppContext.BaseDirectory, Folder), NwcTestArguments.Read(CompileCliOptions.Names, Arguments)),
+            Versions = versions.Read(new(loaded.Process.Program!, [Nwc], AppContext.BaseDirectory, WorkingFolders.NameOf(Folder)), NwcTestArguments.Read(CompileCliOptions.Names, Arguments)),
             WholeModule = true,
         };
     }

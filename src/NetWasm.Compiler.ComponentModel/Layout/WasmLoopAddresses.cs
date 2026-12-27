@@ -44,6 +44,9 @@ internal sealed class WasmLoopAddresses(byte[] coreModule, IReadOnlySet<uint> wr
     // The number's value as a value plus a constant.
     public (int Root, long Constant) SumOf(int number) => _values.SumOf(number);
 
+    // The number's value as an address, when it is a constant.
+    public ulong? AddressOf(int number) => _values.AddressOf(number);
+
     // From here on the instructions are the loop's.
     public void EnterLoop()
     {

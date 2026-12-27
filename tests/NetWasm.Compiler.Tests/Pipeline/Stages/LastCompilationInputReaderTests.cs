@@ -46,7 +46,12 @@ public sealed class LastCompilationInputReaderTests
     }
 
     [Fact]
-    public void NeedsOptions() => Assert.Throws<ArgumentNullException>("options", () => Reader(null).Read(null!));
+    public void NeedsItsInputs()
+    {
+        Assert.Throws<ArgumentNullException>("options", () => Reader(null).Read(null!));
+        Assert.Throws<ArgumentNullException>("loader", () => new LastCompilationInputReader(null!));
+        Assert.Throws<ArgumentNullException>("files", () => new CompilationInputLoader(null!));
+    }
 
-    private LastCompilationInputReader Reader(byte[]? kept) => new(_capabilities.Of<IUnitInputsLoader>(kept is null ? null : new UnitKeptInputs(kept, Compile)));
+    private LastCompilationInputReader Reader(byte[]? kept) => new(new CompilationInputLoader(_capabilities.Of<IUnitInputsLoader>(kept is null ? null : new UnitKeptInputs(kept, Compile))));
 }

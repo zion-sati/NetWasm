@@ -8,4 +8,5 @@ namespace NetWasm.Compiler.LoadedCompilers;
 [JsonSerializable(typeof(LoadedCompilerNote))]
 [JsonSerializable(typeof(LoadedCompilerRequest))]
 [JsonSerializable(typeof(LoadedCompilerAnswer))]
+[JsonSerializable(typeof(NameDigests))]
 internal sealed partial class LoadedCompilerJsonContext : JsonSerializerContext;

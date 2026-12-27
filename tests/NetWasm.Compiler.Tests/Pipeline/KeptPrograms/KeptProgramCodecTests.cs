@@ -139,6 +139,24 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
         Assert.Throws<InvalidDataException>(() => Deserializer(new Bodies(_program)).Deserialize(Reader(writer)));
     }
 
+    // The compile then analyzes the program anew; a name, type, member or count made up for it would give a wrong module.
+    [Fact]
+    public void ADamagedProgramIsRefused()
+    {
+        Refused(static writer => writer.String(null), static reader => reader.String());
+        Refused(static writer => writer.Type(null), static reader => reader.Type());
+        Refused(static writer => writer.Int(-1), static reader => reader.Many(reader.Int));
+        Refused(static writer => writer.Int(0), static reader => reader.Method());
+
+        void Refused<T>(Action<UnitModelWriter> write, Func<KeptProgramReader, T> read)
+        {
+            var writer = new UnitModelWriter();
+            write(writer);
+            var reader = Reader(writer);
+            Assert.Throws<InvalidDataException>(() => { read(reader); });
+        }
+    }
+
     private static IEnumerable<PropertyInfo> Properties() =>
         typeof(ReachableProgram).GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(static property => property.Name != "EqualityContract");

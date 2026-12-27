@@ -111,16 +111,39 @@ public sealed class AskingCompileCliCommandTests
         Assert.Equal(["end note", "compile"], _world.Did);
     }
 
+    // It writes the same files now.
+    [Fact]
+    public void NothingIsCompiledBesideTheBuildThatTookOver()
+    {
+        _world.Note = Loaded;
+        _world.Answer = new(LoadedCompilerAnswerKind.Replaced);
+
+        var error = Assert.ThrowsAny<Exception>(() => Run(Served));
+
+        Assert.Contains("another build of this project took over, or its obj folder was cleaned; build again", error.Message, StringComparison.Ordinal);
+        Assert.Equal(["ask"], _world.Did);
+    }
+
+    [Fact]
+    public void ALongWaitForItsEndIsTold()
+    {
+        _world.TakesLong = true;
+
+        Assert.Equal(0, Run(Served));
+
+        Assert.Equal(["NetWasm: Waiting for process 7, which compiles this project for dotnet watch, to end..."], _console.Lines);
+    }
+
     // Two compilers would write the same files.
     [Fact]
     public void NothingIsCompiledBesideOneThatStays()
     {
         _world.Note = Loaded;
-        _world.Stuck = Loaded.Process;
+        _world.Reason = "process 7 stays";
 
         var error = Assert.Throws<CompilerException>(() => Run(Served));
 
-        Assert.Contains("process 7", error.Message, StringComparison.Ordinal);
+        Assert.Contains("process 7 stays", error.Message, StringComparison.Ordinal);
         Assert.Equal(["ask", "end note"], _world.Did);
     }
 
@@ -153,7 +176,8 @@ public sealed class AskingCompileCliCommandTests
     {
         public LoadedCompilerNote? Note { get; set; }
         public LoadedCompilerAnswer? Answer { get; set; }
-        public RunningProcess? Stuck { get; set; }
+        public string? Reason { get; set; }
+        public bool TakesLong { get; set; }
         public int ExitCode { get; set; }
         public List<string> Did { get; } = [];
 
@@ -175,10 +199,11 @@ public sealed class AskingCompileCliCommandTests
             return Answer;
         }
 
-        public RunningProcess? End(string notePath)
+        public string? End(string notePath, Action<RunningProcess> waits)
         {
             Did.Add($"end {notePath}");
-            return Stuck;
+            if (TakesLong) waits(Loaded.Process);
+            return Reason;
         }
 
         public Exception? StartFails { get; set; }

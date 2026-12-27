@@ -21,6 +21,7 @@ internal sealed record CompilerArtifactWriteRequest(
     public string? CompilerMetadataPath { get; init; }
     public string? TypeSymbolsPath { get; init; }
     public string? MethodSymbolsPath { get; init; }
+    public string? NameDigestsPath { get; init; }
 }
 
 internal interface ICompilerArtifactWriter

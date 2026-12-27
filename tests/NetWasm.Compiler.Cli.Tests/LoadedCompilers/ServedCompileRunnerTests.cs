@@ -14,6 +14,7 @@ namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 public sealed class ServedCompileRunnerTests
 {
     private readonly Taker _taker = new();
+    private readonly HeldInputs _inputs = new();
     private readonly WorkAfterAnswer _work = new();
     private static readonly ImmutableArray<string> Arguments = ["-out:app.wasm", "App.dll"];
     private static readonly LoadedCompilerStart Start = new("name", "note", "server", new("nwc", [], "", ""), Arguments);
@@ -81,7 +82,7 @@ public sealed class ServedCompileRunnerTests
     {
         var console = new RecordingConsole();
 
-        Assert.Equal(0, ServedCompileComposition.Run(["-nologo", "-help"], console, new(_guard, null, _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(["-nologo", "-help"], console, new(_guard, null, _inputs, _work)));
 
         Assert.NotEmpty(console.Lines);
     }
@@ -90,9 +91,10 @@ public sealed class ServedCompileRunnerTests
     public void NeedsItsInputs()
     {
         Assert.Throws<ArgumentNullException>("notes", () => new NoteGuardFactory(null!));
-        Assert.Throws<ArgumentNullException>("held", () => new ServedCompileRunner(null!, _work, static (_, _, _) => 0));
-        Assert.Throws<ArgumentNullException>("work", () => new ServedCompileRunner(_taker, null!, static (_, _, _) => 0));
-        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompileRunner(_taker, _work, null!));
+        Assert.Throws<ArgumentNullException>("held", () => new ServedCompileRunner(null!, _inputs, _work, static (_, _, _) => 0));
+        Assert.Throws<ArgumentNullException>("inputs", () => new ServedCompileRunner(_taker, null!, _work, static (_, _, _) => 0));
+        Assert.Throws<ArgumentNullException>("work", () => new ServedCompileRunner(_taker, _inputs, null!, static (_, _, _) => 0));
+        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompileRunner(_taker, _inputs, _work, null!));
         Assert.Throws<ArgumentNullException>("start", () => new NoteGuardFactory(new None()).Create(null!));
         Assert.Throws<ArgumentNullException>("guard", () => Runner(static (_, _, _) => 0).Run(Arguments, Whole, null!));
         Assert.Throws<ArgumentNullException>("request", () => Runner(static (_, _, _) => 0).Run(Arguments, null!, _guard));
@@ -104,7 +106,7 @@ public sealed class ServedCompileRunnerTests
         return result();
     }
 
-    private ServedCompileRunner Runner(Func<string[], IConsole, ServedCompile, int> compile) => new(_taker, _work, compile);
+    private ServedCompileRunner Runner(Func<string[], IConsole, ServedCompile, int> compile) => new(_taker, _inputs, _work, compile);
 
     private sealed class Taker : IHeldCompileTaker
     {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Cli.LoadedCompilers;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 
@@ -12,7 +13,7 @@ public sealed class AwayListenerTests : IDisposable
 {
     private readonly World _world = new();
     private readonly string _before = Environment.CurrentDirectory;
-    private readonly string _root = Directory.CreateTempSubdirectory("netwasm-away-").FullName;
+    private readonly string _root = WorkingFolders.NameOf(Directory.CreateTempSubdirectory("netwasm-away-").FullName);
 
     public AwayListenerTests()
     {

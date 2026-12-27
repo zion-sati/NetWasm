@@ -30,10 +30,9 @@ internal sealed class ProjectLoader(ICompilerArgumentReader arguments, ISourceTe
         var values = new AnalyzerConfigValuesProvider(configuration);
         ImmutableArray<AdditionalText> additional = [.. read.AdditionalFiles.Select(file => Path.GetFullPath(file.Path, folder)).Select(path => new AdditionalFile(path, _texts.Read(path, read)))];
         var (generators, analyzers) = _analyzers.Read(read, folder);
-        return new(read, folder, Compile(read, folder, configuration),
-            CSharpGeneratorDriver.Create(generators, additional, read.ParseOptions, values, new GeneratorDriverOptions(IncrementalGeneratorOutputKind.Host,
-                trackIncrementalGeneratorSteps: false, baseDirectory: read.GeneratedFilesOutputDirectory ?? read.OutputDirectory)),
-            analyzers, new(additional, values));
+        var driver = CSharpGeneratorDriver.Create(generators, additional, read.ParseOptions, values, new GeneratorDriverOptions(IncrementalGeneratorOutputKind.Host,
+            trackIncrementalGeneratorSteps: false, baseDirectory: read.GeneratedFilesOutputDirectory ?? read.OutputDirectory));
+        return new(read, folder, Compile(read, folder, configuration), driver, driver, analyzers, new(additional, values));
     }
 
     private SyntaxTree[] Parse(CSharpCommandLineArguments arguments)

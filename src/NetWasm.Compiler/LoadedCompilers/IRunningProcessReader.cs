@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.LoadedCompilers;
 
 internal interface IRunningProcessReader
 {
-    // Null if no process of this user has the number.
+    // Null only if no process has the number. What this user may not know of one that runs is null in it.
     RunningProcess? Read(int id);
 }

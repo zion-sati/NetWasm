@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using NetWasm.Compiler.Cli.LoadedCompilers;
@@ -65,8 +66,8 @@ public sealed class LoadedCompilerProcessTests : IDisposable
             {
                 WatchedProject.Settle(loaded);
                 var before = watched.Files();
-                var answer = watched.Ask(loaded)!.Kind;
-                Assert.Equal(Edits[version].Served ? LoadedCompilerAnswerKind.Compiled : LoadedCompilerAnswerKind.NotServed, answer);
+                var answer = watched.Ask(loaded);
+                WatchedProject.AssertAnswer(Edits[version].Served ? LoadedCompilerAnswerKind.Compiled : LoadedCompilerAnswerKind.NotServed, answer);
                 // What it leaves to the nwc that asked finds everything as it was.
                 if (!Edits[version].Served) Assert.Equal(before, watched.Files());
             }
@@ -117,7 +118,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
             {
                 var loaded = edited.Needed;
                 var answer = WatchedProject.Ask(loaded, edited.Request(loaded) with { WholeModule = false, Edit = name });
-                Assert.Equal(LoadedCompilerAnswerKind.Compiled, answer!.Kind);
+                WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, answer);
             }
             else
             {
@@ -134,6 +135,9 @@ public sealed class LoadedCompilerProcessTests : IDisposable
             Assert.DoesNotContain(line, Encoding.Unicode.GetString(File.ReadAllBytes(Path.Combine(edited.Folder, "bin", "app.wasm.method-symbols"))), StringComparison.Ordinal);
             Assert.Contains("app.wasm.patch.wasm", folder.Keys);
             Assert.Contains("app.wasm.load.wasm", folder.Keys);
+            // A build has no such file.
+            Assert.True(folder.Remove("app.wasm.names.json"));
+            AssertNamesItsFiles(edited.EditFolder(name));
             var expected = plain.Outputs();
             Assert.All(folder, file => Assert.Equal(expected[file.Key], file.Value));
             Assert.Equal(before, edited.Outputs());
@@ -187,6 +191,8 @@ public sealed class LoadedCompilerProcessTests : IDisposable
             var expected = plain.Outputs();
             var folder = edited.EditOutputs(name);
             Assert.True(folder.Remove("App.dll"));
+            Assert.True(folder.Remove("app.wasm.names.json"));
+            AssertNamesItsFiles(edited.EditFolder(name));
             Assert.All(folder, file => Assert.Equal(expected[file.Key], file.Value));
         }
 
@@ -269,7 +275,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         plainOne.Build();
         plainTwo.Build();
 
-        Assert.All(answers, static answer => Assert.Equal(LoadedCompilerAnswerKind.Compiled, answer!.Kind));
+        Assert.All(answers, static answer => WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, answer));
         Assert.Equal(plainOne.Outputs(), one.Outputs());
         Assert.Equal(plainTwo.Outputs(), two.Outputs());
         Assert.NotEqual(one.Outputs(), two.Outputs());
@@ -298,10 +304,10 @@ public sealed class LoadedCompilerProcessTests : IDisposable
 
         // Whether or not the edit was compiled for the client that is gone, the next build has it, and so has the one after.
         plain.Edit(Compile(1));
-        Assert.Equal(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded)!.Kind);
+        WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded));
         plain.Build();
         foreach (var project in new[] { watched, plain }) project.Edit(Compile(2));
-        Assert.Equal(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded)!.Kind);
+        WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded));
         plain.Build();
         Assert.Equal(plain.Outputs(), watched.Outputs());
         Assert.Equal(loaded, watched.Loaded);
@@ -327,7 +333,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         var unconfirmed = watched.Identity("build");
 
         foreach (var project in new[] { watched, plain }) project.Edit(Compile(2));
-        Assert.Equal(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded)!.Kind);
+        WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded));
         plain.Build();
         Assert.NotEqual(before, unconfirmed);
         Assert.Equal(before, watched.Identity("from"));
@@ -347,7 +353,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         var unconfirmed = watched.Identity("build");
 
         watched.Edit(Compile(0));
-        Assert.Equal(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded)!.Kind);
+        WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, watched.Ask(loaded));
 
         Assert.NotEqual(unconfirmed, watched.Identity("build"));
         Assert.NotEqual(unconfirmed, watched.Identity("from"));
@@ -392,10 +398,84 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         if (all) Directory.Delete(Path.Combine(watched.Folder, "obj"), recursive: true);
         var before = watched.Files();
 
-        Assert.Null(watched.Ask(loaded));
+        // It took the request, so the nwc that asked knows that it was not alone, and does not compile itself.
+        WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Accepted, watched.Ask(loaded));
         Assert.True(RunningProcesses.Exits.Wait(loaded.Process, TimeSpan.FromSeconds(60)));
         Assert.Equal(before, watched.Files());
         Assert.Equal(!all, Directory.Exists(Path.Combine(watched.Folder, "obj")));
+    }
+
+    // A clean between two builds. The loaded compiler still runs for a moment, and the build does not ask it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABuildRightAfterACleanCompilesItself(bool all)
+    {
+        using var watched = new WatchedProject(_assets, "wasm32", loads: true, "watched");
+        using var plain = new WatchedProject(_assets, "wasm32", loads: false, "plain");
+        watched.Edit(Compile(0));
+        watched.Build();
+        var loaded = watched.Needed;
+        WatchedProject.Settle(loaded);
+
+        File.Delete(watched.NotePath);
+        Directory.Delete(Path.Combine(watched.Folder, "bin"), recursive: true);
+        Directory.Delete(Path.Combine(watched.Folder, "obj", "units"), recursive: true);
+        if (all) Directory.Delete(Path.Combine(watched.Folder, "obj"), recursive: true);
+        Directory.CreateDirectory(Path.Combine(watched.Folder, "obj", "units"));
+        Directory.CreateDirectory(Path.Combine(watched.Folder, "bin"));
+        foreach (var project in new[] { watched, plain })
+        {
+            project.Edit(Compile(1));
+            project.Build();
+        }
+
+        Assert.Equal(plain.Outputs(), watched.Outputs());
+        Assert.NotEqual(loaded, watched.Needed);
+        Assert.True(RunningProcesses.Exits.Wait(loaded.Process, TimeSpan.FromSeconds(60)));
+        // It wrote nothing more, and left the file of the next one.
+        Assert.Equal(plain.Outputs(), watched.Outputs());
+        Assert.True(watched.Runs, watched.Missing);
+    }
+
+    // Another build ends it in the middle of a compile. The nwc that waits for the answer must not take it for one that failed, and
+    // compile beside that build. The assembly is a pipe here that nobody writes to, so the compile does not get on.
+    // Only for Linux, where the open files of a process tell that it has come that far.
+    [Fact]
+    public void AnNwcWhoseLoadedCompilerIsEndedByAnotherBuildWritesNothing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Its open files are read there.");
+        using var watched = new WatchedProject(_assets, "wasm32", loads: true, "watched");
+        watched.Edit(Compile(0));
+        watched.Build();
+        var loaded = watched.Needed;
+        WatchedProject.Settle(loaded);
+        var assembly = Path.Combine(watched.Folder, "obj", "App.dll");
+        File.Delete(assembly);
+        var before = watched.Files().Where(static file => Path.GetFileName(file.Key) != "loaded-compiler.json").ToDictionary();
+        using (var made = Process.Start("mkfifo", [assembly])) made.WaitForExit();
+        string output;
+        using (new FileStream(assembly, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            using var asking = watched.Start("", [.. watched.Arguments, .. WatchedProject.Loading]);
+            Assert.True(SpinWait.SpinUntil(() => Reads(loaded.Process.Id, assembly), TimeSpan.FromMinutes(1)));
+            // Whatever the build has left to do after the kill comes too late for it.
+            var ender = new Killer(() => SpinWait.SpinUntil(() => asking.HasExited || Reads(asking.Id, assembly), TimeSpan.FromSeconds(30)));
+
+            Assert.Null(RunningProcesses.EnderWith(ender).End(watched.NotePath, static _ => { }));
+
+            Assert.True(ender.HasDecided);
+            // One that compiles itself reads the pipe now, and waits too.
+            var ended = asking.WaitForExit(2_000);
+            if (!ended) asking.Kill();
+            output = asking.StandardOutput.ReadToEnd() + asking.StandardError.ReadToEnd();
+            Assert.True(ended, "It compiles by itself. " + output);
+            Assert.Equal(1, asking.ExitCode);
+        }
+        File.Delete(assembly);
+
+        Assert.Contains("another build of this project took over", output, StringComparison.Ordinal);
+        Assert.Equal(before, watched.Files());
     }
 
     // `mv app app.bak; cp -r app.bak app`: the copy's file names the process too, which went along to app.bak.
@@ -461,6 +541,31 @@ public sealed class LoadedCompilerProcessTests : IDisposable
 
     public void Dispose() => _assets.Dispose();
 
+    private static bool Reads(int process, string file)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries($"/proc/{process}/fd").Any(open => new FileInfo(open).LinkTarget == file);
+        }
+        // It ended, or closed one of them meanwhile; one that is just ending may not be looked at.
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // Returns once the nwc that waited for the process has decided what to do.
+    private sealed class Killer(Func<bool> decides) : IProcessEnder
+    {
+        public bool HasDecided { get; private set; }
+
+        public void End(RunningProcess process)
+        {
+            new ProcessEnder(RunningProcesses.Reader).End(process);
+            HasDecided = decides();
+        }
+    }
+
     private static void AskWithoutConfirming(WatchedProject project, LoadedCompilerNote loaded)
     {
         using var client = new PipeConnector().Connect(loaded.Name, TimeSpan.FromSeconds(30))!;
@@ -468,7 +573,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         foreach (var kind in new[] { LoadedCompilerAnswerKind.Accepted, LoadedCompilerAnswerKind.Compiled })
         {
             var answer = new MessageReader().Read(client, LoadedCompilerAnswer.Longest, TimeSpan.FromSeconds(120));
-            Assert.Equal(kind, JsonSerializer.Deserialize(answer, LoadedCompilerJsonContext.Default.LoadedCompilerAnswer)!.Kind);
+            WatchedProject.AssertAnswer(kind, JsonSerializer.Deserialize(answer, LoadedCompilerJsonContext.Default.LoadedCompilerAnswer));
         }
     }
 
@@ -493,6 +598,18 @@ public sealed class LoadedCompilerProcessTests : IDisposable
     private string Compile(int version) => _assets.CompileSource("App", Source(version));
 
     // The code of each version is on another line, so that symbols of another version show.
+    // The digests that nwc took while it wrote are those of the files.
+    private static void AssertNamesItsFiles(string folder)
+    {
+        Assert.Equal(new(Digest("type"), Digest("method")), JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(folder, "app.wasm.names.json")), LoadedCompilerJsonContext.Default.NameDigests));
+
+        NameDigest Digest(string kind)
+        {
+            var bytes = File.ReadAllBytes(Path.Combine(folder, $"app.wasm.{kind}-symbols"));
+            return new(bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        }
+    }
+
     private static string CompileWithSymbols(TestAssets assets, int version) => assets.CompileSourceWithPortablePdb("App", new string('\n', FirstLine(version)) + Source(version));
 
     private static int FirstLine(int version) => 100 * (version + 1);

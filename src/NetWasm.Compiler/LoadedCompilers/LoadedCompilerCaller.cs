@@ -24,9 +24,9 @@ internal sealed class LoadedCompilerCaller(IPipeConnector pipes, IMessageReader 
         if (stream is null || !Write(stream, request, Left()))
             return null;
         // It may still write the files of the build before.
-        if (Read(stream, Left()) is not { Kind: LoadedCompilerAnswerKind.Accepted }) return null;
-        var answer = Read(stream, answers);
-        if (answer?.Kind != LoadedCompilerAnswerKind.Compiled) return answer;
+        if (Read(stream, Left()) is not { Kind: LoadedCompilerAnswerKind.Accepted } accepted) return null;
+        var answer = Read(stream, answers) ?? accepted;
+        if (answer.Kind != LoadedCompilerAnswerKind.Compiled) return answer;
         var keeps = _verdict.Keeps(answer);
         var isTold = Write(stream, new(LoadedCompilerRequest.CurrentProtocol, keeps ? LoadedCompilerRequestKind.Keep : LoadedCompilerRequestKind.Drop), answers);
         return keeps && isTold ? answer : answer with { Kind = LoadedCompilerAnswerKind.Dropped };

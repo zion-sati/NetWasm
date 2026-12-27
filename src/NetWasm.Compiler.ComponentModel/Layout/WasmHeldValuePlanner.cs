@@ -26,8 +26,9 @@ namespace NetWasm.Compiler.ComponentModel.Layout;
 /// </para>
 /// <para>
 /// The first value. The code that leads straight into the loop already loaded or stored the place, and nothing after
-/// that may write it; or the loop's first load is the place's, which moves in front; or a load in front that reads
-/// memory only where the place lies in it. The last one can run where the loop would not have loaded, but it cannot trap
+/// that may write it; or the loop's first load is the place's, which moves in front; or the place is at a fixed address that
+/// the module's memory always has, as a static field is, so its load in front cannot trap; or a load in front that reads
+/// memory only where the place lies in it. The last two can run where the loop would not have loaded, but it cannot trap
 /// and its value is read only where the loop's own load stood. A load outside memory, which only an address the program
 /// made up gives, then reads zero where it trapped, so a caller that needs the trap has no such value held.
 /// </para>
@@ -58,17 +59,18 @@ public sealed class WasmHeldValuePlanner(IWasmHeldValueEntryWriter entries) : IW
     private readonly IWasmHeldValueEntryWriter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public WasmHeldValuePlan Plan(
-        byte[] coreModule, IReadOnlyList<WasmBodyInstruction> instructions, uint firstLocal, bool is64, bool keepsTraps)
+        byte[] coreModule, IReadOnlyList<WasmBodyInstruction> instructions, uint firstLocal, WasmLinearMemory memory, bool keepsTraps)
     {
         ArgumentNullException.ThrowIfNull(coreModule);
         ArgumentNullException.ThrowIfNull(instructions);
+        ArgumentNullException.ThrowIfNull(memory);
         var edits = new List<WasmBodyEdit>();
         var locals = new AddedLocals(firstLocal);
         var held = 0;
         foreach (var (start, end) in InnermostLoops(instructions))
         {
             if (!Enumerable.Range(start + 1, end - start - 1).All(at => WasmLoopOperations.Contains(coreModule, instructions[at]))) continue;
-            held += PlanLoop(coreModule, instructions, start, end, is64, keepsTraps, locals, edits);
+            held += PlanLoop(coreModule, instructions, start, end, memory, keepsTraps, locals, edits);
         }
         return new([.. edits.OrderBy(static edit => edit.Offset)], locals.Types, held);
     }
@@ -99,9 +101,10 @@ public sealed class WasmHeldValuePlanner(IWasmHeldValueEntryWriter entries) : IW
     }
 
     private int PlanLoop(
-        byte[] coreModule, IReadOnlyList<WasmBodyInstruction> instructions, int start, int end, bool is64, bool keepsTraps,
+        byte[] coreModule, IReadOnlyList<WasmBodyInstruction> instructions, int start, int end, WasmLinearMemory memory, bool keepsTraps,
         AddedLocals locals, List<WasmBodyEdit> edits)
     {
+        var is64 = memory.Is64;
         var addresses = new WasmLoopAddresses(coreModule, WrittenLocals(coreModule, instructions, start, end));
         var lead = start;
         while (lead > 0 && WasmLoopOperations.RunsOn(coreModule, instructions[lead - 1])) lead--;
@@ -124,19 +127,24 @@ public sealed class WasmHeldValuePlanner(IWasmHeldValueEntryWriter entries) : IW
             if (!addresses.TryWrite(load.Base, address)) continue;
             candidates.Add(load);
             var known = LastKnown(before, load, is64);
-            var loadsFirst = load.Instruction == first;
-            if (keepsTraps && known is null && !loadsFirst) continue;
+            var needsNoGuard = load.Instruction == first || IsAlwaysIn(memory, load, addresses);
+            if (keepsTraps && known is null && !needsNoGuard) continue;
             var value = locals.Take(load.Memory.Type);
-            Enter(coreModule, instructions[start], known, load, loadsFirst, address, value, is64, locals, edits);
+            Enter(coreModule, instructions[start], known, load, needsNoGuard, address, value, is64, locals, edits);
             Hold(inside, load, value, edits);
             held++;
         }
         return held;
     }
 
+    // Whether the place is at a fixed address in the bytes the memory starts with. The offset's limit keeps the sum from wrapping.
+    private static bool IsAlwaysIn(WasmLinearMemory memory, WasmLoopAccess place, WasmLoopAddresses addresses) =>
+        addresses.AddressOf(place.Base) is { } address && address <= memory.MinimumBytes &&
+        address + place.Memory.StaticOffset + (ulong)place.Memory.Width <= memory.MinimumBytes;
+
     // Gives the value's local the place's value where the loop starts.
     private void Enter(
-        byte[] coreModule, WasmBodyInstruction loop, WasmLoopAccess? known, WasmLoopAccess place, bool loadsFirst,
+        byte[] coreModule, WasmBodyInstruction loop, WasmLoopAccess? known, WasmLoopAccess place, bool needsNoGuard,
         WasmMergeSink address, uint value, bool is64, AddedLocals locals, List<WasmBodyEdit> edits)
     {
         if (known is not null)
@@ -146,7 +154,7 @@ public sealed class WasmHeldValuePlanner(IWasmHeldValueEntryWriter entries) : IW
             return;
         }
         var bytes = coreModule[place.Instruction.Offset..place.Instruction.Next];
-        var (guard, addressLocal) = loadsFirst ? (WasmHeldValueGuard.None, 0u)
+        var (guard, addressLocal) = needsNoGuard ? (WasmHeldValueGuard.None, 0u)
             : is64 ? (WasmHeldValueGuard.Memory64, locals.Take(I64))
             : (WasmHeldValueGuard.Memory32, locals.Take(I32));
         edits.Add(new(loop.Offset, 0,

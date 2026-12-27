@@ -14,7 +14,7 @@ internal sealed record TypeFactBody(
     CilMethodBody Body,
     ValidatedControlFlowGraph Validated,
     StackSlotOrigins Origins,
-    ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> StaticTypes,
+    IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> StaticTypes,
     IReadOnlyDictionary<int, int> SoleStores,
     IReadOnlyDictionary<int, CliTypeIdentity> ArgumentTypes)
 {

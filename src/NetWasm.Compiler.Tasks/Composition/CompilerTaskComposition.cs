@@ -69,10 +69,13 @@ internal static class CompilerTaskComposition
     {
         IRunningProcessReader processes = OperatingSystem.IsWindows()
             ? new WindowsRunningProcessReader()
-            : new RunningProcessReader(OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader());
-        return new LoadedCompilerEnder(new LoadedCompilerNoteReader(), processes,
+            : new RunningProcessReader(OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader(), new ProcessStartReader());
+        return new LoadedCompilerEnder(new LoadedCompilerNoteFileReader(FileAttempts.OfThisSystem), new LoadedCompilerNoteFileDeleter(FileAttempts.OfThisSystem),
+            new LoadedCompilerNoteFileRestorer(FileAttempts.OfThisSystem), processes,
             new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), new BuildVerdict(), TimeProvider.System),
-            OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter() : new ProcessExitWaiter(processes, TimeProvider.System), new ProcessEnder(processes), new PipeFileLocator(), TimeProvider.System);
+            OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter(TimeProvider.System) : new ProcessExitWaiter(processes, TimeProvider.System),
+            new ProcessEnder(processes), new PipeFileLocator(),
+            OperatingSystem.IsWindows() ? new WindowsPipeFinder(WindowsPipeFinder.Folder) : new NoPipeFinder(), TimeProvider.System);
     }
 
     public static ICompilerBuildMetadataReader CreateCompilerBuildMetadataReader() =>

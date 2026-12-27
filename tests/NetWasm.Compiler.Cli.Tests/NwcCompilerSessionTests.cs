@@ -142,7 +142,7 @@ public sealed class NwcCompilerSessionTests
     {
         using var assets = TestAssets.Create();
         var guard = new ProjectFilesGuard(new IdleCondition(TimeSpan.MaxValue, TimeProvider.System));
-        var compile = new ServedCompile(guard, null, new());
+        var compile = new ServedCompile(guard, null, new(), new());
         using var session = new ServedCompilerSessionFactory(new RecordingConsole(), compile).Create(null);
 
         Assert.Throws<FullCompileNeededException>(() => session.Compile(

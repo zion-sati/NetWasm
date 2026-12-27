@@ -11,7 +11,8 @@ namespace NetWasm.Compiler.LoadedCompilers;
 
 /// <summary>
 /// The held plans, for an edit of bodies alone: of the definitions they name, it moves only the places of bodies, which nothing
-/// reads through a plan. For any other edit they are decoded again, over the definitions there are now.
+/// reads through a plan. For any other edit they are decoded again, over the definitions there are now. The program's numbers, which are
+/// most of what there is to decode, name no definition but by its number, so the held ones serve then too.
 /// </summary>
 internal sealed class HeldPlanReader(HeldCompile held, ServedPlans served, IUnitKeptPlanLoader files, IKeptPlanReader decoder) : IKeptPlanReader
 {
@@ -24,9 +25,12 @@ internal sealed class HeldPlanReader(HeldCompile held, ServedPlans served, IUnit
     {
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(inputs);
-        _served.Plans = inputs.Changes.IsBodiesOnly ? _held.Plans : null;
-        return _served.Plans is { } held
-            ? held.Plans
-            : _decoder.Read(kept with { Plans = _files.Load(inputs.Directory, kept.Compile) }, inputs, methods, fields);
+        if (_held.Plans is { } held && inputs.Changes.IsBodiesOnly) (_served.Plans, _served.Keys) = (held.Plans, held.Keys);
+        else
+        {
+            _served.Plans = _decoder.Read(kept with { Plans = _files.Load(inputs.Directory, kept.Compile), Numbers = _held.Plans?.Plans.Numbers },
+                inputs, methods, fields);
+        }
+        return _served.Plans;
     }
 }

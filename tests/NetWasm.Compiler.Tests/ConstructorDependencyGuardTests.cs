@@ -193,6 +193,8 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Pipeline.EarlyCutoffEmitter",
         "NetWasm.Compiler.Pipeline.EditedMethodAnalyzer",
         "NetWasm.Compiler.Pipeline.EditedMethodAnalyzerFactory",
+        "NetWasm.Compiler.Pipeline.CompilationInputCommitter",
+        "NetWasm.Compiler.Pipeline.CompilationInputLoader",
         "NetWasm.Compiler.Pipeline.LastCompilationInputReader",
         "NetWasm.Compiler.Pipeline.ProgramMetadataServicesFactory",
         "NetWasm.Compiler.Pipeline.EarlyCutoffs.AddedMethodObstacleFinder",

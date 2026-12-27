@@ -40,7 +40,7 @@ public sealed class WasmHeldValues(
             WasmBodyInstructionReader.Read(coreModule, parsed.Bodies[index], instructions);
             var locals = Locals(coreModule, parsed.Bodies[index]);
             var plan = _planner.Plan(
-                coreModule, instructions, (uint)types[parsed.Functions[index]].Parameters.Length + locals.Count, memory.Is64, keepsTraps);
+                coreModule, instructions, (uint)types[parsed.Functions[index]].Parameters.Length + locals.Count, memory, keepsTraps);
             if (plan.Held == 0) continue;
             bodies[index] = WasmBodyEditor.Apply(coreModule, parsed.Bodies[index], [.. Declare(locals, plan.Locals), .. plan.Edits]);
             held += plan.Held;

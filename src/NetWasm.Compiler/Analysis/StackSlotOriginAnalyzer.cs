@@ -18,9 +18,9 @@ internal interface IStackSlotOriginAnalyzer
 // Where each stack value came from, across the branches that join before it is used, as an argument computed with
 // ?. or ?? joins before the call that takes the arguments pushed ahead of it.
 internal sealed class StackSlotOrigins(
-    ImmutableDictionary<int, ImmutableArray<int?>> producers,
-    ImmutableDictionary<int, ImmutableHashSet<int>> consumers,
-    ImmutableHashSet<int> merged)
+    IReadOnlyDictionary<int, ImmutableArray<int?>> producers,
+    IReadOnlyDictionary<int, HashSet<int>> consumers,
+    IReadOnlySet<int> merged)
 {
     // The index of the instruction that pushed the value in `slot`, counted from the bottom of the entry stack of the
     // instruction at `offset`, when every path to it agrees.
@@ -36,7 +36,7 @@ internal sealed class StackSlotOrigins(
     // The instructions that read what the producer pushed, when no path meets it with another value: dup's two
     // copies are both its own, read where each is consumed.
     internal ImmutableHashSet<int> ReadersOf(int producer) =>
-        !merged.Contains(producer) && consumers.TryGetValue(producer, out var readers) ? readers : [];
+        !merged.Contains(producer) && consumers.TryGetValue(producer, out var readers) ? [.. readers] : [];
 }
 
 // Strategy: a forward analysis of the instruction that pushed each stack value, over the graph's blocks as
@@ -92,10 +92,7 @@ internal sealed class StackSlotOriginAnalyzer(IPushedValueCounter pushes) : ISta
                 Merge(successor, [.. stack]);
             }
         }
-        return new StackSlotOrigins(
-            producers.ToImmutableDictionary(),
-            consumers.ToImmutableDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutableHashSet()),
-            [.. merged]);
+        return new StackSlotOrigins(producers, consumers, merged);
 
         void Enter(int offset)
         {

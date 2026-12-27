@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -25,7 +24,8 @@ internal sealed class TypeRelationshipKeyResolver(
     ITypeIdentityResolver identities,
     IImplementedInterfaceResolver interfaces,
     IBaseTypeResolver baseTypes,
-    IReducedArrayElementResolver reducedElements) : ITypeRelationshipKeyResolver
+    IReducedArrayElementResolver reducedElements,
+    TypeRelationshipKeyCache cache) : ITypeRelationshipKeyResolver
 {
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
@@ -47,8 +47,7 @@ internal sealed class TypeRelationshipKeyResolver(
     ];
     private static readonly IReadOnlySet<string> NoKeys = ImmutableHashSet<string>.Empty;
 
-    private readonly ConcurrentDictionary<CliTypeIdentity, TypeRelationshipKeys> _keys = [];
-    private readonly ConcurrentDictionary<CliTypeIdentity, TypeRelationshipKeys> _hierarchies = [];
+    private readonly TypeRelationshipKeyCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
     private IReadOnlySet<string>? _resolvedArrayKeys;
     private IReadOnlySet<string>? _elementKeys;
 
@@ -57,7 +56,7 @@ internal sealed class TypeRelationshipKeyResolver(
         ArgumentNullException.ThrowIfNull(type);
         // The state overload with a static lambda allocates no delegate per call, as a method group would; receiver
         // flow asks for two types' keys at every pair it has not answered.
-        return _keys.GetOrAdd(type, static (type, self) => self.Compute(type), this);
+        return _cache.Keys.GetOrAdd(type, static (type, self) => self.Compute(type), this);
     }
 
     private TypeRelationshipKeys Compute(CliTypeIdentity type)
@@ -107,7 +106,7 @@ internal sealed class TypeRelationshipKeyResolver(
     }
 
     // The type's own key and the keys of its hierarchy, without argument facts.
-    private TypeRelationshipKeys Hierarchy(CliTypeIdentity type) => _hierarchies.GetOrAdd(type, static (type, self) =>
+    private TypeRelationshipKeys Hierarchy(CliTypeIdentity type) => _cache.Hierarchies.GetOrAdd(type, static (type, self) =>
     {
         string own;
         try

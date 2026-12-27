@@ -33,11 +33,11 @@ internal sealed class EditCompiler(
         {
             case LoadedCompilerAnswerKind.Compiled:
                 return true;
-            case LoadedCompilerAnswerKind.Dropped or LoadedCompilerAnswerKind.NotServed:
+            case LoadedCompilerAnswerKind.Dropped or LoadedCompilerAnswerKind.NotServed or LoadedCompilerAnswerKind.Replaced:
                 return false;
         }
-        // Two compilers must not write the same files. The build that comes now says which process does not end.
-        if (_ender.End(notePath) is not null) return false;
+        // Two compilers must not write the same files. The build that comes now says why, as nobody reads more than the answer here.
+        if (_ender.End(notePath, static _ => { }) is not null) return false;
         if (_compiles.Run(LoadedCompilerOptions.CommandLineOfTheCompile(arguments), LoadedCompilerOptions.RequestOf(arguments), guard) is not { } lines) return false;
         if (!_verdict.Keeps(new(LoadedCompilerAnswerKind.Compiled) { Lines = lines })) return false;
         while (_work.Steps.TryDequeue(out var step)) step();

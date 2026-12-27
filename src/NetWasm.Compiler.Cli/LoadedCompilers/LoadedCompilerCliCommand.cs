@@ -51,15 +51,10 @@ internal sealed class LoadedCompilerCliCommand(
     public int Run(NwcArguments arguments)
     {
         if (JsonSerializer.Deserialize(_input().ReadToEnd(), LoadedCompilerStartJsonContext.Default.LoadedCompilerStart) is not { } start) return 1;
-        try
-        {
-            Stay(start);
-        }
-        finally
-        {
-            // Whoever has the project's file now keeps it.
-            if (_notes.Read(start.NotePath)?.Name == start.Name) _files.Delete(start.NotePath);
-        }
+        // One that fails leaves its file, so that whoever waits for its answer sees that no other build took the project over.
+        Stay(start);
+        // Whoever has the project's file now keeps it.
+        if (_notes.Read(start.NotePath)?.Name == start.Name) _files.Delete(start.NotePath);
         return 0;
     }
 

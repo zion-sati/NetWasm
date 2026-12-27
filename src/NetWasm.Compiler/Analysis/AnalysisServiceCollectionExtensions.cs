@@ -53,6 +53,7 @@ internal static class AnalysisServiceCollectionExtensions
             TypeRelationshipClassifierFactory>();
         services.AddSingleton<IUnrememberedTypeRelationshipClassifierFactory,
             UnrememberedTypeRelationshipClassifierFactory>();
+        services.TryAddSingleton<ITypeRelationshipKeyCacheProvider, EmptyTypeRelationshipKeyCacheProvider>();
         services.AddSingleton<ITypeRelationshipKeyResolverFactory,
             TypeRelationshipKeyResolverFactory>();
         services.AddSingleton<IDispatchSiteKeyBuilder, DispatchSiteKeyBuilder>();

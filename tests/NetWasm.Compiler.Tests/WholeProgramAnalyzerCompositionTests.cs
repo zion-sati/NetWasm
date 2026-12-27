@@ -180,7 +180,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver()),
             dispatchTargets,
             relationships,
-            new TypeRelationshipKeyResolverFactory(),
+            new TypeRelationshipKeyResolverFactory(new EmptyTypeRelationshipKeyCacheProvider()),
             delegateTypes,
             importClassifiers,
             new ReachabilityInstructionAnalyzerFactory(

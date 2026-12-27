@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.LoadedCompilers;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
@@ -18,7 +20,7 @@ namespace NetWasm.Compiler.Tests.LoadedCompilers;
 public sealed class HeldCompileTests
 {
     private static readonly Guid Compile = Guid.NewGuid();
-    private static readonly HeldPlans Plans = new(Compile, new(null!, null!, null!));
+    private static readonly HeldPlans Plans = new(Compile, new(null!, null!, null!) { Numbers = new() });
     private static readonly UnitPlans Decoded = new(null!, null!, null!);
     private static readonly HeldCompile Held = new(new("units", CompilationInputs.Empty) { Compile = Compile }, new([1], [], [], []) { Compile = Compile },
         UnitFunctionIndices.Read([]))
@@ -44,12 +46,18 @@ public sealed class HeldCompileTests
         var inputs = StageFixtures.Inputs with { Changes = new([new("App", change, [])], 0) };
         var files = new Files();
         var decoder = new Decoder();
-        var served = new ServedPlans { Plans = Plans };
+        var served = new ServedPlans { Plans = Plans.Plans };
+        var keys = served.Keys;
 
         var plans = new HeldPlanReader(Held with { Plans = hasPlans ? Plans : null }, served, files, decoder).Read(Held.Kept, inputs, ValidationTestData.Methods(), ValidationTestData.Fields());
 
         Assert.Same(isServed ? Plans.Plans : Decoded, plans);
-        Assert.Same(isServed ? Plans : null, served.Plans);
+        Assert.Same(plans, served.Plans);
+        // The keys of types go with the definitions they were resolved over.
+        Assert.Same(isServed ? Plans.Keys : keys, served.Keys);
+        Assert.Same(served.Keys, new HeldTypeRelationshipKeyCacheProvider(served).Get());
+        // The rest is decoded over the new definitions, but the numbers name none.
+        Assert.Same(isServed || !hasPlans ? null : Plans.Plans.Numbers, decoder.Numbers);
         Assert.Equal(isServed ? [] : [(inputs.Directory, Compile)], files.Loads);
         // The bytes come from the disk, as the held compile has none.
         Assert.Equal(isServed ? [] : [7], decoder.Bytes);
@@ -119,19 +127,26 @@ public sealed class HeldCompileTests
         var kept = Assert.IsType<UnitKeptCompile>(Assert.Single(committed)[1]);
         Assert.Equal(next.Compile, kept.Compile);
         Assert.Equal([7], Assert.Single(kept.Plans).ToArray());
-        // The compile decoded its own, over other definitions.
+        // The compile read none.
         Assert.Equal(Compile, plans.Compile);
 
-        served.Plans = plans;
+        served.Plans = Decoded;
         files.IsGone = true;
         Assert.Throws<IOException>(() => committer.Commit("units", next));
         Assert.Single(committed);
         Assert.Equal(Compile, plans.Compile);
+        Assert.Same(Plans.Plans, plans.Plans);
+        Assert.NotSame(served.Keys, plans.Keys);
 
-        // From now on they are this compile's.
+        // From now on they are this compile's, over its definitions.
         files.IsGone = false;
         committer.Commit("units", next);
         Assert.Equal(next.Compile, plans.Compile);
+        Assert.Same(Decoded, plans.Plans);
+        Assert.Same(served.Keys, plans.Keys);
+
+        // Those of the last compile could not be read ahead, so none are held.
+        new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held with { Plans = null }, served, files).Commit("units", next);
     }
 
     [Fact]
@@ -143,6 +158,7 @@ public sealed class HeldCompileTests
         Assert.IsType<HeldUnitKeptCompileLoader>(services.GetRequiredService<IUnitKeptCompileLoader>());
         Assert.IsType<HeldFunctionIndexReader>(services.GetRequiredService<IKeptFunctionIndexReader>());
         Assert.IsType<HeldPlanReader>(services.GetRequiredService<IKeptPlanReader>());
+        Assert.IsType<HeldTypeRelationshipKeyCacheProvider>(services.GetRequiredService<ITypeRelationshipKeyCacheProvider>());
         Assert.IsType<HeldUnitKeptCompileCommitter>(services.GetRequiredService<IUnitKeptCompileCommitter>());
         Assert.IsType<DeferredCompilationInputRecorder>(services.GetRequiredService<ICompilationInputRecorder>());
         Assert.IsType<DeferredKeptCompileWriter>(services.GetRequiredService<IKeptCompileWriter>());
@@ -158,6 +174,7 @@ public sealed class HeldCompileTests
         Assert.IsType<FileUnitKeptCompileLoader>(services.GetRequiredService<IUnitKeptCompileLoader>());
         Assert.IsType<KeptFunctionIndexReader>(services.GetRequiredService<IKeptFunctionIndexReader>());
         Assert.IsType<KeptPlanReader>(services.GetRequiredService<IKeptPlanReader>());
+        Assert.IsType<EmptyTypeRelationshipKeyCacheProvider>(services.GetRequiredService<ITypeRelationshipKeyCacheProvider>());
         Assert.IsType<CompilationInputRecorder>(services.GetRequiredService<ICompilationInputRecorder>());
         Assert.IsType<KeptCompileWriter>(services.GetRequiredService<IKeptCompileWriter>());
     }
@@ -184,6 +201,7 @@ public sealed class HeldCompileTests
         Assert.Throws<ArgumentNullException>("plans", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, new(), null!));
         Assert.Throws<ArgumentNullException>("kept", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, new(), new Files()).Commit("units", null!));
         Assert.Throws<ArgumentNullException>("plans", () => new HeldPlans(Compile, null!));
+        Assert.Throws<ArgumentNullException>("served", () => new HeldTypeRelationshipKeyCacheProvider(null!));
         Assert.Throws<ArgumentNullException>("slot", () => new HeldCompileTaker(null!, new Ids()));
         Assert.Throws<ArgumentNullException>("ids", () => new HeldCompileTaker(new(), null!));
         Assert.Throws<ArgumentNullException>("files", () => new DeferredKeptCompileWriter(null!, new()));
@@ -213,10 +231,12 @@ public sealed class HeldCompileTests
     private sealed class Decoder : IKeptPlanReader
     {
         public List<byte> Bytes { get; } = [];
+        public ProgramNumbers? Numbers { get; private set; }
 
         public UnitPlans? Read(UnitKeptCompile kept, CompilationInputObservation inputs, IMethodRepository methods, IFieldRepository fields)
         {
             foreach (var piece in kept.Plans) Bytes.AddRange(piece.Span);
+            Numbers = kept.Numbers;
             return Decoded;
         }
     }

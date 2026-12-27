@@ -10,17 +10,21 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal sealed class LoadedCompilerNoteWriter : ILoadedCompilerNoteWriter
 {
+    private const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+
     public void Write(string path, LoadedCompilerNote note)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(note);
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         var temporary = path + "." + note.Name;
         try
         {
-            using (var file = new FileStream(temporary, options))
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            {
+                // Whoever may build here has to know of the process, also with other rights. The pipe is its user's alone.
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file.SafeFileHandle, Mode);
                 JsonSerializer.Serialize(file, note, LoadedCompilerJsonContext.Default.LoadedCompilerNote);
+            }
             File.Move(temporary, path, overwrite: true);
         }
         // Its folder is gone, or takes no files.

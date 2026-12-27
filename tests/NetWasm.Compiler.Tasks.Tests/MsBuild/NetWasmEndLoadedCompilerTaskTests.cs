@@ -28,10 +28,22 @@ public sealed class NetWasmEndLoadedCompilerTaskTests
     {
         var engine = new RecordingBuildEngine();
 
-        Assert.False(new NetWasmEndLoadedCompilerTask(new Compilers { Stuck = new(7, default, "nwc") }) { BuildEngine = engine, NotePath = "note" }.Execute());
+        Assert.False(new NetWasmEndLoadedCompilerTask(new Compilers { Reason = "obj/note can't be read" }) { BuildEngine = engine, NotePath = "note" }.Execute());
 
         var error = Assert.Single(engine.Errors);
-        Assert.StartsWith("NWSDK147: Process 7, ", error.Message, StringComparison.Ordinal);
+        Assert.Equal("NWSDK147: obj/note can't be read.", error.Message);
+    }
+
+    [Fact]
+    public void ALongWaitForItsEndIsTold()
+    {
+        var engine = new RecordingBuildEngine();
+
+        Assert.True(new NetWasmEndLoadedCompilerTask(new Compilers { TakesLong = true }) { BuildEngine = engine, NotePath = "note" }.Execute());
+
+        var message = Assert.Single(engine.Messages);
+        Assert.Equal((MessageImportance.High, "NetWasm: Waiting for process 7, which compiles this project for dotnet watch, to end..."), (message.Importance, message.Message));
+        Assert.Empty(engine.Errors);
     }
 
     [Theory]
@@ -62,14 +74,16 @@ public sealed class NetWasmEndLoadedCompilerTaskTests
 
     private sealed class Compilers : ILoadedCompilerEnder
     {
-        public RunningProcess? Stuck { get; init; }
+        public string? Reason { get; init; }
+        public bool TakesLong { get; init; }
         public Exception? Failure { get; init; }
         public List<string> Asked { get; } = [];
 
-        public RunningProcess? End(string notePath)
+        public string? End(string notePath, Action<RunningProcess> waits)
         {
             Asked.Add(notePath);
-            return Failure is null ? Stuck : throw Failure;
+            if (TakesLong) waits(new(7, default, "nwc"));
+            return Failure is null ? Reason : throw Failure;
         }
     }
 
@@ -93,9 +107,9 @@ public sealed class NetWasmEndLoadedCompilerTaskTests
 
         public void LogErrorEvent(BuildErrorEventArgs e) => Errors.Add(e);
 
-        public void LogMessageEvent(BuildMessageEventArgs e)
-        {
-        }
+        public List<BuildMessageEventArgs> Messages { get; } = [];
+
+        public void LogMessageEvent(BuildMessageEventArgs e) => Messages.Add(e);
 
         public void LogWarningEvent(BuildWarningEventArgs e)
         {

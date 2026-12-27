@@ -38,7 +38,7 @@ public sealed class CompilationInputRecorderTests
     public void ConstructorRejectsMissingDependency(int missing) =>
         Assert.Throws<ArgumentNullException>(() => new CompilationInputRecorder(
             missing == 5 ? null! : new Invalidator(_writes),
-            missing == 0 ? null! : _committer,
+            missing == 0 ? null! : new CompilationInputCommitter(_committer),
             missing == 1 ? null! : _attacher,
             missing == 2 ? null! : _reports,
             missing == 3 ? null! : _judge,
@@ -116,7 +116,7 @@ public sealed class CompilationInputRecorderTests
         Assert.Null(_judge.AskedObservation);
     }
 
-    private CompilationInputRecorder Recorder() => new(new Invalidator(_writes), _committer, _attacher, _reports, _judge, _suspensions);
+    private CompilationInputRecorder Recorder() => new(new Invalidator(_writes), new CompilationInputCommitter(_committer), _attacher, _reports, _judge, _suspensions);
 
     private static ReachableProgram Program() => SoleAllocatedTypeFixtures.Program(SoleAllocatedTypeFixtures.Trivial());
 

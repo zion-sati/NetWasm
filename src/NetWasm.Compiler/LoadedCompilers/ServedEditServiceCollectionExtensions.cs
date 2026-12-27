@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.Keeping;
@@ -31,6 +32,16 @@ internal static class ServedEditServiceCollectionExtensions
         return services;
     }
 
+    // A compiler that holds the inputs it keeps.
+    public static IServiceCollection AddHeldInputs(this IServiceCollection services, HeldInputs held)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(held);
+        services.AddSingleton<CompilationInputCommitter>();
+        return services.AddSingleton<ICompilationInputCommitter>(provider =>
+            new HoldingCompilationInputCommitter(provider.GetRequiredService<CompilationInputCommitter>(), held));
+    }
+
     // A compiler that leaves the files kept for the next edit to do later.
     public static IServiceCollection AddWorkAfterAnswer(this IServiceCollection services, WorkAfterAnswer work)
     {
@@ -48,6 +59,7 @@ internal static class ServedEditServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(held);
         services.AddSingleton<ServedPlans>();
+        services.AddSingleton<ITypeRelationshipKeyCacheProvider, HeldTypeRelationshipKeyCacheProvider>();
         services.AddSingleton<ILastCompilationInputReader>(new HeldLastCompilationInputReader(held));
         services.AddSingleton<IUnitKeptCompileLoader>(new HeldUnitKeptCompileLoader(held));
         services.AddSingleton<IKeptFunctionIndexReader>(new HeldFunctionIndexReader(held));

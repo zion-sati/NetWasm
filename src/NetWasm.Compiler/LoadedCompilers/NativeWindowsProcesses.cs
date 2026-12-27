@@ -17,8 +17,10 @@ internal static class NativeWindowsProcesses
     // To wait for its end, and to read its times and its program.
     public const uint WaitAndRead = 0x0010_0000 | 0x1000;
     public const uint Ended = 0;
+    // The process runs, and this one may not open it.
+    public const int AccessDenied = 5;
 
-    [DllImport("kernel32", ExactSpelling = true)]
+    [DllImport("kernel32", ExactSpelling = true, SetLastError = true)]
     public static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherits, int id);
 
     // The times count from the year 1601, in steps of 100 ns.

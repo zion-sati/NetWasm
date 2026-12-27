@@ -86,7 +86,8 @@ public sealed class LoadedCompilerCallerTests
     public async Task OneThatEndsHasNoAnswer()
     {
         Assert.Null(await Call(Long, static _ => { }));
-        Assert.Null(await Call(Long, server => Say(server, "{\"Kind\":0}")));
+        // Unless it said that it works on the request.
+        Assert.Equal(LoadedCompilerAnswerKind.Accepted, (await Call(Long, server => Say(server, "{\"Kind\":0}")))!.Kind);
     }
 
     [Theory]
@@ -109,6 +110,15 @@ public sealed class LoadedCompilerCallerTests
         var answer = Task.Run(() => Caller().Call(new(name, new(1, default, "nwc")), Request, Short, Long), TestContext.Current.CancellationToken);
 
         Assert.Null(await answer.WaitAsync(Long, TestContext.Current.CancellationToken));
+    }
+
+    // It works on the request for longer than the asking nwc waits.
+    [Fact]
+    public void OneThatTakesTooLongHasSaidThatItWorks()
+    {
+        var caller = new LoadedCompilerCaller(new Closed(), new Saying(new(["{\"Kind\":0}"])), new TakingOne(), _verdict, TimeProvider.System);
+
+        Assert.Equal(LoadedCompilerAnswerKind.Accepted, caller.Call(new(NewName(), new(1, default, "nwc")), Request, Long, Short)!.Kind);
     }
 
     [Fact]
@@ -200,7 +210,8 @@ public sealed class LoadedCompilerCallerTests
 
     private sealed class Saying(Queue<string> messages) : IMessageReader
     {
-        public byte[]? Read(Stream stream, int longest, TimeSpan limit) => Encoding.UTF8.GetBytes(messages.Dequeue());
+        // Null once the time is up.
+        public byte[]? Read(Stream stream, int longest, TimeSpan limit) => messages.TryDequeue(out var message) ? Encoding.UTF8.GetBytes(message) : null;
     }
 
     private sealed class TakingOne : IMessageWriter

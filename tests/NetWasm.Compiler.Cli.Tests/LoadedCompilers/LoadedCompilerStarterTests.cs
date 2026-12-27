@@ -15,7 +15,7 @@ public sealed class LoadedCompilerStarterTests : IDisposable
     private static readonly CompilerProgram Nwc = new("/tools/nwc", [], "/tools", "/project");
     private const long Gigabyte = 1024L * 1024 * 1024;
     private static readonly RunningProcess Started = new(7, new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc), "/tools/nwc");
-    private readonly string _folder = Directory.CreateTempSubdirectory("nwc-start-").FullName;
+    private readonly string _folder = WorkingFolders.NameOf(Directory.CreateTempSubdirectory("nwc-start-").FullName);
     private readonly World _world = new();
 
     [Fact]
@@ -89,9 +89,9 @@ public sealed class LoadedCompilerStarterTests : IDisposable
         Assert.Null(_world.Written);
     }
 
-    // Its name is all another process needs to talk to it.
+    // Whoever builds with other rights has to know of the process. Its name lets nobody else talk to it.
     [Fact]
-    public void OnlyTheUserReadsTheFile()
+    public void EverybodyReadsTheFile()
     {
         var path = Path.Combine(_folder, "loaded-compiler.json");
         var note = new LoadedCompilerNote("0123456789abcdef0123456789abcdef", Started);
@@ -99,9 +99,10 @@ public sealed class LoadedCompilerStarterTests : IDisposable
 
         new LoadedCompilerNoteWriter().Write(path, note);
 
-        Assert.Equal(note, new LoadedCompilerNoteReader().Read(path));
+        Assert.Equal(note, RunningProcesses.Notes.Read(path));
         Assert.Equal([path], Directory.GetFiles(_folder));
-        if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead, File.GetUnixFileMode(path));
     }
 
     [Fact]

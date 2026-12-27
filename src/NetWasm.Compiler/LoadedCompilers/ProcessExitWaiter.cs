@@ -17,7 +17,7 @@ internal sealed class ProcessExitWaiter(IRunningProcessReader processes, TimePro
     {
         ArgumentNullException.ThrowIfNull(process);
         var start = _clock.GetTimestamp();
-        while (_processes.Read(process.Id) is { } running && running.Is(process))
+        while (_processes.Read(process.Id) is { } running && running.MayBe(process))
         {
             if (_clock.GetElapsedTime(start) >= limit) return false;
             Thread.Sleep(Look);

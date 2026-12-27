@@ -297,11 +297,24 @@ public sealed class RuntimeTypeAttributeQueryTests
 
         AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
         Assert.Same(fixture.Facts, fixture.DecidedWith);
+        // Once for both queries.
+        Assert.Equal(1, fixture.FactReads);
         Assert.Equal(2, fixture.Requests.Count);
         Assert.All(fixture.Requests, request => Assert.Equal([found], request.Cases));
         Assert.Equal([ReducerFixture.Argument, null], fixture.Requests.Select(request => request.NullArgumentName));
         Assert.Equal([fixture.ArgumentNull, fixture.NullReference], fixture.Requests.Select(request => request.NullTargetException));
         Assert.All(fixture.Requests, request => Assert.False(request.InheritConstant));
+    }
+
+    // An edited method is reduced alone, but the facts are the whole program's.
+    [Fact]
+    public void MethodsWithoutAQueryDoNotReadTheProgramsFacts()
+    {
+        var fixture = new ReducerFixture { Missing = "queries", AssemblyDecision = new RuntimeAssemblyAttributeQueryDecision.Declined("own class") };
+
+        Assert.Empty(fixture.Reduce());
+
+        Assert.Equal(0, fixture.FactReads);
     }
 
     // A compile without the run-time assembly lowering (a core library without assembly sources) leaves a query that

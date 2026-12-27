@@ -1,0 +1,163 @@
+# Each step of our targets and what an edit of a page without dotnet build does with it. BuildStepTests compares this list with the
+# targets. A new step, or a new task in one, needs its place here: find out what the step makes of the program, and whether an edit
+# that never runs it would show something else in the page. A line is the step and its tasks.
+
+## before the C# compiler
+# It reads files of the project, of packages and of the SDK. All of them are in fast-edit.json with their size and time, and a change of one needs a build.
+NetWasmSdkGenerateFrameworkReferenceViews: GenerateFrameworkReferenceViewsTask
+NetWasmRefValidateGeneratorReferencePack
+NetWasmRefDownloadGeneratorReferencePack
+NetWasmRefResolveImportGeneratorAssets: GetFileHash, RemoveDir, Unzip, WriteLinesToFile
+NetWasmResolveStandardFallbackAssets: ResolveStandardFallbackAssetsTask
+NetWasmSdkValidateSdkVersion
+NetWasmValidateImportModules
+NetWasmValidateEnvImports
+NetWasmSdkValidateHostToolsHost
+NetWasmSdkReportHostLockFileMigration
+NetWasmSdkResolveBuildEnvironment: NetWasmResolveBuildEnvironmentTask
+NetWasmSdkValidateLifecycleTarget
+NetWasmSdkValidateJavaScriptHosts: RemoveDuplicates
+NetWasmSdkWarnDeprecatedTargetFramework
+NetWasmSdkValidateTarget
+NetWasmSdkValidateCoreModuleOutput
+NetWasmSdkValidateComponentOutput
+NetWasmSdkValidateWorkerOutput
+NetWasmSdkRequireReferenceContract
+NetWasmSdkCanonicalizeRestoreGraph: CanonicalRestoreGraphMsBuildTask
+NetWasmSdkRejectFallbackInputs
+_NetWasmValidateWitItems
+_NetWasmResolveWitBindings: RemoveDuplicates
+NetWasmGenerateWitBindings: Exec, MakeDir, NetWasmMaterializeWitWorkerPackageTask
+NetWasmSdkGenerateWitWorkerClients: Exec, MSBuild, MakeDir, RemoveDuplicates
+NetWasmSdkGetWitWorkerContract: NetWasmProjectWitFunctionsTask
+NetWasmSdkPrepareWitWorkerPackage: NetWasmMaterializeWitWorkerPackageTask
+_NetWasmTakeBuildRequest: Delete
+_NetWasmNoteCompile: Delete, WriteLinesToFile
+
+## what nwc gets
+# Its arguments come from properties and from files that need a build once they change. The edit keeps the arguments of the last build.
+NetWasmValidateTypeNames
+NetWasmRemoveUnwrittenSidecars: Delete
+NetWasmReadPreviousCompileOutputs: Delete, NetWasmReadPreviousCompileOutputsTask
+_NetWasmDecideHotReload
+NetWasmWriteCompilationIdentity: WriteLinesToFile
+NetWasmSelectPackageNativeArchives: PackageNativeArchiveSelectionTask
+NetWasmCollectNativeLibraries: MSBuild
+NetWasmGetNativeLibraries
+_NetWasmCollectReferencedJavaScriptModules: MSBuild
+_NetWasmMergeJavaScriptModules: Copy, NetWasmMergeJavaScriptModulesTask
+GetNetWasmJavaScriptModules
+_NetWasmPrepareJavaScriptModules
+NetWasmSdkValidateGarbageCollectorSelection
+_NetWasmDecideLoadPatch: Delete, NetWasmEndLoadedCompilerTask
+_NetWasmFindLoadPatchServer: NetWasmFindLoadPatchServerTask
+
+## the libraries that nwc gets
+# The build chooses them by the references of the program's assemblies. LibraryChecker leaves an edit with another reference to a build.
+NetWasmCollectProgramAssemblies
+NetWasmSelectFrameworkAssemblies: NetWasmSelectFrameworkAssembliesTask, ReadLinesFromFile, WriteLinesToFile
+
+## constant regular expressions
+# A build compiles them only above O0, and hot reload needs O0.
+NetWasmWriteConstantRegexDeclarations: NetWasmWriteConstantRegexDeclarationsTask, WriteLinesToFile
+NetWasmCompileConstantRegexes: Csc, Delete
+NetWasmGenerateConstantRegexes
+NetWasmWriteRegexCallReplacements: NetWasmWriteRegexCallReplacementsTask
+
+## nwc
+# NwcRunner runs it with the same arguments. The manifest of its artifacts is read by a build that makes a whole module, and that one runs nwc first.
+NetWasmCompileCoreModule: NetWasmCompileTask, NetWasmWriteCompileArtifactManifestTask
+
+## a whole module
+# The module stays that of the last build. It is not made from an edit by a build under dotnet watch either.
+NetWasmRuntimePackResolveOutputPaths
+NetWasmRuntimePackWriteMaterializationIdentity: WriteLinesToFile
+NetWasmRuntimePackMaterialize: RuntimeMaterializationTask
+NetWasmWritePackagingIdentity: WriteLinesToFile
+NetWasmCompilerTasksLinkRawModule: NetWasmLinkRawModuleTask
+NetWasmCompilerTasksComponentize: NetWasmComponentizeTask
+NetWasmSdkBuildRawDeployment
+NetWasmSdkBuildComponentDeployment
+NetWasmSdkComponentize
+NetWasmValidateCompilerArtifacts: NetWasmValidateArtifactTask
+_NetWasmPrepareRawAdapterArtifact: NetWasmBundleJavaScriptTask
+_NetWasmResolveLazyPieces: NetWasmReadLazyPiecesTask
+
+## made from what the program imports and exports
+# It reads the interop manifest, the compiler's metadata, or both. EditPlacementPlanner leaves an edit that changes one of them to a build.
+_NetWasmCollectReferencedStaticWebAssetRoots: MSBuild
+_NetWasmResolveStaticWebAssetModules: NetWasmResolveStaticWebAssetModulesTask
+_NetWasmValidateJavaScriptModuleSupply: NetWasmValidateJavaScriptModuleSupplyTask
+NetWasmCompilerTasksBuildRawBindings: NetWasmBuildRawBindingsTask
+_NetWasmValidateJavaScriptItems
+NetWasmSdkResolveExecutionArguments
+_NetWasmSdkResolveTimeZoneSidecar: NetWasmReadCompilerBuildMetadataTask, WriteLinesToFile
+_NetWasmSdkWriteTimeZoneSidecar: NetWasmWriteTimeZoneSidecarTask
+NetWasmSdkPrepareTimeZoneSidecar
+
+## placed
+# EditPlacementPlanner makes the same files: names, startup.json, patches and record. EditPlacementTests compares them with those of a build's own writers. deployment.json, which no page with hot reload reads, stays.
+NetWasmCompilerTasksPlacePatch: Copy, Delete
+NetWasmSdkJsModuleSite: NetWasmBundleJavaScriptTask, NetWasmReadCompilerBuildMetadataTask, NetWasmReadHostInteropManifestTask, NetWasmReadRawBindingManifestTask, NetWasmWriteCustomHostTask, NetWasmWriteDeploymentTask, NetWasmWriteHostProgramTask, NetWasmWritePageHostEntryTask, NetWasmWritePageModuleTask, NetWasmWriteStartupFilesTask, NetWasmWriteWorkerClientEntryTask, NetWasmWriteWorkerHostEntryTask
+_NetWasmWriteHotReloadSite: Copy, NetWasmWriteHotReloadSiteTask
+NetWasmSdkWriteSite: NetWasmPlaceHotReloadRecordTask, NetWasmWriteSiteMapTask, WriteLinesToFile
+
+## where the site's files are
+# An edit adds no file and moves none.
+_NetWasmResolveSiteLayout
+NetWasmCollectSiteFiles
+_NetWasmPublishSiteFiles: NetWasmResolveSiteFilesTask
+NetWasmResolveSiteFiles
+_NetWasmRemoveReferencedAssembliesFromPublish
+
+## another project
+# A worker of the page is a project of its own. dotnet watch still sees its C# files, and one that the app compiles too, and builds. (To be tested with the loop.)
+NetWasmSdkGetWorkerReference
+NetWasmSdkWorkerSites: MSBuild
+
+## in no build of a page under dotnet watch
+# It belongs to run, publish, pack or clean, or to a kind of project that has no fast edits. If one of them comes into such a build, its line moves to another group.
+_NetWasmValidateCompilerArtifactsBeforePublish
+NetWasmCopyArtifactsToPublish
+NetWasmCleanCompilerArtifacts
+NetWasmRuntimePackCleanMaterializedRuntime
+NetWasmSdkValidateBarebones
+_NetWasmReferenceBarebonesLibrary
+_NetWasmWriteBarebonesIdentity
+NetWasmCompileBarebones
+_NetWasmCopyBarebonesModule
+_NetWasmPublishBarebonesModule
+_NetWasmComputeBarebonesRunArguments
+_NetWasmCleanBarebones
+NetWasmHttpServiceBridge
+_NetWasmResolveBuildEnvironmentBeforePublish
+_NetWasmPrepareWitWorkerPackageBeforePublish
+_NetWasmPackJavaScriptModules
+_NetWasmValidateLifecycleTargetBeforePublish
+_NetWasmComponentizeBeforePublish
+NetWasmSdkPublishCoreModule
+_NetWasmPrepareHostInBuild
+_NetWasmPrepareHostForRun
+NetWasmSdkPrepareLocalDeployment
+NetWasmSdkPrepareRunChannels
+NetWasmSdkValidateFinalArtifactForNoBuild
+_NetWasmRequireWholeModule
+_NetWasmValidateFinalArtifactBeforePublish
+NetWasmSdkPublishPortable
+NetWasmSdkBrowserSite
+NetWasmSdkWitWorkerSite
+_NetWasmRemovePublishedHotReload
+_NetWasmPublishHotReloadRecord
+NetWasmSdkRejectComponentRun
+NetWasmSdkComputeRunArguments
+NetWasmSdkValidateRun
+NetWasmSdkCleanFinalArtifacts
+NetWasmValidatePackTask
+NetWasmSdkCleanPackOutputs
+NetWasmCollectPackEvidence
+NetWasmSdkPackRouteProbe
+GenerateNuspec
+Pack
+NetWasmSdkCollectInnerPackageReferences
+NetWasmSdkCollectInnerProjectReferences
+NetWasmSdkGetPackageIdentity

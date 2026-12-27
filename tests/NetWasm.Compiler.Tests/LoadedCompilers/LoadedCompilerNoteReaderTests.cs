@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.LoadedCompilers;
 
@@ -22,6 +23,7 @@ public sealed class LoadedCompilerNoteReaderTests : IDisposable
     [InlineData("null")]
     [InlineData("{\"Name\":\"0123456789abcdef0123456789abcdef\",\"Process\":{\"Id\":7,")]
     [InlineData("{\"Name\":\"0123456789abcdef0123456789abcdef\"}")]
+    [InlineData("{\"Name\":\"0123456789abcdef0123456789abcdef\",\"Process\":{\"Id\":7,\"Started\":null,\"Program\":\"/tools/nwc\"}}")]
     [InlineData("{\"Name\":\"../../../../../../../../../homes\",\"Process\":{\"Id\":7,\"Started\":\"2026-12-27T00:00:00Z\",\"Program\":\"/tools/nwc\"}}")]
     [InlineData("{\"Name\":\"0123456789ABCDEF0123456789ABCDEF\",\"Process\":{\"Id\":7,\"Started\":\"2026-12-27T00:00:00Z\",\"Program\":\"/tools/nwc\"}}")]
     [InlineData("{\"Name\":\"0123456789abcdef0123456789abcde\",\"Process\":{\"Id\":7,\"Started\":\"2026-12-27T00:00:00Z\",\"Program\":\"/tools/nwc\"}}")]
@@ -41,9 +43,10 @@ public sealed class LoadedCompilerNoteReaderTests : IDisposable
     [Fact]
     public void NoFileNamesNone()
     {
-        Assert.Null(new LoadedCompilerNoteReader().Read(_path));
-        Assert.Null(new LoadedCompilerNoteReader().Read(Path.Combine(_path, "absent", "file")));
-        Assert.Throws<ArgumentException>("path", () => new LoadedCompilerNoteReader().Read(""));
+        Assert.Null(RunningProcesses.Notes.Read(_path));
+        Assert.Null(RunningProcesses.Notes.Read(Path.Combine(_path, "absent", "file")));
+        Assert.Throws<ArgumentException>("path", () => RunningProcesses.Notes.Read(""));
+        Assert.Throws<ArgumentNullException>("files", () => new LoadedCompilerNoteReader(null!));
     }
 
     public void Dispose() => File.Delete(_path);
@@ -51,6 +54,6 @@ public sealed class LoadedCompilerNoteReaderTests : IDisposable
     private LoadedCompilerNote? Read(string content)
     {
         File.WriteAllText(_path, content);
-        return new LoadedCompilerNoteReader().Read(_path);
+        return RunningProcesses.Notes.Read(_path);
     }
 }

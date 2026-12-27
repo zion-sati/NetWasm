@@ -53,9 +53,9 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         Assert.Empty(_files.Deletes);
     }
 
-    // The pipe's name is another program's, for example.
+    // The pipe's name is another program's, for example. Without the note a waiting nwc would think that another build took it.
     [Fact]
-    public void AnErrorEndsItAndItsNote()
+    public void AnErrorEndsItAndLeavesItsNote()
     {
         _world.Clients = new();
         _world.Note = new(Name, new(1, default, "nwc"));
@@ -63,7 +63,48 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Run());
 
         Assert.Equal(["listen", "conditions", "ahead", "closed"], _world.Did);
+        Assert.Empty(_files.Deletes);
+    }
+
+    // Whoever waits for the answer has it before the note is gone.
+    [Fact]
+    public void ARequestIsAnsweredBeforeItsNoteIsDeleted()
+    {
+        _world.Clients = new([true]);
+        _world.Stays = false;
+        _world.Note = new(Name, new(1, default, "nwc"));
+        _world.WhenServed = () => Assert.Empty(_files.Deletes);
+
+        Assert.Equal(0, Run());
+
+        Assert.Equal(["listen", "conditions", "ahead", "serve", "closed"], _world.Did);
         Assert.Equal(["note"], _files.Deletes);
+    }
+
+    // Cleaned, or taken away by a build with other rights.
+    [Fact]
+    public void WithoutItsNoteThereIsNothingToDelete()
+    {
+        _world.Clients = new([true]);
+        _world.Stays = false;
+
+        Assert.Equal(0, Run());
+
+        Assert.Empty(_files.Deletes);
+    }
+
+    // As one that a stack overflow or the system ends in the middle of a compile.
+    [Fact]
+    public void OneThatRunsOutOfMemoryLeavesItsNote()
+    {
+        _world.Clients = new([true]);
+        _world.Note = new(Name, new(1, default, "nwc"));
+        _world.Fails = new InsufficientMemoryException();
+
+        Assert.ThrowsAny<OutOfMemoryException>(() => Run());
+
+        Assert.Equal(["listen", "conditions", "ahead", "serve", "closed"], _world.Did);
+        Assert.Empty(_files.Deletes);
     }
 
     [Fact]
@@ -108,6 +149,8 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         public Queue<bool> Clients { get; set; } = [];
         public Queue<bool> Ends { get; set; } = [];
         public bool Stays { get; set; } = true;
+        public Exception? Fails { get; set; }
+        public Action? WhenServed { get; set; }
         public LoadedCompilerNote? Note { get; set; }
         public List<string> Did { get; } = [];
         public WorkAfterAnswer Work { get; } = new();
@@ -127,6 +170,8 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         {
             Assert.Equal(new("/tools/nwc", "App.dll", ""), versions);
             Did.Add("serve");
+            WhenServed?.Invoke();
+            if (Fails is not null) throw Fails;
             if (Stays)
             {
                 Work.Steps.Enqueue(() => Did.Add("inputs"));

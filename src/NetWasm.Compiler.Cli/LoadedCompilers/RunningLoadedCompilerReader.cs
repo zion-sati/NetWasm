@@ -13,5 +13,5 @@ internal sealed class RunningLoadedCompilerReader(ILoadedCompilerNoteReader note
     private readonly IRunningProcessReader _processes = processes ?? throw new ArgumentNullException(nameof(processes));
 
     public LoadedCompilerNote? Read(string path) =>
-        _notes.Read(path) is { } note && _processes.Read(note.Process.Id)?.Is(note.Process) == true ? note : null;
+        _notes.Read(path) is { } note && _processes.Read(note.Process.Id)?.IsCertainly(note.Process) == true ? note : null;
 }

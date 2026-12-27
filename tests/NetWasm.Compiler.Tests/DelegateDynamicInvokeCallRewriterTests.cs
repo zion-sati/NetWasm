@@ -96,7 +96,7 @@ public sealed class DelegateDynamicInvokeCallRewriterTests
     {
         internal bool Analyzed { get; private set; }
 
-        public ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow)
+        public IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow)
         {
             Analyzed = true;
             return stack is { } types ? ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>.Empty.Add(0, types) : [];

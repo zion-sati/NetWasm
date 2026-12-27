@@ -2,7 +2,10 @@
   <!-- The process that keeps the C# compiler loaded under dotnet watch. It runs on the user's .NET with the C# compiler of the
        user's SDK, so it is compiled against the oldest one it supports and brings none. -->
   <PropertyGroup>
+    <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- It would name the C# compiler, and .NET would look for that beside the program. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
     <AssemblyName>NetWasm.FastEdits</AssemblyName>
     <RootNamespace>NetWasm.FastEdits</RootNamespace>
     <IsPackable>false</IsPackable>
@@ -10,8 +13,12 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- Avalonia's task needs it, and gets the one of the user's SDK too. -->
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Mono.Cecil" />
     <InternalsVisibleTo Include="NetWasm.FastEdits.Tests" />
+    <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" />
+    <ProjectReference Include="../NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" />
   </ItemGroup>
 </Project>

@@ -15,4 +15,8 @@ internal sealed class HeldCompileSlot
 
     // Those of the last compile, or of the one before it while that is not read.
     public HeldPlans? Plans { get; set; }
+
+    public HeldFunctionIndices? Functions { get; set; }
+
+    public HeldInputs Inputs { get; } = new();
 }

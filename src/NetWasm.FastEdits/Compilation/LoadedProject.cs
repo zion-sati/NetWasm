@@ -18,11 +18,13 @@ namespace NetWasm.FastEdits.Compilation;
 /// <param name="Folder">Where the build ran the C# compiler.</param>
 /// <param name="Sources">The compilation without what generators add.</param>
 /// <param name="Generators">With what they did for the sources so far, so that they do only what an edit changes.</param>
+/// <param name="UnusedGenerators">The same generators, which have done nothing yet.</param>
 /// <param name="AnalyzerOptions">The additional files and the analyzers' configuration.</param>
 internal sealed record LoadedProject(
     CSharpCommandLineArguments Arguments,
     string Folder,
     CSharpCompilation Sources,
     GeneratorDriver Generators,
+    GeneratorDriver UnusedGenerators,
     ImmutableArray<DiagnosticAnalyzer> Analyzers,
     AnalyzerOptions AnalyzerOptions);

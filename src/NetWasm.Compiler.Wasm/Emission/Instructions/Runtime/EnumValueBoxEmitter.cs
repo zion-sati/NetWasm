@@ -53,9 +53,4 @@ internal sealed class EnumValueBoxEmitter(
         WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)local)));
-
-    private static void WriteI32(IWasmInstructionWriter code, int value) => code.Write(
-        WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(value)));
 }

@@ -49,6 +49,7 @@ internal sealed class CompileCliCommand(
             CompilerMetadataPath = files.CompilerMetadata,
             TypeSymbolsPath = files.TypeSymbols,
             MethodSymbolsPath = files.MethodSymbols,
+            NameDigestsPath = files.NameDigests,
         });
         _restarts.Report(compilation);
         return 0;

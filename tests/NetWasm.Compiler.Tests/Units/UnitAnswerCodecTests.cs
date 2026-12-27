@@ -474,6 +474,9 @@ public sealed class UnitPlanCodecTests
             options.ReferencePaths, options.ReferenceAssemblyAliases);
         var methods = provider.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot);
         var fields = provider.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
+        // Those a caller has already are taken.
+        var numbers = new NetWasm.Compiler.Core.Numbering.ProgramNumbers();
+        Assert.Same(numbers, UnitPlanCodec.Decode(kept.Plans, methods, fields, numbers)!.Numbers);
         return (Joined(kept.Plans), UnitPlanCodec.Decode(kept.Plans, methods, fields), used);
     }
 

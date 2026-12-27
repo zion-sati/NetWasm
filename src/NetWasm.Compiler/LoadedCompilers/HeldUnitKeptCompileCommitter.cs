@@ -22,6 +22,6 @@ internal sealed class HeldUnitKeptCompileCommitter(IUnitKeptCompileCommitter fil
         // Without them the next edit is compiled in full.
         if (bytes.IsEmpty) throw new IOException("The plans of the last compile are gone.");
         _files.Commit(location, kept with { Plans = bytes });
-        if (_served.Plans is { } served) served.Compile = kept.Compile;
+        if (_served.Plans is { } served && _held.Plans is { } held) (held.Compile, held.Plans, held.Keys) = (kept.Compile, served, _served.Keys);
     }
 }

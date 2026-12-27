@@ -48,7 +48,7 @@ public sealed class TypeFactBodyAnalyzerTests
         internal static readonly ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> Answer =
             ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>.Empty.Add(1, [Shape]);
 
-        public ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow) => Answer;
+        public IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow) => Answer;
     }
 
     private sealed class Copies : ICopyArgumentTypeReader

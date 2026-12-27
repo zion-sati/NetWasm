@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 public sealed class LoadedCompilerAskerTests
 {
     private static readonly string[] Served = ["App.dll", "-out:app.wasm", "-loadedcompiler:note", "-loadedcompilerserver:server"];
-    private static readonly LoadedCompilerNote Loaded = new("0123456789abcdef0123456789abcdef", new(7, default, "nwc"));
+    private static readonly LoadedCompilerNote Loaded = new("0123456789abcdef0123456789abcdef", new(7, DateTime.UnixEpoch, "nwc"));
     private static readonly CompilerProgram Program = new("nwc", [], "", "");
     private readonly World _world = new();
 
@@ -47,6 +47,29 @@ public sealed class LoadedCompilerAskerTests
         Assert.Null(_world.Asked);
     }
 
+    [Theory]
+    [InlineData(true, (int)LoadedCompilerAnswerKind.Replaced)]
+    [InlineData(false, (int)LoadedCompilerAnswerKind.Accepted)]
+    public void WhereNoAnswerComesAnotherBuildMayHaveTakenOver(bool isTakenOver, int answer)
+    {
+        _world.Note = Loaded;
+        _world.Answer = new(LoadedCompilerAnswerKind.Accepted);
+        _world.TakenOver = isTakenOver;
+
+        Assert.Equal((LoadedCompilerAnswerKind)answer, Ask(Served)!.Kind);
+    }
+
+    // It never took the request, so it may as well have ended by itself.
+    [Fact]
+    public void OneThatDoesNotListenIsNotReplaced()
+    {
+        _world.Note = Loaded;
+        _world.Answer = null;
+        _world.TakenOver = true;
+
+        Assert.Null(Ask(Served));
+    }
+
     // One that ended without a word, or whose number another process has now, is not asked.
     [Fact]
     public void OnlyOneThatRunsIsAsked()
@@ -58,6 +81,9 @@ public sealed class LoadedCompilerAskerTests
         Assert.Null(reader.Read("note"));
         processes.Running = Loaded.Process with { Program = "other" };
         Assert.Null(reader.Read("note"));
+        // Another user's would not take the connection.
+        processes.Running = Loaded.Process with { Program = null };
+        Assert.Null(reader.Read("note"));
         processes.Running = Loaded.Process;
         Assert.Same(Loaded, reader.Read("note"));
         Assert.Throws<ArgumentNullException>("notes", () => new RunningLoadedCompilerReader(null!, processes));
@@ -67,15 +93,16 @@ public sealed class LoadedCompilerAskerTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("arguments", () => new LoadedCompilerAsker(_world, Program, _world, _world).Ask(null!, "note"));
-        Assert.Throws<ArgumentNullException>("running", () => new LoadedCompilerAsker(null!, Program, _world, _world));
-        Assert.Throws<ArgumentNullException>("program", () => new LoadedCompilerAsker(_world, null!, _world, _world));
-        Assert.Throws<ArgumentNullException>("versions", () => new LoadedCompilerAsker(_world, Program, null!, _world));
-        Assert.Throws<ArgumentNullException>("caller", () => new LoadedCompilerAsker(_world, Program, _world, null!));
+        Assert.Throws<ArgumentNullException>("arguments", () => new LoadedCompilerAsker(_world, Program, _world, _world, _world).Ask(null!, "note"));
+        Assert.Throws<ArgumentNullException>("running", () => new LoadedCompilerAsker(null!, Program, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("program", () => new LoadedCompilerAsker(_world, null!, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("versions", () => new LoadedCompilerAsker(_world, Program, null!, _world, _world));
+        Assert.Throws<ArgumentNullException>("caller", () => new LoadedCompilerAsker(_world, Program, _world, null!, _world));
+        Assert.Throws<ArgumentNullException>("takeovers", () => new LoadedCompilerAsker(_world, Program, _world, _world, null!));
     }
 
     private LoadedCompilerAnswer? Ask(params string[] arguments) =>
-        new LoadedCompilerAsker(_world, Program, _world, _world).Ask(NwcTestArguments.Read(CompileCliOptions.Names, arguments), "note");
+        new LoadedCompilerAsker(_world, Program, _world, _world, _world).Ask(NwcTestArguments.Read(CompileCliOptions.Names, arguments), "note");
 
     private sealed class Processes : IRunningProcessReader
     {
@@ -84,16 +111,23 @@ public sealed class LoadedCompilerAskerTests
         public RunningProcess? Read(int id) => Running;
     }
 
-    private sealed class World : ILoadedCompilerNoteReader, ILoadedCompilerVersionReader, ILoadedCompilerCaller
+    private sealed class World : ILoadedCompilerNoteReader, ILoadedCompilerVersionReader, ILoadedCompilerCaller, ITakeoverChecker
     {
         public LoadedCompilerNote? Note { get; set; }
-        public LoadedCompilerAnswer Answer { get; } = new(LoadedCompilerAnswerKind.Compiled);
+        public bool TakenOver { get; set; }
+        public LoadedCompilerAnswer? Answer { get; set; } = new(LoadedCompilerAnswerKind.Compiled);
         public LoadedCompilerRequest? Asked { get; private set; }
 
         public LoadedCompilerNote? Read(string path)
         {
             Assert.Equal("note", path);
             return Note;
+        }
+
+        public bool IsTakenOver(LoadedCompilerNote asked, string notePath)
+        {
+            Assert.Equal((Loaded, "note"), (asked, notePath));
+            return TakenOver;
         }
 
         public LoadedCompilerVersions Read(CompilerProgram program, NwcArguments arguments) => new(program == Program ? "compiler" : "", "command line", "environment");

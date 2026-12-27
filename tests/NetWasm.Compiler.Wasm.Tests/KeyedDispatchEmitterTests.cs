@@ -19,6 +19,7 @@ public sealed class KeyedDispatchEmitterTests
     [Fact]
     public void RejectsMissingWritersAndDispatches()
     {
+        Assert.Throws<ArgumentNullException>("numbers", () => new KeyedDispatchEmitter(null!));
         var emitter = new KeyedDispatchEmitter(new ProgramNumberOrderer());
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, Dispatch(new List<WasmInstruction>(), false, [new(1, 1)])));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(new Writer(), (KeyedDispatch)null!));

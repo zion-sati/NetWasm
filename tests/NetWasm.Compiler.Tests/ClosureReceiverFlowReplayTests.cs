@@ -898,12 +898,14 @@ public sealed class ClosureReceiverFlowReplayTests
     }
 
     [Fact]
-    public void RejectsAMissingLedgerExportsOrRoots()
+    public void RejectsAMissingLedgerExpansionsExportsOrRoots()
     {
         var ledger = new ReachabilityLedger();
         Assert.Throws<ArgumentNullException>(() => new ClosureReceiverFlow(Services(), null!, null, [], ReachabilityRoots.Empty,
             ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance,
             SharedReceiverExpansions.Create(verifies: true)));
+        Assert.Throws<ArgumentNullException>("expansions", () => new ClosureReceiverFlow(Services(), ledger, null, [], ReachabilityRoots.Empty,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance, null!));
         Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(null!, null, [], ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(ledger, null, null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(ledger, null, [], null!));

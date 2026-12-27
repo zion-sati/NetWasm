@@ -7,9 +7,9 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline;
 
-internal sealed class LastCompilationInputReader(IUnitInputsLoader loader) : ILastCompilationInputReader
+internal sealed class LastCompilationInputReader(ICompilationInputLoader loader) : ILastCompilationInputReader
 {
-    private readonly IUnitInputsLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
+    private readonly ICompilationInputLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
 
     public LastCompilationInputs? Read(CompilerOptions options)
     {
@@ -17,8 +17,6 @@ internal sealed class LastCompilationInputReader(IUnitInputsLoader loader) : ILa
         // A split compile is cut after emission, which the compiled units and the early cutoff do not
         // record, so it is always compiled whole.
         if (options.CodeSplitting || CompiledUnitPolicy.DirectoryFor(options) is not { } directory) return null;
-        return _loader.Load(directory) is { } kept
-            ? new(directory, CompilationInputsFormat.Read(kept.Bytes)) { Compile = kept.Compile }
-            : new(directory, CompilationInputs.Empty);
+        return _loader.Load(directory) ?? new(directory, CompilationInputs.Empty);
     }
 }

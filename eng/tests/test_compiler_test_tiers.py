@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
 PROJECT = "tests/NetWasm.Compiler.Tests"
+NAMESPACE = "NetWasm.Compiler.Tests."
 PULL_REQUEST = "eng/compiler-test-pr-tier.txt"
 RELEASE_ONLY = "eng/compiler-test-release-only.txt"
 
@@ -49,6 +50,8 @@ class CompilerTestTiersTests(unittest.TestCase):
         classes = set().union(*(test_classes((REPOSITORY_ROOT / file).read_text(encoding="utf-8")) for file in files))
         pull_request, release_only = listed(PULL_REQUEST), listed(RELEASE_ONLY)
         self.assertTrue(classes)
+        self.assertEqual([], sorted(name for name in classes if not name.startswith(NAMESPACE)),
+                         f"CI runs the classes in {NAMESPACE[:-1]} and its namespaces only")
         self.assertEqual([], sorted(classes.difference(pull_request, release_only)),
                          f"add each to {PULL_REQUEST}, or to {RELEASE_ONLY} if it takes over 10 seconds")
         self.assertEqual([], sorted(set(pull_request).intersection(release_only)), "in both lists")

@@ -213,8 +213,10 @@ internal static class UnitPlanCodec
         return [.. room.Pieces];
     }
 
-    // The plans written, with the per-key maps empty; null for bytes of another format.
-    public static UnitPlans? Decode(ImmutableArray<ReadOnlyMemory<byte>> plans, IMethodRepository methods, IFieldRepository fields)
+    // The plans written, with the per-key maps empty; null for bytes of another format. The numbers are those decoded from the same
+    // bytes before, or none to decode them, which takes longer than the rest.
+    public static UnitPlans? Decode(ImmutableArray<ReadOnlyMemory<byte>> plans, IMethodRepository methods, IFieldRepository fields,
+        ProgramNumbers? numbers = null)
     {
         if (plans.Sum(static piece => (long)piece.Length) < sizeof(int) * 2) return null;
         var reader = new UnitModelReader(default, new UnitPieceByteSource(plans), new UnitNumberedStringReader(), methods, fields);
@@ -295,8 +297,12 @@ internal static class UnitPlanCodec
             reader.Int(), reader.Int(), reader.Int(), reader.Int());
         var program = Program(reader);
         var layouts = Layouts(reader);
-        var numbers = UnitProgramNumbersCodec.Read(reader);
-        if (!reader.AtEnd) throw new InvalidDataException("A compile's kept plans are longer than they read.");
+        // They are the last.
+        if (numbers is null)
+        {
+            numbers = UnitProgramNumbersCodec.Read(reader);
+            if (!reader.AtEnd) throw new InvalidDataException("A compile's kept plans are longer than they read.");
+        }
         return new(target, runtimeObjects, program) { StackTraces = numbering, Layouts = layouts, Numbers = numbers };
     }
 

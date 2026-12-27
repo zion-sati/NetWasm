@@ -59,10 +59,10 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(roots);
-        var runtimeTypes = program.RuntimeTypes.Concat(program.AllocatedTypes).ToImmutableHashSet();
-        // Read again each round, as the run-time types are: the closure can reach a new assembly reader, entry point reader
-        // or run-time type, and the cases then grow.
-        var assemblies = assemblyFacts?.Read(program) ?? RuntimeAssemblyFacts.None;
+        // Read again each round, as the closure can reach a new run-time type, assembly reader or entry point reader, and the cases
+        // then grow. Only a query asks for them, and most programs' methods have none: an edit of one method would read every type.
+        var runtimeTypes = new Lazy<ImmutableHashSet<CliTypeIdentity>>(() => program.RuntimeTypes.Concat(program.AllocatedTypes).ToImmutableHashSet());
+        var assemblies = new Lazy<RuntimeAssemblyFacts>(() => assemblyFacts?.Read(program) ?? RuntimeAssemblyFacts.None);
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(body => body.Method.CanonicalName))
@@ -90,8 +90,8 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         return result.ToImmutable();
     }
 
-    private LoweredBody? Lower(string name, CilMethodBody body, ImmutableHashSet<CliTypeIdentity> runtimeTypes,
-        RuntimeAssemblyFacts assemblies)
+    private LoweredBody? Lower(string name, CilMethodBody body, Lazy<ImmutableHashSet<CliTypeIdentity>> runtimeTypes,
+        Lazy<RuntimeAssemblyFacts> assemblies)
     {
         var sites = _queries.Of(name, body);
         if (sites.IsEmpty)
@@ -111,7 +111,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
                 continue;
             }
             AttributeCilFragment fragment;
-            switch (acceptor.Decide(call, stack, runtimeTypes))
+            switch (acceptor.Decide(call, stack, runtimeTypes.Value))
             {
                 case RuntimeTypeAttributeQueryDecision.Answered { Query: var query, Cases: var found }:
                     fragment = dispatch.Build(new(call, ArgumentTypes(method),
@@ -132,7 +132,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
                 // An assembly known only at run time: a switch over the program's assemblies that carry the attribute.
                 // Its cases are named by assembly: a comparand an earlier round chose stays valid as the program grows.
                 case RuntimeTypeAttributeQueryDecision.NotRunTimeType when assemblyQueries?.Decide(method, call, stack,
-                    assemblies) is RuntimeAssemblyAttributeQueryDecision.Answered { Query: var query, Cases: var found }:
+                    assemblies.Value) is RuntimeAssemblyAttributeQueryDecision.Answered { Query: var query, Cases: var found }:
                     fragment = dispatch.Build(new(call, ArgumentTypes(method),
                         ImmutableArray<RuntimeAttributeCase>.CastUp(found), Otherwise(query),
                         query.InheritConstant, query.ResultArrayType, ambiguityConstructor,

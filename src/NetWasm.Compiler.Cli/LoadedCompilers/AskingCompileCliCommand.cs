@@ -43,11 +43,12 @@ internal sealed class AskingCompileCliCommand(
             foreach (var line in answer.Lines) _console.WriteLine(line);
             return 0;
         }
+        if (answer?.Kind == LoadedCompilerAnswerKind.Replaced)
+            throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.HostFailure, "another build of this project took over, or its obj folder was cleaned; build again"));
         // It stays for the next edit, and writes nothing meanwhile.
         if (answer?.Kind == LoadedCompilerAnswerKind.NotServed) return _compile.Run(arguments);
-        if (_ender.End(note) is { } stuck)
-            throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.HostFailure,
-                $"process {stuck.Id}, the project's loaded compiler, does not end; end it, as two compilers must not write the same files"));
+        if (_ender.End(note, process => _console.WriteLine($"NetWasm: Waiting for process {process.Id}, which compiles this project for dotnet watch, to end...")) is { } reason)
+            throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.HostFailure, reason));
         var exitCode = _compile.Run(arguments);
         if (exitCode == 0 && mayServe) _starter.Start(arguments, note, server);
         return exitCode;

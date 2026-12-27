@@ -27,7 +27,7 @@ internal sealed class KeptLayoutMatcher : IKeptLayoutMatcher
         first.IsValueType == second!.IsValueType &&
         (first.StackStorageType is not { } storage || second.StackStorageType is not { } other || storage.Equals(other)) &&
         StoredAlike(first.ElementType, second.ElementType) &&
-        (first.TypeArguments.IsDefault || first.TypeArguments.Zip(second.TypeArguments).All(static pair => StoredAlike(pair.First, pair.Second)));
+        first.TypeArguments.Zip(second.TypeArguments).All(static pair => StoredAlike(pair.First, pair.Second));
 
     private static (UnitAnswer Answer, CliTypeIdentity? Type) Read(UnitQueryKind kind, ReadOnlyMemory<byte> bytes)
     {

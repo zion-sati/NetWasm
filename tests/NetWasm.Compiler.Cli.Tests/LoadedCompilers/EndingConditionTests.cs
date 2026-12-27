@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 
@@ -50,6 +51,39 @@ public sealed class EndingConditionTests : IDisposable
         Directory.Delete(root, recursive: true);
         Assert.False(new ProjectPathChecker().Check(project));
         Assert.Throws<ArgumentException>("folder", () => new ProjectPathChecker().Check(""));
+    }
+
+    // A build with other rights takes the file away and may put it back. The loaded compiler looks for its name, not for whose the file
+    // is. One that did not look meanwhile goes on.
+    [Fact]
+    public void AFileThatComesBackIsItsFile()
+    {
+        File.WriteAllText(_path, $$$"""{"Name":"{{{Name}}}","Process":{"Id":7,"Started":"2026-12-27T00:00:00Z","Program":"nwc"}}""");
+        var condition = new NoteGoneCondition(_path, Name, RunningProcesses.Notes);
+        var guard = new ProjectFilesGuard(condition);
+        var file = new LoadedCompilerNoteFileReader(FileAttempts.OfThisSystem).Read(_path)!;
+        guard.Check();
+
+        Assert.True(new LoadedCompilerNoteFileDeleter(FileAttempts.OfThisSystem).Delete(_path));
+        Assert.True(condition.Holds());
+        Assert.Throws<LoadedCompilerReplacedException>(guard.Check);
+        new LoadedCompilerNoteFileRestorer(FileAttempts.OfThisSystem).Restore(_path, file);
+
+        Assert.False(condition.Holds());
+        guard.Check();
+    }
+
+    // Its rights are others, so nothing is known but that it runs.
+    [Fact]
+    public void AServerThatCannotBeLookedAtRuns()
+    {
+        File.WriteAllText(_path, """{"pid":7}""");
+        _world.Server = new(7, null, null);
+        var condition = Server();
+
+        _clock.Now = TimeSpan.FromMinutes(10);
+
+        Assert.False(condition.Holds());
     }
 
     // The first build comes before the server.
@@ -167,6 +201,7 @@ public sealed class EndingConditionTests : IDisposable
     {
         public LoadedCompilerNote? Note { get; set; }
         public bool Runs { get; set; } = true;
+        public RunningProcess Server { get; set; } = new(7, default, "node");
         public MachineMemory Memory { get; set; }
         public string Folder { get; set; } = "/project";
 
@@ -174,7 +209,7 @@ public sealed class EndingConditionTests : IDisposable
 
         LoadedCompilerNote? ILoadedCompilerNoteReader.Read(string path) => Note;
 
-        RunningProcess? IRunningProcessReader.Read(int id) => Runs ? new(id, default, "node") : null;
+        RunningProcess? IRunningProcessReader.Read(int id) => Runs ? Server : null;
 
         MachineMemory IMachineMemoryReader.Read() => Memory;
     }

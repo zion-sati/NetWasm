@@ -31,9 +31,9 @@ public sealed class NetWasmEndLoadedCompilerTask : MsBuildTask
     {
         try
         {
-            if (_compilers.End(Path.GetFullPath(NotePath)) is not { } running) return true;
-            Log.LogError($"NWSDK147: Process {running.Id}, which dotnet watch uses to compile this project, does not end. " +
-                "End dotnet watch or that process, and build again.");
+            if (_compilers.End(Path.GetFullPath(NotePath), process => Log.LogMessage(MessageImportance.High,
+                $"NetWasm: Waiting for process {process.Id}, which compiles this project for dotnet watch, to end...")) is not { } reason) return true;
+            Log.LogError($"NWSDK147: {reason}.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

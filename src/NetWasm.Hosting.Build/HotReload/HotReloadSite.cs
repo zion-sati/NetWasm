@@ -54,6 +54,13 @@ internal interface IHotReloadRecordFormatter
     string Format(string siteDigest, string moduleSitePath, IReadOnlyList<HotReloadProgram> programs);
 }
 
+internal interface IHotReloadRecordUpdater
+{
+    // The record with another entry for this program and all else as it is: what a build of the same site writes, if only this
+    // program has changed. Null if the record does not have the program.
+    string? Update(string record, string moduleSitePath, HotReloadProgram program);
+}
+
 internal interface IChangedFileWriter
 {
     // Writes the file in one step, unless it has this content already.

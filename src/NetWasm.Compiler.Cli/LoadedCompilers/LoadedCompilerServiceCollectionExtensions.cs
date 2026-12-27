@@ -36,12 +36,17 @@ internal static class LoadedCompilerServiceCollectionExtensions
             provider.GetRequiredService<ICommandLineDescriber>(),
             provider.GetRequiredService<IEnvironmentDescriber>(),
             provider.GetRequiredService<ITextListDigester>()));
+        services.AddSingleton<IFileAttempts>(static _ => FileAttempts.OfThisSystem);
+        services.AddSingleton<ILoadedCompilerNoteFileReader, LoadedCompilerNoteFileReader>();
+        services.AddSingleton<ILoadedCompilerNoteFileDeleter, LoadedCompilerNoteFileDeleter>();
+        services.AddSingleton<ILoadedCompilerNoteFileRestorer, LoadedCompilerNoteFileRestorer>();
         services.AddSingleton<ILoadedCompilerNoteReader, LoadedCompilerNoteReader>();
         services.AddSingleton<ILoadedCompilerNoteWriter, LoadedCompilerNoteWriter>();
         services.AddSingleton<IEditVerdict, BuildVerdict>();
         services.AddSingleton<ILoadedCompilerCaller, LoadedCompilerCaller>();
         services.AddSingleton<IPipeFileLocator, PipeFileLocator>();
         services.AddSingleton<ILoadedCompilerEnder, LoadedCompilerEnder>();
+        services.AddSingleton<ITakeoverChecker, TakeoverChecker>();
         services.AddSingleton<IPipeNameChecker, PipeNameChecker>();
         services.AddSingleton<IMemoryRoomChecker, MemoryRoomChecker>();
         services.AddSingleton<LoadedCompilerStarter>();
@@ -49,7 +54,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
             new OptionalLoadedCompilerStarter(provider.GetRequiredService<LoadedCompilerStarter>(), provider.GetRequiredService<IConsole>()));
         services.AddSingleton<IPipeCreator, UserPipeCreator>();
         services.AddSingleton<IServedCompileRunner>(static provider =>
-            new ServedCompileRunner(provider.GetRequiredService<IHeldCompileTaker>(), provider.GetRequiredService<WorkAfterAnswer>(), ServedCompileComposition.Run));
+            new ServedCompileRunner(provider.GetRequiredService<IHeldCompileTaker>(), provider.GetRequiredService<HeldCompileSlot>().Inputs, provider.GetRequiredService<WorkAfterAnswer>(), ServedCompileComposition.Run));
         services.AddSingleton<IProjectFilesGuardFactory, NoteGuardFactory>();
         services.AddHeldCompiles();
         services.AddSingleton<IAheadReader>(static provider => new AheadReader(provider.GetRequiredService<IHeldCompileKeeper>(),
@@ -75,7 +80,8 @@ internal static class LoadedCompilerServiceCollectionExtensions
                     provider.GetRequiredService<IMessageReader>(),
                     provider.GetRequiredService<IMessageWriter>(),
                     provider.GetRequiredService<InputVerdict>(),
-                    provider.GetRequiredService<TimeProvider>())),
+                    provider.GetRequiredService<TimeProvider>()),
+                provider.GetRequiredService<ITakeoverChecker>()),
             provider.GetRequiredService<ILoadedCompilerEnder>(),
             provider.GetRequiredService<IServedCompileRunner>(),
             provider.GetRequiredService<WorkAfterAnswer>(),
@@ -88,7 +94,8 @@ internal static class LoadedCompilerServiceCollectionExtensions
                     provider.GetRequiredService<RunningLoadedCompilerReader>(),
                     provider.GetRequiredService<CompilerProgram>(),
                     provider.GetRequiredService<ILoadedCompilerVersionReader>(),
-                    provider.GetRequiredService<ILoadedCompilerCaller>()),
+                    provider.GetRequiredService<ILoadedCompilerCaller>(),
+                    provider.GetRequiredService<ITakeoverChecker>()),
                 provider.GetRequiredService<ILoadedCompilerEnder>(),
                 provider.GetRequiredService<ILoadedCompilerStarter>(),
                 provider.GetRequiredService<IConsole>()),
@@ -116,6 +123,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
         services.AddSingleton<IProjectFolderChecker, ProjectPathChecker>();
         services.AddSingleton<IRunningProcessReader, WindowsRunningProcessReader>();
         services.AddSingleton<IProcessExitWaiter, ProcessHandleExitWaiter>();
+        services.AddSingleton<IPipeFinder>(static _ => new WindowsPipeFinder(WindowsPipeFinder.Folder));
         services.AddSingleton<ILocalFolderChecker, LocalFolderChecker>();
         services.AddSingleton<IFolderUserReader, WindowsFolderUserReader>();
         services.AddSingleton<IClosedFolderCreator, WindowsClosedFolderCreator>();
@@ -142,8 +150,10 @@ internal static class LoadedCompilerServiceCollectionExtensions
         services.AddSingleton<IProjectFolderChecker>(static _ => new ProjectFolderChecker(static () => Environment.CurrentDirectory));
         if (OperatingSystem.IsLinux()) services.AddSingleton<IProgramPathReader, LinuxProgramPathReader>();
         else services.AddSingleton<IProgramPathReader, ModuleProgramPathReader>();
+        services.AddSingleton<IProcessStartReader, ProcessStartReader>();
         services.AddSingleton<IRunningProcessReader, RunningProcessReader>();
         services.AddSingleton<IProcessExitWaiter, ProcessExitWaiter>();
+        services.AddSingleton<IPipeFinder, NoPipeFinder>();
         services.AddSingleton<IProgramPlacer, OwnProgramPlacer>();
         services.AddSingleton<IConnectionListenerFactory, PipeListenerFactory>();
     }

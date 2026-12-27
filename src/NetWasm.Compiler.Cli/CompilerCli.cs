@@ -94,7 +94,7 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddSingleton<IManagedEntryPointReader, ManagedEntryPointReader>();
         services.AddSingleton<CompilerArtifactWriter>();
         services.AddSingleton<IHotReloadBuildFileReader, HotReloadBuildFileReader>();
-        services.AddSingleton<ICompilerArtifactWriter>(static provider => new RepeatedBuildArtifactWriter(
+        services.AddSingleton<ICompilerArtifactWriter>(static provider => new NameDigestArtifactWriter(new RepeatedBuildArtifactWriter(
             provider.GetRequiredService<IHotReloadBuildFileReader>(),
             provider.GetRequiredService<CompilerArtifactWriter>(),
             new HotReloadBuildFileArtifactWriter(
@@ -103,7 +103,9 @@ internal static class CompilerCliServiceCollectionExtensions
                     provider.GetRequiredService<IBinaryFileWriter>(),
                     provider.GetRequiredService<IFileDeleter>()),
                 provider.GetRequiredService<ITextFileWriter>(),
-                provider.GetRequiredService<IFileDeleter>())));
+                provider.GetRequiredService<IFileDeleter>())),
+            provider.GetRequiredService<ICompilerSymbolSidecarSelector>(),
+            provider.GetRequiredService<ITextFileWriter>()));
         services.AddSingleton<ICompilerArtifactValidator, CompilerArtifactValidator>();
         services.AddSingleton<ICompilerSymbolSidecarSelector, CompilerSymbolSidecarSelector>();
         services.AddSingleton<ICompilerRuntimeFeatureLister, CompilerRuntimeFeatureLister>();

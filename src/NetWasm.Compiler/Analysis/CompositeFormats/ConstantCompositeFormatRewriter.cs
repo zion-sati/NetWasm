@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.CompositeFormats.ConstantFormats;
@@ -87,7 +88,7 @@ internal sealed class ConstantCompositeFormatRewriter(
         }
         var validated = _stacks.Validate(_graphs.Build(body));
         var scan = new CompositeFormatScan(body, validated, _origins.Analyze(validated));
-        var declared = new Lazy<ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>>(
+        var declared = new Lazy<IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>>>(
             () => _staticTypes.Analyze(validated));
         ImmutableArray<CilInstruction>.Builder? rewritten = null;
         // Each element of a params array no longer stored leaves a value more on the stack for the call.

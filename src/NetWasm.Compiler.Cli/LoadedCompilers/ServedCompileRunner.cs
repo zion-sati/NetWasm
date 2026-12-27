@@ -9,10 +9,11 @@ using NetWasm.Compiler.Pipeline;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
-internal sealed class ServedCompileRunner(IHeldCompileTaker held, WorkAfterAnswer work,
+internal sealed class ServedCompileRunner(IHeldCompileTaker held, HeldInputs inputs, WorkAfterAnswer work,
     Func<string[], IConsole, ServedCompile, int> compile) : IServedCompileRunner
 {
     private readonly IHeldCompileTaker _held = held ?? throw new ArgumentNullException(nameof(held));
+    private readonly HeldInputs _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
     private readonly WorkAfterAnswer _work = work ?? throw new ArgumentNullException(nameof(work));
     private readonly Func<string[], IConsole, ServedCompile, int> _compile = compile ?? throw new ArgumentNullException(nameof(compile));
 
@@ -23,7 +24,7 @@ internal sealed class ServedCompileRunner(IHeldCompileTaker held, WorkAfterAnswe
         var console = new LineKeepingConsole();
         try
         {
-            var exitCode = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], console, new(guard, _held.Take(), _work));
+            var exitCode = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], console, new(guard, _held.Take(), _inputs, _work));
             if (exitCode == 0) return [.. console.Lines];
         }
         // The asking nwc finds the same error and shows it.

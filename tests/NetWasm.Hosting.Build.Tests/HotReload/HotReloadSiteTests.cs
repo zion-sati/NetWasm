@@ -193,6 +193,34 @@ public sealed class HotReloadSiteTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => new HotReloadRecordFormatter().Format("site", Module, null!));
     }
 
+    // The entry of a program changes by an edit, and the rest is what the last build wrote.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AnUpdatedRecordIsTheOneABuildWrites(int edited)
+    {
+        HotReloadProgram[] last = [Program("browser/App.wasm", "b", "a", patch: Write("App.patch", "patch"), load: Write("App.load", "load")), Program("workers/S\u00fcm + 1.wasm"), Program("browser/Third.wasm", "z")];
+        HotReloadProgram[] next = [.. last];
+        next[edited] = Program(last[edited].Module.SitePath, "c", "b", patch: Write("next.patch", "next patch"), module: "0", load: Write("next.load", "next load"));
+        var formatter = new HotReloadRecordFormatter();
+
+        var updated = new HotReloadRecordUpdater().Update(formatter.Format("site", Module, last), Module, next[edited]);
+
+        Assert.Equal(formatter.Format("site", Module, next), updated);
+    }
+
+    [Fact]
+    public void ARecordWithoutTheProgramIsNotUpdated()
+    {
+        var (records, program) = (new HotReloadRecordUpdater(), Program("browser/App.wasm"));
+        var record = new HotReloadRecordFormatter().Format("site", Module, [Program("browser/Other.wasm")]);
+
+        Assert.Null(records.Update(record, Module, program));
+        Assert.Throws<ArgumentNullException>("record", () => records.Update(null!, Module, program));
+        Assert.Throws<ArgumentNullException>("program", () => records.Update(record, Module, null!));
+    }
+
     [Fact]
     public void AFileWithItsContentIsNotWrittenAgain()
     {

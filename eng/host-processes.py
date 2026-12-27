@@ -137,19 +137,26 @@ else:
         except OSError:
             return None
 
+    def _members(group: int) -> list[int]:
+        listed = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "pgid="], capture_output=True, text=True,
+                                timeout=COMMAND_SECONDS, check=True).stdout
+        return [pid for pid, its_group in (map(int, line.split()) for line in listed.splitlines()) if its_group == group]
+
     def end(process: subprocess.Popen[bytes]) -> None:
         """Ends a process and what it started."""
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:
+            # The answer of macOS too when all in the group have ended and nobody has waited for them yet.
+            if any(read(pid) is not None for pid in _members(process.pid)):
+                raise
 
     def interrupt(process: subprocess.Popen[bytes], spared: int) -> None:
         """What Ctrl+C does in a terminal, but the spared process has to notice the end of the others by itself."""
-        listed = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "pgid="], capture_output=True, text=True,
-                                timeout=COMMAND_SECONDS, check=True).stdout
-        for pid, group in (map(int, line.split()) for line in listed.splitlines()):
-            if group == process.pid and pid != spared:
+        for pid in _members(process.pid):
+            if pid != spared:
                 try:
                     os.kill(pid, signal.SIGINT)
                 except ProcessLookupError:

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 
 SCRIPT_PATH = Path(__file__).parents[1] / "host-processes.py"
@@ -49,6 +50,20 @@ class RunningProcessTests(unittest.TestCase):
                 process.wait(30)
                 self.assertIsNone(MODULE.read(process.pid))
                 end(process)
+
+    @unittest.skipIf(MODULE.WINDOWS, "it has no process groups")
+    def test_a_refused_signal_is_an_error_only_while_a_process_of_the_group_runs(self) -> None:
+        process = subprocess.Popen(["sleep", "60"], **MODULE.OWN_GROUP)
+        try:
+            with mock.patch.object(MODULE.os, "killpg", side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    MODULE.end(process)
+                os.kill(process.pid, signal.SIGKILL)
+                os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+                MODULE.end(process)
+        finally:
+            process.kill()
+            process.wait(30)
 
     @unittest.skipIf(MODULE.WINDOWS, "a process is ended there, not interrupted")
     def test_an_interrupt_reaches_all_but_the_spared_one_even_if_this_process_ignores_it(self) -> None:

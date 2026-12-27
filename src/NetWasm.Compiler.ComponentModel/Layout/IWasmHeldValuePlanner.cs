@@ -10,7 +10,7 @@ public interface IWasmHeldValuePlanner
 {
     // The locals the edits name start at firstLocal. With keepsTraps, no value takes a guarded load in front of its loop.
     WasmHeldValuePlan Plan(
-        byte[] coreModule, IReadOnlyList<WasmBodyInstruction> instructions, uint firstLocal, bool is64, bool keepsTraps);
+        byte[] coreModule, IReadOnlyList<WasmBodyInstruction> instructions, uint firstLocal, WasmLinearMemory memory, bool keepsTraps);
 }
 
 // The edits in body order, the types of the locals they add, and how many values they hold.

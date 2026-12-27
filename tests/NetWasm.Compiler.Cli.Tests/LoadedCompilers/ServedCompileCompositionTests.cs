@@ -27,7 +27,7 @@ public sealed class ServedCompileCompositionTests : IDisposable
         var before = project.Files();
         var work = new WorkAfterAnswer();
 
-        Assert.Throws<LoadedCompilerReplacedException>(() => ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new ServedCompile(new Gone(), null, work)));
+        Assert.Throws<LoadedCompilerReplacedException>(() => ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new ServedCompile(new Gone(), null, new(), work)));
 
         Assert.Equal(before, project.Files());
     }

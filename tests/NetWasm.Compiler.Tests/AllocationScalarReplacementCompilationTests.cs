@@ -568,8 +568,8 @@ public sealed partial class AllocationScalarReplacementCompilationTests
 
         var replaced = Compile(assets, assembly, target, null);
 
-        string[] kept = ["Overlaps", "Passed", "Reinterpreted", "Returned"];
-        string[] split = ["Called", "Narrow", "Structs"];
+        string[] kept = ["Overlaps", "Reinterpreted", "Returned"];
+        string[] split = ["Called", "Narrow", "Passed", "Structs"];
         Assert.Equal(kept, Allocating(assets, replaced).Intersect([.. kept, .. split]).Order());
         Assert.Empty(split.Except(Allocating(assets, Compile(assets, assembly, target,
             new WasmOptimizationOverrides(AllocationScalarReplacement: ManagedAllocationScalarReplacement.Disabled)))));

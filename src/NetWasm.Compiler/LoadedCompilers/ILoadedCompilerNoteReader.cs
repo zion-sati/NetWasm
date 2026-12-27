@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.LoadedCompilers;
 
 internal interface ILoadedCompilerNoteReader
 {
-    // Null if there is no file, or none that a loaded compiler's start can have written.
+    // Null if there is no file that this user may read, or none that a loaded compiler's start can have written.
     LoadedCompilerNote? Read(string path);
 }

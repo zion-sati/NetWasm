@@ -1,0 +1,275 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Reflection;
+using NetWasm.FastEdits.Compilation;
+using NetWasm.FastEdits.Diagnostics;
+using NetWasm.FastEdits.Edits;
+using NetWasm.FastEdits.Files;
+using NetWasm.FastEdits.HandOvers;
+using NetWasm.FastEdits.Outlines;
+using NetWasm.FastEdits.Rewriting;
+
+namespace NetWasm.FastEdits.Tests.Edits;
+
+/// <summary>What the page gets of an edit, with real files and the real C# compiler. Only nwc is a stand-in.</summary>
+public sealed class EditRunnerTests : IDisposable
+{
+    // Another process of a build would find an error wherever a text says so.
+    private const string Analyzer = """
+        using System.Collections.Immutable; using Microsoft.CodeAnalysis; using Microsoft.CodeAnalysis.CSharp; using Microsoft.CodeAnalysis.Diagnostics;
+        [DiagnosticAnalyzer(LanguageNames.CSharp)] public sealed class A : DiagnosticAnalyzer
+        {
+            static readonly DiagnosticDescriptor Rule = new("BAD1", "", "This is bad", "", DiagnosticSeverity.Error, true);
+            static readonly DiagnosticDescriptor Odd = new("ODD1", "", "This is odd", "", DiagnosticSeverity.Warning, true);
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule, Odd);
+            public override void Initialize(AnalysisContext context)
+            {
+                context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                context.RegisterSyntaxNodeAction(static found =>
+                {
+                    var text = found.Node.ToString();
+                    if (text.Contains("bad")) found.ReportDiagnostic(Diagnostic.Create(Rule, found.Node.GetLocation()));
+                    if (text.Contains("odd")) found.ReportDiagnostic(Diagnostic.Create(Odd, found.Node.GetLocation()));
+                }, SyntaxKind.StringLiteralExpression);
+            }
+        }
+        """;
+
+    private readonly TestFolder _folder = new();
+    private readonly Page _page = new();
+    private readonly EditRunner _runner;
+    private readonly string _input;
+    private SessionState _state;
+
+    public EditRunnerTests()
+    {
+        _folder.WriteLibrary("tools/Analyzer.dll", Analyzer);
+        _input = _folder.Write("App.csproj", "");
+        Save("\"one\"");
+        var project = _folder.Load(_folder.Arguments("/analyzer:tools/Analyzer.dll", "a.cs"));
+        var (texts, files, outliner) = (new SourceTextReader(), new FileStateReader(), new AssemblyOutliner());
+        var refresher = new SourceRefresher(files, new SourceReplacer(texts), new Pauser(), TimeProvider.System);
+        var sources = refresher.Refresh(new(project, project.Sources.SyntaxTrees.ToImmutableDictionary(static tree => tree.FilePath, static _ => new SourceState(default, IsYoung: true))), CancellationToken.None);
+        var built = TestFolder.Emit(new GeneratorRunner().Run(project));
+        _state = new(_page.Build, ImmutableDictionary<string, FileState>.Empty.Add(_input, files.Read(_input)!.Value), new RewrittenAssemblyReader(outliner).Read(built, built), null, sources, built);
+        _runner = new(new InputChecker(files), refresher, new EditStarter(new GeneratorRunner(), new AssemblyEmitter(new Win32ResourceFactory(), texts), new EditFinder()),
+            new QuickRewriter(outliner, new MethodReplacer()), new LibraryChecker(), _page, new BuildDiagnosticFormatter(CultureInfo.InvariantCulture));
+    }
+
+    public void Dispose() => _folder.Dispose();
+
+    private void Save(string value) => _folder.Write("a.cs", $"public static class C {{ public static string M() => {value}; }}");
+
+    private async Task<(EditOutcome Outcome, string Lines)> Run()
+    {
+        var result = await _runner.RunAsync(_state, TestContext.Current.CancellationToken);
+        _state = result.State;
+        return (result.Outcome, string.Join('\n', result.Lines));
+    }
+
+    [Fact]
+    public async Task ThePageGetsAnEdit()
+    {
+        Save("\"two\"");
+
+        Assert.Equal((EditOutcome.Placed, "nwc"), await Run());
+
+        Assert.Equal(["two"], _page.Shows);
+        Assert.Equal((EditOutcome.Nothing, ""), await Run());
+        Assert.Equal(["two"], _page.Shows);
+    }
+
+    [Fact]
+    public async Task WarningsStopNothing()
+    {
+        Save("\"odd\"");
+
+        var (outcome, lines) = await Run();
+
+        Assert.Equal((EditOutcome.Placed, "a.cs(1,53): warning ODD1: This is odd\nnwc"), (outcome, lines.Replace(_folder.Root + Path.DirectorySeparatorChar, "", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AnErrorOfAnAnalyzerHoldsAnEditUntilTheFix()
+    {
+        Save("\"bad\"");
+        var (outcome, lines) = await Run();
+        Assert.Equal(EditOutcome.Held, outcome);
+        Assert.EndsWith("error BAD1: This is bad", lines, StringComparison.Ordinal);
+        Assert.Equal(1, _page.Asked);
+
+        Assert.Equal(EditOutcome.Nothing, (await Run()).Outcome);
+        Save("1");
+        (outcome, lines) = await Run();
+        Assert.Equal(EditOutcome.Held, outcome);
+        Assert.Contains("error CS0029", lines, StringComparison.Ordinal);
+        // Without an assembly there is nothing for nwc.
+        Assert.Equal(1, _page.Asked);
+        Assert.Empty(_page.Shows);
+
+        Save("\"fixed\"");
+        Assert.Equal((EditOutcome.Placed, "nwc"), await Run());
+        Assert.Equal(["fixed"], _page.Shows);
+    }
+
+    [Fact]
+    public async Task AnEditThatIsUndoneNeedsNothing()
+    {
+        Save("\"bad\"");
+        await Run();
+        Save("\"one\"");
+        Assert.Equal((EditOutcome.Shown, ""), await Run());
+        Assert.Empty(_page.Shows);
+
+        Save("\"two\"");
+        await Run();
+        Save("\"one\"");
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+        Assert.Equal(["two", "one"], _page.Shows);
+    }
+
+    // A build gives nwc one library more. Without it the call would fail in the page.
+    [Fact]
+    public async Task AnotherLibraryNeedsABuild()
+    {
+        Save("System.Console.Title");
+
+        Assert.Equal("The last build did not use System.Console.", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+
+        Assert.Equal(0, _page.Asked);
+        Assert.Throws<ArgumentNullException>("built", () => new LibraryChecker().Check(null!, _state.Shown));
+        Assert.Throws<ArgumentNullException>("edited", () => new LibraryChecker().Check(_state.Shown, null!));
+    }
+
+    // The page runs it already, so it has the error too.
+    [Fact]
+    public async Task WhatThePageRunsCanStillHaveAnError()
+    {
+        _folder.Write("a.cs", "public static class C { public static string M() => \"bad\"; }");
+        var bad = TestFolder.Emit(new GeneratorRunner().Run(_folder.Load(_folder.Arguments("/analyzer:tools/Analyzer.dll", "a.cs"))));
+        _state = _state with { Shown = bad };
+
+        Assert.Equal(EditOutcome.Held, (await Run()).Outcome);
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestOfTwoSavesIsPlaced()
+    {
+        Save("\"two\"");
+        _page.WhileItWorks = () => Save("\"three\"");
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        Assert.Equal(2, _page.Asked);
+        Assert.Equal(["three"], _page.Shows);
+    }
+
+    // The error is that of a text which is not there any more.
+    [Fact]
+    public async Task AFixDuringTheWorkCounts()
+    {
+        Save("\"bad\"");
+        _page.WhileItWorks = () => Save("\"fixed\"");
+
+        Assert.Equal((EditOutcome.Placed, "nwc"), await Run());
+    }
+
+    [Theory]
+    [InlineData("App.csproj", "App.csproj changed.")]
+    [InlineData("a.cs", "a.cs is gone.")]
+    public async Task ABuildIsNeededForAnotherFileThatChangesDuringTheWork(string name, string reason)
+    {
+        Save("\"two\"");
+        _page.WhileItWorks = () =>
+        {
+            File.Delete(Path.Combine(_folder.Root, name));
+            if (name == "App.csproj") _folder.Write(name, "changed");
+        };
+
+        Assert.EndsWith(reason, (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message, StringComparison.Ordinal);
+        Assert.Empty(_page.Shows);
+    }
+
+    [Fact]
+    public async Task ABuildIsNeededForAnotherFileThatChangedBefore()
+    {
+        Save("\"two\"");
+        _folder.Write("App.csproj", "changed");
+
+        await Assert.ThrowsAsync<BuildNeededException>(Run);
+        Assert.Equal(0, _page.Asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhereNwcNeedsAWholeCompileAnErrorComesFirst(bool isBad)
+    {
+        Save(isBad ? "\"bad\"" : "\"two\"");
+        _page.Refuses = true;
+
+        if (isBad) Assert.Equal(EditOutcome.Held, (await Run()).Outcome);
+        else Assert.Equal("no patch", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+    }
+
+    [Fact]
+    public async Task ABuildIsNeededForAnotherDefinition()
+    {
+        _folder.Write("a.cs", "public static class C { public static string M() => \"one\"; public static int N; }");
+
+        await Assert.ThrowsAsync<BuildNeededException>(Run);
+    }
+
+    // A text that is as young as this one is read again, and its state is known afterwards.
+    [Fact]
+    public async Task KnowsTheFilesAsTheyWereBeforeItPlaced()
+    {
+        Save("\"two\"");
+        var file = Path.Combine(_folder.Root, "a.cs");
+        _page.WhileItWorks = () => File.SetLastWriteTimeUtc(file, new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+
+        await Run();
+
+        Assert.Equal(1, _page.Asked);
+        Assert.Equal(new(new FileStateReader().Read(file)!.Value, IsYoung: false), Assert.Single(_state.Sources.States).Value);
+    }
+
+    [Fact]
+    public async Task StopsWithTheState()
+    {
+        Save("\"two\"");
+        using var stop = new CancellationTokenSource();
+        _page.WhileItWorks = stop.Cancel;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _runner.RunAsync(_state, stop.Token));
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+    }
+
+    // Runs what it gets, as the page does.
+    private sealed class Page : IEditHandOver
+    {
+        public EditBuild Build { get; } = new("", ImmutableDictionary<string, FileState>.Empty, "App", new("", [], "", ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", ""));
+        public int Asked { get; private set; }
+        public List<string> Shows { get; } = [];
+        public Action? WhileItWorks { get; set; }
+        public bool Refuses { get; set; }
+
+        public async Task<ImmutableArray<string>?> HandOverAsync(EditBuild build, EmittedAssembly assembly, Func<Task<bool>> mayPlace, CancellationToken cancellationToken)
+        {
+            Asked++;
+            Assert.Same(Build, build);
+            WhileItWorks?.Invoke();
+            WhileItWorks = null;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Refuses) throw new BuildNeededException("no patch");
+            if (!await mayPlace()) return null;
+            Shows.Add((string)Assembly.Load([.. assembly.Assembly]).GetType("C")!.GetMethod("M")!.Invoke(null, null)!);
+            return ["nwc"];
+        }
+    }
+}

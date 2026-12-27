@@ -12,6 +12,7 @@ public sealed class WasmLinearMemoryReader : IWasmLinearMemoryReader
     private const byte MemoryKind = 2;
     private const uint Shared = 0x02;
     private const uint Is64 = 0x04;
+    private const int BytesPerPageShift = 16;
 
     public WasmLinearMemory? Read(byte[] coreModule)
     {
@@ -25,6 +26,6 @@ public sealed class WasmLinearMemoryReader : IWasmLinearMemoryReader
         if (memories is not [var memory]) return null;
         var at = memory.Start;
         var flags = WasmMergeRead.Unsigned(coreModule, ref at);
-        return new((flags & Is64) != 0, (flags & Shared) != 0);
+        return new((flags & Is64) != 0, (flags & Shared) != 0, (ulong)WasmMergeRead.Unsigned(coreModule, ref at) << BytesPerPageShift);
     }
 }

@@ -6,7 +6,7 @@ using System.Reflection.Emit;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Encoding;
 
-namespace NetWasm.Compiler;
+namespace NetWasm.Compiler.Tests;
 
 /// <summary>
 /// The code of a method that a compile keeps is given its program's new numbers by the next one. An emitter that chose code by a

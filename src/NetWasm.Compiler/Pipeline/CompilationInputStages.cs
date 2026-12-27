@@ -108,7 +108,7 @@ internal sealed class CompilationInputDetector(
 
 internal sealed class CompilationInputRecorder(
     NetWasm.Compiler.Wasm.Units.IUnitKeptCompileInvalidator keptCompiles,
-    NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter committer,
+    ICompilationInputCommitter committer,
     IMethodContributionAttacher contributions,
     IContributionReportWriter contributionReports,
     IEarlyCutoffJudge cutoffs,
@@ -116,7 +116,7 @@ internal sealed class CompilationInputRecorder(
 {
     private readonly NetWasm.Compiler.Wasm.Units.IUnitKeptCompileInvalidator _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
-    private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter _committer =
+    private readonly ICompilationInputCommitter _committer =
         committer ?? throw new ArgumentNullException(nameof(committer));
     private readonly IMethodContributionAttacher _contributions =
         contributions ?? throw new ArgumentNullException(nameof(contributions));
@@ -156,6 +156,6 @@ internal sealed class CompilationInputRecorder(
     private void Commit(CompilationInputObservation observation, CompilationInputs inputs, string report)
     {
         _keptCompiles.Invalidate(observation.Directory);
-        _committer.Commit(observation.Directory, new(CompilationInputsFormat.Write(inputs), observation.Compile), report);
+        _committer.Commit(new(observation.Directory, inputs) { Compile = observation.Compile }, report);
     }
 }

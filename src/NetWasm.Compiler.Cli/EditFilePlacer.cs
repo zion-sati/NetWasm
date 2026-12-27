@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using NetWasm.Compiler.LoadedCompilers;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -30,6 +31,7 @@ internal sealed class EditFilePlacer(ICompileFilePlacer files) : ICompileFilePla
             CompilerMetadata = PlacedIfNamed(files.CompilerMetadata),
             TypeSymbols = PlacedIfNamed(files.TypeSymbols),
             MethodSymbols = PlacedIfNamed(files.MethodSymbols),
+            NameDigests = Placed(files.Module + NameDigests.Suffix),
         };
 
         string? PlacedIfNamed(string? path) => path is null ? null : Placed(path);

@@ -24,6 +24,8 @@ public sealed class WasmHeldValuePlannerTests
     private const uint H = 8;
     private const uint Address = 9;
 
+    private const uint MinimumBytes = 65536;
+
     private static readonly byte[] Again = Code(Get(2), Op(BrIf, 0));
 
     private readonly Writer _writer = new();
@@ -95,6 +97,28 @@ public sealed class WasmHeldValuePlannerTests
             Loops(Get(0), Get(0), Load(4), Store(4), Get(0), Get(0), Load(8), Store(8), Again), keepsTraps: true);
         Assert.Equal((1, 1), (two.Held, two.Locals.Count));
         Assert.Equal(WasmHeldValueGuard.None, Assert.Single(_writer.Entries).Guard);
+    }
+
+    // A static field: its address is a constant, and the memory has it from its start on. A byte further it may not.
+    [Theory]
+    [InlineData(1024, 4, false, true)]
+    [InlineData(65528, 4, false, true)]
+    [InlineData(65529, 4, false, false)]
+    [InlineData(65540, 0, false, false)]
+    [InlineData(-4, 0, false, false)]
+    [InlineData(-4, 8, false, false)]
+    [InlineData(65528, 4, true, true)]
+    [InlineData(65529, 4, true, false)]
+    [InlineData(-4, 8, true, false)]
+    public void APlaceThatMemoryAlwaysHasNeedsNoGuard(int address, int offset, bool is64, bool always)
+    {
+        var at = is64 ? Code([0x42, .. Signed(address)]) : Const(address);
+        var code = InBlock(Loops(Get(3), Op(BrIf, 1), at, at, Load(offset), Store(offset), Again));
+
+        var plan = Plan(code, is64);
+        Assert.Equal((1, always ? 1 : 2), (plan.Held, plan.Locals.Count));
+        Assert.Equal(always ? WasmHeldValueGuard.None : is64 ? WasmHeldValueGuard.Memory64 : WasmHeldValueGuard.Memory32, Assert.Single(_writer.Entries).Guard);
+        Assert.Equal(always ? 1 : 0, Plan(code, is64, keepsTraps: true).Held);
     }
 
     // No memory reaches such an offset, and the guard's sum of it and the width would wrap to a small number that fits.
@@ -398,8 +422,9 @@ public sealed class WasmHeldValuePlannerTests
     public void RejectsMissingArguments()
     {
         Assert.Throws<ArgumentNullException>(() => new WasmHeldValuePlanner(null!));
-        Assert.Throws<ArgumentNullException>(() => new WasmHeldValuePlanner(_writer).Plan(null!, [], 0, false, false));
-        Assert.Throws<ArgumentNullException>(() => new WasmHeldValuePlanner(_writer).Plan([], null!, 0, false, false));
+        Assert.Throws<ArgumentNullException>(() => new WasmHeldValuePlanner(_writer).Plan(null!, [], 0, new(false, false, 0), false));
+        Assert.Throws<ArgumentNullException>(() => new WasmHeldValuePlanner(_writer).Plan([], null!, 0, new(false, false, 0), false));
+        Assert.Throws<ArgumentNullException>(() => new WasmHeldValuePlanner(_writer).Plan([], [], 0, null!, false));
     }
 
     private void Stays(byte[] code)
@@ -421,7 +446,7 @@ public sealed class WasmHeldValuePlannerTests
         byte[] body = [0, .. code, End];
         var instructions = new List<WasmBodyInstruction>();
         WasmBodyInstructionReader.Read(body, new WasmMergeRange(0, body.Length), instructions);
-        return new WasmHeldValuePlanner(_writer).Plan(body, instructions, H, is64, keepsTraps);
+        return new WasmHeldValuePlanner(_writer).Plan(body, instructions, H, new(is64, IsShared: false, MinimumBytes), keepsTraps);
     }
 
     private static byte[] Loops(params byte[][] code) => Code(Op(Loop, Empty), Code(code), Op(End));

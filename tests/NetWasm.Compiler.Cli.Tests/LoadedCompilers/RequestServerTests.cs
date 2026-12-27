@@ -73,18 +73,19 @@ public sealed class RequestServerTests
     }
 
     [Theory]
-    [InlineData("\"Compiler\":\"a\"", "\"Compiler\":\"x\"")]
-    [InlineData("\"CommandLine\":\"b\"", "\"CommandLine\":\"x\"")]
-    [InlineData("\"Environment\":\"c\"", "\"Environment\":\"x\"")]
-    [InlineData("\"Protocol\":1", "\"Protocol\":2")]
-    [InlineData("\"Kind\":0", "\"Kind\":1")]
-    public void EndsForAnotherVersionOrWhenAsked(string from, string to)
+    [InlineData("\"Compiler\":\"a\"", "\"Compiler\":\"x\"", "\"another compiler or project folder\"")]
+    [InlineData("\"CommandLine\":\"b\"", "\"CommandLine\":\"x\"", "\"another command line\"")]
+    [InlineData("\"Environment\":\"c\"", "\"Environment\":\"x\"", "\"another environment\"")]
+    [InlineData("\"Versions\"", "\"None\"", "\"another compiler or project folder\",\"another command line\",\"another environment\"")]
+    [InlineData("\"Protocol\":1", "\"Protocol\":2", "\"another protocol\"")]
+    [InlineData("\"Kind\":0", "\"Kind\":1", "\"asked to\"")]
+    public void EndsForAnotherVersionOrWhenAsked(string from, string to, string why)
     {
         _world.Message = Request.Replace(from, to, StringComparison.Ordinal);
 
         Assert.False(Serve());
 
-        Assert.Equal(["{\"Kind\":0,\"Lines\":[]}", "{\"Kind\":3,\"Lines\":[]}"], _world.Did);
+        Assert.Equal(["{\"Kind\":0,\"Lines\":[]}", $"{{\"Kind\":3,\"Lines\":[{why}]}}"], _world.Did);
     }
 
     [Theory]

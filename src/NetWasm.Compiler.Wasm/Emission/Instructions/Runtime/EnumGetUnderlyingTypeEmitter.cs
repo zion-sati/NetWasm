@@ -46,7 +46,4 @@ internal sealed class EnumGetUnderlyingTypeEmitter(
         }
         keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
-
-    private static void WriteI32(IWasmInstructionWriter code, int value) => code.Write(
-        WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(value)));
 }

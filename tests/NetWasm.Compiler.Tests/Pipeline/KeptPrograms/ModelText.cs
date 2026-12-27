@@ -56,7 +56,7 @@ internal static class ModelText
         }
     }
 
-    // A program's sets and dictionaries keep an order, and so do its lists; the immutable ones have none.
+    // A program's sets and dictionaries keep an order, and so do its lists; the immutable and the frozen ones have none.
     private static void Write(IEnumerable items, StringBuilder text)
     {
         var type = items.GetType();
@@ -66,7 +66,8 @@ internal static class ModelText
             return;
         }
         var parts = items.Cast<object?>().Select(Of);
-        var unordered = type.Name.StartsWith("ImmutableHashSet", StringComparison.Ordinal) || type.Name.StartsWith("ImmutableDictionary", StringComparison.Ordinal);
+        var unordered = type.Name.StartsWith("ImmutableHashSet", StringComparison.Ordinal) || type.Name.StartsWith("ImmutableDictionary", StringComparison.Ordinal) ||
+            type.Name.Contains("Frozen", StringComparison.Ordinal);
         text.Append('[').AppendJoin(", ", unordered ? parts.Order(StringComparer.Ordinal) : parts).Append(']');
     }
 

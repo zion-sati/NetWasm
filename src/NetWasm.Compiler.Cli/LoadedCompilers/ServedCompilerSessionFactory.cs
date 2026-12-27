@@ -19,7 +19,7 @@ internal sealed class ServedCompilerSessionFactory(IConsole console, ServedCompi
 
     public INwcCompilerSession Create(ExternalToolCommand? wasmTools)
     {
-        var services = new ServiceCollection().AddServedEdits(_compile.Guard).AddWorkAfterAnswer(_compile.Work);
+        var services = new ServiceCollection().AddServedEdits(_compile.Guard).AddHeldInputs(_compile.Inputs).AddWorkAfterAnswer(_compile.Work);
         if (_compile.Held is { } held) services.AddHeldCompile(held);
         return NwcCompilerComposition.CreateSession(services, _console, wasmTools, CachingWasmToolsFactory.DefaultDirectory());
     }

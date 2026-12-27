@@ -251,20 +251,40 @@ public sealed class TypeRelationshipKeyResolverTests
         Assert.Throws<ArgumentNullException>(() => keys.Resolve(null!));
         Assert.True(new TypeRelationshipKeyResolver(
             new Finder(), new Definitions(), new Identities(), new Interfaces(), new ThrowingBases(),
-            new ReducedArrayElementResolver(new Definitions()))
+            new ReducedArrayElementResolver(new Definitions()), new())
             .Resolve(Dog).Unbounded);
     }
 
+    // An edit's resolver starts from what the one before it has resolved.
     [Fact]
-    public void FactoryCreatesAResolver() =>
-        Assert.IsType<TypeRelationshipKeyResolver>(new TypeRelationshipKeyResolverFactory().Create(
-            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases()));
+    public void ResolversOverTheSameDefinitionsMayShareTheirKeys()
+    {
+        var cache = new TypeRelationshipKeyCache();
+        var factory = new TypeRelationshipKeyResolverFactory(new Caches(cache));
+        var first = factory.Create(new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases()).Resolve(Dog);
+
+        var second = factory.Create(new Finder(), new Definitions(), new Identities(), new Interfaces(), new ThrowingBases());
+
+        Assert.Same(first, second.Resolve(Dog));
+        Assert.Same(first, cache.Keys[Dog]);
+        Assert.Contains(Dog, cache.Hierarchies.Keys);
+        // Of its own.
+        Assert.NotSame(new EmptyTypeRelationshipKeyCacheProvider().Get(), new EmptyTypeRelationshipKeyCacheProvider().Get());
+        Assert.Throws<ArgumentNullException>("caches", () => new TypeRelationshipKeyResolverFactory(null!));
+        Assert.Throws<ArgumentNullException>("cache", () => new TypeRelationshipKeyResolver(new Finder(), new Definitions(), new Identities(), new Interfaces(),
+            new Bases(), new ReducedArrayElementResolver(new Definitions()), null!));
+    }
+
+    private sealed class Caches(TypeRelationshipKeyCache cache) : ITypeRelationshipKeyCacheProvider
+    {
+        public TypeRelationshipKeyCache Get() => cache;
+    }
 
     private static (TypeRelationshipClassifier Classifier, TypeRelationshipKeyResolver Keys) Create() =>
         (new TypeRelationshipClassifier(new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(),
                 new ReducedArrayElementResolver(new Definitions())),
             new TypeRelationshipKeyResolver(new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(),
-                new ReducedArrayElementResolver(new Definitions())));
+                new ReducedArrayElementResolver(new Definitions()), new()));
 
     private static CliTypeIdentity Named(string ns, string name, bool valueType = false) =>
         CliTypeIdentity.Named(Assembly, ns, name, valueType);

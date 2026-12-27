@@ -12,6 +12,6 @@ internal sealed class KeptPlanReader : IKeptPlanReader
     public UnitPlans? Read(UnitKeptCompile kept, CompilationInputObservation inputs, IMethodRepository methods, IFieldRepository fields)
     {
         ArgumentNullException.ThrowIfNull(kept);
-        return UnitPlanCodec.Decode(kept.Plans, methods, fields);
+        return UnitPlanCodec.Decode(kept.Plans, methods, fields, kept.Numbers);
     }
 }

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
 
@@ -30,6 +32,10 @@ internal static class HeldCompileServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(slot);
         services.AddSingleton<LastPlanDecoder>();
         services.AddSingleton<ILastPlanReader>(provider => new HeldLastPlanReader(slot, provider.GetRequiredService<LastPlanDecoder>()));
+        services.AddSingleton<CompilationInputLoader>();
+        services.AddSingleton<ICompilationInputLoader>(provider =>
+            new HeldInputLoader(slot.Inputs, provider.GetRequiredService<CompilationInputLoader>(), new KeptCompileIdReader()));
+        services.AddSingleton<IKeptFunctionIndexReader>(new CarriedFunctionIndexReader(slot, new KeptFunctionIndexReader()));
         return services.AddSingleton<IHeldCompileReader, HeldCompileReader>();
     }
 }

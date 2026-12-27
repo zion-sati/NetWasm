@@ -22,10 +22,10 @@ public sealed class LayoutContractCoverageTests
     {
         Assert.Throws<ArgumentNullException>(() =>
             new AssignableTypeMetadataBuilderFactory(null!,
-                new UnrememberedTypeRelationshipClassifierFactory(), new TypeRelationshipKeyResolverFactory()));
+                new UnrememberedTypeRelationshipClassifierFactory(), new TypeRelationshipKeyResolverFactory(new EmptyTypeRelationshipKeyCacheProvider())));
         Assert.Throws<ArgumentNullException>(() =>
             new AssignableTypeMetadataBuilderFactory(
-                new UnusedImplementedInterfaceResolverFactory(), null!, new TypeRelationshipKeyResolverFactory()));
+                new UnusedImplementedInterfaceResolverFactory(), null!, new TypeRelationshipKeyResolverFactory(new EmptyTypeRelationshipKeyCacheProvider())));
         Assert.Throws<ArgumentNullException>(() =>
             new AssignableTypeMetadataBuilderFactory(
                 new UnusedImplementedInterfaceResolverFactory(), new UnrememberedTypeRelationshipClassifierFactory(),

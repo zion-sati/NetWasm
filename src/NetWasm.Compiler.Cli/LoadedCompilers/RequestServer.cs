@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.IO;
 using System.Text.Json;
 using NetWasm.Compiler.LoadedCompilers;
@@ -29,9 +30,9 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
         if (_requests.Read(client, Silence) is not { } request) return true;
         // A client that is gone has nothing compiled for it.
         if (!Answer(client, new(LoadedCompilerAnswerKind.Accepted))) return true;
-        if (request is not { Protocol: LoadedCompilerRequest.CurrentProtocol, Kind: LoadedCompilerRequestKind.Compile } || request.Versions != versions)
+        if (WhyItEnds(request, versions) is { IsEmpty: false } reasons)
         {
-            Answer(client, new(LoadedCompilerAnswerKind.Ending));
+            Answer(client, new(LoadedCompilerAnswerKind.Ending) { Lines = reasons });
             return false;
         }
         if (_compiles.Run(start.Arguments, request, _guards.Create(start)) is not { } lines)
@@ -43,6 +44,19 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
         if (!Answer(client, new(LoadedCompilerAnswerKind.Compiled) { Lines = lines }) || _requests.Read(client, Verdict)?.Kind != LoadedCompilerRequestKind.Keep)
             _edits.Drop();
         return true;
+    }
+
+    // Empty for a request that it may serve.
+    private static ImmutableArray<string> WhyItEnds(LoadedCompilerRequest request, LoadedCompilerVersions versions)
+    {
+        if (request.Protocol != LoadedCompilerRequest.CurrentProtocol) return ["another protocol"];
+        if (request.Kind != LoadedCompilerRequestKind.Compile) return ["asked to"];
+        return
+        [
+            .. request.Versions?.Compiler == versions.Compiler ? [] : new[] { "another compiler or project folder" },
+            .. request.Versions?.CommandLine == versions.CommandLine ? [] : new[] { "another command line" },
+            .. request.Versions?.Environment == versions.Environment ? [] : new[] { "another environment" },
+        ];
     }
 
     private bool Answer(Stream client, LoadedCompilerAnswer answer) =>

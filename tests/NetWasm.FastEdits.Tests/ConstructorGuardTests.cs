@@ -24,7 +24,7 @@ public sealed class ConstructorGuardTests
     // Records hold what they are given; the rest is an interface, a factory or Roslyn's configuration.
     private static bool IsGuarded(ParameterInfo parameter) => parameter.Member.DeclaringType!.GetMethod("<Clone>$") is null
         && (parameter.ParameterType.IsInterface && parameter.ParameterType.Namespace!.StartsWith("NetWasm", StringComparison.Ordinal)
-            || parameter.ParameterType.IsAssignableTo(typeof(Delegate)) || parameter.ParameterType == typeof(AnalyzerConfigSet) || parameter.ParameterType == typeof(CultureInfo));
+            || parameter.ParameterType.IsAssignableTo(typeof(Delegate)) || parameter.ParameterType == typeof(AnalyzerConfigSet) || parameter.ParameterType == typeof(CultureInfo) || parameter.ParameterType == typeof(TimeProvider));
 
     [Theory]
     [MemberData(nameof(Dependencies))]

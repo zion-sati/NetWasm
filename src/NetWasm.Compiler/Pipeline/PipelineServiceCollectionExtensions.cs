@@ -260,6 +260,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<NetWasm.Compiler.Metadata.Inputs.IInputChangeReportWriter,
             NetWasm.Compiler.Metadata.Inputs.InputChangeReportWriter>();
         services.AddSingleton<ICompileIdSource, RandomCompileIdSource>();
+        services.TryAddSingleton<ICompilationInputLoader, CompilationInputLoader>();
         services.TryAddSingleton<ILastCompilationInputReader, LastCompilationInputReader>();
         services.AddSingleton<IKeptDefinitionSelector, KeptDefinitionSelector>();
         services.AddSingleton<ICompilationInputDetector, CompilationInputDetector>();
@@ -267,6 +268,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEarlyCutoffJudge, EarlyCutoffJudge>();
         services.AddSingleton<IContributionReportWriter, ContributionReportWriter>();
         services.AddSingleton<IMethodContributionAttacher, MethodContributionAttacher>();
+        services.TryAddSingleton<ICompilationInputCommitter, CompilationInputCommitter>();
         services.AddSingleton<CompilationInputRecorder>();
         services.TryAddSingleton<ICompilationInputRecorder>(static provider => provider.GetRequiredService<CompilationInputRecorder>());
         services.AddSingleton<IImportParityVerifier, ImportParityVerifier>();

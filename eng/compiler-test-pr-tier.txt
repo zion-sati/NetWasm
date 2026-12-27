@@ -1,7 +1,6 @@
 # Compiler test classes that pull request CI runs; the release runs every compiler test.
 # One fully qualified class per line. A listed class without tests fails the shard filter.
 # Every other class with tests is in compiler-test-release-only.txt.
-NetWasm.Compiler.ProgramNumberReaderTests
 NetWasm.Compiler.Tests.ActivatorCallRewriterTests
 NetWasm.Compiler.Tests.AddressInductionRewriterTests
 NetWasm.Compiler.Tests.AddressTakenLocalFinderTests
@@ -1756,10 +1755,13 @@ NetWasm.Compiler.Tests.LoadedCompilers.GuardedUnitFileTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileKeeperTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileReaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileTests
+NetWasm.Compiler.Tests.LoadedCompilers.HeldInputsTests
 NetWasm.Compiler.Tests.LoadedCompilers.LastPlanReaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerCallerTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerEnderTests
+NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerNoteFilesTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerNoteReaderTests
+NetWasm.Compiler.Tests.LoadedCompilers.PipeFinderTests
 NetWasm.Compiler.Tests.LoadedCompilers.RunningProcessTests
 NetWasm.Compiler.Tests.LoadingServiceCollectionExtensionsTests
 NetWasm.Compiler.Tests.LocalAddressDereferenceFolderTests
@@ -2024,6 +2026,7 @@ NetWasm.Compiler.Tests.ProgramCopies.RepeatedCopierTests
 NetWasm.Compiler.Tests.ProgramCopies.UnusedCopyRemoverTests
 NetWasm.Compiler.Tests.ProgramCopies.UserFolderMakerTests
 NetWasm.Compiler.Tests.ProgramCopies.WindowsClosedFolderTests
+NetWasm.Compiler.Tests.ProgramNumberReaderTests
 NetWasm.Compiler.Tests.PureCallReuserTests
 NetWasm.Compiler.Tests.PureMathCallClassifierTests
 NetWasm.Compiler.Tests.QuotientReuseCompilationTests

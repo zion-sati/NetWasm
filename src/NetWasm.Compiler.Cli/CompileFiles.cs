@@ -11,4 +11,7 @@ internal sealed record CompileFiles(string Assembly, string Module, string Callb
     public string? CompilerMetadata { get; init; }
     public string? TypeSymbols { get; init; }
     public string? MethodSymbols { get; init; }
+
+    // Only an edit has it: whoever places the names of a build takes their digests then.
+    public string? NameDigests { get; init; }
 }

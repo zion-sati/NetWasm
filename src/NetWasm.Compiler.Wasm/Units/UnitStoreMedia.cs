@@ -13,6 +13,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -98,6 +99,8 @@ internal sealed record UnitKeptCompile(byte[] Module, byte[] FunctionIndices, Im
     // The program its analysis settled on, for a compile that analyzes only the methods edited since. Default where it is the
     // one kept already, as after a compile served from this one; empty where none is kept.
     public ImmutableArray<ReadOnlyMemory<byte>> Program { get; init; }
+    // The numbers in its plans, where they are decoded already.
+    public ProgramNumbers? Numbers { get; init; }
     // The compile whose analysis the kept program is of.
     public Guid Analyzed { get; init; }
 }

@@ -18,6 +18,11 @@ public sealed class HeldCompileCompilationTests : IDisposable
     private const string First = """public static int Run(int value) => Text(value).Length; private static string Text(int value) => "first" + value;""";
     private const string Body = """public static int Run(int value) => Text(value).Length + 3; private static string Text(int value) => "second text" + value;""";
     private const string Method = """public static int Run(int value) => Text(value).Length + Added(value); private static string Text(int value) => "first" + value; private static int Added(int value) => value * 2;""";
+    private const string Second = """public static int Run(int value) => Text(value).Length + Added(value) + Other(value).Length; private static string Text(int value) => "first" + value; private static int Added(int value) => value * 2; private static string Other(int value) => "other" + value;""";
+    private const string Changed = """public static int Run(int value) => Text(value).Length + Added(value) + Other(value).Length; private static string Text(int value) => "first" + value; private static int Added(int value) => value * 3; private static string Other(int value) => "an other one" + value;""";
+    // Without a method that the first compile had, which its plans name.
+    private const string Alone = """public static int Run(int value) => value.ToString().Length;""";
+    private const string AloneWithMore = """public static int Run(int value) => value.ToString().Length + More(value); private static int More(int value) => value + 4;""";
     // Its body needs a function that the program had not.
     private const string Called = """public static int Run(int value) => Text(value).Length + System.Math.Clamp(value, 1, 9); private static string Text(int value) => "first" + value;""";
     // The compile a kept file is of, at its end.
@@ -46,7 +51,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
         foreach (var name in usesPlans ? [.. Damaged, "plans.bin"] : Damaged) File.WriteAllBytes(Kept(held, name), [1, 2, 3]);
         var before = Directory.EnumerateFiles(Kept(held, "")).ToDictionary(static path => path, File.ReadAllBytes);
 
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), last, _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), last, new(), _work)));
 
         // The build has its files, and those for the next edit are written after it.
         Assert.Equal(plain.Outputs(), held.Outputs());
@@ -66,27 +71,53 @@ public sealed class HeldCompileCompilationTests : IDisposable
     {
         using var held = Built(platform, "held");
         using var plain = Built(platform, "plain");
+        using var anew = Built(platform, "anew");
         var slot = new HeldCompileSlot();
         var first = Read(held, slot)!.Plans!;
-        foreach (var edit in new[] { Body, First, Called, Body })
+        var plans = first.Plans;
+        List<bool> carried = [];
+        foreach (var edit in new[] { Body, First, Called, Method, Second, Changed, Body, Second, Alone, AloneWithMore })
         {
-            foreach (var project in new[] { held, plain }) project.Edit(Compile(edit));
+            // Before the edit, as its plans are over the assemblies of the last compile.
+            var other = new HeldCompileSlot();
+            Assert.NotNull(Read(anew, other)!.Plans);
+            foreach (var project in new[] { held, plain, anew }) project.Edit(Compile(edit));
             Build(plain);
-            Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), Read(held, slot), _work)));
-            while (_work.Steps.TryDequeue(out var step)) step();
+            foreach (var (project, state) in new[] { (held, slot), (anew, other) })
+            {
+                Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new(new Free(), Read(project, state), state.Inputs, _work)));
+                while (_work.Steps.TryDequeue(out var step)) step();
+            }
 
             Assert.Equal(plain.Outputs(), held.Outputs());
             WatchedProject.AssertSame(plain.Kept(), held.Kept());
-            Assert.Same(first, Read(held, slot)!.Plans);
-            Assert.Equal(ModelText.Of(Read(held)!.Plans!.Plans), ModelText.Of(first.Plans));
+            carried.Add(ReferenceEquals(plans, slot.Plans!.Plans));
+            plans = slot.Plans.Plans;
+            AssertHeldAsOnTheDisk(held, slot);
+            Assert.Same(first, slot.Plans);
+            Assert.Same(plans, slot.Plans.Plans);
+            // The keys that types were found by in the edits before are those that this one alone finds.
+            Assert.NotEmpty(other.Plans!.Keys.Keys);
+            foreach (var (type, keys) in other.Plans.Keys.Keys) Assert.Equal(ModelText.Of(keys), ModelText.Of(slot.Plans.Keys.Keys[type]));
         }
+        // An edit that adds a method has them decoded over the definitions there are from then on. One that takes some away does not, and
+        // neither does one that brings those back as they were.
+        Assert.Equal([true, true, true, false, false, true, true, true, true, false], carried);
+    }
 
-        // Another method has a definition of its own, which the plans have to name from then on.
-        held.Edit(Compile(Method));
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), Read(held, slot), _work)));
-        while (_work.Steps.TryDequeue(out var step)) step();
-        Assert.NotSame(first, Read(held, slot)!.Plans);
-        Assert.Equal(ModelText.Of(Read(held)!.Plans!.Plans), ModelText.Of(slot.Plans!.Plans));
+    // What the next edit starts from passes from this one to it in memory, and is what a new nwc would read.
+    private static void AssertHeldAsOnTheDisk(WatchedProject project, HeldCompileSlot slot)
+    {
+        var next = Read(project, slot)!;
+        var read = Read(project)!;
+        Assert.Equal(ModelText.Of(read.Plans!.Plans), ModelText.Of(next.Plans!.Plans));
+        Assert.Same(slot.Inputs.Last, next.Inputs);
+        Assert.NotEmpty(next.Inputs.Inputs.Contributions);
+        Assert.Equal(ModelText.Of(read.Inputs), ModelText.Of(next.Inputs));
+        Assert.Same(slot.Functions!.Decoded, next.Functions);
+        var functions = ModelText.Of(read.Functions);
+        Assert.Contains("Watched.Program", functions, StringComparison.Ordinal);
+        Assert.Equal(functions, ModelText.Of(next.Functions));
     }
 
     // An analyzer may refuse an edit that is compiled already. The page then goes from the edit before to the one after.
@@ -100,7 +131,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
         var before = dropped.Files().Where(static file => !file.Key.StartsWith("bin", StringComparison.Ordinal)).ToDictionary();
         var assembly = Path.Combine("obj", "App.dll");
         dropped.Edit(Compile(Body));
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new(new Free(), Read(dropped), _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new(new Free(), Read(dropped), new(), _work)));
         Assert.NotEmpty(_work.Steps);
         _work.Steps.Clear();
         // Only the edit itself and what the build has of it.
@@ -108,7 +139,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
 
         foreach (var project in new[] { dropped, plain }) project.Edit(Compile(Method));
         Build(plain);
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new(new Free(), Read(dropped), _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new(new Free(), Read(dropped), new(), _work)));
         while (_work.Steps.TryDequeue(out var step)) step();
 
         Assert.Equal(plain.Outputs(), dropped.Outputs());
@@ -145,7 +176,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
             var last = Read(project)!;
             project.Edit(Compile(Body));
             var guard = new Counting();
-            Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new(guard, last, _work)));
+            Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new(guard, last, new(), _work)));
             guard.Left = writes;
             _isStopped = false;
             try

@@ -19,6 +19,7 @@ public sealed class EditCompilerTests
     [InlineData((int)LoadedCompilerAnswerKind.Compiled, true)]
     [InlineData((int)LoadedCompilerAnswerKind.Dropped, false)]
     [InlineData((int)LoadedCompilerAnswerKind.NotServed, false)]
+    [InlineData((int)LoadedCompilerAnswerKind.Replaced, false)]
     public void TheLoadedCompilersWordCounts(int answer, bool isKept)
     {
         _world.Answer = new((LoadedCompilerAnswerKind)answer);
@@ -83,7 +84,7 @@ public sealed class EditCompilerTests
     [Fact]
     public void NothingIsCompiledBesideOneThatStays()
     {
-        _world.Stuck = new(7, default, "nwc");
+        _world.Reason = "the file can't be read";
 
         Assert.False(Compile());
 
@@ -111,7 +112,7 @@ public sealed class EditCompilerTests
     private sealed class World : ILoadedCompilerAsker, ILoadedCompilerEnder, IServedCompileRunner, IEditVerdict, ILoadedCompilerStarter, IProjectFilesGuard
     {
         public LoadedCompilerAnswer? Answer { get; set; }
-        public RunningProcess? Stuck { get; set; }
+        public string? Reason { get; set; }
         public ImmutableArray<string>? Lines { get; set; }
         public bool Keeps { get; set; }
         public Exception? StartFails { get; set; }
@@ -125,11 +126,12 @@ public sealed class EditCompilerTests
             return Answer;
         }
 
-        public RunningProcess? End(string notePath)
+        public string? End(string notePath, Action<RunningProcess> waits)
         {
             Assert.Equal("note", notePath);
             Did.Add("end");
-            return Stuck;
+            waits(new(7, default, "nwc"));
+            return Reason;
         }
 
         public ImmutableArray<string>? Run(ImmutableArray<string> arguments, LoadedCompilerRequest request, IProjectFilesGuard guard)
