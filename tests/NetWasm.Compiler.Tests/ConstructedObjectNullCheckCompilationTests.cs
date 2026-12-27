@@ -58,9 +58,9 @@ public sealed class ConstructedObjectNullCheckCompilationTests
 
     // Each field access and callvirt in Probe, in order, and whether its object is
     // proven non-null. A read of a field Probe has just stored is that value, so only
-    // the reads after another method had the object are left.
+    // the reads after another method had the object are left, and an object no other
+    // method has is gone.
     [Theory]
-    [InlineData("var b = new Box(); b.A = index; result = b.A;", "stfld+")]
     [InlineData("var b = new Box(); b.A = index; Keep(b); result = b.A;", "stfld+ ldfld+")]
     [InlineData("var b = new Box { A = index, B = 2 }; Keep(b); result = b.A + b.B;", "stfld+ stfld+ ldfld+ ldfld+")]
     [InlineData("result = new Box { A = index }.Get();", "stfld+ callvirt+")]

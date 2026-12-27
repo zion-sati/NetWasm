@@ -46,7 +46,7 @@ internal sealed class FunctionSlotWriter(
             var size = (int)WasmMergeRead.Unsigned(bytes, ref at);
             var payload = at;
             at += size;
-            while (id != 0 && added.TryPeek(out var next) && Order(next) < Order(id)) WriteAdded(added.Dequeue());
+            while (added.TryPeek(out var next) && WasmSectionOrder.Follows(id, next)) WriteAdded(added.Dequeue());
             if (added.TryPeek(out var own) && own == id) WriteAdded(added.Dequeue());
             else if (id == FunctionSection) output.Section(id, Functions(plan, bytes, payload, size));
             else if (id == StartSection) output.Section(id, Start(module, plan));
@@ -63,15 +63,6 @@ internal sealed class FunctionSlotWriter(
             _ => Elements(plan),
         });
     }
-
-    // Where a section goes among the others: the tag section (13) sits between memory and global, data count (12)
-    // between element and code.
-    private static int Order(byte id) => id switch
-    {
-        13 => 55,
-        12 => 95,
-        _ => id * 10,
-    };
 
     private static WasmMergeSink Functions(FunctionSlotPlan plan, byte[] bytes, int payload, int size)
     {

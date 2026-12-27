@@ -38,6 +38,7 @@ public sealed class RunningPatchPlannerTests
         Assert.Equal([5, 10, 11], content.Functions);
         Assert.Equal(64, Assert.Single(content.Data).Address);
         Assert.Equal([Registration], content.Registrations);
+        Assert.Equal(8, content.StateInitializer);
         Assert.Equal(HotReloadBuild.Identify([1, 2, 3]), content.From);
         Assert.Null(content.Names);
     }
@@ -79,7 +80,7 @@ public sealed class RunningPatchPlannerTests
     {
         _named = Told;
 
-        Assert.Same(Told, Plan(_running, [5]).Names);
+        Assert.Same(Told, Plan(_running, [5], starts: [8]).Names);
     }
 
     [Fact]
@@ -114,7 +115,7 @@ public sealed class RunningPatchPlannerTests
 
     private string Obstacle(RunningProgram running, ImmutableArray<int> changed)
     {
-        Assert.False(Find(running, changed, []).Holds(out _, out var obstacle));
+        Assert.False(Find(running, changed, [8]).Holds(out _, out var obstacle));
         return obstacle!;
     }
 

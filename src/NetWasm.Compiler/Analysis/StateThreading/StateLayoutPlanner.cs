@@ -9,10 +9,12 @@ using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.StateThreading;
 
-// Of the points control still goes to, each block's first takes the block's place, and the others follow the method's code
-// in the order the paths reach them.
-internal sealed class StateLayoutPlanner : IStateLayoutPlanner
+// Of the points control still goes to, each block's first takes the block's place, and the others follow the method's code,
+// or the block found for them, in the order the paths reach them.
+internal sealed class StateLayoutPlanner(ICopyPlaceFinder places) : IStateLayoutPlanner
 {
+    private readonly ICopyPlaceFinder _places = places ?? throw new ArgumentNullException(nameof(places));
+
     public ImmutableArray<StatePlace> Plan(
         ControlFlowGraph graph, StatePaths paths, IReadOnlyDictionary<StatePoint, StatePoint> destinations)
     {
@@ -20,12 +22,14 @@ internal sealed class StateLayoutPlanner : IStateLayoutPlanner
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(destinations);
         var reached = Reached(paths, destinations);
+        var places = _places.Find(graph);
         var first = new Dictionary<int, StatePoint>();
-        var copies = paths.Order.Where(reached.Contains).Where(point => !first.TryAdd(point.Block, point)).ToArray();
+        var copies = paths.Order.Where(reached.Contains).Where(point => !first.TryAdd(point.Block, point)).ToLookup(point => places[point.Block]);
         return
         [
-            .. graph.Blocks.Select(block => new StatePlace(block, first.GetValueOrDefault(block.Index))),
-            .. copies.Select(static copy => new StatePlace(Block: null, copy)),
+            .. graph.Blocks.SelectMany(block => copies[block.Index].Select(static copy => new StatePlace(Block: null, copy))
+                .Prepend(new StatePlace(block, first.GetValueOrDefault(block.Index)))),
+            .. copies[null].Select(static copy => new StatePlace(Block: null, copy) { AtEnd = true }),
         ];
     }
 

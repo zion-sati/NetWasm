@@ -10,10 +10,10 @@ import { NetWasmHostError } from "./managed-errors.mjs";
 // A program without them runs on: names read as type#<id>, and frames as method#<id>.
 const optionalKinds = new Set(["type-names", "stack-trace-names"]);
 
-// Downloads a file beside `baseUrl` and checks that it is the one the build published.
+// Downloads a file beside `baseUrl`, with the query its reader gave it, and checks that it is the one the build published.
 export function createHostFileReader({ baseUrl, digest, fetch }) {
-  return async function readHostFile({ name, sha256 }) {
-    const response = await fetch(new URL(encodeURIComponent(name), baseUrl).href);
+  return async function readHostFile({ name, sha256, query = "" }) {
+    const response = await fetch(new URL(encodeURIComponent(name) + query, baseUrl).href);
     if (!response.ok) throw new NetWasmHostError(`${name} could not be downloaded (HTTP status ${response.status})`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (hexadecimal(await digest("SHA-256", bytes)) !== sha256) {

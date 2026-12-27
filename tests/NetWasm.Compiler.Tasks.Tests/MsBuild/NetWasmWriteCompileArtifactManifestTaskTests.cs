@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.MsBuild;
+using NetWasm.Hosting.Build.Digests;
 
 namespace NetWasm.Compiler.Tasks.Tests.MsBuild;
 
@@ -92,6 +94,43 @@ public sealed class NetWasmWriteCompileArtifactManifestTaskTests
         Assert.Contains("   at ", error, StringComparison.Ordinal);
     }
 
+    // The second write keeps the file's size and time, so only a build that reads it again sees it.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AHotReloadBuildDoesNotReadAFileThatDidNotChangeAgain(bool remembers, bool same)
+    {
+        var directory = Directory.CreateTempSubdirectory("netwasm-digests-").FullName;
+        try
+        {
+            var module = Path.Combine(directory, "app.core.wasm");
+            string Digest(string content)
+            {
+                File.WriteAllText(module, content);
+                File.SetLastWriteTimeUtc(module, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+                var artifact = new TaskItem(module);
+                artifact.SetMetadata("Kind", "CoreModule");
+                var task = new NetWasmWriteCompileArtifactManifestTask
+                {
+                    BuildEngine = new RecordingBuildEngine(),
+                    FileDigestNotesPath = remembers ? Path.Combine(directory, "digests.json") : "",
+                    InputAssemblyPath = module,
+                    ArtifactManifestPath = Path.Combine(directory, "manifest.json"),
+                    ProjectDirectory = directory,
+                    Artifacts = [artifact],
+                };
+                Assert.True(task.Execute());
+                return Assert.Single(task.ResolvedArtifacts).GetMetadata("Digest");
+            }
+
+            Assert.Equal(same, Digest("one") == Digest("two"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public void RejectsMissingCapabilities()
     {
@@ -99,15 +138,16 @@ public sealed class NetWasmWriteCompileArtifactManifestTaskTests
         var builder = new RecordingManifestBuilder(EmptyResult());
         var writer = new RecordingManifestWriter();
 
-        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(null!, builder, writer));
-        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(requests, null!, writer));
-        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(requests, builder, null!));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(null!, builder, writer, new Keeper()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(requests, null!, writer, new Keeper()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(requests, builder, null!, new Keeper()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmWriteCompileArtifactManifestTask(requests, builder, writer, null!));
     }
 
     private static NetWasmWriteCompileArtifactManifestTask CreateTask(
         ICompilerArtifactManifestTaskRequestBuilder requests,
         ICompilerArtifactManifestBuilder builder,
-        ICompilerArtifactManifestWriter writer) => new(requests, builder, writer)
+        ICompilerArtifactManifestWriter writer) => new(requests, builder, writer, new Keeper())
         {
             InputAssemblyPath = "application.dll",
             ArtifactManifestPath = "manifest.json",
@@ -150,6 +190,13 @@ public sealed class NetWasmWriteCompileArtifactManifestTaskTests
     {
         public CompilerArtifactManifestBuildResult Build(CompilerArtifactManifestBuildRequest request) =>
             throw new InvalidOperationException("manifest failure");
+    }
+
+    private sealed class Keeper : IFileDigestKeeper
+    {
+        public void Keep()
+        {
+        }
     }
 
     private sealed class RecordingManifestWriter : ICompilerArtifactManifestWriter

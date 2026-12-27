@@ -1189,7 +1189,7 @@
       "cases": 1,
       "durationSeconds": 0.035
     },
-    "NetWasm.Compiler.Tests.Analysis.Fusion.Paths.ObjectPathSplitterTests.TheFirstRunWithAnEndIsCopied": {
+    "NetWasm.Compiler.Tests.Analysis.Fusion.Paths.ObjectPathSplitterTests.TheFirstRunWithAnEndIsCopiedAndTheBlocksPutInOrder": {
       "cases": 1,
       "durationSeconds": 0.001
     },
@@ -1453,6 +1453,10 @@
       "cases": 6,
       "durationSeconds": 13.0
     },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryRunTwiceKeepsNoIterator": {
+      "cases": 3,
+      "durationSeconds": 2.995
+    },
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFactoryCallFinderTests.AnObjectAnotherInstructionAlsoTakesIsAGroupOfItsOwn": {
       "cases": 1,
       "durationSeconds": 0.0005
@@ -1466,6 +1470,66 @@
       "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldLoadRewriterTests.EveryObjectThatWaitsIsMoved": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnAddressThatWaitsStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectThatIsTheLastArgumentNeedsNoOtherLocal": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectThatWaitsUnderACallsOtherArgumentsIsLoadedRightBeforeTheCall": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectThatWaitsUnderAValueIsLoadedRightBeforeItsFieldsStore": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectWhoseLocalIsStoredElsewhereIsMovedToo": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays": {
+      "cases": 10,
+      "durationSeconds": 0.061
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.009
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.EveryObjectThatWaitsIsMoved": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.ObjectsThatWaitForOneCallAreBothMoved": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AReturnedValueDoesNotWait": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AValueCarriedByAJumpWaits": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AValueThatEntersAnotherBlockWaits": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AValueUnderABranchWaits": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AnArgumentOfACallInItsBlockDoesNotWait": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.EveryArgumentIsRequired": {
       "cases": 1,
       "durationSeconds": 0.001
     },
@@ -1580,6 +1644,18 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.FactoryGainDeciderTests.TheObjectsTheCallsBroughtMustGo": {
       "cases": 3,
       "durationSeconds": 0.025
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.NoOtherRulesRunOnceOneFits": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.TheFirstBodyThatFitsIsTaken": {
+      "cases": 3,
+      "durationSeconds": 0.006
     },
     "NetWasm.Compiler.Tests.Correctness.HeldDelegateCorpusTests.CallsOfHeldDelegatesMatchDesktop": {
       "cases": 4,
@@ -4440,6 +4516,118 @@
     "NetWasm.Compiler.Tests.Analysis.BitCastCallRewriterTests.ReadsInPlaceOnlyWhereTheLayoutAgrees": {
       "cases": 21,
       "durationSeconds": 0.0113923
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABodyThatCannotMoveStaysAsItIs": {
+      "cases": 3,
+      "durationSeconds": 0.022
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABranchOverTheBlockThatFollowsIsTurnedAround": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALeaveToTheNextBlockDoesNotRunOnIntoIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopInPiecesBecomesOneRunWithItsTestAtTheEnd": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopInsideALoopStaysInsideIt": {
+      "cases": 1,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopThatTestsAtItsEndKeepsItsOrder": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopWithAContinueHasItsTestAtTheEnd": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.AMethodStillStartsAtItsFirstInstruction": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ANopAtABlocksEndGoes": {
+      "cases": 2,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.AProtectedBlockStaysInOnePiece": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ARegionNothingReachesGoes": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ARegionsDeadCodeGoes": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ATestThatLeavesByAnOrderedComparisonGoesLastToo": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ATestThatLeavesOnEqualityIsTurnedAround": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.AnExceptionFilterKeepsItsPlace": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.CodeAfterAFiltersHandlerStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.CodeNothingReachesGoes": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.CodeOnlyAHandlerLeadsToStays": {
+      "cases": 1,
+      "durationSeconds": 0.059
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.EachOutermostRegionIsAPiece": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.OnlyBranchesWithoutAnOrderAreTurnedAround": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.TheCodeAfterABranchComesBeforeTheCodeItGoesTo": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.ADeadBranchBackStaysAndNopsAreNotCopied": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AFiltersTwoLoopsBecomeOne": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.ALoopInsideAProtectedBlockIsCopiedToo": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays": {
+      "cases": 8,
+      "durationSeconds": 0.038
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.EachBranchBackGetsTheCode": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.BlockLocalValuesTests.ATrieStateHoldsOnlyTheLocalsThatCrossBlocks": {
       "cases": 1,
@@ -9297,6 +9485,14 @@
       "cases": 2,
       "durationSeconds": 0.0274868
     },
+    "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.RemovesTheRegionsInsideARemovedCatch": {
+      "cases": 2,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.TheClassifierIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
     "NetWasm.Compiler.Tests.Analysis.EntryInitialization.BeforeFieldInitEntryInitializerTests.ABodyIsRequired": {
       "cases": 1,
       "durationSeconds": 0.0036252
@@ -10033,6 +10229,10 @@
       "cases": 1,
       "durationSeconds": 0.002212
     },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ThePlanSaysWhatItsCallsBringIn": {
+      "cases": 3,
+      "durationSeconds": 0.003
+    },
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.ABodyThatMakesNoObjectIsNotTried": {
       "cases": 1,
       "durationSeconds": 0.000283
@@ -10084,6 +10284,110 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WithoutAPlanTheRoundsBodyIsKept": {
       "cases": 1,
       "durationSeconds": 0.1034655
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.AFusionFitsByWhatItBroughtInOrByWhatTheBodyGrewBy": {
+      "cases": 4,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.BothBodiesAreRequired": {
+      "cases": 1,
+      "durationSeconds": 0.013
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.WhatEmitsNothingIsNotCounted": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ABodyThatMakesNoObjectIsNotTried": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ADroppedFusionSaysWhatItBroughtIn": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionInlinesThePlannedCallsAndReplacesTheObject": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionThatDoesNotFitIsDroppedWithWhatItBroughtIn": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionThatLeavesEveryObjectIsDropped": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionThatReplacesNoMoreThanReplacingAloneIsDropped": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AnObjectOfAnotherClassTheInlinedBodiesMakeIsNoLoss": {
+      "cases": 1,
+      "durationSeconds": 0.016
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.CallsAFusionExposesAreInlinedBeforeTheObjectIsReplaced": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.CallsTheInlinerKeepsEndTheFusion": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ObjectsFoldingTakesOutAreNotCounted": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.TheDepthOfAFusionIsBounded": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.TheSizeIsDecidedOnTheFinishedBody": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.WhatTheRulesShowIsDroppedWhenEveryObjectStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.WhatTheRulesShowIsKeptWhenAnObjectGoesByItself": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.WithoutAPlanNothingIsFused": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallTakesAnArgumentUnderThoseAfterIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallTakesItsReceiverUnderEveryParameter": {
+      "cases": 2,
+      "durationSeconds": 0.024
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallThatNamesNoMethodOrTakesLessTellsNothing": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.AFieldsStoreTakesItsObjectUnderTheFieldsType": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.AnInstructionBehindAPrefixAndAnyOtherTellNothing": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.TheValueAFieldsStoreTakesIsNotItsObject": {
+      "cases": 1,
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests.AChainWrittenBackwardsIsFollowedOneStepAtATime": {
       "cases": 1,
@@ -10160,6 +10464,42 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.NewObjectLocalRewriterTests.EveryArgumentIsRequired": {
       "cases": 1,
       "durationSeconds": 0.0002135
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AFinallyThatTestsTheObjectReadsTheFlag": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AHeldObjectIsAFlagAndItsOwnLocal": {
+      "cases": 1,
+      "durationSeconds": 0.02
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AMethodTooLargeToFollowIsLeft": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.APinnedLocalStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AUseAFinallyLeadsToAsWellStays": {
+      "cases": 1,
+      "durationSeconds": 0.024
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnAddressStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays": {
+      "cases": 18,
+      "durationSeconds": 0.082
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.EachSuchLocalHasAFlagOfItsOwn": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
     },
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectArgumentUseReaderTests.ALoadNothingReachesIsNoUse": {
       "cases": 1,
@@ -19761,6 +20101,326 @@
       "cases": 1,
       "durationSeconds": 0.0007975
     },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.ACopyFollowsTheInnermostProtectedBlock": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.OnlyTheFirstBlockOfARegionAndItsHandlerAreBound": {
+      "cases": 1,
+      "durationSeconds": 0.006
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.TheLastBlockOfAMethodCanEndAProtectedOne": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.ABodyIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.ATestThatDecidesNothingOnlyTakesItsValue": {
+      "cases": 2,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.AnyOtherBranchStays": {
+      "cases": 4,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerAtTheEndIsEmptied": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerStaysWithTheOnesThatStoreForIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerThatOnlyMovesItsOwnLocalsIsEmptied": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.ARegionInAnEmptiedHandlerGoes": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays": {
+      "cases": 7,
+      "durationSeconds": 0.017
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ABodyWithProofsStays": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ABodyWithoutAFaultHandlerIsOnlyThreaded": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.AFinallysBlockStaysWhole": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain": {
+      "cases": 7,
+      "durationSeconds": 0.059
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASplitThatSettlesNothingIsDropped": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.EachWayOutLogsWhatItDisposed": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ABlockInsideAHandlerIsSplitInIt": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ABlockThatCannotThrowIsProtectedNoMore": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ACopyOfTheHandlerNeedsRoom": {
+      "cases": 2,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AFilterInTheHandlerIsCopiedToo": {
+      "cases": 1,
+      "durationSeconds": 0.01
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ALeaveOfTheRegionAroundStaysALeave": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.APartIsLeftFromATestAndAtItsEnd": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnInnerRegionComesFirst": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole": {
+      "cases": 7,
+      "durationSeconds": 0.062
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryWayThroughTheBlockDoesTheSame": {
+      "cases": 4,
+      "durationSeconds": 0.007
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ThePartsAreWhatTheEntryLeadsToAndWhatTheyShare": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.TheRegionsInsideAndAroundGoWithTheirCode": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AHandlersCodeRunsFromItsFilterToItsEnd": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.ALoadIsTheNumberWhereItIsKnown": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.ALoadStaysWhereItIsNotKnown": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStateIsLostInAHandlerAndThroughAFinally": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStateIsUnknownAfterAFinallyThatStoresIt": {
+      "cases": 1,
+      "durationSeconds": 0.037
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStoreOfANumberOnlyThePathKnowsEndsTheWalk": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStoreOfAnUnknownNumberStaysAndIsUnknownAfter": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStoreStaysAndIsKnownAfter": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.EveryArgumentIsRequired": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.OtherInstructionsAreAnotherRunners": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ABodyThatRunsInTwoStatesIsCopied": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ABodyWithProofsStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ACopyBeyondTheBudgetLeavesTheSwitch": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ALoopThatLeavesTheTestToTheOneAroundItStaysWhole": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ALoopThatWouldBeEnteredTwiceKeepsItsSwitch": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.AMachineBesideATryNothingReachesIsThreaded": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.AMethodOfManyMachinesTriesTheFirst": {
+      "cases": 1,
+      "durationSeconds": 0.016
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.AnIteratorsLoopReturnsToItsStateWithoutACopy": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors": {
+      "cases": 8,
+      "durationSeconds": 0.017
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.RandomMachinesReturnWhatTheyDid": {
+      "cases": 1,
+      "durationSeconds": 5.0
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.TheMachinesOfAMethodShareItsBudget": {
+      "cases": 1,
+      "durationSeconds": 0.017
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch": {
+      "cases": 12,
+      "durationSeconds": 0.059
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.WhatIsWrittenFitsTheBudgetWithItsBranches": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalAHandlerOrAFilterUsesIsNoState": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalAnotherIsCopiedToIsNoStateNorAreItsCopies": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalOfAnotherTypeIsNoState": {
+      "cases": 2,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalSeenWithoutALoadOrAStoreIsNoState": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalSetToConstantsOnlyIsAState": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.CopiesOfAStateBelongToIt": {
+      "cases": 1,
+      "durationSeconds": 0.028
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.NothingIsNull": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockInARegionOrBeforeOneIsEnteredInOneState": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockOfARegionThatOnlyLeadsOnIsNoCopy": {
+      "cases": 3,
+      "durationSeconds": 0.031
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockThatDoesNotFallIntoARegionMayBeCopied": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ACopyOfAProtectedBlockIsProtected": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AFilterIsEnteredInOneState": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AHandlerOfCodeNothingReachesIsNotEnteredAndGoes": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ALoopThatDoesNotTestTheStateIsCopiedWholeOrNotAtAll": {
+      "cases": 1,
+      "durationSeconds": 0.003
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMachineBeforeTheLastTryInOneIsThreadedOutsideIt": {
+      "cases": 1,
+      "durationSeconds": 0.008
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMachineInATryIsThreadedThere": {
+      "cases": 1,
+      "durationSeconds": 0.004
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMachineWhoseTryRunsInTwoStatesStays": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMethodIsEnteredAtItsStartAndItsHandlers": {
+      "cases": 1,
+      "durationSeconds": 0.02
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMethodThatCannotBeFollowedOrIsTooLongHasNoPaths": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ARegionsBlocksStayWhereTheyAre": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AnEmptyPointIsPassedOver": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.EachPointIsRunOnce": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.OnlyAHandledStateIsLost": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.OnlyALoopEnteredAtOneBlockIsProved": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.PointsAreEqualByWhatTheyHold": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.TheWritersActorsNeedEverything": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
     "NetWasm.Compiler.Tests.Analysis.StaticArrays.StaticArrayPopulationPlannerTests.DeclinesAnExpandedConstructionItCannotProve": {
       "cases": 9,
       "durationSeconds": 0.0501861
@@ -27569,6 +28229,10 @@
       "cases": 4,
       "durationSeconds": 410.4892189
     },
+    "NetWasm.Compiler.Tests.Correctness.HeldArgumentCorpusTests.ObjectsHeldUnderArgumentsMatchDesktop": {
+      "cases": 3,
+      "durationSeconds": 165.0
+    },
     "NetWasm.Compiler.Tests.Correctness.HttpJsonModernSurfaceCompatibilityCorpusTests.ModernHttpJsonSurfaceMatchesDesktopAcrossProfilesAndTargets": {
       "cases": 1,
       "durationSeconds": 675.3381717
@@ -28281,6 +28945,10 @@
       "cases": 1,
       "durationSeconds": 52.3363705
     },
+    "NetWasm.Compiler.Tests.Correctness.NestedIteratorCorpusTests.IteratorsOverIteratorsMatchDesktop": {
+      "cases": 3,
+      "durationSeconds": 214.0
+    },
     "NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests.NestedStructLocalsMatchDesktop": {
       "cases": 10,
       "durationSeconds": 200.3057495
@@ -28692,6 +29360,10 @@
     "NetWasm.Compiler.Tests.Correctness.PropertyRunnerIsolationTests.NullCfgCaseDoesNotAllocateAWorkDirectory": {
       "cases": 1,
       "durationSeconds": 0.0005295
+    },
+    "NetWasm.Compiler.Tests.Correctness.ProtectedStateCorpusTests.MachinesInProtectedBlocksMatchDesktop": {
+      "cases": 3,
+      "durationSeconds": 233.0
     },
     "NetWasm.Compiler.Tests.Correctness.PureCallReuseCorpusTests.PureCallReuseMatchesDesktop": {
       "cases": 2,
@@ -29196,6 +29868,10 @@
     "NetWasm.Compiler.Tests.Correctness.SelfTailCallRootsGcTests.ReferencesALoopedTailCallPassesSurviveCollections": {
       "cases": 2,
       "durationSeconds": 237.5272569
+    },
+    "NetWasm.Compiler.Tests.Correctness.SequenceIteratorCorpusTests.IteratorsOverSequencesMatchDesktop": {
+      "cases": 3,
+      "durationSeconds": 213.0
     },
     "NetWasm.Compiler.Tests.Correctness.SignalSubscriptionGcTests.StaticSignalSubscribersSurviveCollections": {
       "cases": 1,
@@ -37053,17 +37729,29 @@
       "cases": 3,
       "durationSeconds": 0.0075814
     },
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed": {
-      "cases": 6,
-      "durationSeconds": 17.6953698
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryUnderALambdaKeepsNoIterator": {
+      "cases": 3,
+      "durationSeconds": 3.0
     },
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMadeOfThreeValuesGoes": {
       "cases": 1,
       "durationSeconds": 7.0
     },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodOverAnotherSequenceKeepsNoIterator": {
+      "cases": 5,
+      "durationSeconds": 5.0
+    },
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator": {
       "cases": 5,
       "durationSeconds": 19.0
+    },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverASequenceTestsItsStateNoMore": {
+      "cases": 3,
+      "durationSeconds": 10.0
+    },
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverAnotherKeepsNeither": {
+      "cases": 3,
+      "durationSeconds": 3.0
     },
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.TheReferenceQueryCorpusIsFused": {
       "cases": 3,
@@ -45970,6 +46658,47 @@
     "NetWasm.Compiler.Tests.Analysis.BitCastCallRewriterTests.ReadsInPlaceOnlyWhereTheLayoutAgrees(from: \"u1\", to: \"bool\", expected: \"conv 8 unsigned\")": 7.52e-05,
     "NetWasm.Compiler.Tests.Analysis.BitCastCallRewriterTests.ReadsInPlaceOnlyWhereTheLayoutAgrees(from: \"u1\", to: \"i1\", expected: \"conv 8 signed\")": 3.84e-05,
     "NetWasm.Compiler.Tests.Analysis.BitCastCallRewriterTests.ReadsInPlaceOnlyWhereTheLayoutAgrees(from: \"u1\", to: \"u1\", expected: \"nop\")": 4.3e-05,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABodyThatCannotMoveStaysAsItIs(why: \"bounds proof\")": 0.017,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABodyThatCannotMoveStaysAsItIs(why: \"check proof\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABodyThatCannotMoveStaysAsItIs(why: \"irreducible\")": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABranchOverTheBlockThatFollowsIsTurnedAround(branch: BranchIfFalse, inverted: BranchIfTrue)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ABranchOverTheBlockThatFollowsIsTurnedAround(branch: BranchIfTrue, inverted: BranchIfFalse)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALeaveToTheNextBlockDoesNotRunOnIntoIt": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopInPiecesBecomesOneRunWithItsTestAtTheEnd": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopInsideALoopStaysInsideIt": 0.007,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopThatTestsAtItsEndKeepsItsOrder(alsoAtTop: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopThatTestsAtItsEndKeepsItsOrder(alsoAtTop: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ALoopWithAContinueHasItsTestAtTheEnd": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.AMethodStillStartsAtItsFirstInstruction": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ANopAtABlocksEndGoes(order: [0, 1, 2], expected: \"LoadArgument:0 BranchIfTrue->4 LoadInt32 StoreLoca\"···)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ANopAtABlocksEndGoes(order: [0, 2, 1], expected: \"LoadArgument:0 BranchIfFalse->4 LoadLocal:0 Return\"···)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.AProtectedBlockStaysInOnePiece": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ARegionNothingReachesGoes": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ARegionsDeadCodeGoes": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ATestThatLeavesByAnOrderedComparisonGoesLastToo": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ATestThatLeavesOnEqualityIsTurnedAround(leaves: BranchIfEqual, stays: BranchIfNotEqual)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.ATestThatLeavesOnEqualityIsTurnedAround(leaves: BranchIfNotEqual, stays: BranchIfEqual)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.AnExceptionFilterKeepsItsPlace": 0.006,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.CodeAfterAFiltersHandlerStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.CodeNothingReachesGoes": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.CodeOnlyAHandlerLeadsToStays": 0.059,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.EachOutermostRegionIsAPiece": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.OnlyBranchesWithoutAnOrderAreTurnedAround": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests.TheCodeAfterABranchComesBeforeTheCodeItGoesTo": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.ADeadBranchBackStaysAndNopsAreNotCopied": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AFiltersTwoLoopsBecomeOne": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.ALoopInsideAProtectedBlockIsCopiedToo": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"bounds proof\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"check proof\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"conditional back\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"enters a protected block\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"irreducible\")": 0.028,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"leaves back\")": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"one loop\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.AnyOtherLoopStays(why: \"tests first\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.EachBranchBackGetsTheCode": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests.EveryArgumentIsRequired": 0.001,
     "NetWasm.Compiler.Tests.Analysis.BlockLocalValuesTests.ATrieStateHoldsOnlyTheLocalsThatCrossBlocks": 0.0408024,
     "NetWasm.Compiler.Tests.Analysis.BlockLocalValuesTests.AnArrayStateHoldsOnlyTheLocalsThatCrossBlocks": 0.0102355,
     "NetWasm.Compiler.Tests.Analysis.BranchConditionTests.ABooleanBranchTestsItsIntegerAgainstZero(kind: I4, instructions: 0, takenWhenTrue: True)": 0.0165915,
@@ -48763,6 +49492,9 @@
     "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.RemovesACatchWhoseTryCannotThrow": 0.0121539,
     "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.RemovesAnEmptyHandlerAndBranchesWhereItsTryLeft(kind: Fault)": 0.025952,
     "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.RemovesAnEmptyHandlerAndBranchesWhereItsTryLeft(kind: Finally)": 0.0031138,
+    "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.RemovesTheRegionsInsideARemovedCatch(kind: Filter)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.RemovesTheRegionsInsideARemovedCatch(kind: Finally)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests.TheClassifierIsRequired": 0.001,
     "NetWasm.Compiler.Tests.Analysis.EntryInitialization.BeforeFieldInitEntryInitializerTests.ABodyIsRequired": 0.0036252,
     "NetWasm.Compiler.Tests.Analysis.EntryInitialization.BeforeFieldInitEntryInitializerTests.ABodyWithoutACandidateIsNotWalked": 0.041378,
     "NetWasm.Compiler.Tests.Analysis.EntryInitialization.BeforeFieldInitEntryInitializerTests.AnEntryCheckAloneNeedsNoDeeperStack": 0.0078136,
@@ -49009,6 +49741,11 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.ExactArgumentBodyReaderTests.AReceiverKeepsItsClassAndIsNeverNull": 0.0013738,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ExactArgumentBodyReaderTests.EveryArgumentIsRequired": 0.056027,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ExactArgumentBodyReaderTests.TheBodyIsArrangedAfterItIsSpecialized": 0.0144326,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.NoOtherRulesRunOnceOneFits": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.TheFirstBodyThatFitsIsTaken(room: 10, length: 9)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.TheFirstBodyThatFitsIsTaken(room: 4, length: null)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests.TheFirstBodyThatFitsIsTaken(room: 8, length: 5)": 0.004,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ABodyThatMakesNoObjectIsNotRead": 0.0002995,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ACallTwoObjectsShareIsGivenOnce": 0.0932216,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.AnObjectRefusedOrPassedToNoCallGivesNone": 0.0004523,
@@ -49017,6 +49754,9 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.EveryArgumentIsRequired": 0.0031173,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ObjectsShareTheBudgetInOrder": 0.0004186,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.TheCallsOfEveryObjectAreGivenInOrder": 0.002212,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ThePlanSaysWhatItsCallsBringIn(maximum: 100, instructions: 100)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ThePlanSaysWhatItsCallsBringIn(maximum: 39, instructions: 0)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests.ThePlanSaysWhatItsCallsBringIn(maximum: 99, instructions: 60)": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.ABodyThatMakesNoObjectIsNotTried": 0.000283,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.AFusionInlinesThePlannedCallsAndReplacesTheObject": 0.0051444,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.AFusionThatLeavesEveryObjectIsDropped": 0.0003441,
@@ -49030,6 +49770,37 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WhatTheRulesShowIsDroppedWhenEveryObjectStays": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WhatTheRulesShowIsKeptWhenAnObjectGoesByItself": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests.WithoutAPlanTheRoundsBodyIsKept": 0.1034655,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.AFusionFitsByWhatItBroughtInOrByWhatTheBodyGrewBy(broughtIn: 10, fused: 100, fits: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.AFusionFitsByWhatItBroughtInOrByWhatTheBodyGrewBy(broughtIn: 11, fused: 15, fits: True)": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.AFusionFitsByWhatItBroughtInOrByWhatTheBodyGrewBy(broughtIn: 11, fused: 16, fits: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.AFusionFitsByWhatItBroughtInOrByWhatTheBodyGrewBy(broughtIn: 200, fused: 5, fits: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.BothBodiesAreRequired": 0.013,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests.WhatEmitsNothingIsNotCounted": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ABodyThatMakesNoObjectIsNotTried": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ADroppedFusionSaysWhatItBroughtIn(inlines: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ADroppedFusionSaysWhatItBroughtIn(inlines: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionInlinesThePlannedCallsAndReplacesTheObject": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionThatDoesNotFitIsDroppedWithWhatItBroughtIn": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionThatLeavesEveryObjectIsDropped": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AFusionThatReplacesNoMoreThanReplacingAloneIsDropped": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.AnObjectOfAnotherClassTheInlinedBodiesMakeIsNoLoss": 0.016,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.CallsAFusionExposesAreInlinedBeforeTheObjectIsReplaced": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.CallsTheInlinerKeepsEndTheFusion": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.ObjectsFoldingTakesOutAreNotCounted": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.TheDepthOfAFusionIsBounded": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.TheSizeIsDecidedOnTheFinishedBody": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.WhatTheRulesShowIsDroppedWhenEveryObjectStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.WhatTheRulesShowIsKeptWhenAnObjectGoesByItself": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests.WithoutAPlanNothingIsFused": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallTakesAnArgumentUnderThoseAfterIt": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallTakesItsReceiverUnderEveryParameter(operation: Call)": 0.023,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallTakesItsReceiverUnderEveryParameter(operation: CallVirtual)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.ACallThatNamesNoMethodOrTakesLessTellsNothing": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.AFieldsStoreTakesItsObjectUnderTheFieldsType": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.AnInstructionBehindAPrefixAndAnyOtherTellNothing": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests.TheValueAFieldsStoreTakesIsNotItsObject": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests.AChainWrittenBackwardsIsFollowedOneStepAtATime": 0.1483103,
     "NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests.AFieldOfAFieldAndAnArgumentAreTakenAgain": 0.0002319,
     "NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests.AFieldsAddressIsTakenAgainAtEachLoad": 0.0004525,
@@ -49067,6 +49838,32 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.NewObjectLocalRewriterTests.AnObjectUsedFromTheStackIsStoredFirst": 0.0843247,
     "NetWasm.Compiler.Tests.Analysis.Fusion.NewObjectLocalRewriterTests.EachValueOfADupIsLoaded": 0.0001522,
     "NetWasm.Compiler.Tests.Analysis.Fusion.NewObjectLocalRewriterTests.EveryArgumentIsRequired": 0.0002135,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AFinallyThatTestsTheObjectReadsTheFlag": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AHeldObjectIsAFlagAndItsOwnLocal": 0.02,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AMethodTooLargeToFollowIsLeft": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.APinnedLocalStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AUseAFinallyLeadsToAsWellStays": 0.024,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnAddressStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"a joined value\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"address taken\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"always null\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"an argument\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"cleared after the test\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"held at its start\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"held since the time before\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"in code nothing reaches\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"made after it is held\")": 0.041,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"never null\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"not a new object\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"of a local stored twice\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"of two objects\")": 0.024,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"tested elsewhere\")": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"used past the test's join\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"used right after a test of nothing\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"used unless it is found\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.AnyOtherLocalStays(why: \"used with no test\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.EachSuchLocalHasAFlagOfItsOwn": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests.EveryArgumentIsRequired": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectArgumentUseReaderTests.ALoadNothingReachesIsNoUse": 0.0053759,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectArgumentUseReaderTests.AMethodWithoutABodyIsUnknown": 0.0001512,
     "NetWasm.Compiler.Tests.Analysis.Fusion.ObjectArgumentUseReaderTests.AReturnRightAfterTheLoadTakesTheObject": 0.0002282,
@@ -49156,6 +49953,30 @@
     "NetWasm.Compiler.Tests.Analysis.Fusion.PlannedCallWriterTests.ABodyIsRequired": 0.0239408,
     "NetWasm.Compiler.Tests.Analysis.Fusion.PlannedCallWriterTests.ACallOnTheObjectBecomesADirectCallToTheMethodItReaches": 0.0110937,
     "NetWasm.Compiler.Tests.Analysis.Fusion.PlannedCallWriterTests.ACallThatOnlyTakesTheObjectKeepsItsNullCheck": 0.0218006,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnAddressThatWaitsStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectThatIsTheLastArgumentNeedsNoOtherLocal": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectThatWaitsUnderACallsOtherArgumentsIsLoadedRightBeforeTheCall": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectThatWaitsUnderAValueIsLoadedRightBeforeItsFieldsStore": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnObjectWhoseLocalIsStoredElsewhereIsMovedToo": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"a converted argument\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"address taken\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"an argument after another\")": 0.027,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"changed while it waits\")": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"in one block\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"not a new object\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"taken by another\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"taken by neither\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"taken by two\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.AnyOtherLoadStays(why: \"the value\")": 0.023,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.EveryArgumentIsRequired": 0.009,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.EveryObjectThatWaitsIsMoved": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests.ObjectsThatWaitForOneCallAreBothMoved": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AReturnedValueDoesNotWait": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AValueCarriedByAJumpWaits": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AValueThatEntersAnotherBlockWaits": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AValueUnderABranchWaits": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.AnArgumentOfACallInItsBlockDoesNotWait": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests.EveryArgumentIsRequired": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Generations.YoungConstructorChainReaderTests.ACallOfAConstructorOnThisIsAChain": 0.0165353,
     "NetWasm.Compiler.Tests.Analysis.Generations.YoungConstructorChainReaderTests.AConstructorThatMayChangeItsThisChainsToNone(shape: \"address\")": 0.7831783,
     "NetWasm.Compiler.Tests.Analysis.Generations.YoungConstructorChainReaderTests.AConstructorThatMayChangeItsThisChainsToNone(shape: \"method\")": 0.001662,
@@ -54088,6 +54909,137 @@
     "NetWasm.Compiler.Tests.Analysis.StackValueConsumerFinderTests.AValueBelowABranchHasNoConsumerInItsBlock": 0.0042751,
     "NetWasm.Compiler.Tests.Analysis.StackValueConsumerFinderTests.AValueLiveAtTheMethodsEndHasNoConsumer": 0.0006587,
     "NetWasm.Compiler.Tests.Analysis.StackValueConsumerFinderTests.RequiresItsCollaborators": 0.0007975,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.ACopyFollowsTheInnermostProtectedBlock(regions: [\"inner\", \"outer\"])": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.ACopyFollowsTheInnermostProtectedBlock(regions: [\"outer\", \"inner\"])": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.OnlyTheFirstBlockOfARegionAndItsHandlerAreBound": 0.006,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.CopyPlaceFinderTests.TheLastBlockOfAMethodCanEndAProtectedOne": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.ABodyIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.ATestThatDecidesNothingOnlyTakesItsValue(test: BranchIfFalse)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.ATestThatDecidesNothingOnlyTakesItsValue(test: BranchIfTrue)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.AnyOtherBranchStays(why: \"always\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.AnyOtherBranchStays(why: \"back\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.AnyOtherBranchStays(why: \"past code\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleBranchRemoverTests.AnyOtherBranchStays(why: \"two values\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerAtTheEndIsEmptied": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerStaysWithTheOnesThatStoreForIt": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerThatOnlyMovesItsOwnLocalsIsEmptied(kind: Fault)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AHandlerThatOnlyMovesItsOwnLocalsIsEmptied(kind: Finally)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.ARegionInAnEmptiedHandlerGoes": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"address taken\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"catch\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"none\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"read after\")": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"runs for ever\")": 0.008,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"stores an argument\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.AnyOtherHandlerStays(why: \"throws\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ABodyWithProofsStays(proof: \"bounds\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ABodyWithProofsStays(proof: \"checks\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ABodyWithoutAFaultHandlerIsOnlyThreaded": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.AFinallysBlockStaysWhole": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: False, countsEveryFault: False, consumerThrowsAt: -5)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: False, countsEveryFault: False, consumerThrowsAt: 1)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: False, countsEveryFault: True, consumerThrowsAt: -5)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: True, countsEveryFault: False, consumerThrowsAt: -5)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: True, countsEveryFault: False, consumerThrowsAt: 1)": 0.045,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: True, countsEveryFault: False, consumerThrowsAt: 2)": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASequencesStateIsNotTestedAgain(consumerFinally: True, countsEveryFault: True, consumerThrowsAt: 2)": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASplitThatSettlesNothingIsDropped(planned: 20, written: 8)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.ASplitThatSettlesNothingIsDropped(planned: 3, written: 3)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.EachWayOutLogsWhatItDisposed": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ABlockInsideAHandlerIsSplitInIt": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ABlockThatCannotThrowIsProtectedNoMore": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ACopyOfTheHandlerNeedsRoom(growth: 7, splits: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ACopyOfTheHandlerNeedsRoom(growth: 8, splits: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AFilterInTheHandlerIsCopiedToo": 0.01,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ALeaveOfTheRegionAroundStaysALeave": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.APartIsLeftFromATestAndAtItsEnd": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnInnerRegionComesFirst": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"dead code\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"enters a region\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"finally\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"keeps a value\")": 0.015,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"no test\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"one way on\")": 0.042,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.AnyOtherBlockStaysWhole(why: \"starts with another\")": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryWayThroughTheBlockDoesTheSame(consumerFinally: False, countsEveryFault: False)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryWayThroughTheBlockDoesTheSame(consumerFinally: False, countsEveryFault: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryWayThroughTheBlockDoesTheSame(consumerFinally: True, countsEveryFault: False)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.EveryWayThroughTheBlockDoesTheSame(consumerFinally: True, countsEveryFault: True)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.ThePartsAreWhatTheEntryLeadsToAndWhatTheyShare": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests.TheRegionsInsideAndAroundGoWithTheirCode": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AHandlersCodeRunsFromItsFilterToItsEnd": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.ALoadIsTheNumberWhereItIsKnown": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.ALoadStaysWhereItIsNotKnown": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStateIsLostInAHandlerAndThroughAFinally": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStateIsUnknownAfterAFinallyThatStoresIt": 0.037,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStoreOfANumberOnlyThePathKnowsEndsTheWalk": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStoreOfAnUnknownNumberStaysAndIsUnknownAfter": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.AStoreStaysAndIsKnownAfter": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests.OtherInstructionsAreAnotherRunners": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ABodyThatRunsInTwoStatesIsCopied": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ABodyWithProofsStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ACopyBeyondTheBudgetLeavesTheSwitch": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ALoopThatLeavesTheTestToTheOneAroundItStaysWhole": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ALoopThatWouldBeEnteredTwiceKeepsItsSwitch": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.AMachineBesideATryNothingReachesIsThreaded": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.AMethodOfManyMachinesTriesTheFirst": 0.016,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.AnIteratorsLoopReturnsToItsStateWithoutACopy": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 0)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 1)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 2)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 3)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 4)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 5)": 0.01,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 6)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ItNeedsEachOfItsActors(missing: 7)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.RandomMachinesReturnWhatTheyDid": 5.0,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.TheMachinesOfAMethodShareItsBudget": 0.017,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfEqual)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfFalse)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfGreaterThanOrEqualSigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfGreaterThanOrEqualUnsigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfGreaterThanSigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfGreaterThanUnsigned)": 0.048,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfLessThanOrEqualSigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfLessThanOrEqualUnsigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfLessThanSigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfLessThanUnsigned)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfNotEqual)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.ValuesUnderTheStateStayUnderEachBranch(branch: BranchIfTrue)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests.WhatIsWrittenFitsTheBudgetWithItsBranches": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalAHandlerOrAFilterUsesIsNoState": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalAnotherIsCopiedToIsNoStateNorAreItsCopies": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalOfAnotherTypeIsNoState(kind: I8)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalOfAnotherTypeIsNoState(kind: ManagedReference)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalSeenWithoutALoadOrAStoreIsNoState": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.ALocalSetToConstantsOnlyIsAState": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.CopiesOfAStateBelongToIt": 0.028,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StateLocalFinderTests.NothingIsNull": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockInARegionOrBeforeOneIsEnteredInOneState": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockOfARegionThatOnlyLeadsOnIsNoCopy(left: Nop, verified: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockOfARegionThatOnlyLeadsOnIsNoCopy(left: Pop, verified: False)": 0.029,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockOfARegionThatOnlyLeadsOnIsNoCopy(left: null, verified: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ABlockThatDoesNotFallIntoARegionMayBeCopied": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ACopyOfAProtectedBlockIsProtected": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AFilterIsEnteredInOneState": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AHandlerOfCodeNothingReachesIsNotEnteredAndGoes": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ALoopThatDoesNotTestTheStateIsCopiedWholeOrNotAtAll": 0.003,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMachineBeforeTheLastTryInOneIsThreadedOutsideIt": 0.008,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMachineInATryIsThreadedThere": 0.004,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMachineWhoseTryRunsInTwoStatesStays": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMethodIsEnteredAtItsStartAndItsHandlers": 0.02,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AMethodThatCannotBeFollowedOrIsTooLongHasNoPaths": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.ARegionsBlocksStayWhereTheyAre": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.AnEmptyPointIsPassedOver": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.EachPointIsRunOnce": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.OnlyAHandledStateIsLost": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.OnlyALoopEnteredAtOneBlockIsProved": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.PointsAreEqualByWhatTheyHold": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.StateThreading.StatePathTests.TheWritersActorsNeedEverything": 0.001,
     "NetWasm.Compiler.Tests.Analysis.StaticArrays.StaticArrayPopulationPlannerTests.DeclinesAnExpandedConstructionItCannotProve(kind: 0)": 0.0091805,
     "NetWasm.Compiler.Tests.Analysis.StaticArrays.StaticArrayPopulationPlannerTests.DeclinesAnExpandedConstructionItCannotProve(kind: 1)": 0.0002028,
     "NetWasm.Compiler.Tests.Analysis.StaticArrays.StaticArrayPopulationPlannerTests.DeclinesAnExpandedConstructionItCannotProve(kind: 2)": 0.0001743,
@@ -61464,6 +62416,9 @@
     "NetWasm.Compiler.Tests.Correctness.HeldAcrossAFinallyGcTests.WhatTheLeavesTargetReadsSurvivesTheFinallysCollection(name: \"AnInnerFinallyCollects\")": 101.6980073,
     "NetWasm.Compiler.Tests.Correctness.HeldAcrossAFinallyGcTests.WhatTheLeavesTargetReadsSurvivesTheFinallysCollection(name: \"OnlyTheLeaveEnters\")": 120.3456779,
     "NetWasm.Compiler.Tests.Correctness.HeldAcrossAFinallyGcTests.WhatTheLeavesTargetReadsSurvivesTheFinallysCollection(name: \"ReturnedThroughTheFinally\")": 116.5281582,
+    "NetWasm.Compiler.Tests.Correctness.HeldArgumentCorpusTests.ObjectsHeldUnderArgumentsMatchDesktop(optimization: O1)": 62.0,
+    "NetWasm.Compiler.Tests.Correctness.HeldArgumentCorpusTests.ObjectsHeldUnderArgumentsMatchDesktop(optimization: O3)": 49.0,
+    "NetWasm.Compiler.Tests.Correctness.HeldArgumentCorpusTests.ObjectsHeldUnderArgumentsMatchDesktop(optimization: Oz)": 54.0,
     "NetWasm.Compiler.Tests.Correctness.HttpJsonModernSurfaceCompatibilityCorpusTests.ModernHttpJsonSurfaceMatchesDesktopAcrossProfilesAndTargets": 675.3381717,
     "NetWasm.Compiler.Tests.Correctness.HttpModernSurfaceCompatibilityCorpusTests.ModernHttpSurfaceMatchesDesktopAcrossProfilesAndTargets": 661.4485951,
     "NetWasm.Compiler.Tests.Correctness.ImmutableArrayCompatibilityCorpusTests.ImmutableArraysMatchDesktopForEveryCompilerProfileAndTarget": 100.5802973,
@@ -62139,6 +63094,9 @@
     "NetWasm.Compiler.Tests.Correctness.NativeLongAndExceptionMarshallerCompilationTests.NativeLongsAndExceptionMarshallersMatchDesktop": 57.5826706,
     "NetWasm.Compiler.Tests.Correctness.NativeMemoryBulkCompatibilityTests.BulkOperationsAndZeroSizeAllocationsMatchDesktop": 114.354865,
     "NetWasm.Compiler.Tests.Correctness.NativeWidthCorpusTests.NativeWidthCodeTakesItsTargetsBranch": 52.3363705,
+    "NetWasm.Compiler.Tests.Correctness.NestedIteratorCorpusTests.IteratorsOverIteratorsMatchDesktop(optimization: O1)": 64.0,
+    "NetWasm.Compiler.Tests.Correctness.NestedIteratorCorpusTests.IteratorsOverIteratorsMatchDesktop(optimization: O3)": 64.0,
+    "NetWasm.Compiler.Tests.Correctness.NestedIteratorCorpusTests.IteratorsOverIteratorsMatchDesktop(optimization: Oz)": 86.0,
     "NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests.NestedStructLocalsMatchDesktop(optimization: None, cell: \"Debug-Wasm32-Direct-Linked\")": 20.6562331,
     "NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests.NestedStructLocalsMatchDesktop(optimization: None, cell: \"Release-Wasm32-Direct-Linked\")": 18.8343469,
     "NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests.NestedStructLocalsMatchDesktop(optimization: None, cell: \"Release-Wasm64-Direct-Linked\")": 15.9425269,
@@ -62666,6 +63624,9 @@
     "NetWasm.Compiler.Tests.Correctness.PropertyRunnerIsolationTests.InvalidGeneratedRegressionDoesNotAllocateOrCompile(defect: 1)": 0.0006636,
     "NetWasm.Compiler.Tests.Correctness.PropertyRunnerIsolationTests.InvalidGeneratedRegressionDoesNotAllocateOrCompile(defect: 2)": 0.0048539,
     "NetWasm.Compiler.Tests.Correctness.PropertyRunnerIsolationTests.NullCfgCaseDoesNotAllocateAWorkDirectory": 0.0005295,
+    "NetWasm.Compiler.Tests.Correctness.ProtectedStateCorpusTests.MachinesInProtectedBlocksMatchDesktop(optimization: O1)": 72.0,
+    "NetWasm.Compiler.Tests.Correctness.ProtectedStateCorpusTests.MachinesInProtectedBlocksMatchDesktop(optimization: O3)": 89.0,
+    "NetWasm.Compiler.Tests.Correctness.ProtectedStateCorpusTests.MachinesInProtectedBlocksMatchDesktop(optimization: Oz)": 72.0,
     "NetWasm.Compiler.Tests.Correctness.PureCallReuseCorpusTests.PureCallReuseMatchesDesktop(optimization: O3)": 52.7671809,
     "NetWasm.Compiler.Tests.Correctness.PureCallReuseCorpusTests.PureCallReuseMatchesDesktop(optimization: Oz)": 50.1147973,
     "NetWasm.Compiler.Tests.Correctness.QualifiedProcessRunnerStarvationTests.AnExitedProcessIsReadWhileEveryPoolThreadIsBusy": 0.8296515,
@@ -63160,6 +64121,9 @@
     "NetWasm.Compiler.Tests.Correctness.SearchValuesCorpusTests.SearchValuesMatchDesktopAcrossCompilerProfilesAndTargets": 239.7120046,
     "NetWasm.Compiler.Tests.Correctness.SelfTailCallRootsGcTests.ReferencesALoopedTailCallPassesSurviveCollections(optimization: O0)": 119.1514471,
     "NetWasm.Compiler.Tests.Correctness.SelfTailCallRootsGcTests.ReferencesALoopedTailCallPassesSurviveCollections(optimization: O3)": 118.3758098,
+    "NetWasm.Compiler.Tests.Correctness.SequenceIteratorCorpusTests.IteratorsOverSequencesMatchDesktop(optimization: O1)": 72.0,
+    "NetWasm.Compiler.Tests.Correctness.SequenceIteratorCorpusTests.IteratorsOverSequencesMatchDesktop(optimization: O3)": 72.0,
+    "NetWasm.Compiler.Tests.Correctness.SequenceIteratorCorpusTests.IteratorsOverSequencesMatchDesktop(optimization: Oz)": 69.0,
     "NetWasm.Compiler.Tests.Correctness.SignalSubscriptionGcTests.StaticSignalSubscribersSurviveCollections": 140.0495489,
     "NetWasm.Compiler.Tests.Correctness.SimdVectorCorpusTests.SimdVectorsMatchDesktopAcrossCompilerProfilesAndTargets": 155.2051942,
     "NetWasm.Compiler.Tests.Correctness.SinCosCorpusTests.SinCosMatchesSinAndCosInEveryQuadrant": 66.0188775,
@@ -69278,18 +70242,29 @@
     "NetWasm.Compiler.Tests.ObjectArrayDelegateAdapterPlannerTests.UnsupportedSignaturesSelectExplicitThrowTarget(count: 1, byrefParameter: False, byrefResult: True)": 0.0001477,
     "NetWasm.Compiler.Tests.ObjectArrayDelegateAdapterPlannerTests.UnsupportedSignaturesSelectExplicitThrowTarget(count: 1, byrefParameter: True, byrefResult: False)": 0.0011462,
     "NetWasm.Compiler.Tests.ObjectArrayDelegateAdapterPlannerTests.UnsupportedSignaturesSelectExplicitThrowTarget(count: 17, byrefParameter: False, byrefResult: False)": 0.0064799,
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: O0, fuses: False)": 2.0252517,
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: O1, fuses: True)": 5.8102131,
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: O2, fuses: True)": 2.1672396,
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: O3, fuses: True)": 2.3253939,
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: Os, fuses: False)": 3.1860575,
-    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryOverAListKeepsNoIteratorForSpeed(optimization: Oz, fuses: False)": 2.181214,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryRunTwiceKeepsNoIterator(optimization: O1)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryRunTwiceKeepsNoIterator(optimization: O2)": 0.995,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryRunTwiceKeepsNoIterator(optimization: O3)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryUnderALambdaKeepsNoIterator(optimization: O1)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryUnderALambdaKeepsNoIterator(optimization: O3)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AQueryUnderALambdaKeepsNoIterator(optimization: Oz)": 1.0,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMadeOfThreeValuesGoes": 7.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodOverAnotherSequenceKeepsNoIterator(optimization: O0, fuses: False)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodOverAnotherSequenceKeepsNoIterator(optimization: O1, fuses: True)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodOverAnotherSequenceKeepsNoIterator(optimization: O3, fuses: True)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodOverAnotherSequenceKeepsNoIterator(optimization: Os, fuses: True)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodOverAnotherSequenceKeepsNoIterator(optimization: Oz, fuses: True)": 1.0,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: O0, fuses: False)": 6.0,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: O1, fuses: True)": 3.0,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: O3, fuses: True)": 3.0,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: Os, fuses: True)": 2.0,
     "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorMethodWithAFewYieldsKeepsNoIterator(optimization: Oz, fuses: True)": 5.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverASequenceTestsItsStateNoMore(optimization: O1)": 3.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverASequenceTestsItsStateNoMore(optimization: O3)": 5.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverASequenceTestsItsStateNoMore(optimization: Oz)": 2.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverAnotherKeepsNeither(optimization: O1)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverAnotherKeepsNeither(optimization: O3)": 1.0,
+    "NetWasm.Compiler.Tests.ObjectFusionCompilationTests.AnIteratorOverAnotherKeepsNeither(optimization: Oz)": 1.0,
     "NetWasm.Compiler.Tests.ObjectNullCheckEliminatorTests.AProofOfAnotherSnapshotIsReplaced(stale: False)": 0.0012024,
     "NetWasm.Compiler.Tests.ObjectNullCheckEliminatorTests.AProofOfAnotherSnapshotIsReplaced(stale: True)": 0.0091868,
     "NetWasm.Compiler.Tests.ObjectNullCheckEliminatorTests.AddsThePlannedOffsetsToTheBodysProof(enabled: False, planned: [0])": 0.0004818,

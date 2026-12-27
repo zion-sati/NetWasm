@@ -57,6 +57,8 @@ public sealed class SpanStoreVectorizationCorpusTests(CorrectnessTestRunner runn
                         22 => FoldAtAnotherOffset(size),
                         23 => UnsafeStores(size),
                         24 => ReadsWritten(size),
+                        25 => FixedLengths(size),
+                        26 => PastAFixedLength(size),
                         _ => BeforeTheStart(size),
                     });
                 }
@@ -531,6 +533,38 @@ public sealed class SpanStoreVectorizationCorpusTests(CorrectnessTestRunner runn
                 return Sum(target);
             }
 
+            // The spans' lengths are constants, which their index checks read.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int FixedLengths(int size)
+            {
+                Span<int> target = stackalloc int[23];
+                ReadOnlySpan<int> source = Ints(30, size + 2).AsSpan(1, 23);
+                for (var i = 0; i < target.Length; i++) target[i] = source[i] * 3 + size;
+                for (var i = size; i < 23; i++) target[i] ^= source[i];
+                return Sum(target);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void PastTen(int[] source, int[] target, int size)
+            {
+                ReadOnlySpan<int> ten = source.AsSpan(0, 10);
+                for (var i = 0; i < size; i++) target[i] = ten[i] + 1;
+            }
+
+            private static int PastAFixedLength(int size)
+            {
+                var target = new int[size];
+                try
+                {
+                    PastTen(Ints(30, 3), target, size);
+                }
+                catch (IndexOutOfRangeException)
+                {
+                    return -Sum(target) - 5;
+                }
+                return Sum(target);
+            }
+
             private static int Sum(ReadOnlySpan<int> values)
             {
                 var total = 0;
@@ -561,14 +595,14 @@ public sealed class SpanStoreVectorizationCorpusTests(CorrectnessTestRunner runn
             "SpanStoreVectorizationCorpus" + optimization,
             "NetWasm.Correctness.SpanStores",
             Source,
-            [.. Enumerable.Range(0, 26)])
+            [.. Enumerable.Range(0, 28)])
         {
             Optimization = optimization,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
         });
 
-    // Each loop has its vector form but two: FoldAhead folds twice into one local, and Stack squares the counter.
+    // Each loop has its vector form but one: FoldAhead folds twice into one local.
     [Fact]
     public void LoopsThatStoreThroughSpansRunAsVectorsAtO3()
     {
@@ -581,8 +615,8 @@ public sealed class SpanStoreVectorizationCorpusTests(CorrectnessTestRunner runn
 
         Assert.Equal(
             [
-                "Both", "Compound", "CopyTwice", "CopyTwiceSpans", "DoubleMap", "Fill", "Fills", "FloatMap", "FoldBehind", "FoldThenSpanStore",
-                "FoldThenStore", "From", "InPlace", "Ints", "LongMap", "Map", "MapFromArray", "MapToArray", "SpanToArray", "Stencil",
+                "Both", "Compound", "CopyTwice", "CopyTwiceSpans", "DoubleMap", "Fill", "Fills", "FixedLengths", "FloatMap", "FoldBehind", "FoldThenSpanStore",
+                "FoldThenStore", "From", "InPlace", "Ints", "LongMap", "Map", "MapFromArray", "MapToArray", "PastTen", "SpanToArray", "Stack", "Stencil",
                 "StoreAndKeep", "StoreThenFold", "UnsafeStores", "UnsignedMap",
             ],
             result.Program.Methods.Values

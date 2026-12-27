@@ -51,6 +51,7 @@ public sealed class NetWasmCompileTaskTests
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "false";
         task.VerifyCompiledUnits = true;
+        task.LoadPatch = true;
         task.CodeSplitting = true;
         task.RelaxedSimd = true;
         task.ProjectDirectory = "/project";
@@ -91,7 +92,7 @@ public sealed class NetWasmCompileTaskTests
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
                 "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+",
                 "-structureddiagnostics+", "-compiledunits-", "-verifycompiledunits+",
-                "-codesplitting+", "-relaxedsimd+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
+                "-loadpatch+", "-codesplitting+", "-relaxedsimd+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
                 "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
                 "-wasmtools:native/wasm-tools",
                 "-managedmethodinlining:Disabled", "-managedlooprotation:Enabled", "-managedloopvectorization:Disabled",

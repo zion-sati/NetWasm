@@ -166,7 +166,7 @@ public sealed class NetWasmWriteWitWorkerClientEntryTask : Microsoft.Build.Utili
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK069: {TaskFailureText.Describe(exception)}");
+            Log.LogError($"NWSDK144: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

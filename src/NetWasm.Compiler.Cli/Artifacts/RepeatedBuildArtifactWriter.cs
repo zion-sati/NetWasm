@@ -17,7 +17,8 @@ internal sealed class RepeatedBuildArtifactWriter(
     public void Write(CompilerArtifactWriteRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var repeats = request.Compilation.HotReloadBuild is { } build && _builds.Read(request.CoreModulePath) == build.Id;
+        var repeats = request.Compilation.HotReloadBuild is { } build && _builds.Read(request.CoreModulePath) is { } last &&
+            (last.Build, last.Module) == (build.Id, request.Compilation.LoadPatch?.Base ?? build.Id);
         (repeats ? _repeated : _next).Write(request);
     }
 }

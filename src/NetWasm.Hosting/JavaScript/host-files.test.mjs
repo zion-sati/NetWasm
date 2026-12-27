@@ -18,7 +18,8 @@ test("a file is read beside the host and must be the build's", async () => {
     fetch: async url => { asked.push(url); return new Response(content); },
   });
   assert.deepEqual(await read({ name: "My App.wasm", sha256: sha256(content) }), content);
-  assert.deepEqual(asked, ["https://example.test/app/My%20App.wasm"]);
+  await read({ name: "My App.wasm", sha256: sha256(content), query: "?load-patch" });
+  assert.deepEqual(asked, ["https://example.test/app/My%20App.wasm", "https://example.test/app/My%20App.wasm?load-patch"]);
   await assert.rejects(read({ name: "App.wasm", sha256: sha256(Uint8Array.of(9)) }), error =>
     error instanceof NetWasmHostError && /^App\.wasm is not the file this build published/.test(error.message));
 });

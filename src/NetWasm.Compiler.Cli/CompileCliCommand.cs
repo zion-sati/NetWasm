@@ -5,6 +5,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.IO;
+using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
@@ -23,6 +24,7 @@ internal sealed class CompileCliCommand(
     IManagedOptimizationModeResolver optimizationModes,
     ITextFileReader files,
     ICallReplacementListReader callReplacements,
+    IHotReloadBuildFileReader builds,
     IRestartReporter restarts,
     IConsole console) : ICompilerCliCommand
 {
@@ -49,6 +51,7 @@ internal sealed class CompileCliCommand(
     private readonly ITextFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly ICallReplacementListReader _callReplacements = callReplacements ??
         throw new ArgumentNullException(nameof(callReplacements));
+    private readonly IHotReloadBuildFileReader _builds = builds ?? throw new ArgumentNullException(nameof(builds));
     private readonly IRestartReporter _restarts = restarts ?? throw new ArgumentNullException(nameof(restarts));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
@@ -155,6 +158,7 @@ internal sealed class CompileCliCommand(
             ReceiverFlowAudit = options.ReceiverFlowAudit,
             ValueSetAudit = options.ValueSetAudit,
             HotReloadAssemblies = options.HotReloadAssemblies,
+            HotReloadBase = options.LoadPatch ? _builds.Read(options.Output)?.Module : null,
             DiagnosticLogLevel = options.DiagnosticLogLevel ?? LogLevel.Debug,
             NativeArchives = options.NativeArchives,
             CallReplacements = options.CallReplacements is { } list ? _callReplacements.Read(_files.Read(list), list) : [],

@@ -122,5 +122,5 @@ public sealed class ConstantComparisonEvaluatorTests
         return new(new(new(Assembly, 0x06000300), TypeKey, "SequenceEqual", true, signature, 1), Extensions, methodArguments, signature);
     }
 
-    private static IConstantComparisonEvaluator AsComparisons(IConstantComparisonEvaluator comparisons) => comparisons;
+    private static IKnownCallEvaluator AsComparisons(IKnownCallEvaluator comparisons) => comparisons;
 }

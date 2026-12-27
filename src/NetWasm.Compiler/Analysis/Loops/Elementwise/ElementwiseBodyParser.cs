@@ -44,10 +44,11 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
             {
                 case CilOperation.Nop:
                     break;
-                // A span indexer's check of the counter plus a constant around its throw.
+                // A span indexer's check of the counter plus a constant around its throw. A span of a fixed length
+                // (stackalloc int[64], AsSpan(0, 40)) has it as a constant.
                 case CilOperation.BranchIfLessThanUnsigned when instruction.Operand is CilOperand.BranchTarget { Offset: var target }:
                     {
-                        if (stack.Count < 2 || Pop() is not Invariant { Code: [var length] } ||
+                        if (stack.Count < 2 || AsInvariant(Pop()) is not { Code: [var length] } ||
                             Pop() is not Linear { Scale: 1, Offset: var offset })
                         {
                             return null;

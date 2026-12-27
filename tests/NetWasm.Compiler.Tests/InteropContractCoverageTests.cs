@@ -705,6 +705,9 @@ public sealed class InteropContractCoverageTests
             Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), [module], []));
         }
         Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), default, []));
+        var barebones = program with { Barebones = true };
+        Assert.Empty(builder.Build(barebones, exports, SnapshotLayout(), ["wasi_snapshot_preview1"], []).Imports);
+        Assert.Throws<CompilerException>(() => builder.Build(barebones, exports, SnapshotLayout(), [""], []));
         var wasm32 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm32), [], []);
         var wasm64 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm64), [], []);
         Assert.Equal("wasm32", wasm32.Target);

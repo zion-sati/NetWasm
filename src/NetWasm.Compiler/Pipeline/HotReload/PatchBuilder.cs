@@ -7,8 +7,7 @@ using NetWasm.Compiler.ComponentModel.HotReload;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
-// A full compile numbers its functions and data again, so only a served one has a patch. The running program calls a
-// function outside the build's own projects directly, so an edit of one needs a new start.
+// A compile that numbers its functions and data again has no patch.
 internal sealed class PatchBuilder(IPatchModuleWriter patches) : IPatchBuilder
 {
     private readonly IPatchModuleWriter _patches = patches ?? throw new ArgumentNullException(nameof(patches));
@@ -16,7 +15,7 @@ internal sealed class PatchBuilder(IPatchModuleWriter patches) : IPatchBuilder
     public byte[]? Build(ModuleCompilationResult module)
     {
         ArgumentNullException.ThrowIfNull(module);
-        return module.PatchContent is { } content && !content.Functions.Except(module.SlottedFunctions).Any()
+        return module.PatchContent is { } content
             ? _patches.Write(new(module.ApplicationModule, content.Functions, content.Data)
             {
                 StartCalls = [.. content.Registrations, .. content.Names?.Calls ?? []],

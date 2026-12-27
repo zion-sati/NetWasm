@@ -58,12 +58,15 @@ class Site {
 
   // The files of a build: its programs, each with its build and what else the test says of it.
   build(programs, site = "NETWASM_SITE_DIGEST") {
-    const entries = Object.entries(programs).map(([name, { patch: bytes, ...build }]) => {
-      const path = `${name}.wasm.patch.wasm`;
-      if (bytes !== undefined) this.files.set(path, bytes);
-      const sha256 = bytes && createHash("sha256").update(bytes).digest("hex");
-      return [name, { from: null, restart: null, ...build, patch: bytes === undefined ? null : { path, sha256 } }];
-    });
+    const place = (path, bytes) => {
+      if (bytes === undefined) return null;
+      this.files.set(path, bytes);
+      return { path, sha256: createHash("sha256").update(bytes).digest("hex") };
+    };
+    const entries = Object.entries(programs).map(([name, { patch: edit, load, ...build }]) => [name, {
+      module: build.build, from: null, restart: null, ...build,
+      patch: place(`${name}.wasm.patch.wasm`, edit), load: place(`${name}.wasm.load.wasm`, load),
+    }]);
     this.files.set("netwasm.hot-reload.json", JSON.stringify({ site, programs: Object.fromEntries(entries) }));
   }
 
@@ -75,7 +78,7 @@ class Site {
 
   run(globals) {
     const site = this;
-    const page = { lines: [], errors: [], reloads: 0, reasons: [] };
+    const page = { lines: [], errors: [], reloads: 0, reasons: [], hears: {} };
     // The module replaces functions of its own WebAssembly object.
     page.wasm = Object.create(WebAssembly, {
       Instance: { value: WebAssembly.Instance, writable: true },
@@ -96,6 +99,7 @@ class Site {
         }
       },
       Event, dispatchEvent: event => page.prepare?.(event),
+      addEventListener: (name, listener) => { page.hears[name] = listener; },
       fetch: async (url, options) => {
         assert.deepEqual({ ...options }, { cache: "no-store" });
         const { pathname, search } = new URL(url);
@@ -348,12 +352,127 @@ test("a program that had not started has the page reload", async () => {
   assert.deepEqual(page.reasons, ["the program had not started before the edit"]);
 
   // Its files were read before the edit.
+  const refused = /^Error: App does not start: App started from an older build\.$/u;
   const second = await open(site, "b");
-  await second.wasm.instantiate(program("a"));
+  await assert.rejects(second.wasm.instantiate(program("a")), refused);
   assert.deepEqual(second.reasons, ["App started from an older build"]);
   const third = await open(site, "b");
-  await site.openWorker().wasm.instantiate(program("a"));
+  await assert.rejects(site.openWorker().wasm.instantiate(program("a")), refused);
   assert.deepEqual(third.reasons, ["App started from an older build"]);
+});
+
+// The build "c" of a site whose module is of the build "a": the load patch writes 30, and each edit its own number.
+const edited = { build: "c", module: "a", from: "b", patch: patch(3), load: patch(30) };
+
+test("a program starts with the edits its module lacks", async () => {
+  const site = new Site();
+  site.build({ App: edited });
+  const page = await site.openPage();
+  const worker = site.openWorker();
+  const started = [
+    (await page.wasm.instantiate(program("a"))).instance,
+    await page.wasm.instantiate(await WebAssembly.compile(program("a")), {}),
+    (await page.wasm.instantiateStreaming(Promise.resolve(new Response(program("a"))))).instance,
+    (await worker.wasm.instantiate(program("a"))).instance,
+  ];
+  assert.deepEqual(started.map(last), [30, 30, 30, 30]);
+  // It is at the newest build, so the next edit reaches it as any other.
+  site.build({ App: { build: "d", module: "a", from: "c", patch: patch(4), load: patch(40) } });
+  await site.tell();
+  assert.deepEqual(started.map(last), [4, 4, 4, 4]);
+  assert.equal((await page.wasm.instantiate(program("a"))).instance.exports.last.value, 40);
+  // The module is whole again.
+  site.build({ App: { build: "e", from: "d", patch: patch(5) } });
+  await site.tell();
+  assert.deepEqual(started.map(last), [5, 5, 5, 5]);
+  assert.equal(last((await page.wasm.instantiate(program("e"))).instance), 0);
+  assert.deepEqual([page.reloads, page.errors], [0, []]);
+});
+
+test("a program that starts at once takes the edits after it", async () => {
+  const site = new Site();
+  site.build({ App: { ...edited, build: "b", from: "a", patch: patch(2) } });
+  const page = await site.openPage();
+  const instance = new page.wasm.Instance(new WebAssembly.Module(program("a")));
+  await quiet();
+  assert.equal(page.reloads, 1);
+  assert.equal(last(instance), 0);
+});
+
+test("two edits while a page starts leave it at one build", async () => {
+  const second = { build: "d", module: "a", from: "c", patch: patch(4), load: patch(40) };
+  const third = { build: "e", module: "a", from: "d", patch: patch(5), load: patch(50) };
+  for (const running of [false, true]) {
+    const site = new Site();
+    site.build({ App: edited });
+    const page = await site.openPage();
+    const first = running ? (await page.wasm.instantiate(program("a"))).instance : null;
+    // The files of one build after the other come while the page waits for those of the build it knows.
+    site.files.set("App.wasm.load.wasm", second.load);
+    const steps = [() => site.build({ App: second }), () => site.build({ App: third })];
+    const { fetch } = page.context;
+    page.context.fetch = async (...request) => {
+      const response = await fetch(...request);
+      if (request[0].includes(".load.wasm")) steps.shift()?.();
+      return response;
+    };
+    const starting = page.wasm.instantiate(program("a"));
+    if (running) {
+      const { instance } = await starting;
+      assert.deepEqual([last(first), last(instance)], [4, 40]);
+      await site.tell();
+      assert.deepEqual([last(first), last(instance)], [5, 5]);
+      assert.equal(page.reloads, 0);
+    } else {
+      await assert.rejects(starting, /^Error: App does not start: the program had not started before the edit\.$/u);
+      assert.equal(page.reloads, 1);
+    }
+  }
+});
+
+test("a program does not start without the edits its module lacks", async () => {
+  const start = async (build, change = () => {}) => {
+    const site = new Site();
+    site.build({ App: build });
+    const page = await site.openPage();
+    change(site);
+    const error = await page.wasm.instantiate(program("a")).then(() => null, ({ message }) => message);
+    return { site, page, error };
+  };
+  // One cut short that has the digest the record names, and one that does not have it.
+  const broken = await start({ ...edited, load: patch(30).slice(0, 30) });
+  assert.match(broken.error, /^App does not start: the edit could not be applied to App: .*WebAssembly/u);
+  assert.equal(broken.page.reloads, 1);
+  const missing = await start(edited, site => site.files.delete("App.wasm.load.wasm"));
+  assert.equal(missing.error, "App does not start: the newest edits cannot be read.");
+  assert.equal(missing.site.time, 30_000);
+  assert.equal(missing.page.reloads, 1);
+  // The whole module was made again, and the page has the one before it.
+  const replaced = await start({ build: "d", from: "c", patch: patch(4) });
+  assert.equal(replaced.error, "App does not start: App started from an older build.");
+});
+
+test("a program does not start where its newest build is not known", async () => {
+  const reason = "App does not start: the site's newest build cannot be read.";
+  for (const place of ["openPage", "openWorker"]) {
+    const site = new Site();
+    const page = await site[place]();
+    await assert.rejects(page.wasm.instantiate(program("a")), { message: reason });
+    assert.equal(page.reloads, 0);
+    // Another module is none of its business.
+    assert.ok((await page.wasm.instantiate(module())).instance);
+  }
+});
+
+test("a worker that read a newer build than the page has the page look", async () => {
+  const site = new Site();
+  const page = await open(site);
+  const first = (await page.wasm.instantiate(program("a"))).instance;
+  site.build({ App: { build: "b", module: "a", from: "a", patch: patch(2), load: patch(20) } });
+  const worker = site.openWorker();
+  const second = (await worker.wasm.instantiate(program("a"))).instance;
+  await quiet();
+  assert.deepEqual([last(first), last(second), page.reloads], [2, 20, 0]);
 });
 
 test("a page can reload in its own way", async () => {
@@ -546,6 +665,37 @@ test("a page says which policy hot reload needs", async () => {
   assert.equal((await strict.update()).outcome, "current");
   strict.context.document.visibilityState = "hidden";
   strict.listeners.visibilitychange();
+});
+
+// Asks as a generated host does before it reads its program's module.
+const takesLoadPatch = async place => {
+  const pending = [];
+  place.hears["netwasm-hot-reload-start"]({ program: "App.wasm", pending });
+  return pending[0];
+};
+
+test("a host takes a load patch once the newest build is known", async () => {
+  for (const place of ["openPage", "openWorker"]) {
+    const site = new Site();
+    const page = await site[place]();
+    await assert.rejects(takesLoadPatch(page), { message: "App.wasm does not start: the site's newest build cannot be read." });
+    site.build({ App: edited });
+    assert.equal(await takesLoadPatch(page), true);
+  }
+});
+
+test("a program starts from the whole module where a policy blocks hot reload", async () => {
+  for (const place of ["openPage", "openWorker"]) {
+    const site = new Site();
+    const page = await site[place]();
+    const violated = (page.listeners ?? page.hears).securitypolicyviolation;
+    site.onWait = () => violated({ effectiveDirective: "connect-src", blockedURI: `${folder}netwasm.hot-reload.json` });
+    assert.equal(await takesLoadPatch(page), false);
+    assert.equal(last((await page.wasm.instantiate(program("c"))).instance), 0);
+    assert.equal(page.reloads, 0);
+    const owner = place === "openPage" ? "page" : "worker";
+    assert.deepEqual(page.lines.filter(line => line.includes("Policy")), [`NetWasm: hot reload needs connect-src 'self' in the ${owner}'s Content-Security-Policy.`]);
+  }
 });
 
 test("a host is told which imports of a build it lacks", async () => {

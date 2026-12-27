@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.Pipeline.Warnings;
@@ -77,6 +78,20 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Equal(StageFixtures.Inputs.Report + "patched\n",
             Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).Report);
         Assert.Equal([9], Assert.Single(_written.Modules));
+    }
+
+    [Fact]
+    public void TheResultSaysWhatTheEditIsToARunningProgram()
+    {
+        var (content, changes, ledger) = (new PatchContent([3], []), new BaseModuleChanges("base", [3], [], null), new PatchLedger(8, 16, 1, 4, 5));
+        var served = Served();
+
+        var module = Keep(served with { Content = content, RestartReason = "again", Facts = served.Facts! with { BaseChanges = changes, PatchLedger = ledger } })!;
+
+        Assert.Same(content, module.PatchContent);
+        Assert.Same(changes, module.BaseChanges);
+        Assert.Same(ledger, module.PatchLedger);
+        Assert.Equal("again", module.RestartReason);
     }
 
     private ModuleCompilationResult? Keep(EarlyCutoffEmission served) => new PatchedCompilationKeeper(

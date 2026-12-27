@@ -47,6 +47,7 @@ internal sealed class CompilationResultStage(
                     .Union(emission.Placement.SlottedFunctions).Order()],
                 PatchLedger = _patchLedgers.Open(run.Options, layouts.Snapshot.StringTypeId, emission.Numbers),
                 PatchContent = emission.Placement.Content,
+                BaseChanges = emission.Placement.BaseChanges,
             },
             emission.TypeSymbols,
             emission.Result.BuildId,

@@ -7,7 +7,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
 /// <summary>
-/// What an edit makes of a program's static data: every difference, for the module a new start runs, and those a program that
-/// runs takes, which keeps what it has stored since it started.
+/// What an edit makes of a program's static data: every difference, for the module a new start runs, those a program that runs
+/// takes, and the others, where that one keeps what it has stored since it started.
 /// </summary>
-internal sealed record RunningDataChanges(ImmutableArray<DataSegment> Module, ImmutableArray<DataSegment> Patch);
+internal sealed record RunningDataChanges(ImmutableArray<DataSegment> Module, ImmutableArray<DataSegment> Patch, ImmutableArray<DataSegment> Own);

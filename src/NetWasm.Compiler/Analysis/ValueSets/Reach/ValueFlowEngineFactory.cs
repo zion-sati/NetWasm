@@ -52,7 +52,7 @@ internal sealed class ValueFlowEngineFactory(
         if (scope.OnlyFeasibleArms) branches = new FeasibleArmFollower(branches, graph, code);
         return new ValueFlowEngine(
             new ValueFlowRootOpener(view, _entryCalled, withoutIL.Made, code, made, boundaries),
-            new MethodOpener(view.MethodBodies, _summarizers.Create(types, view.DispatchSites, scope.References),
+            new MethodOpener(view.MethodBodies, _summarizers.Create(types, view.MethodBodies, view.DispatchSites, scope.References),
                 [
                     new IntrinsicValueSeeder(_intrinsics, boundaries, unseen),
                     // It takes the handle of any type.

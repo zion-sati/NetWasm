@@ -8,5 +8,6 @@ namespace NetWasm.Hosting.Build.HotReload;
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(HotReloadBuild))]
+[JsonSerializable(typeof(DevelopmentServerState))]
 [ExcludeFromCodeCoverage]
 internal sealed partial class HotReloadJsonContext : JsonSerializerContext;

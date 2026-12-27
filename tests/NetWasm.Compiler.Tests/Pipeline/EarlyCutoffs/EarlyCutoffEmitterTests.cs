@@ -23,8 +23,13 @@ public sealed class EarlyCutoffEmitterTests
     private static readonly MethodInstanceModel Edit = Method(0x06000001);
     private static readonly byte[] Running = [1], Patched = [2], Renamed = [3];
     private static readonly PatchLedger Ledger = new(100, 200, 1, 10, 20);
-    private static readonly PatchSymbolLedger Symbols = new(9, []);
-    private static readonly PatchSymbolNames Names = new([], []);
+    private static readonly PatchContent Content = new([3], []);
+    private static readonly ServedPatch Served = new(Ledger with { NextAddress = 120 })
+    {
+        Content = Content with { From = "before" },
+        RestartReason = "again",
+        BaseChanges = new("base", [3], [], null),
+    };
 
     [Theory]
     [InlineData("precondition")]
@@ -33,6 +38,7 @@ public sealed class EarlyCutoffEmitterTests
     [InlineData("placed")]
     [InlineData("named")]
     [InlineData("patched")]
+    [InlineData("served")]
     public void AStepThatCannotGoOnSaysWhy(string step) =>
         Assert.Equal($"early cutoff: declined ({step})\n", new Steps { Blocked = step }.Emit().Account);
 
@@ -41,36 +47,33 @@ public sealed class EarlyCutoffEmitterTests
     {
         Assert.Equal("early cutoff: declined (the last compile's module cannot be patched)\n", new Steps { Module = null }.Emit().Account);
         Assert.Equal("early cutoff: declined (the last compile's build ID is not in its module once)\n", new Steps { Identified = null }.Emit().Account);
-        Assert.Equal("early cutoff: declined (the names of the lines the edit moved do not fit the room for edits)\n",
-            new Steps { StackTraces = Moved, Told = null }.Emit().Account);
     }
 
     [Fact]
-    public void ThePatchedModuleIsServedWithWhatTheEditAdded()
+    public void ThePatchedModuleIsServedWithWhatItIsToARunningProgram()
     {
-        var emission = new Steps { StackTraces = Moved }.Emit();
+        var emission = new Steps().Emit();
 
         Assert.Same(Renamed, emission.Module);
         Assert.Equal("early cutoff: patched 1 of the last compile's functions, and added 1\n", emission.Account);
         Assert.Equal(1, emission.Patched);
-        Assert.Equal(Ledger with { Symbols = Symbols }, emission.Facts!.PatchLedger);
-        Assert.Same(Names, emission.Content!.Names);
-        Assert.Equal(HotReloadBuild.Identify(Running), emission.Content.From);
+        Assert.Same(Served.Ledger, emission.Facts!.PatchLedger);
+        Assert.Same(Served.BaseChanges, emission.Facts.BaseChanges);
+        Assert.Same(Served.Content, emission.Content);
+        Assert.Equal("again", emission.RestartReason);
     }
 
-    // The running program is told only the names it lacks, and a program that takes no edits is told none.
+    // Only a hot-reload build leaves room for what edits add.
     [Fact]
-    public void OnlyNewNamesAreTold()
+    public void AnotherBuildHasNoPatch()
     {
-        var unmoved = new Steps { StackTraces = Moved with { Renamed = [] }, Told = null }.Emit();
-        Assert.Null(unmoved.Content!.Names);
-        Assert.Same(Symbols, unmoved.Facts!.PatchLedger!.Symbols);
+        var emission = new Steps { Room = null, Blocked = "served" }.Emit();
 
-        var ordinary = new Steps { StackTraces = Moved, Told = null, Room = null }.Emit();
-        Assert.Null(ordinary.Content!.Names);
-        Assert.Null(ordinary.Facts!.PatchLedger);
-
-        Assert.Equal(Ledger, new Steps().Emit().Facts!.PatchLedger);
+        Assert.Same(Renamed, emission.Module);
+        Assert.Null(emission.Facts!.PatchLedger);
+        Assert.Null(emission.Facts.BaseChanges);
+        Assert.Null(emission.Content);
+        Assert.Null(emission.RestartReason);
     }
 
     [Fact]
@@ -89,19 +92,11 @@ public sealed class EarlyCutoffEmitterTests
     [Fact]
     public void NeedsARequest() => Assert.Throws<ArgumentNullException>("request", () => new Steps().Emitter().Emit(null!));
 
-    private static EarlyCutoffStackTraces Moved => new([], ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
-    {
-        Renamed = [new(5, "Unit::M6000001 in a.cs:line 4")],
-        Ledger = Symbols,
-    };
-
     // The steps' answers, each held unless it is the blocked one.
     private sealed class Steps
     {
         public string? Blocked { get; init; }
         public WrittenMethods Written { get; init; } = Written(Edited(EditedMethodFixtures.Analysis(Edit)));
-        public EarlyCutoffStackTraces? StackTraces { get; init; }
-        public PatchSymbolNames? Told { get; init; } = Names;
         public PatchLedger? Room { get; init; } = Ledger;
         public BuildIdChange? BuildId { get; init; }
         public byte[]? Module { get; init; } = Patched;
@@ -123,13 +118,16 @@ public sealed class EarlyCutoffEmitterTests
                 return Found("collected", Written);
             }),
             Fake<IAppendedMethodPlacer>(_ => Found("placed", Kept)),
-            Fake<IKeptSymbolNamer>(_ => Found("named", new KeptSymbolNames(new(Kept.Facts, BuildId), StackTraces))),
-            Fake<IEditedMethodPatcher>(_ => Found("patched", new EditedMethodPatch(new Dictionary<int, byte[]> { [0] = [0x0b] }, new([3], []))
+            Fake<IKeptSymbolNamer>(_ => Found("named", new KeptSymbolNames(new(Kept.Facts, BuildId), null))),
+            Fake<IEditedMethodPatcher>(_ => Found("patched", new EditedMethodPatch(new Dictionary<int, byte[]> { [0] = [0x0b] }, Content)
             { Appended = [new([0x60, 0, 0], [0x0b])], Ledger = Room })),
-            Fake<IPatchSymbolNamePlanner>(arguments =>
+            Fake<IServedPatchPlanner>(arguments =>
             {
-                Assert.Equal((100, 200), (arguments[1], arguments[2]));
-                return Told;
+                Assert.Same(EmissionFixtures.Options, arguments[0]);
+                if (Written.Analyzed.Methods.IsEmpty) Assert.Empty(((PatchContent)arguments[3]!).Functions);
+                else Assert.Same(Content, arguments[3]);
+                Assert.Same(Ledger, arguments[4]);
+                return Found("served", Served);
             }),
             Fake<IEditedModuleWriter>(_ => Module),
             Fake<IBuildIdReplacer>(arguments =>

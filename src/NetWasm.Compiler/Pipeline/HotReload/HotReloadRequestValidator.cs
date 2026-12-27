@@ -19,6 +19,8 @@ internal sealed class HotReloadRequestValidator : IHotReloadRequestValidator
             throw Refused($"hot reload works only at optimization level O0; this build asks for {options.Optimization}");
         if (options.CodeSplitting)
             throw Refused("hot reload and code splitting cannot be on in one build");
+        if (options.Barebones)
+            throw Refused("a barebones module has no hot reload");
         var assemblies = metadata.Assemblies.Select(static assembly => assembly.Identity.Name).ToHashSet(StringComparer.Ordinal);
         var unknown = options.HotReloadAssemblies.Where(name => !assemblies.Contains(name)).Order(StringComparer.Ordinal).ToArray();
         if (unknown.Length != 0)

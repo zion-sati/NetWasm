@@ -12,12 +12,13 @@ namespace NetWasm.Compiler.Analysis.StateThreading;
 // A state is a local held as an int32, such as a bool or an enum, whose every store is a constant or a copy of such a
 // local: the paths to a read then settle what it reads. A narrow local holds only its type's values, since a store that
 // might not fit was converted (NarrowingCoercionFinder), so it reads the constant as it was. A local whose address is
-// taken, or that is pinned, changes or is seen without a load or a store. So does one a handler or a filter uses, which an
-// exception reaches from any instruction it protects, and one that tells a catch to let exceptions pass. Those hold no
-// state, and neither does a local such a local is copied to.
-internal sealed class StateLocalFinder(ISlotAccessReader slots) : IStateLocalFinder
+// taken, or that is pinned, changes or is seen without a load or a store. So is one that tells a catch to let exceptions
+// pass. Those hold no state, nor do the ones left out as a handler uses them, and neither does a local such a local is
+// copied to.
+internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFinder leftOut) : IStateLocalFinder
 {
     private readonly ISlotAccessReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+    private readonly IHandledLocalFinder _leftOut = leftOut ?? throw new ArgumentNullException(nameof(leftOut));
 
     public ImmutableArray<ImmutableArray<int>> Find(CilMethodBody body)
     {
@@ -58,27 +59,14 @@ internal sealed class StateLocalFinder(ISlotAccessReader slots) : IStateLocalFin
         return Groups(stored, copies, constants);
     }
 
-    private static HashSet<int> Excluded(CilMethodBody body)
+    private HashSet<int> Excluded(CilMethodBody body)
     {
         var excluded = body.PinnedLocals.ToHashSet();
         foreach (var region in body.ExceptionRegions)
         {
             if (region.PassThroughLocal is { } passThrough) excluded.Add(passThrough);
         }
-        var handlers = body.ExceptionRegions
-            .Select(static region => (Start: region.FilterOffset ?? region.HandlerOffset, End: region.HandlerOffset + region.HandlerLength))
-            .OrderBy(static handler => handler.Start).ToArray();
-        // Handlers nest or follow each other, so the furthest end of those that started tells whether one is open.
-        var next = 0;
-        var end = 0;
-        foreach (var instruction in body.Instructions)
-        {
-            for (; next < handlers.Length && handlers[next].Start <= instruction.Offset; next++) end = Math.Max(end, handlers[next].End);
-            if (instruction.Offset < end && instruction.Operation is CilOperation.LoadLocal or CilOperation.StoreLocal)
-            {
-                excluded.Add(((CilOperand.Index)instruction.Operand).Value);
-            }
-        }
+        excluded.UnionWith(_leftOut.Find(body));
         return excluded;
     }
 

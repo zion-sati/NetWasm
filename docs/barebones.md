@@ -96,6 +96,44 @@ private static extern int Now();
 
 What such a function throws passes through the program to the host's own call.
 
+### Printing to the console
+
+There is no `Console`, but a program can call WASI itself. It imports the function from the module
+`wasi_snapshot_preview1`, and exports `_start`, the function that WASI engines run:
+
+```csharp
+using System.Runtime.InteropServices;
+
+public static unsafe class Program
+{
+    private struct Buffer { public byte* Data; public int Length; }
+
+    [DllImport("wasi_snapshot_preview1", EntryPoint = "fd_write"), WasmImportLinkage]
+    private static extern int Write(int file, Buffer* buffers, int count, int* written);
+
+    [UnmanagedCallersOnly(EntryPoint = "_start")]
+    public static void Start()
+    {
+        byte* text = stackalloc byte[] { (byte)'4', (byte)'2', (byte)'\n' };
+        Buffer buffer;
+        buffer.Data = text;
+        buffer.Length = 3;
+        int written;
+        Write(1, &buffer, 1, &written);
+    }
+}
+```
+
+It compiles to a module of 241 bytes, and any engine with WASI Preview 1 runs it:
+
+```bash
+dotnet publish -c Release -o publish
+wasmtime run publish/Hello.wasm
+```
+
+Every function of WASI Preview 1 can be imported this way. WASI 0.3 works with components, which a barebones program is not.
+In other projects NetWasm makes the WASI calls, so there an import from WASI's modules does not compile (`NW1012`).
+
 A function pointer calls a method of the program: `&Method` takes the address of one marked `[UnmanagedCallersOnly]`, with or
 without a name, and `delegate* unmanaged<...>` calls it, or a function of a linked library.
 
@@ -223,6 +261,9 @@ the third column adds that step by hand. Each Rust figure is the smaller of `opt
 In `Points`, both compilers replace the loop with a formula, and LLVM simplifies its last step further. Nothing in these
 programs needs a check: C#'s `int` arithmetic wraps unless the code asks for `checked`, and both versions of `Bytes` read
 through raw pointers.
+
+The [program that prints `42`](#printing-to-the-console) through WASI is 241 bytes in C#. Written the same way in Rust it is 220,
+and 205 after `wasm-opt`: C# clears a `stackalloc` block before filling it.
 
 <details>
 <summary>The programs and how they were measured</summary>

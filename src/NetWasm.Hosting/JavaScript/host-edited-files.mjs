@@ -9,8 +9,13 @@ import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
 
 const isNames = file => file.kind === "type-names";
 
-// `listFiles` gives the files a site has now, and `onEdit` calls a function before each edit is applied, which waits for it.
-export function createEditedFileLoader({ listFiles, onEdit }) {
+// After an edit the site has the module of an earlier build, and the development server's script brings a program that starts
+// from it to the newest one. The server answers a request for that module only where the host says that it knows.
+const askForEarlierModule = file => ({ ...file, query: "?load-patch" });
+
+// `listFiles` gives the files a site has now, `onEdit` calls a function before each edit is applied, which waits for it, and
+// `takesLoadPatch` tells whether the script can bring a program to the newest build.
+export function createEditedFileLoader({ listFiles, onEdit, takesLoadPatch }) {
   // The names of the newest build, with the digest of their file.
   let digest = null;
   let newest = readNothing();
@@ -19,7 +24,12 @@ export function createEditedFileLoader({ listFiles, onEdit }) {
   onEdit(() => reread());
 
   return async function loadEditedFiles(files, { baseUrl, compile, read }) {
-    const loaded = await loadHostFiles(files, { compile, read });
+    const program = files.find(file => file.kind === "program");
+    const load = named => loadHostFiles(named, { compile, read });
+    const loaded = await takesLoadPatch(program.name)
+      ? await load(files.map(file => file === program ? askForEarlierModule(file) : file))
+      // The server may first build the module whole, which is then not the one this page's files name.
+      : await load(files).catch(async () => load(await listFiles(baseUrl).catch(() => files)));
     const bytes = loaded.files.byKind.get("type-names");
     // A build without type names has none after an edit either.
     if (bytes === undefined) return loaded;

@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.Cli.Artifacts;
 
 internal interface IHotReloadBuildFileReader
 {
-    /// <summary>The ID of the build that a core module's file of its hot-reload build names, or null without such a file.</summary>
-    string? Read(string coreModulePath);
+    /// <summary>What a core module's file of its hot-reload build says, or null without such a file.</summary>
+    HotReloadBuildFile? Read(string coreModulePath);
 }

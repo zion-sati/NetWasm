@@ -30,8 +30,9 @@ public sealed class HotReloadSiteTests : IDisposable
 
     private HotReloadSiteFile Site(string path, string content = "") => new(Write(path, content), path);
 
-    private HotReloadProgram Program(string path, string build = "b", string? from = null, string? restart = null, string? patch = null) =>
-        new(Site(path, build), new(Path.GetFileNameWithoutExtension(path), build, from, restart), patch);
+    private HotReloadProgram Program(string path, string build = "b", string? from = null, string? restart = null, string? patch = null,
+        string? module = null, string? load = null) =>
+        new(Site(path, build), new(Path.GetFileNameWithoutExtension(path), build, module ?? build, from, restart), patch, load);
 
     [Theory]
     [InlineData("index.html", "./browser/netwasm.hot-reload.mjs")]
@@ -106,13 +107,14 @@ public sealed class HotReloadSiteTests : IDisposable
     {
         var app = Site("browser/App.wasm");
         var sum = Site("browser/workers/Sum/Sum.wasm");
-        Write("browser/App.wasm.hot-reload.json", """{ "program": "App", "build": "b", "from": "a", "restart": null }""");
+        Write("browser/App.wasm.hot-reload.json", """{ "program": "App", "build": "b", "module": "0", "from": "a", "restart": null }""");
+        var load = Write("browser/App.wasm.load.wasm", "load");
         var patch = Write("browser/App.wasm.patch.wasm", "patch");
-        Write("browser/workers/Sum/Sum.wasm.hot-reload.json", """{ "program": "Sum", "build": "y", "from": null, "restart": "Sum.Gone was removed" }""");
+        Write("browser/workers/Sum/Sum.wasm.hot-reload.json", """{ "program": "Sum", "build": "y", "module": "y", "from": null, "restart": "Sum.Gone was removed" }""");
 
         var programs = new HotReloadProgramReader().Read([app, Site("browser/other.wasm"), sum]);
 
-        Assert.Equal([new(app, new("App", "b", "a", null), patch), new(sum, new("Sum", "y", null, "Sum.Gone was removed"), null)], programs);
+        Assert.Equal([new(app, new("App", "b", "0", "a", null), patch, load), new(sum, new("Sum", "y", "y", null, "Sum.Gone was removed"), null, null)], programs);
         Assert.Throws<ArgumentNullException>(() => new HotReloadProgramReader().Read(null!));
     }
 
@@ -156,26 +158,33 @@ public sealed class HotReloadSiteTests : IDisposable
     {
         var patch = Write("App.patch", "patch");
         var text = new HotReloadRecordFormatter().Format("site", Module,
-            [Program("browser/App.wasm", "b", "a", patch: patch), Program("browser/workers/Sum/Sum.wasm", "y", restart: "Sum.Gone was removed")]);
+            [Program("browser/App.wasm", "b", "a", patch: patch, module: "0", load: Write("App.load", "load")), Program("browser/workers/Sum/Sum.wasm", "y", restart: "Sum.Gone was removed")]);
 
-        var sha256 = Convert.ToHexStringLower(SHA256.HashData("patch"u8));
+        static string Sha256(ReadOnlySpan<byte> content) => Convert.ToHexStringLower(SHA256.HashData(content));
         Assert.Equal($$"""
             {
               "site": "site",
               "programs": {
                 "App": {
                   "build": "b",
+                  "module": "0",
                   "from": "a",
                   "patch": {
                     "path": "./App.wasm.patch.wasm",
-                    "sha256": "{{sha256}}"
+                    "sha256": "{{Sha256("patch"u8)}}"
+                  },
+                  "load": {
+                    "path": "./App.wasm.load.wasm",
+                    "sha256": "{{Sha256("load"u8)}}"
                   },
                   "restart": null
                 },
                 "Sum": {
                   "build": "y",
+                  "module": "y",
                   "from": null,
                   "patch": null,
+                  "load": null,
                   "restart": "Sum.Gone was removed"
                 }
               }
@@ -206,7 +215,7 @@ public sealed class HotReloadSiteTests : IDisposable
     {
         var page = Site("index.html", "<head>");
         var outside = Site("a.html", "<head>") with { SitePath = "../outside/a.html" };
-        var program = Program("browser/App.wasm", patch: Write("App.patch", "patch"));
+        var program = Program("browser/App.wasm", patch: Write("App.patch", "patch"), load: Write("App.load", "load"));
         var unpatched = Program("browser/Sum.wasm");
         var output = Path.Combine(_directory.Path, "obj");
         var writer = new HotReloadSiteWriter(new Programs(program, unpatched), new Digests(),
@@ -218,7 +227,8 @@ public sealed class HotReloadSiteTests : IDisposable
             [(1, Path.Combine(output, "files", "index.html")), (2, Path.Combine(output, "files", "__", "outside", "a.html"))],
             site.Replaced.Select(static file => (file.Key, file.Value)));
         Assert.Equal("<head><script type=\"module\" src=\"./browser/netwasm.hot-reload.mjs\"></script>", File.ReadAllText(site.Replaced[1]));
-        Assert.Equal([(Path.Combine(output, "netwasm.hot-reload.mjs"), Module), (program.PatchPath!, "browser/App.wasm.patch.wasm")],
+        Assert.Equal([(Path.Combine(output, "netwasm.hot-reload.mjs"), Module), (program.PatchPath!, "browser/App.wasm.patch.wasm"),
+            (program.LoadPatchPath!, "browser/App.wasm.load.wasm")],
             site.Added.Select(static file => (file.SourcePath, file.SitePath)));
         Assert.Equal("const site = \"digest of 3\";", File.ReadAllText(site.Added[0].SourcePath));
         Assert.Equal("browser/netwasm.hot-reload.json", site.Record.SitePath);

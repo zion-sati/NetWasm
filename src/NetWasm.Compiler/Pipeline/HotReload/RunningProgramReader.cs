@@ -51,6 +51,8 @@ internal sealed class RunningProgramReader(
         return new RunningProgram(kept.Compile.Module, _numbers.Read(kept, request.Metadata, _identities.Create(request.Metadata)), kept.Plans.Layouts, kept.Facts.SlottedFunctions)
         {
             RuntimeFeatures = kept.Facts.RuntimeFeatures,
+            WholeModule = request.Options.HotReloadBase,
+            BaseChanges = kept.Facts.BaseChanges,
             ModuleImports = kept.Facts.InteropManifest.ModuleImports,
             AllocatedTypes = [.. allocated],
             RuntimeTypes = [.. named],

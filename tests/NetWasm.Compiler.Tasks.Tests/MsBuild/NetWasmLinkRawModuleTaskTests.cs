@@ -88,17 +88,18 @@ public sealed class NetWasmLinkRawModuleTaskTests
         Assert.Equal(relaxed, sessions.Session.Request!.OptimizationOverrides?.RelaxedSimd ?? false);
     }
 
-    // The optimizer merges similar functions only where a project opts in.
+    // Empty leaves the merge of similar functions to the preset; true or false overrides it.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PassesTheOptimizersMergeOfSimilarFunctionsToTheLinkSession(bool merge)
+    [InlineData("", null)]
+    [InlineData("true", true)]
+    [InlineData("False", false)]
+    public void PassesTheChoiceOfMergingSimilarFunctionsToTheLinkSession(string value, bool? merge)
     {
         var sessions = new RecordingSessionFactory();
         var task = CreateTask(sessions);
-        task.OptimizerMergeSimilarFunctions = merge;
+        task.OptimizerMergeSimilarFunctions = value;
         Assert.True(task.Execute());
-        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions ?? false);
+        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions);
     }
 
     // Empty leaves the low-memory choice to the preset; true or false overrides it.
@@ -113,6 +114,18 @@ public sealed class NetWasmLinkRawModuleTaskTests
         task.OptimizerLowMemoryUnused = value;
         Assert.True(task.Execute());
         Assert.Equal(expected, sessions.Session.Request!.OptimizationOverrides?.LowMemoryUnused);
+    }
+
+    [Fact]
+    public void AnInvalidMergeChoiceNamesItsProperty()
+    {
+        var build = new RecordingBuildEngine();
+        var task = CreateTask(new RecordingSessionFactory());
+        task.OptimizerMergeSimilarFunctions = "sometimes";
+        task.BuildEngine = build;
+
+        Assert.False(task.Execute());
+        Assert.Contains("NetWasmOptimizerMergeSimilarFunctions must be true, false or empty.", Assert.Single(build.Errors));
     }
 
     [Fact]

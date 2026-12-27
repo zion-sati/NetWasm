@@ -442,20 +442,22 @@ all in a `Debug` build.
 
 - List only the types you serialize. Each `[JsonSerializable]` type also brings
   in the types of its properties.
-- Set `NetWasmOptimizerMergeSimilarFunctions=true` for a release build. It makes
-  the module much smaller before compression and changes less after it. It has no
-  effect at `O0`, and needs a [host with typed function references](sdk-quickstart.md).
+- Build at `Oz`, the default for a release, or at `Os`. There the copies of a
+  function [share one body](optimization.md#similar-functions), which makes the
+  module much smaller before compression and 0.4% to 10% smaller after it. At
+  `O1` to `O3`, `NetWasmOptimizerMergeSimilarFunctions=true` does the same.
 - For the few types that matter most, read and write them yourself with
   `Utf8JsonReader` and `Utf8JsonWriter`. Their code is not generic, so all types
   share it.
 
-Component sizes of a generated program, NetWasm 0.18.0 at `Oz`:
+Component sizes of a generated program, NetWasm 0.19.0 at `Oz`, with
+`NetWasmOptimizerMergeSimilarFunctions=false` and with the default:
 
-| Types in the context | Merging off | Merging on | Off, Brotli 11 | On, Brotli 11 |
+| Types in the context | Separate | Merged | Separate, Brotli 11 | Merged, Brotli 11 |
 | ---: | ---: | ---: | ---: | ---: |
-| 20 | 1,881,756 | 1,203,417 | 260,674 | 260,873 |
-| 60 | 4,056,637 | 1,838,978 | 327,620 | 319,849 |
-| 325 | 23,621,650 | 5,167,782 | 737,616 | 667,489 |
+| 20 | 1,583,843 | 1,212,725 | 249,746 | 248,730 |
+| 60 | 3,267,900 | 1,890,685 | 317,087 | 306,328 |
+| 325 | 19,587,929 | 4,776,160 | 709,237 | 636,424 |
 
 ## Optional data and diagnostics
 

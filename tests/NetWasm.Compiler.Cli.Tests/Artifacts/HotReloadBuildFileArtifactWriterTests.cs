@@ -20,7 +20,7 @@ public sealed class HotReloadBuildFileArtifactWriterTests
         Writer().Write(Request(new("App", "b2", "b1"), null));
 
         Assert.Equal([$"delete:{FilePath}", "artifacts", $"text:{FilePath}"], _files.Operations);
-        Assert.Equal("{\n  \"program\": \"App\",\n  \"build\": \"b2\",\n  \"from\": \"b1\",\n  \"restart\": null\n}",
+        Assert.Equal("{\n  \"program\": \"App\",\n  \"build\": \"b2\",\n  \"module\": \"b2\",\n  \"from\": \"b1\",\n  \"restart\": null\n}",
             Assert.Single(_files.TextWrites).Content);
     }
 
@@ -31,6 +31,16 @@ public sealed class HotReloadBuildFileArtifactWriterTests
 
         Assert.EndsWith("\"from\": null,\n  \"restart\": \"Shape is gone\"\n}", Assert.Single(_files.TextWrites).Content,
             StringComparison.Ordinal);
+    }
+
+    // The module there is stays an earlier build's.
+    [Fact]
+    public void ALoadPatchNamesTheModuleItIsFor()
+    {
+        var request = Request(new("App", "b3", "b2"), null);
+        Writer().Write(request with { Compilation = request.Compilation with { LoadPatch = new("b1", [7]) } });
+
+        Assert.Contains("\"build\": \"b3\",\n  \"module\": \"b1\",\n  \"from\": \"b2\"", Assert.Single(_files.TextWrites).Content, StringComparison.Ordinal);
     }
 
     [Fact]

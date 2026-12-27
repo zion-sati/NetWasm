@@ -48,7 +48,8 @@ public sealed class HotReloadPreparationBuilderTests
         var prepared = Builder().Prepare(EmissionFixtures.Snapshot, options);
 
         Assert.Equal([EmissionFixtures.Snapshot, options], Assert.Single(_validated));
-        Assert.Equal(StageFixtures.Prepared, prepared with { TypeNameReceiver = null, Numbers = StageFixtures.Prepared.Numbers, ReachabilityRoots = StageFixtures.Prepared.ReachabilityRoots });
+        Assert.Equal(StageFixtures.Prepared, prepared with { ProvesYoungConstructors = StageFixtures.Prepared.ProvesYoungConstructors, TypeNameReceiver = null, Numbers = StageFixtures.Prepared.Numbers, ReachabilityRoots = StageFixtures.Prepared.ReachabilityRoots });
+        Assert.False(prepared.ProvesYoungConstructors);
         // What the program itself roots stays, and what an edit may import of the host joins it.
         Assert.Equal([.. StageFixtures.Prepared.ReachabilityRoots.Methods, HostImport], prepared.ReachabilityRoots.Methods);
         Assert.Equal([EmissionFixtures.Snapshot, StageFixtures.Prepared.ComponentContract], Assert.Single(_found));

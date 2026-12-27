@@ -99,13 +99,13 @@ internal static class ValueFlowFixtures
     public static ValueFlowSummarizerFactory Summarizers(ICalledMethodResolver? calls = null, int allowance = TrackedVariables.Allowance,
         IRuntimeIntrinsicRegistry? intrinsics = null) =>
         new(calls ?? new Calls(), new FieldReader(), new ArgumentTypeReader(), new Operands(), new SiteKeys(), new DelegateTypes(),
-            new LaterAnsweredQueryClassifier(new ProgramFacts()), intrinsics ?? new NoIntrinsics(), new Definitions(), allowance);
+            new LaterAnsweredQueryClassifier(new ProgramFacts()), intrinsics ?? new NoIntrinsics(), new Definitions(), RunningBodies(intrinsics), allowance);
 
     public static RunningBodyClassifier RunningBodies(IRuntimeIntrinsicRegistry? intrinsics = null) =>
         new(intrinsics ?? new NoIntrinsics(), new ProgramFacts(), new Markers(null));
 
     public static IValueFlowSummarizer Summarizer(bool followsReferences = false, params string[] dispatched) =>
-        Summarizers().Create(Types(followsReferences), new Sites(dispatched), followsReferences);
+        Summarizers().Create(Types(followsReferences), Lookups.NoEntries<string, ManagedMethodBody>(), new Sites(dispatched), followsReferences);
 
     public static FollowedTypeReader Types(bool followsReferences = false) => new(new Definitions(), followsReferences);
 

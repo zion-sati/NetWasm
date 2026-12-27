@@ -765,14 +765,18 @@ public sealed partial class PackedSimdCompilationTests
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static bool Unknown(char value) => Known(null, value);
 
-            public static int Run(int input) => (Known(null, 'x') ? 1 : 0) + (Unknown((char)input) ? 2 : 0);
+            // Reads its argument twice, so its caller's constant waits in a local.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static int Twice(char value) => Known(null, value) ? value - 'x' + 4 : value + 1000;
+
+            public static int Run(int input) => (Known(null, 'x') ? 1 : 0) + (Unknown((char)input) ? 2 : 0) + Twice('x') % 1000;
         }
         """;
 
     [Theory]
-    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.None, 0)]
-    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3, 1)]
-    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3, 1)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.None, 120)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3, 5)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3, 5)]
     public void IsKnownConstantIsTrueOnlyForAFoldedConstant(WasmTarget target, FinalWasmOptimization preset, int expected)
     {
         using var assets = TestAssets.Create();

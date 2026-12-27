@@ -1473,16 +1473,6 @@ EOF
     kill "$server"; wait "$server" 2>/dev/null || true
   }
 
-  if command -v wasmtime >/dev/null 2>&1; then
-    (cd "$work_root" && run_log "$work_root/serverless-create.log" \
-      dotnet new netwasm-serverless -n Service -o "$consumer_root/Service")
-    cp "$app_root/global.json" "$consumer_root/Service/global.json"
-    qualify_served_bodies
-  elif [[ "${NETWASM_QUALIFY_REQUIRE_WASMTIME:-}" = 1 ]]; then
-    echo "The service's responses need wasmtime on the PATH." >&2
-    exit 1
-  fi
-
   create_consumer WitWorker --worker wit
   (cd "$consumer_root/WitWorker" && run_log "$work_root/wit-worker-publish.log" \
     dotnet publish WitWorker.csproj -c Release --disable-build-servers --nologo)
@@ -1501,6 +1491,12 @@ EOF
   (cd "$consumer_root/Service" && run_log "$work_root/serverless-build-debug.log" \
     dotnet build Service.csproj -c Debug --disable-build-servers --nologo)
   require_file "$consumer_root/Service/bin/Debug/$app_target_framework/Service.wasm"
+  if command -v wasmtime >/dev/null 2>&1; then
+    qualify_served_bodies
+  elif [[ "${NETWASM_QUALIFY_REQUIRE_WASMTIME:-}" = 1 ]]; then
+    echo "The service's responses need wasmtime on the PATH." >&2
+    exit 1
+  fi
 
   # The barebones template, from its restore to its module's results: dotnet run starts run.mjs in the host tools' Node.js.
   (cd "$work_root" && run_log "$work_root/barebones-create.log" \

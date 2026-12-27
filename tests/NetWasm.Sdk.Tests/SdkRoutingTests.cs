@@ -1505,8 +1505,8 @@ public sealed class SdkRoutingTests
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedInliningHints"));
         // wasm-opt runs each preset once unless a project converges it.
         Assert.Equal("false", defaultPolicy.Property("NetWasmOptimizerConverge"));
-        // Nor does it merge similar functions unless a project asks.
-        Assert.Equal("false", defaultPolicy.Property("NetWasmOptimizerMergeSimilarFunctions"));
+        // Whether similar functions are merged is the optimization level's choice unless a project makes it.
+        Assert.Empty(defaultPolicy.Property("NetWasmOptimizerMergeSimilarFunctions"));
         // Relaxed SIMD changes which engines run the program, so a project asks for it.
         Assert.Equal("false", defaultPolicy.Property("NetWasmRelaxedSimd"));
         Assert.Equal("Auto", defaultPolicy.Property(

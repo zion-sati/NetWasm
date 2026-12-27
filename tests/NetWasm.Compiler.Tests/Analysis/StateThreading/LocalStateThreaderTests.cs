@@ -187,13 +187,13 @@ public sealed class LocalStateThreaderTests
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
         Assert.Throws<ArgumentNullException>(() => new LocalStateThreader(
-            Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader())),
-            Actor<ISwitchCaseReader>(1, new SwitchCaseReader()),
+            Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals())),
+            Actor<IStateThreadedMethodReader>(1, new StateThreadedMethodReader(new SwitchCaseReader(), new NoHandledLocals())),
             Actor(2, new ControlFlowGraphBuilderFactory().Create()),
-            Actor<IStatePathFinder>(3, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new StateBlockEvaluator([], new StateNumberEraser()))),
-            Actor<IRegionPathVerifier>(4, new RegionPathVerifier(new RegionBoundBlockFinder())),
+            Actor<IStatePathFinder>(3, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(new HandlerCodeReader()), new StateBlockEvaluator([], new StateNumberEraser()))),
+            Actor<IRegionPathVerifier>(4, new RegionPathVerifier(new RegionBoundBlockFinder(), new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
             Actor<IUntestedLoopVerifier>(5, new UntestedLoopVerifier(new ControlFlowNaturalLoopAnalyzer(dominance))),
-            Actor<IStatePathWriter>(6, new StatePathWriter(new StateDestinationResolver(), new StateLayoutPlanner())),
+            Actor<IStatePathWriter>(6, new StatePathWriter(new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
             Actor<ISingleEntryLoopProver>(7, new SingleEntryLoopProver(dominance)), 64));
     }
 

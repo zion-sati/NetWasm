@@ -714,10 +714,11 @@
     <Compile Include="CommandWorldDelays.cs" />
     <Compile Include="ComponentExportTask.cs" />
     <Compile Include="SynchronousExportScope.cs" />
-    <Compile Include="WitSentStream.cs" />
     <Compile Include="WitStreams.cs" />
     <Compile Include="WitBlockedReads.cs" />
+    <Compile Include="WitReadTurns.cs" />
     <Compile Include="WitSentHandles.cs" />
+    <Compile Include="WitSentStream.cs" />
     <Compile Include="AsyncEntryPoint.cs" />
     <Compile Include="HostEventLoop.cs" />
     <Compile Include="Tasks.cs" />

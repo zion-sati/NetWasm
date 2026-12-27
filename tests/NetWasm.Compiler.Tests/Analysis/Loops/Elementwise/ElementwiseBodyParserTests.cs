@@ -138,6 +138,27 @@ public sealed class ElementwiseBodyParserTests
         Assert.Null(Parse(Assign([Local(1), Argument(0), Marked, I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add)])));
     }
 
+    // A span's index check reads its length from an argument, or as a constant where the span's length is fixed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIndexCheckReadsALengthOfOneInstruction(bool isFixed)
+    {
+        var length = isFixed ? Constant(40) : Argument(2);
+        var throws = new CilInstruction(8, 9, CilOperation.Throw, new CilOperand.None());
+
+        var body = Parse(
+        [
+            Counter(), length, I(CilOperation.BranchIfLessThanUnsigned, new CilOperand.BranchTarget(9)),
+            CoreLib("ThrowHelper", "Throw", 0), throws,
+            .. Fold(CilOperation.Add, Element(0)).Select(static instruction => instruction with { Offset = 9 }),
+        ])!;
+
+        var check = Assert.Single(body.Checks);
+        Assert.Equal(0, check.Offset);
+        Assert.Equal((length.Operation, length.Operand), (check.Length.Operation, check.Length.Operand));
+    }
+
     private static readonly CilInstruction SpanItem = CoreLib("Unsafe", "Add", 2);
     private static readonly CilInstruction Marked = CoreLib("NonZeroAddress", "Of", 1);
 

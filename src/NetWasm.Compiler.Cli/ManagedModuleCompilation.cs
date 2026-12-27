@@ -32,6 +32,8 @@ internal sealed record ManagedModuleCompilation(
     public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
     // What a program running the last hot-reload build needs to become this one, or null where it has to start again.
     public byte[]? Patch { get; init; }
+    // What a program that starts from the module there is needs to become this one, or null where this module is needed whole.
+    public HotReloadLoadPatch? LoadPatch { get; init; }
     // Why that program has to start again, or null where it need not or where there was no last build.
     public string? RestartReason { get; init; }
     // Which hot-reload build the core module is, and which one the patch applies to; null in any other build.

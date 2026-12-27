@@ -208,9 +208,11 @@ internal sealed class WholeProgramAnalyzerFactory(
         if (optimizationSettings.ConstantArgumentPropagation == ConstantArgumentPropagationPolicy.Conservative)
         {
             var effects = new StackEffectResolver(calls);
-            var nonNullValues = NonNullValueFlowFactory.Create(calls, effects);
+            var referenceCalls = new ReferenceCallSourceReader(calls);
+            var nonNullValues = new RememberingNonNullValueFlow(NonNullValueFlowFactory.Create(calls, effects), referenceCalls,
+                verifiesRoundReuse);
             reducers.Add(ConstantArgumentProgramReducerFactory.Create(
-                new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects,
+                new RememberingCallArgumentConstantCollector(new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects,
                     new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader()),
                     new SpanLengthSourceReaders(
                     [
@@ -220,7 +222,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                         new AssembledSpanReader(),
                         new ConstantDataSpanReader(),
                     ]),
-                    new NewObjectTypeReader(new TypeFacts.CreatedTypeReader(calls, new NullableTypeResolver()), new NullableTypeResolver())),
+                    new NewObjectTypeReader(new TypeFacts.CreatedTypeReader(calls, new NullableTypeResolver()), new NullableTypeResolver())), referenceCalls, verifiesRoundReuse),
                 new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries, suspendPaths)),
                 new MethodSpecializer(
                 [
@@ -250,12 +252,12 @@ internal sealed class WholeProgramAnalyzerFactory(
         }
         if (constantCallFolding is not null)
         {
-            reducers.Add(new ConstantCallProgramReducer(constantCallFolding));
+            reducers.Add(new ConstantCallProgramReducer(constantCallFolding, verifiesRoundReuse));
         }
         // The calls of constants that the last inlining round exposed in each body.
         if (parts.ConstantMathFolding is not null)
         {
-            reducers.Add(new ConstantCallProgramReducer(parts.ConstantMathFolding));
+            reducers.Add(new ConstantCallProgramReducer(parts.ConstantMathFolding, verifiesRoundReuse));
         }
         if (optimizationSettings.StaticArrayPopulationElimination == StaticArrayPopulationEliminationPolicy.Conservative)
         {
@@ -358,7 +360,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             {
                 reducers.AddRange(TypeNames.KnownTypeNameRuleFactory.Create(calls, symbols, parts.ClosedTypeNames, graphBuilders.Create(),
                     stackValidators.Create(typeRepository, fieldRepository, methodRepository), typeFinder, methodRepository, methodInstances)
-                    .Select(rule => Restarting(new ConstantCallProgramReducer(rule))));
+                    .Select(rule => Restarting(new ConstantCallProgramReducer(rule, verifiesRoundReuse))));
                 // An audit build's calls keep their declarations to check their receivers, and a patch may add a type.
                 if (receiverFlowAuditFailure is null && optimizationSettings.ProgramTypes == ProgramTypesPolicy.Closed)
                 {
@@ -445,7 +447,8 @@ internal sealed class WholeProgramAnalyzerFactory(
             new JavaScriptConversionResolver(typeFinder, methodRepository, methodInstances, symbols),
             intrinsics,
             symbols,
-            genericConstraints);
+            genericConstraints,
+            world.Barebones);
         var objectDispatchSharing = new ObjectDispatchSharing(optimizationSettings.ObjectDispatch);
         var exportFailureRooter = new JavaScriptExportFailureRooter(
             new JavaScriptConversionResolver(typeFinder, methodRepository, methodInstances, symbols));
@@ -599,7 +602,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 optimizationSettings.ReceiverFlowDispatch, failOnUnreachedBodies: receiverFlowAuditFailure is not null,
                 flowSummaries is null ? ReceiverFlow.IgnoredReceiverFlowSummaries.Instance : flowSummaries,
                 // A check's graph has a memo of its own, or a check would read the pairs it checks.
-                new ReceiverFlow.ReplayedExpansions(verifiesRoundReuse,
+                new ReceiverFlow.ReplayedExpansions(verifiesRoundReuse, new ReceiverFlow.EqualReceiverSetSharingFactory(),
                     () => new ReceiverFlow.ReceiverFlowGraph(relationships, relationshipKeys,
                         new TypePairMemo(parts.TypeNumbering)).Within),
                 renamedCalls,

@@ -22,8 +22,9 @@ public sealed class RunningModulePlacerTests
 {
     private static readonly ProgramTypeNames Names = new(default, []);
     private static readonly RuntimeImportSelection Imports = new(WasmModuleProfile.CoreApplication, false);
-    private static readonly RunningDataChanges Data = new([new(8, [1])], [new(12, [2])]);
+    private static readonly RunningDataChanges Data = new([new(8, [1])], [new(12, [2])], [new(16, [3])]);
     private static readonly PatchContent Taken = new([3, 10], []);
+    private static readonly BaseModuleChanges Earlier = new("base", [], [], null), Later = new("base", [3, 10], [], null);
 
     // Functions a, gone and c, called through the table but for a, and room for 20.
     private static readonly RunningProgram Running = new([1], new()
@@ -33,7 +34,8 @@ public sealed class RunningModulePlacerTests
         EndFunction = 20,
         EndAddress = 100,
         TypeCapacity = 5,
-    }, UnitKeptLayouts.None, [1, 3]);
+    }, UnitKeptLayouts.None, [1, 3])
+    { WholeModule = "whole", BaseChanges = Earlier };
 
     private string? _differs;
     private CutoffFinding<PatchContent> _patch = Taken;
@@ -64,6 +66,8 @@ public sealed class RunningModulePlacerTests
         var changed = Assert.IsType<PatchContent>(Assert.Single(_planned)[5]);
         Assert.Equal([3, 12], changed.Functions);
         Assert.Equal(Data.Patch, changed.Data);
+        Assert.Equal(Data.Own, changed.OwnData);
+        Assert.Same(Later, placed.BaseChanges);
     }
 
     [Fact]
@@ -78,6 +82,7 @@ public sealed class RunningModulePlacerTests
         var placed = Place(Emission(("a", 0)));
 
         Assert.Null(placed.Content);
+        Assert.Null(placed.BaseChanges);
         Assert.Equal("why", placed.RestartReason);
         Assert.Equal("running program: starts again (why)\n", placed.Account);
         Assert.Equal([1, 3], placed.SlottedFunctions);
@@ -125,23 +130,25 @@ public sealed class RunningModulePlacerTests
     [Fact]
     public void NeedsItsCollaboratorsAndInputs()
     {
-        var (interfaces, data, modules, layouts, relocator, patches) = Collaborators();
+        var (interfaces, data, modules, layouts, relocator, patches, changes) = Collaborators();
         var placer = Factory().Create(Running);
         using var units = new CompiledUnitState(null);
 
-        Assert.Throws<ArgumentNullException>("running", () => new RunningModulePlacer(null!, interfaces, data, modules, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("interfaces", () => new RunningModulePlacer(Running, null!, data, modules, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("data", () => new RunningModulePlacer(Running, interfaces, null!, modules, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("modules", () => new RunningModulePlacer(Running, interfaces, data, null!, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("layouts", () => new RunningModulePlacer(Running, interfaces, data, modules, null!, relocator, patches));
-        Assert.Throws<ArgumentNullException>("units", () => new RunningModulePlacer(Running, interfaces, data, modules, layouts, null!, patches));
-        Assert.Throws<ArgumentNullException>("patches", () => new RunningModulePlacer(Running, interfaces, data, modules, layouts, relocator, null!));
-        Assert.Throws<ArgumentNullException>("interfaces", () => new ModulePlacerFactory(null!, data, modules, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("data", () => new ModulePlacerFactory(interfaces, null!, modules, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("modules", () => new ModulePlacerFactory(interfaces, data, null!, layouts, relocator, patches));
-        Assert.Throws<ArgumentNullException>("layouts", () => new ModulePlacerFactory(interfaces, data, modules, null!, relocator, patches));
-        Assert.Throws<ArgumentNullException>("units", () => new ModulePlacerFactory(interfaces, data, modules, layouts, null!, patches));
-        Assert.Throws<ArgumentNullException>("patches", () => new ModulePlacerFactory(interfaces, data, modules, layouts, relocator, null!));
+        Assert.Throws<ArgumentNullException>("running", () => new RunningModulePlacer(null!, interfaces, data, modules, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("interfaces", () => new RunningModulePlacer(Running, null!, data, modules, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("data", () => new RunningModulePlacer(Running, interfaces, null!, modules, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("modules", () => new RunningModulePlacer(Running, interfaces, data, null!, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("layouts", () => new RunningModulePlacer(Running, interfaces, data, modules, null!, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("units", () => new RunningModulePlacer(Running, interfaces, data, modules, layouts, null!, patches, changes));
+        Assert.Throws<ArgumentNullException>("patches", () => new RunningModulePlacer(Running, interfaces, data, modules, layouts, relocator, null!, changes));
+        Assert.Throws<ArgumentNullException>("interfaces", () => new ModulePlacerFactory(null!, data, modules, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("data", () => new ModulePlacerFactory(interfaces, null!, modules, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("modules", () => new ModulePlacerFactory(interfaces, data, null!, layouts, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("layouts", () => new ModulePlacerFactory(interfaces, data, modules, null!, relocator, patches, changes));
+        Assert.Throws<ArgumentNullException>("units", () => new ModulePlacerFactory(interfaces, data, modules, layouts, null!, patches, changes));
+        Assert.Throws<ArgumentNullException>("patches", () => new ModulePlacerFactory(interfaces, data, modules, layouts, relocator, null!, changes));
+        Assert.Throws<ArgumentNullException>("baseChanges", () => new RunningModulePlacer(Running, interfaces, data, modules, layouts, relocator, patches, null!));
+        Assert.Throws<ArgumentNullException>("baseChanges", () => new ModulePlacerFactory(interfaces, data, modules, layouts, relocator, patches, null!));
         Assert.Throws<ArgumentNullException>("emission", () => placer.Place(null!, EmissionFixtures.Layouts(), units, null));
         Assert.Throws<ArgumentNullException>("layouts", () => placer.Place(Emission(("a", 0)), null!, units, null));
         Assert.Throws<ArgumentNullException>("units", () => placer.Place(Emission(("a", 0)), EmissionFixtures.Layouts(), null, null));
@@ -162,11 +169,12 @@ public sealed class RunningModulePlacerTests
 
     private ModulePlacerFactory Factory()
     {
-        var (interfaces, data, modules, layouts, units, patches) = Collaborators();
-        return new(interfaces, data, modules, layouts, units, patches);
+        var (interfaces, data, modules, layouts, units, patches, changes) = Collaborators();
+        return new(interfaces, data, modules, layouts, units, patches, changes);
     }
 
-    private (IModuleInterfaceComparer, IRunningDataComparer, IRunningModuleWriter, IKeptLayoutReader, IEmittedUnitRelocator, IRunningPatchPlanner) Collaborators() => (
+    private (IModuleInterfaceComparer, IRunningDataComparer, IRunningModuleWriter, IKeptLayoutReader, IEmittedUnitRelocator, IRunningPatchPlanner,
+        IBaseModuleChangeCollector) Collaborators() => (
         EmissionFixtures.Fake<IModuleInterfaceComparer>((_, _) => _differs),
         EmissionFixtures.Fake<IRunningDataComparer>(static (_, _) => Data),
         EmissionFixtures.Fake<IRunningModuleWriter>((_, arguments) =>
@@ -186,6 +194,11 @@ public sealed class RunningModulePlacerTests
             Assert.Equal(Imports, arguments[4]);
             Assert.Same(Names, arguments[6]);
             return _patch;
+        }),
+        EmissionFixtures.Fake<IBaseModuleChangeCollector>(static (_, arguments) =>
+        {
+            Assert.Equal(["whole", Earlier, Taken], arguments);
+            return Later;
         }));
 
     // Function 0 starts the program.

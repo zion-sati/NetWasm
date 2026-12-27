@@ -98,7 +98,7 @@ public sealed class CompilationAnalysisBuilderTests
             program.EntryPointArgumentFactory, program.EntryPointExit, program.OptimizationSettings, program.World)
         {
             Options = options,
-            CollectorHasGenerations = generations,
+            ProvesYoungConstructors = generations,
         };
     }
 

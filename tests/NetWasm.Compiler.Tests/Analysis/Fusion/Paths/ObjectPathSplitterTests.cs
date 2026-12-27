@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -19,19 +20,19 @@ public sealed class ObjectPathSplitterTests
     private readonly Parts _parts = new();
 
     private CilMethodBody Split(CilMethodBody body) =>
-        new ObjectPathSplitter(Graphs, ValidatedStacks.Create(), _parts, _parts, _parts, _parts, _parts).Split(body);
+        new ObjectPathSplitter(Graphs, ValidatedStacks.Create(), _parts, _parts, _parts, _parts, _parts, _parts).Split(body);
 
     private static CilMethodBody Code() => Body(Joined().Op(CilOperation.Pop).Return());
 
     [Fact]
-    public void TheFirstRunWithAnEndIsCopied()
+    public void TheFirstRunWithAnEndIsCopiedAndTheBlocksPutInOrder()
     {
         _parts.Joins = [new(1, 2), new(4, 5)];
         _parts.Ends[5] = 6;
         var body = Code();
 
-        Assert.Equal("Return", Show(Split(body)));
-        Assert.Equal(["last 2 7", "end 2 3 7", "last 5 7", "end 5 6 7", "locals 5 6", "copy 5 6 2"], _parts.Steps);
+        Assert.Equal("Nop Return", Show(Split(body)));
+        Assert.Equal(["last 2 7", "end 2 3 7", "last 5 7", "end 5 6 7", "locals 5 6", "copy 5 6 2", "layout"], _parts.Steps);
     }
 
     [Fact]
@@ -59,17 +60,18 @@ public sealed class ObjectPathSplitterTests
     public void EveryArgumentIsRequired()
     {
         var stacks = ValidatedStacks.Create();
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(null!, stacks, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, null!, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, null!, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, null!, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(null!, stacks, _parts, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, null!, _parts, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, null!, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, null!, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, null!, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, null!, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, _parts, _parts, null!));
         Assert.Throws<ArgumentNullException>(() => Split(null!));
     }
 
-    private sealed class Parts : IJoinedAllocationFinder, IJoinedValueUseFinder, IPathEndFinder, IPathLocalFinder, IPathCopier
+    private sealed class Parts : IJoinedAllocationFinder, IJoinedValueUseFinder, IPathEndFinder, IPathLocalFinder, IPathCopier, IMethodRewriteRule
     {
         public ImmutableArray<JoinedAllocation> Joins { get; set; } = [];
 
@@ -101,6 +103,13 @@ public sealed class ObjectPathSplitterTests
         {
             Steps.Add($"copy {allocation.Join} {end} {string.Join(',', own)}");
             return Body(new CilBuilder().Return());
+        }
+
+        public CilMethodBody Rewrite(CilMethodBody body)
+        {
+            Steps.Add("layout");
+            Assert.Equal("Return", Show(body));
+            return Body(new CilBuilder().Op(CilOperation.Nop).Return());
         }
     }
 }

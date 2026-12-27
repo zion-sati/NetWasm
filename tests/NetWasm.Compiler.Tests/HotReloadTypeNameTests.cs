@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Tests;
 
 // A program reads the names of its types from a file once, as it starts or at the first name it reads. The types an edit adds
 // are not in it, and read as after a fresh start all the same.
-public sealed class HotReloadTypeNameTests
+public sealed class HotReloadTypeNameTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadTypeNames";
     private static readonly string Known = "\"\"";
@@ -103,8 +103,8 @@ public sealed class HotReloadTypeNameTests
             """;
     }
 
-    private static int[] Run(TestAssets assets, WasmTarget target, ModuleCompilationResult program, byte[][] patches) =>
-        LinkedHotReloadProgram.Run(assets.Directory, target, program, patches, 3, $"{Program}.wasm.type-symbols");
+    private int[] Run(TestAssets assets, WasmTarget target, ModuleCompilationResult program, byte[][] patches) =>
+        programs.Run(assets.Directory, target, program, patches, 3, $"{Program}.wasm.type-symbols");
 
     private static int Hash(string text) => text.Aggregate(7, static (hash, character) => unchecked(hash * 31 + character) & 0xFFFFFF);
 
@@ -129,12 +129,12 @@ public sealed class HotReloadTypeNameTests
         }
         """;
 
-    private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
         return services.GetRequiredService<INetWasmModuleCompiler>().Compile(new(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib],
             "EntryPoint", "Run", [new("run", "EntryPoint", "Run")], Target: target, Optimization: FinalWasmOptimization.O0, EmitTypeNames: true,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"), WitWorld: "netwasm:platform/platform@1.0.0")
-        { HotReloadAssemblies = [Program], IntermediateOutputPath = Program, CompiledUnits = true });
+        { HotReloadAssemblies = [Program], Collector = programs.Collector, IntermediateOutputPath = Program, CompiledUnits = true });
     }
 }

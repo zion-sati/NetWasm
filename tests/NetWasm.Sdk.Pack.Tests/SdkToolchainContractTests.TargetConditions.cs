@@ -92,6 +92,25 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal("$(NetWasmSiteMap).request", (string?)Assert.Single(take.Elements()).Attribute("Files"));
     }
 
+    // A module under dotnet watch may lack the last edits. The server that holds its requests is found before the compiler is
+    // told so, and nothing leaves the machine from it.
+    [Fact]
+    public void AModuleThatLacksEditsIsNeitherPublishedNorPacked()
+    {
+        var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
+        XElement Find(string name) => Assert.Single(targets.Elements(), element => (string?)element.Attribute("Name") == name);
+
+        var require = Find("_NetWasmRequireWholeModule");
+        Assert.Equal("PrepareForPublish;GenerateNuspec", (string?)require.Attribute("BeforeTargets"));
+        var error = Assert.Single(require.Elements());
+        Assert.Equal("Exists('$(NetWasmOutputPath).load.wasm')", (string?)error.Attribute("Condition"));
+        Assert.Contains("Run dotnet build first", (string?)error.Attribute("Text"), StringComparison.Ordinal);
+
+        var find = Find("_NetWasmFindLoadPatchServer");
+        Assert.Equal("_NetWasmDecideLoadPatch", (string?)find.Attribute("BeforeTargets"));
+        Assert.Contains("'$(_NetWasmPlacedWorker)' != 'true'", (string?)find.Attribute("Condition"), StringComparison.Ordinal);
+    }
+
     // An archive decides what the calls into it are compiled for, so a build after its change alone compiles again.
     [Fact]
     public void ANativeLibraryThatChangesCompilesAgain()

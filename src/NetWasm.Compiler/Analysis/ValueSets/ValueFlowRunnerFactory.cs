@@ -33,7 +33,7 @@ internal static class ValueFlowRunnerFactory
                 InitializedFieldFinderFactory.Create(new StackEffectResolver(calls), calls, fields, chains)),
             new ValueFlowEngineFactory(
                 new ValueFlowSummarizerFactory(calls, new ValueFieldReader(fields, typeIdentities), arguments, typeOperands, siteKeys, delegates,
-                    new LaterAnsweredQueryClassifier(programFacts), intrinsics, typeDefinitions, variableAllowance),
+                    new LaterAnsweredQueryClassifier(programFacts), intrinsics, typeDefinitions, runningBodies, variableAllowance),
                 new MakeableTypeFinder(calls), typeDefinitions, arguments, intrinsics, runningBodies,
                 new EntryCalledMethodClassifier(new StartupPreflightClassifier(typeRepository), typeRepository)));
     }

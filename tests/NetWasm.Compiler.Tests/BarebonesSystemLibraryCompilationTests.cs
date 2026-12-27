@@ -132,4 +132,41 @@ public sealed class BarebonesSystemLibraryCompilationTests
             "-1", $"{int.MinValue}", $"{int.MaxValue - 1}"], run.Results);
         Assert.Empty(run.Imports);
     }
+
+    // A command for any engine with WASI Preview 1: it exports _start and writes through WASI itself.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, 1000)]
+    [InlineData(FinalWasmOptimization.O3, 270)]
+    [InlineData(FinalWasmOptimization.Oz, 245)]
+    public void AProgramPrintsThroughWasi(FinalWasmOptimization optimization, int most)
+    {
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
+            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var compiled = BarebonesModule.Compile(assets.CompileSourceWithoutCoreLib("BarebonesConsole", """
+            using System.Runtime.InteropServices;
+
+            public static unsafe class Program
+            {
+                private struct Buffer { public byte* Data; public int Length; }
+
+                [DllImport("wasi_snapshot_preview1", EntryPoint = "fd_write"), WasmImportLinkage]
+                private static extern int Write(int file, Buffer* buffers, int count, int* written);
+
+                [UnmanagedCallersOnly(EntryPoint = "_start")]
+                public static void Start()
+                {
+                    byte* text = stackalloc byte[] { (byte)'4', (byte)'2', (byte)'\n' };
+                    Buffer buffer;
+                    buffer.Data = text;
+                    buffer.Length = 3;
+                    int written;
+                    Write(1, &buffer, 1, &written);
+                }
+            }
+            """, library), [library], optimization);
+
+        Assert.Equal("42\n", BarebonesModule.RunCommandInWasmtime(compiled, assets.Directory));
+        Assert.InRange(compiled.ApplicationModule.Length, 1, most);
+    }
 }

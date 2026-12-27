@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.MethodLookups;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Keeping;
@@ -22,6 +23,7 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Pipeline.KeptPrograms;
+using NetWasm.Compiler.StackTraces;
 
 namespace NetWasm.Compiler.Pipeline;
 
@@ -128,8 +130,9 @@ internal static class PipelineServiceCollectionExtensions
             StackTraceMethodClassifier>();
         services.TryAddSingleton<IEditedSymbolPlanner, EditedSymbolPlanner>();
         services.TryAddSingleton<IMovedLineNamer, MovedLineNamer>();
-        services.AddSingleton<ISymbolNumbererSelector>(static provider => new SymbolNumbererSelector(new FullCompileSymbolNumberer(),
-            new AppendingSymbolNumberer(provider.GetRequiredService<ISymbolSidecarReader>(), provider.GetRequiredService<IEditedSymbolPlanner>(),
+        services.AddSingleton<ISymbolNumbererSelector>(static provider => new SymbolNumbererSelector(
+            new FullCompileSymbolNumberer(provider.GetRequiredService<IStackTraceSourceLocationReader>()),
+            new AppendingSymbolNumberer(provider.GetRequiredService<IStackTraceSourceLocationReader>(), provider.GetRequiredService<ISymbolSidecarReader>(), provider.GetRequiredService<IEditedSymbolPlanner>(),
                 provider.GetRequiredService<IMovedLineNamer>(),
                 provider.GetRequiredService<IStackTraceMethodClassifier>())));
         services.AddSingleton<IPatchTypeNamePlanner, PatchTypeNamePlanner>();
@@ -148,7 +151,7 @@ internal static class PipelineServiceCollectionExtensions
         });
         services.AddSingleton<IAppendableMethodClassifier, AppendableMethodClassifier>();
         services.AddSingleton<IMissingMethodFinder, MissingMethodFinder>();
-        services.AddSingleton<IAddedMethodObstacleFinder>(static _ => new AddedMethodObstacleFinder(MethodLookupReferenceFinderFactory.Create()));
+        services.AddSingleton<IAddedMethodObstacleFinder>(static _ => new AddedMethodObstacleFinder(NamedMethodLookupFinderFactory.Create()));
         services.AddSingleton<NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ISharedVirtualDispatchPolicyFactory,
             NetWasm.Compiler.Wasm.Emission.Instructions.Calls.SharedVirtualDispatchPolicyFactory>();
         services.AddSingleton<IWrittenDispatchPlanner, WrittenDispatchPlanner>();
@@ -162,6 +165,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IRunningRegistrationPlanner>(static _ => new RunningRegistrationPlanner(
             NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog()));
         services.AddSingleton<IRunningPatchPlanner, RunningPatchPlanner>();
+        services.AddSingleton<IBaseModuleChangeCollector, BaseModuleChangeCollector>();
+        services.AddSingleton<IServedPatchPlanner, ServedPatchPlanner>();
         services.AddSingleton<IStaticImageReader>(static _ => StaticImageReaderFactory.Create());
         services.AddSingleton<IRunningDataComparer, RunningDataComparer>();
         services.AddSingleton<IRunningModuleWriter>(static _ => RunningModuleWriterFactory.Create());
@@ -303,6 +308,7 @@ internal static class PipelineServiceCollectionExtensions
             new FunctionLimitRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>()),
             FunctionSlotWriterFactory.Create(),
             new PatchBuilder(PatchModuleWriterFactory.Create()),
+            new LoadPatchBuilder(provider.GetRequiredService<IStaticImageReader>(), PatchModuleWriterFactory.Create()),
             HotReloadBuildWriterFactory.Create()));
         services.AddSingleton<NetWasmCompilationPipeline>();
         return services;

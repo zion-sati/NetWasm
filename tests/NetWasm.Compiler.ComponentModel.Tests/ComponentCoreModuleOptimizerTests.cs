@@ -6,6 +6,7 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ComponentModel.SimilarFunctions;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ComponentModel.Tests;
@@ -74,37 +75,38 @@ public sealed class ComponentCoreModuleOptimizerTests
         Assert.Equal(["input", "-O3", "--converge", "--remove-unused-module-elements"], stages.Arguments.Take(4));
     }
 
-    // Merging needs Binaryen's GC feature for typed function references; Oz's passes merge already, the other presets
-    // are asked to, and the output is validated with function references.
+    // The merge reads what wasm-opt wrote, and every other edit of the final code runs on the merged module.
     [Theory]
-    [InlineData(FinalWasmOptimization.Oz, false)]
-    [InlineData(FinalWasmOptimization.O3, true)]
-    [InlineData(FinalWasmOptimization.Os, true)]
-    [InlineData(FinalWasmOptimization.O1, true)]
-    public void AProjectThatMergesSimilarFunctionsEnablesFunctionReferences(
-        FinalWasmOptimization optimization, bool askedForTheMerge)
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Os)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void SimilarFunctionsAreMergedFirstAfterThePasses(FinalWasmOptimization optimization)
+    {
+        var merged = new RecordingStages();
+        var separate = new RecordingStages();
+
+        Create(merged).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization, mergeSimilarFunctions: true,
+            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
+        Create(separate).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization);
+
+        Assert.Equal(["exists", "optimize", "cleanup", "merge", "order", .. SplitAt(optimization), "validate"], merged.Calls);
+        Assert.Equal(("output", "output"), merged.SimilarFunctions);
+        // wasm-opt runs as it does without the merge.
+        Assert.Equal(separate.Arguments, merged.Arguments);
+        Assert.DoesNotContain("merge", separate.Calls);
+    }
+
+    // A debug build's line table says which method each instruction is from, which a shared body has no answer for.
+    [Fact]
+    public void AModuleThatKeepsItsNamesKeepsItsFunctions()
     {
         var stages = new RecordingStages();
 
         Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, optimization, mergeSimilarFunctions: true);
+            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz, keepNames: true, mergeSimilarFunctions: true);
 
-        Assert.Contains("--enable-gc", stages.Arguments);
-        Assert.Equal(askedForTheMerge, stages.Arguments.Contains("--merge-similar-functions"));
-        Assert.Equal(["--output", "output"], stages.Arguments.TakeLast(2));
-        Assert.True(stages.FunctionReferences);
-    }
-
-    [Fact]
-    public void AProjectThatDoesNotMergeKeepsFunctionReferencesOut()
-    {
-        var stages = new RecordingStages();
-
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz);
-
-        Assert.DoesNotContain("--enable-gc", stages.Arguments);
-        Assert.DoesNotContain("--merge-similar-functions", stages.Arguments);
-        Assert.False(stages.FunctionReferences);
+        Assert.DoesNotContain("merge", stages.Calls);
     }
 
     // wasm-opt reads relaxed SIMD only with its feature on, and the output is validated with it.
@@ -147,7 +149,6 @@ public sealed class ComponentCoreModuleOptimizerTests
             "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O0, mergeSimilarFunctions: true);
 
         Assert.Equal(["exists", "validate", "cleanup"], stages.Calls);
-        Assert.False(stages.FunctionReferences);
     }
 
     // A Debug build that is optimized keeps its name section: wasm-opt writes names with --debuginfo and drops them
@@ -492,20 +493,21 @@ public sealed class ComponentCoreModuleOptimizerTests
     public void ConstructorRejectsMissingCapabilities()
     {
         var stages = new RecordingStages();
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(null!, stages, stages, stages, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, null!, stages, stages, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, null!, stages, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, null!, stages, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, null!, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, null!, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, null!, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, null!));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(null!, stages, stages, stages, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, null!, stages, stages, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, null!, stages, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, null!, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, null!, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, null!, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, null!, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, null!, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, stages, null!));
         Assert.Empty(stages.Calls);
     }
 
     private static IComponentCoreModuleOptimizer Create(RecordingStages stages) =>
         Assert.IsAssignableFrom<IComponentCoreModuleOptimizer>(
-            new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, stages));
+            new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages, stages, stages, stages));
 
     // Only the presets that shrink join checks, so only after them is there anything to split.
     private static string[] SplitAt(FinalWasmOptimization optimization) =>
@@ -513,13 +515,15 @@ public sealed class ComponentCoreModuleOptimizerTests
 
     private sealed class RecordingStages : IBinaryenToolRunner, IFileExistence,
         IWasmCoreModuleValidator, IWasmCoreModuleInlineAnnotationEditor, IWasmCoreModuleLoopBranchLayoutEditor,
-        IWasmCoreModuleCommutativeOperandOrderEditor, IWasmCoreModuleHeldValueEditor, IWasmCoreModuleTrapBranchSplitEditor
+        IWasmCoreModuleCommutativeOperandOrderEditor, IWasmCoreModuleHeldValueEditor, IWasmCoreModuleTrapBranchSplitEditor,
+        IWasmCoreModuleSimilarFunctionEditor
     {
         public Exception? LayoutFailure { get; init; }
         public (string, string)? Layout { get; private set; }
         public (string, string)? OperandOrder { get; private set; }
         public (string, string, bool)? HeldValues { get; private set; }
         public (string, string)? TrapBranchSplit { get; private set; }
+        public (string, string)? SimilarFunctions { get; private set; }
 
         public List<string> Calls { get; } = [];
         public bool Exists { get; init; } = true;
@@ -529,7 +533,6 @@ public sealed class ComponentCoreModuleOptimizerTests
         public string? InspectedPath { get; private set; }
         public string? ValidationPath { get; private set; }
         public ComponentTarget? ValidationTarget { get; private set; }
-        public bool FunctionReferences { get; private set; }
         public bool RelaxedSimd { get; private set; }
         public bool EveryValidationRelaxed { get; private set; } = true;
         public (string, string)? AnnotationCleanup { get; private set; }
@@ -550,14 +553,13 @@ public sealed class ComponentCoreModuleOptimizerTests
             return Result;
         }
 
-        public void Validate(string path, ComponentTarget target, bool functionReferences = false, bool relaxedSimd = false)
+        public void Validate(string path, ComponentTarget target, bool relaxedSimd = false)
         {
             Calls.Add("validate");
             RelaxedSimd = relaxedSimd;
             EveryValidationRelaxed &= relaxedSimd;
             ValidationPath = path;
             ValidationTarget = target;
-            FunctionReferences = functionReferences;
             if (ValidationFailure is not null) throw ValidationFailure;
         }
 
@@ -588,6 +590,13 @@ public sealed class ComponentCoreModuleOptimizerTests
         {
             Calls.Add("hold");
             HeldValues = (inputPath, outputPath, keepsTraps);
+            return 1;
+        }
+
+        int IWasmCoreModuleSimilarFunctionEditor.Merge(string inputPath, string outputPath)
+        {
+            Calls.Add("merge");
+            SimilarFunctions = (inputPath, outputPath);
             return 1;
         }
 

@@ -50,6 +50,11 @@ public sealed record ModuleCompilationResult(
     // what changed (PatchModuleWriter); null where the program has to start again.
     public byte[]? Patch { get; init; }
 
+    // In a hot-reload build, what a program that starts from the whole module there is (CompilerOptions.HotReloadBase) needs to be
+    // this one; null where this module is needed whole. The application module then calls no function through its table, which
+    // only a module that runs needs.
+    public HotReloadLoadPatch? LoadPatch { get; init; }
+
     // In a hot-reload build, why a program running the last compile's module has to start again; null where it takes the
     // patch, and where there is no last compile.
     public string? RestartReason { get; init; }
@@ -63,6 +68,8 @@ public sealed record ModuleCompilationResult(
     internal PatchLedger? PatchLedger { get; init; }
 
     internal PatchContent? PatchContent { get; init; }
+
+    internal BaseModuleChanges? BaseChanges { get; init; }
 
     // The lazily loaded pieces code splitting cut from the application module, by number
     // (docs/code-splitting.md); empty without code splitting.
@@ -84,6 +91,7 @@ public sealed record ModuleCompilationResult(
             SlottedFunctions = result.SlottedFunctions,
             PatchLedger = result.PatchLedger,
             PatchContent = result.PatchContent,
+            BaseChanges = result.BaseChanges,
             EntryPointToken = entry?.Key.MetadataToken,
             // An asynchronous Main is a callback-lifted wasi:cli/run.
             SynchronousEntry = entry is null ||

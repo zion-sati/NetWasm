@@ -247,7 +247,8 @@ internal sealed class ManagedMethodOptimizerFactory(
             new LiveInstructionMarker(effectClassifiers, slotAccesses, new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues);
         var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder());
-        var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers);
+        var quiet = new NonThrowingInstructionClassifier();
+        var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet);
         return new ManagedMethodOptimizationPipeline(
             Fusion.FusionRoundsFactory.Create(
                 new InliningRounds(
@@ -283,10 +284,11 @@ internal sealed class ManagedMethodOptimizerFactory(
                 constantGetters,
                 [.. heldDelegates ?? [], unusedValues],
                 settings.LocalStateThreadingGrowth is { } stateGrowth
-                    ? Fusion.FusedBodyRulesFactory.Create(graphBuilder, dominance, calledMethods, unusedValues, emptyFinallies, stateGrowth)
-                    : [],
+                    ? Fusion.FusedBodyRulesFactory.Create(graphBuilder, stackValidator, dominance, calledMethods, unusedValues, emptyFinallies, quiet, stateGrowth)
+                    : [[]],
                 addressFolder,
-                settings.ObjectFusionBudget),
+                settings.ObjectFusionBudget,
+                settings.ObjectFusionTrialBudget),
             new MethodSpecializer(
             [
                 new ConstantCallFoldingRule(
@@ -411,11 +413,12 @@ internal sealed class ManagedMethodOptimizerFactory(
                 ], new ThreeWayTests.ThreeWayTestReader(), new ThreeWayTests.ThreeWayTestDecider(comparisons)),
                 new MethodRewriteSequence(
                 [
-                    .. settings.LocalStateThreadingGrowth is { } growth
-                        ? [StateThreading.LocalStateThreaderFactory.Create(graphBuilder, dominance, calledMethods, growth)]
-                        : Array.Empty<IMethodRewriteRule>(),
                     new BranchValueThreader(graphBuilder, stackValidator, dominance,
                         new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
+                    .. settings.LocalStateThreadingGrowth is { } growth
+                        ? [StateThreading.LocalStateThreaderFactory.Create(graphBuilder, dominance, calledMethods, growth,
+                            new StateThreading.HandledLocalFinder(new StateThreading.HandlerCodeReader()))]
+                        : Array.Empty<IMethodRewriteRule>(),
                     new RepeatedTestRewriter(graphBuilder, stackValidator, new BlockTestReader(new BranchOrderReader()), new TestImplication(),
                         writtenSlots, new AddressTakenVariableFinder()),
                 ]),

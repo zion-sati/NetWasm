@@ -9,7 +9,9 @@ using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -33,6 +35,9 @@ internal static class SymbolNumberingFixtures
     public static readonly EntityKey New = new(App, 0x06000009);
     public static readonly EntityKey Hidden = new(App, 0x0600000A);
 
+    // A method of the library an edit is the first to call.
+    public static readonly EntityKey Called = new(Lib, 0x06000002);
+
     // A line of a.cs at each offset; 0 for none.
     public static ImmutableArray<WasmSourceLocation> Lines(params (int Offset, int Line)[] lines) =>
         [.. lines.Select(line => line.Line == 0 ? new WasmSourceLocation(line.Offset, null, 0) : new(line.Offset, "a.cs", line.Line))];
@@ -40,6 +45,12 @@ internal static class SymbolNumberingFixtures
     public static ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> Sources(
         params (EntityKey Method, ImmutableArray<WasmSourceLocation> Lines)[] methods) =>
         methods.ToImmutableDictionary(method => method.Method, method => method.Lines);
+
+    // The sources' debug files: one for each assembly, whose methods' lines only who asks for it has.
+    public static IStackTraceSourceLocationReader Debugged(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources) =>
+        EmissionFixtures.Fake<IStackTraceSourceLocationReader>((_, arguments) => arguments is [_, _, IReadOnlySet<string> assemblies]
+            ? sources.Where(method => assemblies.Contains(method.Key.Assembly.Name)).ToImmutableDictionary()
+            : sources);
 
     public static StackTraceSymbolTable Table(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources) =>
         StackTraceSymbolTable.Build([(A, "A"), (B, "B"), (L, "L")], [new("G<int>", Generic, "G")], sources);
@@ -73,14 +84,14 @@ internal static class SymbolNumberingFixtures
     public static CutoffFinding<EarlyCutoffStackTraces> Number(ISymbolNumberer numberer, SymbolNumberingRequest request) =>
         numberer.Number(request, new Methods(), new Names());
 
-    public static SymbolNumberingRequest Request(KeptCompilation kept, ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources,
-        params EntityKey[] edited) => new(kept, sources, edited,
+    public static SymbolNumberingRequest Request(KeptCompilation kept, params EntityKey[] edited) =>
+        new(kept, EmissionFixtures.Snapshot, EmissionFixtures.Options, edited,
         new([new("App", AssemblyInputChange.BodiesChanged, []), new("Lib", AssemblyInputChange.Unchanged, [])], 0));
 
     private sealed class Methods : IMethodRepository
     {
         public MethodDefinitionModel GetMethod(EntityKey key) => new(key, new EntityKey(key.Assembly, 0x02000001),
-            key == A ? "A" : key == B ? "B" : key == New ? "New" : key == Generic ? "G" : "L", true, MethodSignatureModel.Create(CliValueKind.Void), 0)
+            key == A ? "A" : key == B ? "B" : key == New ? "New" : key == Called ? "Called" : key == Generic ? "G" : "L", true, MethodSignatureModel.Create(CliValueKind.Void), 0)
         { IsStackTraceHidden = key == Hidden };
     }
 

@@ -16,8 +16,9 @@ using static Fusion.ShownBodies;
 public sealed class BlockLayoutTests
 {
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
-    private static readonly BlockOrderPlanner Planner =
+    private static readonly BlockOrderPlanner Orders =
         new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new LoopNestForestBuilder());
+    private static readonly RegionBlockOrderPlanner Planner = new(Orders, new RegionSpanFinder());
     private static readonly OrderedBlockWriter Writer = new(new BranchInverter());
 
     private static CilMethodBody Body(IntegerCode code) => code.Body([CliValueKind.I4, CliValueKind.I4]) with { InitializesLocals = true };
@@ -160,6 +161,164 @@ public sealed class BlockLayoutTests
         Assert.Equal("LoadInt32 Return", LaidOut(new IntegerCode().Go(CilOperation.Branch, "end").Ld(1).Op(CilOperation.Return)
             .Label("end").Ld(2).Op(CilOperation.Return)));
 
+    private static CilExceptionRegion Region(CilExceptionRegionKind kind, IntegerCode code, string start, string handler, string? end) =>
+        new(kind, code[start], code[handler] - code[start], code[handler], (end is null ? code.Count : code[end]) - code[handler], null, null);
+
+    // The loop beside a protected block is put in order, and the block with its handlers stays in one piece after the code
+    // it is entered from, wherever the plan has its pieces.
+    [Fact]
+    public void AProtectedBlockStaysInOnePiece()
+    {
+        var code = new IntegerCode().Go(CilOperation.Branch, "before");
+        Step(code.Label("step")).Go(CilOperation.Branch, "test");
+        code.Label("out").Load(1).Op(CilOperation.Return);
+        code.Label("before").Op(CilOperation.Nop).Label("try").Go(CilOperation.Branch, "last")
+            .Label("first").Ld(5).Store(1).Go(CilOperation.Leave, "test").Label("last").Go(CilOperation.Branch, "first")
+            .Label("finally").Ld(1).Store(0).Op(CilOperation.EndFinally);
+        Sum(code.Label("body")).Go(CilOperation.Branch, "step");
+        code.Label("test").Load(0).Arg(0).Go(CilOperation.BranchIfLessThanSigned, "body").Go(CilOperation.Branch, "out");
+        var body = code.Body([CliValueKind.I4, CliValueKind.I4], static code => [Region(CilExceptionRegionKind.Finally, code, "try", "finally", "body")]) with
+        {
+            InitializesLocals = true,
+        };
+        IntegerCode.Validate(body);
+
+        var laid = new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(body);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("Nop Nop Branch->6 LoadInt32 StoreLocal:1 Leave->18 Branch->3 LoadInt32 StoreLocal:0 EndFinally " +
+            $"{SumAndStep} LoadLocal:0 LoadArgument:0 BranchIfLessThanSigned->10 Nop LoadLocal:1 Return", Show(laid));
+        Assert.Equal([new(CilExceptionRegionKind.Finally, 2, 5, 7, 3, null, null)], laid.ExceptionRegions);
+    }
+
+    // The outermost regions with what is in them, each with the block before it and its handler.
+    [Fact]
+    public void EachOutermostRegionIsAPiece()
+    {
+        var body = new IntegerCode().Op(CilOperation.Nop)
+            .Label("outer").Op(CilOperation.Nop).Label("inner").Go(CilOperation.Leave, "after")
+            .Label("inner fault").Op(CilOperation.EndFinally).Label("after").Go(CilOperation.Leave, "next")
+            .Label("outer finally").Op(CilOperation.EndFinally)
+            .Label("next").Op(CilOperation.Nop).Label("beside").Go(CilOperation.Leave, "apart")
+            .Label("beside finally").Op(CilOperation.EndFinally)
+            .Label("apart").Arg(0).Go(CilOperation.BranchIfTrue, "far").Label("far").Op(CilOperation.Nop)
+            .Label("last").Go(CilOperation.Leave, "end").Label("end").Ld(1).Op(CilOperation.Return)
+            .Label("last finally").Op(CilOperation.EndFinally)
+            .Body(regions: static code =>
+            [
+                Region(CilExceptionRegionKind.Fault, code, "inner", "inner fault", "after"),
+                Region(CilExceptionRegionKind.Finally, code, "outer", "outer finally", "next"),
+                Region(CilExceptionRegionKind.Finally, code, "beside", "beside finally", "apart"),
+                Region(CilExceptionRegionKind.Finally, code, "last", "last finally", null) with { TryLength = 1 },
+            ]);
+        var graph = Graphs.Build(body);
+
+        Assert.Equal([new(0, 5), new(6, 8), new(10, graph.Blocks.Length - 1)], new RegionSpanFinder().Find(graph).AsEnumerable());
+    }
+
+    // A region no code reaches has no place in the order, and goes.
+    [Fact]
+    public void ARegionNothingReachesGoes()
+    {
+        var body = new IntegerCode().Go(CilOperation.Branch, "end").Label("try").Go(CilOperation.Leave, "end")
+            .Label("finally").Op(CilOperation.EndFinally).Label("end").Ld(2).Op(CilOperation.Return)
+            .Body(regions: static code => [Region(CilExceptionRegionKind.Finally, code, "try", "finally", "end")]);
+        var graph = Graphs.Build(body);
+
+        var written = Writer.Write(graph, [0, 3]);
+
+        Assert.Empty(written.ExceptionRegions);
+        Assert.Equal("Nop LoadInt32 Return", Show(written));
+    }
+
+    // A handler that leaves to the block right after it ends there, also where another block follows it now.
+    [Fact]
+    public void ALeaveToTheNextBlockDoesNotRunOnIntoIt()
+    {
+        EntityKey caught = new(new AssemblyIdentity("fixture"), 0x02000001);
+        var body = new IntegerCode().Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "after")
+            .Label("catch").Op(CilOperation.Pop).Go(CilOperation.Leave, "after")
+            .Label("after").Arg(0).Go(CilOperation.BranchIfTrue, "end").Ld(1).Op(CilOperation.Return)
+            .Label("end").Ld(2).Op(CilOperation.Return)
+            .Body(regions: code => [Region(CilExceptionRegionKind.Catch, code, "try", "catch", "after") with { CatchType = caught }]);
+
+        var laid = Writer.Write(Graphs.Build(body), [0, 1, 2, 4, 3, 5]);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("Nop Leave->6 Pop Leave->6 LoadInt32 Return LoadArgument:0 BranchIfFalse->4 LoadInt32 Return", Show(laid));
+        Assert.Equal([new(CilExceptionRegionKind.Catch, 1, 1, 2, 2, caught, null)], laid.ExceptionRegions);
+    }
+
+    // A protected block and a handler that end in code nothing reaches, which goes on to more of it, end before that code.
+    [Fact]
+    public void ARegionsDeadCodeGoes()
+    {
+        var body = new IntegerCode().Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "end").Label("dead").Go(CilOperation.Leave, "gone")
+            .Label("finally").Ld(1).Store(0).Op(CilOperation.EndFinally).Label("dead too").Go(CilOperation.Branch, "dead too")
+            .Label("end").Ld(2).Op(CilOperation.Return).Label("gone").Go(CilOperation.Branch, "dead end").Label("dead end").Ld(3).Op(CilOperation.Return)
+            .Body([CliValueKind.I4], static code => [Region(CilExceptionRegionKind.Finally, code, "try", "finally", "end")]) with
+        { InitializesLocals = true };
+        IntegerCode.Validate(body);
+
+        var laid = new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(body);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("Nop Leave->5 LoadInt32 StoreLocal:0 EndFinally LoadInt32 Return", Show(laid));
+        Assert.Equal([new(CilExceptionRegionKind.Finally, 1, 1, 2, 3, null, null)], laid.ExceptionRegions);
+    }
+
+    // What runs after a handler alone has a place too.
+    [Fact]
+    public void CodeOnlyAHandlerLeadsToStays()
+    {
+        EntityKey caught = new(new AssemblyIdentity("fixture"), 0x02000001);
+        var body = new IntegerCode().Op(CilOperation.Nop).Label("try").Ld(6).Arg(0).Op(CilOperation.Divide).Store(0).Go(CilOperation.Leave, "end")
+            .Label("catch").Op(CilOperation.Pop).Go(CilOperation.Leave, "after").Label("after").Ld(100).Store(0).Go(CilOperation.Branch, "end")
+            .Label("end").Load(0).Op(CilOperation.Return)
+            .Body([CliValueKind.I4], code => [Region(CilExceptionRegionKind.Catch, code, "try", "catch", "after") with { CatchType = caught }]) with
+        { InitializesLocals = true };
+        IntegerCode.Validate(body);
+
+        var laid = new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(body);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal((3, 100), (IntegerCode.Run(laid, 2, 0, 0), IntegerCode.Run(laid, 0, 0, 0)));
+        Assert.Equal(body.Instructions.Count(static instruction => instruction.Operation == CilOperation.Leave),
+            laid.Instructions.Count(static instruction => instruction.Operation == CilOperation.Leave));
+    }
+
+    // Nothing in this protected block throws, and the graph has no way from a filter to its handler.
+    [Fact]
+    public void CodeAfterAFiltersHandlerStays()
+    {
+        var body = new IntegerCode().Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "end")
+            .Label("filter").Op(CilOperation.Pop).Ld(1).Op(CilOperation.EndFilter).Label("handler").Op(CilOperation.Pop).Go(CilOperation.Leave, "after")
+            .Label("end").Ld(1).Op(CilOperation.Return).Label("after").Ld(2).Op(CilOperation.Return)
+            .Body(regions: static code => [Region(CilExceptionRegionKind.Filter, code, "try", "handler", "end") with { TryLength = 1, FilterOffset = code["filter"] }]);
+
+        var laid = new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(body);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("Nop Leave->7 Pop LoadInt32 EndFilter Pop Leave->9 LoadInt32 Return LoadInt32 Return", Show(laid));
+    }
+
+    // An exception filter moves with its region.
+    [Fact]
+    public void AnExceptionFilterKeepsItsPlace()
+    {
+        var body = new IntegerCode().Op(CilOperation.Nop).Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "after")
+            .Label("filter").Op(CilOperation.Pop).Ld(1).Op(CilOperation.EndFilter)
+            .Label("handler").Op(CilOperation.Pop).Go(CilOperation.Leave, "after").Label("after").Ld(1).Op(CilOperation.Return)
+            .Body(regions: static code => [Region(CilExceptionRegionKind.Filter, code, "try", "handler", "after") with { TryLength = 1, FilterOffset = code["filter"] }]);
+        var graph = Graphs.Build(body);
+
+        var laid = Writer.Write(graph, [.. graph.Blocks.Select(static block => block.Index)]);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("Nop Leave->7 Pop LoadInt32 EndFilter Pop Leave->7 LoadInt32 Return", Show(laid));
+        Assert.Equal([new(CilExceptionRegionKind.Filter, 1, 1, 5, 2, null, 2)], laid.ExceptionRegions);
+    }
+
     // Two ways into one cycle.
     private static IntegerCode Irreducible() => new IntegerCode().Arg(0).Go(CilOperation.BranchIfTrue, "second")
         .Label("first").Load(0).Ld(1).Op(CilOperation.Add).Store(0).Label("second").Load(0).Arg(1)
@@ -167,7 +326,6 @@ public sealed class BlockLayoutTests
 
     [Theory]
     [InlineData("irreducible")]
-    [InlineData("protected")]
     [InlineData("bounds proof")]
     [InlineData("check proof")]
     public void ABodyThatCannotMoveStaysAsItIs(string why)
@@ -176,7 +334,6 @@ public sealed class BlockLayoutTests
         var body = why switch
         {
             "irreducible" => Body(Irreducible()),
-            "protected" => plain with { ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 1, 1, 1, null, null)] },
             "bounds proof" => plain with { ArrayBoundsProof = new(plain.Instructions, plain.Locals, plain.LocalSignatureTypes, []) },
             _ => plain with { IntegerCheckProof = new(plain.Instructions, [], []) },
         };
@@ -211,7 +368,11 @@ public sealed class BlockLayoutTests
         Assert.Throws<ArgumentNullException>(() => new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(null!));
         Assert.Throws<ArgumentNullException>(() => new BlockOrderPlanner(null!, new LoopNestForestBuilder()));
         Assert.Throws<ArgumentNullException>(() => new BlockOrderPlanner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), null!));
+        Assert.Throws<ArgumentNullException>(() => Orders.Plan(null!));
+        Assert.Throws<ArgumentNullException>(() => new RegionBlockOrderPlanner(null!, new RegionSpanFinder()));
+        Assert.Throws<ArgumentNullException>(() => new RegionBlockOrderPlanner(Orders, null!));
         Assert.Throws<ArgumentNullException>(() => Planner.Plan(null!));
+        Assert.Throws<ArgumentNullException>(() => new RegionSpanFinder().Find(null!));
         Assert.Throws<ArgumentNullException>(() => new OrderedBlockWriter(null!));
         Assert.Throws<ArgumentNullException>(() => Writer.Write(null!, []));
     }

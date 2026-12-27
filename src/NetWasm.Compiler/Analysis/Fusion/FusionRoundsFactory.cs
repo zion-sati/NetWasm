@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Linq;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.BlockLayout;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
@@ -19,7 +21,8 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 
 internal static class FusionRoundsFactory
 {
-    // The rounds with fusions after them, each within the budget of instructions, or the rounds alone where it is zero.
+    // The rounds with fusions after them, each within the budget of instructions, or the rounds alone where it is zero. The
+    // trial budget is what one may bring in while what it leaves is worked out.
     public static IInliningRounds Create(
         IInliningRounds rounds,
         IManagedMethodInliner inliner,
@@ -41,10 +44,11 @@ internal static class FusionRoundsFactory
         IConstantGetterReader getters,
         // Rules for what a method knows of the values an object held, once they are its own.
         IMethodRewriteRule[] heldValues,
-        // Rules for a method whose objects are replaced (FusedBodyRulesFactory).
-        IMethodRewriteRule[] fusedBodies,
+        // Sets of rules for a method whose objects are replaced, the preferred one first (FusedBodyRulesFactory).
+        IMethodRewriteRule[][] fusedBodies,
         ILocalAddressDereferenceFolder addressFolder,
-        int budget)
+        int budget,
+        int trialBudget)
     {
         if (budget == 0) return rounds;
         var fields = new AccessedFieldReader(fieldRepository);
@@ -54,13 +58,18 @@ internal static class FusionRoundsFactory
         var addresses = new FieldAddressUseReader(consumers, fields, calledMethods, keptAddresses, typeDefinitions);
         var methods = new ObjectReplacementMethodReader(graphs, stacks, new HandlerInstructionFinder());
         var uses = new LocalUseReader();
+        var constructions = new ReplaceableConstructionReader(calledMethods, finalizers, new ConstructorFieldStoreReader(methodBodies,
+            calledMethods, initializationTriggers, fields, new ReplaceableFieldClassifier(types), getters));
         IMethodRewriteRule[] arrangements =
         [
             new DuplicatedLoadRewriter(entries, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder()),
             new LocalCopyRewriter(entries, consumers, uses),
             new StackHeldLoadRewriter(entries, consumers, uses, graphs, stacks, new StackValueOriginAnalysis()),
-            new StackHeldReceiverRewriter(entries, consumers, uses, graphs, stacks, new StackValueOriginAnalysis(), fields),
+            new StackHeldObjectRewriter(entries, new StackHoldReader(new StackEffectResolver(calledMethods)), constructions, uses, graphs, stacks,
+                new StackValueOriginAnalysis(), new HeldObjectTakerReader(fields, calledMethods)),
             new HeldReferenceRewriter(graphs, dominance, entries, uses, new StoreReachDecider()),
+            new NullOrObjectLocalRewriter(new NullOrObjectLocalFinder(
+                new NullOrObjectLocalReader(entries, uses, constructions), graphs, dominance, new StoreReachDecider(), new ReachingStores(StoredSlots.LocalsAndTheirStart))),
         ];
         var classifier = new ObjectConsumerClassifier(calledMethods, dispatchTargets, fields, addresses);
         var nonNull = new NonNullBodyFlow(graphs, stacks, NonNullValueFlowFactory.Create(calledMethods, new StackEffectResolver(calledMethods)));
@@ -72,8 +81,6 @@ internal static class FusionRoundsFactory
             new ExactArgumentBodyReader(methodBodies, specializer, new MethodSpecializer([nullTests, droppedTypes, .. arrangements])),
             entries, methods, consumers, classifier);
         var summarizer = new ParameterUseSummarizer(argumentUses);
-        var constructions = new ReplaceableConstructionReader(calledMethods, finalizers, new ConstructorFieldStoreReader(methodBodies,
-            calledMethods, initializationTriggers, fields, new ReplaceableFieldClassifier(types), getters));
         var exposer = new MethodSpecializer(
         [
             new NewObjectLocalRewriter(entries, constructions),
@@ -85,7 +92,7 @@ internal static class FusionRoundsFactory
         ]);
         var counter = new ReplaceableObjectCounter(constructions);
         var exposing = new ObjectExposingRounds(rounds, exposer, graphs, stacks);
-        var fusions = new FusionRounds(
+        var step = new FusionStep(
             rounds,
             exposing,
             constructions,
@@ -100,8 +107,7 @@ internal static class FusionRoundsFactory
                     new ObjectPassageReader(consumers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer)),
                     new ObjectUseInterruptionDetector(),
                     ObjectFreshnessProverFactory.Create()),
-                new PlannedCallMeasurer(resolver, summarizer),
-                budget),
+                new PlannedCallMeasurer(resolver, summarizer)),
             new PlannedCallWriter(),
             inliner,
             graphs,
@@ -109,12 +115,13 @@ internal static class FusionRoundsFactory
             objects,
             new FusionGainDecider(counter),
             // A field cleared through its address is a store once it is a local's.
-            new MethodSpecializer(
+            new FusedBodyFinisher(fusedBodies.Select(rules => new MethodSpecializer(
             [
                 addressFolder,
                 new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
-                .. fusedBodies,
-            ]));
+                .. rules,
+            ])), new FusionSizeDecider(budget)));
+        var fusions = new FusionRounds(rounds, step, budget, trialBudget);
         return new ObjectFactoryRounds(
             fusions,
             new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, constructions), graphs, stacks,
@@ -126,6 +133,7 @@ internal static class FusionRoundsFactory
             new FactoryGainDecider(objects, counter),
             new SplitPathFusions(
                 fusions,
+                new FusionRounds(rounds, step, budget, budget),
                 exposing,
                 new ObjectPathSplitter(
                     graphs,
@@ -134,7 +142,8 @@ internal static class FusionRoundsFactory
                     new JoinedValueUseFinder(new StackEffectResolver(calledMethods), new ValueCarrierClassifier(calledMethods, typeDefinitions)),
                     new PathEndFinder(),
                     new PathLocalFinder(),
-                    new PathCopier()),
+                    new PathCopier(),
+                    BlockLayoutRewriterFactory.Create(graphs, dominance)),
                 graphs,
                 stacks));
     }

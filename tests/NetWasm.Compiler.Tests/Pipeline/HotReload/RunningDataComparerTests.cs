@@ -54,6 +54,7 @@ public sealed class RunningDataComparerTests
 
         Assert.Equal([4, 8], changes.Module.Select(static segment => segment.Address));
         Assert.Equal([8], changes.Patch.Select(static segment => segment.Address));
+        Assert.Equal([4], changes.Own.Select(static segment => segment.Address));
     }
 
     // A field the edit added, or moved to more room, starts at its value.

@@ -53,10 +53,7 @@ internal sealed class CorpusCompilerRequestFactory(
 {
     // A run that names a collector (NETWASM_CORPUS_COLLECTOR) compiles every fixture for it, as a project that
     // sets NetWasmGarbageCollector does: a program for a collector with generations records its reference stores.
-    private readonly string? _garbageCollector = string.IsNullOrEmpty(tools?.Collector)
-        ? null
-        : RuntimeCollector.All.FirstOrDefault(collector =>
-            string.Equals(collector.Name, tools.Collector, StringComparison.OrdinalIgnoreCase))?.Name;
+    private readonly string? _garbageCollector = tools?.ProgramCollector?.Name;
 
     // A run that checks memory (NETWASM_CORPUS_CHECK_MEMORY=1) compiles every fixture as one that asks for it.
     private readonly bool _checksMemory = tools?.CheckMemory == "1";

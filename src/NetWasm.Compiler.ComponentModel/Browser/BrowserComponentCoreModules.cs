@@ -43,7 +43,7 @@ public static class BrowserComponentCoreModules
             ]),
             new BrowserLinkStartupSnapshotSkip(),
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
-                new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
+                new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline, new BrowserLinkSimilarFunctionSkip(),
                 new BrowserLinkLoopBranchLayoutSkip(), new BrowserLinkCommutativeOperandOrderSkip(),
                 new BrowserLinkHeldValueSkip(), new BrowserLinkTrapBranchSplitSkip()),
             new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));

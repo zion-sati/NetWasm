@@ -5,6 +5,7 @@ namespace NetWasm.Hosting.Build.HotReload;
 
 internal static class HotReloadPaths
 {
-    // Where a site serves a program's patch: beside its module.
+    // Where a site serves a program's patches: beside its module.
     public static string Patch(HotReloadProgram program) => program.Module.SitePath + ".patch.wasm";
+    public static string LoadPatch(HotReloadProgram program) => program.Module.SitePath + ".load.wasm";
 }

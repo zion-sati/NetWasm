@@ -5,7 +5,7 @@ using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NetWasm.Compiler.ComponentModel;
-using NetWasm.Compiler.ComponentModel.Layout;
+using NetWasm.Compiler.Core;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
@@ -13,12 +13,12 @@ namespace NetWasm.Compiler.Tests.ComponentModel;
 
 using static CompilerTestSupport;
 
-// NetWasmOptimizerMergeSimilarFunctions runs Binaryen's merge of functions that differ only in constants and call
-// targets through the real wasm-opt: copies of a generic method over several classes, which differ in the statics they
-// address and in the copies they call, become one function that calls through typed function references, which the
-// core validation then allows, and the program computes what it computed unmerged.
+// Similar functions share one body in the module of a real compilation (WasmSimilarFunctionMerger): copies of a generic
+// method over several classes differ in the statics they address and in the copies they call, and the program computes
+// what it computes on desktop .NET.
 public sealed class MergeSimilarFunctionsCompilationTests
 {
+    // Each copy of Mix is large enough for four of them to be worth a shared body.
     private const string Source = """
         using System.Runtime.CompilerServices;
 
@@ -30,6 +30,7 @@ public sealed class MergeSimilarFunctionsCompilationTests
         public static class Totals<T>
         {
             public static int Count;
+            public static long Wide;
         }
 
         public static class EntryPoint
@@ -42,127 +43,117 @@ public sealed class MergeSimilarFunctionsCompilationTests
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Accumulate<T>(int input)
+            private static long Widen<T>(long value) => Totals<T>.Wide = Totals<T>.Wide * 31 + value;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Mix<T>(int input)
             {
                 var total = 0;
                 for (var i = 0; i < input; i++)
                 {
                     total += Step<T>(i);
-                    if ((total & 1) == 0)
-                        total ^= Step<T>(total & 7);
-                    else
-                        total -= i;
+                    switch (total & 15)
+                    {
+                        case 0: total ^= Step<T>(total & 63); break;
+                        case 1: total -= (int)Widen<T>(total * 5L); break;
+                        case 2: total = total * 17 + Step<T>(i ^ 21); break;
+                        case 3: total += (int)(Widen<T>(i) >> 3) - Totals<T>.Count; break;
+                        case 4: total = (total << 3) - Step<T>(total >> 5); break;
+                        case 5: total ^= (int)Widen<T>(Totals<T>.Wide ^ total); break;
+                        case 6: total += Step<T>(i * 3) - Step<T>(i + 11) * 5; break;
+                        case 7: total = (total ^ (int)Widen<T>(total - i)) + Step<T>(total & 127) * 9; break;
+                        case 8: total -= Step<T>(total % 77) ^ Step<T>(i * i); break;
+                        case 9: total += (int)(Widen<T>(total | 1L) % 7919) + Totals<T>.Count * 13; break;
+                        case 10: total = Step<T>(total >> 9) - (total << 2) + (int)(Totals<T>.Wide >> 40); break;
+                        case 11: total ^= Step<T>(~total & 511) * 23 - (int)Widen<T>(i * 257L); break;
+                        default: total -= i * Totals<T>.Count + (int)Totals<T>.Wide; break;
+                    }
+                    if (total > 100000) total = (total % 1009) + Step<T>(total & 15);
+                    else if (total < -100000) total = -(total % 2003) - (int)Widen<T>(total & 31);
+                    for (var j = i; j > 0; j -= 3) total += Step<T>(j ^ total) & 255;
                 }
-                return total;
+                return total ^ Totals<T>.Count ^ (int)Totals<T>.Wide;
             }
 
             public static int Run(int input) =>
-                Accumulate<A>(input) + Accumulate<B>(input + 1) * 3 + Accumulate<C>(input + 2) * 5 +
-                Accumulate<D>(input + 3) * 7;
+                Mix<A>(input) + Mix<B>(input + 1) * 3 + Mix<C>(input + 2) * 5 + Mix<D>(input + 3) * 7;
         }
         """;
 
-    // Copies of a loop that leaves early and ends in an if/else whose arms call different functions, which the loop
-    // layout lays out.
-    private const string EarlyExitSource = """
-        using System.Runtime.CompilerServices;
-        public sealed class A { }
-        public sealed class B { }
-        public sealed class C { }
-        public sealed class D { }
-        public static class Totals<T>
-        {
-            public static int Count;
-        }
-        public static class EntryPoint
-        {
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Step<T>(int value)
-            {
-                Totals<T>.Count += value;
-                return Totals<T>.Count * 3 + value;
-            }
+    // The same with Mix for three classes: too few copies for a shared body.
+    private static readonly string ThreeCopies =
+        Source.Replace(" + Mix<D>(input + 3) * 7", "", StringComparison.Ordinal);
 
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            private static void Note<T>(int value) => Totals<T>.Count ^= value;
-
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Search<T>(int input)
-            {
-                var total = 0;
-                var i = 0;
-                for (; i < input; i++)
-                {
-                    var step = Step<T>(i);
-                    if (step > 400) break;
-                    if ((step & 1) == 0) total += Step<T>(step & 7);
-                    else Note<T>(step);
-                }
-                return total * 2 + i;
-            }
-
-            public static int Run(int input) =>
-                Search<A>(input) + Search<B>(input + 1) * 3 + Search<C>(input + 2) * 5 + Search<D>(input + 3) * 7;
-        }
-        """;
-
-    [Fact]
-    public void MergedCopiesCallThroughFunctionReferencesAndComputeTheSameResult()
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Os, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    public void CopiesShareABodyAndComputeTheSameResult(FinalWasmOptimization level, WasmTarget target)
     {
-        using var assets = TestAssets.Create();
-        var assembly = assets.CompileSource("MergeSimilarFunctions", Source);
-        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.Oz));
-        var input = Path.Combine(assets.Directory, "linked.wasm");
-        File.WriteAllBytes(input, compilation.ApplicationModule);
-        using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var optimizer = services.GetRequiredService<IComponentCoreModuleOptimizer>();
-        var wasmTools = services.GetRequiredService<IWasmTools>();
-        var separate = Path.Combine(assets.Directory, "separate.wasm");
-        var merged = Path.Combine(assets.Directory, "merged.wasm");
+        using var module = Linked.Create(Source, level, target);
 
-        optimizer.Optimize(input, separate, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz);
-        optimizer.Optimize(
-            input, merged, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz, mergeSimilarFunctions: true);
+        var separate = module.Optimize(merge: false);
+        var merged = module.Optimize(merge: true);
 
-        var separateText = wasmTools.Run("print", separate);
-        var mergedText = wasmTools.Run("print", merged);
-        Assert.True(mergedText.ExitCode == 0, mergedText.StandardError);
-        Assert.DoesNotContain("call_ref", separateText.StandardOutput, StringComparison.Ordinal);
-        Assert.Contains("call_ref", mergedText.StandardOutput, StringComparison.Ordinal);
-        Assert.True(new FileInfo(merged).Length < new FileInfo(separate).Length);
-        // Desktop .NET 11 returns 23792 for 10.
-        Assert.Equal(23792, ExecuteWithNode(File.ReadAllBytes(separate), assets.Directory, 10));
-        Assert.Equal(23792, ExecuteWithNode(File.ReadAllBytes(merged), assets.Directory, 10));
+        Assert.True(merged.Length < separate.Length - 1000, $"{separate.Length} bytes became {merged.Length}.");
+        // Each copy's callees stand in a table of the shared bodies' own.
+        Assert.Contains("call_indirect", module.Print(merged), StringComparison.Ordinal);
+        Assert.DoesNotContain("call_indirect", module.Print(separate), StringComparison.Ordinal);
+        var expected = Desktop(Source, 10);
+        Assert.Equal(expected, module.Execute(separate, 10));
+        Assert.Equal(expected, module.Execute(merged, 10));
     }
 
-    // The steps after wasm-opt read the typed references a merged function is called through: an O3 merge takes the
-    // loop layout and the operand order, stays valid and computes what desktop computes.
+    // A program in which nothing is worth merging pays nothing.
     [Fact]
-    public void AMergedModuleTakesTheLoopLayoutAndTheOperandOrder()
+    public void AProgramWithTooFewCopiesIsUnchanged()
     {
-        using var assets = TestAssets.Create();
-        var assembly = assets.CompileSource("MergeSimilarFunctionsLayout", EarlyExitSource);
-        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
-        var input = Path.Combine(assets.Directory, "linked.wasm");
-        File.WriteAllBytes(input, compilation.ApplicationModule);
-        using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
-        var wasmTools = services.GetRequiredService<IWasmTools>();
-        var merged = Path.Combine(assets.Directory, "merged.wasm");
-        services.GetRequiredService<IComponentCoreModuleOptimizer>().Optimize(
-            input, merged, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, mergeSimilarFunctions: true);
-        Assert.Contains("call_ref", wasmTools.Run("print", merged).StandardOutput, StringComparison.Ordinal);
+        using var module = Linked.Create(ThreeCopies, FinalWasmOptimization.Oz, WasmTarget.Wasm32);
 
-        var laidOut = services.GetRequiredService<IWasmLoopBranchLayout>().LayOut(File.ReadAllBytes(merged));
-        var ordered = new WasmCommutativeOperandOrder().Order(laidOut.Module);
+        Assert.Equal(module.Optimize(merge: false), module.Optimize(merge: true));
+    }
 
-        Assert.True(laidOut.Counts.Changed > 0, laidOut.Counts.ToString());
-        var final = Path.Combine(assets.Directory, "final.wasm");
-        File.WriteAllBytes(final, ordered.Module);
-        var validated = wasmTools.Run("validate", final);
-        Assert.True(validated.ExitCode == 0, validated.StandardError);
-        Assert.Equal(Desktop(EarlyExitSource, 10), ExecuteWithNode(ordered.Module, assets.Directory, 10));
+    // A compiled application module and the optimizer that finishes it.
+    private sealed class Linked(TestAssets assets, ServiceProvider services, FinalWasmOptimization level, WasmTarget target) : IDisposable
+    {
+        private string Input => Path.Combine(assets.Directory, "linked.wasm");
+
+        public static Linked Create(string source, FinalWasmOptimization level, WasmTarget target)
+        {
+            var assets = TestAssets.Create();
+            var assembly = assets.CompileSource("MergeSimilarFunctions", source);
+            var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+                assembly, [assets.CoreLib], "EntryPoint", "Run", [], target, Optimization: level));
+            var module = new Linked(assets, new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider(), level, target);
+            File.WriteAllBytes(module.Input, compilation.ApplicationModule);
+            return module;
+        }
+
+        public byte[] Optimize(bool merge)
+        {
+            var output = Path.Combine(assets.Directory, "optimized.wasm");
+            services.GetRequiredService<IComponentCoreModuleOptimizer>().Optimize(
+                Input, output, target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02, level,
+                mergeSimilarFunctions: merge);
+            return File.ReadAllBytes(output);
+        }
+
+        public string Print(byte[] module)
+        {
+            var path = Path.Combine(assets.Directory, "printed.wasm");
+            File.WriteAllBytes(path, module);
+            var printed = services.GetRequiredService<IWasmTools>().Run("print", path);
+            Assert.True(printed.ExitCode == 0, printed.StandardError);
+            return printed.StandardOutput;
+        }
+
+        public int Execute(byte[] module, int input) => ExecuteWithNode(module, assets.Directory, input, target: target);
+
+        public void Dispose()
+        {
+            services.Dispose();
+            assets.Dispose();
+        }
     }
 
     // EntryPoint.Run(input) as desktop .NET runs the same source.

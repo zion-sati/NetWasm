@@ -12,7 +12,11 @@ import { setTimeout as delay } from "node:timers/promises";
 // All are beside the site's map. Under dotnet watch, a build writes the first two last, with a line for each source file.
 const sourcesPath = site => `${site}.sources`;
 const compiledPath = site => `${site}.compiled`;
+// Written before the C# compiler reads the sources: one that changes while the rest of the build runs is not in it.
+const compilingPath = site => `${site}.compiling`;
 const requestPath = site => `${site}.request`;
+// While this file is there, each build makes the site's modules whole. A change of it asks for such a build.
+export const wholePath = site => `${site}.whole`;
 const interval = 200;
 const line = "again\n";
 const mostTimes = 5;
@@ -21,21 +25,24 @@ const readList = async path => (await readFile(path, "utf8").catch(() => "")).sp
 const readTime = path => stat(path).then(({ mtimeMs }) => mtimeMs, () => 0);
 
 // The first of the site's sources to change since its build, or null at once for a site without a list of them. dotnet
-// watch sees a C# file change, except for a moment after each build: those count only if they changed by now.
+// watch sees a C# file change, except during a build and for a moment after it: those count only if they changed by now.
 export async function changedSource(site) {
   const sources = await readList(sourcesPath(site));
   if (sources.length === 0) return null;
-  const built = await readTime(sourcesPath(site));
   const times = new Map();
-  for (const file of [...sources, ...await readList(compiledPath(site))]) {
-    const time = await readTime(file);
-    // A file from a clock that is ahead would be newer than every build.
-    if (time > built && time <= Date.now()) return file;
-    times.set(file, time);
+  const watched = [...sources, wholePath(site)];
+  for (const [files, built] of [[watched, sourcesPath(site)], [await readList(compiledPath(site)), compilingPath(site)]]) {
+    const read = await readTime(built);
+    for (const file of files) {
+      const time = await readTime(file);
+      // A file from a clock that is ahead would be newer than every build.
+      if (time > read && time <= Date.now()) return file;
+      times.set(file, time);
+    }
   }
   for (;;) {
     await delay(interval);
-    for (const file of sources) {
+    for (const file of watched) {
       const time = await readTime(file);
       if (time !== 0 && time !== times.get(file)) return file;
     }

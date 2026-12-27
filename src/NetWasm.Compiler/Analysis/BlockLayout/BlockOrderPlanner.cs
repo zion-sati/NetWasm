@@ -47,10 +47,14 @@ internal sealed class BlockOrderPlanner(IControlFlowDominanceAnalyzer dominance,
     // before the code it goes to where neither leads to the other.
     private static Stack<int> CodeOrder(ControlFlowGraph graph)
     {
+        // Entering a protected block leads to its handlers, whatever in it can throw.
+        var handlers = graph.MethodBody.ExceptionRegions
+            .SelectMany(static region => new[] { (region.TryOffset, Handler: region.HandlerOffset), (region.TryOffset, Handler: region.FilterOffset ?? region.HandlerOffset) })
+            .ToLookup(static pair => pair.TryOffset, pair => graph.GetBlockAtOffset(pair.Handler).Index);
         var finished = new Stack<int>();
         var seen = new HashSet<int> { graph.Entry.Index };
         var pending = new Stack<(int Block, IEnumerator<int> Successors)>();
-        pending.Push((graph.Entry.Index, FarthestFirst(graph, graph.Entry.Index)));
+        pending.Push((graph.Entry.Index, FarthestFirst(graph, handlers, graph.Entry.Index)));
         while (pending.TryPeek(out var visit))
         {
             if (!visit.Successors.MoveNext())
@@ -59,17 +63,19 @@ internal sealed class BlockOrderPlanner(IControlFlowDominanceAnalyzer dominance,
             }
             else if (seen.Add(visit.Successors.Current))
             {
-                pending.Push((visit.Successors.Current, FarthestFirst(graph, visit.Successors.Current)));
+                pending.Push((visit.Successors.Current, FarthestFirst(graph, handlers, visit.Successors.Current)));
             }
         }
         return finished;
     }
 
-    // The search finishes the block it enters last first, so the code right after a block goes last.
-    private static IEnumerator<int> FarthestFirst(ControlFlowGraph graph, int block)
+    // The search finishes the block it enters last first, so the code right after a block goes last, and a handler, with what
+    // only it leads to, first.
+    private static IEnumerator<int> FarthestFirst(ControlFlowGraph graph, ILookup<int, int> handlers, int block)
     {
         var next = graph.Blocks[block].Terminator.NextOffset;
-        return graph.Successors[block].OrderBy(successor => graph.Blocks[successor].StartOffset == next).GetEnumerator();
+        return handlers[graph.Blocks[block].StartOffset]
+            .Concat(graph.Successors[block].OrderBy(successor => graph.Blocks[successor].StartOffset == next)).GetEnumerator();
     }
 
     // Whether the header chooses between the loop's body and leaving, and no block that goes back to it can leave too: a loop

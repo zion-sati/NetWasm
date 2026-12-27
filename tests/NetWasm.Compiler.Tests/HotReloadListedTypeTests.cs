@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Tests;
 
 // Some of CoreLib's methods hold a list of the program's types of a kind, such as every delegate type where a delegate is
 // cloned. An edit may bring the next one.
-public sealed class HotReloadListedTypeTests
+public sealed class HotReloadListedTypeTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadListedTypes";
 
@@ -53,10 +53,10 @@ public sealed class HotReloadListedTypeTests
             var edit = Compile(assets, memory, target, after);
 
             Assert.True(edit.Patch is not null, $"{name}: {edit.RestartReason}");
-            var first = LinkedHotReloadProgram.Run(assets.Directory, target, running, [], 3)[0];
+            var first = programs.Run(assets.Directory, target, running, [], 3)[0];
             var edited = first * 1000 + more;
-            Assert.Equal((name, edited), (name, LinkedHotReloadProgram.Run(assets.Directory, target, Compile(assets, new(), target, after), [], 3)[0]));
-            Assert.Equal([first, edited], LinkedHotReloadProgram.Run(assets.Directory, target, running, [edit.Patch], 3));
+            Assert.Equal((name, edited), (name, programs.Run(assets.Directory, target, Compile(assets, new(), target, after), [], 3)[0]));
+            Assert.Equal([first, edited], programs.Run(assets.Directory, target, running, [edit.Patch], 3));
         }
     }
 
@@ -70,11 +70,11 @@ public sealed class HotReloadListedTypeTests
         }
         """.Replace("private static public", "public", StringComparison.Ordinal).Replace("private static private", "private", StringComparison.Ordinal);
 
-    private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
         return services.GetRequiredService<INetWasmModuleCompiler>().Compile(new(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib],
             "EntryPoint", "Run", [], Target: target, Optimization: FinalWasmOptimization.O0)
-        { HotReloadAssemblies = [Program], IntermediateOutputPath = Program, CompiledUnits = true });
+        { HotReloadAssemblies = [Program], Collector = programs.Collector, IntermediateOutputPath = Program, CompiledUnits = true });
     }
 }

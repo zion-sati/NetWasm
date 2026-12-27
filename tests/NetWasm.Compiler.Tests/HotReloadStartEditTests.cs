@@ -58,6 +58,25 @@ public sealed class HotReloadStartEditTests
         Assert.Equal("the edit changes how the program starts: the form of its Main, or its module initializers", edit.RestartReason);
     }
 
+    // It needs nothing of the runtime as it starts, yet it has the function that readies it, as every module has.
+    [Fact]
+    public void AProgramThatNeedsNoRuntimeTakesAnEdit()
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        ModuleCompilationResult Edited(string members)
+        {
+            using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
+            return services.GetRequiredService<INetWasmModuleCompiler>().Compile(Options(assets, $"public static class EntryPoint {{ {members} }}"));
+        }
+        Edited("public static int Main() => 0;");
+
+        var edit = Edited("private static int Added() => 1; public static int Main() => Added();");
+
+        Assert.Null(edit.RestartReason);
+        Assert.NotNull(edit.Patch);
+    }
+
     // The IL that loads one stays the same, but the loads extend the sign.
     [Fact]
     public void AnEnumStoredInAnotherWayStartsTheProgramAgain()
@@ -153,10 +172,12 @@ public sealed class HotReloadStartEditTests
         params string[] libraries)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
-        return services.GetRequiredService<INetWasmModuleCompiler>().Compile(new(assets.CompileSourceWithPortablePdb(Program, source, references: libraries), [assets.CoreLib, .. libraries],
-            "EntryPoint", "Main", [], Optimization: FinalWasmOptimization.O0, EmitTypeNames: names, EmitStackTrace: traces,
-            EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
-            WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"), WitWorld: "netwasm:platform/platform@1.0.0")
-        { HotReloadAssemblies = [Program], IntermediateOutputPath = Program, CompiledUnits = true });
+        return services.GetRequiredService<INetWasmModuleCompiler>().Compile(Options(assets, source, libraries) with { EmitTypeNames = names, EmitStackTrace = traces });
     }
+
+    private static CompilerOptions Options(TestAssets assets, string source, params string[] libraries) =>
+        new(assets.CompileSourceWithPortablePdb(Program, source, references: libraries), [assets.CoreLib, .. libraries],
+            "EntryPoint", "Main", [], Optimization: FinalWasmOptimization.O0, EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
+            WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"), WitWorld: "netwasm:platform/platform@1.0.0")
+        { HotReloadAssemblies = [Program], IntermediateOutputPath = Program, CompiledUnits = true };
 }

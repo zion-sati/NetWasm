@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Node;
+using NetWasm.Compiler.ComponentModel.SimilarFunctions;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
@@ -44,6 +45,7 @@ public sealed class OptimizationModePolicyIntegrationTests
             new RecordingValidator(),
             new WasmCoreModuleInlineAnnotationEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmInlineAnnotationFilter()),
+            new SeparateFunctions(),
             new WasmCoreModuleLoopBranchLayoutEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmLoopBranchLayout(
                     new WasmOffsetSectionGuard(), new WasmFunctionSignatureReader(), new WasmLoopBodyLayout(new WasmLoopBodyPlanner(), new WasmLoopBodyWriter()),
@@ -94,9 +96,14 @@ public sealed class OptimizationModePolicyIntegrationTests
         }
     }
 
+    private sealed class SeparateFunctions : IWasmCoreModuleSimilarFunctionEditor
+    {
+        public int Merge(string inputPath, string outputPath) => throw new InvalidOperationException("No merge was asked for.");
+    }
+
     private sealed class RecordingValidator : IWasmCoreModuleValidator
     {
-        public void Validate(string path, ComponentTarget target, bool functionReferences = false, bool relaxedSimd = false)
+        public void Validate(string path, ComponentTarget target, bool relaxedSimd = false)
         {
             Assert.True(File.Exists(path));
             Assert.Equal(ComponentTarget.Wasm32Wasi02, target);

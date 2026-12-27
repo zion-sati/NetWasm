@@ -111,8 +111,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 41: whether a failed static constructor's exception keeps its stack trace.
-    private const int Version = 41;
+    // 43: what a hot-reload build's module has that the last one made whole had not, in the facts kept beside the plans.
+    private const int Version = 43;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,

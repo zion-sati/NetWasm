@@ -89,10 +89,32 @@ public sealed class ReachabilityImportClassifierTests
             new UnusedTypeFinder(), new UnusedTypeDefinitionResolver(),
             new UnusedMethodRepository(), new UnusedDelegateTypeRecognizer(),
             new NoAsyncBindingResolver(), new UnusedConversionResolver(), new UnusedIntrinsicRegistry(),
-            new SimpleSymbolFormatter(), new NoGenericConstraints());
+            new SimpleSymbolFormatter(), new NoGenericConstraints(), barebones: false);
 
         Assert.True(classifier.Classify(Request(method)).IsHandled);
         Assert.Equal(1, planner.Calls);
+    }
+
+    // Nothing supplies WASI to a barebones program, so it may import WASI itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyABarebonesProgramImportsFromWasi(bool barebones)
+    {
+        var method = Method(41, MethodSignatureModel.Create(CliValueKind.Void)) with
+        {
+            NativeImport = new("wasi_snapshot_preview1", "sched_yield", default, false, false, null) { HasWasmImportLinkage = true },
+        };
+        var classifier = new ReachabilityImportClassifierFactory(new EnumMetadataRequirementClassifier(), new RecordingNativeDeclarationValidator(false)).Create(
+            new UnusedTypeFinder(), new UnusedTypeDefinitionResolver(),
+            new UnusedMethodRepository(), new UnusedDelegateTypeRecognizer(),
+            new NoAsyncBindingResolver(), new UnusedConversionResolver(), new UnusedIntrinsicRegistry(),
+            new SimpleSymbolFormatter(), new NoGenericConstraints(), barebones);
+
+        if (barebones)
+            Assert.True(classifier.Classify(Request(method)).IsHandled);
+        else
+            Assert.Contains("WASI import module", Assert.Throws<CompilerException>(() => classifier.Classify(Request(method))).Message, StringComparison.Ordinal);
     }
 
     [Theory]

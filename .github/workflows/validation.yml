@@ -2,11 +2,11 @@ name: Validation
 
 # The compiler validation a release preview needs beyond pull request CI and the
 # full suite's coverage (coverage.yml): the full suite at O0 and O3, and the
-# differential classes under GC stress with each collector, on the linked runtime
-# at O3 and at the dev-loop level, and with compiled units verified. The release
-# workflow runs it for a preview tag. A push to a validate/** branch runs it (with
-# CI and Coverage) before the branch's pull request is opened, and it can be
-# started by hand on any ref.
+# differential classes under GC stress with each collector and, for wasm64, with
+# NetWasmGen, on the linked runtime at O3 and at the dev-loop level, and with
+# compiled units verified. The release workflow runs it for a preview tag. A push
+# to a validate/** branch runs it (with CI and Coverage) before the branch's pull
+# request is opened, and it can be started by hand on any ref.
 
 on:
   push:
@@ -38,22 +38,36 @@ jobs:
   # NetWasmGen each minor collection also checks that every reference stored
   # into old memory went through the write barrier.
   gc-stress:
-    name: GC stress (${{ matrix.collector }})
+    name: GC stress (${{ matrix.key }})
     strategy:
       fail-fast: false
       matrix:
-        collector: [compact, netwasm, netwasmgen]
+        include:
+          - key: compact
+            collector: compact
+            corpus-backend: linked
+          - key: netwasm
+            collector: netwasm
+            corpus-backend: linked
+          - key: netwasmgen
+            collector: netwasmgen
+            corpus-backend: linked
+          # The collector with write barriers, where a reference is eight bytes
+          # wide.
+          - key: netwasmgen-wasm64
+            collector: netwasmgen
+            corpus-backend: linked64
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
       shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9]'
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
-      corpus-backend: linked
+      corpus-backend: ${{ matrix.corpus-backend }}
       collector: ${{ matrix.collector }}
       gc-stress: true
       timeout-minutes: 120
-      artifact-prefix: gc-stress-${{ matrix.collector }}-timings
+      artifact-prefix: gc-stress-${{ matrix.key }}-timings
 
   # The same differential classes on the linked runtime under each collector,
   # every fixture that names no preset compiled at O3, so the speed

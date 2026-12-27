@@ -46,6 +46,11 @@ public sealed class HotReloadRequestValidatorTests
             Refusal(EmissionFixtures.Snapshot, Options with { CodeSplitting = true }));
 
     [Fact]
+    public void ABarebonesModuleIsRefused() =>
+        Assert.Equal("a barebones module has no hot reload",
+            Refusal(EmissionFixtures.Snapshot, Options with { Barebones = true }));
+
+    [Fact]
     public void NeedsItsInputs()
     {
         Assert.Throws<ArgumentNullException>("metadata", () => new HotReloadRequestValidator().Validate(null!, Options));

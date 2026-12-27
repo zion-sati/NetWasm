@@ -28,3 +28,22 @@ test("an edit waits for what prepares for it", async () => {
     delete globalThis.addEventListener;
   }
 });
+
+test("the development server's script says whether it can bring a program to the newest build", async () => {
+  const target = new EventTarget();
+  globalThis.dispatchEvent = target.dispatchEvent.bind(target);
+  try {
+    // Nothing answers in a page without the script.
+    assert.equal(await browserEdits.takesLoadPatch("App.wasm"), false);
+    let answer = true;
+    target.addEventListener("netwasm-hot-reload-start", ({ program, pending }) => {
+      assert.equal(program, "App.wasm");
+      pending.push(Promise.resolve(answer));
+    });
+    assert.equal(await browserEdits.takesLoadPatch("App.wasm"), true);
+    answer = false;
+    assert.equal(await browserEdits.takesLoadPatch("App.wasm"), false);
+  } finally {
+    delete globalThis.dispatchEvent;
+  }
+});

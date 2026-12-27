@@ -35,6 +35,7 @@ internal sealed class CompilerArtifactWriter(
     ICompilerMetadataSidecarBuilder metadata,
     ICompilerCallbackObjectWriter callbackObjects,
     ILazyPieceWriter pieces,
+    ICoreModuleFileWriter coreModules,
     IBinaryFileWriter binaryFiles,
     ITextFileWriter textFiles) : ICompilerArtifactWriter
 {
@@ -45,6 +46,7 @@ internal sealed class CompilerArtifactWriter(
     private readonly ICompilerCallbackObjectWriter _callbackObjects = callbackObjects ??
         throw new ArgumentNullException(nameof(callbackObjects));
     private readonly ILazyPieceWriter _pieces = pieces ?? throw new ArgumentNullException(nameof(pieces));
+    private readonly ICoreModuleFileWriter _coreModules = coreModules ?? throw new ArgumentNullException(nameof(coreModules));
     private readonly IBinaryFileWriter _binaryFiles = binaryFiles ?? throw new ArgumentNullException(nameof(binaryFiles));
     private readonly ITextFileWriter _textFiles = textFiles ?? throw new ArgumentNullException(nameof(textFiles));
 
@@ -76,7 +78,7 @@ internal sealed class CompilerArtifactWriter(
         }
         _pieces.Write(request.CoreModulePath, compilation.Pieces);
         // The core module is written last, so a complete module means complete sidecars.
-        _binaryFiles.Write(request.CoreModulePath, compilation.CoreModule);
+        _coreModules.Write(request.CoreModulePath, compilation);
     }
 
     private void WriteJson<T>(string? path, T value, JsonTypeInfo<T> typeInfo)

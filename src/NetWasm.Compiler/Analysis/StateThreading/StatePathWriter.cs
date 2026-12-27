@@ -34,8 +34,9 @@ internal sealed class StatePathWriter(IStateDestinationResolver destinations, IS
         for (var index = 0; index < layout.Length; index++)
         {
             var (block, point) = layout[index];
+            if (block is not null) offsets.Add(block.StartOffset, code.Count);
             // The method's end is where the places after its blocks start.
-            offsets.TryAdd(block?.StartOffset ?? end, code.Count);
+            else if (layout[index].AtEnd) offsets.TryAdd(end, code.Count);
             if (point is null) continue;
             starts.Add(point, code.Count);
             var path = paths.Paths[point];

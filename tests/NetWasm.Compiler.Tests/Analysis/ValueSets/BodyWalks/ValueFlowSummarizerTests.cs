@@ -294,7 +294,7 @@ public sealed class ValueFlowSummarizerTests
         var code = ReadsLocalsInItsSecondBlock(past);
 
         Assert.Equal(expected, Values(Flow(code), StaticKind));
-        var closer = Summarizers(allowance: TrackedVariables.CloserAllowance).Create(Types(), new Sites([]), false);
+        var closer = Summarizers(allowance: TrackedVariables.CloserAllowance).Create(Types(), Lookups.NoEntries<string, ManagedMethodBody>(), new Sites([]), false);
         Assert.Equal("{4}", Values(Flow(code, closer), StaticKind));
     }
 

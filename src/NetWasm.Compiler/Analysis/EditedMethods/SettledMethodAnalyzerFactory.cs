@@ -24,7 +24,7 @@ internal static class SettledMethodAnalyzerFactory
         IVirtualCallTargetFinder targets,
         IDeclineMethodFinder decline,
         ProgramTypesPolicy programTypes,
-        // Null where the collector has no generations.
+        // Null where no constructor is proven to start with a new object.
         IInstanceMethodReferenceReader? constructorReferences) => new(analyzer, sites, new MethodProgramBuilder(), Chain(reductions),
             new AnyUndecidedBodyDetector(
             [
@@ -33,15 +33,11 @@ internal static class SettledMethodAnalyzerFactory
                     ? (IUndecidedBodyDetector[])[new UndecidedRequestDetector(targets, flowLeavesTargetsOut: false), new UndecidedOverrideDetector(decline)]
                     // The contribution of an override that declines says so, method by method.
                     : [new UndecidedRequestDetector(targets, flowLeavesTargetsOut: true)],
-                .. constructorReferences is null ? [] : Constructors(constructorReferences, programTypes),
+                .. constructorReferences is null
+                    ? (IUndecidedBodyDetector[])[]
+                    : [new UndecidedConstructorDetector(), new UndecidedConstructorCallDetector(constructorReferences, new YoungConstructorChainReader())],
             ]),
             contributions);
-
-    // A patch may bring a constructor that records stores it need not.
-    private static IUndecidedBodyDetector[] Constructors(IInstanceMethodReferenceReader references, ProgramTypesPolicy programTypes) =>
-        programTypes == ProgramTypesPolicy.Open
-            ? [new UndecidedConstructorCallDetector(references, new YoungConstructorChainReader())]
-            : [new UndecidedConstructorDetector(), new UndecidedConstructorCallDetector(references, new YoungConstructorChainReader())];
 
     // Those that reach new code come first, as in a full compile.
     private static ReachableProgramReductionChain Chain(BodyReductions reductions) => new(

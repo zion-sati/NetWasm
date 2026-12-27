@@ -61,19 +61,31 @@ public sealed class FunctionSlottingExecutorTests
         Assert.Equal([1], _module.ApplicationModule);
     }
 
-    // One whose edit no patch can write, and one that says itself why it has none.
     [Fact]
-    public void ABuildWithoutAPatchSaysWhyTheAppStartsAgain()
+    public void ABuildWithoutAPatchIsStillNamed()
     {
-        var unwritten = Execute(_module);
-        Assert.Null(unwritten.Patch);
-        Assert.Equal((HotReloadBuild.Identify([1]), null), (unwritten.HotReloadBuild!.Id, unwritten.HotReloadBuild.From));
-        Assert.Equal("the edit changes a function that the running app calls directly", unwritten.RestartReason);
-        Assert.Equal("gone", Execute(_module with { PatchContent = null, RestartReason = "gone" }).RestartReason);
-        Assert.Null(Execute(_module with { PatchContent = null }).RestartReason);
+        var module = Executor(new(null, _module with { RestartReason = "gone" })).Execute(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }).Module;
 
-        ModuleCompilationResult Execute(ModuleCompilationResult module) =>
-            Executor(new(null, module)).Execute(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }).Module;
+        Assert.Null(module.Patch);
+        Assert.Null(module.LoadPatch);
+        Assert.Equal((HotReloadBuild.Identify([1]), null), (module.HotReloadBuild!.Id, module.HotReloadBuild.From));
+        Assert.Equal("gone", module.RestartReason);
+    }
+
+    // The patch for a running program is from the build before, the one for a start from the base. No program starts from the
+    // module itself, so it is left as it is.
+    [Fact]
+    public void ALoadPatchIsFromTheBase()
+    {
+        var module = Executor(new(null, _module with { BaseChanges = new("base", [], [], null) }), [8], [7])
+            .Execute(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }).Module;
+
+        Assert.Equal("base", module.LoadPatch!.Base);
+        Assert.Equal(7, module.LoadPatch.Module[0]);
+        Assert.EndsWith($"{HotReloadBuild.Identify([1])} base", System.Text.Encoding.UTF8.GetString(module.LoadPatch.Module), StringComparison.Ordinal);
+        Assert.Equal("before", module.HotReloadBuild!.From);
+        Assert.Same(_module.ApplicationModule, module.ApplicationModule);
+        Assert.Empty(_slotted);
     }
 
     [Fact]
@@ -82,19 +94,22 @@ public sealed class FunctionSlottingExecutorTests
         var executor = StageFixtures.Silent<ICompilationPipelineExecutor>();
         var slots = StageFixtures.Silent<IFunctionSlotWriter>();
         var patches = StageFixtures.Silent<IPatchBuilder>();
+        var loads = StageFixtures.Silent<ILoadPatchBuilder>();
         var builds = StageFixtures.Silent<IHotReloadBuildWriter>();
 
-        Assert.Throws<ArgumentNullException>("executor", () => new FunctionSlottingExecutor(null!, slots, patches, builds));
-        Assert.Throws<ArgumentNullException>("slots", () => new FunctionSlottingExecutor(executor, null!, patches, builds));
-        Assert.Throws<ArgumentNullException>("patches", () => new FunctionSlottingExecutor(executor, slots, null!, builds));
-        Assert.Throws<ArgumentNullException>("builds", () => new FunctionSlottingExecutor(executor, slots, patches, null!));
-        Assert.Throws<ArgumentNullException>("options", () => new FunctionSlottingExecutor(executor, slots, patches, builds).Execute(null!));
+        Assert.Throws<ArgumentNullException>("executor", () => new FunctionSlottingExecutor(null!, slots, patches, loads, builds));
+        Assert.Throws<ArgumentNullException>("slots", () => new FunctionSlottingExecutor(executor, null!, patches, loads, builds));
+        Assert.Throws<ArgumentNullException>("patches", () => new FunctionSlottingExecutor(executor, slots, null!, loads, builds));
+        Assert.Throws<ArgumentNullException>("loadPatches", () => new FunctionSlottingExecutor(executor, slots, patches, null!, builds));
+        Assert.Throws<ArgumentNullException>("builds", () => new FunctionSlottingExecutor(executor, slots, patches, loads, null!));
+        Assert.Throws<ArgumentNullException>("options", () => new FunctionSlottingExecutor(executor, slots, patches, loads, builds).Execute(null!));
     }
 
-    private FunctionSlottingExecutor Executor(CompilationOutcome outcome, byte[]? patch = null) => new(
+    private FunctionSlottingExecutor Executor(CompilationOutcome outcome, byte[]? patch = null, byte[]? loadPatch = null) => new(
         StageFixtures.Recording<ICompilationPipelineExecutor>(_compiles, outcome),
         StageFixtures.Recording<IFunctionSlotWriter>(_slotted, new byte[] { 9 }),
         StageFixtures.Recording<IPatchBuilder>(_patched, patch),
+        StageFixtures.Recording<ILoadPatchBuilder>([], loadPatch),
         new NamedBuilds());
 
     // Each module it is given, followed by which build it was told it is.

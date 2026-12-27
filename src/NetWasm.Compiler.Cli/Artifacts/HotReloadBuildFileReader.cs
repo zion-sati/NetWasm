@@ -12,13 +12,13 @@ internal sealed class HotReloadBuildFileReader(ITextFileReader files) : IHotRelo
 {
     private readonly ITextFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
 
-    public string? Read(string coreModulePath)
+    public HotReloadBuildFile? Read(string coreModulePath)
     {
         ArgumentNullException.ThrowIfNull(coreModulePath);
         try
         {
             return JsonSerializer.Deserialize(
-                _files.Read(coreModulePath + HotReloadBuildFile.Suffix), CliJsonContext.Default.HotReloadBuildFile)?.Build;
+                _files.Read(coreModulePath + HotReloadBuildFile.Suffix), CliJsonContext.Default.HotReloadBuildFile);
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {

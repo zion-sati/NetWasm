@@ -179,6 +179,7 @@ adding two numbers takes 55 bytes in either language:
 | Add up structs in a loop | 81 B | 76 B | 76 B |
 | Test a string for null | 58 B | 58 B | 58 B |
 | CRC-32 and an integer list parser | 341 B | 344 B | 326 B |
+| Print `42` through WASI | 241 B | 220 B | 205 B |
 
 These are raw sizes: Rust 1.100.0 at the smaller of `opt-level` `z` and `s`,
 with LTO, `panic=abort` and symbols stripped, against an ordinary Release
@@ -390,6 +391,7 @@ contract, and production diagnostics with broader host qualification.
 | Version | What's new |
 | --- | --- |
 | [0.19.0](docs/releases/0.19.0.md) | Faster LINQ, compiled together with the loop around it; vectorized array and span loops; regular expressions compiled at build time; barebones C#, as small as Rust's `no_std`; relaxed SIMD; native callbacks and `SetLastError`; JavaScript hosts generated for each program. |
+| [0.18.1](docs/releases/0.18.1.md) | A fix for `wasi:http` services, whose responses 0.18.0 cut after 4 to 25 KB |
 | [0.18.0](docs/releases/0.18.0.md) | .NET's `System.Formats.Tar`, `System.Net.ServerSentEvents` and `System.Threading.Tasks.Dataflow`; ADO.NET's current provider model; every `System.Text.Encodings.Web` encoder; faster `double.ToString`, iterators and encoders; less compiler memory on large programs. |
 | [0.17.1](docs/releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101. |
 | [0.17.0](docs/releases/0.17.0.md) | Code splitting: a page fetches parts of a program the first time they run; sorts and calls specialized for the arguments they are given; time zones as desktop .NET on Linux; JavaScript interop that compiles without a JavaScript host; almost 4 GiB of memory for `wasm32`; faster and smaller programs. |

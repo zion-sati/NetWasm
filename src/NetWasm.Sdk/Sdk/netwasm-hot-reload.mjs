@@ -3,7 +3,8 @@
 
 // The build puts this module into a hot-reload build's site as netwasm.hot-reload.mjs, first in every HTML file and in each
 // generated page and worker module. It knows the programs that run here, looks at the newest build whenever the server says
-// there is one, and gives the programs what changed. What cannot take an edit has the page reload. A page tells its
+// there is one, and gives the programs what changed. What cannot take an edit has the page reload. After an edit the site
+// still has the program's module of an earlier build, with what a program that starts from it lacks. A page tells its
 // workers, and one page of the origin listens to the server for all of them, since a browser allows few connections.
 
 // The digest of the site's other files as this module was built, which the build fills in.
@@ -27,10 +28,18 @@ const sleep = time => new Promise(done => setTimeout(done, time));
 
 // The programs that run here, each with its build and its instance, which its owner may drop.
 let programs = [];
+// One look at the newest build or start of a program after another.
+let looking = Promise.resolve();
+const inTurn = next => looking = looking.then(next, next);
 // The newest build of each program, by name, and why a program at another build starts again.
 let newest = new Map();
+// What the record said when it was last read, and when that was.
+let lastContent;
+let lastTime = 0;
 // Whether a program has started in the page or in a worker.
 let anyStarted = false;
+// Whether the Content-Security-Policy of the page or worker keeps the site's files from it.
+let blocked = false;
 
 const isNewest = (name, build) => (newest.get(name)?.build ?? build) === build;
 
@@ -52,19 +61,19 @@ const nameMissing = (module, imports) => {
     "Supply it, or set the NetWasmHotReload property to false.");
 };
 
-const observe = (module, instance) => {
-  const build = readBuild(module);
-  if (build === null) return;
-  programs.push({ name: build.program, build: build.build, instance: new WeakRef(instance) });
-  if (inPage) started(build);
-  else channel.postMessage({ started: build });
+const observe = ({ program, build }, instance) => {
+  programs.push({ name: program, build, instance: new WeakRef(instance) });
+  if (inPage) started({ program, build });
+  else channel.postMessage({ started: { program, build } });
 };
 
 const observed = start => async (source, ...rest) => {
   nameMissing(source, rest[0]);
   const result = await start(source, ...rest);
-  if (result.instance === undefined) observe(source, result);
-  else observe(result.module, result.instance);
+  const [module, instance] = result.instance === undefined ? [source, result] : [result.module, result.instance];
+  const build = readBuild(module);
+  // None of the program's code runs before its host has the instance.
+  if (build !== null) await inTurn(() => startNewest(build, instance));
   return result;
 };
 WebAssembly.instantiate = observed(instantiate);
@@ -73,10 +82,70 @@ WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
   construct(target, values, constructor) {
     nameMissing(...values);
     const instance = Reflect.construct(target, values, constructor);
-    observe(values[0], instance);
+    const build = readBuild(values[0]);
+    if (build !== null) observe(build, instance);
     return instance;
   },
 });
+
+const instantiatePatch = async (bytes, exports) => {
+  await instantiate(await WebAssembly.compile(bytes), { [patchImports]: exports });
+};
+const describeFailure = (name, error) => `the edit could not be applied to ${name}: ${error.message}`;
+
+// Has the page reload, whoever finds out that it must.
+const askReload = reason => {
+  if (inPage) reloadFor(reason, lastContent);
+  else channel.postMessage({ reload: reason, content: lastContent, time: lastTime });
+};
+const refuse = (program, reason) => {
+  if (lastContent !== undefined) askReload(reason);
+  throw new Error(`${program} does not start: ${reason}.`);
+};
+
+const lookAgain = async program => {
+  const { outcome, reason } = inPage ? await look() : await lookInWorker();
+  if (outcome === "reload") throw new Error(`${program} does not start: ${reason}.`);
+  if (lastContent === undefined && !blocked) refuse(program, "the site's newest build cannot be read");
+};
+
+// A host asks before it reads its program's module, and gets the whole one where a policy keeps the load patch from it.
+const takesLoadPatch = async program => {
+  if (lastContent === undefined) await lookAgain(program);
+  return !blocked;
+};
+globalThis.addEventListener("netwasm-hot-reload-start", ({ program, pending }) => pending.push(inTurn(() => takesLoadPatch(program))));
+(inPage ? document : globalThis).addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
+  if (blocked || effectiveDirective !== "connect-src" || !blockedURI.startsWith(address("netwasm.hot-reload."))) return;
+  blocked = true;
+  say(`hot reload needs connect-src 'self' in the ${inPage ? "page" : "worker"}'s Content-Security-Policy.`);
+});
+
+// Brings a program that is about to start to its newest build. It starts neither as an older one nor with parts of two.
+const startNewest = async ({ program, build }, instance) => {
+  const isKnown = () => {
+    const known = newest.get(program);
+    return known === undefined || known.build === build || known.module === build;
+  };
+  if (lastContent === undefined || !isKnown()) await lookAgain(program);
+  // Its module is whole, and no edit reaches it.
+  if (blocked) return observe({ program, build }, instance);
+  for (const end = Date.now() + missingWait; ;) {
+    if (!isKnown()) refuse(program, `${program} started from an older build`);
+    const known = newest.get(program);
+    if (known === undefined || known.build === build) return observe({ program, build }, instance);
+    const patch = await readFile(known.load);
+    if (patch !== null) {
+      const failure = await instantiatePatch(patch, instance.exports).then(() => null, error => describeFailure(program, error));
+      if (failure !== null) refuse(program, failure);
+      return observe({ program, build: known.build }, instance);
+    }
+    // The next build is still being written.
+    if (Date.now() >= end) refuse(program, "the newest edits cannot be read");
+    await sleep(missingInterval);
+    await lookAgain(program);
+  }
+};
 
 // The programs that run here and are not at their newest build, each with its exports.
 const behind = () => {
@@ -100,29 +169,41 @@ const settle = async patches => {
     const patch = patches.get(program.name);
     if (patch === undefined || from !== program.build) return reason;
     try {
-      await instantiate(await WebAssembly.compile(patch), { [patchImports]: exports });
+      await instantiatePatch(patch, exports);
       program.build = build;
       exports[updatedExport]?.();
     } catch (error) {
-      return `the edit could not be applied to ${program.name}: ${error.message}`;
+      return describeFailure(program.name, error);
     }
   }
   return null;
 };
 
+// A worker's own part. Every page tells every worker, and one that read the site earlier can be heard later.
+const take = async data => {
+  if (data.time < lastTime) return;
+  ({ newest, content: lastContent, time: lastTime } = data);
+  const reason = await settle(data.patches);
+  if (reason !== null) askReload(reason);
+};
+
+// For a program that starts before a page has told of its build.
+const lookInWorker = async () => {
+  const found = await readNewest();
+  if (found !== null) await take({ ...found, newest: readBuilds(found.site) });
+  return { outcome: "current" };
+};
+
 // The page's own part.
 
-let lastContent;
 let shared;
-let blocked = false;
-let looking = Promise.resolve();
 let raisedFor;
 let saidFor;
 
+// A worker may have read a newer build than the page, and one that starts at once is at the build of its module.
 const started = ({ program, build }) => {
   anyStarted = true;
-  if (isNewest(program, build)) return;
-  reloadFor(`${program} started from an older build`, lastContent);
+  if (!isNewest(program, build)) update();
 };
 
 const digest = async bytes => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
@@ -147,14 +228,19 @@ const parse = content => {
   }
 };
 
+// A file the record names, or null for another. Only a secure context can check a digest; a patch cut short does not compile.
+const readFile = async ({ path, sha256 }) => {
+  const bytes = await (await read(path, sha256))?.arrayBuffer();
+  return bytes === undefined || (crypto.subtle !== undefined && await digest(bytes) !== sha256) ? null : bytes;
+};
+
 // The patches from the builds seen last to these, or null if one is not the one the site names.
 const readPatches = async named => {
   const patches = new Map();
   for (const [name, { build, patch }] of Object.entries(named)) {
     if (patch === null || isNewest(name, build)) continue;
-    const bytes = await (await read(patch.path, patch.sha256))?.arrayBuffer();
-    // Only a secure context can check a digest. The patch names its builds, and one cut short does not compile.
-    if (bytes === undefined || (crypto.subtle !== undefined && await digest(bytes) !== patch.sha256)) return null;
+    const bytes = await readFile(patch);
+    if (bytes === null) return null;
     patches.set(name, bytes);
   }
   return patches;
@@ -176,6 +262,8 @@ const readNewest = async () => {
 
 const reasonOf = ({ from, restart }) => restart ??
   (from === null ? "the build before this one is not known, as after a clean" : "the page missed a build");
+const readBuilds = ({ programs: named }) => new Map(Object.entries(named).map(([name, { build, module, load, from, restart }]) =>
+  [name, { build, module, load, from, reason: reasonOf({ from, restart }) }]));
 
 // A cache that serves an old file would have the page reload again and again, so it reloads once for each build.
 const reloadFor = (reason, content) => {
@@ -203,12 +291,12 @@ const look = async () => {
     return { outcome: "current", reason: unread };
   }
   const { content, site, patches, time } = found;
-  if (site.site !== loadedSite) return reloadFor("another file of the site changed", content);
   const first = lastContent === undefined;
   const changed = Object.entries(site.programs).filter(([name, { build }]) => newest.get(name)?.build !== build);
   lastContent = content;
-  newest = new Map(Object.entries(site.programs)
-    .map(([name, { build, from, restart }]) => [name, { build, from, reason: reasonOf({ from, restart }) }]));
+  lastTime = time;
+  newest = readBuilds(site);
+  if (site.site !== loadedSite) return reloadFor("another file of the site changed", content);
   // A page still starting may hold files of both builds.
   if (!first && changed.length !== 0 && !anyStarted) return reloadFor("the program had not started before the edit", content);
   const moved = !first && changed.length !== 0 || behind().length !== 0;
@@ -229,8 +317,7 @@ export function update() {
     shared = undefined;
     return look();
   };
-  shared ??= looking = looking.then(next, next);
-  return shared;
+  return shared ??= inTurn(next);
 }
 
 // Whether the server has the stream. One that calls update() in the page itself need not.
@@ -296,11 +383,6 @@ const connect = () => {
 
 if (inPage) {
   globalThis.netwasmHotReload = Object.freeze({ update });
-  document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
-    if (blocked || effectiveDirective !== "connect-src" || !blockedURI.startsWith(address("netwasm.hot-reload."))) return;
-    blocked = true;
-    say("hot reload needs connect-src 'self' in the page's Content-Security-Policy.");
-  });
   channel.onmessage = ({ data }) => {
     if (data.started !== undefined) started(data.started);
     if (data.look) {
@@ -315,15 +397,7 @@ if (inPage) {
   update();
   connect();
 } else {
-  // Every page tells every worker, and one that read the site earlier can be heard later.
-  let newestTime = 0;
   channel.onmessage = ({ data }) => {
-    if (data.newest === undefined || data.time < newestTime) return;
-    newestTime = data.time;
-    looking = looking.then(async () => {
-      newest = data.newest;
-      const reason = await settle(data.patches);
-      if (reason !== null) channel.postMessage({ reload: reason, content: data.content, time: data.time });
-    });
+    if (data.newest !== undefined) inTurn(() => take(data));
   };
 }

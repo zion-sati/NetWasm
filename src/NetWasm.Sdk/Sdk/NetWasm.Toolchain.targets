@@ -171,7 +171,7 @@
   <Target Name="NetWasmSdkReportHostLockFileMigration"
           BeforeTargets="CollectPackageReferences;GenerateRestoreGraphFile;Restore"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmUsesHostQualifiedLockFile)' == 'true'">
-    <Error Code="NWSDK043"
+    <Error Code="NWSDK142"
            Condition="'$(RestoreLockedMode)' == 'true' AND !Exists('$(MSBuildProjectDirectory)/$(NuGetLockFilePath)')"
            Text="Locked restore requires $(NuGetLockFilePath) for this development host. Restore without locked mode to generate it, or set NuGetLockFilePath explicitly." />
     <Message Importance="High"
@@ -895,7 +895,7 @@
     <Error Code="NWSDK084"
            Condition="'$(_NetWasmTimeZoneMode)' == 'Selected' AND '@(NetWasmTimeZone)' == ''"
            Text="NetWasmTimeZoneMode Selected needs at least one NetWasmTimeZone item, such as &lt;NetWasmTimeZone Include=&quot;Australia/Melbourne&quot; /&gt;." />
-    <Error Code="NWSDK079"
+    <Error Code="NWSDK145"
            Condition="'$(_NetWasmTimeZoneMode)' == 'Full' AND '@(NetWasmTimeZone)' != ''"
            Text="NetWasmTimeZoneMode Full already ships every zone; remove the NetWasmTimeZone items." />
     <NetWasmReadCompilerBuildMetadataTask Condition="'$(_NetWasmTimeZoneMode)' != ''"
@@ -1246,6 +1246,15 @@
            Text="No-build JSExport worker publish requires the raw binding manifest and the interop manifest of the matching build." />
   </Target>
 
+  <!-- What leaves the machine has every edit in its module. -->
+  <Target Name="_NetWasmRequireWholeModule"
+          BeforeTargets="PrepareForPublish;GenerateNuspec"
+          Condition="'$(NoBuild)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
+    <Error Code="NWSDK146"
+           Condition="Exists('$(NetWasmOutputPath).load.wasm')"
+           Text="$(NetWasmOutputPath) lacks the last edits made under dotnet watch, so it cannot be used with --no-build. Run dotnet build first, or leave out --no-build." />
+  </Target>
+
   <!-- NetWasmSdkValidateFinalArtifactForNoBuild before Publish only for a project that publishes: MSBuild runs a
        BeforeTargets hook even when IsPublishable skips Publish (#163). -->
   <Target Name="_NetWasmValidateFinalArtifactBeforePublish"
@@ -1379,6 +1388,7 @@
     <NetWasmWriteDeploymentTask ManifestPath="$(_NetWasmSiteOutputDirectory)deployment.json"
                                 DeploymentRoot="$(_NetWasmSiteOutputDirectory)"
                                 CopyArtifacts="false"
+                                FileDigestNotesPath="$(_NetWasmFileDigestNotes)"
                                 SemanticBuildId="$(NetWasmSemanticBuildId)"
                                 DeploymentKind="$(_NetWasmBrowserDeploymentKind)"
                                 Profile="$(NetWasmProfile)"
@@ -1667,6 +1677,7 @@
     <NetWasmWriteDeploymentTask ManifestPath="$(_NetWasmWorkerManifestPath)"
                                 DeploymentRoot="$(_NetWasmSiteOutputDirectory)"
                                 CopyArtifacts="false"
+                                FileDigestNotesPath="$(_NetWasmFileDigestNotes)"
                                 SemanticBuildId="$(NetWasmSemanticBuildId)"
                                 DeploymentKind="raw"
                                 Profile="$(NetWasmProfile)"
@@ -1876,6 +1887,7 @@
     <NetWasmWriteDeploymentTask ManifestPath="$(_NetWasmWitWorkerManifestPath)"
                                 DeploymentRoot="$(_NetWasmSiteOutputDirectory)"
                                 CopyArtifacts="false"
+                                FileDigestNotesPath="$(_NetWasmFileDigestNotes)"
                                 SemanticBuildId="$(NetWasmSemanticBuildId)"
                                 DeploymentKind="browser"
                                 Profile="$(NetWasmProfile)"
@@ -1960,6 +1972,25 @@
   <Target Name="_NetWasmTakeBuildRequest" BeforeTargets="PrepareForBuild"
           Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
     <Delete Files="$(NetWasmSiteMap).request" />
+  </Target>
+
+  <!-- A C# file that is newer than this changed after the compiler read it, and what this build makes lacks the change. -->
+  <Target Name="_NetWasmNoteCompile" BeforeTargets="CoreCompile"
+          Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <WriteLinesToFile File="$(NetWasmSiteMap).compiling" Lines="$(MSBuildProjectFullPath)" Overwrite="true" />
+  </Target>
+
+  <!-- A module may lack edits only while the SDK's own server serves it to this dotnet watch: it holds each request that needs
+       the module whole until a build has made it so. A project's own server, and a worker's place in another project's page,
+       get the whole module at each edit. -->
+  <Target Name="_NetWasmFindLoadPatchServer"
+          BeforeTargets="_NetWasmDecideLoadPatch"
+          DependsOnTargets="_NetWasmDecideHotReload;_NetWasmResolveSiteLayout"
+          Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(_NetWasmPlacedWorker)' != 'true'">
+    <NetWasmFindLoadPatchServerTask Condition="'$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true'"
+                                    SiteMapPath="$(NetWasmSiteMap)">
+      <Output TaskParameter="Serves" PropertyName="_NetWasmSiteTakesLoadPatches" />
+    </NetWasmFindLoadPatchServerTask>
   </Target>
 
   <Target Name="_NetWasmResolveSiteLayout">
@@ -2071,7 +2102,7 @@
           DependsOnTargets="_NetWasmWriteHotReloadSite"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmPlacedWorker)' != 'true'">
     <Delete Condition="'$(_NetWasmHotReloadSite)' != 'true' AND '$(_NetWasmRunServesBrowser)' == 'true' AND Exists('$(_NetWasmPublishedHotReloadRecord)')"
-            Files="@(ResolvedFileToPublish->'$(_NetWasmSitePublishDir)%(RelativePath)');@(ResolvedFileToPublish->'$(_NetWasmSitePublishDir)%(RelativePath).patch.wasm');$([System.IO.Path]::ChangeExtension('$(_NetWasmPublishedHotReloadRecord)', '.mjs'));$(_NetWasmPublishedHotReloadRecord)" />
+            Files="@(ResolvedFileToPublish->'$(_NetWasmSitePublishDir)%(RelativePath)');@(ResolvedFileToPublish->'$(_NetWasmSitePublishDir)%(RelativePath).patch.wasm');@(ResolvedFileToPublish->'$(_NetWasmSitePublishDir)%(RelativePath).load.wasm');$([System.IO.Path]::ChangeExtension('$(_NetWasmPublishedHotReloadRecord)', '.mjs'));$(_NetWasmPublishedHotReloadRecord)" />
   </Target>
 
   <Target Name="_NetWasmPublishHotReloadRecord"
@@ -2082,7 +2113,7 @@
       <_NetWasmPublishedHotReloadFile Remove="@(_NetWasmPublishedHotReloadFile)" />
       <_NetWasmPublishedHotReloadFile Include="$(_NetWasmPublishedHotReloadRecord)" />
       <_NetWasmPublishedHotReloadFile Include="@(ResolvedFileToPublish->'$(_NetWasmSitePublishDir)%(RelativePath)')"
-                                      Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').EndsWith('netwasm.hot-reload.mjs')) OR $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').EndsWith('.patch.wasm'))" />
+                                      Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').EndsWith('netwasm.hot-reload.mjs')) OR $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').EndsWith('.patch.wasm')) OR $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').EndsWith('.load.wasm'))" />
     </ItemGroup>
     <Delete Files="@(_NetWasmPublishedHotReloadFile->'%(FullPath).br');@(_NetWasmPublishedHotReloadFile->'%(FullPath).gz')" />
     <NetWasmPlaceHotReloadRecordTask RecordPath="$(_NetWasmNextHotReloadRecord)" Destination="$(_NetWasmPublishedHotReloadRecord)" />
@@ -2116,7 +2147,7 @@
       <_NetWasmSiteMapFile Include="$(_NetWasmHotReloadRecord)" RelativePath="$(_NetWasmHotReloadRecordSitePath)"
                            Condition="'$(_NetWasmHotReloadSite)' == 'true'" />
     </ItemGroup>
-    <!-- Written by every build: a source that is newer than its list changed after the build. -->
+    <!-- Written by every build: a page's source that is newer than its list changed after the build. -->
     <WriteLinesToFile Condition="'$(_NetWasmWatched)' == 'true'"
                       File="$(NetWasmSiteMap).compiled" Lines="@(_NetWasmCompiledSource)" Overwrite="true" />
     <WriteLinesToFile Condition="'$(_NetWasmWatched)' == 'true'"
@@ -2175,6 +2206,7 @@
           Condition="'$(NetWasmGuestFramework)' == 'true'">
     <Delete Files="$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmExecutionDescriptorPath);$(NetWasmExecutionRequestPath);$(NetWasmExecutionResultPath);$(NetWasmLocalLauncherBuildPath)" />
     <RemoveDir Directories="$(NetWasmDeploymentRoot);$(NetWasmComponentJavaScriptDirectory);$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/site;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/hot-reload" />
-    <Delete Files="$(NetWasmSiteMap);$(NetWasmSiteMap).sources;$(NetWasmSiteMap).compiled;$(NetWasmSiteMap).request" />
+    <Delete Files="$(NetWasmSiteMap);$(NetWasmSiteMap).sources;$(NetWasmSiteMap).compiled;$(NetWasmSiteMap).compiling;$(NetWasmSiteMap).request;$(NetWasmSiteMap).whole" />
+    <Delete Files="$(NetWasmOutputPath).patch.wasm;$(NetWasmOutputPath).load.wasm;$(NetWasmOutputPath).hot-reload.json" />
   </Target>
 </Project>

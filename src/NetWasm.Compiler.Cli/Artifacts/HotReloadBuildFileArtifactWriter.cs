@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace NetWasm.Compiler.Cli.Artifacts;
 
-// Which build a hot-reload build's core module is goes beside it as <module>.hot-reload.json. Whoever reads that file may
-// rely on the module and the patch being there, so it is removed before them and written after them.
+// Which build the core module and its patches are of goes beside them as <module>.hot-reload.json. Whoever reads that file may
+// rely on the module and the patches being there, so it is removed before them and written after them.
 internal sealed class HotReloadBuildFileArtifactWriter(
     ICompilerArtifactWriter artifacts, ITextFileWriter textFiles, IFileDeleter files) : ICompilerArtifactWriter
 {
@@ -22,7 +22,7 @@ internal sealed class HotReloadBuildFileArtifactWriter(
         _files.Delete(path);
         _artifacts.Write(request);
         if (request.Compilation.HotReloadBuild is not { } build) return;
-        var content = new HotReloadBuildFile(build.Program, build.Id, build.From, request.Compilation.RestartReason);
+        var content = new HotReloadBuildFile(build.Program, build.Id, request.Compilation.LoadPatch?.Base ?? build.Id, build.From, request.Compilation.RestartReason);
         _textFiles.Write(path, JsonSerializer.Serialize(content, CliJsonContext.Default.HotReloadBuildFile));
     }
 }

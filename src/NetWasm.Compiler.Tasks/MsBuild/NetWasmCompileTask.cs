@@ -117,6 +117,9 @@ public sealed class NetWasmCompileTask : ToolTask
     public bool VerifyCompiledUnits { get; set; }
     // NetWasmCompileTimings: nwc writes the time each compiler stage took (-timings+).
     public bool Timings { get; set; }
+    // Leave the module as it was and write what a program that starts from it needs beside it, where the edit allows.
+    public bool LoadPatch { get; set; }
+
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
     // Vector operations whose results may depend on the hardware use relaxed SIMD.
@@ -381,6 +384,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (VerifyCompiledUnits)
         {
             builder.AppendSwitch("-verifycompiledunits+");
+        }
+        if (LoadPatch)
+        {
+            builder.AppendSwitch("-loadpatch+");
         }
         if (CodeSplitting)
         {

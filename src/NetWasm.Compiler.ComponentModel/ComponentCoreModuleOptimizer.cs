@@ -10,6 +10,7 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ComponentModel.Node;
+using NetWasm.Compiler.ComponentModel.SimilarFunctions;
 
 namespace NetWasm.Compiler.ComponentModel;
 
@@ -19,9 +20,10 @@ public interface IComponentCoreModuleOptimizer
     // wasm-opt folds constant address adds into load and store offsets, which is valid only
     // while nothing lives in the first KiB of memory. Keeping names keeps the module's name
     // section, which a debug build's debugger and trap backtraces read. Merging similar functions
-    // makes functions that differ only in constants and call targets one function, which calls
-    // through typed function references. The loops' held values, the commutative operand order and
-    // then the loop branch layout run on the result of the last wasm-opt pass (WasmHeldValues,
+    // gives functions that differ only in constants and call targets one body (WasmSimilarFunctionMerger),
+    // but not where names are kept: a debug build's line table gives code one method. It runs first
+    // on the result of the last wasm-opt pass. The loops' held values, the commutative operand order and
+    // then the loop branch layout follow it (WasmHeldValues,
     // WasmCommutativeOperandOrder, WasmLoopBranchLayout), and after a preset that shrinks, which joins checks, so does the split of
     // the joined branches to a trap (WasmTrapBranchSplitter). Relaxed SIMD lets the module use those instructions.
     void Optimize(
@@ -44,6 +46,7 @@ public sealed class ComponentCoreModuleOptimizer(
     IFileExistence files,
     IWasmCoreModuleValidator validator,
     IWasmCoreModuleInlineAnnotationEditor inlineAnnotations,
+    IWasmCoreModuleSimilarFunctionEditor similarFunctions,
     IWasmCoreModuleLoopBranchLayoutEditor loopBranchLayout,
     IWasmCoreModuleCommutativeOperandOrderEditor commutativeOperandOrder,
     IWasmCoreModuleHeldValueEditor heldValues,
@@ -73,6 +76,8 @@ public sealed class ComponentCoreModuleOptimizer(
         throw new ArgumentNullException(nameof(validator));
     private readonly IWasmCoreModuleInlineAnnotationEditor _inlineAnnotations = inlineAnnotations ??
         throw new ArgumentNullException(nameof(inlineAnnotations));
+    private readonly IWasmCoreModuleSimilarFunctionEditor _similarFunctions = similarFunctions ??
+        throw new ArgumentNullException(nameof(similarFunctions));
     private readonly IWasmCoreModuleLoopBranchLayoutEditor _loopBranchLayout = loopBranchLayout ??
         throw new ArgumentNullException(nameof(loopBranchLayout));
     private readonly IWasmCoreModuleCommutativeOperandOrderEditor _commutativeOperandOrder = commutativeOperandOrder ??
@@ -175,17 +180,6 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             arguments.Add("--low-memory-unused");
         }
-        if (mergeSimilarFunctions)
-        {
-            // Binaryen allows typed function references, which a merged function calls through, only with its GC
-            // feature. The merge adds no GC types, and the module is validated with function references and no GC,
-            // so anything else the feature let in stops the build. Oz's passes already merge; the others are asked to.
-            arguments.Add("--enable-gc");
-            if (optimization != FinalWasmOptimization.Oz)
-            {
-                arguments.Add("--merge-similar-functions");
-            }
-        }
         // Binaryen's last removal of unused parameters moves a removed argument that may trap, such as a field's load,
         // into a local nothing reads, and no later pass of a preset drops it. A function with thousands of calls, as a
         // delegate type's dispatch over thousands of methods is, then declares thousands of locals, and a browser can
@@ -197,13 +191,14 @@ public sealed class ComponentCoreModuleOptimizer(
         if (result.ExitCode == 0)
         {
             _inlineAnnotations.Rewrite(outputPath, outputPath, WasmInlineAnnotationSelection.Remove);
+            if (mergeSimilarFunctions && !keepNames) _similarFunctions.Merge(outputPath, outputPath);
             // After the last wasm-opt pass, which would undo the order, the layout and the split.
             EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder, loopValueHolding);
             if (optimization is FinalWasmOptimization.Os or FinalWasmOptimization.Oz)
             {
                 _trapBranches.Split(outputPath, outputPath);
             }
-            _validator.Validate(outputPath, target, functionReferences: mergeSimilarFunctions, relaxedSimd: relaxedSimd);
+            _validator.Validate(outputPath, target, relaxedSimd: relaxedSimd);
             return;
         }
         throw ComponentException.Tool(

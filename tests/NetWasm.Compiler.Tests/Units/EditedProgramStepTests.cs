@@ -11,6 +11,7 @@ using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Analysis.MemberExecution;
 using NetWasm.Compiler.Analysis.MethodLookups;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
+using NetWasm.Compiler.Analysis.Reductions;
 using NetWasm.Compiler.Analysis.RuntimeAsync;
 using NetWasm.Compiler.Analysis.RuntimeAsync.VirtualDirectCalls;
 using NetWasm.Compiler.ComponentModel;
@@ -129,11 +130,12 @@ public sealed class EditedProgramStepTests
         Assert.True(report.Contains(OnlyAFullCompile, StringComparison.Ordinal), report);
     }
 
-    // The object may be old when a constructor an edit adds calls the one of its base class.
+    // The object may be old when a constructor an edit adds calls the one of its base class, and none of a hot-reload build relies
+    // on a new one.
     [Theory]
-    [InlineData("value", false)]
-    [InlineData("value == 0 ? 1 : value", true)]
-    public void AnAddedConstructorThatPassesOnAnOldObjectIsAFullCompiles(string passed, bool full)
+    [InlineData("value")]
+    [InlineData("value == 0 ? 1 : value")]
+    public void AnAddedConstructorThatPassesOnAnOldObjectIsServed(string passed)
     {
         using var assets = TestAssets.Create();
         var added = Held("value", "Holder(input, 1)").Replace("base(value) { }", $"base(value) {{ }} public Holder(int value, int other) : base({passed}) {{ }}", StringComparison.Ordinal);
@@ -141,7 +143,32 @@ public sealed class EditedProgramStepTests
         var report = Compiled(assets, [Held("value", "Holder(input)"), added],
             options => options with { Collector = RuntimeCollector.NetWasmGen, HotReloadAssemblies = ["EditedSteps"] }, isClean: false);
 
-        Assert.True(full == report.Contains(OnlyAFullCompile, StringComparison.Ordinal), report);
+        Assert.False(report.Contains(OnlyAFullCompile, StringComparison.Ordinal), report);
+    }
+
+    // Whether a type has a method of a name is part of the program that asks: it finds a method an edit adds, and only that one.
+    [Theory]
+    [InlineData("Added", true)]
+    [InlineData("Missing", false)]
+    public void AnAddedMethodIsOnlyAFullCompilesWhereItsNameIsLookedUp(string name, bool full)
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compiled(assets, [Asks(""), Asks("public static int Added(int value) => value;")],
+            options => options with { HotReloadAssemblies = ["EditedSteps"] }, isClean: false);
+
+        Assert.True(full == report.Contains("EditedSteps may look a method up by a name an edit adds", StringComparison.Ordinal), report);
+        Assert.True(full != report.Contains("early cutoff: nothing changed", StringComparison.Ordinal), report);
+
+        string Asks(string added) => $$"""
+            using System.Reflection;
+            public static class EntryPoint
+            {
+                {{added}}
+                public static int Run(int input) => typeof(EntryPoint).GetMethod("{{name}}",
+                    BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(int) }, null) is null ? input : -input;
+            }
+            """;
     }
 
     private const string OnlyAFullCompile = "has code only a full compile decides";
@@ -216,9 +243,6 @@ public sealed class EditedProgramStepTests
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
         var foldedReads = new FoldedFieldReadFinderFactory().Create(fields, services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot),
             services.GetRequiredService<ITypeDefinitionResolverFactory>().Create(lease.Snapshot));
-        var graphs = services.GetRequiredService<IControlFlowGraphBuilderFactory>().Create();
-        var stacks = services.GetRequiredService<ITypedStackValidatorFactory>().Create(services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot),
-            fields, services.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot));
         var needless = new List<string>();
         var missed = new List<string>();
         foreach (var body in program.Methods.Values.Concat(program.ConstructedMethods.Values))
@@ -232,11 +256,9 @@ public sealed class EditedProgramStepTests
                 !hotReload && alone.Sites.DispatchCallSites.Count != program.MethodContributions[name].FlowSites.Length ||
                 program.FieldWrites is { } writes && foldedReads.Find(Assert.Single(alone.Written).Body.Instructions, writes.Written, writes.Instances) is not null)
                 continue;
-            // A patch may bring a constructor that records stores it need not, but never one that leaves some out.
-            Assert.False(hotReload && alone.Undecided.IsEmpty && method.Body.Body.YoungThisAtEntry);
-            var differs = Fingerprint(method.Body) != Fingerprint(hotReload && body.Body.YoungThisAtEntry ? WithoutYoungThis(body) : body);
-            ManagedMethodBody WithoutYoungThis(ManagedMethodBody young) =>
-                new(young.Method, stacks.Validate(graphs.Build(young.Body with { YoungThisAtEntry = false })));
+            // An edit may be the first to call a constructor with an older object, so none may rely on a new one.
+            Assert.False(hotReload && body.Body.YoungThisAtEntry);
+            var differs = Fingerprint(method.Body) != Fingerprint(body);
 
             Assert.False(Calls(body, IsQuestion) && !hotReload, $"{name} still asks");
             if (!alone.Undecided.IsEmpty)
@@ -455,13 +477,13 @@ public sealed class EditedProgramStepTests
         private readonly HashSet<string> _reductions = new(StringComparer.Ordinal);
         private readonly HashSet<string> _changing = new(StringComparer.Ordinal);
 
-        // By the name of the reducer's type; the rounds are numbered.
+        // By the name of the reducer's type; the rounds are numbered, and a reducer that runs others records each of those too.
         public IEnumerable<string> Reductions => Named(_reductions);
 
         public IEnumerable<string> Changing => Named(_changing);
 
         private static IEnumerable<string> Named(IEnumerable<string> steps) => steps.Where(static name => !char.IsAsciiDigit(name[0]) && name is not
-            (nameof(ReceiverFlowRestartingReducer) or nameof(EmptyProgramReducer)));
+            (nameof(ReceiverFlowRestartingReducer) or nameof(SharedRoundProgramReducer) or nameof(EmptyProgramReducer)));
 
         public T Record<T>(string step, Func<T> run)
         {

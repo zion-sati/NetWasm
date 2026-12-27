@@ -17,7 +17,7 @@ internal sealed class ConstantCallEvaluator(
     IPreciseStaticConstructorClassifier constructors,
     IRuntimeIntrinsicRegistry intrinsics,
     IConstantOperandReader operands,
-    IConstantComparisonEvaluator comparisons,
+    IKnownCallEvaluator knownCalls,
     IMethodSpecializer specializer) : IConstantCallEvaluator
 {
     private readonly ICalleeMethodBodyReader _methodBodies = methodBodies ?? throw new ArgumentNullException(nameof(methodBodies));
@@ -27,7 +27,7 @@ internal sealed class ConstantCallEvaluator(
         throw new ArgumentNullException(nameof(constructors));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly IConstantOperandReader _operands = operands ?? throw new ArgumentNullException(nameof(operands));
-    private readonly IConstantComparisonEvaluator _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
+    private readonly IKnownCallEvaluator _knownCalls = knownCalls ?? throw new ArgumentNullException(nameof(knownCalls));
     private readonly IMethodSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CilMethodBody?> _bodies = new(StringComparer.Ordinal);
 
@@ -46,9 +46,9 @@ internal sealed class ConstantCallEvaluator(
             return request.Arguments.All(argument => argument is not null) ? new ScalarConstant.Int32(1) : null;
         }
         if (request.Arguments.All(argument => argument is not null) &&
-            _comparisons.Evaluate(request.Method, [.. request.Arguments.Select(argument => argument!)]) is { } compared)
+            _knownCalls.Evaluate(request.Method, [.. request.Arguments.Select(argument => argument!)]) is { } answer)
         {
-            return compared;
+            return answer;
         }
         var active = new HashSet<string>(StringComparer.Ordinal);
         var first = CreateFrame(request, active);
@@ -128,9 +128,9 @@ internal sealed class ConstantCallEvaluator(
                         stack.Add(new ScalarConstant.Int32(1));
                         break;
                     }
-                    if (_comparisons.Evaluate(target, arguments) is { } comparison)
+                    if (_knownCalls.Evaluate(target, arguments) is { } answered)
                     {
-                        stack.Add(comparison);
+                        stack.Add(answered);
                         break;
                     }
                     if (instruction.Operation != CilOperation.Call) return null;

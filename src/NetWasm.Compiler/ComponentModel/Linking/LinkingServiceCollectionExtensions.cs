@@ -47,6 +47,7 @@ internal static class LinkingServiceCollectionExtensions
         services.AddSingleton<IWasmTrapBranchSplitPlanner, WasmTrapBranchSplitPlanner>();
         services.AddSingleton<IWasmTrapBranchSplitter, WasmTrapBranchSplitter>();
         services.AddSingleton<IWasmCoreModuleTrapBranchSplitEditor, WasmCoreModuleTrapBranchSplitEditor>();
+        services.AddCompilerSimilarFunctionMerging();
         services.AddSingleton<IWasmDebugLineScanner, WasmDebugLineScanner>();
         services.AddSingleton<IWasmDebugInformationWriter, WasmDebugInformationWriter>();
         services.AddSingleton<IWasmCoreModuleMerger, WasmCoreModuleMerger>();

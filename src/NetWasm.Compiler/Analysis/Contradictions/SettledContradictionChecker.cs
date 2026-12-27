@@ -10,8 +10,8 @@ namespace NetWasm.Compiler.Analysis.Contradictions;
 
 // Decides what a contradiction that the repeated cut found no code for means (ContradictionResolvingReducer). A build that
 // replays an earlier one's receivers can keep code no value leads to from the cut, so such a program is built again with its
-// receivers followed anew, and the checks look at it once more. One found in a program built that way is a defect of the
-// compiler, and the compile fails with what the check found.
+// receivers followed anew, and the checks look at it once more. One found in a program built that way ends the analysis with
+// what the check found.
 internal sealed class SettledContradictionChecker(
     PendingContradiction pending,
     ReceiverFlowRestart restart,
@@ -26,7 +26,7 @@ internal sealed class SettledContradictionChecker(
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(roots);
         if (_pending.Text is not { } contradiction) return _next.Check(program, roots);
-        if (!_restart.Replays) throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, contradiction));
+        if (!_restart.Replays) throw new UnsettledProgramException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, contradiction));
         _pending.Text = null;
         _restart.Requested = true;
         return false;

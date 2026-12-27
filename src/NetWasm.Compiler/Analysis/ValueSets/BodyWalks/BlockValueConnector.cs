@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 
 // The stack a block leaves and what it leaves in the variables go to each block after it, narrowed by the branch between
-// them where it tests that value.
+// them where it tests that value, or what a call said of it.
 internal sealed class BlockValueConnector(ICarriedSlotClassifier carried) : IBlockValueConnector
 {
     private readonly ICarriedSlotClassifier _carried = carried ?? throw new ArgumentNullException(nameof(carried));
@@ -47,14 +47,15 @@ internal sealed class BlockValueConnector(ICarriedSlotClassifier carried) : IBlo
     private static ValueBranch Branch(ControlFlowGraph graph, int block, ComparedValue tested) =>
         new(tested.Slot.Source, [.. graph.Successors[block].Select(successor => new ValueArm(successor, Accepted(graph, block, successor, tested.Test)))]);
 
-    private static ValueSource Narrowed(ValueWalk walk, int block, int successor, ValueSlot slot) =>
-        walk.Blocks[block].Tested is { } tested && tested.Slot.Identity == slot.Identity
-            ? slot.Source with
-            {
-                Values = slot.Source.Values.Intersect(
-                    tested.Slot.Source.Transform.Before(Accepted(walk.Graph, block, successor, tested.Test))),
-            }
+    private static ValueSource Narrowed(ValueWalk walk, int block, int successor, ValueSlot slot)
+    {
+        if (walk.Blocks[block].Tested is not { } tested) return slot.Source;
+        var arriving = tested.Slot.Source.Transform.Before(Accepted(walk.Graph, block, successor, tested.Test));
+        if (tested.Slot.Identity == slot.Identity) return slot.Source with { Values = slot.Source.Values.Intersect(arriving) };
+        return tested.Slot.Answered is { } answered && answered.Argument.Identity == slot.Identity
+            ? slot.Source with { Values = slot.Source.Values.Intersect(answered.Before(arriving)) }
             : slot.Source;
+    }
 
     // The tested values a branch takes to the successor: both sides of it where they are one block.
     private static ValueSet Accepted(ControlFlowGraph graph, int block, int successor, ValueTest test)

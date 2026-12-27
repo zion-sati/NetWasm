@@ -82,7 +82,7 @@ public sealed class ReceiverFlowSummaryMemoTests
         var observer = new CountingObserver();
         var restart = new ReceiverFlowRestart();
         var factory = new ClosureReceiverFlowFactory(Services(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            failOnUnreachedBodies: false, observer, new ReplayedExpansions(verifies: false), new RenamedCalls(), restart);
+            failOnUnreachedBodies: false, observer, SharedReceiverExpansions.Create(verifies: false), new RenamedCalls(), restart);
         var body = Managed();
 
         Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
@@ -109,7 +109,7 @@ public sealed class ReceiverFlowSummaryMemoTests
         var restart = new ReceiverFlowRestart();
         var renames = new RenamedCalls();
         var factory = new ClosureReceiverFlowFactory(Services(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            failOnUnreachedBodies: false, new CountingObserver(), new ReplayedExpansions(verifies: false), renames, restart);
+            failOnUnreachedBodies: false, new CountingObserver(), SharedReceiverExpansions.Create(verifies: false), renames, restart);
         var body = Managed();
         Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
         Assert.False(restart.Replays);

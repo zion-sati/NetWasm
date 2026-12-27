@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.ValueSets.FieldValues;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -20,6 +21,7 @@ internal sealed class ValueFlowSummarizerFactory(
     ILaterAnsweredQueryClassifier laterAnswers,
     IRuntimeIntrinsicRegistry intrinsics,
     ITypeDefinitionResolver typeDefinitions,
+    IRunningBodyClassifier runningBodies,
     int variableAllowance) : IValueFlowSummarizerFactory
 {
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
@@ -31,10 +33,13 @@ internal sealed class ValueFlowSummarizerFactory(
     private readonly ILaterAnsweredQueryClassifier _laterAnswers = laterAnswers ?? throw new ArgumentNullException(nameof(laterAnswers));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly IRunningBodyClassifier _runningBodies = runningBodies ?? throw new ArgumentNullException(nameof(runningBodies));
 
-    public IValueFlowSummarizer Create(IFollowedTypeReader types, IMembership<string> dispatchSites, bool followsReferences)
+    public IValueFlowSummarizer Create(IFollowedTypeReader types, IEntryLookup<string, ManagedMethodBody> bodies,
+        IMembership<string> dispatchSites, bool followsReferences)
     {
         ArgumentNullException.ThrowIfNull(types);
+        ArgumentNullException.ThrowIfNull(bodies);
         ArgumentNullException.ThrowIfNull(dispatchSites);
         var comparisons = new ValueComparisonReader();
         var compared = new ComparedValueReader(comparisons);
@@ -56,8 +61,10 @@ internal sealed class ValueFlowSummarizerFactory(
             new BoxStep(_typeOperands, new NullableTypeResolver(), new ChangeableStructClassifier()),
             new SelectStep(), new AndStep(), new OrStep(),
             new MadeObjectStep(unknown), new NewObjectStep(_calls, passer), new FunctionAddressStep(_calls),
-            new CallStep(_calls, passer, _siteKeys, dispatchSites, new ReceiverReadingCallClassifier(), invokes,
-                new CallEndReader(invokes, _laterAnswers, _intrinsics), new CallResultReader(types, invokes, _laterAnswers)),
+            new NullAnsweringCallStep(
+                new CallStep(_calls, passer, _siteKeys, dispatchSites, new ReceiverReadingCallClassifier(), invokes,
+                    new CallEndReader(invokes, _laterAnswers, _intrinsics), new CallResultReader(types, invokes, _laterAnswers)),
+                _calls, new NullAnswerReader(bodies, _runningBodies)),
             new ReturnStep(values),
         ];
         return new ValueFlowSummarizer(steps, unknown, new TrackedVariablesFactory(types, _arguments, variableAllowance), carried, new BlockValueConnector(carried));

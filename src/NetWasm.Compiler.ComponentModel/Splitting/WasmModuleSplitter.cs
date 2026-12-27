@@ -222,12 +222,12 @@ public sealed class WasmModuleSplitter : IWasmModuleSplitter
             at += (int)size;
             // The table section follows the function section; the export section precedes start, element, data count,
             // code and data.
-            if (!wroteTable && id != 0 && Order(id) > Order(4))
+            if (!wroteTable && WasmSectionOrder.Follows(id, 4))
             {
                 output.Section(4, TableSection(module, bytes, tableSize));
                 wroteTable = true;
             }
-            if (!wroteExports && id != 0 && Order(id) > Order(7))
+            if (!wroteExports && WasmSectionOrder.Follows(id, 7))
             {
                 output.Section(7, ExportSection(module, tableIndex, calledFromPieces));
                 wroteExports = true;
@@ -252,15 +252,6 @@ public sealed class WasmModuleSplitter : IWasmModuleSplitter
         }
         return output.ToArray();
     }
-
-    // Where a section goes among the others: the tag section (13) sits between memory and global, data count (12)
-    // between element and code.
-    private static int Order(byte id) => id switch
-    {
-        13 => 55,
-        12 => 95,
-        _ => id * 10,
-    };
 
     private static WasmMergeSink TableSection(WasmMergeModule module, byte[] bytes, int size)
     {

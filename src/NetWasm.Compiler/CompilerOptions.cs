@@ -146,6 +146,12 @@ public sealed record CompilerOptions(
     // the option.
     public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
 
+    /// <summary>
+    /// The ID of the hot-reload build whose whole module the build before this one left, and may stay for a program that starts to
+    /// apply a load patch to (<see cref="ModuleCompilationResult.LoadPatch"/>); null where this build's module is needed whole.
+    /// </summary>
+    public string? HotReloadBase { get; init; }
+
     // A plain core module (a Library build of a WIT world): it imports only the world's
     // functions, with no WASI and no Component Model event loop, for engines without the
     // Component Model. Its platform services are the program's bindings or throw.
@@ -181,6 +187,8 @@ public sealed partial record CompilationResult(
 
     // What a program running the last compile's module takes of this one; none where it has to start again.
     internal PatchContent? PatchContent { get; init; }
+
+    internal BaseModuleChanges? BaseChanges { get; init; }
 
     // With code splitting, the lazily loaded pieces cut from the module, in name order; ApplicationModule is then the
     // main module. Empty otherwise.

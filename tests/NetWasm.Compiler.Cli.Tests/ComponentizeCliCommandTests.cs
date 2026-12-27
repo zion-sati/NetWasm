@@ -113,18 +113,25 @@ public sealed class ComponentizeCliCommandTests
         Assert.Equal(hints is null ? ManagedInliningHints.Auto : ManagedInliningHints.Preserve, overrides.ManagedInliningHints);
     }
 
-    [Fact]
-    public void MergesSimilarFunctionsOnlyWhenAsked()
+    // Without the option the choice is the preset's.
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("-mergesimilarfunctions", true)]
+    [InlineData("-mergesimilarfunctions-", false)]
+    public void PassesTheChoiceOfMergingSimilarFunctions(string? option, bool? merge)
     {
         var harness = new Harness("wasm32");
-
-        Assert.Equal(0, harness.Run(
+        string[] arguments =
+        [
             "-coremodule:app.wasm", "-runtimemodule:runtime.wasm", "-wit:contract.wit", "-out:component.wasm",
-            "-manifest:component.json", "-optimize:Oz", "-mergesimilarfunctions"));
+            "-manifest:component.json", "-optimize:Oz",
+        ];
 
-        var overrides = harness.Packager.Request!.OptimizationOverrides!;
-        Assert.True(overrides.MergeSimilarFunctions);
-        Assert.False(overrides.Converge);
+        Assert.Equal(0, harness.Run(option is null ? arguments : [.. arguments, option]));
+
+        var overrides = harness.Packager.Request!.OptimizationOverrides;
+        Assert.Equal(merge, overrides?.MergeSimilarFunctions);
+        Assert.NotEqual(true, overrides?.Converge);
     }
 
     [Fact]

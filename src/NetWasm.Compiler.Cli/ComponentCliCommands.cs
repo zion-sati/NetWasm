@@ -52,8 +52,8 @@ internal sealed class ComponentizeCliCommand(
         var optimizationOverrides = _inlineHints.Parse(options.ManagedInliningHints);
         if (options.Converge)
             optimizationOverrides = (optimizationOverrides ?? new()) with { Converge = true };
-        if (options.MergeSimilarFunctions)
-            optimizationOverrides = (optimizationOverrides ?? new()) with { MergeSimilarFunctions = true };
+        if (options.MergeSimilarFunctions is { } merge)
+            optimizationOverrides = (optimizationOverrides ?? new()) with { MergeSimilarFunctions = merge };
         if (options.RelaxedSimd)
             optimizationOverrides = (optimizationOverrides ?? new()) with { RelaxedSimd = true };
         if (options.LowMemoryUnused is { } lowMemoryUnused)

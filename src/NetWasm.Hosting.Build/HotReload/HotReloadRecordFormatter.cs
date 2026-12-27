@@ -29,16 +29,24 @@ internal sealed class HotReloadRecordFormatter : IHotReloadRecordFormatter
     {
         json.WriteStartObject(program.Build.Program);
         json.WriteString("build", program.Build.Build);
+        json.WriteString("module", program.Build.Module);
         json.WriteString("from", program.Build.From);
-        if (program.PatchPath is null) json.WriteNull("patch");
-        else
-        {
-            json.WriteStartObject("patch");
-            json.WriteString("path", RelativeAddress.From(moduleSitePath, HotReloadPaths.Patch(program)));
-            json.WriteString("sha256", Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(program.PatchPath))));
-            json.WriteEndObject();
-        }
+        WriteFile(json, "patch", program.PatchPath, RelativeAddress.From(moduleSitePath, HotReloadPaths.Patch(program)));
+        WriteFile(json, "load", program.LoadPatchPath, RelativeAddress.From(moduleSitePath, HotReloadPaths.LoadPatch(program)));
         json.WriteString("restart", program.Build.Restart);
+        json.WriteEndObject();
+    }
+
+    private static void WriteFile(Utf8JsonWriter json, string name, string? source, string address)
+    {
+        if (source is null)
+        {
+            json.WriteNull(name);
+            return;
+        }
+        json.WriteStartObject(name);
+        json.WriteString("path", address);
+        json.WriteString("sha256", Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(source))));
         json.WriteEndObject();
     }
 }

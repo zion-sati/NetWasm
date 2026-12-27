@@ -36,7 +36,8 @@ public sealed class ComponentizeCliOptionsTests
         Assert.True(options.MergeSimilarFunctions);
         Assert.True(options.RelaxedSimd);
         Assert.False(Parse([.. Required]).RelaxedSimd);
-        Assert.False(Parse([.. Required]).MergeSimilarFunctions);
+        Assert.False(Parse([.. Required, "-mergesimilarfunctions-"]).MergeSimilarFunctions);
+        Assert.Null(Parse([.. Required]).MergeSimilarFunctions);
         Assert.False(options.LowMemoryUnused);
         Assert.True(Parse([.. Required, "-lowmemoryunused"]).LowMemoryUnused);
         Assert.True(Parse([.. Required, "-lowmemoryunused+"]).LowMemoryUnused);

@@ -22,37 +22,16 @@ public sealed class WasmCoreModuleValidatorTests
         Assert.Equal("validate the linked core module", operations.Operation);
     }
 
-    // A module whose similar functions were merged calls through typed function references, which the validation
-    // then allows; nothing else is added.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AllowsFunctionReferencesOnlyWhenAsked(bool memory64)
-    {
-        var operations = new RecordingOperations();
-        var target = memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
-        var features = "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
-            "multi-value,bulk-memory,exceptions,multi-memory,simd" + (memory64 ? ",memory64" : "") +
-            ",function-references";
-
-        new WasmCoreModuleValidator(operations).Validate("linked.wasm", target, functionReferences: true);
-
-        Assert.Equal(["validate", "linked.wasm", "--features", features], operations.Arguments);
-    }
-
     // A module compiled with relaxed SIMD may use it; any other module that does stops the build.
-    [Theory]
-    [InlineData(false, ",relaxed-simd")]
-    [InlineData(true, ",function-references,relaxed-simd")]
-    public void AllowsRelaxedSimdOnlyWhenAsked(bool functionReferences, string added)
+    [Fact]
+    public void AllowsRelaxedSimdOnlyWhenAsked()
     {
         var operations = new RecordingOperations();
 
-        new WasmCoreModuleValidator(operations).Validate(
-            "linked.wasm", ComponentTarget.Wasm32Wasi02, functionReferences, relaxedSimd: true);
+        new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi02, relaxedSimd: true);
 
         Assert.Equal("mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
-            "multi-value,bulk-memory,exceptions,multi-memory,simd" + added, operations.Arguments[3]);
+            "multi-value,bulk-memory,exceptions,multi-memory,simd,relaxed-simd", operations.Arguments[3]);
     }
 
     [Fact]

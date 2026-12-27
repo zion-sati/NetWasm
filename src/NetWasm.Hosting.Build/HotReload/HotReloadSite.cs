@@ -12,10 +12,11 @@ internal sealed record HotReloadSiteFile(
     string SourcePath, string SitePath, bool StartsProgram = false, IReadOnlyList<string>? NativeLibraries = null);
 
 /// <summary>What the compiler wrote beside a program's module about its hot-reload build.</summary>
-internal sealed record HotReloadBuild(string Program, string Build, string? From, string? Restart);
+/// <param name="Module">The build the module is of. A program that starts from an earlier one than this needs the load patch.</param>
+internal sealed record HotReloadBuild(string Program, string Build, string Module, string? From, string? Restart);
 
-/// <summary>A program of the site, and its patch if the build has one.</summary>
-internal sealed record HotReloadProgram(HotReloadSiteFile Module, HotReloadBuild Build, string? PatchPath);
+/// <summary>A program of the site, with the patch for one that runs and the patch for one that starts, where the build has them.</summary>
+internal sealed record HotReloadProgram(HotReloadSiteFile Module, HotReloadBuild Build, string? PatchPath, string? LoadPatchPath);
 
 /// <param name="Files">The site's files.</param>
 /// <param name="ModuleSitePath">The path the page's hot reload module is served at.</param>

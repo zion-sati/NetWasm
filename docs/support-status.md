@@ -416,11 +416,11 @@ Code runs on WebAssembly's 128-bit SIMD. `Vector128.IsHardwareAccelerated` and
 with vector values in `v128` locals; and CoreLib's vectorized helpers (span
 searches and comparisons, `SearchValues`, `Ascii`, `Base64`, the
 `System.Numerics` vector types) take their vector paths. `PackedSimd` has the
-members .NET 12 gives it, `Shuffle` of two vectors included. At `O1`, `O2` and `O3` the
-compiler also vectorizes element-wise loops and folds sum, minimum, maximum and
-bitwise reductions (`NetWasmManagedLoopVectorization`). At every level but `None`
-and `O0` it vectorizes loops with one condition too: searches, counts and sums of
-the elements that match (`NetWasmManagedConditionalLoopVectorization`).
+members .NET 12 gives it, `Shuffle` of two vectors included. At every level but
+`None` and `O0` the compiler also vectorizes element-wise loops, folds sum,
+minimum, maximum and bitwise reductions (`NetWasmManagedLoopVectorization`), and
+vectorizes loops with one condition: searches, counts and sums of the elements
+that match (`NetWasmManagedConditionalLoopVectorization`).
 
 x86 and Arm intrinsics report `IsSupported` false, as they do on other hardware,
 so their guarded paths drop out of the program. `Vector64<T>`, `Vector256<T>`

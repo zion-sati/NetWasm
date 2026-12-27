@@ -42,6 +42,9 @@ internal sealed record KeptCompilationFacts(
     // What edits since added to a hot-reload build's module; none where they may add nothing.
     public PatchLedger? PatchLedger { get; init; }
 
+    // What differs in a hot-reload build's module from the last one made whole; none where it is that one.
+    public BaseModuleChanges? BaseChanges { get; init; }
+
     // The methods edited since the compile that analyzed the kept program, which still holds them as they were.
     public ImmutableArray<EntityKey> EditedSince { get; init; } = [];
 
@@ -98,6 +101,7 @@ internal sealed record KeptCompilationFacts(
     {
         SlottedFunctions = result.SlottedFunctions,
         PatchLedger = result.PatchLedger,
+        BaseChanges = result.BaseChanges,
         Warnings = result.Warnings,
         NativeImports = result.NativeImports,
         NativeCallbackSupport = result.NativeCallbackSupport,

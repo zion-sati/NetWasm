@@ -10,12 +10,10 @@ public sealed partial class SdkToolchainContractTests
 {
     private static readonly string[] RuntimeTargets = ["wasm32", "wasm64"];
 
-    // NWSDK060 and NWSDK109 are one failure that several tasks can find. The others each name two failures and shipped
-    // that way. A new failure takes a new code, not a place in this list.
+    // Each is one failure that several tasks can find. A new failure takes a new code, not a place in this list.
     private static readonly string[] SharedCodes =
     [
-        "NWSDK003", "NWSDK031", "NWSDK040", "NWSDK041", "NWSDK042", "NWSDK043", "NWSDK044", "NWSDK060", "NWSDK069", "NWSDK079",
-        "NWSDK109",
+        "NWSDK060", "NWSDK109",
     ];
 
     [Fact]
@@ -478,7 +476,7 @@ public sealed partial class SdkToolchainContractTests
         Assert.Contains("NWSDK037", codes);
         Assert.Contains("NWSDK038", codes);
         Assert.Contains("NWSDK039", codes);
-        Assert.Contains("NWSDK040", codes);
+        Assert.Contains("NWSDK139", codes);
         Assert.DoesNotContain(codes
             .GroupBy(code => code, StringComparer.Ordinal)
 , group => group.Count() > 1);

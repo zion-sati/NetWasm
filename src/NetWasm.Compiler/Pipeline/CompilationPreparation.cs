@@ -70,8 +70,9 @@ internal sealed record CompilationPreparation
     // Whether reaching JavaScript interop without a JavaScript host fails the compile (CompilerOptions).
     public bool JavaScriptInteropAsError { get; init; }
 
-    // Whether the program's collector has generations, whose stores into old objects the program records.
-    public bool CollectorHasGenerations { get; init; }
+    // Whether a constructor every caller gives a new object leaves its stores into it unrecorded (IYoungConstructorProver). Only
+    // a collector with generations has the program record stores.
+    public bool ProvesYoungConstructors { get; init; }
 
     // Whether the analysis runs the receiver flow analysis for its report: the compile writes diagnostic artifacts or
     // logs at trace level.

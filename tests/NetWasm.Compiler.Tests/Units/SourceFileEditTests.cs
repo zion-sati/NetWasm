@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Tests.Units;
 
 // An edit that adds, renames or removes a source file: the last compile still serves it, and everything that names a file
 // names those the program has now.
-public sealed class SourceFileEditTests
+public sealed class SourceFileEditTests(HotReloadProgramRunner programs)
 {
     private const string Assembly = "SourceFiles";
     private const string Entry = """
@@ -91,7 +91,7 @@ public sealed class SourceFileEditTests
         var edit = Compile([("Entry.cs", Entry), ("Checks.cs", Calls), ("Added.cs", Added)]);
 
         Assert.True(edit.Patch is not null, edit.RestartReason);
-        Assert.Equal([6, 103], LinkedHotReloadProgram.Run(assets.Directory, target, running, [edit.Patch], 3));
+        Assert.Equal([6, 103], programs.Run(assets.Directory, target, running, [edit.Patch], 3));
 
         ModuleCompilationResult Compile(params (string Name, string Source)[] files)
         {
@@ -99,6 +99,7 @@ public sealed class SourceFileEditTests
                 "Run", [], Target: target, SourcePaths: Paths(assets, files), Optimization: FinalWasmOptimization.O0)
             {
                 HotReloadAssemblies = [Assembly],
+                Collector = programs.Collector,
                 IntermediateOutputPath = Assembly,
                 CompiledUnits = true,
             };

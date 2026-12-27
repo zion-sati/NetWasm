@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -18,6 +19,7 @@ internal static class BarebonesServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.Replace(ServiceDescriptor.Singleton<IImplicitExceptionEmitter, TrappingCheckEmitter>());
         services.Replace(ServiceDescriptor.Singleton<IRuntimeImportResolver, BarebonesRuntimeImports>());
+        services.Replace(ServiceDescriptor.Singleton<INativeDeclarationValidator, NativeDeclarationValidator>());
         services.Replace(ServiceDescriptor.Singleton<ICollectingRuntimeImportResolver, NoCollectingImports>());
         services.Replace(ServiceDescriptor.Singleton<IHostCallBoundaryEmitter, BarebonesHostCallBoundaryEmitter>());
         services.Replace(ServiceDescriptor.Singleton<IValueFrameAllocator, StackPointerFrameAllocator>());

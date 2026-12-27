@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Hosting.Build.Environment;
 using NetWasm.Hosting.Build.Deployment;
+using NetWasm.Hosting.Build.Digests;
 using NetWasm.Hosting.Build.Execution;
 using NetWasm.Hosting.Deployment;
 using NetWasm.Hosting.Execution;
@@ -15,13 +16,14 @@ namespace NetWasm.Hosting.Build.Composition;
 
 public static class HostingBuildComposition
 {
-    public static IDeploymentBuildWriter CreateDeploymentBuildWriter()
+    public static IDeploymentBuildWriter CreateDeploymentBuildWriter(IFileDigestReader digests)
     {
         var store = new BuildArtifactStore();
         var hashes = new Sha256ContentHasher();
         return new DeploymentBuildWriter(
             store,
             hashes,
+            digests,
             new DeploymentManifestWriter(new DeploymentManifestValidator()));
     }
 

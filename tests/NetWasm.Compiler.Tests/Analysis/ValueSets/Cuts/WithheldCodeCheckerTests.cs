@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.Analysis.ValueSets.Cuts;
 using NetWasm.Compiler.Core;
@@ -38,15 +39,13 @@ public sealed class WithheldCodeCheckerTests
     }
 
     [Fact]
-    public void AStopReachedWithReceiversJustFollowedFailsTheCompile()
+    public void AStopReachedWithReceiversJustFollowedEndsTheAnalysis()
     {
         var restart = new ReceiverFlowRestart();
-        var failure = Assert.Throws<CompilerException>(() => Checker(restart).Check(ValidationTestData.Program(), Roots));
+        var failure = Assert.Throws<UnsettledProgramException>(() => Checker(restart).Check(ValidationTestData.Program(), Roots));
         Assert.Equal(DiagnosticCode.CompilerInvariant, failure.Diagnostic.Code);
-        // It names the method, asks for a report and tells how to build the program meanwhile.
+        // It names the method.
         Assert.Contains($"{Take.CanonicalName} at 0003", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("please report it", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("NetWasmManagedUntakenBranchElimination to Disabled", failure.Message, StringComparison.Ordinal);
         Assert.False(restart.Requested);
     }
 

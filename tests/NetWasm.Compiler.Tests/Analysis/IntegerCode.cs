@@ -70,7 +70,10 @@ internal sealed class IntegerCode
         return this;
     }
 
-    // Runs the integer subset these bodies use.
+    public int Count => _lines.Count;
+
+    // Runs the integer subset these bodies use. A division by zero throws, and a catch gets the exception as 1. A run that ends
+    // with an exception nothing catches gives what local 0 holds then, as a number no return gives.
     public static int Run(CilMethodBody body, int a, int b, int c)
     {
         int[] arguments = [a, b, c];
@@ -78,6 +81,7 @@ internal sealed class IntegerCode
         var indices = body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
             .ToDictionary(static pair => pair.Offset, static pair => pair.index);
         var stack = new Stack<int>();
+        var handlers = new HandlerRun(body);
         var position = 0;
         for (var executed = 0; executed < 10_000; executed++)
         {
@@ -114,8 +118,22 @@ internal sealed class IntegerCode
                     var whenTrue = stack.Pop();
                     stack.Push(condition != 0 ? whenTrue : whenFalse);
                     break;
-                case CilOperation.Branch or CilOperation.Leave:
+                case CilOperation.Branch:
                     position = target;
+                    break;
+                case CilOperation.Leave:
+                    position = indices[handlers.Leave(instruction.Offset, ((CilOperand.BranchTarget)instruction.Operand).Offset)!.Value];
+                    stack.Clear();
+                    break;
+                case CilOperation.EndFinally:
+                    if (handlers.EndHandler() is not { } onward) return Uncaught(locals[0]);
+                    position = indices[onward];
+                    stack = Entered(body, onward);
+                    break;
+                case CilOperation.Divide when stack.Peek() == 0:
+                    if (handlers.Throw(instruction.Offset) is not { } handler) return Uncaught(locals[0]);
+                    position = indices[handler];
+                    stack = Entered(body, handler);
                     break;
                 case CilOperation.BranchIfTrue:
                     position = stack.Pop() != 0 ? target : position;
@@ -143,10 +161,16 @@ internal sealed class IntegerCode
         throw new InvalidOperationException("The body did not return.");
     }
 
+    private static int Uncaught(int held) => 1_000_000 + held;
+
+    private static Stack<int> Entered(CilMethodBody body, int offset) => new(body.ExceptionRegions.Any(region =>
+        region.Kind == CilExceptionRegionKind.Catch && region.HandlerOffset == offset) ? [1] : Array.Empty<int>());
+
     private static (int Value, bool Branches) Binary(CilOperation operation, int left, int right) => operation switch
     {
         CilOperation.Add => (unchecked(left + right), false),
         CilOperation.Subtract => (unchecked(left - right), false),
+        CilOperation.Divide => (left / right, false),
         CilOperation.BitwiseAnd => (left & right, false),
         CilOperation.BitwiseOr => (left | right, false),
         CilOperation.CompareEqual => (left == right ? 1 : 0, false),

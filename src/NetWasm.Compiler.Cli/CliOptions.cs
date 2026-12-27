@@ -73,7 +73,7 @@ internal sealed record CompileCliOptions(
         "out", "reference", "r", "metadatareference", "originalcontract", "referenceorigin", "target", "entry", "export", "platform", "optimize", "pathmap", "source", "interopmanifest", "runtimelayout", "compilermetadata",
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
         "nativelibrary", "nativearchive", "callreplacements", "linkednativeonly", "missingapierror", "javascriptinteroperror",
-        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "featureswitch", "runtimeproperty", "barebones",
+        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "loadpatch", "featureswitch", "runtimeproperty", "barebones",
         "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "structureddiagnostics",
         "compiledunits", "verifycompiledunits", "codesplitting", "relaxedsimd", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
@@ -138,6 +138,9 @@ internal sealed record CompileCliOptions(
     public bool ValueSetAudit { get; init; }
     // -hotreloadassembly:name: an assembly whose methods a patch may replace in the running program.
     public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
+
+    // -loadpatch+: the module the last hot-reload build left may stay, with a patch for a program that starts from it.
+    public bool LoadPatch { get; init; }
     // -nativearchive:library=path: a native archive the program links, for its library.
     public ImmutableArray<(string Library, string Path)> NativeArchives { get; init; } = [];
     // -callreplacements:path: a list of the program's calls that call another method instead (CallReplacementListReader).
@@ -282,6 +285,7 @@ internal sealed record CompileCliOptions(
             ReceiverFlowAudit = options.Toggle("receiverflowaudit"),
             ValueSetAudit = options.Toggle("valuesetaudit"),
             HotReloadAssemblies = options.Many("hotreloadassembly"),
+            LoadPatch = options.Toggle("loadpatch"),
             NativeArchives = ParseNativeArchives(options.Many("nativearchive")),
             CallReplacements = options.Single("callreplacements"),
             FeatureSwitches = ParseFeatureSwitches(options.Many("featureswitch")),
@@ -505,8 +509,9 @@ internal sealed record ComponentizeCliOptions(
 
     public bool Converge { get; init; }
 
-    // Merge functions that differ only in constants and call targets (typed function references).
-    public bool MergeSimilarFunctions { get; init; }
+    // Whether functions that differ only in constants and call targets share one body; null leaves the choice to the
+    // optimization preset.
+    public bool? MergeSimilarFunctions { get; init; }
     public bool RelaxedSimd { get; init; }
 
     // Write the linked core module itself, a plain core module without WASI, instead of a
@@ -542,7 +547,7 @@ internal sealed record ComponentizeCliOptions(
         {
             ManagedInliningHints = options.Single("managedinlininghints"),
             Converge = options.Toggle("converge"),
-            MergeSimilarFunctions = options.Toggle("mergesimilarfunctions"),
+            MergeSimilarFunctions = options.Toggle("mergesimilarfunctions", absent: null),
             RelaxedSimd = options.Toggle("relaxedsimd"),
             EntryAssembly = options.Single("entryassembly"),
             PlainCoreModule = plainCoreModule,

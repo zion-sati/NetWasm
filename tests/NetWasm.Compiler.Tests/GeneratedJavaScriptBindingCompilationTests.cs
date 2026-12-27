@@ -339,9 +339,10 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
             IJavaScriptConversionResolver conversions,
             IRuntimeIntrinsicRegistry intrinsics,
             ISymbolFormatter symbols,
-            IClosedGenericConstraintValidator constraints) =>
+            IClosedGenericConstraintValidator constraints,
+            bool barebones) =>
             new Recording(inner.Create(types, typeDefinitions, methods, delegateTypes, javaScriptAsyncBindings, conversions,
-                intrinsics, symbols, constraints), requests);
+                intrinsics, symbols, constraints, barebones), requests);
 
         private sealed class Recording(
             IReachabilityImportClassifier inner,

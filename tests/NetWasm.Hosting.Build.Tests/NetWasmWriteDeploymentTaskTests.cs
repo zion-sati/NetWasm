@@ -4,6 +4,7 @@
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NetWasm.Hosting.Build.Deployment;
+using NetWasm.Hosting.Build.Digests;
 using NetWasm.Hosting.Build.MsBuild;
 using NetWasm.Hosting.Deployment;
 
@@ -27,6 +28,26 @@ public sealed class NetWasmWriteDeploymentTaskTests
         Assert.Equal(64, task.ManifestSha256.Length);
     }
 
+    // The second write keeps the file's size and time, so only a build that reads it again sees it.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AHotReloadBuildDoesNotReadAFileThatDidNotChangeAgain(bool remembers, bool same)
+    {
+        using var directory = TemporaryDirectory.Create();
+        string Digest(byte last)
+        {
+            var task = CreateTask(directory.Path, new NetWasmWriteDeploymentTask());
+            (task.FileDigestNotesPath, task.CopyArtifacts) = (remembers ? Path.Combine(directory.Path, "notes", "digests.json") : null, false);
+            File.WriteAllBytes(task.Artifacts[0].ItemSpec, [0, 97, 115, last]);
+            File.SetLastWriteTimeUtc(task.Artifacts[0].ItemSpec, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+            Assert.True(task.Execute());
+            return Assert.Single(task.PublishedFiles).GetMetadata("Sha256");
+        }
+
+        Assert.Equal(same, Digest(1) == Digest(2));
+    }
+
     [Theory]
     [InlineData("component", DeploymentKind.Component)]
     [InlineData("raw", DeploymentKind.Raw)]
@@ -35,7 +56,7 @@ public sealed class NetWasmWriteDeploymentTaskTests
     {
         using var directory = TemporaryDirectory.Create();
         var writer = new FailingWriter();
-        var task = CreateTask(directory.Path, new NetWasmWriteDeploymentTask(writer));
+        var task = CreateTask(directory.Path, new NetWasmWriteDeploymentTask(writer, new Keeper()));
         task.DeploymentKind = kind;
         task.Artifacts[0].SetMetadata("SchemaVersion", "3");
         task.RuntimeFeatures = [new TaskItem("threads")];
@@ -87,8 +108,11 @@ public sealed class NetWasmWriteDeploymentTaskTests
     }
 
     [Fact]
-    public void TheWriterIsRequired() =>
-        Assert.Throws<ArgumentNullException>("writer", () => new NetWasmWriteDeploymentTask(null!));
+    public void NeedsItsInputs()
+    {
+        Assert.Throws<ArgumentNullException>("writer", () => new NetWasmWriteDeploymentTask(null!, new Keeper()));
+        Assert.Throws<ArgumentNullException>("digests", () => new NetWasmWriteDeploymentTask(new FailingWriter(), null!));
+    }
 
     private static NetWasmWriteDeploymentTask CreateTask(string directory, NetWasmWriteDeploymentTask task)
     {
@@ -122,6 +146,11 @@ public sealed class NetWasmWriteDeploymentTaskTests
         item.SetMetadata("Parameters", parameters);
         item.SetMetadata("Results", results);
         return item;
+    }
+
+    private sealed class Keeper : IFileDigestKeeper
+    {
+        public void Keep() => throw new NotSupportedException();
     }
 
     private sealed class FailingWriter : IDeploymentBuildWriter

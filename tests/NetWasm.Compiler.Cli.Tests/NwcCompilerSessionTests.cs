@@ -32,6 +32,7 @@ public sealed class NwcCompilerSessionTests
             NativeImports = [new("library", "compute", [WasmValueType.F64], WasmValueType.I64)],
             NativeCallbackSupport = callbacks,
             Patch = [5],
+            LoadPatch = new("b1", [6]),
             RestartReason = "gone",
             HotReloadBuild = new("App", "b2", "b1"),
         };
@@ -52,6 +53,7 @@ public sealed class NwcCompilerSessionTests
         Assert.Equal(result.NativeImports, actual.NativeImports);
         Assert.Same(callbacks, actual.NativeCallbackSupport);
         Assert.Same(result.Patch, actual.Patch);
+        Assert.Same(result.LoadPatch, actual.LoadPatch);
         Assert.Equal("gone", actual.RestartReason);
         Assert.Same(result.HotReloadBuild, actual.HotReloadBuild);
         Assert.Null(actual.EntryPoint);

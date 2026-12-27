@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       corpus-backend:
-        description: NETWASM_CORPUS_BACKEND for every shard; linked runs each executed fixture on the linked runtime.
+        description: NETWASM_CORPUS_BACKEND for every shard; linked runs each executed fixture on the linked runtime, linked64 the same on wasm64.
         type: string
         default: ''
       collector:

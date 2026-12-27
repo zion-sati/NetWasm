@@ -264,6 +264,57 @@ public sealed class ObjectFusionCompilationTests
             instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Pairs" or "Few" or "MoveNext" or "GetEnumerator" })));
     }
 
+    // An iterator over another one: twice the size mode's budget as written, and within it once its own object is gone.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, false)]
+    [InlineData(FinalWasmOptimization.O1, true)]
+    [InlineData(FinalWasmOptimization.O3, true)]
+    [InlineData(FinalWasmOptimization.Os, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void AnIteratorMethodOverAnotherSequenceKeepsNoIterator(FinalWasmOptimization optimization, bool fuses)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Collections.Generic;
+
+            public static class EntryPoint
+            {
+                public static int Print(int argument)
+                {
+                    Console.WriteLine(PassingSum(new List<int> { argument, 4, 9 }));
+                    Console.WriteLine(PassingSum(new[] { argument, 5 }));
+                    return 0;
+                }
+
+                private static IEnumerable<int> Passing(IEnumerable<int> values)
+                {
+                    foreach (var value in values)
+                    {
+                        if ((value & 1) != 0) yield return value;
+                    }
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int PassingSum(IEnumerable<int> values)
+                {
+                    var sum = 0;
+                    foreach (var value in Passing(values)) sum += value;
+                    return sum;
+                }
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        Assert.Equal(fuses, !Bodies(program, "PassingSum").SelectMany(static body => body.Body.Instructions).Any(static instruction =>
+            instruction.Operation == CilOperation.NewObject || instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Passing" }));
+    }
+
     private const string FinalizerSource = """
         using System;
 
@@ -401,6 +452,134 @@ public sealed class ObjectFusionCompilationTests
         Assert.Equal([], queries.Where(query => MakesQuery(program, query)));
     }
 
+    // What HeldArgumentCorpusTests runs is fused code: an operator is called on each query with a lambda made after it.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AQueryUnderALambdaKeepsNoIterator(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", HeldArgumentCorpusTests.Source);
+        var options = CompilerTestSupport.CreateReactorOptions(
+            assets, assembly, "NetWasm.Correctness.HeldArguments.EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] queries = ["Folded", "AnyLong", "Total", "FirstAfter", "LambdaThrows", "InATry"];
+        Assert.Equal([], queries.Where(query => MakesQuery(program, query)));
+    }
+
+    // The outer iterator's enumerator field held null or the inner iterator, which goes once that is known.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AnIteratorOverAnotherKeepsNeither(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", NestedIteratorCorpusTests.Source);
+        var options = CompilerTestSupport.CreateReactorOptions(
+            assets, assembly, "NetWasm.Correctness.NestedIterators.EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] queries = ["OddUnderWhere", "Chain", "LoggedChain"];
+        Assert.Equal([], queries.Where(query => MakesQuery(program, query) || MakesIterator(program, query)));
+    }
+
+    // An iterator method that loops over a sequence of any class: its object goes, and the block that disposes the sequence
+    // is taken apart into the code that gets the enumerator and the code that uses it.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AnIteratorOverASequenceTestsItsStateNoMore(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", SequenceIteratorCorpusTests.Source);
+        var options = CompilerTestSupport.CreateReactorOptions(
+            assets, assembly, "NetWasm.Correctness.SequenceIterators.EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        // The size mode has no room for two iterators, or for a second handler around the loop.
+        string[] loops = ["Own", "Filtered", "TwoDeep", "WithCleanup", "Caught", "InAWhen"];
+        string[] kept = optimization == FinalWasmOptimization.Oz ? ["TwoDeep", "WithCleanup"] : [];
+        Assert.Equal(kept, loops.Where(loop => MakesQuery(program, loop) || MakesIterator(program, loop)));
+        string[] apart = optimization == FinalWasmOptimization.Oz ? [] : ["Own", "Filtered", "TwoDeep", "Caught", "InAWhen"];
+        Assert.Equal(apart, loops.Where(loop => Bodies(program, loop).Any(static body =>
+            body.Body.ExceptionRegions.Count(static region => region.Kind == CilExceptionRegionKind.Fault) > 1)));
+    }
+
+    // A query enumerated a second time makes a new iterator unless nothing has started its own: whichever it is goes. The
+    // size mode has no room for a loop of each. The list may be null as far as the methods know, so Where is a call until
+    // fusion takes it in.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void AQueryRunTwiceKeepsNoIterator(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+
+            public static class EntryPoint
+            {
+                private static List<int> s_list;
+
+                public static int Print(int argument)
+                {
+                    if (argument > 0) s_list = new List<int> { argument, 1, 2, 3 };
+                    Console.WriteLine(CountedThenSummed(s_list));
+                    Console.WriteLine(SummedThenCounted(s_list));
+                    return 0;
+                }
+
+                private static long CountedThenSummed(List<int> list)
+                {
+                    var odd = list.Where(x => (x & 1) != 0);
+                    long sum = odd.Count();
+                    foreach (var x in odd) sum += x;
+                    return sum;
+                }
+
+                private static long SummedThenCounted(List<int> list)
+                {
+                    var odd = list.Where(x => (x & 1) != 0);
+                    long sum = 0;
+                    foreach (var x in odd) sum += x;
+                    return sum + odd.Count();
+                }
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] queries = ["CountedThenSummed", "SummedThenCounted"];
+        Assert.Equal([], queries.Where(query => MakesQuery(program, query)));
+    }
+
     // What HeldDelegateCorpusTests runs calls a delegate's method directly where its local holds just that delegate, and
     // Invoke where it may hold another, several or none.
     [Theory]
@@ -433,6 +612,13 @@ public sealed class ObjectFusionCompilationTests
             instruction.Operand is CilOperand.MethodInstance { Value: var called } &&
             (instruction.Operation == CilOperation.NewObject || called.Signature.ReturnType == CliValueKind.ManagedReference) &&
             called.DeclaringType.CanonicalName.Contains("System.Linq.Enumerable", StringComparison.Ordinal)));
+
+    // The program's own iterator methods: the class the C# compiler writes for one, or a call that returns it.
+    private static bool MakesIterator(ReachableProgram program, string name) =>
+        Bodies(program, name).Any(static body => body.Body.Instructions.Any(static instruction =>
+            instruction.Operand is CilOperand.MethodInstance { Value: var called } &&
+            (called.DeclaringType.CanonicalName.Contains(">d__", StringComparison.Ordinal) ||
+                called.Signature.ReturnSignatureType.CanonicalName.Contains("IEnumerable", StringComparison.Ordinal))));
 
     private static ManagedMethodBody[] Bodies(ReachableProgram program, string name)
     {

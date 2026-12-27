@@ -3,7 +3,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.StateThreading;
 
@@ -31,7 +33,7 @@ internal sealed class StateDestinationResolver : IStateDestinationResolver
 
     // Where a point that holds nothing leads, or null for one that stays.
     private static StatePoint? Onward(ControlFlowGraph graph, StatePoint point, StatePath path) =>
-        path is { Instructions.IsEmpty: true, Next: { } next } && !graph.ProtectedEntries.Contains(point.Block) &&
+        path is { Next: { } next } && path.Instructions.All(static instruction => instruction.Operation == CilOperation.Nop) && !graph.ProtectedEntries.Contains(point.Block) &&
         !graph.HandlerEntries.Contains(point.Block) && !graph.ProtectedEntries.Contains(next.Block)
             ? next
             : null;

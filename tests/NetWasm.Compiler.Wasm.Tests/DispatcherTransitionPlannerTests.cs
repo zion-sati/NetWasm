@@ -9,8 +9,7 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 using static DispatcherFixtures;
 
-// How a case reaches the target it transitions to: a branch to the case below it when that is a block or an exit with no code,
-// and otherwise by dispatching again.
+// How a case reaches the target it transitions to: a branch to the case below it, and otherwise by dispatching again.
 public sealed class DispatcherTransitionPlannerTests
 {
     private readonly DispatcherTransitionPlanner _planner = new();
@@ -41,7 +40,7 @@ public sealed class DispatcherTransitionPlannerTests
 
         Assert.Equal(new StructuredBlockId(99), plan.Target);
         Assert.Null(plan.DirectBranchDepth);
-        Assert.False(plan.LeavesDispatcher);
+        Assert.False(plan.EntersExit);
     }
 
     // The depth is the cases between: a branch out of the table's block to the case that many blocks out.
@@ -53,25 +52,19 @@ public sealed class DispatcherTransitionPlannerTests
         var plan = _planner.Plan(new StructuredBlockId(target), 4, _candidates, _indices)!;
 
         Assert.Equal(depth, plan.DirectBranchDepth);
-        Assert.False(plan.LeavesDispatcher);
+        Assert.False(plan.EntersExit);
     }
 
-    [Fact]
-    public void AnExitWithNoCodeBelowIsBranchedToDirectlyAndLeavesTheDispatcher()
+    // Exit 11 has no code of its own; exit 12 runs some.
+    [Theory]
+    [InlineData(11, 2U)]
+    [InlineData(12, 1U)]
+    public void AnExitBelowIsBranchedToDirectlyAndEntered(int target, uint depth)
     {
-        var plan = _planner.Plan(new StructuredBlockId(11), 4, _candidates, _indices)!;
+        var plan = _planner.Plan(new StructuredBlockId(target), 4, _candidates, _indices)!;
 
-        Assert.Equal(2U, plan.DirectBranchDepth);
-        Assert.True(plan.LeavesDispatcher);
-    }
-
-    [Fact]
-    public void AnExitThatRunsCodeDispatchesAgain()
-    {
-        var plan = _planner.Plan(new StructuredBlockId(12), 4, _candidates, _indices)!;
-
-        Assert.Null(plan.DirectBranchDepth);
-        Assert.False(plan.LeavesDispatcher);
+        Assert.Equal(depth, plan.DirectBranchDepth);
+        Assert.True(plan.EntersExit);
     }
 
     // A branch only reaches a case below the source's: a case at or above it is entered by dispatching.
@@ -83,6 +76,6 @@ public sealed class DispatcherTransitionPlannerTests
         var plan = _planner.Plan(new StructuredBlockId(target), target == 14 ? 4 : 2, _candidates, _indices)!;
 
         Assert.Null(plan.DirectBranchDepth);
-        Assert.False(plan.LeavesDispatcher);
+        Assert.False(plan.EntersExit);
     }
 }

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Interop;
@@ -16,7 +17,11 @@ public sealed class ProgramReachabilityBuilderTests
 {
     private static readonly ReachableProgram Program = ValidationTestData.Program();
 
+    private static readonly UnsettledProgramException Unsettled =
+        new(new(DiagnosticCode.CompilerInvariant, "The compiler left out code of Take."));
+
     private readonly StageCapabilities _capabilities = new();
+    private readonly RecordingAnalysisSteps _steps = new();
 
     // The bodies the analysis reads fail on missing members first, and it starts from the bodies it is given.
     [Theory]
@@ -61,6 +66,36 @@ public sealed class ProgramReachabilityBuilderTests
         Assert.NotNull(reached.TypeClassifier);
     }
 
+    // A program an analysis cannot settle is analyzed again with no code left out, and that program is the one compiled.
+    [Fact]
+    public void AProgramThatIsNotSettledIsAnalyzedAgainWithNoCodeLeftOut()
+    {
+        var preparation = Preparation(UntakenBranchEliminationPolicy.WholeProgram);
+
+        Assert.Same(Program, Builder(new Analyzer(Unsettled, null)).Reach(EmissionFixtures.Snapshot, preparation, null).Program);
+
+        Assert.Equal([preparation.OptimizationSettings,
+            preparation.OptimizationSettings with { UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled }], AnalyzedWith());
+        Assert.Equal(["analysis with no code left out"], _steps.Steps);
+    }
+
+    // A compile that verifies itself shows what the analysis could not follow, one that leaves out no code has nothing to put
+    // back, and what the second analysis finds is not the left out code's doing.
+    [Theory]
+    [InlineData(true, UntakenBranchEliminationPolicy.WholeProgram, 1)]
+    [InlineData(false, UntakenBranchEliminationPolicy.Disabled, 1)]
+    [InlineData(false, UntakenBranchEliminationPolicy.WholeProgram, 2)]
+    public void AProgramThatStaysUnsettledFailsTheCompile(bool verifies, UntakenBranchEliminationPolicy policy, int analyses)
+    {
+        var builder = Builder(new Analyzer(Unsettled, Unsettled));
+
+        var failure = Assert.Throws<CompilerException>(() => builder.Reach(EmissionFixtures.Snapshot, Preparation(policy, verifies), null));
+
+        Assert.Equal(Unsettled.Diagnostic, failure.Diagnostic);
+        Assert.Same(Unsettled, failure.InnerException);
+        Assert.Equal(analyses, AnalyzedWith().Count());
+    }
+
     [Fact]
     public void NeedsAProgramAndItsPreparation()
     {
@@ -68,21 +103,31 @@ public sealed class ProgramReachabilityBuilderTests
         Assert.Throws<ArgumentNullException>(() => Builder().Reach(EmissionFixtures.Snapshot, null!, null));
     }
 
-    private static CompilationPreparation Preparation()
+    private IEnumerable<WasmOptimizationSettings> AnalyzedWith() => _capabilities.Calls
+        .Where(static call => call.Capability == typeof(IWholeProgramAnalyzerFactory))
+        .Select(static call => call.Arguments.OfType<WasmOptimizationSettings>().Single());
+
+    private static CompilationPreparation Preparation(
+        UntakenBranchEliminationPolicy untakenBranches = UntakenBranchEliminationPolicy.Disabled, bool verifies = false)
     {
         var prepared = EmissionFixtures.Preparation(Program,
-            EmissionFixtures.Settings() with { RuntimeAsyncSuspension = RuntimeAsyncSuspensionPolicy.WholeProgram });
+            EmissionFixtures.Settings() with { RuntimeAsyncSuspension = RuntimeAsyncSuspensionPolicy.WholeProgram, UntakenBranchElimination = untakenBranches });
         return new(prepared.ComponentContract, prepared.Entry, prepared.Exports, prepared.ReachabilityRoots, null, null,
             prepared.OptimizationSettings, prepared.World)
         {
             MissingApiAsError = true,
             InliningExcludedMethods = [new(EmissionFixtures.App, 0x06000033)],
             ClosureOrderSeed = 17,
+            VerifiesRoundReuse = verifies,
         };
     }
 
-    private ProgramReachabilityBuilder Builder(IMethodBodyReader? read = null, IMethodBodyReader? checkedBodies = null) => new(
-        _capabilities.Of<IWholeProgramAnalyzerFactory>(_capabilities.Of<IWholeProgramAnalyzer>(Program)),
+    private ProgramReachabilityBuilder Builder(IMethodBodyReader? read = null, IMethodBodyReader? checkedBodies = null) =>
+        Builder(_capabilities.Of<IWholeProgramAnalyzer>(Program), read, checkedBodies);
+
+    private ProgramReachabilityBuilder Builder(IWholeProgramAnalyzer analyzer, IMethodBodyReader? read = null,
+        IMethodBodyReader? checkedBodies = null) => new(
+        _capabilities.Of<IWholeProgramAnalyzerFactory>(analyzer),
         Creates<IRuntimeIntrinsicRegistryFactory, IRuntimeIntrinsicRegistry>(),
         Creates<ITypeRepositoryFactory, ITypeRepository>(),
         Creates<IFieldRepositoryFactory, IFieldRepository>(),
@@ -98,9 +143,20 @@ public sealed class ProgramReachabilityBuilderTests
         Creates<IMethodImplementationResolverFactory, IMethodImplementationResolver>(),
         Creates<ISymbolFormatterFactory, ISymbolFormatter>(),
         Creates<IJavaScriptAsyncBindingResolverFactory, IJavaScriptAsyncBindingResolver>(),
-        _capabilities.Of<IMissingMemberBodyReaderFactory>(checkedBodies ?? _capabilities.Of<IMethodBodyReader>()));
+        _capabilities.Of<IMissingMemberBodyReaderFactory>(checkedBodies ?? _capabilities.Of<IMethodBodyReader>()),
+        _steps);
 
     private TFactory Creates<TFactory, TCreated>()
         where TFactory : class
         where TCreated : class => _capabilities.Of<TFactory>(_capabilities.Of<TCreated>());
+
+    // Fails each analysis with its failure, or gives the program for none.
+    private sealed class Analyzer(params UnsettledProgramException?[] failures) : IWholeProgramAnalyzer
+    {
+        private int _analyses;
+
+        public ReachableProgram Analyze(MethodDefinitionModel? entryPoint, IEnumerable<ProgramExport> requestedExports,
+            ReachabilityRoots? roots = null, ImmutableDictionary<string, CilMethodBody>? startingBodies = null) =>
+            failures[_analyses++] is { } failure ? throw failure : Program;
+    }
 }

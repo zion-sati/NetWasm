@@ -4,7 +4,9 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
@@ -14,7 +16,7 @@ namespace NetWasm.Compiler.Tests;
 
 // Each edit is compiled from the last compile and its patch given to one running instance, which must then answer as a
 // new start of the edited program does.
-public sealed class HotReloadPatchTests
+public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadProgram";
 
@@ -690,7 +692,7 @@ public sealed class HotReloadPatchTests
         using var assets = TestAssets.Create();
         var compiles = CompileEdits(assets, target, bodies, Source, "Edit(int value)", stackTraces: false, fromLastCompile: false);
 
-        Assert.Equal([0, 107, 207], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0],
+        Assert.Equal([0, 107, 207], programs.Run(assets.Directory, target, compiles[0],
             [.. compiles[1..].Select(compile => compile.Patch!)], 3));
     }
 
@@ -741,7 +743,7 @@ public sealed class HotReloadPatchTests
             assets, memory, target, references: [library])).ToArray();
 
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
-        Assert.Equal([1, 101, 201], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0].Module,
+        Assert.Equal([1, 101, 201], programs.Run(assets.Directory, target, compiles[0].Module,
             [.. compiles[1..].Select(compile => compile.Module.Patch!)], 0));
     }
 
@@ -865,7 +867,7 @@ public sealed class HotReloadPatchTests
             assets.CompileSourceWithPortablePdb(Program, Edited(HandlerSource, "Draw(int value)", bodies, body)), assets, memory, target, hasWorld: true)).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
 
-        Assert.Equal([0, 10106, 10209], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0].Module,
+        Assert.Equal([0, 10106, 10209], programs.Run(assets.Directory, target, compiles[0].Module,
             [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3));
     }
 
@@ -893,7 +895,7 @@ public sealed class HotReloadPatchTests
             assets, memory, target, references: edit != 0 ? [library] : [])).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
 
-        var patched = LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0].Module, [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3);
+        var patched = programs.Run(assets.Directory, target, compiles[0].Module, [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3);
 
         // The library's list stays from edit to edit, also while the program does not use the library.
         Assert.Equal([34, 2044, (304 + 401) * 10 + 4, 44, 5014], patched);
@@ -990,6 +992,34 @@ public sealed class HotReloadPatchTests
         }
         """;
 
+    // The arguments are computed after the object is allocated, so a collection may come before the library's constructor starts.
+    // Every other caller gives it an object no collection has seen, which a collector with generations need not be told of.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("NetWasmGen")]
+    public void AnEditMayBeTheFirstToGiveALibraryConstructorAnOlderObject(string? collector)
+    {
+        const string before = """
+            using System;
+            public static class EntryPoint
+            {
+                private static string Told(int value) => new string('a', value);
+                private static Exception Make(int value) => new ArgumentException(Told(value));
+                public static int Run(int value) => Make(value).Message.Length;
+            }
+            """;
+        var after = before.Replace("=> new ArgumentException(Told(value));", "=> new Failure(value);", StringComparison.Ordinal) +
+            "\npublic sealed class Failure(int value) : ArgumentException(new string('b', value) + value) { }";
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var named = RuntimeCollector.All.FirstOrDefault(one => one.Name == collector);
+
+        CompileProgram(assets.CompileSourceWithPortablePdb(Program, before), assets, memory, WasmTarget.Wasm32, collector: named);
+        var (edit, report) = CompileProgram(assets.CompileSourceWithPortablePdb(Program, after), assets, memory, WasmTarget.Wasm32, collector: named);
+
+        Assert.True(edit.Patch is not null, report);
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
@@ -1069,12 +1099,12 @@ public sealed class HotReloadPatchTests
             " => s_first[0] + (s_added is null ? 100 : s_added[0]);\n    private static readonly int[] s_added = [42];",
         ], InitializedSource, "Edit(int value)", stackTraces: false, fromLastCompile: false);
 
-        Assert.Equal([5, 105], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0], [compiles[1].Patch!], 3));
+        Assert.Equal([5, 105], programs.Run(assets.Directory, target, compiles[0], [compiles[1].Patch!], 3));
         Assert.Equal(47, Execute(assets, target, compiles[1]));
     }
 
     // Only a linked program has native code, so a new start is one too.
-    private static void ReloadsNative(WasmTarget target, string[] bodies, string edited)
+    private void ReloadsNative(WasmTarget target, string[] bodies, string edited)
     {
         using var assets = TestAssets.Create();
         var memory = new UnitStoreMemory();
@@ -1082,13 +1112,13 @@ public sealed class HotReloadPatchTests
             allowUnsafe: true), assets, memory, target)).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
 
-        var patched = LinkedHotReloadProgram.Run(assets.Directory, target, compiles[0].Module, [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3);
+        var patched = programs.Run(assets.Directory, target, compiles[0].Module, [.. compiles[1..].Select(compile => compile.Module.Patch!)], 3);
 
-        Assert.Equal(compiles.Select(compile => LinkedHotReloadProgram.Run(assets.Directory, target, compile.Module, [], 3)[0]), patched);
+        Assert.Equal(compiles.Select(compile => programs.Run(assets.Directory, target, compile.Module, [], 3)[0]), patched);
         Assert.Equal(patched.Length, patched.Distinct().Count());
     }
 
-    private static void Reloads(WasmTarget target, string[] bodies, string source = Source, string edited = "", bool stackTraces = false,
+    private void Reloads(WasmTarget target, string[] bodies, string source = Source, string edited = "", bool stackTraces = false,
         bool fromLastCompile = true, bool hasWorld = false)
     {
         using var assets = TestAssets.Create();
@@ -1103,7 +1133,7 @@ public sealed class HotReloadPatchTests
         Assert.Equal(Execute(assets, target, last), Execute(assets, target, compiles[^1]));
     }
 
-    private static void ReloadsUnderGcStress(WasmTarget target, string[] bodies, string source = Source, string edited = "",
+    private void ReloadsUnderGcStress(WasmTarget target, string[] bodies, string source = Source, string edited = "",
         bool stackTraces = false, bool fromLastCompile = true)
     {
         using var assets = TestAssets.Create();
@@ -1113,9 +1143,33 @@ public sealed class HotReloadPatchTests
         // A page may open on any of the builds, and takes the edits after it.
         for (var opened = 0; opened < compiles.Length; opened++)
         {
-            Assert.Equal(fresh[opened..], LinkedHotReloadProgram.Run(assets.Directory, target, compiles[opened],
+            Assert.Equal(fresh[opened..], programs.Run(assets.Directory, target, compiles[opened],
                 [.. compiles[(opened + 1)..].Select(compile => compile.Patch!)], 3));
         }
+        // As the development server serves them: the whole module made last, with the load patch of the build.
+        var whole = compiles[0];
+        for (var opened = 0; opened < compiles.Length; opened++)
+        {
+            if (compiles[opened].LoadPatch is null)
+            {
+                whole = compiles[opened];
+                continue;
+            }
+            AssertBringsTheStaticData(whole, compiles[opened]);
+            Assert.Equal(fresh[opened..], programs.Run(assets.Directory, target, whole,
+                [.. compiles[(opened + 1)..].Select(compile => compile.Patch!)], 3, newer: compiles[opened]));
+        }
+    }
+
+    // Whatever the program reads of it, before any of its code runs.
+    private static void AssertBringsTheStaticData(ModuleCompilationResult whole, ModuleCompilationResult newer)
+    {
+        var images = StaticImageReaderFactory.Create();
+        var size = newer.PatchLedger!.EndAddress;
+        var started = images.Read(whole.ApplicationModule, size);
+        var brought = images.Read(newer.LoadPatch!.Module, size);
+        foreach (var range in newer.BaseChanges!.Data) brought.AsSpan(range.Address, range.Length).CopyTo(started.AsSpan(range.Address));
+        Assert.Equal(images.Read(newer.ApplicationModule, size), started);
     }
 
     private static void AssertPatchedAsFresh(TestAssets assets, WasmTarget target, ModuleCompilationResult[] compiles, int[] patched) =>
@@ -1138,22 +1192,37 @@ public sealed class HotReloadPatchTests
 
     // The program with each body in turn after the edited method's name, every compile after the first served from the one
     // before it, unless edits may need an ordinary compile, whose program takes the running one's place.
-    private static ModuleCompilationResult[] CompileEdits(TestAssets assets, WasmTarget target, string[] bodies, string source, string edited,
+    private ModuleCompilationResult[] CompileEdits(TestAssets assets, WasmTarget target, string[] bodies, string source, string edited,
         bool stackTraces, bool fromLastCompile, bool hasWorld = false)
     {
         var memory = new UnitStoreMemory();
-        var compiles = bodies.Select(body => Compile(assets, memory, target, Edited(source, edited, bodies, body), stackTraces, hasWorld)).ToArray();
+        // The fourth build is one that something asked for whole.
+        string? whole = null;
+        var compiles = bodies.Select((body, number) =>
+        {
+            var compile = Compile(assets, memory, target, Edited(source, edited, bodies, body), stackTraces, hasWorld, number == 3 ? null : whole);
+            if (compile.Module.LoadPatch is null) whole = compile.Module.HotReloadBuild!.Id;
+            return compile;
+        }).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.PatchedLastCompile || !fromLastCompile, compile.Report));
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
-        return [.. compiles.Select(compile => compile.Module)];
+        return [.. compiles.Select(compile => Whole(compile.Module))];
     }
 
-    private static (ModuleCompilationResult Module, string Report) Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source,
-        bool stackTraces = false, bool hasWorld = false) =>
-        CompileProgram(assets.CompileSourceWithPortablePdb(Program, source), assets, memory, target, stackTraces, hasWorld);
+    // The module as a build without a base makes it, for a program that starts from it.
+    private static ModuleCompilationResult Whole(ModuleCompilationResult compile) => compile.LoadPatch is null ? compile : compile with
+    {
+        ApplicationModule = HotReloadBuildWriterFactory.Create().Write(FunctionSlotWriterFactory.Create().Write(
+            new(compile.ApplicationModule, compile.SlottedFunctions, PatchReserve.HotReload.Functions)), compile.HotReloadBuild! with { From = null }),
+    };
 
-    private static (ModuleCompilationResult Module, string Report) CompileProgram(string assembly, TestAssets assets, UnitStoreMemory memory,
-        WasmTarget target, bool stackTraces = false, bool hasWorld = false, string[]? references = null)
+    private (ModuleCompilationResult Module, string Report) Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source,
+        bool stackTraces = false, bool hasWorld = false, string? wholeModule = null) =>
+        CompileProgram(assets.CompileSourceWithPortablePdb(Program, source), assets, memory, target, stackTraces, hasWorld, wholeModule: wholeModule);
+
+    private (ModuleCompilationResult Module, string Report) CompileProgram(string assembly, TestAssets assets, UnitStoreMemory memory,
+        WasmTarget target, bool stackTraces = false, bool hasWorld = false, string[]? references = null, string? wholeModule = null,
+        RuntimeCollector? collector = null)
     {
         var options = new CompilerOptions(assembly, [assets.CoreLib, .. references ?? []], "EntryPoint", "Run",
             hasWorld ? [new RequestedExport("run", "EntryPoint", "Run")] : [], Target: target,
@@ -1162,6 +1231,8 @@ public sealed class HotReloadPatchTests
             WitWorld: hasWorld ? "netwasm:platform/platform@1.0.0" : null, UseJavaScriptExportBoundary: hasWorld)
         {
             HotReloadAssemblies = [Program],
+            HotReloadBase = wholeModule,
+            Collector = collector ?? programs.Collector,
             IntermediateOutputPath = Program,
             CompiledUnits = true,
         };

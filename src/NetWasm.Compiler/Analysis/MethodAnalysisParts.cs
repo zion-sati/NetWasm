@@ -72,6 +72,7 @@ internal sealed class MethodAnalysisParts
     private WasmOptimizationSettings _settings = null!;
     private int _nativeIntegerSize;
     private bool _failedChecksTrap;
+    private ImmutableArray<(string Name, string Value)> _runtimeProperties;
     private ConstantOperandReader _operands = null!;
     // The bodies constant folding reads: the specializer's, with string comparisons as the source wrote them.
     private IMethodSpecializer _foldedCallees = null!;
@@ -100,6 +101,8 @@ internal sealed class MethodAnalysisParts
     public IMethodRewriteRule? ConstantCallFolding { get; private set; }
     // MathF.Sin, Cos and Tan of a constant as their values, and the branches IsKnownConstant then decides.
     public IMethodRewriteRule? ConstantMathFolding { get; private set; }
+    // What an inlined method asks of a constant it was passed (RuntimeHelpers.IsKnownConstant), and the branches the answer decides.
+    public IMethodRewriteRule? KnownLocalConstantFolding { get; private set; }
     // Type tests the types of a body's values decide, and the branches they take, for each round of inlining.
     public ImmutableArray<IMethodRewriteRule> TypeFactFolding { get; private set; } = [];
     public IMethodRewriteRule? FreshFieldFolding { get; private set; }
@@ -272,6 +275,7 @@ internal sealed class MethodAnalysisParts
             _settings = optimizationSettings,
             _nativeIntegerSize = world.NativeIntegerSize,
             _failedChecksTrap = world.Barebones,
+            _runtimeProperties = world.RuntimeProperties,
             _foldedCallees = foldedCallees,
             _operands = new ConstantOperandReader(calls, fieldRepository, typeRepository,
                 new PreciseStaticConstructorClassifier(methodRepository)),
@@ -306,6 +310,12 @@ internal sealed class MethodAnalysisParts
                     new FloatingConstantReader(), calls,
                     new SingleConstantCallEvaluator(intrinsics, new SingleTrigonometryCallClassifier(),
                         new MuslSingleTrigonometry())),
+                new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))
+            : null;
+        parts.KnownLocalConstantFolding = optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative
+            ? new ConstantCallFoldingRule(
+                new KnownLocalConstantRewriter(intrinsics, factories.GraphBuilders.Create(),
+                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance))),
                 new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))
             : null;
         // An inlined callee tests the type of what its caller passed, which only the local it is stored to still tells.
@@ -355,6 +365,7 @@ internal sealed class MethodAnalysisParts
             [
                 .. parts.ConstantCallFolding is null ? [] : new[] { parts.ConstantCallFolding },
                 .. parts.ConstantMathFolding is null ? [] : new[] { parts.ConstantMathFolding },
+                .. parts.KnownLocalConstantFolding is null ? [] : new[] { parts.KnownLocalConstantFolding },
                 .. parts.TypeFactFolding,
                 .. parts.FreshFieldFolding is null ? [] : new[] { parts.FreshFieldFolding },
                 // A small barebones module's literals can be most of its bytes.
@@ -400,12 +411,16 @@ internal sealed class MethodAnalysisParts
         return parts;
     }
 
-    internal IMethodRewriteRule ConstantCalls() => new ConstantCallRewriter(_factories.GraphBuilders.Create(), Calls,
-        new ConstantCallEvaluator(new CalleeFacts.RecordingCalleeMethodBodyReader(new CalleeMethodBodyReader(_methodBodies), EvaluatedMethods), Calls, _typeDefinitions,
-            new PreciseStaticConstructorClassifier(_methodRepository), _intrinsics, _operands,
-            new ConstantComparisonEvaluator(_typeDefinitions), _foldedCallees),
-        _operands,
-        new EffectFreeLoadFinder(_fieldRepository, _typeRepository, new PreciseStaticConstructorClassifier(_methodRepository)));
+    internal IMethodRewriteRule ConstantCalls() => new SupportedRewriteRule(
+        new LiteralLocalLoadRewriter(_factories.GraphBuilders.Create(), KnownLengthAnalyzerFactory.Create(
+            _factories.StackValidators.Create(_typeRepository, _fieldRepository, _methodRepository), Calls)),
+        new ConstantCallRewriter(_factories.GraphBuilders.Create(), Calls,
+            new ConstantCallEvaluator(new CalleeFacts.RecordingCalleeMethodBodyReader(new CalleeMethodBodyReader(_methodBodies), EvaluatedMethods), Calls, _typeDefinitions,
+                new PreciseStaticConstructorClassifier(_methodRepository), _intrinsics, _operands,
+                new FirstKnownCallEvaluator([new ConstantComparisonEvaluator(_typeDefinitions), new RuntimePropertyEvaluator(_symbols, _runtimeProperties)]),
+                _foldedCallees),
+            _operands,
+            new EffectFreeLoadFinder(_fieldRepository, _typeRepository, new PreciseStaticConstructorClassifier(_methodRepository))));
 
     // The answers it loads are a choice between 1 and 0, which a select makes.
     private IMethodRewriteRule LiteralNullTests(ConditionalSelectPolicy selects)
@@ -488,7 +503,7 @@ internal interface IStandaloneMethodAnalyzerFactory
         IRuntimeIntrinsicRegistry intrinsics,
         WasmOptimizationSettings optimizationSettings,
         PlatformWorldCapabilities world,
-        bool collectorHasGenerations,
+        bool provesYoungConstructors,
         // Methods nothing is inlined into, since their functions came out over an engine limit.
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null);
 }
@@ -530,7 +545,7 @@ internal sealed class StandaloneMethodAnalyzerFactory(
         IRuntimeIntrinsicRegistry intrinsics,
         WasmOptimizationSettings optimizationSettings,
         PlatformWorldCapabilities world,
-        bool collectorHasGenerations,
+        bool provesYoungConstructors,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null)
     {
         var parts = MethodAnalysisParts.Build(
@@ -560,7 +575,7 @@ internal sealed class StandaloneMethodAnalyzerFactory(
                 new RuntimeAsync.VirtualDirectCalls.DeclinableMethodProver(intrinsics)),
             new RuntimeAsync.VirtualDirectCalls.DeclineMethodFinder(typeFinder, methodRepository),
             optimizationSettings.ProgramTypes,
-            collectorHasGenerations ? new InstanceMethodReferenceReader(parts.Calls) : null), sites,
+            provesYoungConstructors ? new InstanceMethodReferenceReader(parts.Calls) : null), sites,
             MethodContributionComposition.CreateFingerprinter(optimizationSettings.PatchAppends,
                 ReplaceableMethodClassifierFactory.Create(optimizationSettings.PatchableAssemblies), parts.CallerViews), contributions, methods);
     }

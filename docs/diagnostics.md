@@ -124,6 +124,9 @@ Variables and types are not described yet. CoreLib's lines name its sources by
 Source Link URL, which LLDB does not download. Release builds carry no debug
 information unless `NetWasmDebugInfo` is set, and its lines need
 `NetWasmManagedStackTrace` too: they come from the stack-trace instrumentation.
+With `NetWasmDebugInfo`, `Os` and `Oz` do not merge
+[similar functions](optimization.md#similar-functions), so that each method has
+its own code to step through.
 
 ## Compiler diagnostic format
 
@@ -179,13 +182,10 @@ the declaring type but not the requested member contract; the method naming it t
 implementation does not provide; it does not by itself identify a compiler bug.
 Unsupported CIL, metadata shapes and static interop use their respective codes.
 An internal invariant failure (`NW1011`) should be reported as a compiler defect.
-One of them has a way around it. At `O1` and above the compiler leaves out branches
-that no value in the program takes, and checks the finished program for a value
-that does take one. When it finds one, it stops the build instead of writing a
-program that would fail. The message names the method. Report it, and until it
-is fixed build with
-`<NetWasmManagedUntakenBranchElimination>Disabled</NetWasmManagedUntakenBranchElimination>`,
-which keeps those branches and makes the program larger.
+At `O1` and above the compiler leaves out branches that no value in the program
+takes, and checks the finished program for a value that does take one. When it
+cannot rule that out, it compiles the program again with those branches kept.
+Such a build takes about twice as long, and the program is a little larger.
 
 A reached type cannot inherit from a base that the selected implementation seals.
 That inheritance is rejected as unsupported metadata. Direct use of the sealed

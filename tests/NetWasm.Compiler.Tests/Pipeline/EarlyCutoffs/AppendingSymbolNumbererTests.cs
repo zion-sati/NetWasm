@@ -92,6 +92,17 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Equal([new(0, 12)], LocationsOf(NumberAdding(kept, Last.SetItem(New, Lines((0, 21))), new CompiledMethodKey(New)), 10).Value);
     }
 
+    // The library's debug file is read for it, as the edit's own is. The file did not change, so its other methods keep their names.
+    [Fact]
+    public void AnAddedMethodOfALibraryHasItsLines()
+    {
+        var sources = Last.SetItem(Called, Lines((0, 20))).SetItem(L, Lines((0, 2)));
+
+        var numbered = NumberAdding(Kept(Table(Last), Ledger), sources, new CompiledMethodKey(Called));
+
+        Assert.Equal([new(10, "Called"), new(11, "Called in a.cs:line 20")], numbered.Renamed);
+    }
+
     // Each instantiation has a symbol of its own, called by its definition's name, as a full compile gives it.
     [Fact]
     public void AnAddedInstantiationIsNamedByItsDefinition()
@@ -148,34 +159,36 @@ public sealed class AppendingSymbolNumbererTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("request", () => Numberer().Number(null!, ValidationTestData.Methods(), ValidationTestData.Symbols()));
-        Assert.Throws<ArgumentNullException>("methods", () => Numberer().Number(Request(Kept(Table(Last), Ledger), Last), null!, ValidationTestData.Symbols()));
-        Assert.Throws<ArgumentNullException>("symbols", () => Numberer().Number(Request(Kept(Table(Last), Ledger), Last), ValidationTestData.Methods(), null!));
-        Assert.Throws<ArgumentNullException>("sidecars", () => new AppendingSymbolNumberer(null!, new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
-        Assert.Throws<ArgumentNullException>("edited", () => new AppendingSymbolNumberer(new SymbolSidecarReader(), null!, new MovedLineNamer(), new StackTraceMethodClassifier()));
-        Assert.Throws<ArgumentNullException>("shown", () => new AppendingSymbolNumberer(new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), null!));
-        Assert.Throws<ArgumentNullException>("moved", () => new AppendingSymbolNumberer(new SymbolSidecarReader(), new EditedSymbolPlanner(), null!, new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("request", () => Numberer(Last).Number(null!, ValidationTestData.Methods(), ValidationTestData.Symbols()));
+        Assert.Throws<ArgumentNullException>("methods", () => Numberer(Last).Number(Request(Kept(Table(Last), Ledger)), null!, ValidationTestData.Symbols()));
+        Assert.Throws<ArgumentNullException>("symbols", () => Numberer(Last).Number(Request(Kept(Table(Last), Ledger)), ValidationTestData.Methods(), null!));
+        Assert.Throws<ArgumentNullException>("sourceLocations", () => new AppendingSymbolNumberer(null!, new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("sidecars", () => new AppendingSymbolNumberer(Debugged(Last), null!, new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("edited", () => new AppendingSymbolNumberer(Debugged(Last), new SymbolSidecarReader(), null!, new MovedLineNamer(), new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("shown", () => new AppendingSymbolNumberer(Debugged(Last), new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), null!));
+        Assert.Throws<ArgumentNullException>("moved", () => new AppendingSymbolNumberer(Debugged(Last), new SymbolSidecarReader(), new EditedSymbolPlanner(), null!, new StackTraceMethodClassifier()));
     }
 
-    private static AppendingSymbolNumberer Numberer() => new(new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier());
+    private static AppendingSymbolNumberer Numberer(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources) =>
+        new(Debugged(sources), new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier());
 
     private static EarlyCutoffStackTraces Number(KeptCompilation kept,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources, params EntityKey[] edited)
     {
-        Assert.True(SymbolNumberingFixtures.Number(Numberer(), Request(kept, sources, edited)).Holds(out var numbered, out var obstacle), obstacle);
+        Assert.True(SymbolNumberingFixtures.Number(Numberer(sources), Request(kept, edited)).Holds(out var numbered, out var obstacle), obstacle);
         return numbered;
     }
 
     private static EarlyCutoffStackTraces NumberAdding(KeptCompilation kept,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources, params CompiledMethodKey[] added)
     {
-        Assert.True(SymbolNumberingFixtures.Number(Numberer(), Request(kept, sources) with { Appended = added }).Holds(out var numbered, out var obstacle), obstacle);
+        Assert.True(SymbolNumberingFixtures.Number(Numberer(sources), Request(kept) with { Appended = added }).Holds(out var numbered, out var obstacle), obstacle);
         return numbered;
     }
 
     private static string? Obstacle(KeptCompilation kept, ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources)
     {
-        Assert.False(SymbolNumberingFixtures.Number(Numberer(), Request(kept, sources)).Holds(out _, out var obstacle));
+        Assert.False(SymbolNumberingFixtures.Number(Numberer(sources), Request(kept)).Holds(out _, out var obstacle));
         return obstacle;
     }
 }

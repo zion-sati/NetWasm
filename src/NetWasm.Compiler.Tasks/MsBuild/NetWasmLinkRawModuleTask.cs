@@ -80,8 +80,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     // Repeats wasm-opt's preset until the module stops shrinking.
     public bool OptimizerConverge { get; set; }
 
-    // Has wasm-opt merge functions that differ only in constants and call targets.
-    public bool OptimizerMergeSimilarFunctions { get; set; }
+    // Whether functions that differ only in constants and call targets share one body: true or false overrides the
+    // preset's choice; empty keeps it.
+    public string OptimizerMergeSimilarFunctions { get; set; } = string.Empty;
 
     // Whether the core module may use relaxed SIMD.
     public bool RelaxedSimd { get; set; }

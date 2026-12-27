@@ -141,7 +141,7 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(on, prepared.World.FeatureSwitches["NetWasm.Runtime.Generations"]);
         Assert.Equal(on, prepared.World.FeatureSwitches[CodeSplittingPartitioner.FeatureSwitch]);
         Assert.True(prepared.World.FeatureSwitches["App.Feature"]);
-        Assert.Equal(on, prepared.CollectorHasGenerations);
+        Assert.Equal(on, prepared.ProvesYoungConstructors);
     }
 
     // A barebones module imports only what the program declares, so it has none of a host's services either.

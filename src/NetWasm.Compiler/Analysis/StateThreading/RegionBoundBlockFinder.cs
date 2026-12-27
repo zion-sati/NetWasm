@@ -3,14 +3,14 @@
 
 using System;
 using System.Collections.Immutable;
-using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.StateThreading;
 
 // A region is one row of instructions, and control enters its protected block only by falling into it: that keeps the
-// blocks of its protected code, its filter and its handler in place, and the one that falls into the protected block.
+// blocks of its filter and its handler in place, the protected block's first, and the one that falls into it. The others
+// of its protected code can be copied within it.
 internal sealed class RegionBoundBlockFinder : IRegionBoundBlockFinder
 {
     public ImmutableArray<bool> Find(ControlFlowGraph graph)
@@ -19,9 +19,9 @@ internal sealed class RegionBoundBlockFinder : IRegionBoundBlockFinder
         var bound = new bool[graph.Blocks.Length];
         foreach (var region in graph.MethodBody.ExceptionRegions)
         {
-            Bind(graph, bound, region.TryOffset, region.TryOffset + region.TryLength);
             Bind(graph, bound, region.FilterOffset ?? region.HandlerOffset, region.HandlerOffset + region.HandlerLength);
             var start = graph.GetBlockAtOffset(region.TryOffset).Index;
+            bound[start] = true;
             if (start > 0 && graph.Successors[start - 1].Contains(start)) bound[start - 1] = true;
         }
         return ImmutableArray.Create(bound);

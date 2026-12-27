@@ -11,10 +11,12 @@ namespace NetWasm.Compiler.Analysis.StateThreading;
 
 // Follows every path from the method's entries, running each block once for each state it is entered with. A state nothing
 // reads again is no part of a point, so paths that differ only in it join.
-internal sealed class StatePathFinder(IStateEntryFinder entries, IStateLivenessReader liveness, IStateBlockEvaluator blocks) : IStatePathFinder
+internal sealed class StatePathFinder(
+    IStateEntryFinder entries, IStateLivenessReader liveness, ILostStateFinder lost, IStateBlockEvaluator blocks) : IStatePathFinder
 {
     private readonly IStateEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IStateLivenessReader _liveness = liveness ?? throw new ArgumentNullException(nameof(liveness));
+    private readonly ILostStateFinder _lost = lost ?? throw new ArgumentNullException(nameof(lost));
     private readonly IStateBlockEvaluator _blocks = blocks ?? throw new ArgumentNullException(nameof(blocks));
 
     public StatePaths? Find(StateThreadedMethod method, int instructionLimit)
@@ -23,6 +25,7 @@ internal sealed class StatePathFinder(IStateEntryFinder entries, IStateLivenessR
         var graph = method.Graph;
         var live = _liveness.Read(graph, method.Locals);
         var starts = _entries.Find(method).Select(entry => Point(graph, live, entry.Offset, entry.Values, entry.Stack)).ToImmutableArray();
+        var lost = _lost.Find(method);
         var paths = new Dictionary<StatePoint, StatePath>();
         var order = ImmutableArray.CreateBuilder<StatePoint>();
         var pending = new Stack<StatePoint>(starts.Reverse());
@@ -33,9 +36,10 @@ internal sealed class StatePathFinder(IStateEntryFinder entries, IStateLivenessR
             if (paths.ContainsKey(point)) continue;
             if (_blocks.Evaluate(method, point) is not { } step || (instructions += step.Instructions.Length) > instructionLimit) return null;
             decided |= step.Decided;
+            var values = lost[point.Block] ? WithoutHandled(method, step.Values) : step.Values;
             var path = new StatePath(step.Instructions,
-                step.Taken is { } taken ? Point(graph, live, taken, step.Values, step.Stack) : null,
-                step.Next is { } next ? Point(graph, live, next, step.Values, step.Stack) : null, step.Decided);
+                step.Taken is { } taken ? Point(graph, live, taken, values, step.Stack) : null,
+                step.Next is { } next ? Point(graph, live, next, values, step.Stack) : null, step.Decided);
             paths.Add(point, path);
             order.Add(point);
             // Where the block goes on to comes right after it, so the code of a copied path stays in a row.
@@ -44,6 +48,9 @@ internal sealed class StatePathFinder(IStateEntryFinder entries, IStateLivenessR
         }
         return decided ? new(starts, paths, order.ToImmutable()) : null;
     }
+
+    private static ImmutableArray<int?> WithoutHandled(StateThreadedMethod method, ImmutableArray<int?> values) =>
+        [.. values.Select((value, position) => method.Handled.Contains(method.Locals[position]) ? null : value)];
 
     private static StatePoint Point(ControlFlowGraph graph, ImmutableArray<ImmutableArray<bool>> live, int offset,
         ImmutableArray<int?> values, ImmutableArray<int?> stack)

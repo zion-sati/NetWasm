@@ -366,9 +366,10 @@ class FindRunQualificationTests(unittest.TestCase):
                     projects.add(other)
         self.assertGreater(len(reached), 25)
         workflow = ".github/workflows/compiler-tests.yml"
-        scripts = re.findall(r"eng/[\w./-]+\.(?:sh|py)", (root / workflow).read_text(encoding="utf-8"))
+        steps = (root / workflow).read_text(encoding="utf-8") if (root / workflow).is_file() else ""
+        scripts = re.findall(r"eng/[\w./-]+\.(?:sh|py)", steps)
         searched = [str(project.parent.relative_to(root)) for project in reached] + [
-            workflow, *scripts, "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]
+            *([workflow] if steps else []), *scripts, "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]
         found = subprocess.run(
             ["git", "-C", str(root), "grep", "-h", "-o", "-I", "-E",
              r"NetWasm\.Sdk[/\\\"'][A-Za-z0-9_./\\-]*|qualify-sdk-consumers", "--", *sorted(set(searched))],

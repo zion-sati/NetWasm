@@ -445,12 +445,13 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             ManagedArrayLoopIdioms.Enabled => ArrayLoopIdiomPolicy.Bulk,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A vectorized loop runs ahead of a copy of the scalar loop, so only the speed mode takes it.
+        // A vectorized loop runs ahead of a copy of the scalar loop. The programs measured grow by up to half a percent, and
+        // such a loop runs two to three times as fast, so both optimizing modes take it.
         var vectorizationOverride = options?.LoopVectorization ?? ManagedLoopVectorization.Auto;
         var vectorization = vectorizationOverride switch
         {
-            ManagedLoopVectorization.Auto => mode == ManagedOptimizationMode.Speed
-                ? LoopVectorizationPolicy.CountedLoops : LoopVectorizationPolicy.Disabled,
+            ManagedLoopVectorization.Auto => mode == ManagedOptimizationMode.Development
+                ? LoopVectorizationPolicy.Disabled : LoopVectorizationPolicy.CountedLoops,
             ManagedLoopVectorization.Disabled => LoopVectorizationPolicy.Disabled,
             ManagedLoopVectorization.Enabled => LoopVectorizationPolicy.CountedLoops,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
@@ -646,6 +647,15 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 "Managed optimization options require final optimization.", nameof(options));
         }
 
+        // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
+        // enumerates itself then runs as a loop. The size mode takes the ones that cost little, an iterator method with a
+        // few yields among them.
+        var objectFusionBudget = mode switch
+        {
+            ManagedOptimizationMode.Speed => 512,
+            ManagedOptimizationMode.Size => 96,
+            _ => 0,
+        };
         return new(
             preset,
             mode,
@@ -743,7 +753,9 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 ? LoopVersionPlacementPolicy.MethodTwin
                 : LoopVersionPlacementPolicy.InFunction,
             knownArguments,
-            options?.MergeSimilarFunctions ?? false,
+            // A call of a merged function takes two calls, and its own calls go through a table, which the size mode
+            // takes for a smaller download (WasmSimilarFunctionMerger).
+            options?.MergeSimilarFunctions ?? mode == ManagedOptimizationMode.Size,
             // The speed mode lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout).
             mode == ManagedOptimizationMode.Speed
                 ? LoopBranchLayoutPolicy.FallThrough
@@ -780,15 +792,10 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             deadValues,
             preinitialization,
             constantMath,
-            // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
-            // enumerates itself then runs as a loop. The size mode takes the ones that cost little, an iterator method with a
-            // few yields among them.
-            mode switch
-            {
-                ManagedOptimizationMode.Speed => 512,
-                ManagedOptimizationMode.Size => 96,
-                _ => 0,
-            },
+            objectFusionBudget,
+            // The speed mode's budget has room for what a fusion brings in. The size mode's is about what one leaves, and an
+            // iterator that loops over another one brings in twice that.
+            mode == ManagedOptimizationMode.Size ? 2 * objectFusionBudget : objectFusionBudget,
             // A state machine whose blocks each run in one state loses its tests and gains nothing; the speed mode also
             // copies the blocks that run in several.
             mode switch

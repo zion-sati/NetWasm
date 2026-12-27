@@ -178,7 +178,7 @@ internal sealed class ClosureReceiverFlowFactory(
         {
             _memo = restarting && _memo is not null ? _memo : new ReceiverFlowSummaryMemo(verifies);
             return _first = new ClosureReceiverFlow(_services, ledger, entryPoint, exports, roots, policy,
-                failOnUnreachedBodies, _summaries, _memo, _expansions, verifies);
+                failOnUnreachedBodies, _summaries, _expansions, _memo, verifies);
         }
         _memo = null;
         // The first build has finished: keep what it admitted, not its graph.
@@ -213,7 +213,7 @@ internal sealed class ClosureReceiverFlow
     // A replay's test of a receiver against a bound, for the bounded calls it expands again.
     private readonly Func<CliTypeIdentity, FlowBound, bool>? _replayWithin;
     private readonly ReplayedExpansions? _replayedExpansions;
-    // Where a first build keeps its expansions (ReplayedExpansions.Expanded).
+    // Where a first build keeps its expansions (ReplayedExpansions.Joined).
     private readonly ReplayedExpansions? _firstExpansions;
     // The build's method instances by canonical name and definitions by key, for the methods made since the first build
     // (StandIn); built when one is first asked for.
@@ -236,8 +236,8 @@ internal sealed class ClosureReceiverFlow
     // the calls gained is checked against all they admitted (the compile's VerifyRoundReuse).
     public ClosureReceiverFlow(ReceiverFlowServices services, ReachabilityLedger ledger, MethodDefinitionModel? entryPoint,
         IEnumerable<ProgramExport> exports, ReachabilityRoots roots, ReceiverFlowDispatchPolicy policy,
-        bool failOnUnreachedBodies, IReceiverFlowSummaryObserver summaries, IReceiverFlowSummaryMemo? memo = null,
-        ReplayedExpansions? expansions = null, bool verifies = false)
+        bool failOnUnreachedBodies, IReceiverFlowSummaryObserver summaries, ReplayedExpansions expansions,
+        IReceiverFlowSummaryMemo? memo = null, bool verifies = false)
     {
         _verifiesReleases = verifies;
         ArgumentNullException.ThrowIfNull(services);
@@ -248,7 +248,7 @@ internal sealed class ClosureReceiverFlow
         _engine = new ReceiverFlowEngine(services, new ReachabilityLedgerFlowView(ledger, entryPoint, exports, roots),
             summaries, memo ?? NoReceiverFlowSummaryMemo.Instance);
         _gate = new ReceiverFlowDispatchGate(_engine.Graph.Within, policy);
-        _firstExpansions = expansions ?? new ReplayedExpansions(verifies: false);
+        _firstExpansions = expansions ?? throw new ArgumentNullException(nameof(expansions));
     }
 
     // A program no call of which waits for the flow (ReceiverFlowDispatchPolicy.NoCall): nothing to follow or admit.
@@ -531,7 +531,7 @@ internal sealed class ClosureReceiverFlow
                         foreach (var (site, declaration) in group)
                         {
                             if (calls.Sites.TryGetValue(site, out var admission))
-                                replayed.Add(site, Replayed(site, site, declaration, admission, calls));
+                                replayed.Add(site, Replayed(site, declaration, admission, calls));
                         }
                         continue;
                     }
@@ -564,16 +564,15 @@ internal sealed class ClosureReceiverFlow
         // of bounds is computed once, and its sites share it wherever what reached them is within it (on the three-app
         // repro at Oz, 155,391 sites had held 92.8 million admitted receivers in about 9,700 distinct sets).
         var expansions = _firstExpansions!;
-        expansions.BeginBuild();
+        expansions.BeginFirstBuild();
         var result = new Dictionary<string, ReceiverFlowAdmission>(StringComparer.Ordinal);
         var siteBounds = new Dictionary<string, IReadOnlyList<FlowBound>>(StringComparer.Ordinal);
         foreach (var (site, slot, receivers, bounds) in GatedAdmissions())
         {
             var admitted = bounds.Count == 0
-                ? receivers.ToImmutableHashSet()
-                : ReplayedExpansions.Joined(
-                    expansions.Expanded(slot, bounds, Ledger.DispatchTargets.GetValueOrDefault(slot), _engine!.Graph.Within),
-                    receivers);
+                ? expansions.Reached(receivers)
+                : expansions.Joined(slot, bounds, receivers, Ledger.DispatchTargets.GetValueOrDefault(slot),
+                    _engine!.Graph.Within);
             result.Add(site, new ReceiverFlowAdmission(admitted, bounds.Count > 0));
             if (bounds.Count > 0) siteBounds.Add(site, bounds);
         }
@@ -586,9 +585,8 @@ internal sealed class ClosureReceiverFlow
     }
 
     // A first build's admission at a call as this build replays it: a bounded call's bounds are expanded again over this
-    // build's targets of the replayed call's slot use. key names the expansion's join (ReplayedExpansions): the site,
-    // or the site and the first build's call whose admission it takes.
-    private ReceiverFlowAdmission Replayed(string key, string firstSite, DispatchDeclaration declaration,
+    // build's targets of the replayed call's slot use.
+    private ReceiverFlowAdmission Replayed(string firstSite, DispatchDeclaration declaration,
         ReceiverFlowAdmission admission, MethodCalls first)
     {
         if (!admission.Bounded || first.Bounds is not { } bounded || !bounded.TryGetValue(firstSite, out var bounds))
@@ -596,7 +594,7 @@ internal sealed class ClosureReceiverFlow
         var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
         return admission with
         {
-            Receivers = _replayedExpansions!.Admitted(key, slot, bounds, admission.Receivers,
+            Receivers = _replayedExpansions!.Admitted(firstSite, slot, bounds, admission.Receivers,
                 Ledger.DispatchTargets.GetValueOrDefault(slot), _replayWithin!),
         };
     }
@@ -663,11 +661,9 @@ internal sealed class ClosureReceiverFlow
         foreach (var (firstSite, firstDeclaration) in firstCalls)
         {
             if (!names.Contains(firstDeclaration) || !own.Calls.Sites.TryGetValue(firstSite, out var admission)) return null;
-            // A bounded call's expansion over this slot use is joined under a key of its own, the same in every build.
             if (admission.Bounded && own.Calls.Bounds?.ContainsKey(firstSite) == true)
             {
-                admission = Replayed($"{caller}<{declaration.CallSite}<{firstSite}", firstSite, declaration, admission,
-                    own.Calls);
+                admission = Replayed(firstSite, declaration, admission, own.Calls);
             }
             receivers = receivers is null ? admission.Receivers : receivers.Union(admission.Receivers);
             bounded |= admission.Bounded;
@@ -696,12 +692,9 @@ internal sealed class ClosureReceiverFlow
                 foreach (var firstSite in sites)
                 {
                     if (!calls.Sites.TryGetValue(firstSite, out var admission)) return null;
-                    // A bounded call's expansion over this slot use is joined under a key of its own, the same in every
-                    // build.
                     if (admission.Bounded && calls.Bounds?.ContainsKey(firstSite) == true)
                     {
-                        admission = Replayed($"{caller}<{declaration.Operation}<{declaration.Declaration.CanonicalName}<{firstSite}",
-                            firstSite, declaration, admission, calls);
+                        admission = Replayed(firstSite, declaration, admission, calls);
                     }
                     receivers = receivers is null ? admission.Receivers : receivers.Union(admission.Receivers);
                     bounded |= admission.Bounded;

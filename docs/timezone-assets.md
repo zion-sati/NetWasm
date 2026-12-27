@@ -24,9 +24,9 @@ workers) then write `<program>.wasm.tz-info` beside the primary Wasm and record
 it in the deployment manifest. The zones come from the IANA release pinned by
 NetWasm.Toolchain, so every machine produces the same sidecar. The sidecar is
 written only when the application reaches a local-time API. Otherwise the build
-warns with NWSDK080 and ships nothing. An unknown zone, or `Full` combined with
-listed zones, fails with NWSDK079. Any `NetWasmTimeZoneMode` other than
-`Selected` or `Full` fails with NWSDK083, and `Selected` without a
+warns with NWSDK080 and ships nothing. An unknown zone fails with NWSDK079, and
+`Full` combined with listed zones fails with NWSDK145. Any `NetWasmTimeZoneMode`
+other than `Selected` or `Full` fails with NWSDK083, and `Selected` without a
 `NetWasmTimeZone` item fails with NWSDK084.
 
 `TZ` remains an explicit execution setting; NetWasm never infers a host or

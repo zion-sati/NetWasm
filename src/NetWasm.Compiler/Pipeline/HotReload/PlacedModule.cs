@@ -18,6 +18,9 @@ internal sealed record PlacedModule(WasmModuleEmissionResult Emission)
     // What a program that runs takes of the edit; none where it must start again.
     public PatchContent? Content { get; init; }
 
+    // What differs from the base with the edit; none where the module is a base.
+    public BaseModuleChanges? BaseChanges { get; init; }
+
     // Why the running program has to start again; null where it takes the edit, and for a program that starts by itself.
     public string? RestartReason { get; init; }
 

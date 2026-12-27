@@ -40,12 +40,10 @@ public sealed class PatchBuilderTests
         Assert.Empty(request.Data);
     }
 
-    // A full compile has no content, and the running program calls function 4 directly.
     [Fact]
-    public void WhatARunningProgramCannotTakeHasNoPatch()
+    public void ACompileThatNumbersAgainHasNoPatch()
     {
         Assert.Null(Builder().Build(_module));
-        Assert.Null(Builder().Build(_module with { PatchContent = new([4, 5], []) }));
         Assert.Empty(_written);
     }
 

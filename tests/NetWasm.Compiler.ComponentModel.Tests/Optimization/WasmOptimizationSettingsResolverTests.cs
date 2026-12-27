@@ -97,6 +97,13 @@ public sealed class WasmOptimizationSettingsResolverTests
         _ => 512,
     };
 
+    // The size presets may bring in twice their budget to find out what a fusion leaves; the speed ones keep to theirs.
+    private static int ObjectFusionTrialBudget(FinalWasmOptimization preset) => preset switch
+    {
+        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 192,
+        _ => ObjectFusionBudget(preset),
+    };
+
     // None and O0 keep a state machine's tests, the size presets thread one that does not grow its method, and the speed
     // presets may grow it.
     private static int? LocalStateThreadingGrowth(FinalWasmOptimization preset) => preset switch
@@ -197,10 +204,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? ArrayLoopIdiomPolicy.Bulk
             : ArrayLoopIdiomPolicy.Disabled;
 
+    // Every optimizing preset runs element-wise loops with vectors; the dev loop keeps the loop.
     private static LoopVectorizationPolicy LoopVectorization(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
-            ? LoopVectorizationPolicy.CountedLoops
-            : LoopVectorizationPolicy.Disabled;
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? LoopVectorizationPolicy.Disabled
+            : LoopVectorizationPolicy.CountedLoops;
 
     // Every optimizing preset runs a search or a count with vectors; the dev loop keeps the loop.
     private static ConditionalLoopVectorizationPolicy ConditionalLoopVectorization(FinalWasmOptimization preset) =>
@@ -873,10 +881,12 @@ public sealed class WasmOptimizationSettingsResolverTests
             ByRefNullCheckElimination: ByRefNullChecks(preset),
             FinallyCloningBudget: FinallyCloningBudget(preset),
             ObjectFusionBudget: ObjectFusionBudget(preset),
+            ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
             LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
             ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
             LoopVersionPlacement: LoopVersionPlacement(preset),
             KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
+            MergeSimilarFunctions: preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz,
             LoopBranchLayout: LoopBranchLayout(preset),
             CommutativeOperandOrder: CommutativeOperandOrder(preset),
             LoopValueHolding: LoopValueHolding(preset),
@@ -984,14 +994,23 @@ public sealed class WasmOptimizationSettingsResolverTests
             resolver.Resolve(FinalWasmOptimization.O0, new(ProgramTypes: ProgramTypesPolicy.Open)).ProgramTypes);
     }
 
-    [Fact]
-    public void TheOptimizerMergesSimilarFunctionsOnlyWhereAProjectAsks()
+    // The presets that shrink merge similar functions; a project's choice counts at every preset.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None, false)]
+    [InlineData(FinalWasmOptimization.O0, false)]
+    [InlineData(FinalWasmOptimization.O1, false)]
+    [InlineData(FinalWasmOptimization.O2, false)]
+    [InlineData(FinalWasmOptimization.O3, false)]
+    [InlineData(FinalWasmOptimization.Os, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void TheSizePresetsMergeSimilarFunctions(FinalWasmOptimization preset, bool merges)
     {
-        var resolver = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver());
+        var resolver = Create();
 
-        Assert.False(resolver.Resolve(FinalWasmOptimization.Oz).MergeSimilarFunctions);
-        Assert.False(resolver.Resolve(FinalWasmOptimization.Oz, new()).MergeSimilarFunctions);
-        Assert.True(resolver.Resolve(FinalWasmOptimization.Oz, new(MergeSimilarFunctions: true)).MergeSimilarFunctions);
+        Assert.Equal(merges, resolver.Resolve(preset).MergeSimilarFunctions);
+        Assert.Equal(merges, resolver.Resolve(preset, new()).MergeSimilarFunctions);
+        Assert.True(resolver.Resolve(preset, new(MergeSimilarFunctions: true)).MergeSimilarFunctions);
+        Assert.False(resolver.Resolve(preset, new(MergeSimilarFunctions: false)).MergeSimilarFunctions);
     }
 
     // Relaxed SIMD decides which engines run the module, so no level turns it on and every level honors it.
@@ -1009,8 +1028,7 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.True(resolver.Resolve(preset, new(RelaxedSimd: true)).RelaxedSimd);
     }
 
-    // A merged similar function is called through a typed reference, which the loop layout and the operand order
-    // read, so merging similar functions keeps both.
+    // The loop layout and the operand order read a merged module as any other, so merging similar functions keeps both.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1140,10 +1158,12 @@ public sealed class WasmOptimizationSettingsResolverTests
                     ByRefNullCheckElimination: ByRefNullChecks(preset),
                     FinallyCloningBudget: FinallyCloningBudget(preset),
                     ObjectFusionBudget: ObjectFusionBudget(preset),
+                    ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
                     LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
                     ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
                     LoopVersionPlacement: LoopVersionPlacement(preset),
                     KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
+                    MergeSimilarFunctions: preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz,
                     LoopBranchLayout: LoopBranchLayout(preset),
                     CommutativeOperandOrder: CommutativeOperandOrder(preset),
                     LoopValueHolding: LoopValueHolding(preset),

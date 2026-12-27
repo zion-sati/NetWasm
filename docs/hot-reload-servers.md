@@ -293,5 +293,5 @@ hot reload needs it. Without the first the module cannot run, and only the
 browser's own message says so.
 
 A service worker that answers requests from its cache has to let
-`netwasm.hot-reload.json` and `*.patch.wasm` through, unless it matches whole
-addresses, queries included.
+`netwasm.hot-reload.json`, `*.patch.wasm` and `*.load.wasm` through, unless it
+matches whole addresses, queries included.

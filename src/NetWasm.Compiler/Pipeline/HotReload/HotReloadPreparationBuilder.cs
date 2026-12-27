@@ -14,6 +14,8 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 // A hot-reload build is prepared like any other, but leaves the program's types open to the ones a patch adds, and
 // lets an edit add what it needs; and no caller relies on what the bodies of the patchable methods do now. Nor does a
 // load of a field that no code writes read its default: the running program may have written it, with code an edit took away.
+// No constructor relies on every caller giving it a new object, since an edit may be the first that does not, and a constructor
+// of a library could then not be replaced.
 internal sealed class HotReloadPreparationBuilder(
     ICompilationPreparationBuilder inner,
     IHotReloadRequestValidator requests,
@@ -54,6 +56,7 @@ internal sealed class HotReloadPreparationBuilder(
                 InvokedMethods = receiver is { } method ? [.. prepared.ReachabilityRoots.InvokedMethods, method] : prepared.ReachabilityRoots.InvokedMethods,
             },
             TypeNameReceiver = receiver,
+            ProvesYoungConstructors = false,
             Numbers = new()
             {
                 SpareTypeIds = PatchReserve.HotReload.TypeIds,

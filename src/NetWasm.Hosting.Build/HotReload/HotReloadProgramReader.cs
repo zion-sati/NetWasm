@@ -5,11 +5,12 @@ using System.Text.Json;
 
 namespace NetWasm.Hosting.Build.HotReload;
 
-// A program's module has what the compiler says about its build beside it, and the patch, if there is one.
+// A program's module has what the compiler says about its build beside it, and the patches there are.
 internal sealed class HotReloadProgramReader : IHotReloadProgramReader
 {
     private const string BuildSuffix = ".hot-reload.json";
     private const string PatchSuffix = ".patch.wasm";
+    private const string LoadPatchSuffix = ".load.wasm";
 
     public IReadOnlyList<HotReloadProgram> Read(IReadOnlyList<HotReloadSiteFile> files)
     {
@@ -18,8 +19,9 @@ internal sealed class HotReloadProgramReader : IHotReloadProgramReader
         {
             var build = JsonSerializer.Deserialize(
                 File.ReadAllBytes(file.SourcePath + BuildSuffix), HotReloadJsonContext.Default.HotReloadBuild)!;
-            var patch = file.SourcePath + PatchSuffix;
-            return new HotReloadProgram(file, build, File.Exists(patch) ? patch : null);
+            return new HotReloadProgram(file, build, Existing(file.SourcePath + PatchSuffix), Existing(file.SourcePath + LoadPatchSuffix));
         })];
     }
+
+    private static string? Existing(string path) => File.Exists(path) ? path : null;
 }

@@ -8,8 +8,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.BlockLayout;
 
 // The body with its blocks in the planned order. Inlining and state threading leave a method's code in the pieces it came
-// from, joined by jumps. A protected region has to stay in one piece, so a body with one keeps its order, as does an
-// irreducible one and one whose proofs name instructions by their offsets.
+// from, joined by jumps. An irreducible body keeps its order, as does one whose proofs name instructions by their offsets.
 internal sealed class BlockLayoutRewriter(
     IControlFlowGraphBuilder graphs, IBlockOrderPlanner orders, IOrderedBlockWriter writer) : IMethodRewriteRule
 {
@@ -20,7 +19,7 @@ internal sealed class BlockLayoutRewriter(
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (!body.ExceptionRegions.IsEmpty || body.ArrayBoundsProof is not null || body.IntegerCheckProof is not null) return body;
+        if (body.ArrayBoundsProof is not null || body.IntegerCheckProof is not null) return body;
         var graph = _graphs.Build(body);
         return _orders.Plan(graph) is { } order ? _writer.Write(graph, order) : body;
     }

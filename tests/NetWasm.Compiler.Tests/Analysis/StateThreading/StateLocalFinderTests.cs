@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Tests.Analysis.StateThreading;
 public sealed class StateLocalFinderTests
 {
     private static ImmutableArray<ImmutableArray<int>> Find(CilMethodBody body) =>
-        new StateLocalFinder(new SlotAccessReader()).Find(body);
+        new StateLocalFinder(new SlotAccessReader(), new HandledLocalFinder(new HandlerCodeReader())).Find(body);
 
     private static IntegerCode Read(IntegerCode code, params int[] locals)
     {
@@ -99,7 +99,8 @@ public sealed class StateLocalFinderTests
     [Fact]
     public void NothingIsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(null!));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(null!, new NoHandledLocals()));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), null!));
         Assert.Throws<ArgumentNullException>(() => Find(null!));
     }
 }

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Analysis.Generations;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ComponentModel.Optimization;
@@ -56,6 +57,9 @@ internal sealed class ProgramReachability(
 /// <summary>
 /// Runs the whole-program analysis. The compile reads its result through <see cref="CompilationAnalysisBuilder"/>, which
 /// reports on and validates it; code splitting reads only what runs before each piece loads.
+/// A later rewrite can hide why code was left out, a null test inside a call for one, and the analysis then takes the code to
+/// be back. Such a program is analyzed again with no code left out that way, except where the compile verifies itself: there
+/// it fails, so that what the analysis could not follow is found.
 /// </summary>
 internal sealed class ProgramReachabilityBuilder(
     IWholeProgramAnalyzerFactory analyzers,
@@ -74,7 +78,8 @@ internal sealed class ProgramReachabilityBuilder(
     IMethodImplementationResolverFactory methodImplementations,
     ISymbolFormatterFactory symbols,
     IJavaScriptAsyncBindingResolverFactory asyncBindings,
-    IMissingMemberBodyReaderFactory missingMemberBodies) : IProgramReachabilityBuilder
+    IMissingMemberBodyReaderFactory missingMemberBodies,
+    IAnalysisStepRecorder steps) : IProgramReachabilityBuilder
 {
     private readonly IWholeProgramAnalyzerFactory _analyzers = analyzers ??
         throw new ArgumentNullException(nameof(analyzers));
@@ -110,6 +115,7 @@ internal sealed class ProgramReachabilityBuilder(
         throw new ArgumentNullException(nameof(asyncBindings));
     private readonly IMissingMemberBodyReaderFactory _missingMemberBodies = missingMemberBodies ??
         throw new ArgumentNullException(nameof(missingMemberBodies));
+    private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     public ProgramReachability Reach(
         MetadataCompilationSnapshot metadata,
@@ -145,7 +151,7 @@ internal sealed class ProgramReachabilityBuilder(
             symbols);
 
         var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods, preparation.OptimizationSettings.RelaxedSimd);
-        var program = _analyzers.Create(
+        ReachableProgram Analyze(WasmOptimizationSettings settings) => _analyzers.Create(
             metadata,
             types,
             fields,
@@ -161,7 +167,7 @@ internal sealed class ProgramReachabilityBuilder(
             symbols,
             asyncBindingResolver.Resolve,
             runtimeIntrinsics,
-            preparation.OptimizationSettings,
+            settings,
             world,
             preparation.InliningExcludedMethods,
             preparation.ReportsReceiverFlow,
@@ -173,7 +179,30 @@ internal sealed class ProgramReachabilityBuilder(
             preparation.Exports,
             preparation.ReachabilityRoots,
             startingBodies);
+        var program = Settled(Analyze, preparation);
         return new ProgramReachability(program, types, fields, methods, typeClassifier, typeDefinitions, identities,
             methodInstances, symbols, runtimeIntrinsics);
+    }
+
+    private ReachableProgram Settled(Func<WasmOptimizationSettings, ReachableProgram> analyze, CompilationPreparation preparation)
+    {
+        var settings = preparation.OptimizationSettings;
+        try
+        {
+            try
+            {
+                return analyze(settings);
+            }
+            catch (UnsettledProgramException) when (!preparation.VerifiesRoundReuse &&
+                settings.UntakenBranchElimination == UntakenBranchEliminationPolicy.WholeProgram)
+            {
+                return _steps.Record("analysis with no code left out",
+                    () => analyze(settings with { UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled }));
+            }
+        }
+        catch (UnsettledProgramException unsettled)
+        {
+            throw new CompilerException(unsettled.Diagnostic, unsettled);
+        }
     }
 }

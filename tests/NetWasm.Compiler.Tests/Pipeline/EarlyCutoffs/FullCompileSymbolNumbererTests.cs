@@ -48,20 +48,21 @@ public sealed class FullCompileSymbolNumbererTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("request", () => new FullCompileSymbolNumberer().Number(null!, ValidationTestData.Methods(), ValidationTestData.Symbols()));
-        Assert.Throws<ArgumentNullException>("methods", () => new FullCompileSymbolNumberer().Number(Request(Kept(Table(Last)), Last), null!, ValidationTestData.Symbols()));
-        Assert.Throws<ArgumentNullException>("symbols", () => new FullCompileSymbolNumberer().Number(Request(Kept(Table(Last)), Last), ValidationTestData.Methods(), null!));
+        Assert.Throws<ArgumentNullException>("sourceLocations", () => new FullCompileSymbolNumberer(null!));
+        Assert.Throws<ArgumentNullException>("request", () => new FullCompileSymbolNumberer(Debugged(Last)).Number(null!, ValidationTestData.Methods(), ValidationTestData.Symbols()));
+        Assert.Throws<ArgumentNullException>("methods", () => new FullCompileSymbolNumberer(Debugged(Last)).Number(Request(Kept(Table(Last))), null!, ValidationTestData.Symbols()));
+        Assert.Throws<ArgumentNullException>("symbols", () => new FullCompileSymbolNumberer(Debugged(Last)).Number(Request(Kept(Table(Last))), ValidationTestData.Methods(), null!));
     }
 
     private static EarlyCutoffStackTraces Number(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources, params EntityKey[] edited)
     {
-        Assert.True(SymbolNumberingFixtures.Number(new FullCompileSymbolNumberer(), Request(Kept(Table(Last)), sources, edited)).Holds(out var numbered, out var obstacle), obstacle);
+        Assert.True(SymbolNumberingFixtures.Number(new FullCompileSymbolNumberer(Debugged(sources)), Request(Kept(Table(Last)), edited)).Holds(out var numbered, out var obstacle), obstacle);
         return numbered;
     }
 
     private static string? Obstacle(KeptCompilation kept, ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources)
     {
-        Assert.False(SymbolNumberingFixtures.Number(new FullCompileSymbolNumberer(), Request(kept, sources, A)).Holds(out _, out var obstacle));
+        Assert.False(SymbolNumberingFixtures.Number(new FullCompileSymbolNumberer(Debugged(sources)), Request(kept, A)).Holds(out _, out var obstacle));
         return obstacle;
     }
 }

@@ -77,6 +77,14 @@ internal static class BarebonesModule
         return Start("wasmtime", "run", "--invoke", "run", path, input.ToString(System.Globalization.CultureInfo.InvariantCulture)).Trim();
     }
 
+    // What the module's _start prints.
+    public static string RunCommandInWasmtime(CompilationResult compiled, string directory)
+    {
+        var path = Path.Combine(directory, "barebones.wasm");
+        File.WriteAllBytes(path, compiled.ApplicationModule);
+        return Start("wasmtime", "run", path);
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private static string Start(string program, params string[] arguments)

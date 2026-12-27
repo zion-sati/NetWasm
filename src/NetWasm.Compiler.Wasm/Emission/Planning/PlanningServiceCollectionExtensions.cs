@@ -18,7 +18,7 @@ internal static class PlanningServiceCollectionExtensions
     {
         services.TryAddSingleton<ILogger>(NullLogger.Instance);
         services.AddSingleton<IEntryPointValidator, EntryPointValidator>();
-        services.TryAddSingleton<INativeDeclarationValidator, NativeDeclarationValidator>();
+        services.TryAddSingleton<INativeDeclarationValidator>(static _ => new ReservedImportModuleValidator(new NativeDeclarationValidator()));
         services.TryAddSingleton<INativeCallbackDeclarationValidator,
             NativeCallbackDeclarationValidator>();
         services.TryAddSingleton<INativeAggregateAbiPlanner, NativeAggregateAbiPlanner>();

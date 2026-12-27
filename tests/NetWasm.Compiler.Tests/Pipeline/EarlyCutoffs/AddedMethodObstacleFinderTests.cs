@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using System.Reflection.Metadata;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Metadata.MethodLookups;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -24,7 +24,7 @@ public sealed class AddedMethodObstacleFinderTests
     public void AMethodOnlyItsCallersRunIsNoObstacle() => Assert.Null(Find(static method => method));
 
     [Fact]
-    public void AnEditThatAddsNothingIsNotLookedAt() => Assert.Null(Find(static method => method with { IsVirtual = true }, lookups: true, added: []));
+    public void AnEditThatAddsNothingIsNotLookedAt() => Assert.Null(Find(static method => method with { IsVirtual = true }, asking: "Library", added: []));
 
     [Fact]
     public void AMethodMoreThanItsCallersRunIsOne()
@@ -35,22 +35,23 @@ public sealed class AddedMethodObstacleFinderTests
         Assert.Equal("App:0x02000001::.cctor is new, and more than the calls that name it run it", Find(static method => method with { Name = ".cctor" }));
     }
 
-    // Only the assemblies hot reload changes are asked: no other can mean a method an edit adds.
+    // Every assembly of the program is asked: a library's generic method can look one of its type argument's methods up.
     [Fact]
-    public void AProgramThatLooksMethodsUpByNameMayFindIt() =>
-        Assert.Equal("App:0x02000001::New is new, and App looks methods up by name", Find(static method => method, lookups: true));
+    public void AMethodWhoseNameIsLookedUpMayBeFound() => Assert.Equal(
+        "App:0x02000001::New is new, and Library may look a method up by a name an edit adds",
+        Find(static method => method, asking: "Library"));
 
     [Fact]
     public void NeedsItsInputs()
     {
-        var finder = new AddedMethodObstacleFinder(new Lookups(false));
+        var finder = new AddedMethodObstacleFinder(new Lookups(null));
 
         Assert.Throws<ArgumentNullException>("request", () => finder.Find(null!, EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(new(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs), null!));
         Assert.Throws<ArgumentNullException>("lookups", () => new AddedMethodObstacleFinder(null!));
     }
 
-    private static string? Find(Func<MethodDefinitionModel, MethodDefinitionModel> change, bool lookups = false, int[]? added = null)
+    private static string? Find(Func<MethodDefinitionModel, MethodDefinitionModel> change, string? asking = null, int[]? added = null)
     {
         using var assets = TestAssets.Create();
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
@@ -59,7 +60,7 @@ public sealed class AddedMethodObstacleFinderTests
         var changes = new CompilationInputChanges([new("App", AssemblyInputChange.Extended, []) { Added = [.. added ?? [Added]] },
             new("System.Private.CoreLib", AssemblyInputChange.Unchanged, [])], 0);
         var method = EditedMethodFixtures.Method(Added).Definition with { Name = "New" };
-        return new AddedMethodObstacleFinder(new Lookups(lookups)).Find(
+        return new AddedMethodObstacleFinder(new Lookups(asking)).Find(
             new(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }, lease.Snapshot, null!,
                 StageFixtures.Inputs with { Changes = changes }),
             EditedMethodFixtures.Metadata(methods: new Methods(change(method))));
@@ -70,12 +71,15 @@ public sealed class AddedMethodObstacleFinderTests
         public MethodDefinitionModel GetMethod(EntityKey key) => key == method.Key ? method : throw new KeyNotFoundException();
     }
 
-    private sealed class Lookups(bool finds) : IMethodLookupReferenceFinder
+    // Every edit but one that adds nothing asks for its method's name in the program's assemblies.
+    private sealed class Lookups(string? asking) : INamedMethodLookupFinder
     {
-        public bool Finds(MetadataReader assembly)
+        public AssemblyIdentity? Find(IReadOnlyCollection<ManagedAssembly> assemblies, IReadOnlySet<string> names)
         {
-            Assert.Equal("App", assembly.GetString(assembly.GetAssemblyDefinition().Name));
-            return finds;
+            Assert.Equal(2, assemblies.Count);
+            Assert.Contains("App", assemblies.Select(static assembly => assembly.Identity.Name));
+            Assert.Equal(["New"], names);
+            return asking is null ? null : new(asking);
         }
     }
 }

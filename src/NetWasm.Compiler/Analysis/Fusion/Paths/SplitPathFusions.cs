@@ -10,15 +10,18 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
 // The body fused as it is, then with a new object's path split from the others it meets, and again where the object made
-// next on that path meets another value. The rounds that expose the objects first take out the paths that never run.
+// next on that path meets another value. A split has grown the body already, so its fusions are rounds of their own, which
+// may be held to less. The rounds that expose the objects first take out the paths that never run.
 internal sealed class SplitPathFusions(
     IInliningRounds fusions,
+    IInliningRounds splitFusions,
     IInliningRounds exposing,
     IObjectPathSplitter paths,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks) : IFusionAttempts
 {
     private readonly IInliningRounds _fusions = fusions ?? throw new ArgumentNullException(nameof(fusions));
+    private readonly IInliningRounds _splitFusions = splitFusions ?? throw new ArgumentNullException(nameof(splitFusions));
     private readonly IInliningRounds _exposing = exposing ?? throw new ArgumentNullException(nameof(exposing));
     private readonly IObjectPathSplitter _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -43,7 +46,7 @@ internal sealed class SplitPathFusions(
             var exposed = _exposing.Inline(Validated(method, fused));
             var split = _paths.Split(exposed);
             if (ReferenceEquals(split, exposed)) yield break;
-            fused = _fusions.Inline(Validated(method, split));
+            fused = _splitFusions.Inline(Validated(method, split));
             yield return fused;
         }
     }

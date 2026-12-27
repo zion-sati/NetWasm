@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Tests;
 // What an edit of an async method or an iterator does to a call of it that waits in the running program. Desktop .NET takes
 // every one of these edits and lets the call go on after the same await or yield; here one that moves it starts the program
 // again, and the reason names the method.
-public sealed class HotReloadSuspensionEditTests
+public sealed class HotReloadSuspensionEditTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadProgram";
     private const string Got = "s_sum = await gate; return s_sum;";
@@ -124,7 +124,7 @@ public sealed class HotReloadSuspensionEditTests
         }
         """;
 
-    private static void Check(string name, string before, string after, int? edited, string restarted, params string[] features)
+    private void Check(string name, string before, string after, int? edited, string restarted, params string[] features)
     {
         foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
         {
@@ -137,16 +137,17 @@ public sealed class HotReloadSuspensionEditTests
             if (edit.Patch is null)
                 Assert.Contains(restarted, edit.RestartReason, StringComparison.Ordinal);
             else
-                Assert.Equal(edited, LinkedHotReloadProgram.Run(assets.Directory, target, running, [edit.Patch], 3)[1]);
+                Assert.Equal(edited, programs.Run(assets.Directory, target, running, [edit.Patch], 3)[1]);
         }
     }
 
-    private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source, string[] features)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source, string[] features)
     {
         var options = new CompilerOptions(assets.CompileSourceWithCompilerAndPdb(Program, source, features), [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: FinalWasmOptimization.O0)
         {
             HotReloadAssemblies = [Program],
+            Collector = programs.Collector,
             IntermediateOutputPath = Program,
             CompiledUnits = true,
         };

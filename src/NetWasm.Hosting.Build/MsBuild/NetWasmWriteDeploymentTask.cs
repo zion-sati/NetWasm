@@ -10,21 +10,26 @@ using NetWasm.Hosting.Build.Composition;
 using NetWasm.Hosting.Build.Deployment;
 using NetWasm.Hosting.Deployment;
 using NetWasm.Hosting.Build;
+using NetWasm.Hosting.Build.Digests;
 
 namespace NetWasm.Hosting.Build.MsBuild;
 
 public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
 {
     private readonly IDeploymentBuildWriter _writer;
+    private readonly IFileDigestKeeper _digests;
 
     public NetWasmWriteDeploymentTask()
-        : this(HostingBuildComposition.CreateDeploymentBuildWriter())
     {
+        var digests = FileDigestReaderFactory.Create(() => FileDigestNotesPath);
+        _writer = HostingBuildComposition.CreateDeploymentBuildWriter(digests);
+        _digests = digests;
     }
 
-    internal NetWasmWriteDeploymentTask(IDeploymentBuildWriter writer)
+    internal NetWasmWriteDeploymentTask(IDeploymentBuildWriter writer, IFileDigestKeeper digests)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _digests = digests ?? throw new ArgumentNullException(nameof(digests));
     }
 
     [Required] public string ManifestPath { get; set; } = string.Empty;
@@ -48,6 +53,9 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
     public ITaskItem[] Exports { get; set; } = [];
     // False to write only the manifest, for a site that serves the artifacts from where they are.
     public bool CopyArtifacts { get; set; } = true;
+    // Where this build notes the digests of the files it read, so that the next one reads only those that changed; nothing for
+    // a build that notes none.
+    public string? FileDigestNotesPath { get; set; }
 
     [Output] public string BuildFingerprint { get; private set; } = string.Empty;
     [Output] public string ManifestSha256 { get; private set; } = string.Empty;
@@ -86,6 +94,7 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
                 item => item.GetMetadata("RelativePath").Replace('\\', '/'), item => item.GetMetadata("FullPath"), StringComparer.Ordinal);
             PublishedFiles = [.. result.Manifest.Artifacts.Select(artifact =>
                 CreatePublishedFile(artifact, new FileInfo(sources[artifact.RelativePath]).Length))];
+            _digests.Keep();
             return true;
         }
         catch (Exception exception)

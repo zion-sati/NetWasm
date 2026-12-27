@@ -53,22 +53,23 @@ public static partial class AppContext
         get => null;
     }
 
+    // Inlined, so that a constant name reaches ConfiguredValue and HostValue, which the compiler then answers: a program
+    // that sets no data keeps nothing of a read but its value.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static object? GetData(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        Dictionary<string, object?>? dataStore = s_dataStore;
-        if (dataStore is not null)
+        return s_dataStore is not null && TryGetStored(name, out object? data) ? data : ConfiguredValue(name) ?? HostValue(name);
+    }
+
+    private static bool TryGetStored(string name, out object? data)
+    {
+        Dictionary<string, object?> dataStore = s_dataStore!;
+        lock (dataStore)
         {
-            lock (dataStore)
-            {
-                if (dataStore.TryGetValue(name, out var data))
-                {
-                    return data;
-                }
-            }
+            return dataStore.TryGetValue(name, out data);
         }
-        return ConfiguredValue(name) ?? HostValue(name);
     }
 
     // NetWasm adaptation: the properties Mono's WebAssembly hosts give every program, as .NET's host gives

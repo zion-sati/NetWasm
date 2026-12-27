@@ -124,14 +124,11 @@ calls to `NoInlining` methods that an earlier round found empty, which makes som
 micro-benchmarks up to three times faster. The published benchmarks build with
 it, as a CI release build can afford to.
 
-Set `NetWasmOptimizerMergeSimilarFunctions=true` to have Binaryen merge functions
-that differ only in constants and the functions they call, such as the copies of
-a generic method that a serializer makes for each type it handles. The module gets
-smaller uncompressed and the engine compiles it faster, but it changes little once
-compressed, and the merged functions call through typed function references
-instead of calling each other directly. The module then needs a host that supports
-typed function references, as current browsers (Baseline since September 2024),
-Wasmtime and Node.js do. It has no effect at `O0`, which runs no Binaryen passes.
+At `Os` and `Oz`, functions that differ only in constants and the functions they
+call, such as the copies of a generic method that a serializer makes for each type
+it handles, share one body. `NetWasmOptimizerMergeSimilarFunctions=false` turns it
+off, and `true` turns it on at `O1` to `O3`. See
+[similar functions](optimization.md#similar-functions) for what it saves and costs.
 
 NetWasm places nothing in the first KiB of memory, so it can let Binaryen assume
 that memory is unused, as Emscripten's optimized builds do. Binaryen then folds a
@@ -401,6 +398,15 @@ type names from, even if the program does not use them yet. If your page has its
 browser console names it. If the project denies the clocks or random numbers,
 each edit reloads the page. To build as without `dotnet watch`, set
 `NetWasmHotReload` to `false`.
+
+To answer an edit sooner, `dotnet watch` leaves the `.wasm` file in `bin` as it
+was and writes the edits beside it, in `*.load.wasm`. The page starts with both.
+When something else requests the `.wasm` file, such as a script of your own, the
+development server has it built whole and then answers. That takes longer, and the
+terminal names the file. The next `dotnet build`, `dotnet run` or `dotnet publish`
+makes it whole too. `dotnet publish --no-build` and `dotnet pack --no-build` cannot,
+so right after an edit they fail with NWSDK146: run `dotnet build` first, or leave
+out `--no-build`.
 
 A Release build never contains hot reload. A Debug build outside `dotnet watch`
 has it when you ask with `NetWasmHotReload=true`, for a

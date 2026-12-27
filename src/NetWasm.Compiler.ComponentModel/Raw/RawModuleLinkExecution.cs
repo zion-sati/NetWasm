@@ -111,10 +111,11 @@ public sealed class RawModuleLinkExecution(
                     settings.Converge,
                     settings.LowMemoryUnused,
                     request.DebugInformation is not null,
-                    loopBranchLayout: settings.LoopBranchLayout,
-                    commutativeOperandOrder: settings.CommutativeOperandOrder,
-                    loopValueHolding: settings.LoopValueHolding,
-                    relaxedSimd: settings.RelaxedSimd);
+                    settings.MergeSimilarFunctions,
+                    settings.LoopBranchLayout,
+                    settings.CommutativeOperandOrder,
+                    settings.LoopValueHolding,
+                    settings.RelaxedSimd);
             }
             if (request.HostInterface is not null && !pieces.IsEmpty) _builds.Write(workspace.LinkedModulePath, pieces);
             _files.Move(workspace.LinkedModulePath, request.OutputPath);

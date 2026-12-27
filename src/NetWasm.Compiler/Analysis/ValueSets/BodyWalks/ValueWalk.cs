@@ -35,6 +35,9 @@ internal sealed class ValueWalk(ManagedMethodBody body, TrackedVariables variabl
 
     internal ValueSlot Top => _stack[^1];
 
+    // The value under as many others.
+    internal ValueSlot Below(int others) => _stack[^(others + 1)];
+
     internal void Enter(int block)
     {
         Block = block;

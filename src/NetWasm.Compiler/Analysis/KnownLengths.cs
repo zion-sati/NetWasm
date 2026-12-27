@@ -37,6 +37,9 @@ internal sealed class KnownLengths(
     // The literal string on top of the consumer's entry stack; null where the body does not fix it.
     internal string? LiteralOnTopAt(int consumer) => Operand(consumer, 1, 0) as string;
 
+    // The literal string the instruction pushes, or null.
+    internal string? LiteralPushedAt(int index) => Value(index, 0) as string;
+
     private static Dictionary<int, int> Indices(ImmutableArray<CilInstruction> instructions)
     {
         var indices = new Dictionary<int, int>(instructions.Length);

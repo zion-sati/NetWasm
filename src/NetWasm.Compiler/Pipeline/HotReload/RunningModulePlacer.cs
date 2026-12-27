@@ -26,7 +26,8 @@ internal sealed class RunningModulePlacer(
     IRunningModuleWriter modules,
     IKeptLayoutReader layouts,
     IEmittedUnitRelocator units,
-    IRunningPatchPlanner patches) : IModulePlacer
+    IRunningPatchPlanner patches,
+    IBaseModuleChangeCollector baseChanges) : IModulePlacer
 {
     private readonly RunningProgram _running = running ?? throw new ArgumentNullException(nameof(running));
     private readonly IModuleInterfaceComparer _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
@@ -35,6 +36,7 @@ internal sealed class RunningModulePlacer(
     private readonly IKeptLayoutReader _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IEmittedUnitRelocator _units = units ?? throw new ArgumentNullException(nameof(units));
     private readonly IRunningPatchPlanner _patches = patches ?? throw new ArgumentNullException(nameof(patches));
+    private readonly IBaseModuleChangeCollector _baseChanges = baseChanges ?? throw new ArgumentNullException(nameof(baseChanges));
 
     public PlacedModule Place(WasmModuleEmissionResult emission, ManagedLayoutSnapshot layouts, CompiledUnitState? units, ProgramTypeNames? names)
     {
@@ -60,7 +62,7 @@ internal sealed class RunningModulePlacer(
         };
         _units.Relocate(units, functions);
         var placed = emission with { Module = written.Bytes, FunctionCount = count, Parts = own, FunctionIndices = units.Target!.FunctionIndices };
-        var patch = _patches.Plan(_running, placed, layouts, _layouts.Read(layouts), units.Target!.RuntimeImportSelection, new(written.Changed, changes.Patch), names);
+        var patch = _patches.Plan(_running, placed, layouts, _layouts.Read(layouts), units.Target!.RuntimeImportSelection, new(written.Changed, changes.Patch) { OwnData = changes.Own }, names);
         ImmutableArray<int> slotted =
             [.. _running.SlottedFunctions, .. Enumerable.Range(_running.Numbers.NextFunction, count - _running.Numbers.NextFunction)];
         return patch.Holds(out var content, out var obstacle)
@@ -68,6 +70,7 @@ internal sealed class RunningModulePlacer(
             {
                 SlottedFunctions = slotted,
                 Content = content,
+                BaseChanges = _baseChanges.Collect(_running.WholeModule, _running.BaseChanges, content),
                 Account = string.Create(CultureInfo.InvariantCulture, $"running program: takes {content.Functions.Length} functions of an ordinary compile\n"),
             }
             : new(placed) { SlottedFunctions = slotted, RestartReason = obstacle, Account = $"running program: starts again ({obstacle})\n" };

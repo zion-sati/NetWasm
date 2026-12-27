@@ -1,4 +1,4 @@
-# Compiler test classes that run differential fixtures, which the release runs on the
+# Compiler test classes that run differential fixtures or linked hot reload builds, which the release runs on the
 # linked runtime with a collection before every allocation, under each collector.
 # One fully qualified class per line; GcStressClassListTests keeps the list complete.
 NetWasm.Compiler.Tests.AllocationRunCollectionGcTests
@@ -162,6 +162,7 @@ NetWasm.Compiler.Tests.Correctness.HalfEdgeTests
 NetWasm.Compiler.Tests.Correctness.HandlerReachedCodeCompilationTests
 NetWasm.Compiler.Tests.Correctness.HashSetCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldAcrossAFinallyGcTests
+NetWasm.Compiler.Tests.Correctness.HeldArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldDelegateCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldLoopValueCorpusTests
 NetWasm.Compiler.Tests.Correctness.HttpJsonModernSurfaceCompatibilityCorpusTests
@@ -251,6 +252,7 @@ NetWasm.Compiler.Tests.Correctness.NativeLayoutStructureMarshallingCompilationTe
 NetWasm.Compiler.Tests.Correctness.NativeLongAndExceptionMarshallerCompilationTests
 NetWasm.Compiler.Tests.Correctness.NativeMemoryBulkCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.NativeWidthCorpusTests
+NetWasm.Compiler.Tests.Correctness.NestedIteratorCorpusTests
 NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests
 NetWasm.Compiler.Tests.Correctness.NeverNullFieldCorpusTests
 NetWasm.Compiler.Tests.Correctness.NeverReturningCallCorpusTests
@@ -291,6 +293,7 @@ NetWasm.Compiler.Tests.Correctness.PropertyIndexPublicationReducerCompilationTes
 NetWasm.Compiler.Tests.Correctness.ProtectedBlockContinuationCorpusTests
 NetWasm.Compiler.Tests.Correctness.ProtectedInliningCorpusTests
 NetWasm.Compiler.Tests.Correctness.ProtectedRegionFuzzTests
+NetWasm.Compiler.Tests.Correctness.ProtectedStateCorpusTests
 NetWasm.Compiler.Tests.Correctness.PureCallReuseCorpusTests
 NetWasm.Compiler.Tests.Correctness.QueueCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.RandomExceptionHandlingDifferentialTests
@@ -317,6 +320,7 @@ NetWasm.Compiler.Tests.Correctness.ScalarCallPreservationGcTests
 NetWasm.Compiler.Tests.Correctness.ScaleBCorpusTests
 NetWasm.Compiler.Tests.Correctness.SearchValuesCorpusTests
 NetWasm.Compiler.Tests.Correctness.SelfTailCallRootsGcTests
+NetWasm.Compiler.Tests.Correctness.SequenceIteratorCorpusTests
 NetWasm.Compiler.Tests.Correctness.SignalSubscriptionGcTests
 NetWasm.Compiler.Tests.Correctness.SimdVectorCorpusTests
 NetWasm.Compiler.Tests.Correctness.SinCosCorpusTests
@@ -465,3 +469,11 @@ NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNodeShapesCorpusTe
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNullableShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionReplacedMethodsCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionTryShapesCorpusTests
+NetWasm.Compiler.Tests.HotReloadAddedFieldTests
+NetWasm.Compiler.Tests.HotReloadListedTypeTests
+NetWasm.Compiler.Tests.HotReloadObjectCallTests
+NetWasm.Compiler.Tests.HotReloadPatchTests
+NetWasm.Compiler.Tests.HotReloadSuspensionEditTests
+NetWasm.Compiler.Tests.HotReloadTypeEditTests
+NetWasm.Compiler.Tests.HotReloadTypeNameTests
+NetWasm.Compiler.Tests.Units.SourceFileEditTests

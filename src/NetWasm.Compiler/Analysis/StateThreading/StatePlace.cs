@@ -5,6 +5,10 @@ using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.StateThreading;
 
-// A place in the threaded method's code: the block whose place it is, or null after the method's own blocks, and the point
-// whose code goes there, or null when no path runs the block.
-internal readonly record struct StatePlace(BasicBlock? Block, StatePoint? Point);
+// A place in the threaded method's code: the block whose place it is, or null for a copy, and the point whose code goes
+// there, or null when no path runs the block.
+internal readonly record struct StatePlace(BasicBlock? Block, StatePoint? Point)
+{
+    // Whether it follows the method's own blocks.
+    public bool AtEnd { get; init; }
+}

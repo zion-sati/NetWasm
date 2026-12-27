@@ -123,7 +123,7 @@ public sealed class ElementwiseLoopVectorizerTests
     [InlineData("a check whose target is outside the body", false)]
     [InlineData("a check without a target", false)]
     [InlineData("a check of the counter doubled", false)]
-    [InlineData("a check against a constant", false)]
+    [InlineData("a check against a constant", true)]
     [InlineData("a check of nothing", false)]
     [InlineData("a native index of an argument", false)]
     [InlineData("a native index of nothing", false)]

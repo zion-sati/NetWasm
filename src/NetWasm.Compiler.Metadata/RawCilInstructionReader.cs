@@ -13,6 +13,9 @@ namespace NetWasm.Compiler.Metadata;
 internal readonly record struct RawCilInstruction(int Offset, OpCode OpCode, int? Token)
 {
     public ImmutableArray<int> BranchTargets { get; init; } = [];
+
+    // The literal an ldstr loads.
+    public int? StringToken { get; init; }
 }
 
 internal interface IRawCilInstructionReader
@@ -65,6 +68,7 @@ internal sealed class RawCilInstructionReader(IRawCilBranchTargetReader targets)
             result.Add(new(offset, code, token)
             {
                 BranchTargets = _targets.Read(code, bytes, position, size),
+                StringToken = code.OperandType == OperandType.InlineString ? BinaryPrimitives.ReadInt32LittleEndian(bytes[position..]) : null,
             });
             position += size;
         }

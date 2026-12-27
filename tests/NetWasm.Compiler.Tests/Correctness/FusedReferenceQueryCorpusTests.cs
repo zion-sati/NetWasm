@@ -17,7 +17,7 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void FusedQueriesOverReferencesMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("FusedReferenceQueries", "NetWasm.Correctness.FusedReferenceQueries", Source, [.. Enumerable.Range(0, 19)])
+        runner.Run(new("FusedReferenceQueries", "NetWasm.Correctness.FusedReferenceQueries", Source, [.. Enumerable.Range(0, 21)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -70,6 +70,8 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
                         15 => BothThrow(Names(3)),
                         16 => Disposed(),
                         17 => MadeOnOnePath(Names(4), new Item("other")),
+                        18 => CountedThenEnumerated(Names(5)),
+                        19 => EnumeratedThenCounted(Names(5)),
                         _ => Filtered(new List<string>()) + "|" + string.Join(",", Projected(new List<string>())),
                     };
                 }
@@ -280,6 +282,53 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
                     }
                 }
                 return text;
+            }
+
+            // One query twice: the second time starts from the first element, and sees what its source has become.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CountedThenEnumerated(List<string> source)
+            {
+                s_log = "";
+                var query = source.Where(static name => Logged(name)[1] != '1');
+                var text = query.Count().ToString() + ":";
+                source.Add("n7");
+                foreach (var name in query) text += name + ",";
+                return text + s_log;
+            }
+
+            // The first time ends in a break, and the last finds a source that changes under it.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EnumeratedThenCounted(List<string> source)
+            {
+                s_log = "";
+                var query = source.Where(static name => Logged(name)[1] != '1');
+                var text = "";
+                foreach (var name in query)
+                {
+                    text += name + ",";
+                    if (name == "n2") break;
+                }
+                source.RemoveAt(0);
+                text += query.Count().ToString() + ":";
+                try
+                {
+                    foreach (var name in query)
+                    {
+                        text += name + ";";
+                        if (name == "n3") source.Add("n8");
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    text += "changed";
+                }
+                return text + s_log;
+            }
+
+            private static string Logged(string name)
+            {
+                s_log += name[1];
+                return name;
             }
 
             // The loop goes on after an element's own exception.

@@ -754,6 +754,7 @@ public sealed class GenericMethodDispatchCompilationTests
         var assembly = assets.CompileSource(
             "RecursiveGenericFixture",
             """
+            using System.Runtime.CompilerServices;
             namespace RecursiveGenericFixture;
 
             public sealed class Box<T>
@@ -764,7 +765,9 @@ public sealed class GenericMethodDispatchCompilationTests
 
             public static class EntryPoint
             {
+                [MethodImpl(MethodImplOptions.NoInlining)]
                 private static Box<T> Outer<T>(T value) => Inner<T>(value);
+                [MethodImpl(MethodImplOptions.NoInlining)]
                 private static Box<T> Inner<T>(T value) => new(value);
 
                 public static int Run(int input) =>

@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Compiler.Core;
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -16,8 +17,10 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 /// where in its own body its locations start: any other difference (a symbol, or which symbols a method's locations take)
 /// gives other methods other symbols.
 /// </summary>
-internal sealed class FullCompileSymbolNumberer : ISymbolNumberer
+internal sealed class FullCompileSymbolNumberer(IStackTraceSourceLocationReader sourceLocations) : ISymbolNumberer
 {
+    private readonly IStackTraceSourceLocationReader _sourceLocations = sourceLocations ?? throw new ArgumentNullException(nameof(sourceLocations));
+
     public CutoffFinding<EarlyCutoffStackTraces> Number(SymbolNumberingRequest request, IMethodRepository methods, ISymbolFormatter symbols)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -31,7 +34,7 @@ internal sealed class FullCompileSymbolNumberer : ISymbolNumberer
             [.. numbering.ConstructedMethodIds.OrderBy(pair => pair.Value)
                 .Select(pair => new NamedConstructedMethod(pair.Key, numbering.ConstructedDefinitions[pair.Key],
                     symbols.Format(methods.GetMethod(numbering.ConstructedDefinitions[pair.Key]))))],
-            request.Locations);
+            _sourceLocations.Read(request.Metadata, request.Options));
         if (StackTraceSymbolTable.Fingerprint(table.Symbols, table.LocationSymbols) != numbering.Table) return Changed();
         var locations = ImmutableDictionary.CreateBuilder<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();
         foreach (var method in request.Edited)

@@ -98,9 +98,8 @@ internal sealed class CompilationAnalysisBuilder(
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,
             preparation.OptimizationSettings.NewObjectNullCheckElimination !=
             NewObjectNullCheckEliminationPolicy.Disabled).Prove(program);
-        // Whether a constructor's this is young depends on every way the program reaches it; only a collector with
-        // generations, which records stores into old objects, reads it.
-        if (preparation.CollectorHasGenerations)
+        // Whether a constructor's this is young depends on every way the program reaches it.
+        if (preparation.ProvesYoungConstructors)
             proven = _youngConstructors.Create(types, fields, methods, methodInstances, symbols).Prove(proven);
         return new CompilationAnalysis(proven);
     }

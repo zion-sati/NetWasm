@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -30,6 +31,8 @@ internal sealed class NonNullFlow(NonNullBlockEntry?[] entries, BlockLocalValues
     // A field's name among the needs, which no method's canonical name can be: a value loaded from the field needs it.
     internal static string FieldNeed(EntityKey field) => "field " + field;
 
+    private readonly NonNullBlockEntry?[] _entries = entries;
+
     public ImmutableHashSet<string>? Returns { get; } = returns;
 
     // The references the body's reachable blocks store into fields, instance and static.
@@ -41,9 +44,22 @@ internal sealed class NonNullFlow(NonNullBlockEntry?[] entries, BlockLocalValues
     // The offsets of the callvirts and reads of an object's type whose receiver no path makes null, whatever the methods called return.
     public ImmutableArray<int> ProvenReceivers { get; init; } = [];
 
+    // Whether another solution of the same body says the same.
+    internal bool Matches(NonNullFlow other) =>
+        Same(Returns, other.Returns) && ProvenTests.SequenceEqual(other.ProvenTests) &&
+        ProvenReceivers.SequenceEqual(other.ProvenReceivers) && FieldStores.Length == other.FieldStores.Length &&
+        FieldStores.Zip(other.FieldStores).All(static pair => pair.First.Field == pair.Second.Field &&
+            pair.First.Offset == pair.Second.Offset && Same(pair.First.Needs, pair.Second.Needs)) &&
+        _entries.Zip(other._entries).All(static pair => pair.First is null
+            ? pair.Second is null
+            : pair.Second is { } second && pair.First.Stack.Zip(second.Stack).All(static needs => Same(needs.First, needs.Second)));
+
+    private static bool Same(ImmutableHashSet<string>? needs, ImmutableHashSet<string>? others) =>
+        needs is null ? others is null : others is not null && needs.SetEquals(others);
+
     // What the block's stack values need, from the bottom.
-    internal ImmutableHashSet<string>?[] Stack(int block) => entries[block]!.Stack;
+    internal ImmutableHashSet<string>?[] Stack(int block) => _entries[block]!.Stack;
 
     // What a local needs as the block starts: null where it may be null, and for a local not followed across blocks.
-    internal ImmutableHashSet<string>? Local(int block, int local) => locals.Read(entries[block]!.Locals, local);
+    internal ImmutableHashSet<string>? Local(int block, int local) => locals.Read(_entries[block]!.Locals, local);
 }

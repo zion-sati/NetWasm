@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core;
+
 namespace NetWasm.Compiler.Tests.Correctness;
 
 internal sealed record LinkedCorpusToolEnvironment(
@@ -10,7 +12,14 @@ internal sealed record LinkedCorpusToolEnvironment(
     string? Collector = null,
     string? GcStress = null,
     string? CheckMemory = null,
-    string? BashPath = null);
+    string? BashPath = null)
+{
+    // The compiler's collector of the name a run gives, for the programs it links: one for a collector with generations
+    // records its reference stores. Null for the default.
+    public RuntimeCollector? ProgramCollector => string.IsNullOrEmpty(Collector)
+        ? null
+        : RuntimeCollector.All.FirstOrDefault(collector => string.Equals(collector.Name, Collector, StringComparison.OrdinalIgnoreCase));
+}
 
 // What each linked collector gives a fixture. Bump never collects, finalizes or
 // clears weak references.

@@ -30,7 +30,7 @@ public sealed class NetWasmWriteBrowserBootstrapEntryTaskTests
         Assert.False(Create(new Writer(_ => throw new ArgumentException("repeated")), build).Execute());
 
         var error = Assert.Single(build.Errors);
-        Assert.StartsWith("NWSDK042: ", error, StringComparison.Ordinal);
+        Assert.StartsWith("NWSDK141: ", error, StringComparison.Ordinal);
         Assert.Contains("repeated", error, StringComparison.Ordinal);
     }
 

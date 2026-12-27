@@ -120,6 +120,8 @@ public sealed class CompilationOptionsFingerprinterTests
         [
             // Where the compile reports and keeps, and how it checks itself.
             "DiagnosticLogPath", "DiagnosticLogLevel", "MetricsObserver", "IntermediateOutputPath", "CompiledUnits", "VerifyCompiledUnits", "VerifyRoundReuse", "ClosureOrderSeed",
+            // Whether a load patch is written with the module, which is the same.
+            "HotReloadBase",
             // Diagnostics alone name these.
             "SourcePaths", "ReferenceOrigins",
             // No compile that serves a kept module has them (CompiledUnitPolicy, KeptProgramObstacleFinder).

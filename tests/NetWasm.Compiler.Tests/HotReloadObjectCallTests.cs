@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Tests;
 // A hot-reload build's calls of Equals, GetHashCode and ToString on an object call CoreLib's one body for each, however few
 // types the program has: written in place they had every override in the program in each caller, and a real application's
 // methods came to twelve times their size.
-public sealed class HotReloadObjectCallTests
+public sealed class HotReloadObjectCallTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadObjectCalls";
     private const string Before = """
@@ -74,7 +74,7 @@ public sealed class HotReloadObjectCallTests
 
         Assert.True(edit.Patch is not null, edit.RestartReason);
         // "Green", "text" and "5", and the text is the same; then "an added class", "pair" and "Blue" of an edited program.
-        Assert.Equal([110, 22_514], LinkedHotReloadProgram.Run(assets.Directory, target, running, [edit.Patch], 3));
+        Assert.Equal([110, 22_514], programs.Run(assets.Directory, target, running, [edit.Patch], 3));
     }
 
     // A box the program made before the edit is answered by the shared body the edit writes again. As on desktop, a type
@@ -118,22 +118,22 @@ public sealed class HotReloadObjectCallTests
 
             Assert.True((edit.Patch is null) == (edited is null), $"{name}: {edit.RestartReason ?? "patched"}");
             var fresh = Compile(assets, new(), target, after);
-            var started = LinkedHotReloadProgram.Run(assets.Directory, target, fresh, [], 3)[0];
+            var started = programs.Run(assets.Directory, target, fresh, [], 3)[0];
             if (edit.Patch is not null)
-                Assert.Equal((name, edited, edited), (name, started, LinkedHotReloadProgram.Run(assets.Directory, target, running, [edit.Patch], 3)[1]));
+                Assert.Equal((name, edited, edited), (name, started, programs.Run(assets.Directory, target, running, [edit.Patch], 3)[1]));
             else
                 Assert.Equal((name, 105), (name, started));
         }
     }
 
-    private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
         return services.GetRequiredService<INetWasmModuleCompiler>().Compile(Options(assets, target, source) with { IntermediateOutputPath = Program, CompiledUnits = true });
     }
 
-    private static CompilerOptions Options(TestAssets assets, WasmTarget target, string source) =>
+    private CompilerOptions Options(TestAssets assets, WasmTarget target, string source) =>
         new(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
             Optimization: FinalWasmOptimization.O0)
-        { HotReloadAssemblies = [Program] };
+        { HotReloadAssemblies = [Program], Collector = programs.Collector };
 }

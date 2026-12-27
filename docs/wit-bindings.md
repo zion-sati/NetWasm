@@ -337,6 +337,12 @@ returns them. A read started while another one waits is served after it, in the
 order they started. Nothing ends a pending read of another `stream<T>`, an
 `IAsyncEnumerable<T>`, until the writer sends or closes.
 
+A synchronous `Read` blocks the program until it has its bytes. Meanwhile
+`CancelAfter` cancels nothing unless the program has made a synchronous call
+before, such as `HttpClient.Send`. A `Read` in code that runs while another
+`Read` waits, such as the continuation of an earlier `ReadAsync` or a token's
+callback, can throw `NotSupportedException`; use `ReadAsync` there.
+
 ## Use the same world at runtime
 
 Generation defines managed declarations; it does not select the application's

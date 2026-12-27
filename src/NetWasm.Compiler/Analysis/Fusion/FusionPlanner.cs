@@ -10,14 +10,13 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion;
 
-// Each object is planned alone, against what is left of the bound after the ones before it.
+// Each object is planned alone, against what is left of the limit after the ones before it.
 internal sealed class FusionPlanner(
     INonFallthroughEntryFinder entries,
     IReplaceableAllocationFinder allocations,
     IObjectReplacementMethodReader methods,
     IObjectFusionPlanner objects,
-    IPlannedCallMeasurer measurer,
-    int maximumInstructions) : IFusionPlanner
+    IPlannedCallMeasurer measurer) : IFusionPlanner
 {
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IReplaceableAllocationFinder _allocations = allocations ?? throw new ArgumentNullException(nameof(allocations));
@@ -25,14 +24,16 @@ internal sealed class FusionPlanner(
     private readonly IObjectFusionPlanner _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IPlannedCallMeasurer _measurer = measurer ?? throw new ArgumentNullException(nameof(measurer));
 
-    public ImmutableArray<ObjectCall> Plan(MethodInstanceModel method, CilMethodBody body)
+    private static readonly FusionPlan None = new([], 0);
+
+    public FusionPlan Plan(MethodInstanceModel method, CilMethodBody body, int maximumInstructions)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(body);
-        if (!body.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject)) return [];
+        if (!body.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject)) return None;
         var entries = _entries.Find(body);
         var allocations = _allocations.Find(body, entries);
-        if (allocations.Count == 0) return [];
+        if (allocations.Count == 0) return None;
         var facts = _methods.Read(body, entries);
         var planned = new Dictionary<int, ObjectCall>();
         var left = maximumInstructions;
@@ -46,7 +47,7 @@ internal sealed class FusionPlanner(
             left -= instructions;
             foreach (var call in calls) planned.TryAdd(call.Call, call);
         }
-        return [.. planned.Values.OrderBy(static call => call.Call)];
+        return new([.. planned.Values.OrderBy(static call => call.Call)], maximumInstructions - left);
     }
 
     private int? Measured(MethodInstanceModel method, CilMethodBody body, ImmutableArray<ObjectCall> calls, CliTypeIdentity type, int limit)

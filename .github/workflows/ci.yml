@@ -364,6 +364,13 @@ jobs:
         timeout-minutes: 12
         shell: bash
         run: |
+          # GitHub ends the shell of an attempt that ran out of time, but not the apt-get that Playwright started as root,
+          # which keeps the package lock. Packages it had downloaded are used again.
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo pkill -x apt-get || true
+            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
+            sudo dpkg --configure -a
+          fi
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium firefox webkit
       - name: Run JavaScript contracts
@@ -1045,6 +1052,13 @@ jobs:
         timeout-minutes: 12
         shell: bash
         run: |
+          # GitHub ends the shell of an attempt that ran out of time, but not the apt-get that Playwright started as root,
+          # which keeps the package lock. Packages it had downloaded are used again.
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo pkill -x apt-get || true
+            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
+            sudo dpkg --configure -a
+          fi
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium firefox webkit
       - name: Download candidate packages

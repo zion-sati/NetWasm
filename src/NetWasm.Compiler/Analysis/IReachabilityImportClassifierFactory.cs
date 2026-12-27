@@ -19,5 +19,7 @@ internal interface IReachabilityImportClassifierFactory
         IJavaScriptConversionResolver conversions,
         IRuntimeIntrinsicRegistry intrinsics,
         ISymbolFormatter symbols,
-        IClosedGenericConstraintValidator constraints);
+        IClosedGenericConstraintValidator constraints,
+        // Whether the program runs without NetWasm's runtime, and so names any module it imports from.
+        bool barebones);
 }

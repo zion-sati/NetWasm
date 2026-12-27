@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Tests;
 // Fields an edit adds to a class of which the running program holds an object. The values are those desktop .NET's dotnet watch
 // gave: an old object has the type's default and a new one what its constructor stored. For a generic class desktop throws a
 // MissingFieldException instead, and it starts again where an added field is taken away.
-public sealed class HotReloadAddedFieldTests
+public sealed class HotReloadAddedFieldTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadFieldProgram";
     private const string Item = "class Item { public int First = 1; }";
@@ -80,7 +80,7 @@ public sealed class HotReloadAddedFieldTests
                 patches.Add(edit.Patch!);
             }
 
-            Assert.Equal(edited, LinkedHotReloadProgram.Run(assets.Directory, target, running, patches, 3)[^1]);
+            Assert.Equal(edited, programs.Run(assets.Directory, target, running, patches, 3)[^1]);
         }
     }
 
@@ -115,8 +115,8 @@ public sealed class HotReloadAddedFieldTests
         var again = Compile(assets, memory, WasmTarget.Wasm32, Kept(Two + "struct Part { public int A; public int B; }", "return s_item.Sum() + new Part().A;"));
 
         Assert.Null(again.Patch);
-        Assert.Equal([17], LinkedHotReloadProgram.Run(assets.Directory, WasmTarget.Wasm32, again, [], 3));
-        Assert.Equal([17], LinkedHotReloadProgram.Run(assets.Directory, WasmTarget.Wasm32,
+        Assert.Equal([17], programs.Run(assets.Directory, WasmTarget.Wasm32, again, [], 3));
+        Assert.Equal([17], programs.Run(assets.Directory, WasmTarget.Wasm32,
             Compile(assets, new UnitStoreMemory(), WasmTarget.Wasm32, Kept(Two + "struct Part { public int A; public int B; }", "return s_item.Sum() + new Part().A;")), [], 3));
     }
 
@@ -131,12 +131,13 @@ public sealed class HotReloadAddedFieldTests
         }
         """;
 
-    private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
     {
         var options = new CompilerOptions(assets.CompileSourceWithCompilerAndPdb(Program, source, allowUnsafe: true), [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: FinalWasmOptimization.O0)
         {
             HotReloadAssemblies = [Program],
+            Collector = programs.Collector,
             IntermediateOutputPath = Program,
             CompiledUnits = true,
         };

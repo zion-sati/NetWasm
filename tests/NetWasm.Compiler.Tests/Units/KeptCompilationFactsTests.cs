@@ -45,6 +45,24 @@ public sealed class KeptCompilationFactsTests
         Assert.Empty(Read(KeptCompilationFacts.Of("options", result)).Warnings);
     }
 
+    // Every member comes back.
+    [Fact]
+    public void TheFactsKeepWhatChangedSinceTheBase()
+    {
+        var result = new ModuleCompilationResult([], null!, 64)
+        {
+            BaseChanges = new("base", [4, 7], [new(16, 3), new(40, 8)], 2),
+        };
+
+        var read = Read(KeptCompilationFacts.Of("options", result)).BaseChanges!;
+
+        Assert.Equal("base", read.Base);
+        Assert.Equal([4, 7], read.Functions);
+        Assert.Equal([new(16, 3), new(40, 8)], read.Data);
+        Assert.Equal(2, read.StateInitializer);
+        Assert.Null(Read(KeptCompilationFacts.Of("options", result with { BaseChanges = null })).BaseChanges);
+    }
+
     // The link of a compile served from the facts needs the native imports and the callback object again.
     [Fact]
     public void TheFactsKeepWhatTheNativeLinkNeeds()

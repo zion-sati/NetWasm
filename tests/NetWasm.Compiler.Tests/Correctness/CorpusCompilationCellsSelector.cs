@@ -24,6 +24,13 @@ internal sealed record CorpusBackendOverride(CorpusExecutionBackend? Backend, Wa
         "linked64" => new(CorpusExecutionBackend.Linked, WasmTarget.Wasm64),
         _ => throw new InvalidOperationException("NETWASM_CORPUS_BACKEND must be linked or linked64 when it is set"),
     };
+
+    // The cell as it runs: a linked sweep keeps only its profile, whatever the cell is called.
+    public CorpusMatrixCell Run(CorpusMatrixCell cell)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        return Backend is { } linked ? new(cell.Profile, Target, CorpusWasmForm.Direct, linked) : cell;
+    }
 }
 
 internal sealed class CorpusCompilationCellsSelector(

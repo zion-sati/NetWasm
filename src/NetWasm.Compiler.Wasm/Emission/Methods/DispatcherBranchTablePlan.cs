@@ -21,6 +21,7 @@ internal sealed record DispatcherTransitionPlan(
     StructuredBlockId Target,
     uint? DirectBranchDepth)
 {
-    // Whether the direct branch reaches one of the dispatcher's exits, which leaves the dispatcher.
-    public bool LeavesDispatcher { get; init; }
+    // Whether the direct branch reaches one of the dispatcher's exits, whose code, or what follows the dispatcher, reads the
+    // counter.
+    public bool EntersExit { get; init; }
 }

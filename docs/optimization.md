@@ -37,14 +37,14 @@ query's source at other times in some cases.
 </PropertyGroup>
 ```
 
-`None` and `O0` do not run `wasm-opt`. Three settings change what it does at
+`None` and `O0` do not run `wasm-opt`. Two settings change what it does at
 the other levels:
 `NetWasmOptimizerConverge=true` repeats the passes until the module stops
-shrinking, `NetWasmOptimizerLowMemoryUnused=true` lets Binaryen fold constant
-address offsets into loads and stores, and
-`NetWasmOptimizerMergeSimilarFunctions=true` merges functions that differ only
-in constants and the functions they call. All three are off by default; see
-the [configuration reference](configuration.md#optimization).
+shrinking, and `NetWasmOptimizerLowMemoryUnused=true` lets Binaryen fold constant
+address offsets into loads and stores. Both are off by default; see
+the [configuration reference](configuration.md#optimization). A third,
+`NetWasmOptimizerMergeSimilarFunctions`, decides whether
+[similar functions](#similar-functions) share one body.
 
 A program built at `None` or `O0` can import a few host functions that the
 same program does not import at the other levels, because they are on a path
@@ -75,8 +75,45 @@ not yet, or only in part:
 | Query | Levels | What happens |
 | --- | --- | --- |
 | `Select(...).ToArray()` over an array | `Os`, `Oz` | Runs as a loop, with about four times the instructions of `O3` |
-| An iterator method with a `yield return` inside a `using`, a `lock`, a `try`, or a `foreach` over anything but an array | All | Allocates its iterator and calls it for each element |
-| A longer iterator method, of more than about 80 IL instructions | `Os`, `Oz` | The same |
+| An iterator method with a `yield return` inside a `lock`, or a `foreach` over a collection class such as `List<T>` | All | Allocates its iterator and calls it for each element |
+| A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it | `Os`, `Oz` | The same |
+| An iterator method with a `yield return` inside a `using` or a `try` | All | Runs without its iterator, but still goes through the iterator's states for each element, with about five to ten times the instructions of a loop written by hand |
+
+## Similar functions
+
+NetWasm compiles generic code separately for each type, so a program can hold
+many functions that do the same and differ only in constants, such as a type's
+size, and in the functions they call. At `Os` and `Oz` they share one body: each
+copy becomes a short function that passes its constants to the shared body, and
+the shared body calls a copy's own functions through a table.
+
+Functions are merged when there are at least four copies and the module gets at
+least 1,024 bytes smaller. Below that, merging makes the module a little smaller
+but its compressed download larger. A program in which nothing qualifies, as in
+most small ones, is the same module with and without the setting.
+
+The uncompressed module is always smaller. Its compressed download is smaller or
+nearly the same: with Brotli, 0.4% to 10% smaller for programs with many copies,
+and 0.2% to 0.3% larger for DoomSharp and an app that uses `HttpClient`.
+
+A merged program does a little more work, because each call of a merged function
+makes a second call and the shared body calls through a table. In Wasmtime, a
+program that sorts, groups and looks up objects of eight classes runs 4% more
+instructions, and one that writes and reads JSON 1% more. Their times on an
+Apple M1 and an Intel Kaby Lake, in Wasmtime and in Node.js, were from 14% shorter
+to 2% longer. DoomSharp renders its frames 3% to 4% faster in Chromium.
+
+`NetWasmOptimizerMergeSimilarFunctions=false` keeps every copy, for a program
+whose time goes into such code. `true` merges at `O1` to `O3` too, by the same
+rule. See [many types in a JSON context](size-and-methodology.md#many-types-in-a-json-context)
+for what it saves.
+
+The module needs no WebAssembly feature it did not need before. A merged
+function is one more frame in an engine's own backtrace, for example Wasmtime's
+after a trap: the shared body, then the copy that called it. Release modules
+have no function names, so both show as numbers. A C# stack trace names the same
+methods as without merging. A build with `NetWasmDebugInfo` is not merged, so a
+debugger steps through each method's own code.
 
 ## Relaxed SIMD
 
@@ -179,7 +216,7 @@ listed after the table.
 ```xml
 <PropertyGroup>
   <NetWasmOptimization>Oz</NetWasmOptimization>
-  <NetWasmManagedLoopVectorization>Enabled</NetWasmManagedLoopVectorization>
+  <NetWasmManagedLoopUnrolling>Enabled</NetWasmManagedLoopUnrolling>
 </PropertyGroup>
 ```
 
@@ -215,7 +252,7 @@ listed after the table.
 | `NetWasmManagedLoopStoreForwarding` | Keeps an array element a loop updates in place, or a field of a struct local the loop reads, in a local while the loop runs. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopStrengthReduction` | Steps an address through a loop instead of recomputing it from the counter. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopUnrolling` | Unrolls small loops with a known trip count. | `O1`, `O2`, `O3` |
-| `NetWasmManagedLoopVectorization` | Runs element-wise array loops, and sums, minimums and maximums, with 128-bit SIMD. | `O1`, `O2`, `O3` |
+| `NetWasmManagedLoopVectorization` | Runs element-wise array loops, and sums, minimums and maximums, with 128-bit SIMD. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedMethodInlining` | Inlines managed methods: whatever pays for speed at `O1`, `O2` and `O3`; `AggressiveInlining` ones, very small ones and calls in loops at `Os` and `Oz` (`Loops`). | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedMulticastInlineDispatch` | Calls a single-cast delegate directly instead of through the multicast loop. | `O1`, `O2`, `O3` |
 | `NetWasmManagedNewObjectNullCheckElimination` | Leaves out null checks on objects `new` just created. | `O1`, `O2`, `O3`, `Os`, `Oz` |

@@ -30,7 +30,7 @@ internal sealed class EarlyCutoffEmitter(
     IAppendedMethodPlacer appended,
     IKeptSymbolNamer symbolNames,
     IEditedMethodPatcher patches,
-    IPatchSymbolNamePlanner patchNames,
+    IServedPatchPlanner servedPatches,
     IEditedModuleWriter modules,
     IBuildIdReplacer buildIds) : IEarlyCutoffEmitter
 {
@@ -44,7 +44,7 @@ internal sealed class EarlyCutoffEmitter(
     private readonly IAppendedMethodPlacer _appended = appended ?? throw new ArgumentNullException(nameof(appended));
     private readonly IKeptSymbolNamer _symbolNames = symbolNames ?? throw new ArgumentNullException(nameof(symbolNames));
     private readonly IEditedMethodPatcher _patches = patches ?? throw new ArgumentNullException(nameof(patches));
-    private readonly IPatchSymbolNamePlanner _patchNames = patchNames ?? throw new ArgumentNullException(nameof(patchNames));
+    private readonly IServedPatchPlanner _servedPatches = servedPatches ?? throw new ArgumentNullException(nameof(servedPatches));
     private readonly IEditedModuleWriter _modules = modules ?? throw new ArgumentNullException(nameof(modules));
     private readonly IBuildIdReplacer _buildIds = buildIds ?? throw new ArgumentNullException(nameof(buildIds));
 
@@ -65,7 +65,7 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unnamed);
         if (written.Analyzed is { Methods.IsEmpty: true, Unanalyzed.IsEmpty: true })
         {
-            return Served(kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger }, edited,
+            return Served(request.Options, kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger }, edited,
                 names.Renaming.BuildId is null
                 ? "early cutoff: nothing changed\n"
                 : "early cutoff: nothing changed but the lines stack traces name\n");
@@ -74,30 +74,30 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unpatched);
         if (_modules.Write(kept.Compile.Module, patch) is not { } module)
             return Declined("the last compile's module cannot be patched");
-        return Served(kept, names, module, patch, edited, string.Create(CultureInfo.InvariantCulture,
+        return Served(request.Options, kept, names, module, patch, edited, string.Create(CultureInfo.InvariantCulture,
             $"early cutoff: patched {patch.Bodies.Count} of the last compile's functions" +
             $"{(patch.Appended.IsEmpty ? "" : $", and added {patch.Appended.Length}")}" +
             $"{(names.Renaming.BuildId is null ? "" : ", and named the lines stack traces name again")}\n"));
     }
 
-    private EarlyCutoffEmission Served(KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch,
+    private EarlyCutoffEmission Served(CompilerOptions options, KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch,
         IReadOnlyCollection<EntityKey> edited, string account)
     {
         if (_buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress) is not { } renamed)
             return Declined("the last compile's build ID is not in its module once");
-        var ledger = patch.Ledger;
-        PatchSymbolNames? told = null;
-        if (ledger is not null && names.StackTraces is { } stackTraces)
-        {
-            ledger = ledger with { Symbols = stackTraces.Ledger };
-            if (!stackTraces.Renamed.IsEmpty && (told = _patchNames.Plan(stackTraces.Renamed, ledger.NextAddress, ledger.EndAddress, kept.Plans.Target.RuntimeImportSelection)) is null)
-                return Declined("the names of the lines the edit moved do not fit the room for edits");
-        }
+        ServedPatch? served = null;
+        if (patch.Ledger is { } ledger && !_servedPatches.Plan(options, kept, names, patch.Content, ledger).Holds(out served, out var unserved)) return Declined(unserved);
         return new(renamed, patch.Bodies.Count, account)
         {
             Kept = kept.Compile,
-            Facts = names.Renaming.Facts with { PatchLedger = ledger, EditedSince = [.. kept.Facts.EditedSince.Union(edited)] },
-            Content = patch.Content with { From = HotReloadBuild.Identify(kept.Compile.Module), Names = told },
+            Facts = names.Renaming.Facts with
+            {
+                PatchLedger = served?.Ledger,
+                BaseChanges = served?.BaseChanges,
+                EditedSince = [.. kept.Facts.EditedSince.Union(edited)],
+            },
+            Content = served?.Content,
+            RestartReason = served?.RestartReason,
         };
     }
 

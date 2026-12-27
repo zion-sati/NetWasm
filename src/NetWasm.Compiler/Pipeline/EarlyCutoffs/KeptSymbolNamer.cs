@@ -4,16 +4,13 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.StackTraces;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class KeptSymbolNamer(
-    IStackTraceSourceLocationReader sourceLocations,
     ISymbolNumbererSelector numberers,
     ISymbolRenamingPlanner renamings) : IKeptSymbolNamer
 {
-    private readonly IStackTraceSourceLocationReader _sourceLocations = sourceLocations ?? throw new ArgumentNullException(nameof(sourceLocations));
     private readonly ISymbolNumbererSelector _numberers = numberers ?? throw new ArgumentNullException(nameof(numberers));
     private readonly ISymbolRenamingPlanner _renamings = renamings ?? throw new ArgumentNullException(nameof(renamings));
 
@@ -27,7 +24,7 @@ internal sealed class KeptSymbolNamer(
         ArgumentNullException.ThrowIfNull(written);
         if (!request.Options.EmitStackTrace) return new KeptSymbolNames(SymbolRenaming.None(kept.Facts), null);
         if (!_numberers.Select(kept.Facts.PatchLedger).Number(new(kept,
-            _sourceLocations.Read(request.Metadata, request.Options), edited, request.Inputs.Changes)
+            request.Metadata, request.Options, edited, request.Inputs.Changes)
         { Appended = [.. written.Appended.Values] }, methods, symbols).Holds(out var stackTraces, out var other))
         {
             return CutoffFinding<KeptSymbolNames>.Blocked(other);

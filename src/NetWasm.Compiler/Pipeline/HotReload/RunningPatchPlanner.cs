@@ -41,7 +41,14 @@ internal sealed class RunningPatchPlanner(
                 $"{parts.Functions.Where(function => direct.Contains(function.Value)).Select(static function => function.Key).Order(StringComparer.Ordinal).First()} first");
         }
         if (!_registrations.Plan(running, layouts, imports).Holds(out var calls, out var unregistered)) return Blocked(unregistered);
-        var content = changed with { Functions = functions, From = HotReloadBuild.Identify(running.Module), Registrations = calls.Calls };
+        var content = changed with
+        {
+            Functions = functions,
+            From = HotReloadBuild.Identify(running.Module),
+            Registrations = calls.Calls,
+            // WasmModuleEmitter gives every module one, whatever the program needs of the runtime.
+            StateInitializer = parts.StartFunctions.Single(),
+        };
         if (!_names.Plan(running, placed, imports, names).Holds(out var told, out var unnamed)) return Blocked(unnamed);
         return told.Calls.IsEmpty ? content : content with { Names = told };
     }

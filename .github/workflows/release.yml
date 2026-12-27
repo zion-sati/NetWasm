@@ -347,7 +347,7 @@ jobs:
           done
 
   # The compiler validation (.github/workflows/validation.yml): the full suite
-  # at O0 and O3, the GC stress sweeps, the linked runtime's O3 corpus and
+  # at O0 and O3, the GC stress sweeps (one on wasm64), the linked runtime's O3 corpus and
   # dev-loop levels, and the verified compiled-unit corpus; and the full suite
   # with coverage (.github/workflows/coverage.yml). A validate/** branch also
   # runs both before its pull request. Each runs for a preview tag unless the

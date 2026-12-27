@@ -111,15 +111,15 @@ public sealed class DispatcherBranchTableComposedTests
         var entry = Assert.Single(plan.Cases.Where(item => item.Target == 0));
 
         Assert.Equal(31U, entry.WhenTrue!.DirectBranchDepth);
-        // A branch straight to an exit leaves the dispatcher; one to a block does not.
-        Assert.True(entry.WhenTrue.LeavesDispatcher);
+        // A branch straight to an exit enters it; one to a block does not.
+        Assert.True(entry.WhenTrue.EntersExit);
         Assert.All(plan.Cases.Where(item => item.Block is not null && item.WhenTrue is { DirectBranchDepth: not null }
                 && item.WhenTrue.Target.Value != 32),
-            item => Assert.False(item.WhenTrue!.LeavesDispatcher));
+            item => Assert.False(item.WhenTrue!.EntersExit));
     }
 
     [Fact]
-    public void PopulatedExitRetainsRedispatchTransition()
+    public void PopulatedExitCanBeThreadedDirectly()
     {
         var exit = new StructuredDispatcherExit(
             new StructuredBlockId(32),
@@ -131,7 +131,8 @@ public sealed class DispatcherBranchTableComposedTests
             Plan(Dispatcher(blocks, exit)));
         var entry = Assert.Single(plan.Cases.Where(item => item.Target == 0));
 
-        Assert.Null(entry.WhenTrue!.DirectBranchDepth);
+        Assert.Equal(31U, entry.WhenTrue!.DirectBranchDepth);
+        Assert.True(entry.WhenTrue.EntersExit);
     }
 
     [Fact]

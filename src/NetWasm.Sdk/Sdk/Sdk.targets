@@ -279,7 +279,7 @@
   <Target Name="NetWasmSdkValidateTarget"
           BeforeTargets="Restore;CoreCompile"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmTarget)' != 'wasm32' AND '$(NetWasmTarget)' != 'wasm64'">
-    <Error Code="NWSDK003"
+    <Error Code="NWSDK137"
            Text="NetWasmTarget must be 'wasm32' or 'wasm64'." />
   </Target>
 

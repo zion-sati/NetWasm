@@ -41,9 +41,14 @@ internal sealed class HotReloadSiteWriter : IHotReloadSiteWriter
         var record = Path.Combine(request.OutputDirectory, "next", "netwasm.hot-reload.json");
         _files.Write(record, Encoding.UTF8.GetBytes(_records.Format(digest, request.ModuleSitePath, programs)));
         return new(replaced,
-            [new(module, request.ModuleSitePath), .. programs.Where(static program => program.PatchPath is not null)
-                .Select(static program => new HotReloadSiteFile(program.PatchPath!, HotReloadPaths.Patch(program)))],
+            [new(module, request.ModuleSitePath), .. programs.SelectMany(Patches)],
             new(record, Path.ChangeExtension(request.ModuleSitePath, ".json")));
+    }
+
+    private static IEnumerable<HotReloadSiteFile> Patches(HotReloadProgram program)
+    {
+        if (program.PatchPath is { } patch) yield return new(patch, HotReloadPaths.Patch(program));
+        if (program.LoadPatchPath is { } load) yield return new(load, HotReloadPaths.LoadPatch(program));
     }
 
     private Dictionary<int, string> Rewrite(HotReloadSiteRequest request)

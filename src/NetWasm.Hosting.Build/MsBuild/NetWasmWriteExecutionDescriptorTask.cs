@@ -46,7 +46,7 @@ public sealed class NetWasmWriteExecutionDescriptorTask : Microsoft.Build.Utilit
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK044: {TaskFailureText.Describe(exception)}");
+            Log.LogError($"NWSDK143: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

@@ -14,11 +14,11 @@ namespace NetWasm.Compiler.Analysis.StateThreading;
 // to a test has settled it: a path that ends in `state = k` goes to k's case itself, and the local and its tests go. A
 // block entered with two states is copied for each, until the method has `growth` instructions more than it had.
 //
-// The machine stays as it is when a loop of the result would be entered at two blocks, which Wasm runs through a
+// The machine stays as it is when only the result would have a loop entered at two blocks, which Wasm runs through a
 // dispatcher that costs what the switch did, or when a protected region would have to be copied.
 internal sealed class LocalStateThreader(
     IStateLocalFinder locals,
-    ISwitchCaseReader cases,
+    IStateThreadedMethodReader methods,
     IControlFlowGraphBuilder graphs,
     IStatePathFinder paths,
     IRegionPathVerifier regions,
@@ -28,7 +28,7 @@ internal sealed class LocalStateThreader(
     int growth) : IMethodRewriteRule
 {
     private readonly IStateLocalFinder _locals = locals ?? throw new ArgumentNullException(nameof(locals));
-    private readonly ISwitchCaseReader _cases = cases ?? throw new ArgumentNullException(nameof(cases));
+    private readonly IStateThreadedMethodReader _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IStatePathFinder _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IRegionPathVerifier _regions = regions ?? throw new ArgumentNullException(nameof(regions));
@@ -54,7 +54,7 @@ internal sealed class LocalStateThreader(
 
     private ControlFlowGraph? Thread(ControlFlowGraph graph, ImmutableArray<int> state, int limit)
     {
-        if (_paths.Find(new(graph, state, _cases.Read(graph.MethodBody.Instructions)), limit) is not { } found ||
+        if (_paths.Find(_methods.Read(graph, state), limit) is not { } found ||
             !_regions.Verify(graph, found) || !_untested.Verify(graph, found))
         {
             return null;
@@ -63,6 +63,6 @@ internal sealed class LocalStateThreader(
         // The branches the layout needs count too.
         if (threaded.Instructions.Length > limit) return null;
         var result = _graphs.Build(threaded);
-        return _loops.Prove(result) ? result : null;
+        return _loops.Prove(result) || !_loops.Prove(graph) ? result : null;
     }
 }

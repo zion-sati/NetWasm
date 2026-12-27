@@ -45,11 +45,11 @@ public sealed class SettledContradictionCheckerTests
     }
 
     [Fact]
-    public void AContradictionOfReceiversJustFollowedFailsTheCompile()
+    public void AContradictionOfReceiversJustFollowedEndsTheAnalysis()
     {
         _pending.Text = "a constant";
 
-        var failure = Assert.Throws<CompilerException>(() => Checker().Check(ValidationTestData.Program(), Roots));
+        var failure = Assert.Throws<UnsettledProgramException>(() => Checker().Check(ValidationTestData.Program(), Roots));
 
         Assert.Equal(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "a constant"), failure.Diagnostic);
         Assert.False(_restart.Requested);

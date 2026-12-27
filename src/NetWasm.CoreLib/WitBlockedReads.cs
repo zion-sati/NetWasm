@@ -23,6 +23,9 @@ namespace System.Runtime.InteropServices.WebAssembly
     {
         internal const int Blocked = -1;
 
+        // The result of a read that ended before any byte arrived.
+        internal const int Cancelled = 2;
+
         // The read's result, as WitStreamIntrinsics.Read gives it.
         Task<int> Await(CancellationToken cancellationToken);
 
@@ -32,8 +35,9 @@ namespace System.Runtime.InteropServices.WebAssembly
         // Ends the read early if it can.
         void End();
 
-        // Blocks the program until the read that Await waits for has completed. False if there is none, or it cannot.
-        bool FinishInPlace();
+        // Blocks the program until the read that Await waits for has completed, which its token and `ended` end early if they
+        // can. False if there is none, or it cannot.
+        bool FinishInPlace(Func<bool> ended);
     }
 
     // A read that ends only when bytes arrive or the writer drops the stream.
@@ -49,7 +53,7 @@ namespace System.Runtime.InteropServices.WebAssembly
         {
         }
 
-        public bool FinishInPlace() => false;
+        public bool FinishInPlace(Func<bool> ended) => false;
     }
 
     // A read its token can end. The bytes that had arrived are not lost: the read returns them.
@@ -57,13 +61,14 @@ namespace System.Runtime.InteropServices.WebAssembly
     {
         private CancellableWait? _wait;
         private CancellationToken _token;
-        private bool _finishing;
+
+        // What ends the wait of FinishInPlace early, during it.
+        private Func<bool>? _finishing;
 
         public Task<int> Await(CancellationToken cancellationToken)
         {
             _token = cancellationToken;
-            _wait = CanonicalAbi.CancellableCopy(
-                readable, () => _finishing ? AwaitInPlace(() => _token.IsCancellationRequested) : intrinsics.CancelRead(readable));
+            _wait = CanonicalAbi.CancellableCopy(readable, EndCopy);
             return _wait?.EndFromLoopWith(cancellationToken) ??
                 Task.FromResult(AwaitInPlace(() => cancellationToken.IsCancellationRequested));
         }
@@ -74,26 +79,31 @@ namespace System.Runtime.InteropServices.WebAssembly
         public void End() => _wait?.CancelFromLoop();
 
         // Cancelling takes the read from the event loop; here its result is then waited for instead. What cannot wait
-        // is refused first, as the event loop no longer has the read after that.
-        public bool FinishInPlace()
+        // is refused first, as the event loop no longer has the read after that. So is a token's callback, which runs during
+        // the wait, and could only wait for the same read.
+        public bool FinishInPlace(Func<bool> ended)
         {
-            if (_wait is null || _wait.Completion.IsCompleted || PlatformWorld.HasHostEventLoop())
+            if (_finishing is not null || _wait is null || _wait.Completion.IsCompleted || PlatformWorld.HasHostEventLoop())
             {
                 return false;
             }
 
             SynchronousExportScope.RequireWait();
-            _finishing = true;
+            _finishing = () => _token.IsCancellationRequested || ended();
             try
             {
                 _wait.Cancel();
             }
             finally
             {
-                _finishing = false;
+                _finishing = null;
             }
 
             return true;
         }
+
+        // A read that has ended already is cancelled even where nothing can end the wait early.
+        private int EndCopy() =>
+            _finishing is { } ended && !ended() ? AwaitInPlace(ended) : intrinsics.CancelRead(readable);
     }
 }

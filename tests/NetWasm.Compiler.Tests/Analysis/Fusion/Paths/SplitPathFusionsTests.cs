@@ -17,15 +17,17 @@ public sealed class SplitPathFusionsTests
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
     private readonly List<string> _steps = [];
     private readonly Rounds _fusions;
+    private readonly Rounds _splitFusions;
     private readonly Rounds _exposing;
     private readonly Paths _paths;
 
-    public SplitPathFusionsTests() => (_fusions, _exposing, _paths) = (new("fuse", _steps), new("expose", _steps), new(_steps));
+    public SplitPathFusionsTests() => (_fusions, _splitFusions, _exposing, _paths) =
+        (new("fuse", _steps), new("fuse split", _steps), new("expose", _steps), new(_steps));
 
     private static CilMethodBody Code() => Body(new CilBuilder().Return()) with { MethodInstance = Root };
 
     private IEnumerable<CilMethodBody> Attempt() =>
-        new SplitPathFusions(_fusions, _exposing, _paths, Graphs, ValidatedStacks.Create()).Attempt(Root, Code());
+        new SplitPathFusions(_fusions, _splitFusions, _exposing, _paths, Graphs, ValidatedStacks.Create()).Attempt(Root, Code());
 
     [Fact]
     public void ABodyWithNothingToSplitIsFusedOnce()
@@ -40,7 +42,7 @@ public sealed class SplitPathFusionsTests
         _paths.Splits = 2;
 
         Assert.Equal(3, Attempt().Count());
-        Assert.Equal(["fuse", "expose", "split", "fuse", "expose", "split", "fuse", "expose", "split"], _steps);
+        Assert.Equal(["fuse", "expose", "split", "fuse split", "expose", "split", "fuse split", "expose", "split"], _steps);
     }
 
     [Fact]
@@ -65,12 +67,13 @@ public sealed class SplitPathFusionsTests
     public void EveryArgumentIsRequired()
     {
         var stacks = ValidatedStacks.Create();
-        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(null!, _exposing, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, null!, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _exposing, null!, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _exposing, _paths, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _exposing, _paths, Graphs, null!));
-        var fusions = new SplitPathFusions(_fusions, _exposing, _paths, Graphs, stacks);
+        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(null!, _splitFusions, _exposing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, null!, _exposing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _splitFusions, null!, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _splitFusions, _exposing, null!, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _splitFusions, _exposing, _paths, null!, stacks));
+        Assert.Throws<ArgumentNullException>(() => new SplitPathFusions(_fusions, _splitFusions, _exposing, _paths, Graphs, null!));
+        var fusions = new SplitPathFusions(_fusions, _splitFusions, _exposing, _paths, Graphs, stacks);
         Assert.Throws<ArgumentNullException>(() => fusions.Attempt(null!, Code()));
         Assert.Throws<ArgumentNullException>(() => fusions.Attempt(Root, null!));
     }

@@ -3473,15 +3473,12 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal T GetResult()
         {
-            if (!IsCompletedSuccessfully)
-            {
-                GetResultCore();
-            }
-
-            return _result;
+            return IsCompletedSuccessfully ? _result : GetResultCore();
         }
 
-        private void GetResultCore()
+        // Returns the result itself: the caller then holds nothing over this call, so its completed path enters no root
+        // frame and saves no register for the path that calls this.
+        private T GetResultCore()
         {
             if (!IsCompleted && !TryCompleteInlineForWait())
             {
@@ -3491,6 +3488,7 @@ namespace System.Threading.Tasks
             {
                 base.GetVoidResult();
             }
+            return _result;
         }
 
         public new Task<T> WaitAsync(Threading.CancellationToken cancellationToken)

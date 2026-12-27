@@ -27,9 +27,9 @@ internal static class StateMachines
         return code.Label($"{name}{labels.Length}").Op(CilOperation.Pop);
     }
 
-    public static LocalStateThreader Threader(int growth = 64) => LocalStateThreaderFactory.Create(
+    public static LocalStateThreader Threader(int growth = 64, IHandledLocalFinder? leftOut = null) => LocalStateThreaderFactory.Create(
         new ControlFlowGraphBuilderFactory().Create(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
-        OperandCalledMethodResolver.Instance, growth);
+        OperandCalledMethodResolver.Instance, growth, leftOut ?? new HandledLocalFinder(new HandlerCodeReader()));
 
     // Threads the body, checks that the result is valid and that both return the same for every pair of small arguments.
     public static CilMethodBody AssertEquivalent(CilMethodBody body, int growth = 64)

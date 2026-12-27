@@ -18,10 +18,10 @@ public sealed class FusionPlannerTests
     private static readonly MethodInstanceModel Next = Method(1, "Next", isStatic: false, Pair);
     private readonly Parts _parts = new();
 
-    private FusionPlanner Planner(int maximum = 100) => new(new NonFallthroughEntryFinder(), _parts, _parts, _parts, _parts, maximum);
+    private FusionPlanner Planner() => new(new NonFallthroughEntryFinder(), _parts, _parts, _parts, _parts);
 
     private int[] Plan(int maximum = 100) =>
-        [.. Planner(maximum).Plan(Root, Code()).Select(static call => call.Call)];
+        [.. Planner().Plan(Root, Code(), maximum).Calls.Select(static call => call.Call)];
 
     // Two objects made, and instructions for the calls to be at, each inlined out of the method its offset names.
     private static CilMethodBody Code()
@@ -91,6 +91,19 @@ public sealed class FusionPlannerTests
         Assert.Equal([7], Plan(59));
     }
 
+    // Those of an object that is not planned are not among them.
+    [Theory]
+    [InlineData(100, 100)]
+    [InlineData(99, 60)]
+    [InlineData(39, 0)]
+    public void ThePlanSaysWhatItsCallsBringIn(int maximum, int instructions)
+    {
+        Object(0, (3, 40), (5, 20));
+        Object(1, (7, 40));
+
+        Assert.Equal(instructions, Planner().Plan(Root, Code(), maximum).Instructions);
+    }
+
     [Fact]
     public void AnObjectRefusedOrPassedToNoCallGivesNone()
     {
@@ -105,7 +118,7 @@ public sealed class FusionPlannerTests
     [Fact]
     public void ABodyThatMakesNoObjectIsNotRead()
     {
-        Assert.Empty(Planner().Plan(Root, Body(new CilBuilder().Return())));
+        Assert.Empty(Planner().Plan(Root, Body(new CilBuilder().Return()), 100).Calls);
         Assert.False(_parts.Searched);
 
         Assert.Empty(Plan());
@@ -118,13 +131,13 @@ public sealed class FusionPlannerTests
     {
         var entries = new NonFallthroughEntryFinder();
 
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(null!, _parts, _parts, _parts, _parts, 1));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, null!, _parts, _parts, _parts, 1));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, null!, _parts, _parts, 1));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, null!, _parts, 1));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, _parts, null!, 1));
-        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, Body(new CilBuilder().Return())));
-        Assert.Throws<ArgumentNullException>(() => Planner().Plan(Root, null!));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(null!, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, null!, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, null!, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, Body(new CilBuilder().Return()), 1));
+        Assert.Throws<ArgumentNullException>(() => Planner().Plan(Root, null!, 1));
     }
 
     // Allocations with the calls planned for each by its local, and what each call brings in.

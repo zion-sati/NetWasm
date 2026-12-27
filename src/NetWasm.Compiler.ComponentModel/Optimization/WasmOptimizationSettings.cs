@@ -75,7 +75,7 @@ public sealed record WasmOptimizationSettings(
     ReceiverFlowDispatchPolicy ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.GenericVirtualCalls,
     LoopVersionPlacementPolicy LoopVersionPlacement = LoopVersionPlacementPolicy.InFunction,
     KnownArgumentSpecializationPolicy KnownArgumentSpecialization = KnownArgumentSpecializationPolicy.Disabled,
-    // Whether wasm-opt merges functions that differ only in constants and call targets (O1 and above).
+    // Whether functions that differ only in constants and call targets share one body (O1 and above).
     bool MergeSimilarFunctions = false,
     // How the final module's loops place their conditional exits and back-edge tests, after the last wasm-opt pass.
     LoopBranchLayoutPolicy LoopBranchLayout = LoopBranchLayoutPolicy.Disabled,
@@ -101,6 +101,9 @@ public sealed record WasmOptimizationSettings(
     // How many instructions inlining may bring into a method to replace its new objects by their fields (FusionRounds);
     // 0 leaves every call to the inliner's own rules.
     int ObjectFusionBudget = 0,
+    // How many it may bring in while a fusion is tried that stays only if the method grows by no more than the budget: what
+    // the inlined methods have as written is mostly gone once the objects are, so the budget alone would refuse it untried.
+    int ObjectFusionTrialBudget = 0,
     // How many instructions a method may gain for the paths through a state machine it keeps in a local to go straight to
     // the next state's code (LocalStateThreader); null leaves every machine's tests.
     int? LocalStateThreadingGrowth = null,

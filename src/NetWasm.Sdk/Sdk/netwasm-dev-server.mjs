@@ -23,7 +23,8 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 import { haveChanged, readContents } from "./netwasm-site-changes.mjs";
-import { changedSource, repeatRequests, requestBuild } from "./netwasm-site-sources.mjs";
+import { forgetWholeModules, mayAskForBuild, needsWholeModule, waitForWholeModule } from "./netwasm-site-modules.mjs";
+import { changedSource, repeatRequests, requestBuild, wholePath } from "./netwasm-site-sources.mjs";
 
 const defaultPort = 5080;
 const command = fileURLToPath(new URL("./netwasm-serve.mjs", import.meta.url));
@@ -80,10 +81,10 @@ export async function readSite(path) {
 const pathOf = (files, name) => [...files.keys()].find(path => posix.basename(path) === name);
 
 // A session: its token, the processes that joined it, the pages listening for changes, those of a
-// site with hot reload, which listen for builds, and the site's version, which the last change
-// gave it.
-export function createSession(token, version = 0) {
-  return { token, version, owners: new Set(), pages: new Set(), hotPages: new Set() };
+// site with hot reload, which listen for builds, the site's version, which the last change
+// gave it, and whether dotnet watch builds the site while it is served.
+export function createSession(token, version = 0, builds = false) {
+  return { token, version, owners: new Set(), pages: new Set(), hotPages: new Set(), builds };
 }
 
 const reloadEvent = "event: reload\ndata: \n\n";
@@ -125,6 +126,12 @@ export function createSiteServer(site, session = null) {
     }
     if (session !== null && posix.basename(path) === hotReloadEvents && request.method === "GET") {
       openEvents(request, response, session.hotPages);
+      return;
+    }
+    if (session !== null && needsWholeModule(site.files, path, new URL(request.url, "http://localhost").searchParams)
+        && !(session.builds && mayAskForBuild(request.headers) && await waitForWholeModule(site, path, { ended: () => response.destroyed }))) {
+      response.writeHead(503, { "content-type": "text/plain; charset=utf-8" })
+        .end(`${path} lacks the edits since it was last built whole. Build the project, with dotnet build or dotnet run.\n`);
       return;
     }
     const file = site.files.get(path === "" || path.endsWith("/") ? path + "index.html" : path);
@@ -243,7 +250,10 @@ export async function run(arguments_, log, host = processHost) {
   log(`Serving ${options.site}. Press Ctrl+C to stop.`);
   const changed = host.environment.DOTNET_WATCH === "1" ? await changedSource(options.site) : null;
   if (changed === null) return true;
-  log(`NetWasm: ${relative(host.directory, changed)} changed. Building the site again.`);
+  log(changed === wholePath(options.site)
+    // Another process may have removed the file, or be writing it.
+    ? `NetWasm: ${await readFile(changed, "utf8").catch(() => "") || "A program"} was requested as a whole module. Building it with all edits, now and after each edit.`
+    : `NetWasm: ${relative(host.directory, changed)} changed. Building the site again.`);
   await requestBuild(options.site);
   return false;
 }
@@ -328,7 +338,8 @@ async function startSession(options, owner, host) {
 // its pages of each build that changes the site. It returns the session and how to stop it.
 export async function serveSession(options, host) {
   const path = resolve(options.site);
-  const session = createSession(options.token, versionOf(await stat(path)));
+  const session = createSession(options.token, versionOf(await stat(path)), host.environment.DOTNET_WATCH === "1");
+  await forgetWholeModules(path);
   session.owners.add(options.owner);
   const site = { path, files: await readSite(path) };
   let contents = await readContents(site.files);
@@ -390,9 +401,10 @@ export async function serveSession(options, host) {
     await new Promise(resolveClosed => server.close(resolveClosed));
     const state = await readFile(sessionStatePath(options.site), "utf8").then(JSON.parse, () => null);
     if (state?.token === options.token) await rm(sessionStatePath(options.site), { force: true });
+    await forgetWholeModules(path);
     stopped();
   };
-  await writeState(options.site, { token: options.token, port, pid: process.pid });
+  await writeState(options.site, { token: options.token, port, pid: process.pid, loadPatches: session.builds });
   return { session, server, port, stop, done };
 }
 

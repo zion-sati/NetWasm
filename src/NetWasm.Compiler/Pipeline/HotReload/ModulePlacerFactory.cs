@@ -13,7 +13,8 @@ internal sealed class ModulePlacerFactory(
     IRunningModuleWriter modules,
     IKeptLayoutReader layouts,
     IEmittedUnitRelocator units,
-    IRunningPatchPlanner patches) : IModulePlacerFactory
+    IRunningPatchPlanner patches,
+    IBaseModuleChangeCollector baseChanges) : IModulePlacerFactory
 {
     private readonly IModuleInterfaceComparer _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
     private readonly IRunningDataComparer _data = data ?? throw new ArgumentNullException(nameof(data));
@@ -21,8 +22,9 @@ internal sealed class ModulePlacerFactory(
     private readonly IKeptLayoutReader _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IEmittedUnitRelocator _units = units ?? throw new ArgumentNullException(nameof(units));
     private readonly IRunningPatchPlanner _patches = patches ?? throw new ArgumentNullException(nameof(patches));
+    private readonly IBaseModuleChangeCollector _baseChanges = baseChanges ?? throw new ArgumentNullException(nameof(baseChanges));
 
     public IModulePlacer Create(RunningProgram? running) => running is null
         ? new StartingModulePlacer()
-        : new RunningModulePlacer(running, _interfaces, _data, _modules, _layouts, _units, _patches);
+        : new RunningModulePlacer(running, _interfaces, _data, _modules, _layouts, _units, _patches, _baseChanges);
 }

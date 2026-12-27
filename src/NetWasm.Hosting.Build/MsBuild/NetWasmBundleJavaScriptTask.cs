@@ -46,7 +46,7 @@ public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK041: {TaskFailureText.Describe(exception)}");
+            Log.LogError($"NWSDK140: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

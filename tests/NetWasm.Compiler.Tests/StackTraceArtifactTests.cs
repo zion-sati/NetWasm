@@ -345,6 +345,21 @@ public sealed class StackTraceArtifactTests
     }
 
     [Fact]
+    public void OnlyTheNamedAssembliesLinesAreRead()
+    {
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSourceWithPortablePdb("LinedLibrary", "public static class Library { public static int Run(int value) => value; }");
+        var assembly = assets.CompileSourceWithPortablePdb("LinedApp", "public static class EntryPoint { public static int Run(int value) => value; }");
+        using var metadata = MetadataCompilationTestFactory.Load(assembly, [assets.CoreLib, library]);
+        string[] Read(IReadOnlySet<string>? assemblies) =>
+            [.. new StackTraceSourceLocationReader(new SourceDocumentIdentityFormatter()).Read(metadata.Snapshot, Options(true), assemblies)
+                .Select(static method => method.Key.Assembly.Name).Where(static name => name.StartsWith("Lined", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+        Assert.Equal(["LinedApp", "LinedLibrary"], Read(null));
+        Assert.Equal(["LinedLibrary"], Read(new HashSet<string> { "LinedLibrary", "Absent" }));
+    }
+
+    [Fact]
     public void OptionalSourceMetadataFailuresLeaveMethodOnlyFrames()
     {
         using var assets = TestAssets.Create();

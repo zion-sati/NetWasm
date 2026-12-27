@@ -18,14 +18,15 @@ const names = (...types) => symbolSidecar(1, types.map(([id, name]) => typeSymbo
 // A site whose files an edit replaces, and what was downloaded from it.
 function createSite(bytes) {
   const site = {
-    downloads: [], edits: [], listed: [],
+    downloads: [], edits: [], listed: [], takes: true,
     publish(published) {
       site.names = published;
       site.files = [program, ...(published === null ? [] : [{ name: "App.names", kind: "type-names", sha256: hash(published) }])];
     },
-    read: async file => { site.downloads.push(file.name); return file.kind === "program" ? moduleBytes : site.names; },
+    read: async file => { site.downloads.push(file.name + (file.query ?? "")); return file.kind === "program" ? moduleBytes : site.names; },
     listFiles: async url => { site.listed.push(url); return site.files; },
     onEdit: prepare => { site.edits.push(prepare); },
+    takesLoadPatch: async name => name === program.name && site.takes,
   };
   site.publish(bytes);
   return site;
@@ -43,7 +44,7 @@ test("a patched page names a type added after the first unhandled exception", as
   const createHostPage = createHostPageFactory({
     compile: bytes => WebAssembly.compile(bytes),
     digest: (algorithm, bytes) => crypto.subtle.digest(algorithm, bytes),
-    fetch: async url => new Response(url.endsWith(".wasm") ? moduleBytes : site.names),
+    fetch: async url => new Response(url.endsWith("/App.wasm?load-patch") ? moduleBytes : site.names),
     loadFiles: createEditedFileLoader(site),
     quietTimer: null,
     requestIdle() {},
@@ -109,4 +110,31 @@ test("a build without type names has none after an edit", async () => {
   await site.edits[0]();
   assert.equal(files.byKind.get("type-names"), undefined);
   assert.deepEqual(site.listed, []);
+});
+
+test("only the program is asked for as one that may be of an earlier build", async () => {
+  const site = createSite(names([5, "App.Broken"]));
+  await createEditedFileLoader(site)(site.files, { baseUrl, compile: async () => "module", read: site.read });
+  assert.deepEqual(site.downloads.sort(), ["App.names", "App.wasm?load-patch"]);
+});
+
+test("a program that nothing brings to the newest build starts from the whole module", async () => {
+  const site = createSite(names([5, "App.Broken"]));
+  site.takes = false;
+  const load = files => createEditedFileLoader(site)(files, { baseUrl, compile: async bytes => bytes, read: site.read });
+  await load(site.files);
+  assert.deepEqual(site.downloads.sort(), ["App.names", "App.wasm"]);
+
+  // The request itself has the server build the module, and the site's list then names the new one.
+  const old = site.files;
+  const whole = { ...program, sha256: "whole" };
+  site.read = async file => {
+    if (file.kind === "program" && file !== whole) throw new Error("another build's");
+    return file.kind === "program" ? "the whole module" : site.names;
+  };
+  site.files = [whole];
+  assert.equal((await load(old)).module, "the whole module");
+  // Without a newer list, the page says what was wrong with its own.
+  site.listFiles = async () => { throw new Error("offline"); };
+  await assert.rejects(load(old), /another build's/u);
 });

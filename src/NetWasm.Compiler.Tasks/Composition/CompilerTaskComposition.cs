@@ -13,6 +13,7 @@ using NetWasm.Compiler.Tasks.MsBuild;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.Extensions.Logging;
+using NetWasm.Hosting.Build.Digests;
 using NetWasm.Hosting.Generation;
 
 namespace NetWasm.Compiler.Tasks.Composition;
@@ -24,8 +25,8 @@ internal static class CompilerTaskComposition
     public static ICompilerArtifactManifestTaskRequestBuilder CreateArtifactManifestTaskRequestBuilder() =>
         new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver());
 
-    public static ICompilerArtifactManifestBuilder CreateArtifactManifestBuilder() =>
-        new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
+    public static ICompilerArtifactManifestBuilder CreateArtifactManifestBuilder(IFileDigestReader digests) =>
+        new CompilerArtifactManifestBuilder(digests, new ArtifactPathResolver());
 
     public static ICompilerArtifactManifestWriter CreateArtifactManifestWriter() =>
         new CompilerArtifactManifestWriter();
@@ -35,7 +36,7 @@ internal static class CompilerTaskComposition
 
     public static ICompilerArtifactManifestValidator CreateArtifactManifestValidator() =>
         new CompilerArtifactManifestValidator(
-            CreateArtifactManifestBuilder(),
+            CreateArtifactManifestBuilder(new FileDigestReader()),
             CreateArtifactManifestReader());
 
     public static IComponentBuildSessionFactory CreateComponentBuildSessionFactory() =>

@@ -34,20 +34,20 @@ internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningD
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(placements);
         var own = placements.Where(placement => Own.Contains(placement.Key.Kind) &&
-            running.Numbers.StaticData.TryGetValue(placement.Key, out var kept) && kept.Address == placement.Value.Address)
+            running.Numbers.StaticData.TryGetValue(placement.Key, out var held) && held.Address == placement.Value.Address)
             .Select(static placement => placement.Value.Address).ToHashSet();
         var image = _images.Read(running.Module, running.Numbers.EndAddress!.Value);
-        var (all, patch) = (ImmutableArray.CreateBuilder<DataSegment>(), ImmutableArray.CreateBuilder<DataSegment>());
+        var (all, patch, kept) = (ImmutableArray.CreateBuilder<DataSegment>(), ImmutableArray.CreateBuilder<DataSegment>(), ImmutableArray.CreateBuilder<DataSegment>());
         // Each piece of data has a segment of its own, from its address.
         foreach (var segment in compiled.Data)
         {
             foreach (var difference in Differences(segment, image))
             {
                 all.Add(difference);
-                if (!own.Contains(segment.Address)) patch.Add(difference);
+                (own.Contains(segment.Address) ? kept : patch).Add(difference);
             }
         }
-        return new(all.ToImmutable(), patch.ToImmutable());
+        return new(all.ToImmutable(), patch.ToImmutable(), kept.ToImmutable());
     }
 
     private static IEnumerable<DataSegment> Differences(DataSegment segment, byte[] image)

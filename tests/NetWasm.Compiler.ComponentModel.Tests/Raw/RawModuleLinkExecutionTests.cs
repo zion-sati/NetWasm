@@ -231,6 +231,7 @@ public sealed class RawModuleLinkExecutionTests
             stages.Calls);
         Assert.Equal(("app.reports.lazy.wasm", Path.Combine("temporary", "piece-1.wasm"), request.Target,
             FinalWasmOptimization.Oz), stages.Optimization);
+        Assert.True(stages.MergeSimilarFunctions);
         Assert.Equal((Path.Combine("temporary", "piece-1.wasm"), "out.reports.lazy.wasm"), stages.Publication);
     }
 

@@ -44,15 +44,21 @@ test("a file that changed between the build and now counts, but not one from a c
     for (const file of [page, ahead, code]) await writeFile(file, "text");
     await writeFile(`${site}.sources`, `${page}\n${ahead}\n`);
     await writeFile(`${site}.compiled`, `${code}\n`);
+    await writeFile(`${site}.compiling`, "");
     const at = async (file, seconds) => {
       const time = new Date(Date.now() + seconds * 1000);
       await utimes(file, time, time);
     };
     await at(`${site}.sources`, -10);
+    await at(`${site}.compiling`, -15);
     for (const file of [page, code]) await at(file, -20);
     await at(ahead, 3600);
-    await at(code, -5);
-    assert.equal(await changedSource(site), code);
+    // During the build and after it. The build's end reads a page's file, which a step before that may have written.
+    for (const time of [-12, -5]) {
+      await at(code, time);
+      assert.equal(await changedSource(site), code);
+    }
+    await at(page, -12);
 
     // dotnet watch sees C# that changes from now on. A file put back from elsewhere can be older than the one it replaces.
     await at(code, -20);

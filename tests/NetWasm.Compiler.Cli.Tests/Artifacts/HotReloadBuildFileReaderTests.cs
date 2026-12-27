@@ -10,7 +10,7 @@ public sealed class HotReloadBuildFileReaderTests
 {
     [Fact]
     public void ReadsWhichBuildTheFileNames() =>
-        Assert.Equal("b2", Read("""{"program":"App","build":"b2","from":"b1","restart":null}"""));
+        Assert.Equal(new("App", "b2", "b0", "b1", null), Read("""{"program":"App","build":"b2","module":"b0","from":"b1","restart":null}"""));
 
     // A stopped build may leave a part of the file, or nothing.
     [Theory]
@@ -37,7 +37,7 @@ public sealed class HotReloadBuildFileReaderTests
         Assert.Throws<ArgumentNullException>("coreModulePath", () => new HotReloadBuildFileReader(new InMemoryTextFiles()).Read(null!));
     }
 
-    private static string? Read(string content) =>
+    private static HotReloadBuildFile? Read(string content) =>
         new HotReloadBuildFileReader(new InMemoryTextFiles(new() { ["out/app.wasm.hot-reload.json"] = content })).Read("out/app.wasm");
 
     private sealed class Failing(Exception exception) : ITextFileReader

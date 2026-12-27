@@ -1,0 +1,347 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.Fusion;
+using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
+
+namespace NetWasm.Compiler.Tests.Analysis.Fusion;
+
+using static ObjectReplacementFixtures;
+
+// Bodies of so many new objects.
+public sealed class FusionStepTests
+{
+    private static readonly MethodInstanceModel Root = Method(0x100, "Run", isStatic: true, Pair);
+    private static readonly MethodInstanceModel Next = Method(1, "Next", isStatic: false, Pair);
+    private const int Limit = 100;
+    private readonly Parts _parts = new();
+    private readonly Folding _folding;
+    private readonly FusionStep _step;
+
+    public FusionStepTests()
+    {
+        _folding = new(_parts);
+        _step = new(_parts, _folding, _parts, _parts, _parts, _parts, new ControlFlowGraphBuilderFactory().Create(), _parts, _parts,
+            new FusionGainDecider(new ReplaceableObjectCounter(_parts)), new FusedBodyFinisher([new MethodSpecializer([new Leftovers(_parts)])], _parts));
+    }
+
+    private static CilMethodBody Code(int objects) => Code(Enumerable.Repeat(Constructor(1), objects));
+
+    private static CilMethodBody Code(IEnumerable<MethodInstanceModel> constructors)
+    {
+        var code = new CilBuilder();
+        foreach (var constructor in constructors) code.New(0, constructor);
+        return Body(code.Return()) with { MethodInstance = Root };
+    }
+
+    private CilMethodBody Fused(CilMethodBody body) => Assert.IsType<CilMethodBody>(Fuse(body));
+
+    private CilMethodBody? Fuse(CilMethodBody body) => _step.Fuse(Root, body, Limit).Fused;
+
+    [Fact]
+    public void WithoutAPlanNothingIsFused()
+    {
+        Assert.Equal(default, _step.Fuse(Root, Code(2), Limit));
+        Assert.Equal(["fold", "plan"], _parts.Steps);
+    }
+
+    // The object goes with its calls: planned, made direct, inlined, the rounds again, and replaced. The rounds then take
+    // the calls on what were its fields, and the size decides on what that leaves.
+    [Fact]
+    public void AFusionInlinesThePlannedCallsAndReplacesTheObject()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+
+        Assert.Equal(1, Objects(Fused(Code(2))));
+        Assert.Equal(["fold", "plan", "write", "inline 1", "rounds", "fold", "plan", "replace", "replace", "rounds", "fold", "leftovers", "fits"], _parts.Steps);
+    }
+
+    // A callee's own calls on the object are planned once they are in the method.
+    [Fact]
+    public void CallsAFusionExposesAreInlinedBeforeTheObjectIsReplaced()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Plans.Enqueue([new(0, Next, 0), new(1, Next, 0)]);
+
+        Assert.Equal(1, Objects(Fused(Code(2))));
+        Assert.Equal(["inline 1", "inline 0,1"], _parts.Steps.Where(static step => step.StartsWith("inline", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AFusionThatLeavesEveryObjectIsDropped()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Replaces = false;
+
+        Assert.Null(Fuse(Code(2)));
+    }
+
+    // Replacing takes an object out either way, so the calls inlined gained nothing.
+    [Fact]
+    public void AFusionThatReplacesNoMoreThanReplacingAloneIsDropped()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.ReplacesAlone = true;
+
+        Assert.Null(Fuse(Code(2)));
+    }
+
+    // An object an inlined body makes was made by the call before, so it does not hide the one that went.
+    [Fact]
+    public void AnObjectOfAnotherClassTheInlinedBodiesMakeIsNoLoss()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Brings = Constructor(1) with { DeclaringType = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference) };
+
+        var fused = Fused(Code(2));
+
+        Assert.Equal([Pair, _parts.Brings.DeclaringType], Constructors(fused).Select(static constructor => constructor.DeclaringType));
+    }
+
+    [Fact]
+    public void CallsTheInlinerKeepsEndTheFusion()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Inlines = false;
+
+        Assert.Null(Fuse(Code(2)));
+        Assert.DoesNotContain("replace", _parts.Steps);
+    }
+
+    [Fact]
+    public void TheDepthOfAFusionIsBounded()
+    {
+        _parts.Always = [new(1, Next, 0)];
+
+        Assert.Equal(19, Objects(Fused(Code(20))));
+        Assert.Equal(FusionStep.MaximumDepth, _parts.Steps.Count(static step => step == "write"));
+    }
+
+    // The most any of its plans brought in, not their sum: each plan has the limit to itself.
+    [Fact]
+    public void TheSizeIsDecidedOnTheFinishedBody()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.BroughtIn.Enqueue(70);
+        _parts.BroughtIn.Enqueue(30);
+
+        var attempt = _step.Fuse(Root, Code(2), Limit);
+
+        Assert.Equal(70, attempt.BroughtIn);
+        Assert.Equal([Limit, Limit, Limit], _parts.Limits);
+        var (broughtIn, before, fused) = Assert.Single(_parts.Decided);
+        Assert.Equal((70, 2), (broughtIn, Objects(before)));
+        Assert.Same(attempt.Fused, fused);
+    }
+
+    [Fact]
+    public void AFusionThatDoesNotFitIsDroppedWithWhatItBroughtIn()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.BroughtIn.Enqueue(70);
+        _parts.Fitting = false;
+
+        Assert.Equal(new(null, 70), _step.Fuse(Root, Code(2), Limit));
+    }
+
+    // Refused before its size is asked for, it still says what it brought in.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADroppedFusionSaysWhatItBroughtIn(bool inlines)
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.BroughtIn.Enqueue(70);
+        _parts.Inlines = inlines;
+        _parts.Replaces = false;
+
+        Assert.Equal(new(null, 70), _step.Fuse(Root, Code(2), Limit));
+        Assert.Empty(_parts.Decided);
+    }
+
+    [Fact]
+    public void EveryArgumentIsRequired()
+    {
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var gains = new FusionGainDecider(new ReplaceableObjectCounter(_parts));
+        var finisher = new FusedBodyFinisher([], _parts);
+
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(null!, _folding, _parts, _parts, _parts, _parts, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, null!, _parts, _parts, _parts, _parts, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, null!, _parts, _parts, _parts, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, null!, _parts, _parts, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, null!, _parts, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, null!, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, null!, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, null!, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, _parts, null!, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, _parts, _parts, null!, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, _parts, _parts, gains, null!));
+        Assert.Throws<ArgumentNullException>(() => _step.Fuse(null!, Code(1), Limit));
+        Assert.Throws<ArgumentNullException>(() => _step.Fuse(Root, null!, Limit));
+    }
+
+    // An object that folding a test alone takes out is no gain of the calls inlined.
+    [Fact]
+    public void ObjectsFoldingTakesOutAreNotCounted()
+    {
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Replaces = false;
+        _folding.Folds = true;
+
+        Assert.Null(Fuse(Code(3)));
+    }
+
+    // With no call left to plan, what the rules showed is the fusion.
+    [Fact]
+    public void WhatTheRulesShowIsKeptWhenAnObjectGoesByItself()
+    {
+        _folding.Folds = true;
+
+        Assert.Equal(2, Objects(Fused(Code(3))));
+        Assert.Equal(["fold", "plan", "replace", "replace", "rounds", "fold", "leftovers", "fits"], _parts.Steps);
+    }
+
+    [Fact]
+    public void WhatTheRulesShowIsDroppedWhenEveryObjectStays()
+    {
+        _folding.Changes = true;
+
+        Assert.Null(Fuse(Code(3)));
+        Assert.Equal(["fold", "plan", "replace", "replace"], _parts.Steps);
+    }
+
+    [Fact]
+    public void ABodyThatMakesNoObjectIsNotTried()
+    {
+        Assert.Null(Fuse(Code(0)));
+        Assert.Empty(_parts.Steps);
+    }
+
+    private static int Objects(CilMethodBody body) =>
+        Constructors(body).Count();
+
+    private static IEnumerable<MethodInstanceModel> Constructors(CilMethodBody body) => body.Instructions
+        .Where(static instruction => instruction.Operation == CilOperation.NewObject)
+        .Select(static instruction => ((CilOperand.MethodInstance)instruction.Operand).Value);
+
+    // Drops what a replaced object leaves behind.
+    private sealed class Leftovers(Parts parts) : IMethodRewriteRule
+    {
+        public CilMethodBody Rewrite(CilMethodBody body)
+        {
+            parts.Steps.Add("leftovers");
+            return body;
+        }
+    }
+
+    // Takes one object out of the first body given.
+    private sealed class Folding(Parts parts) : IInliningRounds
+    {
+        public bool Folds { get; set; }
+
+        // Whether it rewrites a body and leaves its objects.
+        public bool Changes { get; set; }
+
+        public CilMethodBody Inline(ManagedMethodBody method)
+        {
+            parts.Steps.Add("fold");
+            if (Changes) return method.Body with { };
+            if (!Folds) return method.Body;
+            Folds = false;
+            return method.Body with { Instructions = Code(Objects(method.Body) - 1).Instructions };
+        }
+    }
+
+    // Rounds that change nothing, an inliner that deepens the stack, and a replacer that takes the first object out of a
+    // body the inliner changed, or of any body where it replaces alone.
+    private sealed class Parts : IInliningRounds, IReplaceableConstructionReader, IFusionPlanner, IPlannedCallWriter, IManagedMethodInliner, ITypedStackValidator,
+        INonEscapingAllocationReplacer, IFusionSizeDecider
+    {
+        public List<string> Steps { get; } = [];
+
+        public Queue<ImmutableArray<ObjectCall>> Plans { get; } = [];
+
+        public ImmutableArray<ObjectCall> Always { get; set; } = [];
+
+        public Queue<int> BroughtIn { get; } = [];
+
+        public List<int> Limits { get; } = [];
+
+        public bool Fitting { get; set; } = true;
+
+        public List<(int BroughtIn, CilMethodBody Before, CilMethodBody Fused)> Decided { get; } = [];
+
+        public bool Inlines { get; set; } = true;
+
+        // The constructor of an object the inlined bodies make.
+        public MethodInstanceModel? Brings { get; set; }
+
+        public bool Replaces { get; set; } = true;
+
+        public bool ReplacesAlone { get; set; }
+
+        public ReplaceableConstruction? Read(CilInstruction instruction) =>
+            instruction is { Operation: CilOperation.NewObject, Operand: CilOperand.MethodInstance { Value: var constructor } }
+                ? new(constructor.DeclaringType, constructor, [])
+                : null;
+
+        public CilMethodBody Inline(ManagedMethodBody method)
+        {
+            Steps.Add("rounds");
+            return method.Body;
+        }
+
+        public FusionPlan Plan(MethodInstanceModel method, CilMethodBody body, int maximumInstructions)
+        {
+            Steps.Add("plan");
+            Limits.Add(maximumInstructions);
+            return new(Plans.TryDequeue(out var plan) ? plan : Always, BroughtIn.TryDequeue(out var instructions) ? instructions : 0);
+        }
+
+        public bool Fits(int broughtIn, CilMethodBody before, CilMethodBody fused)
+        {
+            Steps.Add("fits");
+            Decided.Add((broughtIn, before, fused));
+            return Fitting;
+        }
+
+        public CilMethodBody Write(CilMethodBody body, ImmutableArray<ObjectCall> calls)
+        {
+            Steps.Add("write");
+            return body with { };
+        }
+
+        public CilMethodBody Inline(MethodInstanceModel caller, CilMethodBody body,
+            IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks, bool nested = false, bool smallOnly = false,
+            IReadOnlySet<int>? planned = null)
+        {
+            var calls = body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
+                .Where(pair => planned!.Contains(pair.Offset)).Select(static pair => pair.index);
+            Steps.Add($"inline {string.Join(',', calls)}");
+            if (!Inlines) return body;
+            var instructions = Brings is { } brought ? Code(Constructors(body).Append(brought)).Instructions : body.Instructions;
+            return body with { MaxStack = body.MaxStack + 1, Instructions = instructions };
+        }
+
+        public ValidatedControlFlowGraph Validate(ControlFlowGraph graph) =>
+            new(graph, graph.Blocks.ToImmutableDictionary(static block => block.Index, static _ => ImmutableArray<CliValueKind>.Empty),
+                graph.MethodBody.Instructions.ToImmutableDictionary(static instruction => instruction.Offset, static _ => ImmutableArray<CliValueKind>.Empty));
+
+        public CilMethodBody Rewrite(CilMethodBody body)
+        {
+            Steps.Add("replace");
+            return (ReplacesAlone || Replaces && body.MaxStack > 8) && Objects(body) > 0
+                ? body with { Instructions = Code(Constructors(body).Skip(1)).Instructions, MaxStack = 8 }
+                : body;
+        }
+    }
+}

@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Tests;
 // The values are those desktop .NET's dotnet watch gave for the edits it applies. Desktop starts again for a new enum
 // member, which this one takes. A delegate made before its
 // lambda captured something else runs the code it was made for.
-public sealed class HotReloadTypeEditTests
+public sealed class HotReloadTypeEditTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadProgram";
     private const string Item = "class Item { public int First = 1; }";
@@ -127,7 +127,7 @@ public sealed class HotReloadTypeEditTests
             if (edit.Patch is null)
                 Assert.False(string.IsNullOrEmpty(edit.RestartReason));
             else
-                Assert.Equal(edited, LinkedHotReloadProgram.Run(assets.Directory, target, running, [edit.Patch], 3)[1]);
+                Assert.Equal(edited, programs.Run(assets.Directory, target, running, [edit.Patch], 3)[1]);
         }
     }
 
@@ -143,12 +143,13 @@ public sealed class HotReloadTypeEditTests
         }
         """;
 
-    private static ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
     {
         var options = new CompilerOptions(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: FinalWasmOptimization.O0)
         {
             HotReloadAssemblies = [Program],
+            Collector = programs.Collector,
             IntermediateOutputPath = Program,
             CompiledUnits = true,
         };

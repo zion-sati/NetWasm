@@ -19,6 +19,12 @@ internal sealed record RunningProgram(byte[] Module, ProgramNumbers Numbers, Uni
     public ImmutableArray<CliTypeIdentity> AllocatedTypes { get; init; } = [];
     public ImmutableArray<CliTypeIdentity> RuntimeTypes { get; init; } = [];
 
+    // The build of the whole module there is, if any may stay (CompilerOptions.HotReloadBase).
+    public string? WholeModule { get; init; }
+
+    // What differs in its module from the base; none where it is the base.
+    public BaseModuleChanges? BaseChanges { get; init; }
+
     // The types its file of type names has.
     public ImmutableHashSet<int> NamedTypes { get; init; } = [];
 

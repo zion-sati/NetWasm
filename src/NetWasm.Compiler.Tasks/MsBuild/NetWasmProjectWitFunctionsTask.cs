@@ -90,7 +90,7 @@ public sealed class NetWasmProjectWitFunctionsTask : Microsoft.Build.Utilities.T
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK031: {TaskFailureText.Describe(exception)}");
+            Log.LogError($"NWSDK138: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

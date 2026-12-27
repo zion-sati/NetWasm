@@ -44,7 +44,7 @@ internal sealed class HostInteropManifestBuilder(
         ArgumentNullException.ThrowIfNull(layouts);
         if (importModules.IsDefault || importModules.Any(module =>
                 string.IsNullOrWhiteSpace(module) || module.Contains('\0') ||
-                NativeDeclarationValidator.IsReservedImportModule(module)))
+                !program.Barebones && ReservedImportModuleValidator.IsReserved(module)))
         {
             throw new CompilerException(new(DiagnosticCode.NativeInterop,
                 "An import module must be named and cannot be a NetWasm or WASI import module."));

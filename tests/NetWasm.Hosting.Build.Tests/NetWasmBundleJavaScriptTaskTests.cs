@@ -33,7 +33,7 @@ public sealed class NetWasmBundleJavaScriptTaskTests
         Assert.False(task.Execute());
 
         var error = Assert.Single(build.Errors);
-        Assert.StartsWith("NWSDK041: ", error, StringComparison.Ordinal);
+        Assert.StartsWith("NWSDK140: ", error, StringComparison.Ordinal);
         Assert.Contains("no output", error, StringComparison.Ordinal);
         Assert.Empty(task.BundlePath);
     }

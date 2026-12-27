@@ -397,6 +397,57 @@ test("a session tells the pages of a site with hot reload once its record is wri
   });
 });
 
+test("a module that lacks edits is served to who can add them, and to others once it is whole", async () => {
+  await withSite(async (site, root) => {
+    const process_ = owner();
+    try {
+      const wasm = path.join(root, "obj", "app.wasm");
+      const files = { "index.html": path.join(root, "page.html"), "app.wasm": wasm };
+      const lacking = { ...files, "app.wasm.load.wasm": path.join(root, "page.html") };
+      await writeFile(wasm, "old");
+      await writeMap(site, lacking);
+      const serve = async watched => {
+        const host = { ...processHost, environment: { DOTNET_WATCH: watched } };
+        const handle = await serveSession({ site, port: 0, owner: process_.pid, token }, host);
+        return { handle, get: async (query, headers = {}) => await fetch(`http://127.0.0.1:${handle.port}/app.wasm${query}`, { headers }) };
+      };
+      const watched = await serve("1");
+      assert.equal(await (await watched.get("?load-patch")).text(), "old");
+      assert.equal((await state(site)).loadPatches, true);
+      // Another site's request starts no build, and is answered at once.
+      for (const from of ["cross-site", "same-site"]) {
+        assert.equal((await watched.get("", { "sec-fetch-site": from })).status, 503);
+        await assert.rejects(stat(`${site}.whole`), { code: "ENOENT" });
+      }
+      // Where the request for a build cannot be written, this answer only is an error.
+      await mkdir(`${site}.whole`);
+      assert.equal((await watched.get("")).status, 503);
+      assert.equal(await (await watched.get("?load-patch")).text(), "old");
+      await rm(`${site}.whole`, { recursive: true });
+      let answer = null;
+      const waiting = watched.get("", { "sec-fetch-site": "same-origin" }).then(async response => { answer = await response.text(); });
+      await until(() => stat(`${site}.whole`).then(() => true, () => false), "the whole module to be asked for");
+      assert.equal(answer, null);
+      await writeFile(wasm, "whole");
+      await writeMap(site, files);
+      await waiting;
+      assert.equal(answer, "whole");
+      await watched.handle.stop();
+      await assert.rejects(stat(`${site}.whole`), { code: "ENOENT" });
+
+      // Nobody builds the site of dotnet run again.
+      await writeMap(site, lacking);
+      const run_ = await serve("0");
+      const refused = await run_.get("");
+      assert.equal(refused.status, 503);
+      assert.match(await refused.text(), /^app\.wasm lacks the edits since it was last built whole\. Build the project/u);
+      await run_.handle.stop();
+    } finally {
+      await killed(process_);
+    }
+  });
+});
+
 test("a session leaves its pages alone when a build changes nothing", async () => {
   await withSite(async (site, root) => {
     const process_ = owner();
@@ -428,7 +479,7 @@ test("a session serves until every process that joined has exited, and reloads i
     const first = owner();
     try {
       const handle = await serveSession({ site, port: 0, owner: first.pid, token }, processHost);
-      assert.deepEqual(await state(site), { token, port: handle.port, pid: process.pid });
+      assert.deepEqual(await state(site), { token, port: handle.port, pid: process.pid, loadPatches: false });
       assert.deepEqual(await liveSession(site), await state(site));
       const origin = `http://127.0.0.1:${handle.port}`;
       const page = listen(await fetch(origin + "/_netwasm/events"));
@@ -584,6 +635,29 @@ test("under dotnet watch, the launcher ends once a file of the site changes", as
       await writeFile(page, "<p>edited</p>");
       assert.equal(await launcher, false);
       assert.equal(lines[2], "NetWasm: page.html changed. Building the site again.");
+
+      // The build lists the files again. Then someone asks for a whole module, and dotnet watch builds for that too.
+      await delay(20);
+      await writeFile(`${site}.sources`, page);
+      const second = run(["--site", site, "--port", "0"], line => lines.push(line), host);
+      await until(() => lines.length === 5, "the second launcher to listen");
+      await delay(300);
+      await writeFile(`${site}.whole`, "browser/app.wasm");
+      assert.equal(await second, false);
+      assert.equal(lines[5], "NetWasm: browser/app.wasm was requested as a whole module. Building it with all edits, now and after each edit.");
+      // The file that names it can be empty while it is written, and gone or something else by the time it is read.
+      for (const change of [() => writeFile(`${site}.whole`, ""), () => rm(`${site}.whole`).then(() => mkdir(`${site}.whole`))]) {
+        await delay(20);
+        await writeFile(`${site}.sources`, page);
+        const count = lines.length;
+        const next = run(["--site", site, "--port", "0"], line => lines.push(line), host);
+        await until(() => lines.length === count + 2, "the next launcher to listen");
+        await delay(300);
+        await change();
+        assert.equal(await next, false);
+        assert.equal(lines.at(-1), "NetWasm: A program was requested as a whole module. Building it with all edits, now and after each edit.");
+      }
+      await rm(`${site}.whole`, { recursive: true });
 
       // The session goes on, and asks until the build has begun.
       const asked = (await stat(request)).mtimeMs;

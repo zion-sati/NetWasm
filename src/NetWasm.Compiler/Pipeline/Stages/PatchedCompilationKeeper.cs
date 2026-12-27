@@ -51,6 +51,8 @@ internal sealed class PatchedCompilationKeeper(
             SlottedFunctions = facts.SlottedFunctions,
             PatchLedger = facts.PatchLedger,
             PatchContent = served.Content,
+            RestartReason = served.RestartReason,
+            BaseChanges = facts.BaseChanges,
             Warnings = facts.Warnings,
             PatchedLastCompile = true,
         };

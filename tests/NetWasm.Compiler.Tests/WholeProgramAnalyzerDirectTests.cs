@@ -1863,7 +1863,7 @@ internal sealed class TypeDispatchReceiverFlows : NetWasm.Compiler.Analysis.Rece
                 new Dictionary<string, NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.MethodCalls>()),
             static (_, _) => false, ledger,
             NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            new NetWasm.Compiler.Analysis.ReceiverFlow.ReplayedExpansions(verifies: true));
+            SharedReceiverExpansions.Create(verifies: true));
 
 }
 

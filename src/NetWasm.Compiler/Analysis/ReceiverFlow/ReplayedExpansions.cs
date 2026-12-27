@@ -19,44 +19,75 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 // their targets. A site's join follows its expansion's change the same way: it keeps what reached the site that the
 // expansion lacks, which the change alters only by what it took out and put in, so a join is not read again over all
 // that reached its site (at O3 on the three-app, rejoining that way took 7-11 s of most later builds).
+// Equal sets are one object (IReceiverSetSharer), so what the program build computes for an admitted set it computes
+// once: the sites one set reached share their join, and the expansions and joins that hold the same receivers share
+// them. After a type left many slot uses, each of their sites had a set of its own (on an application of 185,000 methods
+// 68,800 sets with 18,600 different contents).
+// A slot use is expanded by each bound once, and a call's several bounds unite those: 2,945 calls of one slot use had
+// different sets of up to 9 bounds, one of which held nearly all its 3,000 receivers, and each expansion of them all
+// had made that set again.
 // On the
 // issue-253 three-app at O0 the replay rebuilt some 7,900 expansions, 6,000 to 8,800 joins and a key string for each of
 // its 31,600 bounded sites in every build: 6.4 GB of the 19 GB a later build allocated. With verifies (the compile's
 // VerifyRoundReuse), every reuse is checked against a fresh computation and a difference fails loudly; freshWithin
 // gives each build's checks their own within, so a fault in what the builds share (a cached pair) cannot hide on both
 // sides.
-// A first build keeps its expansions here too (Expanded), so the build after a restart and the first replay update
+// A first build keeps its expansions here too (Joined), so the build after a restart and the first replay update
 // what the build before them expanded rather than expand it again: on the issue-253 SampleApp at O0 the build after the
 // restart and the first replay each expanded every slot use again (1.7-1.8 s each on an i7). And a replay's join is
 // what the expansion lacks of what reached the site: where that is the expansion itself, or the expansion before its
 // last update, it is nothing or what the update took out, without reading what reached the site (1.4 s more of the
 // first replay).
-internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentity, FlowBound, bool>>? freshWithin = null)
+internal sealed class ReplayedExpansions(bool verifies, IReceiverSetSharingFactory sharing,
+    Func<Func<CliTypeIdentity, FlowBound, bool>>? freshWithin = null)
 {
-    private readonly Dictionary<string, (IReadOnlyList<FlowBound> Bounds, string Key)> _boundsKeys = new(StringComparer.Ordinal);
+    private readonly IReceiverSetSharingFactory _sharing = sharing ?? throw new ArgumentNullException(nameof(sharing));
+    // The present build's: a set is held after it only while an expansion, a join or the program holds it.
+    private (IReceiverSetSharer Sets, IReceiverSetUniter Unions)? _build;
+    private readonly Dictionary<IReadOnlyList<FlowBound>, string> _boundsKeys = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<DispatchSlot, SlotExpansions> _slots = [];
-    private readonly Dictionary<string, Join> _joins = new(StringComparer.Ordinal);
     private readonly HashSet<DispatchSlot> _checked = [];
     private Func<CliTypeIdentity, FlowBound, bool>? _fresh;
 
-    // Starts a build: each slot use's receivers are checked again, once.
+    private IReceiverSetSharer Sets => _build!.Value.Sets;
+
+    private IReceiverSetUniter Unions => _build!.Value.Unions;
+
+    // Starts a first build, whose flow starts anew: what reached the calls of an earlier flow, and their bounds, are not
+    // asked for again.
+    internal void BeginFirstBuild()
+    {
+        _boundsKeys.Clear();
+        foreach (var expansion in _slots.Values.SelectMany(static slot => slot.ByBounds.Values)) expansion.Joins.Clear();
+        BeginBuild();
+    }
+
+    // Starts a build: each slot use's receivers are checked again, once, and the sets it makes are shared among them.
     internal void BeginBuild()
     {
         _checked.Clear();
+        _build = _sharing.Create();
         _fresh = verifies ? freshWithin?.Invoke() : null;
     }
 
-    // A first build's expansion of a slot use by a set of bounds: its targets within any of the bounds, kept across the
-    // builds as a replay's expansions are.
-    internal ImmutableHashSet<CliTypeIdentity> Expanded(DispatchSlot slot, IReadOnlyList<FlowBound> bounds,
-        IReadOnlyDictionary<string, DispatchTargetModel>? targets, Func<CliTypeIdentity, FlowBound, bool> within)
+    // What a call without bounds admits: what reached it.
+    internal ImmutableHashSet<CliTypeIdentity> Reached(IReadOnlySet<CliTypeIdentity> reached) => Sets.Share(reached);
+
+    // What a bounded call of a first build admits: its slot use's targets within any of its bounds, kept across the
+    // builds as a replay's expansions are, with those that reached it.
+    internal ImmutableHashSet<CliTypeIdentity> Joined(DispatchSlot slot, IReadOnlyList<FlowBound> bounds,
+        IReadOnlySet<CliTypeIdentity> reached, IReadOnlyDictionary<string, DispatchTargetModel>? targets,
+        Func<CliTypeIdentity, FlowBound, bool> within)
     {
         ArgumentNullException.ThrowIfNull(bounds);
+        ArgumentNullException.ThrowIfNull(reached);
         ArgumentNullException.ThrowIfNull(within);
-        return Known(Key(bounds), slot.Declaration, slot, bounds, targets, within).Receivers;
+        var known = Known(slot.Declaration, slot, bounds, targets, within);
+        return Unions.Unite(known.Receivers, Missing(known.Receivers, reached));
     }
 
-    // The receivers a bounded site admits: its slot use's targets within its bounds, with those that reached it.
+    // The receivers a replayed bounded site admits: its slot use's targets within its bounds, with those that reached it
+    // in the first build. site names it where verification fails.
     internal ImmutableHashSet<CliTypeIdentity> Admitted(string site, DispatchSlot slot, IReadOnlyList<FlowBound> bounds,
         ImmutableHashSet<CliTypeIdentity> reached, IReadOnlyDictionary<string, DispatchTargetModel>? targets,
         Func<CliTypeIdentity, FlowBound, bool> within)
@@ -65,15 +96,15 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
         ArgumentNullException.ThrowIfNull(bounds);
         ArgumentNullException.ThrowIfNull(reached);
         ArgumentNullException.ThrowIfNull(within);
-        var known = Known(BoundsKey(site, bounds), site, slot, bounds, targets, within);
+        var known = Known(site, slot, bounds, targets, within);
         var expansion = known.Receivers;
 
         ImmutableHashSet<CliTypeIdentity> missing;
-        if (_joins.TryGetValue(site, out var join) && ReferenceEquals(join.Reached, reached))
+        if (known.Joins.TryGetValue(reached, out var join))
         {
             if (ReferenceEquals(join.Expansion, expansion))
             {
-                if (verifies) Verify(site, slot, "join", Joined(expansion, reached), join.Admitted);
+                if (verifies) Verify(site, slot, "join", expansion.Union(reached), join.Admitted);
                 return join.Admitted;
             }
             if (ReferenceEquals(join.Expansion, known.Previous))
@@ -86,47 +117,53 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
                     if (reached.Contains(receiver)) missing = missing.Add(receiver);
                 }
                 foreach (var receiver in known.Added) missing = missing.Remove(receiver);
-                _joins[site] = join = new(expansion, reached, missing, With(expansion, missing));
-                if (verifies) Verify(site, slot, "join", Joined(expansion, reached), join.Admitted);
+                missing = Sets.Share(missing);
+                known.Joins[reached] = join = new(expansion, missing, Unions.Unite(expansion, missing));
+                if (verifies) Verify(site, slot, "join", expansion.Union(reached), join.Admitted);
                 return join.Admitted;
             }
         }
         // What reached the site was the expansion (a first build's join where nothing reached it from outside its bounds),
         // or the expansion before its last update, which then lacks only what that update took out.
         missing = ReferenceEquals(reached, expansion) ? []
-            : ReferenceEquals(reached, known.Previous) ? ImmutableHashSet.CreateRange(known.Removed)
+            : ReferenceEquals(reached, known.Previous) ? Sets.Share(ImmutableHashSet.CreateRange(known.Removed))
             : Missing(expansion, reached);
-        _joins[site] = join = new(expansion, reached, missing, With(expansion, missing));
-        if (verifies) Verify(site, slot, "join", Joined(expansion, reached), join.Admitted);
+        known.Joins[reached] = join = new(expansion, missing, Unions.Unite(expansion, missing));
+        if (verifies) Verify(site, slot, "join", expansion.Union(reached), join.Admitted);
         return join.Admitted;
     }
 
     // A slot use's expansion by bounds, checked against the build's targets once a build.
-    private Expansion Known(string key, string site, DispatchSlot slot, IReadOnlyList<FlowBound> bounds,
+    private Expansion Known(string site, DispatchSlot slot, IReadOnlyList<FlowBound> bounds,
         IReadOnlyDictionary<string, DispatchTargetModel>? targets, Func<CliTypeIdentity, FlowBound, bool> within)
     {
         if (_checked.Add(slot)) Check(slot, targets, within);
-        var expansions = _slots[slot].Expansions;
-        if (expansions.TryGetValue(key, out var known))
+        var expansions = _slots[slot];
+        var key = BoundsKey(bounds);
+        if (expansions.ByBounds.TryGetValue(key, out var known))
         {
             if (verifies) Verify(site, slot, "expansion", Expand(targets, bounds, _fresh ?? within), known.Receivers);
         }
         else
         {
-            expansions.Add(key, known = new(bounds, Expand(targets, bounds, within)));
+            foreach (var bound in bounds)
+            {
+                if (!expansions.ByBound.ContainsKey(bound))
+                    expansions.ByBound.Add(bound, Sets.Share(Expand(targets, [bound], within)));
+            }
+            expansions.ByBounds.Add(key, known = new(bounds, United(expansions.ByBound, bounds)));
         }
         return known;
     }
 
-    // What reached a site joined to its bounds' expansion: the expansion itself, shared, where it already holds them.
-    // Only the receivers the expansion lacks are added: adding all of them looked each up a second time, which with
-    // the first pass took 62 s of the issue-253 three-app's Oz analysis.
-    internal static ImmutableHashSet<CliTypeIdentity> Joined(ImmutableHashSet<CliTypeIdentity> expansion,
-        IReadOnlySet<CliTypeIdentity> reached) =>
-        With(expansion, Missing(expansion, reached));
+    // What any of the bounds holds, from what each holds: the largest set first, which often holds the others.
+    private ImmutableHashSet<CliTypeIdentity> United(Dictionary<FlowBound, ImmutableHashSet<CliTypeIdentity>> byBound,
+        IReadOnlyList<FlowBound> bounds) =>
+        bounds.Select(bound => byBound[bound]).OrderByDescending(static receivers => receivers.Count)
+            .Aggregate(Unions.Unite);
 
-    // What reached a site that its expansion lacks.
-    private static ImmutableHashSet<CliTypeIdentity> Missing(ImmutableHashSet<CliTypeIdentity> expansion,
+    // What reached a site that its expansion lacks, as one set for all the sites that add the same.
+    private ImmutableHashSet<CliTypeIdentity> Missing(ImmutableHashSet<CliTypeIdentity> expansion,
         IReadOnlySet<CliTypeIdentity> reached)
     {
         ImmutableHashSet<CliTypeIdentity>.Builder? missing = null;
@@ -134,12 +171,8 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
         {
             if (!expansion.Contains(receiver)) (missing ??= ImmutableHashSet.CreateBuilder<CliTypeIdentity>()).Add(receiver);
         }
-        return missing?.ToImmutable() ?? [];
+        return missing is null ? [] : Sets.Share(missing.ToImmutable());
     }
-
-    private static ImmutableHashSet<CliTypeIdentity> With(ImmutableHashSet<CliTypeIdentity> expansion,
-        ImmutableHashSet<CliTypeIdentity> missing) =>
-        missing.IsEmpty ? expansion : expansion.Union(missing);
 
     // The receivers of a slot use's targets within any of the bounds (within reads only a bound's types).
     internal static ImmutableHashSet<CliTypeIdentity> Expand(IReadOnlyDictionary<string, DispatchTargetModel>? targets,
@@ -156,27 +189,26 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
         return admitted.ToImmutable();
     }
 
-    // The bounds as a key, so sites with equal bounds share an expansion; a site's bounds are the first build's, so its
-    // key is built once.
-    internal static string Key(IReadOnlyList<FlowBound> bounds) =>
-        string.Join(";", bounds.Select(static bound => string.Join(",", bound.Types.Select(static type => type.CanonicalName))));
-
-    private string BoundsKey(string site, IReadOnlyList<FlowBound> bounds)
+    // The bounds as a key, so sites with equal bounds share an expansion; a site's bounds are the first build's, so
+    // their key is built once.
+    private string BoundsKey(IReadOnlyList<FlowBound> bounds)
     {
-        if (_boundsKeys.TryGetValue(site, out var known) && ReferenceEquals(known.Bounds, bounds)) return known.Key;
-        var key = Key(bounds);
-        _boundsKeys[site] = (bounds, key);
+        if (!_boundsKeys.TryGetValue(bounds, out var key)) _boundsKeys.Add(bounds, key = Key(bounds));
         return key;
     }
 
+    internal static string Key(IReadOnlyList<FlowBound> bounds) =>
+        string.Join(";", bounds.Select(static bound => string.Join(",", bound.Types.Select(static type => type.CanonicalName))));
+
     // A slot use keeps its expansions while its targets' receivers are those they were computed over; where they
-    // changed, each expansion loses the receivers that left and gains those that arrived within its bounds.
+    // changed, what each bound holds loses the receivers that left and gains those that arrived within it, and the
+    // expansions of the changed bounds are united again.
     private void Check(DispatchSlot slot, IReadOnlyDictionary<string, DispatchTargetModel>? targets,
         Func<CliTypeIdentity, FlowBound, bool> within)
     {
         if (!_slots.TryGetValue(slot, out var known))
         {
-            _slots.Add(slot, new(Receivers(targets), new Dictionary<string, Expansion>(StringComparer.Ordinal)));
+            _slots.Add(slot, new(Receivers(targets), new(FlowBoundTypesComparer.Instance), new(StringComparer.Ordinal)));
             return;
         }
         if (SameReceivers(known.Receivers, targets)) return;
@@ -191,34 +223,30 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
         {
             if (!known.Receivers.Contains(receiver)) arrived.Add(receiver);
         }
-        foreach (var (key, expansion) in known.Expansions.ToList())
+        var changed = new HashSet<FlowBound>(FlowBoundTypesComparer.Instance);
+        foreach (var (bound, held) in known.ByBound.ToList())
         {
-            var updated = expansion.Receivers;
-            List<CliTypeIdentity>? removed = null;
-            List<CliTypeIdentity>? added = null;
-            foreach (var receiver in left)
-            {
-                var next = updated.Remove(receiver);
-                if (ReferenceEquals(next, updated)) continue;
-                updated = next;
-                (removed ??= []).Add(receiver);
-            }
+            var updated = held;
+            foreach (var receiver in left) updated = updated.Remove(receiver);
             foreach (var receiver in arrived)
             {
-                if (!expansion.Bounds.Any(bound => within(receiver, bound))) continue;
-                updated = updated.Add(receiver);
-                (added ??= []).Add(receiver);
+                if (within(receiver, bound)) updated = updated.Add(receiver);
             }
-            if (!ReferenceEquals(updated, expansion.Receivers))
+            if (ReferenceEquals(updated, held)) continue;
+            known.ByBound[bound] = Sets.Share(updated);
+            changed.Add(bound);
+        }
+        foreach (var (key, expansion) in known.ByBounds.ToList())
+        {
+            if (!expansion.Bounds.Any(changed.Contains)) continue;
+            var updated = United(known.ByBound, expansion.Bounds);
+            known.ByBounds[key] = expansion with
             {
-                known.Expansions[key] = expansion with
-                {
-                    Receivers = updated,
-                    Previous = expansion.Receivers,
-                    Removed = removed ?? [],
-                    Added = added ?? [],
-                };
-            }
+                Receivers = updated,
+                Previous = expansion.Receivers,
+                Removed = [.. left.Where(expansion.Receivers.Contains)],
+                Added = [.. arrived.Where(updated.Contains)],
+            };
         }
         _slots[slot] = known with { Receivers = receivers };
     }
@@ -258,11 +286,13 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
         }
     }
 
-    private sealed record SlotExpansions(HashSet<CliTypeIdentity> Receivers, Dictionary<string, Expansion> Expansions);
+    // ByBound: the receivers each bound holds. ByBounds: the expansions, by the key of their bounds.
+    private sealed record SlotExpansions(HashSet<CliTypeIdentity> Receivers,
+        Dictionary<FlowBound, ImmutableHashSet<CliTypeIdentity>> ByBound, Dictionary<string, Expansion> ByBounds);
 
-    // Bounds: those of the sites that share the expansion (equal by key), which an update checks arrived receivers
-    // against. Previous, Removed and Added: its receivers before its last update and what that update took out and put
-    // in, which bring a join made over Previous up to date.
+    // Bounds: those of the sites that share the expansion (equal by key). Previous, Removed and Added: its receivers
+    // before its last update and what that update took out and put in, which bring a join made over Previous up to date.
+    // Joins, by the set that reached the sites, follow it through its updates.
     private sealed record Expansion(IReadOnlyList<FlowBound> Bounds, ImmutableHashSet<CliTypeIdentity> Receivers)
     {
         internal ImmutableHashSet<CliTypeIdentity>? Previous { get; init; }
@@ -270,12 +300,13 @@ internal sealed class ReplayedExpansions(bool verifies, Func<Func<CliTypeIdentit
         internal IReadOnlyList<CliTypeIdentity> Removed { get; init; } = [];
 
         internal IReadOnlyList<CliTypeIdentity> Added { get; init; } = [];
+
+        internal Dictionary<ImmutableHashSet<CliTypeIdentity>, Join> Joins { get; } = [];
     }
 
     // Missing: what reached the site that the expansion lacks; Admitted is the expansion with it.
     private sealed record Join(
         ImmutableHashSet<CliTypeIdentity> Expansion,
-        ImmutableHashSet<CliTypeIdentity> Reached,
         ImmutableHashSet<CliTypeIdentity> Missing,
         ImmutableHashSet<CliTypeIdentity> Admitted);
 }

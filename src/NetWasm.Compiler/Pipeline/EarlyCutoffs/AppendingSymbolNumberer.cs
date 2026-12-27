@@ -10,6 +10,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -21,14 +22,16 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 /// Numbers a hot-reload build's symbols from where the last compile left them, since the running program's code names them
 /// by number: an unedited method's keep their numbers and take the lines the sources give them now, and an edited method's
 /// locations take symbols of its own (IEditedSymbolPlanner). A method an edit adds takes the next. Only the edit's methods
-/// and those of changed assemblies are looked at.
+/// and those of changed assemblies are looked at, and only their debug files are read.
 /// </summary>
 internal sealed class AppendingSymbolNumberer(
+    IStackTraceSourceLocationReader sourceLocations,
     ISymbolSidecarReader sidecars,
     IEditedSymbolPlanner edited,
     IMovedLineNamer moved,
     IStackTraceMethodClassifier shown) : ISymbolNumberer
 {
+    private readonly IStackTraceSourceLocationReader _sourceLocations = sourceLocations ?? throw new ArgumentNullException(nameof(sourceLocations));
     private readonly ISymbolSidecarReader _sidecars = sidecars ?? throw new ArgumentNullException(nameof(sidecars));
     private readonly IEditedSymbolPlanner _edited = edited ?? throw new ArgumentNullException(nameof(edited));
     private readonly IMovedLineNamer _moved = moved ?? throw new ArgumentNullException(nameof(moved));
@@ -56,6 +59,7 @@ internal sealed class AppendingSymbolNumberer(
         var changed = request.Changes.Assemblies.Where(static assembly => assembly.Change != AssemblyInputChange.Unchanged)
             .Select(static assembly => assembly.Name).ToHashSet(StringComparer.Ordinal);
         var editedMethods = request.Edited.Concat(request.Appended.Select(static method => method.Definition)).ToHashSet();
+        var lines = _sourceLocations.Read(request.Metadata, request.Options, changed.Union(editedMethods.Select(static method => method.Assembly.Name)).ToHashSet(StringComparer.Ordinal));
         var appended = ledger.Appended.ToDictionary(static method => method.Method, static method => method.Symbol);
         foreach (var method in request.Appended.Where(method => !appended.ContainsKey(method)).Order())
         {
@@ -75,7 +79,7 @@ internal sealed class AppendingSymbolNumberer(
             .OrderBy(static method => method.Number.Value))
         {
             var (definition, id) = (method.Definition, method.Number.Value);
-            var now = request.Locations.GetValueOrDefault(definition, []);
+            var now = lines.GetValueOrDefault(definition, []);
             var own = held.GetValueOrDefault(id) ?? new(id, Emitted(kept.Units.Answers, method), [], []);
             if (editedMethods.Contains(definition))
             {
