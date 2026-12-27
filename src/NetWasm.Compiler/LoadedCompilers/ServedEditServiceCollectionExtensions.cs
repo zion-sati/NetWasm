@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.Keeping;
+using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+
+namespace NetWasm.Compiler.LoadedCompilers;
+
+internal static class ServedEditServiceCollectionExtensions
+{
+    // A compiler that serves edits only, and looks before each file it keeps whether the project is its own. Before the compiler's
+    // own services, which take the place of none that is there.
+    public static IServiceCollection AddServedEdits(this IServiceCollection services, IProjectFilesGuard guard)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(guard);
+        services.AddSingleton<IFullCompileAdmitter, RefusingFullCompileAdmitter>();
+        services.AddSingleton<IUnitFileDeleter>(new GuardedUnitFileDeleter(new UnitFileDeleter(), guard));
+        services.AddSingleton<IUnitFileWriter>(new GuardedUnitFileWriter(new UnitFileWriter(), guard));
+        services.AddSingleton<IUnitFolderCreator, AbsentUnitFolderCreator>();
+        services.AddSingleton<IUnitInputsCommitter>(provider => new GuardedUnitInputsCommitter(
+            new FileUnitInputsCommitter(provider.GetRequiredService<IUnitFileWriter>(), provider.GetRequiredService<IUnitFolderCreator>()), guard));
+        services.AddSingleton(provider => new GuardedUnitKeptCompileCommitter(
+            new FileUnitKeptCompileCommitter(provider.GetRequiredService<IUnitKeptCompileInvalidator>(),
+                provider.GetRequiredService<IUnitFileWriter>(), provider.GetRequiredService<IUnitFileDeleter>(), provider.GetRequiredService<IUnitFolderCreator>()), guard));
+        services.AddSingleton<IUnitKeptCompileCommitter>(static provider => provider.GetRequiredService<GuardedUnitKeptCompileCommitter>());
+        return services;
+    }
+
+    // A compiler that leaves the files kept for the next edit to do later.
+    public static IServiceCollection AddWorkAfterAnswer(this IServiceCollection services, WorkAfterAnswer work)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(work);
+        services.AddSingleton<ICompilationInputRecorder>(provider =>
+            new DeferredCompilationInputRecorder(provider.GetRequiredService<CompilationInputRecorder>(), work));
+        services.AddSingleton<IKeptCompileWriter>(provider => new DeferredKeptCompileWriter(provider.GetRequiredService<KeptCompileWriter>(), work));
+        return services;
+    }
+
+    // A compiler that finds the last compile in memory. After AddServedEdits, whose committer writes what this one completes.
+    public static IServiceCollection AddHeldCompile(this IServiceCollection services, HeldCompile held)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(held);
+        services.AddSingleton<ILastCompilationInputReader>(new HeldLastCompilationInputReader(held));
+        services.AddSingleton<IUnitKeptCompileLoader>(new HeldUnitKeptCompileLoader(held));
+        services.AddSingleton<IKeptFunctionIndexReader>(new HeldFunctionIndexReader(held));
+        services.AddSingleton<IKeptPlanReader>(provider =>
+            new HeldPlanReader(held, provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader()));
+        services.AddSingleton<IUnitKeptCompileCommitter>(provider => new HeldUnitKeptCompileCommitter(
+            provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<IUnitKeptPlanLoader>()));
+        return services;
+    }
+}

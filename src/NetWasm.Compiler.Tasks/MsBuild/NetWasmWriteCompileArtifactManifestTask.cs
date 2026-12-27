@@ -20,9 +20,8 @@ public sealed class NetWasmWriteCompileArtifactManifestTask : CompilerArtifactMa
     public NetWasmWriteCompileArtifactManifestTask()
     {
         _requestBuilder = CompilerTaskComposition.CreateArtifactManifestTaskRequestBuilder();
-        var digests = FileDigestReaderFactory.Create(() => FileDigestNotesPath);
+        (var digests, _digests) = RememberedFileDigestsFactory.Create(() => FileDigestNotesPath);
         _manifestBuilder = CompilerTaskComposition.CreateArtifactManifestBuilder(digests);
-        _digests = digests;
         _manifestWriter = CompilerTaskComposition.CreateArtifactManifestWriter();
     }
 

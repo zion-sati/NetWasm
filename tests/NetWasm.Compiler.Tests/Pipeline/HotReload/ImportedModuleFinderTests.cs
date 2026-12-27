@@ -42,7 +42,7 @@ public sealed class ImportedModuleFinderTests
     private static HostInteropModuleImport Import(string? name) => new(name, "./module.js", "EntryPoint::Load");
 
     private static string? Find(ImmutableArray<HostInteropModuleImport> had, ImmutableArray<HostInteropModuleImport> has) =>
-        new ImportedModuleFinder(new Modules(has)).Find(new(CompilationInputs.Empty, new([1], new(), null!, []) { ModuleImports = had }, StageFixtures.Program));
+        new ImportedModuleFinder(new Modules(has)).Find(new(CompilationInputs.Empty, new([1], "running", new(), null!, []) { ModuleImports = had }, StageFixtures.Program));
 
     private sealed class Modules(ImmutableArray<HostInteropModuleImport> imports) : IJSHostModuleImportFinder
     {

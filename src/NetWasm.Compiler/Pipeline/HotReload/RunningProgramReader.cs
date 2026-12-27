@@ -48,7 +48,7 @@ internal sealed class RunningProgramReader(
             return Blocked(gone);
         }
         if (!_callables.Read(program, request, metadata).Holds(out var callables, out var uncallable)) return Blocked(uncallable);
-        return new RunningProgram(kept.Compile.Module, _numbers.Read(kept, request.Metadata, _identities.Create(request.Metadata)), kept.Plans.Layouts, kept.Facts.SlottedFunctions)
+        return new RunningProgram(kept.Compile.Module, kept.Facts.IdOf(kept.Compile.Module), _numbers.Read(kept, request.Metadata, _identities.Create(request.Metadata)), kept.Plans.Layouts, kept.Facts.SlottedFunctions)
         {
             RuntimeFeatures = kept.Facts.RuntimeFeatures,
             WholeModule = request.Options.HotReloadBase,

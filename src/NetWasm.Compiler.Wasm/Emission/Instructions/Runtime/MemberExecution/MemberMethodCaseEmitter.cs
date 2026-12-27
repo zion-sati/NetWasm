@@ -100,7 +100,7 @@ internal sealed class MemberMethodCaseEmitter(
 
         void EmitCase(MemberMethodExecutionPlan execution)
         {
-            MethodInstanceModel method = execution.Descriptor;
+            MethodInstanceModel method = execution.Callee;
             _argumentCounts.Check(
                 code,
                 argumentsLocal,
@@ -213,7 +213,7 @@ internal sealed class MemberMethodCaseEmitter(
                 code,
                 receiverLocal,
                 argumentsLocal,
-                execution.Descriptor,
+                execution.Callee,
                 dispatchCases[index].Target.Method,
                 dispatchCases[index].Target.ReceiverType),
             () => _exceptions.Emit(code, ManagedExceptionKind.InvalidCast, request.Instruction.Context.ManagedThrowFunction)));
@@ -236,8 +236,8 @@ internal sealed class MemberMethodCaseEmitter(
                 IsMethodInvocation: true), code, request.FunctionIndices);
         }
         var underlying = _nullableTypes.Resolve(resultType);
-        // A struct result goes to a box allocated (and rooted) before the call, a nullable one to the member result
-        // scratch; the method's return convention has the callee write it there or the caller store it after the call.
+        // A struct result goes to a box allocated (and rooted) before the call, a nullable one to the frame's storage for
+        // it; the method's return convention has the callee write it there or the caller store it after the call.
         var boxedResult = underlying is null && resultType.StackKind == CliValueKind.ValueType;
         int resultLocal = request.Local(0, CliValueKind.ManagedReference);
         if (boxedResult)
@@ -279,7 +279,7 @@ internal sealed class MemberMethodCaseEmitter(
         {
             _resultConventions.Create(method.Signature.ReturnSignatureType).Emit(code, writer =>
             {
-                if (underlying is not null) EmitMemberScratchAddress(request, writer);
+                if (underlying is not null) EmitMemberResultAddress(request, writer, resultType);
                 else _payloads.Emit(writer, resultLocal, resultType);
             }, new(request.Instruction.Context.StructResultLocals, request.Instruction.Context.VectorScratch), EmitCall);
         }
@@ -289,7 +289,7 @@ internal sealed class MemberMethodCaseEmitter(
         }
         if (underlying is not null)
         {
-            EmitMemberScratchAddress(request, code);
+            EmitMemberResultAddress(request, code, resultType);
             _nullableResults.Emit(request, code, underlying);
             return;
         }
@@ -313,6 +313,10 @@ internal sealed class MemberMethodCaseEmitter(
     private void EmitMemberScratchAddress(RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code) =>
         _valueFrames.Emit(code, request.Instruction.Context, MemberScratchOffset(request));
+
+    private void EmitMemberResultAddress(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, CliTypeIdentity type) =>
+        _valueFrames.Emit(code, request.Instruction.Context,
+            request.Instruction.Context.ValueLayout.FindMemberResult(request.Instruction.Instruction.Offset, type)!.Value);
 
     private static int MemberScratchOffset(RuntimeIntrinsicEmissionRequest request) =>
         request.Instruction.Context.ValueLayout.MemberScratchOffsets[request.Instruction.Instruction.Offset];

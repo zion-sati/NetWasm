@@ -434,15 +434,25 @@ public sealed class ValueFrameLayoutPlannerTests
         Assert.Empty(values.Requests);
     }
 
-    [Fact]
-    public void MemberScratchRejectsResultsThatWouldRequireManagedRoots()
+    // The collector reads a result's references, so each such type has one slot in the method, apart from the scratch and
+    // from the storage that instructions leave to each other.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANullableResultWithReferencesHasItsOwnSlot(bool isDynamicInvoke)
     {
         var fixture = new PlannerFixture();
-        var nullable = NullableType(CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true));
-        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, [8]));
+        var first = NullableType(CliTypeIdentity.Named(Assembly, "Test", "A", true));
+        var second = NullableType(CliTypeIdentity.Named(Assembly, "Test", "B", true));
+        var number = NullableType(CliTypeIdentity.Primitive("i8", CliValueKind.I8));
+        var values = new MemberValueLayouts(
+            new ValueLayout(first, 12, 4, [8]), new ValueLayout(second, 16, 8, [8]), new ValueLayout(number, 16, 8, []));
         var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
-            [I(19, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
+        [
+            I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker)),
+            I(7, CilOperation.Call, new CilOperand.MethodInstance(invoker)),
+        ]);
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
@@ -450,14 +460,14 @@ public sealed class ValueFrameLayoutPlannerTests
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
-        var error = Assert.Throws<CompilerException>(() => ThroughContract(planner).Create(
-            PlanningMethod(body), memberExecution: MemberExecutionReads.Of(MemberPlan(invoker, nullable))));
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(
+            isDynamicInvoke ? DelegatePlan(invoker, second, number, first) : MemberPlan(invoker, second, number, first)));
 
-        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-        Assert.Contains("managed references", error.Diagnostic.Message);
-        Assert.Equal(invoker.Definition.Name, error.Diagnostic.Method);
-        Assert.Equal(19, error.Diagnostic.IlOffset);
-        Assert.Equal([nullable], values.Requests);
+        Assert.Equal(new Dictionary<CliTypeIdentity, int> { [first] = 16, [second] = 32 }, frame.MemberResultOffsets);
+        Assert.Equal(new Dictionary<int, int> { [3] = 0, [7] = 0 }, frame.MemberScratchOffsets);
+        Assert.Equal(48, frame.Size);
+        Assert.Equal((16, 32, 0), (frame.FindMemberResult(3, first), frame.FindMemberResult(7, second), frame.FindMemberResult(7, number)));
+        Assert.Null(frame.FindMemberResult(9, number));
     }
 
     // The scratch also holds the Nullable<T> a nullable's own method runs on. Its references may be there: the box they came
@@ -475,7 +485,7 @@ public sealed class ValueFrameLayoutPlannerTests
         getter = getter with { Definition = getter.Definition with { IsStatic = isStatic }, DeclaringType = nullable };
         var plan = MemberPlan(invoker) with
         {
-            Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(getter.CanonicalName, new(getter, false, [])),
+            Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(getter.CanonicalName, new(getter, getter, false, [])),
         };
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
             [I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
@@ -503,7 +513,7 @@ public sealed class ValueFrameLayoutPlannerTests
         var getter = MemberMethod(0x06000080, CliTypeIdentity.FromStackKind(CliValueKind.I4));
         getter = getter with { Definition = getter.Definition with { IsStatic = false }, DeclaringType = nullable };
         var plan = MemberPlan(invoker, result);
-        plan = plan with { Methods = plan.Methods.Add("getter", new(getter, false, [])) };
+        plan = plan with { Methods = plan.Methods.Add("getter", new(getter, getter, false, [])) };
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
             [I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
         var planner = new ValueFrameLayoutPlanner(
@@ -544,18 +554,13 @@ public sealed class ValueFrameLayoutPlannerTests
         Assert.Empty(values.Requests);
     }
 
-    // DynamicInvoke's nullable results share one scratch like a member call's; its other results take none. A nullable
-    // result that would hold a managed reference is rejected: the scratch is reused across cases and holds no roots.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DelegateInvokeScratchHoldsOnlyRootFreeNullableResults(bool references)
+    // DynamicInvoke's nullable results share one scratch like a member call's; its other results take none.
+    [Fact]
+    public void DelegateInvokeScratchHoldsOnlyNullableResults()
     {
         var fixture = new PlannerFixture();
-        var nullable = NullableType(references
-            ? CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true)
-            : CliTypeIdentity.Primitive("i8", CliValueKind.I8));
-        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, references ? [8] : []));
+        var nullable = NullableType(CliTypeIdentity.Primitive("i8", CliValueKind.I8));
+        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, []));
         var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
             [I(19, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
@@ -565,27 +570,14 @@ public sealed class ValueFrameLayoutPlannerTests
             EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
-        var plan = DelegatePlan(invoker, nullable, GenericPair(), fixture.ValueType,
-            CliTypeIdentity.Primitive("i4", CliValueKind.I4));
 
-        if (references)
-        {
-            var error = Assert.Throws<CompilerException>(() => ThroughContract(planner).Create(
-                PlanningMethod(body), memberExecution: MemberExecutionReads.Of(plan)));
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(
+            DelegatePlan(invoker, nullable, GenericPair(), fixture.ValueType, CliTypeIdentity.Primitive("i4", CliValueKind.I4))));
 
-            Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-            Assert.Equal("DynamicInvoke nullable result scratch cannot contain managed references.", error.Diagnostic.Message);
-            Assert.Equal(invoker.Definition.Name, error.Diagnostic.Method);
-            Assert.Equal(19, error.Diagnostic.IlOffset);
-        }
-        else
-        {
-            var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(plan));
-
-            Assert.Equal(19, Assert.Single(frame.MemberScratchOffsets).Key);
-            Assert.Equal(16, frame.Size);
-            Assert.Empty(frame.TemporaryOffsets);
-        }
+        Assert.Equal(19, Assert.Single(frame.MemberScratchOffsets).Key);
+        Assert.Equal(16, frame.Size);
+        Assert.Empty(frame.TemporaryOffsets);
+        Assert.Empty(frame.MemberResultOffsets);
         Assert.Equal([nullable], values.Requests);
     }
 
@@ -624,7 +616,7 @@ public sealed class ValueFrameLayoutPlannerTests
     private static MemberExecutionPlan MemberPlan(MethodInstanceModel invoker, params CliTypeIdentity[] results) =>
         new(results.Select((type, index) => MemberMethod(0x06000080 + index, type))
                 .ToImmutableDictionary(method => method.CanonicalName,
-                    method => new MemberMethodExecutionPlan(method, false, [])),
+                    method => new MemberMethodExecutionPlan(method, method, false, [])),
             ImmutableDictionary<string, FieldInstanceModel>.Empty, null)
         {
             MethodInvokers = [invoker.Definition.Key],

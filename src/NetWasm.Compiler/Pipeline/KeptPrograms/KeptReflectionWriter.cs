@@ -66,6 +66,7 @@ internal sealed class KeptReflectionWriter : IKeptProgramPartWriter
         writer.Pairs(plan.Methods, writer.String, method =>
         {
             writer.Method(method.Descriptor);
+            writer.Method(method.Callee);
             writer.Bool(method.RequiresDispatch);
             writer.Targets(method.Targets);
         });

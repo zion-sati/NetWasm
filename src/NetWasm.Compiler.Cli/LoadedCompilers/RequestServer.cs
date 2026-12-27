@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using System.IO;
+using System.Text.Json;
+using NetWasm.Compiler.LoadedCompilers;
+
+namespace NetWasm.Compiler.Cli.LoadedCompilers;
+
+internal sealed class RequestServer(IRequestReader requests, IMessageWriter writer, IServedCompileRunner compiles, IEditDropper edits) : IRequestServer
+{
+    // A client says what it wants at once, and takes the answer as it comes.
+    private static readonly TimeSpan Silence = TimeSpan.FromSeconds(5);
+    // An edit that analyzers still look at is kept or dropped once they are done. A build keeps its edit at once.
+    private static readonly TimeSpan Verdict = TimeSpan.FromMinutes(2);
+
+    private readonly IRequestReader _requests = requests ?? throw new ArgumentNullException(nameof(requests));
+    private readonly IMessageWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    private readonly IServedCompileRunner _compiles = compiles ?? throw new ArgumentNullException(nameof(compiles));
+    private readonly IEditDropper _edits = edits ?? throw new ArgumentNullException(nameof(edits));
+
+    public bool Serve(Stream client, LoadedCompilerStart start, LoadedCompilerVersions versions)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(versions);
+        if (_requests.Read(client, Silence) is not { } request) return true;
+        // A client that is gone has nothing compiled for it.
+        if (!Answer(client, new(LoadedCompilerAnswerKind.Accepted))) return true;
+        if (request is not { Protocol: LoadedCompilerRequest.CurrentProtocol, Kind: LoadedCompilerRequestKind.Compile } || request.Versions != versions)
+        {
+            Answer(client, new(LoadedCompilerAnswerKind.Ending));
+            return false;
+        }
+        if (_compiles.Run(start, request) is not { } lines)
+        {
+            Answer(client, new(LoadedCompilerAnswerKind.NotServed));
+            return true;
+        }
+        // Without a word the page may not have it, and the next patch has to start from what the page has.
+        if (!Answer(client, new(LoadedCompilerAnswerKind.Compiled) { Lines = lines }) || _requests.Read(client, Verdict)?.Kind != LoadedCompilerRequestKind.Keep)
+            _edits.Drop();
+        return true;
+    }
+
+    private bool Answer(Stream client, LoadedCompilerAnswer answer) =>
+        _writer.Write(client, JsonSerializer.SerializeToUtf8Bytes(answer, LoadedCompilerJsonContext.Default.LoadedCompilerAnswer), Silence);
+}

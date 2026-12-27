@@ -62,7 +62,7 @@ internal sealed class MethodSpecializerFactory(
         var stackEffects = new StackEffectResolver(calledMethods);
         var slotTypes = new SlotDeclaredTypeReader(new ArgumentTypeReader());
         var declaredRanges = new DeclaredValueRanges(methods, fields, typeDefinitions, slotTypes);
-        var stackConsumers = new StackValueConsumerFinder(stackEffects);
+        var stackConsumers = new StackValueConsumerFinder(new StackValueTakerFinder(stackEffects));
         var calleeBodies = new CalleeMethodBodyReader(methodBodies);
         var firstArgumentReads = new FirstArgumentReadDetector(calleeBodies);
         var effectFreeLoads = new EffectFreeLoadFinder(fields, typeRepository, new PreciseStaticConstructorClassifier(methods));
@@ -213,7 +213,8 @@ internal sealed class MethodSpecializerFactory(
                 new GenericCreationCallClassifier(calledMethods, symbols),
                 new GenericCreationArgumentReader(),
                 new GenericInstanceConstructorResolver(symbols, typeDefinitions, methods, methodInstances, constraints)),
-            new StringConstructorRewriter(calledMethods, types, methods, methodInstances, symbols),
+            new StringConstructorRewriter(
+                calledMethods, new StringCreationMethodResolver(types, methods, methodInstances, symbols), symbols),
             new CreateSpanCallRewriter(
                 calledMethods,
                 new ReadOnlySpanDataResolver(new CreateSpanTargetReader(), typeDefinitions),

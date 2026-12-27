@@ -82,14 +82,6 @@ public sealed class MemberExecutionPlannerComposedTests
         f.Delegates.UnionWith([delegateType, openDelegate]);
         var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [Scalar]);
         f.NullableTypes.Add(nullable, Scalar);
-        var nullableReference = CliTypeIdentity.GenericInstantiation(
-            Type("NullableReference`1", true),
-            [Type("Reference")]);
-        f.NullableTypes.Add(nullableReference, Type("Reference"));
-        var nullableValue = CliTypeIdentity.GenericInstantiation(
-            Type("NullableValue`1", true),
-            [Type("Value", valueType: true)]);
-        f.NullableTypes.Add(nullableValue, Type("Value", valueType: true));
         var ordinary = f.Method(2, "Other", delegateType);
         var staticInvoke = f.Method(3, "Invoke", delegateType, isStatic: true);
         var openInvoke = f.Method(4, "Invoke", openDelegate);
@@ -99,16 +91,6 @@ public sealed class MemberExecutionPlannerComposedTests
             "Invoke",
             delegateType,
             parameters: [CliTypeIdentity.FromStackKind(CliValueKind.Void)]);
-        var nullableReferenceResult = f.Method(
-            7,
-            "Invoke",
-            delegateType,
-            result: nullableReference);
-        var nullableValueResult = f.Method(
-            8,
-            "Invoke",
-            delegateType,
-            result: nullableValue);
         var malformedByReferenceParameter = f.Method(
             9,
             "Invoke",
@@ -129,8 +111,6 @@ public sealed class MemberExecutionPlannerComposedTests
                 openInvoke,
                 nullableArgument,
                 unsupportedParameter,
-                nullableReferenceResult,
-                nullableValueResult,
                 malformedByReferenceParameter,
             ],
             []);
@@ -233,15 +213,14 @@ public sealed class MemberExecutionPlannerComposedTests
         var d = f.DemandClassifier();
         Assert.Throws<ArgumentNullException>(() => new MemberExecutionDemandClassifier(null!));
         Assert.Throws<ArgumentNullException>(() => d.Classify(null!));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(null!, f, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, null!, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, null!, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, null!, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, null!, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, f, null!));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(null!, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, null!, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, null!, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, null!, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, null!, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, null!, f, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, null!, f));
+        Assert.Throws<ArgumentNullException>(() => MemberExecutionPlannerFactory.Create(d, f, f, f, f, f, f, null!));
         var planner = f.MemberPlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));
@@ -369,7 +348,7 @@ public sealed class MemberExecutionPlannerComposedTests
         var execute = f.Demand(1, RuntimeIntrinsic.MemberExecuteMethod);
         var read = f.Demand(2, RuntimeIntrinsic.MemberReadField);
         var delegateOwner = Type("Callback");
-        f.Delegates.Add(delegateOwner);
+        f.RegisterDelegate(delegateOwner);
         var refStruct = Type("RefStruct", valueType: true);
         f.Definitions[refStruct] = f.RegisterType("Fixture.RefStruct") with { IsByRefLike = true };
         var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [Scalar]);
@@ -387,21 +366,18 @@ public sealed class MemberExecutionPlannerComposedTests
         var literalField = constant with { Definition = constant.Definition with { IsLiteral = true } };
         var refStructField = Field(2, Scalar, refStruct);
         var nullableField = Field(3, Scalar, nullable);
-        // An open owner, and constructors of an open type, of string and of an array, which the interpreter cannot run.
+        // An open owner, and constructors of an open type and of an array, which the interpreter cannot run.
         var open = CliTypeIdentity.GenericInstantiation(Type("Box`1"), [CliTypeIdentity.GenericParameter(false, 0)]);
         var openMethod = f.Method(12, "Get", open);
         var voidResult = CliTypeIdentity.FromStackKind(CliValueKind.Void);
         var openConstructor = f.Method(13, ".ctor", open, voidResult);
-        var stringConstructor = f.Method(14, ".ctor",
-            CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false), voidResult,
-            parameters: [Scalar]);
-        var arrayConstructor = f.Method(15, ".ctor", CliTypeIdentity.Array(Scalar, 2), voidResult,
+        var arrayConstructor = f.Method(14, ".ctor", CliTypeIdentity.Array(Scalar, 2), voidResult,
             parameters: [Scalar, Scalar]);
         var target = f.UnsupportedSupport(member: true);
 
         var plan = f.MemberPlanner().Plan([execute, read],
             [abstractNonVirtual, refStructMethod, delegateInvoke, unsupportedParameter, refStructParameter,
-                typeInitializer, openMethod, openConstructor, stringConstructor, arrayConstructor],
+                typeInitializer, openMethod, openConstructor, arrayConstructor],
             [literalField, refStructField, nullableField]);
 
         Assert.Empty(plan.Methods);

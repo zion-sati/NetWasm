@@ -77,7 +77,7 @@ public sealed class RunningRegistrationPlannerTests
         return (int)(RuntimeImportSymbol)arguments[0]!;
     });
 
-    private static RunningProgram Running(string[]? types = null, (StaticDataKey Key, int Address)[]? data = null) => new([], new()
+    private static RunningProgram Running(string[]? types = null, (StaticDataKey Key, int Address)[]? data = null) => new([], "running", new()
     {
         Types = (types ?? []).ToImmutableDictionary(static type => type, static _ => new TypeNumber(1, 1)),
         StaticData = (data ?? []).ToImmutableDictionary(static piece => piece.Key, static piece => new StaticDataPlacement(piece.Address, 8)),

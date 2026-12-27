@@ -655,6 +655,11 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
 
     public override bool Equals(object? obj) => Equals(obj as CliTypeIdentity);
 
+    // One type can have several identities, as an enum's with its storage and without, so == compares as Equals does.
+    public static bool operator ==(CliTypeIdentity? left, CliTypeIdentity? right) => left is null ? right is null : left.Equals(right);
+
+    public static bool operator !=(CliTypeIdentity? left, CliTypeIdentity? right) => !(left == right);
+
     public override int GetHashCode() => _hashCode;
 
     public override string ToString() => CanonicalName;

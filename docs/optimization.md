@@ -74,10 +74,9 @@ not yet, or only in part:
 
 | Query | Levels | What happens |
 | --- | --- | --- |
-| `Select(...).ToArray()` over an array | `Os`, `Oz` | Runs as a loop, with about four times the instructions of `O3` |
-| An iterator method with a `yield return` inside a `lock`, or a `foreach` over a collection class such as `List<T>` | All | Allocates its iterator and calls it for each element |
-| A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it | `Os`, `Oz` | The same |
-| An iterator method with a `yield return` inside a `using` or a `try` | All | Runs without its iterator, but still goes through the iterator's states for each element, with about five to ten times the instructions of a loop written by hand |
+| `Take(count)`, unless `count` is a constant and the level is `O1` to `O3` | All | Allocates its iterators and calls them for each element |
+| A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it, as one with a `lock` or a `foreach` over a `List<T>` does | `Os`, `Oz` | Allocates its iterator and calls it for each element |
+| An iterator method with a `yield return` inside a `using`, a `lock` or a `try` | All | Runs without its iterator, but still goes through the iterator's states for each element, with about five to ten times the instructions of a loop written by hand |
 
 ## Similar functions
 
@@ -85,7 +84,7 @@ NetWasm compiles generic code separately for each type, so a program can hold
 many functions that do the same and differ only in constants, such as a type's
 size, and in the functions they call. At `Os` and `Oz` they share one body: each
 copy becomes a short function that passes its constants to the shared body, and
-the shared body calls a copy's own functions through a table.
+the shared body calls a copy's own functions through the module's function table.
 
 Functions are merged when there are at least four copies and the module gets at
 least 1,024 bytes smaller. Below that, merging makes the module a little smaller

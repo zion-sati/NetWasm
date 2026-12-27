@@ -150,7 +150,7 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
         FieldInstanceModel? field = null) => new(
             method is null ? ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty
                 : ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(method.CanonicalName,
-                    new(method, dispatch, targets.IsDefault ? [] : targets)),
+                    new(method, method, dispatch, targets.IsDefault ? [] : targets)),
             field is null ? ImmutableDictionary<string, FieldInstanceModel>.Empty
                 : ImmutableDictionary<string, FieldInstanceModel>.Empty.Add(field.CanonicalName, field),
             Method(

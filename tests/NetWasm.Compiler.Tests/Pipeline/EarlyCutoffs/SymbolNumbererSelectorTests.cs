@@ -14,7 +14,7 @@ public sealed class SymbolNumbererSelectorTests
 {
     private readonly FullCompileSymbolNumberer _full = new(SymbolNumberingFixtures.Debugged(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty));
     private readonly AppendingSymbolNumberer _appending = new(
-        SymbolNumberingFixtures.Debugged(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty), new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier());
+        SymbolNumberingFixtures.Debugged(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty), new ChangedSymbolNamesFactory(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier());
 
     // Only a build with room for edits goes on from its own symbols.
     [Fact]

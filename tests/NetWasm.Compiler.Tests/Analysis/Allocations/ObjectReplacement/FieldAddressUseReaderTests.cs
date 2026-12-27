@@ -16,13 +16,14 @@ public sealed class FieldAddressUseReaderTests
     private static readonly FieldInstanceModel X = Of(Point, PointKey, 5, Int32);
     private static readonly FieldInstanceModel Nested = Of(Point, PointKey, 6, Inner);
     private static readonly FieldInstanceModel Deep = Of(Inner, new(Assembly, 0x02000003), 7, Int64);
-    private readonly KeptAddresses _kept = new();
+    private readonly Calls _calls = new();
 
     private static FieldInstanceModel Of(CliTypeIdentity owner, EntityKey key, int token, CliTypeIdentity type) =>
         new(new FieldDefinitionModel(new(Assembly, 0x04000000 + token), key, "F" + token, type.StackKind, false) { SignatureType = type }, owner, type);
 
-    private FieldAddressUseReader Reader() => new(new StackValueConsumerFinder(new StackEffectResolver(new OperandMethodResolver())),
-        new AccessedFieldReader(new Fields()), new OperandMethodResolver(), _kept, new FakeTypes());
+    private FieldAddressUseReader Reader() => new(new StackValueTakerFinder(new StackEffectResolver(new OperandMethodResolver())),
+        new AccessedFieldReader(new Fields()),
+        new PartAccessDecider(new AccessedFieldReader(new Fields()), new FakeTypes(), new OperandMethodResolver(), new ArgumentTypeReader()), _calls);
 
     // What takes the address of a Point field pushed at 1.
     private int? Read(Func<CilBuilder, CilBuilder> use) =>
@@ -30,8 +31,8 @@ public sealed class FieldAddressUseReaderTests
 
     private static CilOperand.TypeIdentity Type(CliTypeIdentity type) => new CilOperand.TypeIdentity(type);
 
-    private static CilOperand.MethodInstance Called(CliTypeIdentity owner, bool isStatic = false, params CliTypeIdentity[] parameters) =>
-        new CilOperand.MethodInstance(Method(9, "Run", isStatic, owner, parameters));
+    private static CilOperand.MethodInstance Called(CliTypeIdentity owner, params CliTypeIdentity[] parameters) =>
+        new(Method(9, "Run", isStatic: false, owner, parameters));
 
     [Fact]
     public void ReadsWritesAndClearsOfTheValueTakeIt()
@@ -62,34 +63,43 @@ public sealed class FieldAddressUseReaderTests
         Assert.Null(Read(code => code.Access(CilOperation.LoadFieldAddress, Deep).Op(CilOperation.InitializeObject, Type(Int64))));
     }
 
-    [Fact]
-    public void AMethodOfTheStructTakesItUnlessItMayKeepIt()
+    // As its receiver, also a nested field's method's, or as an argument by reference.
+    [Theory]
+    [InlineData(CilOperation.Call)]
+    [InlineData(CilOperation.CallVirtual)]
+    public void ACallThatBorrowsItTakesIt(CilOperation operation)
     {
-        CilBuilder Call(CilBuilder code) => code.Op(CilOperation.LoadInt32, 1).Op(CilOperation.Call, Called(Point, false, Int32));
+        CilBuilder Own(CilBuilder code) => code.Op(CilOperation.LoadInt32, 1).Op(operation, Called(Point, Int32));
+        int? Passed(CliTypeIdentity parameter) => Reader().Read(Facts(Body(new CilBuilder().Load(1).Load(0)
+            .Access(CilOperation.LoadFieldAddress, First).Op(operation, Called(Pair, parameter)).Return())), 2, Point);
+        _calls.Borrowing = true;
 
-        Assert.Equal(3, Read(Call));
+        Assert.Equal(3, Read(Own));
+        Assert.Equal(0, _calls.Asked);
+        Assert.Equal(3, Read(code => code.Access(CilOperation.LoadFieldAddress, Nested).Op(operation, Called(Inner))));
+        Assert.Equal(3, Passed(CliTypeIdentity.ManagedByReference(Point)));
+        Assert.Equal(1, _calls.Asked);
+        // Another type's method, and a parameter that refers to another type, read past it.
+        Assert.Null(Read(code => code.Op(operation, Called(Inner))));
+        Assert.Null(Passed(CliTypeIdentity.ManagedByReference(Int64)));
 
-        _kept.Receiver = true;
-        Assert.Null(Read(Call));
+        _calls.Borrowing = false;
+        Assert.Null(Read(Own));
     }
 
     public static TheoryData<string> OtherUses() =>
     [
-        "another type's method", "static method", "virtual call", "unresolved call", "read as another type", "another type's field",
-        "stored", "dup", "volatile", "constrained", "left for the next block",
+        "read as another type", "another type's field", "stored", "stored in an object", "dup", "volatile", "constrained", "left for the next block",
     ];
 
     [Theory]
     [MemberData(nameof(OtherUses))]
     public void AnythingElseMayKeepIt(string use) => Assert.Null(Read(code => use switch
     {
-        "another type's method" => code.Op(CilOperation.Call, Called(Inner)),
-        "static method" => code.Op(CilOperation.Call, Called(Point, true, Int32)),
-        "virtual call" => code.Op(CilOperation.CallVirtual, Called(Point)),
-        "unresolved call" => code.Op(CilOperation.Call),
         "read as another type" => code.Op(CilOperation.LoadObject, Type(Int64)).Op(CilOperation.Pop),
         "another type's field" => code.Access(CilOperation.LoadField, Deep).Op(CilOperation.Pop),
         "stored" => code.Local(CilOperation.StoreLocal, 2),
+        "stored in an object" => code.Access(CilOperation.StoreField, X),
         "dup" => code.Op(CilOperation.Duplicate).Op(CilOperation.Pop).Op(CilOperation.Pop),
         "volatile" => code.Op(CilOperation.Volatile).Access(CilOperation.LoadField, X).Op(CilOperation.Pop),
         "constrained" => code.Op(CilOperation.Constrained, Type(Point)).Op(CilOperation.Call, Called(Point)),
@@ -103,11 +113,17 @@ public sealed class FieldAddressUseReaderTests
         Assert.Throws<ArgumentNullException>(() => Reader().Read(Facts(Body(new CilBuilder().Return())), 0, null!));
     }
 
-    private sealed class KeptAddresses : ICalleeKeptAddressReader
+    private sealed class Calls : IBorrowingCallClassifier
     {
-        public bool Receiver { get; set; }
+        public bool Borrowing { get; set; }
 
-        public bool Keeps(MethodInstanceModel callee, int argument) => argument == 0 ? Receiver : throw new InvalidOperationException();
+        public int? Asked { get; private set; }
+
+        public bool Borrows(CilInstruction call, int argument)
+        {
+            Asked = argument;
+            return Borrowing;
+        }
     }
 
     private sealed class Fields : IFieldRepository

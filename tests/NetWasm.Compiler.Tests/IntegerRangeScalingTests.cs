@@ -57,7 +57,7 @@ public sealed class IntegerRangeScalingTests(ITestOutputHelper output)
         {
             var runner = new CountedRunner(new RangeBlockRunner(
                 new RangeInstructionStepper(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance,
-                    new RangeCalculator(), new IdentityOperandReader(), new ComparisonTestReader()),
+                    new RangeCalculator(), new IdentityOperandReader(), new ComparisonTestReader(), NoSlotSums.Instance),
                 new BranchNarrower()));
             var (graph, offsets) = Nest(depth);
             _ = new IntegerRangeAnalysis(new RangeSlotPlanner(new UntrackedSlotFinder()), new BlockWalker(),

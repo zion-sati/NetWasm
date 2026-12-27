@@ -366,16 +366,20 @@ public sealed class CompileCliCommandTests
         var console = new LinesConsole();
         var restarts = new RestartReporter(console);
 
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, files, lists, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, files, lists, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, files, lists, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, files, lists, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, files, lists, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!, lists, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, null!, builds, restarts, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, builds, restarts, null!));
-        Assert.Throws<ArgumentNullException>("restarts", () => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, builds, null!, console));
-        Assert.Throws<ArgumentNullException>("builds", () => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, files, lists, null!, restarts, console));
+        var places = new CompileFilePlacer();
+        Assert.Throws<ArgumentNullException>("places", () => new CompileRequestReader(null!, entryPoints, overrides, modes, files, lists, builds, console));
+        Assert.Throws<ArgumentNullException>("entryPoints", () => new CompileRequestReader(places, null!, overrides, modes, files, lists, builds, console));
+        Assert.Throws<ArgumentNullException>("optimizationOverrides", () => new CompileRequestReader(places, entryPoints, null!, modes, files, lists, builds, console));
+        Assert.Throws<ArgumentNullException>("optimizationModes", () => new CompileRequestReader(places, entryPoints, overrides, null!, files, lists, builds, console));
+        Assert.Throws<ArgumentNullException>("files", () => new CompileRequestReader(places, entryPoints, overrides, modes, null!, lists, builds, console));
+        Assert.Throws<ArgumentNullException>("callReplacements", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, null!, builds, console));
+        Assert.Throws<ArgumentNullException>("builds", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, null!, console));
+        Assert.Throws<ArgumentNullException>("console", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, null!));
+        var requests = new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, console);
+        Assert.Throws<ArgumentNullException>("requests", () => new CompileCliCommand(null!, sessions, artifacts, restarts));
+        Assert.Throws<ArgumentNullException>("sessions", () => new CompileCliCommand(requests, null!, artifacts, restarts));
+        Assert.Throws<ArgumentNullException>("artifacts", () => new CompileCliCommand(requests, sessions, null!, restarts));
+        Assert.Throws<ArgumentNullException>("restarts", () => new CompileCliCommand(requests, sessions, artifacts, null!));
     }
 
     [Fact]
@@ -451,6 +455,22 @@ public sealed class CompileCliCommandTests
         Assert.Equal(expected, harness.Sessions.Options!.HotReloadBase);
     }
 
+    // The module that may stay is the last build's. All that is kept of the compile goes by the build's assembly.
+    [Fact]
+    public void AnEditIsReadAndWrittenInItsOwnFolder()
+    {
+        const string edit = "0123456789abcdef0123456789abcdef";
+        var harness = new Harness(new ManagedEntryPoint("App.Program", "Main", 0x06000001, AsyncMain), files: new("app.wasm.hot-reload.json", """{"program":"App","build":"b2","module":"b0"}"""));
+
+        harness.Run("obj/App.dll", "-out:app.wasm", "-loadpatch+", "-editfolder:edits", $"-edit:{edit}");
+
+        var options = harness.Sessions.Options!;
+        var assembly = Path.Combine("edits", edit, "App.dll");
+        Assert.Equal(("obj/App.dll", assembly, "b0"), (options.EntryAssemblyPath, options.EntryAssemblyImagePath, options.HotReloadBase));
+        Assert.Equal([assembly], harness.EntryPoints.Reads);
+        Assert.Equal(Path.Combine("edits", edit, "app.wasm"), harness.Artifacts.Request!.CoreModulePath);
+    }
+
     [Fact]
     public void NoModuleMayStayWhereNoneIsKnown()
     {
@@ -486,9 +506,10 @@ public sealed class CompileCliCommandTests
             EntryPoints = new RecordingEntryPointReader(entryPoint);
             Sessions = new RecordingSessionFactory(compilation ?? CliTestData.Compilation());
             Command = new CompileCliCommand(
-                Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(),
-                new ManagedOptimizationModeResolver(), files ?? new Files("none", ""), new CallReplacementListReader(),
-                new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files ?? new Files("app.wasm.hot-reload.json", "")), new RestartReporter(Console), Console);
+                new CompileRequestReader(new EditFilePlacer(new CompileFilePlacer()), EntryPoints, new ManagedCompilerOptimizationOverridesParser(), new ManagedOptimizationModeResolver(),
+                    files ?? new Files("none", ""), new CallReplacementListReader(),
+                    new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files ?? new Files("app.wasm.hot-reload.json", "")), Console),
+                Sessions, Artifacts, new RestartReporter(Console));
         }
 
         public RecordingEntryPointReader EntryPoints { get; }

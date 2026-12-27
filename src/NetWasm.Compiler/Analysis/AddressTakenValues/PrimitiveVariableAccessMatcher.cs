@@ -24,10 +24,10 @@ internal sealed class PrimitiveVariableAccessMatcher : IAddressedVariableAccessM
             !(access.Operand switch
             {
                 CilOperand.TypeIdentity { Value: var type } =>
-                    Matches(PrimitiveStorageWidths.Of(type), width, access.Operation),
+                    Matches(type, variable, access.Operation),
                 CilOperand.FieldInstance { Value: var field } =>
                     field.DeclaringType.Equals(variable) &&
-                    Matches(PrimitiveStorageWidths.Of(field.FieldType), width, access.Operation),
+                    Matches(field.FieldType, variable, access.Operation),
                 _ => false,
             }))
         {
@@ -40,19 +40,12 @@ internal sealed class PrimitiveVariableAccessMatcher : IAddressedVariableAccessM
         return Zero(width) is { } zero ? new WholeVariableAccess(zero) : null;
     }
 
-    // A load or initobj reads or clears as its type's own width and signedness. A store writes its type's bytes
-    // whatever their signedness: CIL has no stind.u1 or stind.u2, so a byte's, bool's or char's store through an
-    // address names i1 or i2, and its folded store converts to the variable's own type.
-    private static bool Matches(string? access, string width, CilOperation operation) =>
-        access == width ||
-        operation is CilOperation.StoreObject or CilOperation.StoreField && access is not null && Bytes(access) == Bytes(width);
-
-    private static string Bytes(string width) => width switch
-    {
-        "u1" or "i1" => "1",
-        "u2" or "i2" => "2",
-        _ => width,
-    };
+    // A load or initobj reads or clears as its type's own width and signedness. A folded store converts to the variable's
+    // own type. The variable is a primitive, so only a primitive's bytes are the same.
+    private static bool Matches(CliTypeIdentity access, CliTypeIdentity variable, CilOperation operation) =>
+        PrimitiveStorageWidths.Of(access) == PrimitiveStorageWidths.Of(variable) ||
+        operation is CilOperation.StoreObject or CilOperation.StoreField &&
+            PrimitiveStorageWidths.StoredBytesOf(access) == PrimitiveStorageWidths.StoredBytesOf(variable);
 
     private static (CilOperation Operation, CilOperand Operand)? Zero(string width) => width switch
     {

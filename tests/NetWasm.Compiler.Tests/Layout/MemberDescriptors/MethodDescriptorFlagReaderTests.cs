@@ -59,7 +59,7 @@ public sealed class MethodDescriptorFlagReaderTests
             MemberExecution = MemberExecutionPlan.Empty with
             {
                 Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty
-                    .Add(method.CanonicalName, new(method, RequiresDispatch: false, [])),
+                    .Add(method.CanonicalName, new(method, method, RequiresDispatch: false, [])),
             },
         };
 

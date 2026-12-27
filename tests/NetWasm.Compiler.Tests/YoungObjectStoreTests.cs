@@ -173,10 +173,10 @@ public sealed class YoungObjectStoreTests
                 DelegateBindings = [new ManagedDelegateBinding(new ManagedMethodIdentity(Run.CanonicalName),
                     new ManagedMethodIdentity(Box.CanonicalName), Run, Box, [], value)],
             },
-            "descriptor" => program with { MemberExecution = Members(new MemberMethodExecutionPlan(Box, false, [])) },
+            "descriptor" => program with { MemberExecution = Members(new MemberMethodExecutionPlan(Box, Box, false, [])) },
             "target" => program with
             {
-                MemberExecution = Members(new MemberMethodExecutionPlan(Run, true, [new DispatchTargetModel(BoxType, Box)])),
+                MemberExecution = Members(new MemberMethodExecutionPlan(Run, Run, true, [new DispatchTargetModel(BoxType, Box)])),
             },
             _ => program with
             {

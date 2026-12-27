@@ -18,19 +18,21 @@ internal static class MemberExecutionPlannerFactory
         IMethodInstanceResolver methodInstances,
         ISymbolFormatter symbols,
         INullableTypeResolver nullableTypes,
-        ITypeDefinitionResolver typeDefinitions,
-        IFieldRepository fields)
+        ITypeDefinitionResolver typeDefinitions)
     {
         var structs = new SupportedStructChecker(nullableTypes, typeDefinitions);
         var parameters = new SupportedParameterChecker(structs, nullableTypes);
         var owners = new SupportedOwnerChecker(structs);
-        var results = new SupportedResultChecker(
-            parameters, nullableTypes, new ReferenceFreeStructChecker(typeDefinitions, fields));
         return new(
             demands,
+            new MemberCalleeResolver(
+                nullableTypes,
+                new StringCreationMethodResolver(typeFinder, methods, methodInstances, symbols),
+                new NullableCreationMethodResolver(typeDefinitions, methods, methodInstances, symbols)),
             new MemberMethodSupportChecker(
-                delegateTypes, parameters, new ConstructibleTypeChecker(structs, typeDefinitions),
-                new SupportedReceiverChecker(owners, parameters, nullableTypes), results),
+                new ConcreteDelegateTypeRecognizer(delegateTypes, typeDefinitions), parameters,
+                new ConstructibleTypeChecker(structs, typeDefinitions),
+                new SupportedReceiverChecker(owners, parameters, nullableTypes)),
             new MemberFieldSupportChecker(owners, parameters),
             new DelegateInvokeSupportChecker(delegateTypes, nullableTypes),
             new MemberSupportTargetResolver(typeFinder, methods, methodInstances, symbols));

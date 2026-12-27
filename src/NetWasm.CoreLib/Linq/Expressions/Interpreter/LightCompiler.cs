@@ -671,8 +671,9 @@ namespace System.Linq.Expressions.Interpreter
                 CompileOperatorCall(expression, expression.Method, expression.IsLifted, expression.Left, expression.Right);
                 return;
             }
-            if (expression.Left.Type != expression.Right.Type ||
-                !ExpressionValidation.IsSupportedInterpreterValue(expression.Left.Type))
+            // Operands of two types are two references, or a nullable and a null constant.
+            if (!ExpressionValidation.IsSupportedInterpreterValue(expression.Left.Type) ||
+                !ExpressionValidation.IsSupportedInterpreterValue(expression.Right.Type))
             {
                 throw Unsupported();
             }

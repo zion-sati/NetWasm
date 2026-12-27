@@ -9,8 +9,6 @@ namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 
 public sealed class WasmFunctionTypeReader : IWasmFunctionTypeReader
 {
-    private const byte TableKind = 1;
-
     public WasmFunctionTypes Read(byte[] coreModule)
     {
         ArgumentNullException.ThrowIfNull(coreModule);
@@ -19,8 +17,7 @@ public sealed class WasmFunctionTypeReader : IWasmFunctionTypeReader
         return new(
             [.. imported.Select(import => parsed.Imports[import].Type), .. parsed.Functions],
             imported.Count,
-            [.. parsed.Types.Select(type => ParameterCount(coreModule, type))],
-            (uint)(parsed.ImportsOfKind[TableKind].Count + parsed.Tables.Count));
+            [.. parsed.Types.Select(type => ParameterCount(coreModule, type))]);
     }
 
     private static int ParameterCount(byte[] coreModule, WasmMergeRange type)

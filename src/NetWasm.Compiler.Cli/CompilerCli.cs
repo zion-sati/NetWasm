@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Cli.Artifacts;
+using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.CallReplacements;
@@ -84,7 +85,10 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddLogging(logging => logging
             .AddProvider(new NwcConsoleLoggerProvider(console))
             .AddFilter<NwcConsoleLoggerProvider>(NwcConsoleLoggerProvider.Shows));
-        services.AddSingleton<ICompilerCliCommand, CompileCliCommand>();
+        services.AddSingleton<ICompileFilePlacer>(static _ => new EditFilePlacer(new CompileFilePlacer()));
+        services.AddSingleton<ICompileRequestReader, CompileRequestReader>();
+        services.AddSingleton<CompileCliCommand>();
+        services.AddLoadedCompilers();
         services.AddSingleton<ICompilerCliCommand, ComponentizeCliCommand>();
         services.AddSingleton<INwcCompilerSessionFactory, NwcCompilerSessionFactory>();
         services.AddSingleton<IManagedEntryPointReader, ManagedEntryPointReader>();

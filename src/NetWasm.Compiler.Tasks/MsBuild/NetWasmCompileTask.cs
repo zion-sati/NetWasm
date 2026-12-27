@@ -120,6 +120,12 @@ public sealed class NetWasmCompileTask : ToolTask
     // Leave the module as it was and write what a program that starts from it needs beside it, where the edit allows.
     public bool LoadPatch { get; set; }
 
+    /// <summary>The file that names the project's loaded compiler, which does the compile where it can; empty for a build that uses none.</summary>
+    public string? LoadedCompilerNotePath { get; set; }
+
+    /// <summary>The file the development server keeps while it runs: a loaded compiler ends with that server.</summary>
+    public string? LoadedCompilerServerPath { get; set; }
+
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
     // Vector operations whose results may depend on the hardware use relaxed SIMD.
@@ -388,6 +394,11 @@ public sealed class NetWasmCompileTask : ToolTask
         if (LoadPatch)
         {
             builder.AppendSwitch("-loadpatch+");
+        }
+        if (LoadedCompilerServerPath is { Length: > 0 })
+        {
+            builder.AppendSwitchIfNotNull("-loadedcompiler:", LoadedCompilerNotePath);
+            builder.AppendSwitchIfNotNull("-loadedcompilerserver:", LoadedCompilerServerPath);
         }
         if (CodeSplitting)
         {

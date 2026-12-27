@@ -15,6 +15,9 @@ public sealed class PartAccessDeciderTests
     private static readonly CliTypeIdentity SegmentType = Fields.GetField(CilOperands.FieldKey(Segment)).SignatureType;
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity UInt32 = CliTypeIdentity.Primitive("u4", CliValueKind.I4);
+    private static readonly CliTypeIdentity Bool = CliTypeIdentity.Primitive("bool", CliValueKind.I4);
+    private static readonly CliTypeIdentity SByte = CliTypeIdentity.Primitive("i1", CliValueKind.I4);
+    private static readonly CliTypeIdentity Char = CliTypeIdentity.Primitive("char", CliValueKind.I4);
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);
     private static readonly CliTypeIdentity Text = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference);
 
@@ -85,6 +88,9 @@ public sealed class PartAccessDeciderTests
         ["the part cleared as another struct"] = (CilOperation.InitializeObject, Type(BuilderType), SegmentType, false),
         ["the part copied as another struct"] = (CilOperation.CopyObject, Type(BuilderType), SegmentType, false),
         ["an integer as one of the same width"] = (CilOperation.StoreObject, Type(UInt32), Int32, true),
+        ["a bool written as stind.i1 does"] = (CilOperation.StoreObject, Type(SByte), Bool, true),
+        ["a bool written as a char"] = (CilOperation.StoreObject, Type(Char), Bool, false),
+        ["a bool read with a sign"] = (CilOperation.LoadObject, Type(SByte), Bool, false),
         ["an integer as a wider one"] = (CilOperation.StoreObject, Type(Int64), Int32, false),
         ["an integer as a struct"] = (CilOperation.StoreObject, Type(BuilderType), Int32, false),
         ["a reference as another class"] =
@@ -93,6 +99,7 @@ public sealed class PartAccessDeciderTests
         ["an integer as a reference"] = (CilOperation.StoreObject, Type(Text), Int32, false),
         ["the part's address passed as it is"] = (CilOperation.Call, Taking(BuilderType), BuilderType, true),
         ["the part's address passed as another struct's"] = (CilOperation.Call, Taking(SegmentType), BuilderType, false),
+        ["the part's address passed to a method of another object"] = (CilOperation.CallVirtual, Taking(SegmentType), BuilderType, false),
         ["the part's address passed as a pointer"] = (CilOperation.Call, Taking(null), BuilderType, false),
         ["another instruction"] = (CilOperation.Pop, new CilOperand.None(), BuilderType, true),
     };

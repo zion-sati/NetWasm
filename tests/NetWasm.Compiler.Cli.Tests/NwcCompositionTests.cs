@@ -12,8 +12,8 @@ public sealed class NwcCompositionTests
     [Fact]
     public void EveryTargetHasAnEntryPointKind()
     {
-        Assert.Equal(Enum.GetValues<NwcTarget>().Order(), CompileCliCommand.EntryPointKinds.Keys.Order());
-        Assert.Equal(CompilerEntryPointKind.RawFunction, CompileCliCommand.EntryPointKinds[NwcTarget.Function]);
+        Assert.Equal(Enum.GetValues<NwcTarget>().Order(), CompileRequestReader.EntryPointKinds.Keys.Order());
+        Assert.Equal(CompilerEntryPointKind.RawFunction, CompileRequestReader.EntryPointKinds[NwcTarget.Function]);
     }
 
     [Fact]

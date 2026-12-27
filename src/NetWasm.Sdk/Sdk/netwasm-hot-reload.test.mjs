@@ -45,7 +45,19 @@ const patch = number => module(
   section(10, 1, 6, 0, 0x41, number, 0x24, 0, 0x0b));
 
 const last = instance => instance.exports.last.value;
-const quiet = () => new Promise(resolve => setTimeout(resolve, 20));
+// What a page has other threads do. Everything else it does is done within a few turns of the event loop.
+let atWork = 0;
+const counted = work => async (...parameters) => {
+  atWork++;
+  try { return await work(...parameters); } finally { atWork--; }
+};
+// Waits until the pages have nothing left to do, however slow the machine is.
+const quiet = async () => {
+  for (let turns = 0; turns < 50; turns++) {
+    await new Promise(resolve => setImmediate(resolve));
+    if (atWork > 0) turns = 0;
+  }
+};
 
 // A development server's site and the pages and workers that show it, joined as those of one origin are.
 class Site {
@@ -78,17 +90,26 @@ class Site {
 
   run(globals) {
     const site = this;
-    const page = { lines: [], errors: [], reloads: 0, reasons: [], hears: {} };
+    const page = { lines: [], errors: [], reloads: 0, reasons: [], hears: {}, held: [] };
     // The module replaces functions of its own WebAssembly object.
     page.wasm = Object.create(WebAssembly, {
       Instance: { value: WebAssembly.Instance, writable: true },
-      instantiate: { value: WebAssembly.instantiate, writable: true },
+      compile: { value: counted(WebAssembly.compile), writable: true },
+      // A page's program runs as long as the page: the module holds it weakly, and most tests drop it.
+      instantiate: { value: counted(async (...parameters) => {
+        const started = await WebAssembly.instantiate(...parameters);
+        page.held.push(started);
+        return started;
+      }), writable: true },
       instantiateStreaming: { value: async (source, imports) => WebAssembly.instantiate(await (await source).arrayBuffer(), imports), writable: true },
     });
     page.context = {
       moduleAddress__: `${folder}netwasm.hot-reload.mjs`, WebAssembly: page.wasm, TextDecoder, URL, AbortController,
       performance: { now: () => 0, timeOrigin: site.time - 1 },
-      crypto: webcrypto,
+      crypto: {
+        randomUUID: () => webcrypto.randomUUID(),
+        subtle: { digest: counted((...parameters) => webcrypto.subtle.digest(...parameters)) },
+      },
       console: { info: line => page.lines.push(line), error: line => page.errors.push(line) },
       Date: { now: () => site.time },
       setTimeout: (done, time) => { site.time += time; site.onWait?.(); setImmediate(done); },

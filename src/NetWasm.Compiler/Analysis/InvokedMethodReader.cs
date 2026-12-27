@@ -13,7 +13,7 @@ internal sealed class InvokedMethodReader : IInvokedMethodReader
         foreach (var binding in program.DelegateBindings) yield return binding.Target;
         foreach (var plan in program.MemberExecution.Methods.Values)
         {
-            yield return plan.Descriptor;
+            yield return plan.Callee;
             foreach (var target in plan.Targets) yield return target.Method;
         }
         if (program.MemberExecution.DelegateInvocation is { } invocation)

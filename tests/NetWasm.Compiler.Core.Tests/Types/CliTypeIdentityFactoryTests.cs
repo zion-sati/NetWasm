@@ -34,6 +34,25 @@ public sealed class CliTypeIdentityFactoryTests
         { "StringComparison", CliValueKind.I4, true },
     };
 
+    // An enum read from its definition carries its storage, one named by a signature may not.
+    [Fact]
+    public void TheIdentitiesOfOneTypeAreEqualByOperatorToo()
+    {
+        var named = CliTypeIdentity.Named(new("fixture"), "Fixture", "Choice", isValueType: true);
+        var stored = named.WithStackStorageType(CliTypeIdentity.Primitive("u1", CliValueKind.I4));
+        var other = CliTypeIdentity.Named(new("fixture"), "Fixture", "Else", isValueType: true);
+        CliTypeIdentity? none = null;
+
+        Assert.NotSame(named, stored);
+        Assert.True(named == stored);
+        Assert.False(named != stored);
+        Assert.False(named == other);
+        Assert.True(named != other);
+        Assert.True(none == null);
+        Assert.False(none == named);
+        Assert.True(named != none);
+    }
+
     [Theory]
     [MemberData(nameof(PrimitiveFacades))]
     public void NamedCanonicalizesCliPrimitiveFacades(

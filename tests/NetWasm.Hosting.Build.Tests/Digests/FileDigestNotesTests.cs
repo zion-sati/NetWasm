@@ -127,9 +127,9 @@ public sealed class FileDigestNotesTests
         var (module, notes) = (Path.Combine(directory.Path, "App.wasm"), Path.Combine(directory.Path, "digests.json"));
         string Build()
         {
-            var reader = FileDigestReaderFactory.Create(() => notes);
+            var (reader, keeper) = RememberedFileDigestsFactory.Create(() => notes);
             var digest = reader.Read(module);
-            reader.Keep();
+            keeper.Keep();
             return digest;
         }
         File.WriteAllText(module, "one");

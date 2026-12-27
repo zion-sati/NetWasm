@@ -201,7 +201,8 @@ public sealed class JSHostModuleImportCompilationTests
                 """), "EntryPoint", "Run", WasmTarget.Wasm32) with
             { UseJavaScriptExportBoundary = true, Optimization = FinalWasmOptimization.O0 };
 
-            var edited = NetWasmCompiler.Compile(options with { IntermediateOutputPath = obj, CompiledUnits = true });
+            // Comparing whole programs' imports takes over nothing from the last compile, which the report is about.
+            var edited = NetWasmCompiler.Compile(options with { IntermediateOutputPath = obj, CompiledUnits = true }, laneVerifiesImportParity: false);
 
             Assert.Equal(module, Assert.Single(edited.InteropManifest.ModuleImports).Module);
             Assert.Equal(JsonSerializer.Serialize(NetWasmCompiler.Compile(options).InteropManifest), JsonSerializer.Serialize(edited.InteropManifest));

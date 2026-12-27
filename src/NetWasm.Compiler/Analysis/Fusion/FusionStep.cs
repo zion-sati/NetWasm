@@ -12,35 +12,31 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion;
 
-// Inlines the calls the body's new objects are passed to, however deep the calls those bring, and replaces the objects by
-// their fields. The rounds run again after each step, since the inlined bodies expose calls, constants and accessors of
-// their own. A fusion that gains nothing, or grows the body too much, is dropped whole.
+// Inlines the calls the body's new objects are passed to and replaces the objects by their fields. One that goes can have
+// been all that hid the calls on another, as the iterator of Take hides those on its source's, so what it leaves is finished
+// and planned again. A fusion that gains nothing, or grows the body too much, is dropped whole.
 internal sealed class FusionStep(
-    IInliningRounds rounds,
     IInliningRounds exposing,
+    IInliningRounds settling,
     IReplaceableConstructionReader constructions,
-    IFusionPlanner planner,
-    IPlannedCallWriter calls,
-    IManagedMethodInliner inliner,
+    IPassedObjectInliner passed,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     INonEscapingAllocationReplacer objects,
     IFusionGainDecider gains,
     IFusedBodyFinisher finisher) : IFusionStep
 {
-    private readonly IInliningRounds _rounds = rounds ?? throw new ArgumentNullException(nameof(rounds));
     private readonly IInliningRounds _exposing = exposing ?? throw new ArgumentNullException(nameof(exposing));
+    private readonly IInliningRounds _settling = settling ?? throw new ArgumentNullException(nameof(settling));
     private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
-    private readonly IFusionPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
-    private readonly IPlannedCallWriter _calls = calls ?? throw new ArgumentNullException(nameof(calls));
-    private readonly IManagedMethodInliner _inliner = inliner ?? throw new ArgumentNullException(nameof(inliner));
+    private readonly IPassedObjectInliner _passed = passed ?? throw new ArgumentNullException(nameof(passed));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly INonEscapingAllocationReplacer _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IFusionGainDecider _gains = gains ?? throw new ArgumentNullException(nameof(gains));
     private readonly IFusedBodyFinisher _finisher = finisher ?? throw new ArgumentNullException(nameof(finisher));
 
-    // How deep the calls an object is passed to may nest.
+    // How deep the calls an object is passed to may nest, all the plans of a fusion together.
     internal const int MaximumDepth = 8;
 
     public FusionAttempt Fuse(MethodInstanceModel method, CilMethodBody body, int maximumInstructions)
@@ -51,31 +47,30 @@ internal sealed class FusionStep(
         // The common case costs one look at the instructions.
         if (!body.Instructions.Any(instruction => _constructions.Read(instruction) is not null)) return default;
         var exposed = _exposing.Inline(Validated(method, body));
-        var plan = _planner.Plan(method, exposed, maximumInstructions);
-        if (plan.Calls.IsEmpty && ReferenceEquals(exposed, body)) return default;
+        var (fused, broughtIn, depth) = _passed.Inline(method, exposed, maximumInstructions, MaximumDepth);
+        if (fused is null) return new(null, broughtIn);
+        if (depth == 0 && ReferenceEquals(exposed, body)) return default;
 
         // What the rules show can be enough by itself, as when the last call an object was passed to is inlined by them.
-        var before = plan.Calls.IsEmpty ? body : exposed;
-        var fused = exposed;
-        var broughtIn = 0;
-        for (var depth = 0; depth < MaximumDepth && !plan.Calls.IsEmpty; depth++)
+        var unfused = _objects.Rewrite(depth == 0 ? body : exposed);
+        while (true)
         {
-            broughtIn = Math.Max(broughtIn, plan.Instructions);
-            var direct = _calls.Write(fused, plan.Calls);
-            var inlined = _inliner.Inline(method, direct, Validated(method, direct).ControlFlow.InstructionEntryStacks,
-                planned: plan.Calls.Select(call => direct.Instructions[call.Call].Offset).ToImmutableHashSet());
-            if (ReferenceEquals(inlined, direct)) return new(null, broughtIn);
-            fused = _exposing.Inline(Validated(method, _rounds.Inline(Validated(method, inlined))));
-            plan = _planner.Plan(method, fused, maximumInstructions);
-        }
-        var replaced = _objects.Rewrite(fused);
-        var unfused = _objects.Rewrite(before);
-        if (!_gains.Gains(unfused, replaced)) return new(null, broughtIn);
+            var replaced = _objects.Rewrite(fused);
+            var gained = _gains.Gains(unfused, replaced);
+            if (!gained && (depth == MaximumDepth || ReferenceEquals(replaced, fused))) return new(null, broughtIn);
 
-        // A struct the object held, as the enumerator of its source, is a local only now, and its methods inline like any
-        // other local's. So is a reference it held: what the method knows of the source, the object's calls on it know.
-        // What its last calls stored in it, as Dispose does, nothing reads any more.
-        return new(_finisher.Finish(_exposing.Inline(Validated(method, _rounds.Inline(Validated(method, replaced)))), broughtIn, unfused), broughtIn);
+            // A struct the object held, as the enumerator of its source, is a local only now, and its methods inline like any
+            // other local's. So is a reference it held: what the method knows of the source, the object's calls on it know.
+            // What its last calls stored in it, as Dispose does, nothing reads any more.
+            var settled = _settling.Inline(Validated(method, replaced));
+            var finished = _finisher.Finish(settled, broughtIn, unfused);
+            if (gained) return new(finished, broughtIn);
+            var next = _passed.Inline(method, _settling.Inline(Validated(method, finished ?? settled)), maximumInstructions, MaximumDepth - depth);
+            broughtIn = Math.Max(broughtIn, next.BroughtIn);
+            if (next.Depth == 0 || next.Body is null) return new(null, broughtIn);
+            fused = next.Body;
+            depth += next.Depth;
+        }
     }
 
     private ManagedMethodBody Validated(MethodInstanceModel method, CilMethodBody body) =>

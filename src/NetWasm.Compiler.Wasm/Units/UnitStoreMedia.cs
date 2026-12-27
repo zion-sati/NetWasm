@@ -230,17 +230,18 @@ internal sealed class FileUnitKeptCompileInvalidator(IUnitFileDeleter files) : I
 /// compile it is of (<see cref="UnitCompileStamp"/>). The facts are removed first and written last, so a compile that is stopped
 /// midway leaves none; the stamps tell files apart that the disk kept in another order, or that two compiles wrote at once.
 /// </summary>
-internal sealed class FileUnitKeptCompileCommitter(IUnitKeptCompileInvalidator facts, IUnitFileWriter files, IUnitFileDeleter deleter) : IUnitKeptCompileCommitter
+internal sealed class FileUnitKeptCompileCommitter(IUnitKeptCompileInvalidator facts, IUnitFileWriter files, IUnitFileDeleter deleter, IUnitFolderCreator folders) : IUnitKeptCompileCommitter
 {
     private readonly IUnitKeptCompileInvalidator _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private readonly IUnitFileWriter _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly IUnitFileDeleter _deleter = deleter ?? throw new ArgumentNullException(nameof(deleter));
+    private readonly IUnitFolderCreator _folders = folders ?? throw new ArgumentNullException(nameof(folders));
 
     public void Commit(string location, UnitKeptCompile kept)
     {
         ArgumentException.ThrowIfNullOrEmpty(location);
         ArgumentNullException.ThrowIfNull(kept);
-        System.IO.Directory.CreateDirectory(UnitStoreFiles.Directory(location));
+        _folders.Create(location);
         _facts.Invalidate(location);
         Write(UnitStoreFiles.ModulePath(location), kept, stream => stream.Write(kept.Module));
         Write(UnitStoreFiles.FunctionIndicesPath(location), kept, stream => stream.Write(kept.FunctionIndices));
@@ -974,17 +975,17 @@ internal sealed class FileUnitInputsLoader(IUnitStampedFileReader files) : IUnit
     }
 }
 
-internal sealed class FileUnitInputsCommitter(IUnitFileWriter files) : IUnitInputsCommitter
+internal sealed class FileUnitInputsCommitter(IUnitFileWriter files, IUnitFolderCreator folders) : IUnitInputsCommitter
 {
     private readonly IUnitFileWriter _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly IUnitFolderCreator _folders = folders ?? throw new ArgumentNullException(nameof(folders));
 
     public void Commit(string location, UnitKeptInputs inputs, string report)
     {
         ArgumentException.ThrowIfNullOrEmpty(location);
         ArgumentNullException.ThrowIfNull(inputs);
-        var directory = UnitStoreFiles.Directory(location);
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "last-inputs.txt"), report);
+        _folders.Create(location);
+        File.WriteAllText(Path.Combine(UnitStoreFiles.Directory(location), "last-inputs.txt"), report);
         // Written aside and moved into place, so a reader never sees a partial file.
         _files.Write(UnitStoreFiles.InputsPath(location), stream =>
         {

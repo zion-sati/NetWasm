@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Cli.Tests;
 
@@ -131,6 +134,22 @@ public sealed class NwcCompilerSessionTests
 
         Assert.IsType<NwcCompilerSession>(standard);
         Assert.IsType<NwcCompilerSession>(selected);
+    }
+
+    // The loaded compiler's: it leaves a full compile, and so a program nothing is kept of, to the nwc that asked.
+    [Fact]
+    public void TheCompilerOfServedEditsStopsWhereAFullCompileWouldStart()
+    {
+        using var assets = TestAssets.Create();
+        var guard = new ProjectFilesGuard(new IdleCondition(TimeSpan.MaxValue, TimeProvider.System));
+        var compile = new ServedCompile(guard, null, new());
+        using var session = new ServedCompilerSessionFactory(new RecordingConsole(), compile).Create(null);
+
+        Assert.Throws<FullCompileNeededException>(() => session.Compile(
+            new CompilerOptions(assets.Application, [assets.Library, assets.CoreLib], "NetWasm.Fixtures.Application.EntryPoint", "Run", [], WasmTarget.Wasm32)));
+
+        Assert.Throws<ArgumentNullException>("console", () => new ServedCompilerSessionFactory(null!, compile));
+        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompilerSessionFactory(new RecordingConsole(), null!));
     }
 
     [Fact]

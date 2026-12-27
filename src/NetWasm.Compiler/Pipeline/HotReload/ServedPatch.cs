@@ -9,6 +9,9 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 /// </summary>
 internal sealed record ServedPatch(PatchLedger Ledger)
 {
+    // The build the edit makes (HotReloadBuild.Id).
+    public required string Id { get; init; }
+
     public PatchContent? Content { get; init; }
 
     public string? RestartReason { get; init; }

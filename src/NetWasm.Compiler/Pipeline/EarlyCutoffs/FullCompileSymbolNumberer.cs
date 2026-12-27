@@ -43,7 +43,7 @@ internal sealed class FullCompileSymbolNumberer(IStackTraceSourceLocationReader 
             var found = table.LocationSymbols.TryGetValue(id, out var symbolsOf);
             locations[new(method, null, new(ProgramNumberKind.TracedMethod, id))] = new(found, symbolsOf);
         }
-        return new EarlyCutoffStackTraces(table.Symbols, locations.ToImmutable());
+        return new EarlyCutoffStackTraces(locations.ToImmutable()) { Symbols = table.Symbols };
     }
 
     private static CutoffFinding<EarlyCutoffStackTraces> Changed() =>

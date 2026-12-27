@@ -7,5 +7,5 @@ namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 
 public interface IWasmSharedFunctionSlotPlanner
 {
-    WasmSharedFunctionSlots Plan(IReadOnlyList<WasmSharedFunction> functions);
+    WasmSharedFunctionSlots Plan(IReadOnlyList<WasmSharedFunction> functions, uint firstSlot);
 }

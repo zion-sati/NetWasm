@@ -287,7 +287,7 @@ public sealed class MemberDescriptorDataBuilderTests
             MemberExecution = new MemberExecutionPlan(
                 ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(
                     executable.CanonicalName,
-                    new(executable, RequiresDispatch: false, [])),
+                    new(executable, executable, RequiresDispatch: false, [])),
                 ImmutableDictionary<string, FieldInstanceModel>.Empty,
                 UnsupportedTarget: null),
         };

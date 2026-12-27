@@ -117,7 +117,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         var fieldContainers = new FieldContainers(declaringTypes, slotTypes);
         var fieldLoadEffects = new FieldLoadEffectsFactory(calledMethods, new PureAddressCallClassifier(pureCalls, intrinsics), marks, fields, fieldStorage,
             new FieldStorePlaceFinder(declaringTypes, new AddressedTypeReader(fields, slotTypes), new NonFallthroughEntryFinder(),
-                new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
+                new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(calledMethods)))),
             staticInitializers, slotTypes, new AddressTakenVariableFinder());
         var handlerInstructions = new HandlerInstructionFinder();
         var writtenSlots = new WrittenSlotFinder();
@@ -356,7 +356,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled)),
             new ConditionalStoreMerger(fields, settings.ConditionalStoreMerging == ConditionalStoreMergingPolicy.SameFieldArms),
             FieldLoadReuserFactory.Create(graphBuilder, fieldLoadEffects, new FieldLoadKeyReader(fieldContainers, fieldStorage), fields,
-                new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
+                new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(calledMethods)))),
                 new ExceptionalFlowFinder(),
                 settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
             new QuotientReuser(graphBuilder, stackValidator, new Quotients.QuotientCandidateReader(),
@@ -367,18 +367,27 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry),
             emptyFinallies,
             new FinallyCloner(settings.FinallyCloningBudget, new RuntimeAsync.RuntimeAsyncInterruptedDropClassifier()),
-            new TemporaryForwardingStructLocalScalarReplacer(
-                new StructTemporaryForwarder(new StructTemporaryFinder(new LocalUseReader(), graphBuilder, stackValidator),
-                    settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
-                new ViewRetypingStructLocalScalarReplacer(
-                    new StructViewLocalRetyper(graphBuilder, stackValidator, new StackValueOriginAnalysis(), intrinsics,
-                        new StructViewLocalFinder(new StructViewUseReader(intrinsics), new PlainStructSizes(typeDefinitions, fields)),
+            new HandlerRemovingStructLocalScalarReplacer(
+                new TemporaryForwardingStructLocalScalarReplacer(
+                    new StructTemporaryForwarder(new StructTemporaryFinder(new LocalUseReader(), graphBuilder, stackValidator),
                         settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
-                    new NullableUnboxSplitter(new NullableUnboxExpander(nullableTypes, structShapes),
-                        new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
-                            structShapes, fields, nullableTypes, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
-                            new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
-                            settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals)))),
+                    new ViewRetypingStructLocalScalarReplacer(
+                        new StructViewLocalRetyper(graphBuilder, stackValidator, new StackValueOriginAnalysis(), intrinsics,
+                            new StructViewLocalFinder(new StructViewUseReader(intrinsics), new PlainStructSizes(typeDefinitions, fields)),
+                            settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
+                        new NullableUnboxSplitter(new NullableUnboxExpander(nullableTypes, structShapes),
+                            new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
+                                structShapes, fields, nullableTypes, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
+                                new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
+                                settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals)))),
+                new MethodSpecializer(
+                [
+                    // A field cleared through its address is a store once it is a local's.
+                    addressFolder,
+                    new Allocations.UnreachedStoreRewriter(graphBuilder, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
+                    new StateThreading.Entries.QuietHandlerRemover(new StateThreading.Entries.QuietHandlerFinder(quiet)),
+                    emptyFinallies,
+                ])),
             objects,
             new WalkLoopUnroller(new CountedWalkFinder(calledMethods), vectorLoopMethods, new IntegerFoldFinder(new AddressTakenVariableFinder()), settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new ConstantTripLoopUnroller(settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
@@ -417,7 +426,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                         new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
                     .. settings.LocalStateThreadingGrowth is { } growth
                         ? [StateThreading.LocalStateThreaderFactory.Create(graphBuilder, dominance, calledMethods, growth,
-                            new StateThreading.HandledLocalFinder(new StateThreading.HandlerCodeReader()))]
+                            new StateThreading.HandledLocalFinder(new StateThreading.HandlerCodeReader()), new StateThreading.NoCountingStores())]
                         : Array.Empty<IMethodRewriteRule>(),
                     new RepeatedTestRewriter(graphBuilder, stackValidator, new BlockTestReader(new BranchOrderReader()), new TestImplication(),
                         writtenSlots, new AddressTakenVariableFinder()),

@@ -21,7 +21,7 @@ internal sealed class RangeStateJoiner : IRangeStateJoiner
                 Merge(value.Range, next.Stack[index].Range, IntegerRange.Of(kinds[index]), widening, thresholds),
                 value.Slot == next.Stack[index].Slot ? value.Slot : -1))
             .ToImmutableList();
-        return new(slots, stack);
+        return new(slots, stack) { Sums = previous.Sums.Common(next.Sums) };
     }
 
     // The union of two ranges; widening sends each bound that grew to the

@@ -18,7 +18,7 @@ public sealed class ObjectArgumentUseReaderTests
     private readonly Parts _parts = new();
 
     private ObjectArgumentUseReader Reader() => new(_parts, new NonFallthroughEntryFinder(), _parts,
-        new StackValueConsumerFinder(new StackEffectResolver(new OperandMethodResolver())), _parts);
+        new StackValueTakerFinder(new StackEffectResolver(new OperandMethodResolver())), _parts);
 
     private ImmutableArray<ObjectArgumentUse> Read(CilBuilder code, int argument = 0)
     {
@@ -105,13 +105,13 @@ public sealed class ObjectArgumentUseReaderTests
     public void EveryArgumentIsRequired()
     {
         var entries = new NonFallthroughEntryFinder();
-        var consumers = new StackValueConsumerFinder(new StackEffectResolver(new OperandMethodResolver()));
+        var takers = new StackValueTakerFinder(new StackEffectResolver(new OperandMethodResolver()));
 
-        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(null!, entries, _parts, consumers, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, null!, _parts, consumers, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, entries, null!, consumers, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(null!, entries, _parts, takers, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, null!, _parts, takers, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, entries, null!, takers, _parts));
         Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, entries, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, entries, _parts, consumers, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectArgumentUseReader(_parts, entries, _parts, takers, null!));
         Assert.Throws<ArgumentNullException>(() => Reader().Read(null!, 0, Pair));
         Assert.Throws<ArgumentNullException>(() => Reader().Read(Next, 0, null!));
     }

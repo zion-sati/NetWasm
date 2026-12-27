@@ -56,8 +56,9 @@ internal interface IValueFrameReferenceMapPlanner
 }
 
 // Maps every frame storage a byref can address, since a callee publishes only
-// the byref, not what it addresses: locals, arguments, filter captures and the
-// temporaries newobj constructs value types in. A slot a filter captures lives
+// the byref, not what it addresses: locals, arguments, filter captures, the
+// temporaries newobj constructs value types in and the nullables a member
+// execution's methods return. A slot a filter captures lives
 // in its capture, which every load and store of it uses, so the map covers it
 // there and no safepoint publishes it. An aggregate split into lane locals keeps
 // its own publication as well, since its current value can be in the lanes; its
@@ -99,6 +100,7 @@ internal sealed class ValueFrameReferenceMapPlanner(
         // newobj zeroes its temporary only when it runs, after earlier safepoints.
         foreach (var (instruction, type) in layout.ConstructedValueTypes)
             Add(layout.TemporaryOffsets[instruction], type, clear: true);
+        foreach (var (type, offset) in layout.MemberResultOffsets) Add(offset, type, clear: true);
         if (bits.Count == 0) return ValueFrameReferenceMap.Empty;
         var words = new ulong[bits.Max / 64 + 1];
         foreach (var bit in bits) words[bit / 64] |= 1UL << (bit % 64);

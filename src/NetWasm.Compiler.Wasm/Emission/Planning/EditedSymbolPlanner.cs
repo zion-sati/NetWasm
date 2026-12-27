@@ -15,7 +15,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Planning;
 /// </summary>
 internal sealed class EditedSymbolPlanner : IEditedSymbolPlanner
 {
-    public EditedMethodSymbols Plan(EditedMethodSymbols held, ImmutableArray<WasmSourceLocation> locations, List<string?> names)
+    public EditedMethodSymbols Plan(EditedMethodSymbols held, ImmutableArray<WasmSourceLocation> locations, ISymbolNames names)
     {
         ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(names);
@@ -33,12 +33,8 @@ internal sealed class EditedSymbolPlanner : IEditedSymbolPlanner
             {
                 if (!byName.TryGetValue(name, out id))
                 {
-                    if (!free.TryDequeue(out id))
-                    {
-                        id = names.Count;
-                        names.Add(null);
-                    }
-                    names[id] = name;
+                    if (free.TryDequeue(out id)) names[id] = name;
+                    else id = names.Add(name);
                     byName.Add(name, id);
                 }
                 used.Add(id);

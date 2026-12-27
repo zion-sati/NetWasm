@@ -1974,11 +1974,37 @@
     <Delete Files="$(NetWasmSiteMap).request" />
   </Target>
 
-  <!-- A C# file that is newer than this changed after the compiler read it, and what this build makes lacks the change. -->
+  <!-- What the C# compiler is about to read. A file in it that is newer than the list changed after the compiler read it, and
+       what this build makes lacks the change. The compiler writes its assembly after that, so by their times nothing is left to
+       compile: without the assembly there is. Not for a file that is newer than the assembly, which is compiled anyway. -->
   <Target Name="_NetWasmNoteCompile" BeforeTargets="CoreCompile"
           Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
-    <WriteLinesToFile File="$(NetWasmSiteMap).compiling" Lines="$(MSBuildProjectFullPath)" Overwrite="true" />
+    <ItemGroup>
+      <_NetWasmCompileNote Remove="@(_NetWasmCompileNote)" />
+      <_NetWasmCompileNote Include="$(NetWasmSiteMap).compiling" Condition="Exists('$(NetWasmSiteMap).compiling')" />
+      <_NetWasmCompiledSource Remove="@(_NetWasmCompiledSource)" />
+      <_NetWasmCompiledSource Include="@(Compile->'%(FullPath)');@(AdditionalFiles->'%(FullPath)');@(EmbeddedResource->'%(FullPath)')" />
+      <_NetWasmCompiledSource Remove="@(_NetWasmCompiledSource)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Directory)', '(^|[\\/])(bin|obj)[\\/]'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_NetWasmCompileNoted>@(_NetWasmCompileNote->'%(ModifiedTime)')</_NetWasmCompileNoted>
+      <_NetWasmCompileEnded>@(IntermediateAssembly->'%(ModifiedTime)')</_NetWasmCompileEnded>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_NetWasmCompileNoted)' != ''">
+      <_NetWasmLateSource Remove="@(_NetWasmLateSource)" />
+      <_NetWasmLateSource Include="@(_NetWasmCompiledSource)"
+                          Condition="$([System.String]::CompareOrdinal('%(_NetWasmCompiledSource.ModifiedTime)', '$(_NetWasmCompileNoted)')) &gt; 0 AND $([System.String]::CompareOrdinal('%(_NetWasmCompiledSource.ModifiedTime)', '$(_NetWasmCompileEnded)')) &lt;= 0" />
+    </ItemGroup>
+    <Delete Files="@(IntermediateAssembly)" Condition="'@(_NetWasmLateSource)' != ''" />
+    <WriteLinesToFile File="$(NetWasmSiteMap).compiling" Lines="@(_NetWasmCompiledSource)" Overwrite="true" />
   </Target>
+
+  <!-- A project that references this one is told where that list is. -->
+  <ItemDefinitionGroup Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true'">
+    <TargetPathWithTargetPlatformMoniker>
+      <NetWasmCompileNote>$(NetWasmSiteMap).compiling</NetWasmCompileNote>
+    </TargetPathWithTargetPlatformMoniker>
+  </ItemDefinitionGroup>
 
   <!-- A module may lack edits only while the SDK's own server serves it to this dotnet watch: it holds each request that needs
        the module whole until a build has made it so. A project's own server, and a worker's place in another project's page,
@@ -1991,6 +2017,11 @@
                                     SiteMapPath="$(NetWasmSiteMap)">
       <Output TaskParameter="Serves" PropertyName="_NetWasmSiteTakesLoadPatches" />
     </NetWasmFindLoadPatchServerTask>
+    <!-- A compiler that stays between the edits ends with that server, which keeps this file while it runs.
+         None on Windows, where it has not been tried yet, and none for a build that writes the compiler's diagnostics. -->
+    <PropertyGroup Condition="'$(NetWasmLoadedCompiler)' == 'true' AND !$([MSBuild]::IsOSPlatform('Windows')) AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true' AND '$(NetWasmDiagnosticTracePath)' == '' AND '$(NetWasmDiagnosticLogPath)' == ''">
+      <_NetWasmLoadedCompilerServer>$(NetWasmSiteMap).server.json</_NetWasmLoadedCompilerServer>
+    </PropertyGroup>
   </Target>
 
   <Target Name="_NetWasmResolveSiteLayout">
@@ -2069,9 +2100,9 @@
       <_NetWasmSiteSource Include="%(ResolvedFileToPublish.NativeLibraries)" />
       <!-- dotnet watch builds for a change here that the C# compiler sees, not for another file of the page. -->
       <_NetWasmSiteSource Include="$(MSBuildProjectFullPath)" />
-      <_NetWasmCompiledSource Remove="@(_NetWasmCompiledSource)" />
-      <_NetWasmCompiledSource Include="@(Compile->'%(FullPath)')" />
-      <_NetWasmCompiledSource Remove="@(_NetWasmCompiledSource)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Directory)', '(^|[\\/])(bin|obj)[\\/]'))" />
+      <_NetWasmSiteCompileNote Remove="@(_NetWasmSiteCompileNote)" />
+      <_NetWasmSiteCompileNote Include="$(NetWasmSiteMap).compiling" />
+      <_NetWasmSiteCompileNote Include="@(_ResolvedProjectReferencePaths->'%(NetWasmCompileNote)')" />
     </ItemGroup>
     <NetWasmWriteHotReloadSiteTask Condition="'$(_NetWasmHotReloadSite)' == 'true'"
                                    Files="@(ResolvedFileToPublish)"
@@ -2149,7 +2180,7 @@
     </ItemGroup>
     <!-- Written by every build: a page's source that is newer than its list changed after the build. -->
     <WriteLinesToFile Condition="'$(_NetWasmWatched)' == 'true'"
-                      File="$(NetWasmSiteMap).compiled" Lines="@(_NetWasmCompiledSource)" Overwrite="true" />
+                      File="$(NetWasmSiteMap).compiled" Lines="@(_NetWasmSiteCompileNote)" Overwrite="true" />
     <WriteLinesToFile Condition="'$(_NetWasmWatched)' == 'true'"
                       File="$(NetWasmSiteMap).sources" Lines="@(_NetWasmSiteSource)" Overwrite="true" />
     <NetWasmWriteSiteMapTask Files="@(_NetWasmSiteMapFile)" OutputPath="$(NetWasmSiteMap)" />
@@ -2206,7 +2237,7 @@
           Condition="'$(NetWasmGuestFramework)' == 'true'">
     <Delete Files="$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmExecutionDescriptorPath);$(NetWasmExecutionRequestPath);$(NetWasmExecutionResultPath);$(NetWasmLocalLauncherBuildPath)" />
     <RemoveDir Directories="$(NetWasmDeploymentRoot);$(NetWasmComponentJavaScriptDirectory);$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/site;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/hot-reload" />
-    <Delete Files="$(NetWasmSiteMap);$(NetWasmSiteMap).sources;$(NetWasmSiteMap).compiled;$(NetWasmSiteMap).compiling;$(NetWasmSiteMap).request;$(NetWasmSiteMap).whole" />
+    <Delete Files="$(NetWasmSiteMap);$(NetWasmSiteMap).sources;$(NetWasmSiteMap).compiled;$(NetWasmSiteMap).compiling;$(NetWasmSiteMap).asked;$(NetWasmSiteMap).request;$(NetWasmSiteMap).whole" />
     <Delete Files="$(NetWasmOutputPath).patch.wasm;$(NetWasmOutputPath).load.wasm;$(NetWasmOutputPath).hot-reload.json" />
   </Target>
 </Project>

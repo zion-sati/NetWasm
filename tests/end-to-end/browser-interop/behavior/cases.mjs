@@ -412,7 +412,8 @@ export const cases = {
   "a request ends at HttpClient's timeout": async (app, tools) => {
     if (app.timeOutRequest === undefined) return withoutHttp;
     const id = `id=${crypto.getRandomValues(new Uint32Array(2)).join("-")}`;
-    tools.equal(await app.timeOutRequest(`${tools.server}hang?${id}`, `${tools.server}ended?${id}`), "TimeoutException ended", "the request");
+    tools.equal(await app.timeOutRequest(`${tools.server}hang?${id}`, `${tools.server}reached?${id}`, `${tools.server}ended?${id}`),
+      "TimeoutException ended", "the request");
   },
   "a request that fails is an HttpRequestException": async (app, tools) => {
     if (app.failRequest === undefined) return withoutHttp;

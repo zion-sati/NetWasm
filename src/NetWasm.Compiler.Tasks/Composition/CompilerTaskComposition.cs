@@ -6,6 +6,7 @@ using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Worlds;
+using NetWasm.Compiler.LoadedCompilers;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.JavaScriptHosts;
@@ -63,6 +64,14 @@ internal static class CompilerTaskComposition
 
     public static IComponentWitWorldSelector CreateComponentWitWorldSelector() =>
         new ComponentWitWorldSelector();
+
+    public static ILoadedCompilerEnder CreateLoadedCompilerEnder()
+    {
+        var processes = new RunningProcessReader();
+        return new LoadedCompilerEnder(new LoadedCompilerNoteReader(), processes,
+            new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), TimeProvider.System),
+            OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter() : new ProcessExitWaiter(processes, TimeProvider.System), new ProcessEnder(processes), new PipeFileLocator(), TimeProvider.System);
+    }
 
     public static ICompilerBuildMetadataReader CreateCompilerBuildMetadataReader() =>
         new CompilerBuildMetadataReader();

@@ -111,8 +111,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 43: what a hot-reload build's module has that the last one made whole had not, in the facts kept beside the plans.
-    private const int Version = 43;
+    // 45: the method that runs for a planned member, which is another one for the constructors of strings and nullables.
+    private const int Version = 45;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -800,6 +800,7 @@ internal static class UnitPlanCodec
         {
             writer.String(key);
             writer.Method(method.Descriptor);
+            writer.Method(method.Callee);
             writer.Bool(method.RequiresDispatch);
             Targets(writer, method.Targets);
         }
@@ -834,8 +835,9 @@ internal static class UnitPlanCodec
         {
             var key = reader.String()!;
             var descriptor = reader.Method();
+            var callee = reader.Method();
             var dispatch = reader.Bool();
-            methods.Add(key, new(descriptor, dispatch, Targets(reader)));
+            methods.Add(key, new(descriptor, callee, dispatch, Targets(reader)));
         }
         count = reader.Int();
         var fields = ImmutableDictionary.CreateBuilder<string, FieldInstanceModel>(StringComparer.Ordinal);

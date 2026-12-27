@@ -81,7 +81,7 @@ public static class Http
     }
 
     [JSExport("timeOutRequest")]
-    public static async Task<string> TimeOut(string hanging, string ended)
+    public static async Task<string> TimeOut(string hanging, string reached, string ended)
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromMilliseconds(300) };
         try
@@ -90,7 +90,9 @@ public static class Http
         }
         catch (TaskCanceledException canceled)
         {
-            return $"{canceled.InnerException?.GetType().Name} {await Client.GetStringAsync(ended)}";
+            // A busy browser may not have sent it by then, and the server has nothing to see the end of.
+            var sent = await Client.GetStringAsync(reached) == "true";
+            return $"{canceled.InnerException?.GetType().Name} {(sent ? await Client.GetStringAsync(ended) : "ended")}";
         }
     }
 

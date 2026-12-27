@@ -101,6 +101,7 @@ internal sealed class FilterEnvironmentLayoutPlanner(
                 DirectValueLoadOffsets = valueLayout.DirectValueLoadOffsets,
                 NativeArgumentOffsets = valueLayout.NativeArgumentOffsets,
                 MemberScratchOffsets = valueLayout.MemberScratchOffsets,
+                MemberResultOffsets = valueLayout.MemberResultOffsets,
                 CallReceiverOffsets = valueLayout.CallReceiverOffsets,
             },
         };

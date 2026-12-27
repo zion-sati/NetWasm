@@ -14,14 +14,13 @@ namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 /// index and calls it, so an export, a table entry or a function's index held as a value still names the same function.
 /// </summary>
 /// <remarks>
-/// The shared body calls a copy's own callees through a function table of its own. Entries in the module's table would do
-/// as well, but native code that calls a wrong function pointer must trap as it did, not reach one of them.
+/// The shared body calls a copy's own callees through a function table, where they stand behind the module's entries.
 /// </remarks>
 public sealed class WasmSimilarFunctionMerger(
     IWasmSimilarFunctionFinder finder,
     IWasmFunctionTypeReader functionTypes,
     IWasmSharedFunctionPlanner planner,
-    IWasmReferenceTypesReader referenceTypes,
+    IWasmSharedFunctionTablePlacer tables,
     IWasmSharedFunctionProfitability profitability,
     IWasmSharedFunctionSlotPlanner slots,
     IWasmSharedFunctionTypePlanner types,
@@ -32,7 +31,7 @@ public sealed class WasmSimilarFunctionMerger(
     private readonly IWasmSimilarFunctionFinder _finder = finder ?? throw new ArgumentNullException(nameof(finder));
     private readonly IWasmFunctionTypeReader _functionTypes = functionTypes ?? throw new ArgumentNullException(nameof(functionTypes));
     private readonly IWasmSharedFunctionPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
-    private readonly IWasmReferenceTypesReader _referenceTypes = referenceTypes ?? throw new ArgumentNullException(nameof(referenceTypes));
+    private readonly IWasmSharedFunctionTablePlacer _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IWasmSharedFunctionProfitability _profitability = profitability ?? throw new ArgumentNullException(nameof(profitability));
     private readonly IWasmSharedFunctionSlotPlanner _slots = slots ?? throw new ArgumentNullException(nameof(slots));
     private readonly IWasmSharedFunctionTypePlanner _types = types ?? throw new ArgumentNullException(nameof(types));
@@ -44,17 +43,16 @@ public sealed class WasmSimilarFunctionMerger(
     {
         ArgumentNullException.ThrowIfNull(coreModule);
         var module = _functionTypes.Read(coreModule);
-        // Every engine takes a module's first table; one more must not make the module need a newer engine.
-        var mayCallThroughTable = module.TableCount == 0 || _referenceTypes.Needs(coreModule);
+        var table = _tables.Place(coreModule);
         WasmSharedFunction[] shared =
         [
             .. _finder.Find(coreModule, module.OfFunctions)
                 .Select(functions => _planner.Plan(functions, module.ParameterCounts[(int)functions.Type]))
-                .Where(function => (mayCallThroughTable || function.Callees.Count == 0) &&
+                .Where(function => (table is not null || function.Callees.Count == 0) &&
                     _profitability.Pays(function, (uint)module.OfFunctions.Count)),
         ];
         if (shared.Length == 0) return new(coreModule, 0);
-        var table = _slots.Plan(shared);
+        var slots = _slots.Plan(shared, table?.FirstSlot ?? 0);
         var added = _types.Plan(coreModule, shared);
         var functions = new List<WasmAddedFunction>();
         var bodies = new byte[]?[module.OfFunctions.Count - module.ImportedFunctionCount];
@@ -63,15 +61,15 @@ public sealed class WasmSimilarFunctionMerger(
             var function = shared[index];
             var sharedFunction = (uint)(module.OfFunctions.Count + index);
             functions.Add(new(added.Indices[index],
-                _sharedBodies.Write(coreModule, function, module.OfFunctions, module.TableCount)));
+                _sharedBodies.Write(coreModule, function, module.OfFunctions, table?.Index ?? 0)));
             for (var copy = 0; copy < function.Copied.Copies.Count; copy++)
             {
-                uint? slot = function.Callees.Count > 0 ? table.FirstSlots[index][copy] : null;
+                uint? slot = function.Callees.Count > 0 ? slots.FirstSlots[index][copy] : null;
                 var copied = function.Copied.Copies[copy];
                 bodies[copied.Function] = _forwardingBodies.Write(coreModule, function, copied, slot, sharedFunction);
             }
         }
-        return new(_writer.Write(coreModule, new(added.Added, functions, bodies, table.Functions)),
+        return new(_writer.Write(coreModule, new(added.Added, functions, bodies, slots.Functions.Count > 0 ? new(table!, slots.Functions) : null)),
             shared.Sum(static function => function.Copied.Copies.Count));
     }
 }

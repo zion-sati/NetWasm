@@ -15,13 +15,13 @@ public sealed partial class VisualStudioBuildFileTests
     private static readonly HashSet<string> Functions =
     [
         "MSBuild::EnsureTrailingSlash", "MSBuild::Escape", "MSBuild::GetTargetFrameworkIdentifier",
-        "MSBuild::GetTargetFrameworkVersion", "MSBuild::MakeRelative", "MSBuild::NormalizeDirectory",
+        "MSBuild::GetTargetFrameworkVersion", "MSBuild::IsOSPlatform", "MSBuild::MakeRelative", "MSBuild::NormalizeDirectory",
         "MSBuild::NormalizePath", "MSBuild::Unescape", "MSBuild::ValueOrDefault", "MSBuild::VersionGreaterThanOrEquals",
         "System.Environment::GetEnvironmentVariable", "System.Environment::GetFolderPath", "System.IO.Directory::Exists",
         "System.IO.File::ReadAllText", "System.IO.Path::ChangeExtension", "System.IO.Path::Combine",
         "System.IO.Path::DirectorySeparatorChar", "System.IO.Path::GetDirectoryName",
         "System.IO.Path::GetFileNameWithoutExtension", "System.IO.Path::GetFullPath", "System.IO.Path::IsPathRooted",
-        "System.Runtime.InteropServices.RuntimeInformation::OSArchitecture", "System.String::Copy", "System.String::Equals",
+        "System.Runtime.InteropServices.RuntimeInformation::OSArchitecture", "System.String::CompareOrdinal", "System.String::Copy", "System.String::Equals",
         "System.Text.RegularExpressions.Regex::Escape", "System.Text.RegularExpressions.Regex::IsMatch",
         "System.Text.RegularExpressions.Regex::Match", "System.Text.RegularExpressions.Regex::Replace",
     ];

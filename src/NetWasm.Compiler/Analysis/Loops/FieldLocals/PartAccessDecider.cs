@@ -28,9 +28,11 @@ internal sealed class PartAccessDecider(
         return instruction.Operation switch
         {
             CilOperation.LoadField or CilOperation.StoreField or CilOperation.LoadFieldAddress => Declares(part.Unmodified(), instruction),
+            CilOperation.StoreObject when PrimitiveStorageWidths.StoredBytesOf(part.Unmodified()) is { } bytes =>
+                bytes == PrimitiveStorageWidths.StoredBytesOf(CilOperands.Type(instruction.Operand).Unmodified()),
             CilOperation.LoadObject or CilOperation.StoreObject or CilOperation.CopyObject or CilOperation.InitializeObject =>
                 AreStoredAlike(CilOperands.Type(instruction.Operand), part),
-            CilOperation.Call => _calledMethods.Resolve(instruction) is { } callee &&
+            CilOperation.Call or CilOperation.CallVirtual => _calledMethods.Resolve(instruction) is { } callee &&
                 _argumentTypes.Read(callee, operand)?.Unmodified() is { StackKind: CliValueKind.ManagedAddress, ElementType: { } addressed } &&
                 AreStoredAlike(addressed, part),
             _ => true,

@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 public sealed class ExpressionAddedFieldFinderTests
 {
     private static readonly AssemblyIdentity App = new("App");
-    private static readonly RunningProgram Running = new([1], new(), null!, []);
+    private static readonly RunningProgram Running = new([1], "running", new(), null!, []);
 
     [Fact]
     public void NamesTheFirstAddedFieldAnExpressionTreeUses()

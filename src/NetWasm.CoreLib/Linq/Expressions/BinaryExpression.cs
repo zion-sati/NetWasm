@@ -447,8 +447,7 @@ namespace System.Linq.Expressions
             }
             // Decimal's operators take two decimals; as upstream's lookup, other operand types (and the nullable forms,
             // which the caller lifts) find none.
-            if ((nnLeftType == typeof(decimal) || DeclaresNoOperators(nnLeftType)) &&
-                (nnRightType == typeof(decimal) || DeclaresNoOperators(nnRightType)))
+            if (HasDescribedOperators(nnLeftType) && HasDescribedOperators(nnRightType))
             {
                 return leftType == typeof(decimal) && rightType == typeof(decimal) ? DecimalOperators.Binary(name) : null;
             }
@@ -461,6 +460,10 @@ namespace System.Linq.Expressions
 
             throw new PlatformNotSupportedException(SR.PlatformNotSupported_OperatorLookup);
         }
+
+        // A type all of whose operators are known here, so a lookup that finds none is an answer.
+        private static bool HasDescribedOperators(Type type) =>
+            type == typeof(decimal) || DeclaresNoOperators(type);
 
         internal static bool DeclaresNoOperators(Type type) =>
             type.IsEnum || type == typeof(object) || Type.GetTypeCode(type) is
@@ -792,12 +795,18 @@ namespace System.Linq.Expressions
                 return new BinaryExpression(binaryType, left, right, typeof(bool), method: null, comparesStringValues: true);
             }
             // look for user defined operator
-            BinaryExpression? b = GetUserDefinedBinaryOperator(binaryType, opName, left, right, liftToNull);
+            // NetWasm: a comparison with null needs none, so it is not looked for where it can't be found by name. Where
+            // the type declares one, upstream's node names it, and gives the same answer without calling it.
+            var isNullComparison = IsNullComparison(left, right);
+            BinaryExpression? b = isNullComparison &&
+                !(HasDescribedOperators(left.Type.GetNonNullableType()) && HasDescribedOperators(right.Type.GetNonNullableType()))
+                ? null
+                : GetUserDefinedBinaryOperator(binaryType, opName, left, right, liftToNull);
             if (b != null)
             {
                 return b;
             }
-            if (TypeUtils.HasBuiltInEqualityOperator(left.Type, right.Type) || IsNullComparison(left, right))
+            if (TypeUtils.HasBuiltInEqualityOperator(left.Type, right.Type) || isNullComparison)
             {
                 if (left.Type.IsNullableType() && liftToNull)
                 {

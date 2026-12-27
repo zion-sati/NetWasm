@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -92,6 +93,62 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal("$(NetWasmSiteMap).request", (string?)Assert.Single(take.Elements()).Attribute("Files"));
     }
 
+    // A file saved while the C# compiler runs is older than the assembly that lacks it, so MSBuild sees nothing to compile.
+    [Fact]
+    public async Task AFileSavedDuringACompileIsCompiledByTheNextBuild()
+    {
+        using var folder = new PackTestFixtures.TemporaryDirectory();
+        var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
+        var note = Assert.Single(targets.Elements(), static element => (string?)element.Attribute("Name") == "_NetWasmNoteCompile");
+        var project = Path.Combine(folder.Path, "Late.proj");
+        File.WriteAllText(project, $"""
+            <Project>
+              <PropertyGroup><_NetWasmWatched>true</_NetWasmWatched><NetWasmGuestFramework>true</NetWasmGuestFramework><NetWasmSiteMap>$(MSBuildProjectDirectory)/site.json</NetWasmSiteMap></PropertyGroup>
+              <ItemGroup><Compile Include="*.cs" /><AdditionalFiles Include="*.axaml" /><IntermediateAssembly Include="Late.dll" /></ItemGroup>
+              {Regex.Replace(note.ToString(), " xmlns=\"[^\"]*\"", "")}
+              <Target Name="CoreCompile" Inputs="@(Compile);@(AdditionalFiles)" Outputs="@(IntermediateAssembly)">
+                <WriteLinesToFile File="compiles.txt" Lines="one" />
+                <Touch Files="@(IntermediateAssembly)" AlwaysCreate="true" />
+              </Target>
+            </Project>
+            """);
+        var (code, page) = (Path.Combine(folder.Path, "Late.cs"), Path.Combine(folder.Path, "Page.axaml"));
+        File.WriteAllText(code, "");
+        File.WriteAllText(page, "");
+        Assert.Equal(1, await Compiles());
+        Assert.Equal(1, await Compiles());
+
+        var expected = 1;
+        foreach (var file in (string[])[code, page])
+        {
+            var assembly = Path.Combine(folder.Path, "Late.dll");
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(Path.Combine(folder.Path, "site.json.compiling")).AddSeconds(1));
+            File.SetLastWriteTimeUtc(assembly, File.GetLastWriteTimeUtc(file).AddSeconds(1));
+            Assert.Equal(++expected, await Compiles());
+        }
+
+        async Task<int> Compiles()
+        {
+            using var process = Process.Start(new ProcessStartInfo("dotnet", ["msbuild", project, "-t:CoreCompile", "-nologo", "-v:q"]) { RedirectStandardOutput = true })!;
+            var output = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+            Assert.True(process.ExitCode == 0, output);
+            return File.ReadLines(Path.Combine(folder.Path, "compiles.txt")).Count();
+        }
+    }
+
+    // The development server looks at the sources of each project the page is built from.
+    [Fact]
+    public void ASiteNamesTheSourcesOfTheProjectsItReferences()
+    {
+        var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
+        var told = Assert.Single(targets.Descendants(), static element => element.Name.LocalName == "NetWasmCompileNote");
+        Assert.Equal(("$(NetWasmSiteMap).compiling", "TargetPathWithTargetPlatformMoniker"), (told.Value, told.Parent!.Name.LocalName));
+        Assert.Equal(["$(NetWasmSiteMap).compiling", "@(_ResolvedProjectReferencePaths->'%(NetWasmCompileNote)')"],
+            targets.Descendants().Where(static element => element.Name.LocalName == "_NetWasmSiteCompileNote").Select(static element => (string?)element.Attribute("Include")).OfType<string>());
+        Assert.Equal("@(_NetWasmSiteCompileNote)", Assert.Single(targets.Descendants(), static element => (string?)element.Attribute("File") == "$(NetWasmSiteMap).compiled").Attribute("Lines")!.Value);
+    }
+
     // A module under dotnet watch may lack the last edits. The server that holds its requests is found before the compiler is
     // told so, and nothing leaves the machine from it.
     [Fact]
@@ -109,6 +166,34 @@ public sealed partial class SdkToolchainContractTests
         var find = Find("_NetWasmFindLoadPatchServer");
         Assert.Equal("_NetWasmDecideLoadPatch", (string?)find.Attribute("BeforeTargets"));
         Assert.Contains("'$(_NetWasmPlacedWorker)' != 'true'", (string?)find.Attribute("Condition"), StringComparison.Ordinal);
+    }
+
+    // A compiler that a watched build left would write files beside a plain build, and back into a cleaned folder.
+    [Theory]
+    [InlineData("_NetWasmDecideLoadPatch", "'$(_NetWasmLoadedCompilerServer)' == '' AND ")]
+    [InlineData("NetWasmCleanCompilerArtifacts", "")]
+    public void ABuildEndsTheLoadedCompilerFirst(string target, string unless)
+    {
+        var first = NamedTarget(target).Elements().First();
+
+        Assert.Equal("NetWasmEndLoadedCompilerTask", first.Name.LocalName);
+        Assert.Equal(unless + "Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')", (string?)first.Attribute("Condition"));
+        Assert.Equal("$(NetWasmIntermediateOutputPath)loaded-compiler.json", (string?)first.Attribute("NotePath"));
+    }
+
+    private static XElement NamedTarget(string name) =>
+        Assert.Single(BuildFiles().SelectMany(static root => root.Elements()), element => (string?)element.Attribute("Name") == name);
+
+    // It is asked for, and only where a development server's file says when it has to end. A build that writes diagnostics has none.
+    [Fact]
+    public void ALoadedCompilerNeedsAWatchedPage()
+    {
+        var server = NamedTarget("_NetWasmFindLoadPatchServer").Descendants().Single(static element => element.Name.LocalName == "_NetWasmLoadedCompilerServer");
+
+        Assert.Equal("$(NetWasmSiteMap).server.json", server.Value);
+        Assert.Equal("'$(NetWasmLoadedCompiler)' == 'true' AND !$([MSBuild]::IsOSPlatform('Windows')) AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true'" +
+            " AND '$(NetWasmDiagnosticTracePath)' == '' AND '$(NetWasmDiagnosticLogPath)' == ''",
+            (string?)server.Parent!.Attribute("Condition"));
     }
 
     // An archive decides what the calls into it are compiled for, so a build after its change alone compiles again.

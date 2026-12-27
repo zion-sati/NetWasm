@@ -6,43 +6,81 @@
 // launcher ends when one of these files changes, and leaves a request: a file that the SDK names to dotnet watch, that
 // the session's server writes again in case dotnet watch was not there to see it, and that the build deletes.
 
-import { open, readFile, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
-// All are beside the site's map. Under dotnet watch, a build writes the first two last, with a line for each source file.
+// All are beside the site's map. Under dotnet watch, a build writes the first two last. The first has a line for each file.
 const sourcesPath = site => `${site}.sources`;
+// The second has a line for the site's project and each one it references: a list of what that project's C# compiler read,
+// written right before. A file that is newer than the list changed while the rest of the build ran.
 const compiledPath = site => `${site}.compiled`;
-// Written before the C# compiler reads the sources: one that changes while the rest of the build runs is not in it.
-const compilingPath = site => `${site}.compiling`;
+// The files that builds were asked for because they had changed during the one before, as long as each new build finds them
+// changed again. The launcher ends with each request, so it can't remember them.
+const askedPath = site => `${site}.asked`;
 const requestPath = site => `${site}.request`;
 // While this file is there, each build makes the site's modules whole. A change of it asks for such a build.
 export const wholePath = site => `${site}.whole`;
 const interval = 200;
 const line = "again\n";
 const mostTimes = 5;
+const mostBuilds = 5;
 
 const readList = async path => (await readFile(path, "utf8").catch(() => "")).split(/\r?\n/u).filter(line => line !== "");
 const readTime = path => stat(path).then(({ mtimeMs }) => mtimeMs, () => 0);
+
+const readAsked = async site => {
+  try {
+    return new Map(Object.entries(JSON.parse(await readFile(askedPath(site), "utf8"))));
+  } catch {
+    return new Map();
+  }
+};
+const readDigest = path => readFile(path).then(content => createHash("sha256").update(content).digest("hex"), () => "");
+
+// The first of these files that a build has to be asked for. A build may write one of its own sources after the compiler has read
+// it, and may not write a list again. It would leave the file as it is, newer than its list, for ever. So a file is asked for again
+// only with other content, and one that every build writes anew a few times only.
+async function fileToAskFor(site, late) {
+  const asked = await readAsked(site);
+  const again = {};
+  let next;
+  for (const file of late) {
+    // No content has the digest null, not even that of a file that cannot be read now.
+    const before = asked.get(file) ?? { digest: null, builds: 0 };
+    const digest = await readDigest(file);
+    const asks = next === undefined && digest !== before.digest && before.builds < mostBuilds;
+    again[file] = asks ? { digest, builds: before.builds + 1 } : before;
+    if (asks) next = file;
+  }
+  if (late.size === 0) await rm(askedPath(site), { force: true });
+  else await writeFile(askedPath(site), JSON.stringify(again));
+  return next;
+}
 
 // The first of the site's sources to change since its build, or null at once for a site without a list of them. dotnet
 // watch sees a C# file change, except during a build and for a moment after it: those count only if they changed by now.
 export async function changedSource(site) {
   const sources = await readList(sourcesPath(site));
   if (sources.length === 0) return null;
+  const compiled = await Promise.all((await readList(compiledPath(site))).map(async list => [await readList(list), list]));
   const times = new Map();
+  const late = new Set();
   const watched = [...sources, wholePath(site)];
-  for (const [files, built] of [[watched, sourcesPath(site)], [await readList(compiledPath(site)), compilingPath(site)]]) {
+  for (const [files, built] of [[watched, sourcesPath(site)], ...compiled]) {
     const read = await readTime(built);
     for (const file of files) {
       const time = await readTime(file);
       // A file from a clock that is ahead would be newer than every build.
-      if (time > read && time <= Date.now()) return file;
+      if (time > read && time <= Date.now()) late.add(file);
       times.set(file, time);
     }
   }
+  const next = await fileToAskFor(site, late);
+  if (next !== undefined) return next;
   for (;;) {
     await delay(interval);
-    for (const file of watched) {
+    for (const file of [...watched, ...late]) {
       const time = await readTime(file);
       if (time !== 0 && time !== times.get(file)) return file;
     }

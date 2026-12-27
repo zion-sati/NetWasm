@@ -25,7 +25,7 @@ internal sealed class FunctionSlottingExecutor(ICompilationPipelineExecutor exec
         var outcome = _executor.Execute(options, serveFromLastCompile);
         if (options.HotReloadAssemblies.IsEmpty) return outcome;
         var build = new HotReloadBuild(Path.GetFileNameWithoutExtension(options.EntryAssemblyPath),
-            HotReloadBuild.Identify(outcome.Module.ApplicationModule));
+            outcome.Module.HotReloadId ?? HotReloadBuild.Identify(outcome.Module.ApplicationModule));
         byte[]? patch = null;
         if (_patches.Build(outcome.Module) is { } written)
         {

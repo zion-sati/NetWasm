@@ -86,13 +86,14 @@ internal sealed class EarlyCutoffEmitter(
         if (_buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress) is not { } renamed)
             return Declined("the last compile's build ID is not in its module once");
         ServedPatch? served = null;
-        if (patch.Ledger is { } ledger && !_servedPatches.Plan(options, kept, names, patch.Content, ledger).Holds(out served, out var unserved)) return Declined(unserved);
+        if (patch.Ledger is { } ledger && !_servedPatches.Plan(options, kept, names, patch, ledger).Holds(out served, out var unserved)) return Declined(unserved);
         return new(renamed, patch.Bodies.Count, account)
         {
             Kept = kept.Compile,
             Facts = names.Renaming.Facts with
             {
                 PatchLedger = served?.Ledger,
+                HotReloadId = served?.Id,
                 BaseChanges = served?.BaseChanges,
                 EditedSince = [.. kept.Facts.EditedSince.Union(edited)],
             },

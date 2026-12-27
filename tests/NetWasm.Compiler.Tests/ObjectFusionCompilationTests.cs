@@ -496,6 +496,54 @@ public sealed class ObjectFusionCompilationTests
         Assert.Equal([], queries.Where(query => MakesQuery(program, query) || MakesIterator(program, query)));
     }
 
+    // A List's enumerator is a field of the iterator that calls its methods in place, and lock passes the flag that says it
+    // has the gate by reference: neither call keeps the address. The size mode has no room for what the two bring.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AnIteratorThatLendsItsFieldsKeepsNoObject(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", LentFieldCorpusTests.Source);
+        var options = CompilerTestSupport.CreateReactorOptions(
+            assets, assembly, "NetWasm.Correctness.LentFields.EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] loops = ["Odd", "ArrayInLock", "ListInLock", "Changed", "Words"];
+        string[] kept = optimization == FinalWasmOptimization.Oz ? loops : [];
+        Assert.Equal(kept, loops.Where(loop => MakesIterator(program, loop)));
+    }
+
+    // Take's iterator counts in its state, and hides the calls on the one it limits until it is gone. With a limit that is no
+    // constant Take may return an empty array too. The size mode has no room for the copies that tell its start from the loop.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AnIteratorThatCountsKeepsNeither(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", CountedIteratorCorpusTests.Source);
+        var options = CompilerTestSupport.CreateReactorOptions(
+            assets, assembly, "NetWasm.Correctness.CountedIterators.EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] queries = ["Limited2", "Logged2", "Changed2", "Broken2", "InALoop2"];
+        string[] kept = optimization == FinalWasmOptimization.Oz ? queries : [];
+        Assert.Equal(kept, queries.Where(query => MakesQuery(program, query) || MakesIterator(program, query)));
+    }
+
     // An iterator method that loops over a sequence of any class: its object goes, and the block that disposes the sequence
     // is taken apart into the code that gets the enumerator and the code that uses it.
     [Theory]
@@ -580,6 +628,70 @@ public sealed class ObjectFusionCompilationTests
         Assert.Equal([], queries.Where(query => MakesQuery(program, query)));
     }
 
+    // Whoever brought the iterator into the method: over a list that is never null the operator is inlined before anything is
+    // fused, and two operators leave one iterator that a fusion brought.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void AQueryRunTwiceKeepsNoIteratorThatWasInlined(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+
+            public static class EntryPoint
+            {
+                private static List<int> s_list;
+
+                public static int Print(int argument)
+                {
+                    if (argument > 0) s_list = new List<int> { argument, 1, 2, 3 };
+                    var list = new List<int> { argument, 1, 2, 3 };
+                    Console.WriteLine(CountedThenSummed(list));
+                    Console.WriteLine(SummedThenCounted(list));
+                    Console.WriteLine(Projected(s_list));
+                    return 0;
+                }
+
+                private static long CountedThenSummed(List<int> list)
+                {
+                    var odd = list.Where(x => (x & 1) != 0);
+                    long sum = odd.Count();
+                    foreach (var x in odd) sum += x;
+                    return sum;
+                }
+
+                private static long SummedThenCounted(List<int> list)
+                {
+                    var odd = list.Where(x => (x & 1) != 0);
+                    long sum = 0;
+                    foreach (var x in odd) sum += x;
+                    return sum + odd.Count();
+                }
+
+                private static long Projected(List<int> list)
+                {
+                    var odd = list.Where(x => (x & 1) != 0).Select(x => x * 3);
+                    long sum = odd.Count();
+                    foreach (var x in odd) sum += x;
+                    return sum;
+                }
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] queries = ["CountedThenSummed", "SummedThenCounted", "Projected"];
+        Assert.Equal([], queries.Where(query => MakesQuery(program, query)));
+    }
+
     // What HeldDelegateCorpusTests runs calls a delegate's method directly where its local holds just that delegate, and
     // Invoke where it may hold another, several or none.
     [Theory]
@@ -620,11 +732,12 @@ public sealed class ObjectFusionCompilationTests
             (called.DeclaringType.CanonicalName.Contains(">d__", StringComparison.Ordinal) ||
                 called.Signature.ReturnSignatureType.CanonicalName.Contains("IEnumerable", StringComparison.Ordinal))));
 
+    // But the copy made for a null list: all it does is throw.
     private static ManagedMethodBody[] Bodies(ReachableProgram program, string name)
     {
         var bodies = program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .Where(body => body.Method.DeclaringType.CanonicalName.EndsWith("EntryPoint", StringComparison.Ordinal) &&
-                body.Method.Definition.Name == name).ToArray();
+                body.Method.Definition.Name == name && !body.Method.CanonicalName.EndsWith("[0=null]", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(bodies);
         return bodies;
     }

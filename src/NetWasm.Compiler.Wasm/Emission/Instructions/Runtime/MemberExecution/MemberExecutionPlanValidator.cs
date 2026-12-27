@@ -33,12 +33,14 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
         ValidatePlan(
             request.Intrinsic == RuntimeIntrinsic.MemberExecuteMethod,
             plan);
+        var layout = request.Instruction.Context.ValueLayout;
+        var offset = request.Instruction.Instruction.Offset;
         if (request.Intrinsic == RuntimeIntrinsic.MemberExecuteMethod &&
             plan.Methods.Values.Any(method =>
-                _nullableTypes.Resolve(method.Descriptor.Signature.ReturnSignatureType) is not null ||
-                !method.Descriptor.Definition.IsStatic && _nullableTypes.Resolve(method.Descriptor.DeclaringType) is not null) &&
-            !request.Instruction.Context.ValueLayout.MemberScratchOffsets.ContainsKey(
-                request.Instruction.Instruction.Offset))
+                _nullableTypes.Resolve(method.Callee.Signature.ReturnSignatureType) is not null &&
+                    layout.FindMemberResult(offset, method.Callee.Signature.ReturnSignatureType) is null ||
+                !method.Callee.Definition.IsStatic && _nullableTypes.Resolve(method.Callee.DeclaringType) is not null &&
+                    !layout.MemberScratchOffsets.ContainsKey(offset)))
         {
             throw RuntimeContract("nullable member results and receivers require planned storage");
         }
@@ -79,8 +81,8 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
             foreach (var pair in plan.Methods)
             {
                 var execution = pair.Value;
-                var method = execution.Descriptor;
-                if (!StringComparer.Ordinal.Equals(pair.Key, method.CanonicalName) ||
+                var method = execution.Callee;
+                if (!StringComparer.Ordinal.Equals(pair.Key, execution.Descriptor.CanonicalName) ||
                     execution.RequiresDispatch !=
                         (method.Definition.IsVirtual && !method.DeclaringType.IsValueType) ||
                     method.Definition.IsStatic && execution.RequiresDispatch ||

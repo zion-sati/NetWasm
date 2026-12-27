@@ -26,13 +26,13 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 /// </summary>
 internal sealed class AppendingSymbolNumberer(
     IStackTraceSourceLocationReader sourceLocations,
-    ISymbolSidecarReader sidecars,
+    IChangedSymbolNamesFactory changedNames,
     IEditedSymbolPlanner edited,
     IMovedLineNamer moved,
     IStackTraceMethodClassifier shown) : ISymbolNumberer
 {
     private readonly IStackTraceSourceLocationReader _sourceLocations = sourceLocations ?? throw new ArgumentNullException(nameof(sourceLocations));
-    private readonly ISymbolSidecarReader _sidecars = sidecars ?? throw new ArgumentNullException(nameof(sidecars));
+    private readonly IChangedSymbolNamesFactory _changedNames = changedNames ?? throw new ArgumentNullException(nameof(changedNames));
     private readonly IEditedSymbolPlanner _edited = edited ?? throw new ArgumentNullException(nameof(edited));
     private readonly IMovedLineNamer _moved = moved ?? throw new ArgumentNullException(nameof(moved));
     private readonly IStackTraceMethodClassifier _shown = shown ?? throw new ArgumentNullException(nameof(shown));
@@ -45,16 +45,9 @@ internal sealed class AppendingSymbolNumberer(
         var kept = request.Kept;
         if (kept.Plans.StackTraces is not { } numbering || kept.Facts.MethodSymbols is not { Length: >= SymbolSidecarWriter.HeaderSize } sidecar)
             return CutoffFinding<EarlyCutoffStackTraces>.Blocked("the last compile kept no stack-trace symbols");
-        var before = _sidecars.Read(sidecar);
-        // By ID; IDs start at 1.
-        var names = new List<string?> { null };
-        foreach (var symbol in before)
-        {
-            while (names.Count < symbol.Id) names.Add(null);
-            names.Add(symbol.Name);
-        }
-        var ledger = kept.Facts.PatchLedger!.Symbols ?? new(names.Count, []);
-        while (names.Count < ledger.NextId) names.Add(null);
+        var held = kept.Facts.PatchLedger!.Symbols;
+        var names = _changedNames.Create(sidecar, held?.NextId);
+        var ledger = held ?? new(names.NextId, []);
 
         var changed = request.Changes.Assemblies.Where(static assembly => assembly.Change != AssemblyInputChange.Unchanged)
             .Select(static assembly => assembly.Name).ToHashSet(StringComparer.Ordinal);
@@ -66,10 +59,9 @@ internal sealed class AppendingSymbolNumberer(
             var definition = methods.GetMethod(method.Definition);
             // Its body is its own: an edit adds no runtime-async method.
             var isShown = _shown.IsShown(definition, ImmutableHashSet<EntityKey>.Empty);
-            appended.Add(method, isShown ? names.Count : null);
-            if (isShown) names.Add(symbols.Format(definition));
+            appended.Add(method, isShown ? names.Add(symbols.Format(definition)) : null);
         }
-        var held = ledger.Methods.ToDictionary(static method => method.Method);
+        var traced = ledger.Methods.ToDictionary(static method => method.Method);
         var locations = ImmutableDictionary.CreateBuilder<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>();
         foreach (var method in numbering.DirectMethodIds.Select(static method => Traced(method.Key, null, method.Value))
             .Concat(numbering.ConstructedMethodIds.Select(method => Traced(numbering.ConstructedDefinitions[method.Key], method.Key, method.Value)))
@@ -80,23 +72,21 @@ internal sealed class AppendingSymbolNumberer(
         {
             var (definition, id) = (method.Definition, method.Number.Value);
             var now = lines.GetValueOrDefault(definition, []);
-            var own = held.GetValueOrDefault(id) ?? new(id, Emitted(kept.Units.Answers, method), [], []);
+            var own = traced.GetValueOrDefault(id) ?? new(id, Emitted(kept.Units.Answers, method), [], []);
             if (editedMethods.Contains(definition))
             {
-                held[id] = _edited.Plan(own, now, names);
-                locations[method] = new(!now.IsEmpty, now.IsEmpty ? default : held[id].Locations);
+                traced[id] = _edited.Plan(own, now, names);
+                locations[method] = new(!now.IsEmpty, now.IsEmpty ? default : traced[id].Locations);
             }
             else if (!_moved.TryName(own, now, names))
             {
                 return CutoffFinding<EarlyCutoffStackTraces>.Blocked($"{names[id]} has its lines at other places of the same code");
             }
         }
-        var after = names.Select(static (name, id) => (name, id)).Where(static symbol => symbol.name is not null)
-            .Select(static symbol => new WasmStackTraceSymbol(symbol.id, symbol.name!)).ToImmutableArray();
-        return new EarlyCutoffStackTraces(after, locations.ToImmutable())
+        return new EarlyCutoffStackTraces(locations.ToImmutable())
         {
-            Renamed = [.. after.Except(before)],
-            Ledger = new(names.Count, [.. held.Values.OrderBy(static method => method.Method)])
+            Renamed = names.Changed,
+            Ledger = new(names.NextId, [.. traced.Values.OrderBy(static method => method.Method)])
             {
                 Appended = [.. appended.Select(static method => new AppendedMethodSymbol(method.Key, method.Value))
                     .OrderBy(static method => method.Method)],

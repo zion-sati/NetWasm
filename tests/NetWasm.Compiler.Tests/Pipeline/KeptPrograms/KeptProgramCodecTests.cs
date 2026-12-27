@@ -226,7 +226,7 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
             ObjectArrayDelegateAdapters = ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty
                 .Add("bound", new(method, type, method, method, true)).Add("unbound", new(method, type, null, method, false)),
             MemberExecution = new(
-                ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add("called", new(method, true, [new(type, method)])),
+                ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add("called", new(_program.MethodInstances.Values.Last(), method, true, [new(type, method)])),
                 ImmutableDictionary<string, FieldInstanceModel>.Empty.Add(field.CanonicalName, field), method)
             {
                 MethodInvokers = [key],

@@ -30,6 +30,7 @@ public static class NetWasmEmissionServiceCollectionExtensions
         services.TryAddSingleton(provider => provider.GetRequiredService<NetWasm.Compiler.Wasm.Units.IUnitMemoryPrefetcherFactory>()
             .Create(NetWasm.Compiler.Wasm.Units.UnitMemoryPrefetcherFactory.Host()));
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileDeleter, NetWasm.Compiler.Wasm.Units.UnitFileDeleter>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFolderCreator, NetWasm.Compiler.Wasm.Units.UnitFolderCreator>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileWriter, NetWasm.Compiler.Wasm.Units.UnitFileWriter>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStoreLoader,
             NetWasm.Compiler.Wasm.Units.MappedFileUnitStoreLoader>();
@@ -41,6 +42,7 @@ public static class NetWasmEmissionServiceCollectionExtensions
             NetWasm.Compiler.Wasm.Units.FileUnitSegmentSealer>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptCompileLoader,
             NetWasm.Compiler.Wasm.Units.FileUnitKeptCompileLoader>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptPlanLoader, NetWasm.Compiler.Wasm.Units.FileUnitKeptPlanLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IKeptLayoutMatcher,
             NetWasm.Compiler.Wasm.Units.KeptLayoutMatcher>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitKeptProgramLoader,

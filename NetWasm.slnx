@@ -18,6 +18,7 @@
     <Project Path="src/NetWasm.Runtime/NetWasm.Runtime.csproj" />
     <Project Path="src/NetWasm.Runtime.Pack/NetWasm.Runtime.Pack.csproj" />
     <Project Path="src/NetWasm.Hosting/NetWasm.Hosting.csproj" />
+    <Project Path="src/NetWasm.FastEdits/NetWasm.FastEdits.csproj" />
     <Project Path="src/NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" />
     <Project Path="src/NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" />
     <Project Path="src/NetWasm.Runtime.Wasm32/NetWasm.Runtime.Wasm32.csproj" />
@@ -117,6 +118,7 @@
     <Project Path="tests/NetWasm.Compiler.Cli.Tests/NetWasm.Compiler.Cli.Tests.csproj" />
     <Project Path="tests/NetWasm.Compiler.Tasks.Tests/NetWasm.Compiler.Tasks.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Tests/NetWasm.Hosting.Tests.csproj" />
+    <Project Path="tests/NetWasm.FastEdits.Tests/NetWasm.FastEdits.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Build.Tests/NetWasm.Hosting.Build.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Generation.Tests/NetWasm.Hosting.Generation.Tests.csproj" />
     <Project Path="tests/NetWasm.Hosting.Generator.Tests/NetWasm.Hosting.Generator.Tests.csproj" />

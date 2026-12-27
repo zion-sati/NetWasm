@@ -52,6 +52,10 @@ export function createHttpCaseServer() {
       response.write(Buffer.alloc(4, 1));
       response.on("close", event(`ended ${id}`).happen);
     },
+    // Whether /http/hang has been asked yet.
+    reached(_request, response, id) {
+      reply(response, `${events.has(`started ${id}`)}`);
+    },
     async started(_request, response, id) {
       await event(`started ${id}`).happened;
       reply(response, "started");

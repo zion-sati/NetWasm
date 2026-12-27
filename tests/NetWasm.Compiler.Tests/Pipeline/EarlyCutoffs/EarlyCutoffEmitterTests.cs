@@ -26,6 +26,7 @@ public sealed class EarlyCutoffEmitterTests
     private static readonly PatchContent Content = new([3], []);
     private static readonly ServedPatch Served = new(Ledger with { NextAddress = 120 })
     {
+        Id = "next",
         Content = Content with { From = "before" },
         RestartReason = "again",
         BaseChanges = new("base", [3], [], null),
@@ -58,6 +59,7 @@ public sealed class EarlyCutoffEmitterTests
         Assert.Equal("early cutoff: patched 1 of the last compile's functions, and added 1\n", emission.Account);
         Assert.Equal(1, emission.Patched);
         Assert.Same(Served.Ledger, emission.Facts!.PatchLedger);
+        Assert.Equal("next", emission.Facts.HotReloadId);
         Assert.Same(Served.BaseChanges, emission.Facts.BaseChanges);
         Assert.Same(Served.Content, emission.Content);
         Assert.Equal("again", emission.RestartReason);
@@ -124,8 +126,8 @@ public sealed class EarlyCutoffEmitterTests
             Fake<IServedPatchPlanner>(arguments =>
             {
                 Assert.Same(EmissionFixtures.Options, arguments[0]);
-                if (Written.Analyzed.Methods.IsEmpty) Assert.Empty(((PatchContent)arguments[3]!).Functions);
-                else Assert.Same(Content, arguments[3]);
+                if (Written.Analyzed.Methods.IsEmpty) Assert.Empty(((EditedMethodPatch)arguments[3]!).Content.Functions);
+                else Assert.Same(Content, ((EditedMethodPatch)arguments[3]!).Content);
                 Assert.Same(Ledger, arguments[4]);
                 return Found("served", Served);
             }),

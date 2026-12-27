@@ -73,7 +73,7 @@ internal sealed record CompileCliOptions(
         "out", "reference", "r", "metadatareference", "originalcontract", "referenceorigin", "target", "entry", "export", "platform", "optimize", "pathmap", "source", "interopmanifest", "runtimelayout", "compilermetadata",
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
         "nativelibrary", "nativearchive", "callreplacements", "linkednativeonly", "missingapierror", "javascriptinteroperror",
-        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "loadpatch", "featureswitch", "runtimeproperty", "barebones",
+        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "loadpatch", "loadedcompiler", "loadedcompilerserver", "editfolder", "edit", "featureswitch", "runtimeproperty", "barebones",
         "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "structureddiagnostics",
         "compiledunits", "verifycompiledunits", "codesplitting", "relaxedsimd", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
@@ -136,6 +136,8 @@ internal sealed record CompileCliOptions(
 
     // -valuesetaudit+: code no value was found to run fails where it starts.
     public bool ValueSetAudit { get; init; }
+    // -edit:name: compile an edit that no build has made, in the folder of this name in -editfolder.
+    public EditFolder? Edit { get; init; }
     // -hotreloadassembly:name: an assembly whose methods a patch may replace in the running program.
     public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
 
@@ -286,6 +288,7 @@ internal sealed record CompileCliOptions(
             ValueSetAudit = options.Toggle("valuesetaudit"),
             HotReloadAssemblies = options.Many("hotreloadassembly"),
             LoadPatch = options.Toggle("loadpatch"),
+            Edit = ParseEdit(options.Single("edit"), options.Single("editfolder"), options.Toggle("loadpatch")),
             NativeArchives = ParseNativeArchives(options.Many("nativearchive")),
             CallReplacements = options.Single("callreplacements"),
             FeatureSwitches = ParseFeatureSwitches(options.Many("featureswitch")),
@@ -358,6 +361,16 @@ internal sealed record CompileCliOptions(
             ManagedCheckedMode = options.Single("managedcheckedmode"),
         };
     }
+
+    // The name comes from another process, and must not lead out of the folder.
+    private static EditFolder? ParseEdit(string? name, string? folder, bool loadPatch) => (name, folder) switch
+    {
+        (null, _) => null,
+        ({ Length: EditFolder.NameLength }, { } parent) when loadPatch && name.All(char.IsAsciiHexDigitLower) => new(parent, name),
+        ({ Length: EditFolder.NameLength }, _) when name.All(char.IsAsciiHexDigitLower) =>
+            throw CliOptionException.Create("-edit needs -editfolder and -loadpatch+"),
+        _ => throw CliOptionException.Create($"-edit must be {EditFolder.NameLength} hexadecimal digits in lower case"),
+    };
 
     // wasm-tools runs as the toolchain's JavaScript build under node, or as the native
     // build of the same release that -wasmtools names; without either, nwc runs the

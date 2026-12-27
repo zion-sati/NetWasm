@@ -136,6 +136,7 @@ jobs:
             eng/tests/test_run_compiler_tests_in_processes.py \
             eng/tests/test_run_compiler_tests_sharded.py \
             eng/tests/test_compiler_tests_one_process_guard.py \
+            eng/tests/test_compiler_test_tiers.py \
             eng/tests/test_verify_release_ci.py \
             eng/tests/test_verify_release_packages.py \
             eng/tests/test_verify_ci_results.py \

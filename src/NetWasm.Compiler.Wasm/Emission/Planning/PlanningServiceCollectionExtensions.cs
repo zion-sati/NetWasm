@@ -55,6 +55,7 @@ internal static class PlanningServiceCollectionExtensions
         services.AddSingleton<IStackTraceMethodClassifier, StackTraceMethodClassifier>();
         services.AddSingleton<IEditedSymbolPlanner, EditedSymbolPlanner>();
         services.AddSingleton<IMovedLineNamer, MovedLineNamer>();
+        services.AddSingleton<ISymbolNamesFactory, SymbolNamesFactory>();
         services.AddSingleton<IStackTraceTableBuilderFactory, StackTraceTableBuilderFactory>();
         services.AddSingleton<IStackTraceMethodPlanBuilder,
             StackTraceMethodPlanBuilder>();

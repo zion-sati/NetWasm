@@ -130,7 +130,7 @@ public sealed class DefaultComparerCallRewriterTests
     public void EveryCollaboratorIsRequired()
     {
         var all = new Fixture(true, "reference", false);
-        var consumers = new StackValueConsumerFinder(new StackEffectResolver(all));
+        var consumers = new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(all)));
         var receivers = new FirstArgumentReadDetector(all);
         var entries = new NonFallthroughEntryFinder();
 
@@ -200,7 +200,7 @@ public sealed class DefaultComparerCallRewriterTests
 
         public DefaultComparerCallRewriter Rewriter(bool devirtualize = true) => new(
             new DefaultComparerSelector(this, this, this, this, new NullableTypeResolver()), this, this, this, this, this,
-            new StackValueConsumerFinder(new StackEffectResolver(this)), new FirstArgumentReadDetector(this), new NonFallthroughEntryFinder(),
+            new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(this))), new FirstArgumentReadDetector(this), new NonFallthroughEntryFinder(),
             devirtualize: devirtualize);
         // A callee body only where a test gives one, so a devirtualized call keeps its receiver otherwise.
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)

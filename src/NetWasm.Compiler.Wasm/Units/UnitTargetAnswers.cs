@@ -117,6 +117,7 @@ internal static class UnitTargetAnswers
         {
             answer.Add(key);
             answer.Add(plan.Descriptor.CanonicalName);
+            answer.Add(plan.Callee.CanonicalName);
             answer.Add(plan.RequiresDispatch);
             answer.Add(plan.Targets.Length);
             foreach (var dispatch in plan.Targets)

@@ -9,10 +9,11 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
 /// <summary>
-/// The program an edit takes the place of: its module, the numbers it knows its parts by, how its types and static data are
-/// laid out, the functions its module calls through its table, and the types it may have instances and Type objects of.
+/// The program an edit takes the place of: its module and which build that is, the numbers it knows its parts by, how its
+/// types and static data are laid out, the functions its module calls through its table, and the types it may have instances
+/// and Type objects of.
 /// </summary>
-internal sealed record RunningProgram(byte[] Module, ProgramNumbers Numbers, UnitKeptLayouts Layouts, ImmutableArray<int> SlottedFunctions)
+internal sealed record RunningProgram(byte[] Module, string Id, ProgramNumbers Numbers, UnitKeptLayouts Layouts, ImmutableArray<int> SlottedFunctions)
 {
     // What the runtime it is linked with can do.
     public ImmutableArray<string> RuntimeFeatures { get; init; } = [];

@@ -16,7 +16,8 @@ using static ShownBodies;
 public sealed class LocalCopyRewriterTests
 {
     private static readonly NonFallthroughEntryFinder Entries = new();
-    private static readonly StackValueConsumerFinder Consumers = new(new StackEffectResolver(new OperandMethodResolver()));
+    private static readonly StackValueConsumerFinder Consumers =
+        new(new StackValueTakerFinder(new StackEffectResolver(new OperandMethodResolver())));
 
     private static CilMethodBody Rewrite(CilMethodBody body) => new LocalCopyRewriter(Entries, Consumers, new LocalUseReader()).Rewrite(body);
 

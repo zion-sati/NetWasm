@@ -86,6 +86,26 @@ public sealed class RangeBranchRewriterTests
         _ = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(rewritten));
     }
 
+    // Take's loop: its state counts on from 4, and what it took is the state less 3. The test of that against the limit
+    // also limits the state, which then never wraps round to the 1 it started from, so the test for 1 goes.
+    [Fact]
+    public void AStateThatCountsUpToALimitNeverComesBackToItsStart()
+    {
+        CilMethodBody Counting(int start) => Body(
+            Constant(start), I(CilOperation.StoreArgument, new CilOperand.Index(0)),
+            Argument(0), Constant(3), I(CilOperation.Subtract), Local(CilOperation.StoreLocal, 0),
+            Argument(0), Constant(1), I(CilOperation.BranchIfEqual, Target(17)),
+            Local(CilOperation.LoadLocal, 0), Constant(400), I(CilOperation.BranchIfGreaterThanOrEqualSigned, Target(17)),
+            Argument(0), Constant(1), I(CilOperation.Add), I(CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(CilOperation.Branch, Target(2)),
+            Constant(0), I(CilOperation.Return));
+
+        Assert.DoesNotContain("beq 17", Text(Rewriter(new SlotSumReader()).Rewrite(Counting(4))));
+        // Without the sums the state may be anything, and one that starts lower comes to 1.
+        Assert.Contains("beq 17", Text(Rewriter().Rewrite(Counting(4))));
+        Assert.Contains("beq 17", Text(Rewriter(new SlotSumReader()).Rewrite(Counting(-5))));
+    }
+
     // A local set to 5 on one path and 9 on the other is above 3 where they join;
     // the jump falls through once the code it jumped over goes.
     [Fact]
@@ -195,10 +215,10 @@ public sealed class RangeBranchRewriterTests
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
-    private static RangeBranchRewriter Rewriter()
+    private static RangeBranchRewriter Rewriter(ISlotSumReader? sums = null)
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var kindRanges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var kindRanges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance, sums ?? NoSlotSums.Instance);
         return new(graphs, Validator(), kindRanges, Decider(), new Recording(), new Recording(),
             ConstantBranchFoldingFactory.Create(graphs), true);
     }
@@ -226,6 +246,7 @@ public sealed class RangeBranchRewriterTests
             (CilOperation.LoadArgument, CilOperand.Index { Value: var argument }) => $"ldarg {argument}",
             (CilOperation.Branch, CilOperand.BranchTarget { Offset: var target }) => $"br {target}",
             (CilOperation.BranchIfTrue, CilOperand.BranchTarget { Offset: var target }) => $"brtrue {target}",
+            (CilOperation.BranchIfEqual, CilOperand.BranchTarget { Offset: var target }) => $"beq {target}",
             (CilOperation.BranchIfGreaterThanOrEqualSigned, CilOperand.BranchTarget { Offset: var target }) => $"bge {target}",
             (CilOperation.Pop, _) => "pop",
             (CilOperation.Nop, _) => "nop",

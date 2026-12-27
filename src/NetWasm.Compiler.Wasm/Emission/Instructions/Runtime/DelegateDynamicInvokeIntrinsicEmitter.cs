@@ -49,9 +49,9 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
             throw RuntimeContract("DynamicInvoke has no compiler plan");
         ValidatePlan(plan);
         if (plan.Methods.Values.Any(method =>
-                nullableTypes.Resolve(method.Signature.ReturnSignatureType) is not null) &&
-            !request.Instruction.Context.ValueLayout.MemberScratchOffsets.ContainsKey(
-                request.Instruction.Instruction.Offset))
+                nullableTypes.Resolve(method.Signature.ReturnSignatureType) is not null &&
+                request.Instruction.Context.ValueLayout.FindMemberResult(
+                    request.Instruction.Instruction.Offset, method.Signature.ReturnSignatureType) is null))
         {
             throw RuntimeContract("DynamicInvoke nullable results require planned return storage");
         }
@@ -236,13 +236,13 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
                     (uint)request.Instruction.Target.FunctionIndices
                         .GetDelegateInvokeHelper(method.DeclaringType.CanonicalName).Value)));
         }
-        // A struct result goes to the box allocated before the call, a nullable one to the member result scratch, as
+        // A struct result goes to the box allocated before the call, a nullable one to the frame's storage for it, as
         // the invoke's return convention takes it.
         if (resultType.StackKind == CliValueKind.ValueType)
         {
             resultConventions.Create(resultType).Emit(code, writer =>
             {
-                if (nullableTypes.Resolve(resultType) is not null) EmitMemberScratchAddress(request, writer);
+                if (nullableTypes.Resolve(resultType) is not null) EmitMemberResultAddress(request, writer, resultType);
                 else EmitBoxPayloadAddress(writer, request.Local(0, CliValueKind.ManagedReference), resultType);
             }, new(request.Instruction.Context.StructResultLocals, request.Instruction.Context.VectorScratch), EmitCall);
         }
@@ -364,7 +364,7 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
                 writeBarrier.Emit(request.Instruction, code, resultLocal, resultType);
             return;
         }
-        EmitMemberScratchAddress(request, code);
+        EmitMemberResultAddress(request, code, resultType);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned(
@@ -599,14 +599,15 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         EmitBoxPayloadAddress(code, type);
     }
 
-    private void EmitMemberScratchAddress(
+    private void EmitMemberResultAddress(
         RuntimeIntrinsicEmissionRequest request,
-        IWasmInstructionWriter code) =>
+        IWasmInstructionWriter code,
+        CliTypeIdentity type) =>
         valueFrames.Emit(
             code,
             request.Instruction.Context,
-            request.Instruction.Context.ValueLayout.MemberScratchOffsets[
-                request.Instruction.Instruction.Offset]);
+            request.Instruction.Context.ValueLayout.FindMemberResult(
+                request.Instruction.Instruction.Offset, type)!.Value);
 
     private static void EmitThrow(
         RuntimeIntrinsicEmissionRequest request,

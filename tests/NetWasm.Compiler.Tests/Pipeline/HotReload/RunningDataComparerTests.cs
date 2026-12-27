@@ -85,7 +85,7 @@ public sealed class RunningDataComparerTests
 
     private static IStaticImageReader Images() => EmissionFixtures.Fake<IStaticImageReader>(static (_, arguments) => new byte[(int)arguments[1]!]);
 
-    private static RunningProgram Running(params (StaticDataKey Key, int Address)[] kept) => new([], new()
+    private static RunningProgram Running(params (StaticDataKey Key, int Address)[] kept) => new([], "running", new()
     {
         EndAddress = 64,
         StaticData = kept.ToImmutableDictionary(static data => data.Key, static data => new StaticDataPlacement(data.Address, 4)),

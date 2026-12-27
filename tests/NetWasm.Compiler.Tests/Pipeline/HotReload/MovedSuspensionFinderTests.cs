@@ -15,7 +15,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 
 public sealed class MovedSuspensionFinderTests
 {
-    private static readonly RunningProgram Running = new([1], new(), null!, []);
+    private static readonly RunningProgram Running = new([1], "running", new(), null!, []);
     private readonly Parts _parts = new();
 
     // A method the running program never waited in has nothing to keep, however it waits now.

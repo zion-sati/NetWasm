@@ -199,7 +199,7 @@ public sealed class StackTraceMethodPlanBuilderTests
         IStackTraceMethodPlanBuilder> Create =
         static (methods, symbols, fields, layouts) =>
             new StackTraceMethodPlanBuilder(methods, symbols, fields, layouts, new StackTraceMethodClassifier(),
-                new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer()));
+                new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer(), new SymbolNamesFactory()));
 
     private sealed class MethodTable(Dictionary<EntityKey, MethodDefinitionModel> methods) : IMethodRepository
     {

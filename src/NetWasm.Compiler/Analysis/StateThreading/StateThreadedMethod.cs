@@ -10,6 +10,10 @@ namespace NetWasm.Compiler.Analysis.StateThreading;
 // copies it to), and the cases of its switches.
 internal sealed record StateThreadedMethod(ControlFlowGraph Graph, ImmutableArray<int> Locals, SwitchCases Cases)
 {
-    // Those of the locals a handler or a filter uses: their stores stay, for it to read.
-    public ImmutableHashSet<int> Handled { get; init; } = [];
+    // Those of the locals whose stores stay: the ones a handler or a filter uses, for it to read, and all of them where one
+    // counts, which is read where no path settles it.
+    public ImmutableHashSet<int> Stored { get; init; } = [];
+
+    // The offsets of the stores that count.
+    public ImmutableHashSet<int> Counting { get; init; } = [];
 }

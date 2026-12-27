@@ -20,7 +20,7 @@ public sealed class StructChangeClassifierTests
         MemberExecutionPlan.Empty with
         {
             Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(method.CanonicalName,
-                new(method, receivers.Length != 0, [.. receivers.Select(receiver => new DispatchTargetModel(receiver, method))])),
+                new(method, method, receivers.Length != 0, [.. receivers.Select(receiver => new DispatchTargetModel(receiver, method))])),
         });
 
     private bool Field(FieldInstanceModel field) => new StructChangeClassifier(_f).MayChange(

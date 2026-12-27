@@ -23,7 +23,7 @@ public sealed class RunningNamePlannerTests
         FunctionIndices = new(ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(Receiver, new(77)), [], [], []),
     };
 
-    private readonly RunningProgram _running = new([1, 2, 3], new(), UnitKeptLayouts.None, []);
+    private readonly RunningProgram _running = new([1, 2, 3], "running", new(), UnitKeptLayouts.None, []);
     private readonly List<ImmutableArray<WasmStackTraceSymbol>> _renamed = [];
     private readonly List<(int[] Types, int Address)> _added = [];
     private PatchSymbolNames? _lines = new([new(9, [])], []);

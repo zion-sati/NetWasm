@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
@@ -36,6 +37,7 @@ public sealed class RunningProgramReaderTests
         Assert.True(Read(Request(change), Kept()).Holds(out var running, out _));
 
         Assert.Equal([7, 7], running.Module);
+        Assert.Equal(HotReloadBuild.Identify([7, 7]), running.Id);
         Assert.Same(Numbers, running.Numbers);
         Assert.Equal([3, 4], running.SlottedFunctions);
         Assert.Equal(["feature"], running.RuntimeFeatures);

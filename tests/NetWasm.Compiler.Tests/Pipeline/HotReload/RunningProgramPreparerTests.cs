@@ -23,7 +23,7 @@ public sealed class RunningProgramPreparerTests
     [Fact]
     public void TheCompileKeepsTheRunningProgramsNumbersAndTypes()
     {
-        var running = new RunningProgram([], new() { NextFunction = 4 }, UnitKeptLayouts.None, []) { AllocatedTypes = [Shape], RuntimeTypes = [Name], CallableMethods = [EditedMethodFixtures.Method(2)] };
+        var running = new RunningProgram([], "running", new() { NextFunction = 4 }, UnitKeptLayouts.None, []) { AllocatedTypes = [Shape], RuntimeTypes = [Name], CallableMethods = [EditedMethodFixtures.Method(2)] };
 
         Assert.True(Prepare(_ => (CutoffFinding<RunningProgram>)running).Holds(out var prepared, out _));
 

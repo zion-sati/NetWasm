@@ -79,7 +79,7 @@ public sealed class WasmSimilarFunctionMergerTests
     public void WithoutRoomForATableOnlyConstantsMayDiffer()
     {
         var module = Module(
-            Section(1, Vec(Types)), Section(3, Vec(U(0), U(0), U(0), U(0), U(1), U(1))), Section(4, Vec(FuncrefTable(1))),
+            Section(1, Vec(Types)), Section(3, Vec(U(0), U(0), U(0), U(0), U(1), U(1))), Section(4, Vec(FuncrefTable(1))), Section(7, Vec([.. Name("t"), 1, 0])),
             Section(10, Vec([.. Program.Select(function => function.Body), Body([], Const(8), [Drop]), Body([], Const(9), [Drop])])));
 
         var result = Merger(new Choice(_ => true)).Merge(module);
@@ -89,9 +89,9 @@ public sealed class WasmSimilarFunctionMergerTests
         Assert.Single(WasmMergeModule.Parse(new WasmMergeInput("merged", result.Module)).Tables);
     }
 
-    // An import takes an index before the defined functions, and the module's table before the new one.
+    // An import takes an index before the defined functions, and the module's own entries stand before the new ones.
     [Fact]
-    public void ImportsAndTablesComeBeforeWhatIsAdded()
+    public void ImportsAndTableEntriesComeBeforeWhatIsAdded()
     {
         var module = Module(
             Section(1, Vec(Types)), Section(2, Vec(ImportFunction("m", "a", 0), ImportFunction("m", "b", 0))), Section(3, Vec(U(0), U(0))),
@@ -101,8 +101,8 @@ public sealed class WasmSimilarFunctionMergerTests
 
         Assert.Equal(
         [
-            Content(Body([], Get(0), Const(0), Call(4))), Content(Body([], Get(0), Const(1), Call(4))),
-            Content(Body([], Get(0), Get(1), CallIndirect(0, 1))),
+            Content(Body([], Get(0), Const(1), Call(4))), Content(Body([], Get(0), Const(2), Call(4))),
+            Content(Body([], Get(0), Get(1), CallIndirect(0, 0))),
         ], Bodies(result.Module));
     }
 
@@ -134,7 +134,7 @@ public sealed class WasmSimilarFunctionMergerTests
         object[] collaborators =
         [
             new WasmSimilarFunctionFinder(new WasmFunctionShapeReader()), new WasmFunctionTypeReader(), new WasmSharedFunctionPlanner(),
-            new WasmReferenceTypesReader(), new WasmSharedFunctionProfitability(), new WasmSharedFunctionSlotPlanner(),
+            new WasmSharedFunctionTablePlacer(new WasmReferenceTypesReader()), new WasmSharedFunctionProfitability(), new WasmSharedFunctionSlotPlanner(),
             new WasmSharedFunctionTypePlanner(), new WasmSharedBodyWriter(), new WasmForwardingBodyWriter(),
             new WasmFunctionAdditionWriter(new WasmOffsetSectionGuard()),
         ];
@@ -150,7 +150,7 @@ public sealed class WasmSimilarFunctionMergerTests
 
     private static WasmSimilarFunctionMerger Merger(IWasmSharedFunctionProfitability profitability) => new(
         new WasmSimilarFunctionFinder(new WasmFunctionShapeReader()), new WasmFunctionTypeReader(), new WasmSharedFunctionPlanner(),
-        new WasmReferenceTypesReader(), profitability, new WasmSharedFunctionSlotPlanner(), new WasmSharedFunctionTypePlanner(),
+        new WasmSharedFunctionTablePlacer(new WasmReferenceTypesReader()), profitability, new WasmSharedFunctionSlotPlanner(), new WasmSharedFunctionTypePlanner(),
         new WasmSharedBodyWriter(), new WasmForwardingBodyWriter(), new WasmFunctionAdditionWriter(new WasmOffsetSectionGuard()));
 
     private sealed class Choice(Func<WasmSharedFunction, bool> pays) : IWasmSharedFunctionProfitability

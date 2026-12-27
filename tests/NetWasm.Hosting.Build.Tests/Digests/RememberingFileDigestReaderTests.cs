@@ -25,7 +25,7 @@ public sealed class RememberingFileDigestReaderTests
     [Fact]
     public void ABuildReadsAFileItListsTwiceOnce()
     {
-        var reader = Reader();
+        var reader = Reader(new(_notes));
 
         Assert.Equal(reader.Read("a"), reader.Read("a"));
     }
@@ -90,7 +90,7 @@ public sealed class RememberingFileDigestReaderTests
     {
         Build("a");
         Build("a");
-        Reader().Keep();
+        Keeper(new(_notes)).Keep();
 
         Assert.Equal(1, _notes.Written);
     }
@@ -108,25 +108,30 @@ public sealed class RememberingFileDigestReaderTests
     [Fact]
     public void NeedsItsInputs()
     {
-        var clock = new Clock();
-        Assert.Throws<ArgumentNullException>("digests", () => new RememberingFileDigestReader(null!, _files, _notes, _notes, clock));
-        Assert.Throws<ArgumentNullException>("stamps", () => new RememberingFileDigestReader(_files, null!, _notes, _notes, clock));
-        Assert.Throws<ArgumentNullException>("notes", () => new RememberingFileDigestReader(_files, _files, null!, _notes, clock));
-        Assert.Throws<ArgumentNullException>("writer", () => new RememberingFileDigestReader(_files, _files, _notes, null!, clock));
-        Assert.Throws<ArgumentNullException>("clock", () => new RememberingFileDigestReader(_files, _files, _notes, _notes, null!));
-        Assert.Throws<ArgumentException>("path", () => Reader().Read(" "));
+        var (build, clock) = (new BuildFileDigests(_notes), new Clock());
+        Assert.Throws<ArgumentNullException>("digests", () => new RememberingFileDigestReader(null!, _files, build, clock));
+        Assert.Throws<ArgumentNullException>("stamps", () => new RememberingFileDigestReader(_files, null!, build, clock));
+        Assert.Throws<ArgumentNullException>("build", () => new RememberingFileDigestReader(_files, _files, null!, clock));
+        Assert.Throws<ArgumentNullException>("clock", () => new RememberingFileDigestReader(_files, _files, build, null!));
+        Assert.Throws<ArgumentNullException>("build", () => new FileDigestKeeper(null!, _files, _notes));
+        Assert.Throws<ArgumentNullException>("stamps", () => new FileDigestKeeper(build, null!, _notes));
+        Assert.Throws<ArgumentNullException>("writer", () => new FileDigestKeeper(build, _files, null!));
+        Assert.Throws<ArgumentNullException>("notes", () => new BuildFileDigests(null!));
+        Assert.Throws<ArgumentException>("path", () => Reader(build).Read(" "));
         Assert.Throws<ArgumentException>("path", () => new FileDigestReader().Read(" "));
     }
 
     private string Build(string path)
     {
-        var reader = Reader();
-        var digest = reader.Read(path);
-        reader.Keep();
+        var build = new BuildFileDigests(_notes);
+        var digest = Reader(build).Read(path);
+        Keeper(build).Keep();
         return digest;
     }
 
-    private RememberingFileDigestReader Reader() => new(_files, _files, _notes, _notes, new Clock());
+    private RememberingFileDigestReader Reader(BuildFileDigests build) => new(_files, _files, build, new Clock());
+
+    private FileDigestKeeper Keeper(BuildFileDigests build) => new(build, _files, _notes);
 
     private sealed class Files : IFileDigestReader, IFileStampReader
     {

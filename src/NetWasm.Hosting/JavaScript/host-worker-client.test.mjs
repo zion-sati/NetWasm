@@ -207,11 +207,12 @@ for (const entry of ["host-worker-browser.mjs", "host-worker-hot-reload.mjs"]) t
     return new Response(moduleBytes);
   });
   globalThis.addEventListener = (type, listener) => { inWorker[type] = listener; };
+  globalThis.dispatchEvent = event => { inWorker[event.type]?.(event); };
   globalThis.postMessage = (message, moved) => {
     const data = structuredClone(message, { transfer: moved });
     queueMicrotask(() => toPage.message({ data }));
   };
-  context.after(() => { delete globalThis.addEventListener; delete globalThis.postMessage; });
+  context.after(() => { delete globalThis.addEventListener; delete globalThis.dispatchEvent; delete globalThis.postMessage; });
   let notify;
   const modules = { app: { createWorkerImports(tell) { notify = tell; return {}; } } };
   // The host of a hot-reload build listens for edits as it loads.

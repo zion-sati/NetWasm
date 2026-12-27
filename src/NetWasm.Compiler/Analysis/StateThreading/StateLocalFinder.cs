@@ -9,22 +9,24 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.StateThreading;
 
-// A state is a local held as an int32, such as a bool or an enum, whose every store is a constant or a copy of such a
-// local: the paths to a read then settle what it reads. A narrow local holds only its type's values, since a store that
+// A state is a local held as an int32, such as a bool or an enum, whose every store is a constant, a copy of such a local,
+// or a count of its own: the paths to a read then settle what it reads, or that it counts there. A narrow local holds only its type's values, since a store that
 // might not fit was converted (NarrowingCoercionFinder), so it reads the constant as it was. A local whose address is
 // taken, or that is pinned, changes or is seen without a load or a store. So is one that tells a catch to let exceptions
 // pass. Those hold no state, nor do the ones left out as a handler uses them, and neither does a local such a local is
 // copied to.
-internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFinder leftOut) : IStateLocalFinder
+internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFinder leftOut, ICountingStoreFinder counting) : IStateLocalFinder
 {
     private readonly ISlotAccessReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
     private readonly IHandledLocalFinder _leftOut = leftOut ?? throw new ArgumentNullException(nameof(leftOut));
+    private readonly ICountingStoreFinder _counting = counting ?? throw new ArgumentNullException(nameof(counting));
 
     public ImmutableArray<ImmutableArray<int>> Find(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions;
         var excluded = Excluded(body);
+        var counting = _counting.Find(instructions);
         var constants = new HashSet<int>();
         var read = new HashSet<int>();
         var copies = new List<(int From, int To)>();
@@ -48,7 +50,7 @@ internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFin
             {
                 copies.Add((source, local));
             }
-            else
+            else if (!counting.Contains(instructions[index].Offset))
             {
                 excluded.Add(local);
             }

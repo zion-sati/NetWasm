@@ -23,12 +23,16 @@ public sealed class FusionStepTests
     private const int Limit = 100;
     private readonly Parts _parts = new();
     private readonly Folding _folding;
+    private readonly PassedObjectInliner _passed;
     private readonly FusionStep _step;
 
     public FusionStepTests()
     {
         _folding = new(_parts);
-        _step = new(_parts, _folding, _parts, _parts, _parts, _parts, new ControlFlowGraphBuilderFactory().Create(), _parts, _parts,
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
+        _passed = new(_parts, _parts, _parts, settling, graphs, _parts);
+        _step = new(_folding, settling, _parts, _passed, graphs, _parts, _parts,
             new FusionGainDecider(new ReplaceableObjectCounter(_parts)), new FusedBodyFinisher([new MethodSpecializer([new Leftovers(_parts)])], _parts));
     }
 
@@ -91,6 +95,77 @@ public sealed class FusionStepTests
         _parts.ReplacesAlone = true;
 
         Assert.Null(Fuse(Code(2)));
+    }
+
+    // The first object goes without a gain, as Take's own iterator does, and only then can the calls on the second be planned.
+    private void HideTheSecondObject()
+    {
+        _parts.ReplacesAlone = true;
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Plans.Enqueue([]);
+    }
+
+    [Fact]
+    public void WhatAReplacedObjectHidIsPlannedAgain()
+    {
+        HideTheSecondObject();
+        _parts.Plans.Enqueue([new(0, Next, 0)]);
+
+        Assert.Equal(0, Objects(Fused(Code(2))));
+        Assert.Equal(
+        [
+            "fold", "plan", "write", "inline 1", "rounds", "fold", "plan", "replace", "replace", "rounds", "fold", "leftovers", "fits",
+            "rounds", "fold", "plan", "write", "inline 0", "rounds", "fold", "plan", "replace", "rounds", "fold", "leftovers", "fits",
+        ], _parts.Steps);
+    }
+
+    // The size of what is planned again does not count: only that of the fusion at its end.
+    [Fact]
+    public void ABodyTooLongToKeepIsPlannedAgainAsItIs()
+    {
+        HideTheSecondObject();
+        _parts.Plans.Enqueue([new(0, Next, 0)]);
+        _parts.BroughtIn.Enqueue(30);
+        _parts.BroughtIn.Enqueue(0);
+        _parts.BroughtIn.Enqueue(70);
+        _parts.Fitting = false;
+
+        Assert.Equal(new(null, 70), _step.Fuse(Root, Code(2), Limit));
+        Assert.Equal([(30, 1), (70, 0)], _parts.Decided.Select(static decided => (decided.BroughtIn, Objects(decided.Fused))));
+    }
+
+    [Fact]
+    public void CallsPlannedAgainThatTheInlinerKeepsEndTheFusion()
+    {
+        HideTheSecondObject();
+        _parts.Plans.Enqueue([new(0, Next, 0)]);
+        _parts.InlinesUpTo = 1;
+
+        Assert.Null(Fuse(Code(2)));
+        Assert.Single(_parts.Decided);
+    }
+
+    // Five deep before the first object goes, so three are left after it.
+    [Fact]
+    public void ThePlansOfAFusionShareItsDepth()
+    {
+        _parts.ReplacesAlone = true;
+        for (var depth = 0; depth < 5; depth++) _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Plans.Enqueue([]);
+        _parts.Always = [new(0, Next, 0)];
+
+        Assert.Equal(18, Objects(Fused(Code(20))));
+        Assert.Equal(FusionStep.MaximumDepth, _parts.Steps.Count(static step => step == "write"));
+    }
+
+    [Fact]
+    public void NothingIsPlannedAgainAtTheDepthsEnd()
+    {
+        _parts.ReplacesAlone = true;
+        _parts.Always = [new(1, Next, 0)];
+
+        Assert.Null(Fuse(Code(20)));
+        Assert.Empty(_parts.Decided);
     }
 
     // An object an inlined body makes was made by the call before, so it does not hide the one that went.
@@ -173,20 +248,35 @@ public sealed class FusionStepTests
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var gains = new FusionGainDecider(new ReplaceableObjectCounter(_parts));
         var finisher = new FusedBodyFinisher([], _parts);
+        var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
 
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(null!, _folding, _parts, _parts, _parts, _parts, graphs, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, null!, _parts, _parts, _parts, _parts, graphs, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, null!, _parts, _parts, _parts, graphs, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, null!, _parts, _parts, graphs, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, null!, _parts, graphs, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, null!, graphs, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, null!, _parts, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, null!, _parts, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, _parts, null!, gains, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, _parts, _parts, null!, finisher));
-        Assert.Throws<ArgumentNullException>(() => new FusionStep(_parts, _folding, _parts, _parts, _parts, _parts, graphs, _parts, _parts, gains, null!));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(null!, settling, _parts, _passed, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, null!, _parts, _passed, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, null!, _passed, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, _parts, null!, graphs, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, _parts, _passed, null!, _parts, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, _parts, _passed, graphs, null!, _parts, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, _parts, _passed, graphs, _parts, null!, gains, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, _parts, _passed, graphs, _parts, _parts, null!, finisher));
+        Assert.Throws<ArgumentNullException>(() => new FusionStep(_folding, settling, _parts, _passed, graphs, _parts, _parts, gains, null!));
         Assert.Throws<ArgumentNullException>(() => _step.Fuse(null!, Code(1), Limit));
         Assert.Throws<ArgumentNullException>(() => _step.Fuse(Root, null!, Limit));
+    }
+
+    [Fact]
+    public void TheInlinerOfPassedObjectsNeedsEverything()
+    {
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
+
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(null!, _parts, _parts, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, null!, _parts, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, null!, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, null!, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, settling, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, settling, graphs, null!));
+        Assert.Throws<ArgumentNullException>(() => _passed.Inline(null!, Code(1), Limit, 1));
+        Assert.Throws<ArgumentNullException>(() => _passed.Inline(Root, null!, Limit, 1));
     }
 
     // An object that folding a test alone takes out is no gain of the calls inlined.
@@ -282,6 +372,9 @@ public sealed class FusionStepTests
 
         public bool Inlines { get; set; } = true;
 
+        // How many times it inlines before it keeps the calls.
+        public int InlinesUpTo { get; set; } = int.MaxValue;
+
         // The constructor of an object the inlined bodies make.
         public MethodInstanceModel? Brings { get; set; }
 
@@ -327,7 +420,7 @@ public sealed class FusionStepTests
             var calls = body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
                 .Where(pair => planned!.Contains(pair.Offset)).Select(static pair => pair.index);
             Steps.Add($"inline {string.Join(',', calls)}");
-            if (!Inlines) return body;
+            if (!Inlines || InlinesUpTo-- == 0) return body;
             var instructions = Brings is { } brought ? Code(Constructors(body).Append(brought)).Instructions : body.Instructions;
             return body with { MaxStack = body.MaxStack + 1, Instructions = instructions };
         }

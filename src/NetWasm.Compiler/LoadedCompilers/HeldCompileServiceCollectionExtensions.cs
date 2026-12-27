@@ -1,0 +1,32 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+
+namespace NetWasm.Compiler.LoadedCompilers;
+
+internal static class HeldCompileServiceCollectionExtensions
+{
+    // What a loaded compiler has between two requests: the last compile it read, and the files it still has to write.
+    public static IServiceCollection AddHeldCompiles(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<WorkAfterAnswer>();
+        services.AddSingleton<HeldCompileSlot>();
+        services.AddSingleton<IKeptCompileIdReader, KeptCompileIdReader>();
+        services.AddSingleton<IUnusedMemoryReleaser, UnusedMemoryReleaser>();
+        services.AddSingleton<IHeldCompileTaker, HeldCompileTaker>();
+        services.AddSingleton<IHeldCompileKeeper, HeldCompileKeeper>();
+        services.AddSingleton<IEditDropper, EditDropper>();
+        return services;
+    }
+
+    // Beside the compiler's own services, which it reads the last compile with.
+    public static IServiceCollection AddHeldCompileReader(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.AddSingleton<IHeldCompileReader, HeldCompileReader>();
+    }
+}

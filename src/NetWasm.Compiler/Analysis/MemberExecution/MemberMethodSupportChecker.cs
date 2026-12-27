@@ -11,8 +11,7 @@ internal sealed class MemberMethodSupportChecker(
     IDelegateTypeRecognizer delegateTypes,
     ISupportedParameterChecker parameters,
     IConstructibleTypeChecker constructibles,
-    ISupportedReceiverChecker receivers,
-    ISupportedResultChecker results) : IMemberMethodSupportChecker
+    ISupportedReceiverChecker receivers) : IMemberMethodSupportChecker
 {
     private readonly IDelegateTypeRecognizer _delegateTypes = delegateTypes ??
         throw new ArgumentNullException(nameof(delegateTypes));
@@ -21,7 +20,6 @@ internal sealed class MemberMethodSupportChecker(
     private readonly IConstructibleTypeChecker _constructibles = constructibles ??
         throw new ArgumentNullException(nameof(constructibles));
     private readonly ISupportedReceiverChecker _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
-    private readonly ISupportedResultChecker _results = results ?? throw new ArgumentNullException(nameof(results));
 
     public bool Check(MethodInstanceModel method)
     {
@@ -40,6 +38,6 @@ internal sealed class MemberMethodSupportChecker(
         return (!definition.IsAbstract || definition.IsVirtual) &&
             (definition.IsStatic || _receivers.Check(method.DeclaringType)) &&
             (method.Signature.ReturnSignatureType.StackKind == CliValueKind.Void ||
-                _results.Check(method.Signature.ReturnSignatureType));
+                _parameters.Check(method.Signature.ReturnSignatureType));
     }
 }

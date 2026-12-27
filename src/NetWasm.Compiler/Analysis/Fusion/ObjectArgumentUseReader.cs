@@ -17,13 +17,13 @@ internal sealed class ObjectArgumentUseReader(
     IExactArgumentBodyReader bodies,
     INonFallthroughEntryFinder entries,
     IObjectReplacementMethodReader methods,
-    IStackValueConsumerFinder consumers,
+    IStackValueTakerFinder takers,
     IObjectConsumerClassifier classifier) : IObjectArgumentUseReader
 {
     private readonly IExactArgumentBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IObjectReplacementMethodReader _methods = methods ?? throw new ArgumentNullException(nameof(methods));
-    private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
+    private readonly IStackValueTakerFinder _takers = takers ?? throw new ArgumentNullException(nameof(takers));
     private readonly IObjectConsumerClassifier _classifier = classifier ?? throw new ArgumentNullException(nameof(classifier));
 
     public ImmutableArray<ObjectArgumentUse> Read(MethodInstanceModel method, int argument, CliTypeIdentity exactType)
@@ -52,9 +52,10 @@ internal sealed class ObjectArgumentUseReader(
         }
         return uses.ToImmutable();
     }
-    // The consumer finder does not follow a return, so the one right after a load is read here.
+
+    // The taker finder does not follow a return, so the one right after a load is read here.
     private int? ConsumerOf(ObjectReplacementMethod method, int load) =>
         method.Body.Instructions[load + 1] is { Operation: CilOperation.Return } returned && !method.Entries.Contains(returned.Offset)
             ? load + 1
-            : _consumers.Find(method.Body.Instructions, method.Entries, load);
+            : _takers.Find(method.Body.Instructions, method.Entries, load)?.Index;
 }

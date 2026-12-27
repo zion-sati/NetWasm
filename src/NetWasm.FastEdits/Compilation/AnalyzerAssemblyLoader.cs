@@ -1,0 +1,28 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Reflection;
+using Microsoft.CodeAnalysis;
+
+namespace NetWasm.FastEdits.Compilation;
+
+/// <summary>Loads the generators and analyzers that the build named, with one context for each of their folders.</summary>
+internal sealed class AnalyzerAssemblyLoader(IAnalyzerFileFinder files) : IAnalyzerAssemblyLoader
+{
+    private readonly IAnalyzerFileFinder _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly ConcurrentDictionary<string, AnalyzerLoadContext> _contexts = new(StringComparer.Ordinal);
+
+    // Known since it was made.
+    public void AddDependencyLocation(string fullPath)
+    {
+    }
+
+    public Assembly LoadFromPath(string fullPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(fullPath);
+        return _contexts.GetOrAdd(Path.GetDirectoryName(fullPath)!, folder => new(folder, _files)).LoadFromAssemblyName(AssemblyName.GetAssemblyName(fullPath));
+    }
+}

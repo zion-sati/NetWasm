@@ -15,7 +15,7 @@ internal sealed class LostStateFinder(IHandlerCodeReader handlers) : ILostStateF
     {
         ArgumentNullException.ThrowIfNull(method);
         var (graph, _, _) = method;
-        if (method.Handled.IsEmpty) return [.. graph.Blocks.Select(static _ => false)];
+        if (method.Stored.IsEmpty) return [.. graph.Blocks.Select(static _ => false)];
         var inside = _handlers.Read(graph.MethodBody, graph.Blocks.Select(static block => block.StartOffset));
         return [.. graph.Blocks.Select(block => inside[block.Index] || !graph.FinallySuccessors[block.Index].IsEmpty)];
     }

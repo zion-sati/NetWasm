@@ -100,7 +100,7 @@ internal sealed class MemberReachabilityExpander(
         foreach (var pair in memberExecution.Methods)
         {
             var execution = pair.Value;
-            MethodInstanceModel method = execution.Descriptor;
+            MethodInstanceModel method = execution.Callee;
             if (method.Definition.Name == ".ctor")
             {
                 // New runs the constructor on an object or box the intrinsic allocates.

@@ -175,6 +175,25 @@ public sealed class ValueFrameReferenceMapPlannerTests
             Planner(target).Plan(Header([]), adjacent, FilterEnvironmentLayout.Empty, null).EntryClears);
     }
 
+    // A nullable a member execution's method returns is written while the method runs, before the box it goes to is made.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void MemberResultsAreMappedAndZeroedAtEntry(WasmTarget target)
+    {
+        var size = WasmTargetLayout.For(target).ObjectReferenceSize;
+        var layout = new ValueFrameLayout(8 * size, [], [], [], [])
+        {
+            MemberResultOffsets = ImmutableDictionary<CliTypeIdentity, int>.Empty.Add(Pair, 2 * size),
+        };
+
+        var map = Planner(target).Plan(Header([]), layout, FilterEnvironmentLayout.Empty, null);
+
+        Assert.Equal(new[] { 1UL << 3 }, map.Words.ToArray());
+        Assert.Empty(map.Storages);
+        Assert.Equal(new[] { (3 * size, size) }, map.EntryClears);
+    }
+
     // A reference past the sixty-fourth word needs a further word.
     [Fact]
     public void LaterWordsHoldLaterReferences()

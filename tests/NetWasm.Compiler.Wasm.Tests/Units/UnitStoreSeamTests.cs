@@ -149,16 +149,19 @@ public sealed unsafe class UnitMemoryPrefetchTests
         Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(new UnitFileDeleter(), null!, new AbandonedUnitFileFinder()));
         Assert.Throws<ArgumentNullException>(() => new FileUnitStoreCommitter(new UnitFileDeleter(), new UnitFileWriter(), null!));
         Assert.Throws<ArgumentNullException>(() => new FileUnitSegmentSealer(null!));
-        var (writer, deleter) = (new UnitFileWriter(), new UnitFileDeleter());
+        var (writer, deleter, folders) = (new UnitFileWriter(), new UnitFileDeleter(), new UnitFolderCreator());
         var facts = new FileUnitKeptCompileInvalidator(deleter);
         Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileInvalidator(null!));
-        Assert.Throws<ArgumentNullException>("facts", () => new FileUnitKeptCompileCommitter(null!, writer, deleter));
-        Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileCommitter(facts, null!, deleter));
-        Assert.Throws<ArgumentNullException>("deleter", () => new FileUnitKeptCompileCommitter(facts, writer, null!));
+        Assert.Throws<ArgumentNullException>("facts", () => new FileUnitKeptCompileCommitter(null!, writer, deleter, folders));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileCommitter(facts, null!, deleter, folders));
+        Assert.Throws<ArgumentNullException>("deleter", () => new FileUnitKeptCompileCommitter(facts, writer, null!, folders));
+        Assert.Throws<ArgumentNullException>("folders", () => new FileUnitKeptCompileCommitter(facts, writer, deleter, null!));
         Assert.Throws<ArgumentNullException>("facts", () => new FileUnitKeptCompileRemover(null!, deleter));
         Assert.Throws<ArgumentNullException>("files", () => new FileUnitKeptCompileRemover(facts, null!));
         Assert.Throws<ArgumentNullException>("files", () => new FileUnitInputsLoader(null!));
-        Assert.Throws<ArgumentNullException>("files", () => new FileUnitInputsCommitter(null!));
+        Assert.Throws<ArgumentNullException>("files", () => new FileUnitInputsCommitter(null!, folders));
+        Assert.Throws<ArgumentNullException>("folders", () => new FileUnitInputsCommitter(writer, null!));
+        Assert.Throws<ArgumentException>("location", () => folders.Create(""));
         Assert.Throws<ArgumentNullException>(() => new NativeLibraryExportResolver().Resolve(null!));
     }
 

@@ -58,7 +58,7 @@ internal sealed class EmittedUnitCommitter(
         _steps.Record("emission plans", () => units.Kept = new UnitKeptCompile(module, functions, UnitPlanCodec.Encode(target, layouts, ProgramFacts(program) with
         {
             PatchableInstances = _instances.Read(program, units.PatchableAssemblies),
-            RuntimeTypes = takesEdits ? [.. program.RuntimeTypes] : [],
+            RuntimeTypes = takesEdits ? [.. program.RuntimeTypes.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)] : [],
             CallableMethods = takesEdits
                 ? [.. program.CallableMethods.OrderBy(static method => method.Key, StringComparer.Ordinal).Select(static method => UnitMethodInstanceCodec.Encode(method.Value))]
                 : [],

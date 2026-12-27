@@ -6,11 +6,13 @@ using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
-internal sealed class StackTraceTableBuilderFactory(IEditedSymbolPlanner edited, IMovedLineNamer moved) : IStackTraceTableBuilderFactory
+internal sealed class StackTraceTableBuilderFactory(IEditedSymbolPlanner edited, IMovedLineNamer moved, ISymbolNamesFactory names) :
+    IStackTraceTableBuilderFactory
 {
     private readonly IEditedSymbolPlanner _edited = edited ?? throw new ArgumentNullException(nameof(edited));
     private readonly IMovedLineNamer _moved = moved ?? throw new ArgumentNullException(nameof(moved));
+    private readonly ISymbolNamesFactory _names = names ?? throw new ArgumentNullException(nameof(names));
 
     public IStackTraceTableBuilder Create(StackTraceNumbers? running) =>
-        running is null ? new StartingStackTraceTableBuilder() : new RunningStackTraceTableBuilder(running, _edited, _moved);
+        running is null ? new StartingStackTraceTableBuilder() : new RunningStackTraceTableBuilder(running, _edited, _moved, _names);
 }

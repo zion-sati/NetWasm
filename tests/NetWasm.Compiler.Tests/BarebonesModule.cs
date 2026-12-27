@@ -63,10 +63,13 @@ internal static class BarebonesModule
         Call(compiled, directory, ["run", input]).Results[0];
 
     // Each call is an export's name and its arguments, and gets an instance of its own.
-    public static BarebonesRun Call(CompilationResult compiled, string directory, params object[][] calls)
+    public static BarebonesRun Call(CompilationResult compiled, string directory, params object[][] calls) =>
+        Call(compiled.ApplicationModule, directory, calls);
+
+    public static BarebonesRun Call(byte[] module, string directory, params object[][] calls)
     {
         var path = Path.Combine(directory, "barebones.wasm");
-        File.WriteAllBytes(path, compiled.ApplicationModule);
+        File.WriteAllBytes(path, module);
         return JsonSerializer.Deserialize<BarebonesRun>(Start("node", "-e", Runner, path, JsonSerializer.Serialize(calls)), Json)!;
     }
 

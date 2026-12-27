@@ -31,7 +31,7 @@ public sealed class FieldLoadReuseScalingTests
     {
         var (body, fields) = TestedAndReadAgain(statics);
         var reuser = FieldLoadReuserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new FieldStorageClassifier(), FieldStoreFixtures.Places(new NoTypes(), fields), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), new FieldLoadKeyReader(FieldStoreFixtures.Containers(new NoTypes(), fields), new FieldStorageClassifier()), fields,
-            new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
+            new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(new NoCalls())))),
             new ExceptionalFlowFinder(), true);
         reuser.Rewrite(TestedAndReadAgain(2).Body);
 

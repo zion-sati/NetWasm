@@ -51,6 +51,12 @@ public sealed record CompilerOptions(
     WasmOptimizationOverrides? OptimizationOverrides = null,
     ImmutableArray<string> MetadataReferencePaths = default)
 {
+    /// <summary>
+    /// Where the entry assembly is read from, for one that is not in its place yet; null where it is. Its name and all that
+    /// is kept of the compile go by <see cref="EntryAssemblyPath"/>.
+    /// </summary>
+    public string? EntryAssemblyImagePath { get; init; }
+
     /// <summary>Original declaration images used for contract validation, never executable references.</summary>
     public ImmutableArray<string> OriginalContractReferencePaths { get; init; } = [];
 

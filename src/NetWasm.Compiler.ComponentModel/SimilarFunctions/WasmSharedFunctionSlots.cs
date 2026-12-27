@@ -5,6 +5,6 @@ using System.Collections.Generic;
 
 namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 
-// The shared bodies' function table: the functions in it, by index, and for each shared function the slot each of its
+// What the shared bodies call through a table: the functions, by index and in the order of their slots, and for each shared function the slot each of its
 // copies hands over, by copy; none for a shared function whose copies call the same functions.
 public sealed record WasmSharedFunctionSlots(IReadOnlyList<uint> Functions, IReadOnlyList<IReadOnlyList<uint>> FirstSlots);

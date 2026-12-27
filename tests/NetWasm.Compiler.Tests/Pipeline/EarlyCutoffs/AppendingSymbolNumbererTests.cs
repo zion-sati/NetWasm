@@ -26,7 +26,8 @@ public sealed class AppendingSymbolNumbererTests
     [Fact]
     public void AnAddedLineTakesANewSymbolAndTheLinesBelowNewNames()
     {
-        var numbered = Number(Kept(Table(Last), Ledger),
+        var kept = Kept(Table(Last), Ledger);
+        var numbered = Number(kept,
             Sources((A, Lines((0, 3), (6, 4), (9, 5))), (B, Lines((0, 8))), (L, Lines((0, 2))), (Generic, Lines((0, 10)))), A);
 
         Assert.Equal([new(0, 5), new(6, 6), new(9, 10)], LocationsOf(numbered, 1).Value);
@@ -34,7 +35,7 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Equal([new(7, "B in a.cs:line 8"), new(9, "G in a.cs:line 10"), new(10, "A in a.cs:line 5")], numbered.Renamed);
         // Lib's file is the last compile's, whatever is asked of it.
         Assert.Equal(["A", "B", "L", "G", "A in a.cs:line 3", "A in a.cs:line 4", "B in a.cs:line 8", "L in a.cs:line 1", "G in a.cs:line 10",
-            "A in a.cs:line 5"], numbered.Symbols.Select(symbol => symbol.Name));
+            "A in a.cs:line 5"], Named(kept, numbered).Select(symbol => symbol.Name));
         Assert.Equal((11, 1), (numbered.Ledger!.NextId, Assert.Single(numbered.Ledger.Methods).Method));
     }
 
@@ -48,7 +49,7 @@ public sealed class AppendingSymbolNumbererTests
         var numbered = Number(kept, Last.SetItem(A, Lines((0, 3), (6, 4), (9, 5))), A);
 
         Assert.Equal([new(10, "A in a.cs:line 5")], numbered.Renamed);
-        Assert.DoesNotContain(numbered.Symbols, static symbol => symbol.Id == 3);
+        Assert.DoesNotContain(Named(kept, numbered), static symbol => symbol.Id == 3);
     }
 
     // The next edit goes on from the ledger, for an edited method and for one edited before it.
@@ -58,7 +59,7 @@ public sealed class AppendingSymbolNumbererTests
         var before = Table(Last);
         var first = Number(Kept(before, Ledger), Sources((A, Lines((0, 3), (6, 4), (9, 5))), (B, Lines((0, 8))), (Generic, Lines((0, 10)))), A);
         var kept = Kept(before, Ledger with { Symbols = first.Ledger });
-        kept = kept with { Facts = kept.Facts with { MethodSymbols = Sidecar(first.Symbols) } };
+        kept = kept with { Facts = kept.Facts with { MethodSymbols = Sidecar(Named(kept, first)) } };
 
         var second = Number(kept, Sources((A, Lines((0, 4), (6, 5), (9, 6))), (B, Lines((0, 9), (2, 10))), (Generic, Lines((0, 12)))), B);
 
@@ -83,7 +84,7 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Equal([new(new(New), 10), new(new(Hidden), null)], first.Ledger!.Appended);
 
         var kept = Kept(Table(Last), Ledger with { Symbols = first.Ledger });
-        kept = kept with { Facts = kept.Facts with { MethodSymbols = Sidecar(first.Symbols) } };
+        kept = kept with { Facts = kept.Facts with { MethodSymbols = Sidecar(Named(kept, first)) } };
         // Only moved, its code keeps its symbols, and it is known without being written.
         var moved = NumberAdding(kept, Last.SetItem(New, Lines((0, 21))));
         Assert.Equal(10, moved.AppendedMethods[new(New)]);
@@ -162,15 +163,20 @@ public sealed class AppendingSymbolNumbererTests
         Assert.Throws<ArgumentNullException>("request", () => Numberer(Last).Number(null!, ValidationTestData.Methods(), ValidationTestData.Symbols()));
         Assert.Throws<ArgumentNullException>("methods", () => Numberer(Last).Number(Request(Kept(Table(Last), Ledger)), null!, ValidationTestData.Symbols()));
         Assert.Throws<ArgumentNullException>("symbols", () => Numberer(Last).Number(Request(Kept(Table(Last), Ledger)), ValidationTestData.Methods(), null!));
-        Assert.Throws<ArgumentNullException>("sourceLocations", () => new AppendingSymbolNumberer(null!, new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
-        Assert.Throws<ArgumentNullException>("sidecars", () => new AppendingSymbolNumberer(Debugged(Last), null!, new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
-        Assert.Throws<ArgumentNullException>("edited", () => new AppendingSymbolNumberer(Debugged(Last), new SymbolSidecarReader(), null!, new MovedLineNamer(), new StackTraceMethodClassifier()));
-        Assert.Throws<ArgumentNullException>("shown", () => new AppendingSymbolNumberer(Debugged(Last), new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), null!));
-        Assert.Throws<ArgumentNullException>("moved", () => new AppendingSymbolNumberer(Debugged(Last), new SymbolSidecarReader(), new EditedSymbolPlanner(), null!, new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("sourceLocations", () => new AppendingSymbolNumberer(null!, new ChangedSymbolNamesFactory(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("changedNames", () => new AppendingSymbolNumberer(Debugged(Last), null!, new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("edited", () => new AppendingSymbolNumberer(Debugged(Last), new ChangedSymbolNamesFactory(), null!, new MovedLineNamer(), new StackTraceMethodClassifier()));
+        Assert.Throws<ArgumentNullException>("shown", () => new AppendingSymbolNumberer(Debugged(Last), new ChangedSymbolNamesFactory(), new EditedSymbolPlanner(), new MovedLineNamer(), null!));
+        Assert.Throws<ArgumentNullException>("moved", () => new AppendingSymbolNumberer(Debugged(Last), new ChangedSymbolNamesFactory(), new EditedSymbolPlanner(), null!, new StackTraceMethodClassifier()));
     }
 
+    // The symbols of a module that goes on from the last one.
+    private static ImmutableArray<WasmStackTraceSymbol> Named(KeptCompilation kept, EarlyCutoffStackTraces numbered) =>
+        new SymbolSidecarReader().Read(new SymbolSidecarEditor(new SymbolSidecarReader(), new SymbolSidecarWriter())
+            .Edit(kept.Facts.MethodSymbols!, new string('c', SymbolSidecarWriter.BuildIdLength), numbered.Renamed));
+
     private static AppendingSymbolNumberer Numberer(ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources) =>
-        new(Debugged(sources), new SymbolSidecarReader(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier());
+        new(Debugged(sources), new ChangedSymbolNamesFactory(), new EditedSymbolPlanner(), new MovedLineNamer(), new StackTraceMethodClassifier());
 
     private static EarlyCutoffStackTraces Number(KeptCompilation kept,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources, params EntityKey[] edited)

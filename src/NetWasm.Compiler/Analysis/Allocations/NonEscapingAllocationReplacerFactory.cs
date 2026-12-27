@@ -31,7 +31,8 @@ internal static class NonEscapingAllocationReplacerFactory
         var fields = new AccessedFieldReader(fieldRepository);
         var replaceable = new ReplaceableFieldClassifier(types);
         var copies = new ObjectCopyReader();
-        var consumers = new StackValueConsumerFinder(new StackEffectResolver(calledMethods));
+        var takers = new StackValueTakerFinder(new StackEffectResolver(calledMethods));
+        var consumers = new StackValueConsumerFinder(takers);
         var stores = new FieldLocalStoreBuilder(typeDefinitions);
         return new NonEscapingAllocationReplacer(
             new NonFallthroughEntryFinder(),
@@ -42,7 +43,7 @@ internal static class NonEscapingAllocationReplacerFactory
                 new ObjectLocalFinder(copies),
                 copies,
                 new ObjectUseReader(consumers, fields,
-                    new FieldAddressUseReader(consumers, fields, calledMethods, keptAddresses, typeDefinitions)),
+                    FieldAddressUseReaderFactory.Create(takers, fields, calledMethods, keptAddresses, typeDefinitions)),
                 fields,
                 replaceable,
                 new ObjectUseInterruptionDetector(),

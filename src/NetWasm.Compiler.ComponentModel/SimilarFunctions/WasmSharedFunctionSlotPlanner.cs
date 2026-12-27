@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 // in the same order share their slots.
 public sealed class WasmSharedFunctionSlotPlanner : IWasmSharedFunctionSlotPlanner
 {
-    public WasmSharedFunctionSlots Plan(IReadOnlyList<WasmSharedFunction> functions)
+    public WasmSharedFunctionSlots Plan(IReadOnlyList<WasmSharedFunction> functions, uint firstSlot)
     {
         ArgumentNullException.ThrowIfNull(functions);
         var table = new List<uint>();
@@ -24,7 +24,7 @@ public sealed class WasmSharedFunctionSlotPlanner : IWasmSharedFunctionSlotPlann
                 slots.Add([]);
                 continue;
             }
-            slots.Add([.. function.Copied.Copies.Select(copy => Slot(function, copy, table, runs))]);
+            slots.Add([.. function.Copied.Copies.Select(copy => firstSlot + Slot(function, copy, table, runs))]);
         }
         return new(table, slots);
     }

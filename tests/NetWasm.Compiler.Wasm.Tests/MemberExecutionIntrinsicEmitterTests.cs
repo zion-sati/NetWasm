@@ -612,6 +612,24 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Single(fixture.Code.Skip(receiver).Take(call - receiver), arguments);
     }
 
+    [Fact]
+    public void AConstructorThatRunsAnotherMethodCallsItAndAllocatesNothing()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var constructor = Method(".ctor", CliValueKind.Void, Type("Text"));
+        var creation = Method("Create", CliValueKind.ManagedReference, Type("Text"), isStatic: true);
+        var plan = Members();
+        var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod, members: plan with
+        {
+            Methods = plan.Methods.Add(constructor.CanonicalName, new(constructor, creation, false, [])),
+        });
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        // The tree names the constructor, whose identifier the case compares, and the creation is what is called.
+        Assert.Equal([creation], fixture.Functions.Methods.Where(method => method.Definition.Name != "Unsupported"));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -657,8 +675,8 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             Type("Second"),
             CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
         var methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty
-            .Add(secondMethod.CanonicalName, new(secondMethod, false, []))
-            .Add(firstMethod.CanonicalName, new(firstMethod, false, []));
+            .Add(secondMethod.CanonicalName, new(secondMethod, secondMethod, false, []))
+            .Add(firstMethod.CanonicalName, new(firstMethod, firstMethod, false, []));
         var fields = ImmutableDictionary<string, FieldInstanceModel>.Empty
             .Add(secondField.CanonicalName, secondField)
             .Add(firstField.CanonicalName, firstField);
@@ -722,6 +740,27 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
         Assert.Empty(fixture.Code);
         Assert.Empty(fixture.Functions.Methods);
+        Assert.Equal(0, fixture.RootCount);
+    }
+
+    // The result is what the method that runs returns; the constructor the tree names returns nothing.
+    [Fact]
+    public void AConstructorWhoseCalleeReturnsAnUnpreservableResultIsRejected()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var constructor = Method(".ctor", CliValueKind.Void, Type("Text"));
+        var creation = Method("Create", CliValueKind.ManagedAddress, Type("Text"), isStatic: true);
+        var plan = Members();
+        var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod, members: plan with
+        {
+            Methods = plan.Methods.Add(constructor.CanonicalName, new(constructor, creation, false, [])),
+        });
+
+        var error = Assert.Throws<CompilerException>(() => Create(fixture).Emit(request, fixture.Writer));
+
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Contains("cannot preserve", error.Message, StringComparison.Ordinal);
+        Assert.Empty(fixture.Code);
         Assert.Equal(0, fixture.RootCount);
     }
 
@@ -813,7 +852,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         var plan = new MemberExecutionPlan(
             ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(
                 descriptor.CanonicalName,
-                new(descriptor, requiresDispatch, targets)),
+                new(descriptor, descriptor, requiresDispatch, targets)),
             ImmutableDictionary<string, FieldInstanceModel>.Empty,
             Method(
                 "Unsupported",

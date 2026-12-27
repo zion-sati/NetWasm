@@ -375,7 +375,7 @@ public sealed class CompileCliOptionsTests
             ? Parse("App.dll", "-out:app.wasm", option)
             : Parse("App.dll", "-out:app.wasm", "-optimize:O3", option);
 
-        Assert.Equal(units, CompileCliCommand.CompiledUnits(environment, options,
+        Assert.Equal(units, CompileRequestReader.CompiledUnits(environment, options,
             new ManagedOptimizationModeResolver().Resolve(options.Optimization)));
     }
 
@@ -385,7 +385,7 @@ public sealed class CompileCliOptionsTests
     [InlineData("verify", "-optimize:O3", true)]
     [InlineData(null, "-verifycompiledunits+", true)]
     public void UnitsAreVerifiedWhereTheEnvironmentOrTheSwitchesAsk(string? environment, string option, bool verified) =>
-        Assert.Equal(verified, CompileCliCommand.VerifiesCompiledUnits(environment, Parse("App.dll", "-out:app.wasm", option)));
+        Assert.Equal(verified, CompileRequestReader.VerifiesCompiledUnits(environment, Parse("App.dll", "-out:app.wasm", option)));
 
     [Theory]
     [InlineData(null, "-optimize:O0", false)]
@@ -393,7 +393,7 @@ public sealed class CompileCliOptionsTests
     [InlineData("0", "-timings+", true)]
     [InlineData(null, "-timings-", false)]
     public void TimingsAreWrittenWhereTheEnvironmentOrTheSwitchesAsk(string? environment, string option, bool timings) =>
-        Assert.Equal(timings, CompileCliCommand.Timings(environment, Parse("App.dll", "-out:app.wasm", option)));
+        Assert.Equal(timings, CompileRequestReader.Timings(environment, Parse("App.dll", "-out:app.wasm", option)));
 
     [Fact]
     public void ReadsFeatureSwitchesAndLinkedNativeLibraries()

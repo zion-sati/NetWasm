@@ -17,6 +17,7 @@ internal static class SimilarFunctionMergingServiceCollectionExtensions
         services.AddSingleton<IWasmSimilarFunctionFinder, WasmSimilarFunctionFinder>();
         services.AddSingleton<IWasmSharedFunctionPlanner, WasmSharedFunctionPlanner>();
         services.AddSingleton<IWasmReferenceTypesReader, WasmReferenceTypesReader>();
+        services.AddSingleton<IWasmSharedFunctionTablePlacer, WasmSharedFunctionTablePlacer>();
         services.AddSingleton<IWasmSharedFunctionProfitability, WasmSharedFunctionProfitability>();
         services.AddSingleton<IWasmSharedFunctionSlotPlanner, WasmSharedFunctionSlotPlanner>();
         services.AddSingleton<IWasmSharedFunctionTypePlanner, WasmSharedFunctionTypePlanner>();

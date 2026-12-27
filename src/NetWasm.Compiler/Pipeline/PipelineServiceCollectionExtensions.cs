@@ -105,7 +105,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEmittedUnitCommitter, EmittedUnitCommitter>();
         services.AddSingleton<IKeepObstacleReader, KeepObstacleReader>();
         services.AddSingleton<IKeptCompileDropper, KeptCompileDropper>();
-        services.AddSingleton<IKeptCompileWriter, KeptCompileWriter>();
+        services.AddSingleton<KeptCompileWriter>();
+        services.TryAddSingleton<IKeptCompileWriter>(static provider => provider.GetRequiredService<KeptCompileWriter>());
         services.AddSingleton<IProgramEmitterFactory, ProgramEmitterFactory>();
         services.AddSingleton<IProgramLowerer, ProgramLowerer>();
         services.AddSingleton<ISidecarPlanner, SidecarPlanner>();
@@ -123,8 +124,14 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<ICompilationOptionsFingerprinter, CompilationOptionsFingerprinter>();
         services.AddSingleton<IKeptUnitStoreOpener, KeptUnitStoreOpener>();
         services.AddSingleton<IKeptCompilationReader, KeptCompilationReader>();
-        services.AddSingleton<ISymbolRenamingPlanner, SymbolRenamingPlanner>();
+        services.TryAddSingleton<IKeptFunctionIndexReader, KeptFunctionIndexReader>();
+        services.TryAddSingleton<IKeptPlanReader, KeptPlanReader>();
         services.AddSingleton<ISymbolSidecarReader, SymbolSidecarReader>();
+        services.AddSingleton<IChangedSymbolNamesFactory, ChangedSymbolNamesFactory>();
+        services.AddSingleton<ISymbolSidecarEditor, SymbolSidecarEditor>();
+        services.AddSingleton<ISymbolRenamingPlanner>(static provider => new SelectedSymbolRenamingPlanner(
+            new FullCompileSymbolRenamingPlanner(provider.GetRequiredService<ISymbolBuildIdCalculator>(), provider.GetRequiredService<ISymbolSidecarWriter>()),
+            new AppendingSymbolRenamingPlanner(provider.GetRequiredService<ISymbolBuildIdCalculator>(), provider.GetRequiredService<ISymbolSidecarEditor>())));
         services.AddSingleton<ITypeSymbolIdReader, TypeSymbolIdReader>();
         services.TryAddSingleton<IStackTraceMethodClassifier,
             StackTraceMethodClassifier>();
@@ -132,7 +139,7 @@ internal static class PipelineServiceCollectionExtensions
         services.TryAddSingleton<IMovedLineNamer, MovedLineNamer>();
         services.AddSingleton<ISymbolNumbererSelector>(static provider => new SymbolNumbererSelector(
             new FullCompileSymbolNumberer(provider.GetRequiredService<IStackTraceSourceLocationReader>()),
-            new AppendingSymbolNumberer(provider.GetRequiredService<IStackTraceSourceLocationReader>(), provider.GetRequiredService<ISymbolSidecarReader>(), provider.GetRequiredService<IEditedSymbolPlanner>(),
+            new AppendingSymbolNumberer(provider.GetRequiredService<IStackTraceSourceLocationReader>(), provider.GetRequiredService<IChangedSymbolNamesFactory>(), provider.GetRequiredService<IEditedSymbolPlanner>(),
                 provider.GetRequiredService<IMovedLineNamer>(),
                 provider.GetRequiredService<IStackTraceMethodClassifier>())));
         services.AddSingleton<IPatchTypeNamePlanner, PatchTypeNamePlanner>();
@@ -166,6 +173,7 @@ internal static class PipelineServiceCollectionExtensions
             NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog()));
         services.AddSingleton<IRunningPatchPlanner, RunningPatchPlanner>();
         services.AddSingleton<IBaseModuleChangeCollector, BaseModuleChangeCollector>();
+        services.AddSingleton<IServedBuildIdentifier, ServedBuildIdentifier>();
         services.AddSingleton<IServedPatchPlanner, ServedPatchPlanner>();
         services.AddSingleton<IStaticImageReader>(static _ => StaticImageReaderFactory.Create());
         services.AddSingleton<IRunningDataComparer, RunningDataComparer>();
@@ -252,14 +260,15 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<NetWasm.Compiler.Metadata.Inputs.IInputChangeReportWriter,
             NetWasm.Compiler.Metadata.Inputs.InputChangeReportWriter>();
         services.AddSingleton<ICompileIdSource, RandomCompileIdSource>();
-        services.AddSingleton<ILastCompilationInputReader, LastCompilationInputReader>();
+        services.TryAddSingleton<ILastCompilationInputReader, LastCompilationInputReader>();
         services.AddSingleton<IKeptDefinitionSelector, KeptDefinitionSelector>();
         services.AddSingleton<ICompilationInputDetector, CompilationInputDetector>();
         services.AddSingleton<IEarlyCutoffPreconditions, EarlyCutoffPreconditions>();
         services.AddSingleton<IEarlyCutoffJudge, EarlyCutoffJudge>();
         services.AddSingleton<IContributionReportWriter, ContributionReportWriter>();
         services.AddSingleton<IMethodContributionAttacher, MethodContributionAttacher>();
-        services.AddSingleton<ICompilationInputRecorder, CompilationInputRecorder>();
+        services.AddSingleton<CompilationInputRecorder>();
+        services.TryAddSingleton<ICompilationInputRecorder>(static provider => provider.GetRequiredService<CompilationInputRecorder>());
         services.AddSingleton<IImportParityVerifier, ImportParityVerifier>();
         services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.ExceptionConstructReader>();
         services.AddSingleton<Barebones.IBarebonesConstructReader, Barebones.AllocationConstructReader>();
@@ -294,6 +303,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<ICompilationResultStage, CompilationResultStage>();
         services.AddSingleton<ICompilationRootMapStage, CompilationRootMapStage>();
         services.AddSingleton<ICompilationRunCounter, CompilationRunCounter>();
+        services.TryAddSingleton<IFullCompileAdmitter, FullCompileAdmitter>();
         services.AddSingleton<ICompilationStageStarter, CompilationStageStarter>();
         services.AddSingleton<IEarlyCutoffVerifier, EarlyCutoffVerifier>();
         services.AddSingleton<IEmittedProgramReportStage, EmittedProgramReportStage>();

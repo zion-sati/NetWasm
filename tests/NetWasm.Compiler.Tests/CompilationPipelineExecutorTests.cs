@@ -249,6 +249,27 @@ public sealed class CompilationPipelineExecutorTests
         Assert.Contains("early cutoff: declined (an edit)\nrunning program: starts again (a class is gone)\n", Account(fixture), StringComparison.Ordinal);
     }
 
+    // A loaded compiler leaves the edit to the nwc that asked, and has written nothing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACompilerThatServesEditsStopsWhereAFullCompileWouldStart(bool detected)
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, detected ? Observation() : null, Declined, fullCompiles: new RefusingFullCompileAdmitter());
+
+        Assert.Throws<FullCompileNeededException>(() => fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true));
+
+        Assert.DoesNotContain(fixture.Calls, static call => call.Capability is "analysis" or "emission" or "emission-artifact" or "success-artifact" or "kept-drop");
+    }
+
+    [Fact]
+    public void ACompilerThatServesEditsAnswersOneTheLastCompileServes()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), Served(new Fixture(WasmTarget.Wasm32), [7]), fullCompiles: new RefusingFullCompileAdmitter());
+
+        Assert.Equal([9, 9], fixture.Executor.Execute(fixture.Options(false, 0), serveFromLastCompile: true).Module.ApplicationModule);
+    }
+
     // Nothing runs yet, so nothing starts again.
     [Fact]
     public void TheFirstCompileSaysNothingAboutARunningProgram()
@@ -416,7 +437,8 @@ public sealed class CompilationPipelineExecutorTests
     private sealed class Fixture
     {
         // With inputs and a cutoff, the compile is one the last compile's units may serve.
-        public Fixture(WasmTarget width, CompilationInputObservation? inputs = null, EarlyCutoffEmission? cutoff = null, string? unread = null, bool startsFromKept = false)
+        public Fixture(WasmTarget width, CompilationInputObservation? inputs = null, EarlyCutoffEmission? cutoff = null, string? unread = null, bool startsFromKept = false,
+            IFullCompileAdmitter? fullCompiles = null)
         {
             var assembly = new AssemblyIdentity("PipelineUnitTests");
             var entry = new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001),
@@ -562,7 +584,8 @@ public sealed class CompilationPipelineExecutorTests
                     Capability<ICompilerFailureDiagnosticArtifactWriter>("failure-artifact"),
                     progress),
                 new CompilationStageStarter(),
-                new CompilationRunCounter());
+                new CompilationRunCounter(),
+                fullCompiles ?? new FullCompileAdmitter());
         }
 
         public CompilationPipelineExecutor Executor { get; }

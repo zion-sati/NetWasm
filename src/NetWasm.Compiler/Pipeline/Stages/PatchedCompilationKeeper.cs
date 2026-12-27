@@ -50,6 +50,7 @@ internal sealed class PatchedCompilationKeeper(
                 : null,
             SlottedFunctions = facts.SlottedFunctions,
             PatchLedger = facts.PatchLedger,
+            HotReloadId = facts.HotReloadId,
             PatchContent = served.Content,
             RestartReason = served.RestartReason,
             BaseChanges = facts.BaseChanges,

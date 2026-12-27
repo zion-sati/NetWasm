@@ -18,6 +18,11 @@
              Architecture="CurrentArchitecture"
              TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
+  <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmEndLoadedCompilerTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
   <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmWriteCompileArtifactManifestTask"
              Runtime="NET"
              Architecture="CurrentArchitecture"
@@ -656,6 +661,9 @@
   <Target Name="_NetWasmDecideLoadPatch"
           DependsOnTargets="_NetWasmDecideHotReload"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <!-- One that a watched build left would write the same files as this build. -->
+    <NetWasmEndLoadedCompilerTask Condition="'$(_NetWasmLoadedCompilerServer)' == '' AND Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')"
+                                  NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json" />
     <PropertyGroup>
       <_NetWasmLoadPatchPath>$(NetWasmCoreModuleOutputPath).load.wasm</_NetWasmLoadPatchPath>
       <_NetWasmLoadPatch>false</_NetWasmLoadPatch>
@@ -736,6 +744,8 @@
                         ValueSetAudit="$(NetWasmValueSetAudit)"
                         HotReloadAssemblies="@(_NetWasmHotReloadAssembly)"
                         LoadPatch="$(_NetWasmLoadPatch)"
+                        LoadedCompilerNotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json"
+                        LoadedCompilerServerPath="$(_NetWasmLoadedCompilerServer)"
                         WasmToolsNodePath="$(NetWasmNodePath)"
                         WasmToolsCommandPath="$(NetWasmWasmToolsCommandPath)"
                         WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"
@@ -1104,6 +1114,8 @@
   <Target Name="NetWasmCleanCompilerArtifacts"
           BeforeTargets="CoreClean"
           Condition="'$(NetWasmGuestFramework)' == 'true'">
+    <NetWasmEndLoadedCompilerTask Condition="Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')"
+                                  NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json" />
     <Delete Files="$(NetWasmCoreModuleOutputPath).patch.wasm;$(NetWasmCoreModuleOutputPath).load.wasm;$(NetWasmCoreModuleOutputPath).hot-reload.json" />
     <Delete Files="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmNativeCallbackObjectPath);$(NetWasmTypeSymbolsPath);$(NetWasmMethodSymbolsPath);$(_NetWasmDefaultTypeSymbolsPath);$(_NetWasmDefaultMethodSymbolsPath);$(NetWasmArtifactManifestPath);$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmRawAdapterPath);$(NetWasmRawBindingManifestPath);$(NetWasmPackagingIdentityPath)" />
     <PropertyGroup Condition="'$(NetWasmOutputPath)' != ''">

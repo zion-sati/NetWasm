@@ -63,6 +63,34 @@ public sealed class BranchNarrowerTests
         Assert.Equal("? [0,9]", Show(slots.Slots));
     }
 
+    // Slot 1 holds slot 0's value less 3.
+    [Fact]
+    public void ASlotThatHoldsASumNarrowsTheSlotItIsASumOf()
+    {
+        var slots = Less3();
+
+        Assert.True(new BranchNarrower().Narrow(slots, [Value(-3, 97, slot: 1), Value(40, 40)], RangeComparison.Less));
+        Assert.Equal("[0,42] [-3,39]", Show(slots.Slots));
+        Assert.False(new BranchNarrower().Narrow(Less3(), [Value(-3, 97, slot: 1), Value(98, 98)], RangeComparison.Greater));
+        // The slot's own range rules the edge out, though the sum's does not.
+        Assert.False(new BranchNarrower().Narrow(Less3(R(0, 10)), [Value(-3, 97, slot: 1), Value(40, 40)], RangeComparison.Greater));
+
+        static RangeSlotsBuilder Less3(IntegerRange? source = null) =>
+            new([source ?? R(0, 100), R(-3, 97)]) { Sums = SlotSums.None.Stored(1, new(0, -3)) };
+    }
+
+    [Fact]
+    public void AComparedSumNarrowsItsSlot()
+    {
+        var slots = new RangeSlotsBuilder([R(0, 100)]);
+
+        Assert.True(new BranchNarrower().Narrow(slots, [Value(5, 105) with { Sum = new(0, 5) }, Value(25, 25)], RangeComparison.LessOrEqual));
+        Assert.Equal("[0,20]", Show(slots.Slots));
+        // Nothing is known of a slot that is not followed.
+        Assert.True(new BranchNarrower().Narrow(new RangeSlotsBuilder([null]), [Value(5, 105) with { Sum = new(0, 5) }], RangeComparison.Equal) is false);
+        Assert.True(new BranchNarrower().Narrow(new RangeSlotsBuilder([null]), [Value(0, 105) with { Sum = new(0, 5) }], RangeComparison.Equal));
+    }
+
     [Fact]
     public void ASlotThatCannotHoldTheNarrowedValueRulesTheEdgeOut()
     {

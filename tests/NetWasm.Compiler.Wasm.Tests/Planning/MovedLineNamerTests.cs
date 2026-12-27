@@ -14,10 +14,12 @@ public sealed class MovedLineNamerTests
     // The method's own symbol stands for code without a line.
     private static EditedMethodSymbols Held => new(1, [new(0, 2), new(2, 1), new(4, 3)], [], []);
 
+    private SymbolNameList Names => new(_names);
+
     [Fact]
     public void ALineThatOnlyMovedRenamesItsSymbol()
     {
-        Assert.True(new MovedLineNamer().TryName(Held, [new(0, "a.cs", 8), new(2, null, 0), new(4, "a.cs", 9)], _names));
+        Assert.True(new MovedLineNamer().TryName(Held, [new(0, "a.cs", 8), new(2, null, 0), new(4, "a.cs", 9)], Names));
 
         Assert.Equal([null, "M", "M in a.cs:line 8", "M in a.cs:line 9"], _names);
     }
@@ -32,7 +34,7 @@ public sealed class MovedLineNamerTests
     {
         WasmSourceLocation[] now = [.. offsets.Zip(lines, static (offset, line) => new WasmSourceLocation(offset, line == 0 ? null : "a.cs", line))];
 
-        Assert.False(new MovedLineNamer().TryName(Held, [.. now], _names));
+        Assert.False(new MovedLineNamer().TryName(Held, [.. now], Names));
 
         Assert.Equal([null, "M", "M in a.cs:line 3", "M in a.cs:line 4"], _names);
     }
@@ -41,8 +43,8 @@ public sealed class MovedLineNamerTests
     [Fact]
     public void WithoutLinesOnEitherSideTheNamesStay()
     {
-        Assert.True(new MovedLineNamer().TryName(new(1, [], [], []), [new(0, "a.cs", 8)], _names));
-        Assert.True(new MovedLineNamer().TryName(Held, [], _names));
+        Assert.True(new MovedLineNamer().TryName(new(1, [], [], []), [new(0, "a.cs", 8)], Names));
+        Assert.True(new MovedLineNamer().TryName(Held, [], Names));
 
         Assert.Equal([null, "M", "M in a.cs:line 3", "M in a.cs:line 4"], _names);
     }
@@ -50,7 +52,7 @@ public sealed class MovedLineNamerTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("symbols", () => new MovedLineNamer().TryName(null!, [], _names));
+        Assert.Throws<ArgumentNullException>("symbols", () => new MovedLineNamer().TryName(null!, [], Names));
         Assert.Throws<ArgumentNullException>("names", () => new MovedLineNamer().TryName(Held, [], null!));
     }
 }

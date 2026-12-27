@@ -14,14 +14,15 @@ internal sealed class ConstructibleTypeChecker(ISupportedStructChecker structs, 
 
     public bool Check(CliTypeIdentity type)
     {
-        if (type.ContainsGenericParameters || type.CanonicalName == "primitive:string" ||
+        if (type.ContainsGenericParameters ||
             type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation or CliTypeShape.Primitive))
         {
             return false;
         }
         if (type.IsValueType)
         {
-            return _structs.Check(type);
+            // The only primitive value types that declare constructors are the native integers.
+            return type.Shape == CliTypeShape.Primitive || _structs.Check(type);
         }
         var definition = _typeDefinitions.ResolveTypeIdentity(type);
         return !definition.IsAbstract && !definition.IsInterface;

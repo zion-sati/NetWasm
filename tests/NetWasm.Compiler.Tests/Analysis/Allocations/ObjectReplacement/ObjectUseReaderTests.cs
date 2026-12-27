@@ -16,7 +16,7 @@ public sealed class ObjectUseReaderTests
     private readonly Addresses _addresses = new();
     private readonly ObjectUseReader _reader;
 
-    public ObjectUseReaderTests() => _reader = new(new StackValueConsumerFinder(new StackEffectResolver(new OperandMethodResolver())),
+    public ObjectUseReaderTests() => _reader = new(new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(new OperandMethodResolver()))),
         new InstanceFieldReader(), _addresses);
 
     private ObjectUse? Read(CilBuilder code, int load = 0, params (int Offset, CliValueKind[] Stack)[] stacks) =>

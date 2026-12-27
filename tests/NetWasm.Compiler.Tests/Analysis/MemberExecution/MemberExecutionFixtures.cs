@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Tests.Analysis.MemberExecution;
 // One answer for any of the type checks, and the types it was asked about.
 internal sealed class TypeAnswers(bool answer) :
     ISupportedStructChecker, ISupportedOwnerChecker, ISupportedReceiverChecker, IConstructibleTypeChecker,
-    ISupportedParameterChecker, ISupportedResultChecker, IReferenceFreeStructChecker
+    ISupportedParameterChecker
 {
     public List<CliTypeIdentity> Asked { get; } = [];
 

@@ -142,7 +142,7 @@ public sealed class FieldLoadReuseTests
             2, [], [.. code.Select((instruction, offset) => new CilInstruction(offset, offset + 1, instruction.Item1, instruction.Item2))]);
 
         var result = FieldLoadReuserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new OneField(field), new FieldStorageClassifier(), FieldStoreFixtures.Places(new NoTypes(), new OneField(field)), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), new FieldLoadKeyReader(FieldStoreFixtures.Containers(new NoTypes(), new OneField(field)), new FieldStorageClassifier()), new OneField(field),
-                new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
+                new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(new NoCalls())))),
                 new ExceptionalFlowFinder(), true)
             .Rewrite(body);
 

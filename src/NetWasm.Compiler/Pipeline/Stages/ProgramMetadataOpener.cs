@@ -27,7 +27,7 @@ internal sealed class ProgramMetadataOpener(
     {
         ArgumentNullException.ThrowIfNull(options);
         return _callReplacements.Apply(_metadata.Load(
-            options.EntryAssemblyPath,
+            options.EntryAssemblyImagePath ?? options.EntryAssemblyPath,
             options.ReferencePaths,
             options.ReferenceAssemblyAliases is { Count: > 0 } ? options.ReferenceAssemblyAliases : null,
             options.MetadataReferencePaths.IsDefault ? [] : options.MetadataReferencePaths,

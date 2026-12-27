@@ -12,7 +12,7 @@ public sealed record WasmAddedFunction(uint Type, byte[] Body);
 /// <param name="Types">Function types.</param>
 /// <param name="Functions">Functions, after the module's last.</param>
 /// <param name="Bodies">New bodies of the module's own functions, by defined function; null where one stays.</param>
-/// <param name="Table">The functions a new table holds from its first slot, by index; no table without any.</param>
+/// <param name="Slots">What a table gains; null where no table changes.</param>
 public sealed record WasmFunctionAdditions(
     IReadOnlyList<byte[]> Types, IReadOnlyList<WasmAddedFunction> Functions, IReadOnlyList<byte[]?> Bodies,
-    IReadOnlyList<uint> Table);
+    WasmAddedSlots? Slots);

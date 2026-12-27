@@ -25,8 +25,8 @@ public sealed class RangeInstructionStepperTests
         public IntegerRange? Of(CilMethodBody body, CilInstruction instruction) => range;
     }
 
-    private sealed class Rules(IntegerRange? computed = null, RangeValue? kept = null, ComparisonTest? test = null)
-        : IRangeCalculator, IIdentityOperandReader, IComparisonTestReader
+    private sealed class Rules(IntegerRange? computed = null, RangeValue? kept = null, ComparisonTest? test = null, SlotSum? sum = null)
+        : IRangeCalculator, IIdentityOperandReader, IComparisonTestReader, ISlotSumReader
     {
         public IntegerRange? Calculate(CilInstruction instruction, ImmutableList<RangeValue>.Builder stack, CliValueKind kind,
             ValidatedControlFlowGraph controlFlow)
@@ -38,12 +38,14 @@ public sealed class RangeInstructionStepperTests
         public RangeValue? Read(CilOperation operation, ImmutableList<RangeValue>.Builder stack) => kept;
 
         ComparisonTest? IComparisonTestReader.Read(CilOperation operation, ImmutableList<RangeValue>.Builder stack) => test;
+
+        SlotSum? ISlotSumReader.Read(CilOperation operation, ImmutableList<RangeValue>.Builder stack, CliValueKind kind) => sum;
     }
 
     private static RangeInstructionStepper Stepper(Effects? effects = null, Declared? declared = null, Rules? rules = null)
     {
         rules ??= new Rules();
-        return new(effects ?? new Effects(), declared ?? new Declared(), rules, rules, rules);
+        return new(effects ?? new Effects(), declared ?? new Declared(), rules, rules, rules, rules);
     }
 
     // int32 argument and int32 local; an instruction under test at index 2 of a method that pushes two constants first.
@@ -119,6 +121,44 @@ public sealed class RangeInstructionStepperTests
     }
 
     [Fact]
+    public void AComputedValueCarriesTheSumItIs()
+    {
+        var (_, stack) = Step(Stepper(rules: new(computed: R(4, 5), sum: new(1, 1))), Instruction(2), stack: [Value(1, 1), Value(2, 2)]);
+
+        Assert.Equal(new SlotSum(1, 1), stack[0].Sum);
+    }
+
+    // Slot 1 is the local stored to.
+    [Fact]
+    public void AStoredSumIsKnownOfItsSlotWhileTheValueFits()
+    {
+        Assert.Equal(new SlotSum(0, 3), Stored(Value(4, 5) with { Sum = new(0, 3) })[1]);
+        // The slot, a narrow one, holds something else of a value that does not fit.
+        Assert.Null(Stored(Value(4, 500) with { Sum = new(0, 3) })[1]);
+        // The value a slot had before is not the one it has now.
+        Assert.Null(Stored(Value(4, 5) with { Sum = new(1, 1) })[1]);
+
+        static SlotSums Stored(RangeValue value)
+        {
+            var slots = new RangeSlotsBuilder([R(1, 2), R(3, 4)]);
+            Stepper().Step(Instruction(3), slots, Stack(value), Graph2, Plan);
+            return slots.Sums;
+        }
+    }
+
+    [Fact]
+    public void AStoreForgetsTheSumsOfItsSlotStillOnTheStack()
+    {
+        var compared = new ComparisonTest(RangeComparison.Less, Value(0, 1) with { Sum = new(1, 5) }, Value(2, 2));
+
+        var (_, stack) = Step(Stepper(), Instruction(3), stack:
+            [Value(0, 1) with { Sum = new(1, 5) }, Value(0, 1) with { Sum = new(0, 5) }, Value(0, 1, test: compared), Value(10, 20)]);
+
+        Assert.Equal([null, new SlotSum(0, 5), null], stack.Select(value => value.Sum));
+        Assert.Null(stack[2].Test);
+    }
+
+    [Fact]
     public void ADuplicateCopiesTheTop() =>
         Assert.Equal("[5,5]@1 [5,5]@1", Show(Step(Stepper(), At(0, CilOperation.Duplicate), stack: Value(5, 5, slot: 1)).Stack));
 
@@ -160,10 +200,11 @@ public sealed class RangeInstructionStepperTests
     {
         var rules = new Rules();
         var (effects, declared) = (new Effects(), new Declared());
-        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(null!, declared, rules, rules, rules));
-        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, null!, rules, rules, rules));
-        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, null!, rules, rules));
-        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, rules, null!, rules));
-        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, rules, rules, null!));
+        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(null!, declared, rules, rules, rules, rules));
+        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, null!, rules, rules, rules, rules));
+        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, null!, rules, rules, rules));
+        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, rules, null!, rules, rules));
+        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, rules, rules, null!, rules));
+        Assert.Throws<ArgumentNullException>(() => new RangeInstructionStepper(effects, declared, rules, rules, rules, null!));
     }
 }

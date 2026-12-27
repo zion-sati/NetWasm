@@ -69,6 +69,9 @@ public sealed record ModuleCompilationResult(
 
     internal PatchContent? PatchContent { get; init; }
 
+    // Which hot-reload build an edit the early cutoff served made; null where the module's own digest says it.
+    internal string? HotReloadId { get; init; }
+
     internal BaseModuleChanges? BaseChanges { get; init; }
 
     // The lazily loaded pieces code splitting cut from the application module, by number

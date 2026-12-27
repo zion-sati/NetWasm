@@ -29,7 +29,7 @@ internal sealed class KeptSymbolNamer(
         {
             return CutoffFinding<KeptSymbolNames>.Blocked(other);
         }
-        return _renamings.Plan(kept.Facts, stackTraces.Symbols) is { } renaming
+        return _renamings.Plan(kept.Facts, stackTraces) is { } renaming
             ? new KeptSymbolNames(renaming, stackTraces)
             : CutoffFinding<KeptSymbolNames>.Blocked(
                 "the stack-trace lines moved, and the last compile kept no sidecars or digest to take its build ID again");

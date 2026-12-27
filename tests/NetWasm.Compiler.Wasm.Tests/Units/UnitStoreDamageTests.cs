@@ -411,7 +411,7 @@ public sealed class UnitStoreMediaTests
         try
         {
             Assert.Null(loader.Load(location));
-            new FileUnitInputsCommitter(new UnitFileWriter()).Commit(location, new([1, 2, 3], Kept.Compile), "report");
+            new FileUnitInputsCommitter(new UnitFileWriter(), new UnitFolderCreator()).Commit(location, new([1, 2, 3], Kept.Compile), "report");
 
             var read = loader.Load(location)!;
             Assert.Equal([1, 2, 3], read.Bytes);
@@ -455,7 +455,7 @@ public sealed class UnitStoreMediaTests
     private static FileUnitKeptCompileLoader Loader() => new(new UnitFilePieceReader(UnitPlanRoom.PieceLength), new UnitStampedFileReader());
 
     private static FileUnitKeptCompileCommitter Committer(IUnitFileWriter files) =>
-        new(new FileUnitKeptCompileInvalidator(new UnitFileDeleter()), files, new UnitFileDeleter());
+        new(new FileUnitKeptCompileInvalidator(new UnitFileDeleter()), files, new UnitFileDeleter(), new UnitFolderCreator());
 
     private sealed class FullDisk : IUnitFileWriter
     {

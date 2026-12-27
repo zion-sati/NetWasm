@@ -36,6 +36,16 @@ public sealed class RangeStateJoinerTests
         Assert.All(joined.Stack, value => Assert.Null(value.Test));
     }
 
+    [Fact]
+    public void KeepsTheSumsBothStatesKnow()
+    {
+        var shared = SlotSums.None.Stored(1, new(0, 5));
+        var previous = State([null, null, null]) with { Sums = shared.Stored(2, new(0, 7)) };
+        var next = State([null, null, null]) with { Sums = shared.Stored(2, new(0, 8)) };
+
+        Assert.Equal(shared, Join(previous, next, RangeWidening.None).Sums);
+    }
+
     // A native integer has a range only as an array's length, so where another meets it there is none.
     [Fact]
     public void AValueWithARangeOnOnlyOneSideHasNone()

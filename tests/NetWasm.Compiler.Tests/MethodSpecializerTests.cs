@@ -2015,6 +2015,20 @@ public sealed class MethodSpecializerTests
         Assert.Equal(DiagnosticCode.UnsupportedMetadata, error.Diagnostic.Code);
     }
 
+    // The call a string's construction becomes is recognized by its type, name and staticness together.
+    [Fact]
+    public void OnlyAStringsStaticCtorIsAConstructorCall()
+    {
+        var (constructor, ctors, _) = StringConstructorRule("System.String");
+        var call = new MethodInstanceModel(ctors[0], constructor.DeclaringType, [], ctors[0].Signature);
+
+        Assert.True(StringConstructorRewriter.IsConstructorCall(call));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(null));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(constructor));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(call with { DeclaringType = CliTypeIdentity.Primitive("i4", CliValueKind.I4) }));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(call with { Definition = ctors[0] with { IsStatic = false } }));
+    }
+
     // A string type whose Ctor methods take (char, int) and char[], and its (char, int)
     // constructor, which the rule resolves through the type's own methods.
     private static (MethodInstanceModel Constructor, MethodDefinitionModel[] Ctors, StringConstructorRewriter Rule)
@@ -2038,9 +2052,11 @@ public sealed class MethodSpecializerTests
         ];
         var rule = new StringConstructorRewriter(
             new CalledMethodResolver(new UnusedMethodRepository(), new UnusedMethodInstanceResolver(), new FixedSymbolFormatter(declaringType)),
-            new FixedTypeFinder(new TypeDefinitionModel(stringType, "System", "String", false, [], [.. ctors.Select(ctor => ctor.Key)])),
-            new MapMethodRepository([constructor, .. ctors]),
-            new FixedMethodInstanceResolver(ctors[0], text),
+            new StringCreationMethodResolver(
+                new FixedTypeFinder(new TypeDefinitionModel(stringType, "System", "String", false, [], [.. ctors.Select(ctor => ctor.Key)])),
+                new MapMethodRepository([constructor, .. ctors]),
+                new FixedMethodInstanceResolver(ctors[0], text),
+                new FixedSymbolFormatter(declaringType)),
             new FixedSymbolFormatter(declaringType));
         return (new MethodInstanceModel(constructor, text, [], constructor.Signature), ctors, rule);
     }

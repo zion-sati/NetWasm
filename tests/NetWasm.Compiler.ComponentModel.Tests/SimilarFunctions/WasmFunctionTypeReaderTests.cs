@@ -22,7 +22,6 @@ public sealed class WasmFunctionTypeReaderTests
         Assert.Equal([2u, 1u, 0u], types.OfFunctions);
         Assert.Equal(2, types.ImportedFunctionCount);
         Assert.Equal([1, 0, 1], types.ParameterCounts);
-        Assert.Equal(2u, types.TableCount);
     }
 
     [Fact]

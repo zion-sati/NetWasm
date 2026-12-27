@@ -18,6 +18,6 @@ internal static class RegionEntryThreaderFactory
             new RegionEntrySplitPlanner(new EntryTestFinder(quiet),
                 new RegionPartFinder(new ExceptionalDominanceAnalyzer(new DominatorTreeBuilder()), quiet), stacks, growth),
             new RegionSplitWriter(new RegionPartWriter(targets), new KeptBlockWriter(targets), new SplitRegionReader(), new CodeLabelResolver()),
-            LocalStateThreaderFactory.Create(graphs, dominance, calledMethods, growth, new NoHandledLocals()));
+            LocalStateThreaderFactory.Create(graphs, dominance, calledMethods, growth, new NoHandledLocals(), new CountingStoreFinder()));
     }
 }

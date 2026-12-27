@@ -54,8 +54,9 @@ internal static class FusionRoundsFactory
         var fields = new AccessedFieldReader(fieldRepository);
         var copies = new ObjectCopyReader();
         var entries = new NonFallthroughEntryFinder();
-        var consumers = new StackValueConsumerFinder(new StackEffectResolver(calledMethods));
-        var addresses = new FieldAddressUseReader(consumers, fields, calledMethods, keptAddresses, typeDefinitions);
+        var takers = new StackValueTakerFinder(new StackEffectResolver(calledMethods));
+        var consumers = new StackValueConsumerFinder(takers);
+        var addresses = FieldAddressUseReaderFactory.Create(takers, fields, calledMethods, keptAddresses, typeDefinitions);
         var methods = new ObjectReplacementMethodReader(graphs, stacks, new HandlerInstructionFinder());
         var uses = new LocalUseReader();
         var constructions = new ReplaceableConstructionReader(calledMethods, finalizers, new ConstructorFieldStoreReader(methodBodies,
@@ -79,7 +80,7 @@ internal static class FusionRoundsFactory
         var droppedTypes = new DroppedTypeReadRewriter(nonNull, entries);
         var argumentUses = new ObjectArgumentUseReader(
             new ExactArgumentBodyReader(methodBodies, specializer, new MethodSpecializer([nullTests, droppedTypes, .. arrangements])),
-            entries, methods, consumers, classifier);
+            entries, methods, takers, classifier);
         var summarizer = new ParameterUseSummarizer(argumentUses);
         var exposer = new MethodSpecializer(
         [
@@ -91,11 +92,10 @@ internal static class FusionRoundsFactory
             .. heldValues,
         ]);
         var counter = new ReplaceableObjectCounter(constructions);
+        var gains = new FusionGainDecider(counter);
         var exposing = new ObjectExposingRounds(rounds, exposer, graphs, stacks);
-        var step = new FusionStep(
-            rounds,
-            exposing,
-            constructions,
+        var settling = new SettlingRounds(rounds, exposing, graphs, stacks);
+        var passed = new PassedObjectInliner(
             new FusionPlanner(
                 entries,
                 new ReplaceableAllocationFinder(constructions),
@@ -104,16 +104,24 @@ internal static class FusionRoundsFactory
                     new ObjectLocalFinder(copies),
                     copies,
                     new ObjectUseReader(consumers, fields, addresses),
-                    new ObjectPassageReader(consumers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer)),
+                    new ObjectPassageReader(takers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer)),
                     new ObjectUseInterruptionDetector(),
                     ObjectFreshnessProverFactory.Create()),
                 new PlannedCallMeasurer(resolver, summarizer)),
             new PlannedCallWriter(),
             inliner,
+            settling,
+            graphs,
+            stacks);
+        var step = new FusionStep(
+            exposing,
+            settling,
+            constructions,
+            passed,
             graphs,
             stacks,
             objects,
-            new FusionGainDecider(counter),
+            gains,
             // A field cleared through its address is a store once it is a local's.
             new FusedBodyFinisher(fusedBodies.Select(rules => new MethodSpecializer(
             [
@@ -122,7 +130,22 @@ internal static class FusionRoundsFactory
                 .. rules,
             ])), new FusionSizeDecider(budget)));
         var fusions = new FusionRounds(rounds, step, budget, trialBudget);
-        return new ObjectFactoryRounds(
+        var joins = new JoinedAllocationFinder(constructions);
+        var splits = new PathSplitFusions(
+            new FusionRounds(rounds, step, budget, budget),
+            exposing,
+            new ObjectPathSplitter(
+                graphs,
+                stacks,
+                joins,
+                new JoinedValueUseFinder(new StackEffectResolver(calledMethods), new ValueCarrierClassifier(calledMethods, typeDefinitions)),
+                new PathEndFinder(),
+                new PathLocalFinder(),
+                new PathCopier(),
+                BlockLayoutRewriterFactory.Create(graphs, dominance)),
+            graphs,
+            stacks);
+        var factories = new ObjectFactoryRounds(
             fusions,
             new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, constructions), graphs, stacks,
                 new StackValueOriginAnalysis()),
@@ -131,20 +154,7 @@ internal static class FusionRoundsFactory
             graphs,
             stacks,
             new FactoryGainDecider(objects, counter),
-            new SplitPathFusions(
-                fusions,
-                new FusionRounds(rounds, step, budget, budget),
-                exposing,
-                new ObjectPathSplitter(
-                    graphs,
-                    stacks,
-                    new JoinedAllocationFinder(constructions),
-                    new JoinedValueUseFinder(new StackEffectResolver(calledMethods), new ValueCarrierClassifier(calledMethods, typeDefinitions)),
-                    new PathEndFinder(),
-                    new PathLocalFinder(),
-                    new PathCopier(),
-                    BlockLayoutRewriterFactory.Create(graphs, dominance)),
-                graphs,
-                stacks));
+            new SplitPathFusions(fusions, splits, graphs, stacks));
+        return new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains);
     }
 }

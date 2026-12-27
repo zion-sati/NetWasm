@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.SimilarFunctions;
 using NetWasm.Compiler.Core;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
@@ -96,7 +97,7 @@ public sealed class MergeSimilarFunctionsCompilationTests
         var merged = module.Optimize(merge: true);
 
         Assert.True(merged.Length < separate.Length - 1000, $"{separate.Length} bytes became {merged.Length}.");
-        // Each copy's callees stand in a table of the shared bodies' own.
+        // Each copy's callees stand in a table.
         Assert.Contains("call_indirect", module.Print(merged), StringComparison.Ordinal);
         Assert.DoesNotContain("call_indirect", module.Print(separate), StringComparison.Ordinal);
         var expected = Desktop(Source, 10);
@@ -111,6 +112,44 @@ public sealed class MergeSimilarFunctionsCompilationTests
         using var module = Linked.Create(ThreeCopies, FinalWasmOptimization.Oz, WasmTarget.Wasm32);
 
         Assert.Equal(module.Optimize(merge: false), module.Optimize(merge: true));
+    }
+
+    // The callees stand behind the slots the module's table starts with. A server that sets its memory aside beforehand takes
+    // no second table ("wasmtime serve"), and an empty slot and one of another signature still trap.
+    [Fact]
+    public void TheModuleKeepsItsOneTableAndItsEmptySlots()
+    {
+        string[] copies = ["0", "1", "2", "3"];
+        var work = string.Concat(Enumerable.Repeat("i32.const 1000003 i32.mul ", 120));
+        var text = $"""
+            (module
+              (type $unary (func (param i32) (result i32)))
+              (table 6 funcref)
+              (elem (i32.const 1) $leaf0 $other)
+              (func $other (result i32) i32.const 9)
+              {string.Concat(copies.Select(copy => $"(func $leaf{copy} (type $unary) local.get 0 i32.const 1{copy} i32.add)"))}
+              {string.Concat(copies.Select(copy => $"(func (export \"copy{copy}\") (type $unary) local.get 0 {work} call $leaf{copy})"))}
+              (func (export "through") (param $slot i32) (result i32) i32.const 5 local.get $slot call_indirect (type $unary)))
+            """;
+        using var assets = TestAssets.Create();
+        using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+        var (source, path) = (Path.Combine(assets.Directory, "similar.wat"), Path.Combine(assets.Directory, "similar.wasm"));
+        File.WriteAllText(source, text);
+        var parsed = services.GetRequiredService<IWasmTools>().Run("parse", source, "-o", path);
+        Assert.True(parsed.ExitCode == 0, parsed.StandardError);
+        var separate = File.ReadAllBytes(path);
+        object[][] calls = [.. copies.Select(copy => new object[] { $"copy{copy}", 3 }), .. Enumerable.Range(0, 6).Append(10).Select(slot => new object[] { "through", slot })];
+
+        var merged = services.GetRequiredService<IWasmSimilarFunctionMerger>().Merge(separate);
+
+        Assert.Equal(4, merged.Functions);
+        File.WriteAllBytes(path, merged.Module);
+        var printed = services.GetRequiredService<IWasmTools>().Run("print", path);
+        Assert.Contains("(table (;0;) 10 funcref)", printed.StandardOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain("(table (;1;)", printed.StandardOutput, StringComparison.Ordinal);
+        var results = BarebonesModule.Call(merged.Module, assets.Directory, calls).Results;
+        Assert.Equal(BarebonesModule.Call(separate, assets.Directory, calls).Results, results);
+        Assert.Equal(["trap", "15", "trap", "trap", "trap", "trap", "trap"], results[4..]);
     }
 
     // A compiled application module and the optimizer that finishes it.

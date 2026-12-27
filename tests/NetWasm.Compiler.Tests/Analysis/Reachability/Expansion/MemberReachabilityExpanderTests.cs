@@ -162,6 +162,24 @@ public sealed class MemberReachabilityExpanderTests
     }
 
     [Fact]
+    public void ReachesTheMethodThatRunsForAMemberAndNotTheMember()
+    {
+        var constructor = Instance(".ctor", Owner, 0x06000101) with { Signature = new MethodSignatureModel(Void, [Int32]) };
+        var creation = Instance("Create", Owner, 0x06000102) with { Signature = new MethodSignatureModel(Owner, [Int32]) };
+        creation = creation with { Definition = creation.Definition with { IsStatic = true } };
+        _planner.Execution = MemberExecutionPlan.Empty with
+        {
+            Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(
+                constructor.CanonicalName, new MemberMethodExecutionPlan(constructor, creation, false, [])),
+        };
+
+        Expand();
+
+        Assert.Equal([creation], _closure.Ledger.Pending);
+        Assert.True(_closure.Ledger.AllocatedTypes.SetEquals([Int32]));
+    }
+
+    [Fact]
     public void KeepsTheTargetsOfADispatchedMethod()
     {
         var declaration = Instance("Run", Owner, 0x06000101);
@@ -221,7 +239,7 @@ public sealed class MemberReachabilityExpanderTests
     private static MemberExecutionPlan Executing(MethodInstanceModel method, bool dispatches) => MemberExecutionPlan.Empty with
     {
         Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(
-            method.CanonicalName, new MemberMethodExecutionPlan(method, dispatches, [])),
+            method.CanonicalName, new MemberMethodExecutionPlan(method, method, dispatches, [])),
     };
 
     private void Expand() => Expander().Expand(_closure.Session);

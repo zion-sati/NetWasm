@@ -17,31 +17,11 @@ internal interface IStackValueConsumerFinder
     int? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0);
 }
 
-internal sealed class StackValueConsumerFinder(IStackEffectResolver effects) : IStackValueConsumerFinder
+// The taker that pops nothing beneath the value.
+internal sealed class StackValueConsumerFinder(IStackValueTakerFinder takers) : IStackValueConsumerFinder
 {
-    private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IStackValueTakerFinder _takers = takers ?? throw new ArgumentNullException(nameof(takers));
 
-    public int? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0)
-    {
-        // Values pushed above the producer's. A body ends in a branch, return or
-        // throw, whose stack effects are not followed, so the walk stops within it.
-        for (var index = producer + 1; ; index++)
-        {
-            if (entries.Contains(instructions[index].Offset) ||
-                _effects.Resolve(instructions[index]) is not var (pops, pushes) || pops > above + 1)
-            {
-                return null;
-            }
-            if (pops == above + 1)
-            {
-                return index;
-            }
-            // The value also leaves on the branch, to be taken elsewhere.
-            if (instructions[index].Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse)
-            {
-                return null;
-            }
-            above += pushes - pops;
-        }
-    }
+    public int? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0) =>
+        _takers.Find(instructions, entries, producer, above) is { Beneath: 0, Index: var consumer } ? consumer : null;
 }

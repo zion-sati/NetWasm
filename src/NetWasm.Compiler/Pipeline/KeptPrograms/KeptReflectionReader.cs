@@ -46,7 +46,7 @@ internal sealed class KeptReflectionReader : IKeptProgramPartReader
         new(reader.Method(), reader.Type(), reader.Optional(reader.Method), reader.Method(), reader.Bool());
 
     private static MemberExecutionPlan ReadExecution(KeptProgramReader reader) => new(
-        reader.Pairs(reader.String, () => new MemberMethodExecutionPlan(reader.Method(), reader.Bool(), reader.Targets())),
+        reader.Pairs(reader.String, () => new MemberMethodExecutionPlan(reader.Method(), reader.Method(), reader.Bool(), reader.Targets())),
         reader.Values(reader.Field, static field => field.CanonicalName),
         reader.Optional(reader.Method))
     {

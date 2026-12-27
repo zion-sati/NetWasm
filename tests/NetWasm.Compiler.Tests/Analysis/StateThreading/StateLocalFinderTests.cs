@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Tests.Analysis.StateThreading;
 public sealed class StateLocalFinderTests
 {
     private static ImmutableArray<ImmutableArray<int>> Find(CilMethodBody body) =>
-        new StateLocalFinder(new SlotAccessReader(), new HandledLocalFinder(new HandlerCodeReader())).Find(body);
+        new StateLocalFinder(new SlotAccessReader(), new HandledLocalFinder(new HandlerCodeReader()), new CountingStoreFinder()).Find(body);
 
     private static IntegerCode Read(IntegerCode code, params int[] locals)
     {
@@ -50,6 +50,17 @@ public sealed class StateLocalFinderTests
             .Zeroed();
 
         Assert.Empty(Find(body));
+    }
+
+    // 0 counts on from a constant; 1 counts by an argument, 2 on from 0, and 3 counts and is set to an argument.
+    [Fact]
+    public void ALocalThatCountsOnFromAConstantIsAState()
+    {
+        IntegerCode Count(IntegerCode code, int from, int to) => code.Load(from).Ld(1).Op(CilOperation.Add).Store(to);
+        var code = new IntegerCode().Ld(4).Store(0).Ld(4).Store(1).Ld(4).Store(2).Ld(4).Store(3).Arg(0).Store(3);
+        code = Count(Count(Count(code, 0, 0), 0, 2), 3, 3).Load(1).Arg(0).Op(CilOperation.Add).Store(1);
+
+        Assert.Equal([0], Assert.Single(Find(Read(code, 0, 1, 2, 3).Zeroed(locals: 4))));
     }
 
     [Fact]
@@ -99,8 +110,9 @@ public sealed class StateLocalFinderTests
     [Fact]
     public void NothingIsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(null!, new NoHandledLocals()));
-        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), null!));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(null!, new NoHandledLocals(), new CountingStoreFinder()));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), null!, new CountingStoreFinder()));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), null!));
         Assert.Throws<ArgumentNullException>(() => Find(null!));
     }
 }

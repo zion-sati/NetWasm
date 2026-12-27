@@ -37,7 +37,7 @@ public sealed class EditedAnswerPlannerTests
         };
         var locations = new UnitLookup<ImmutableArray<StackTraceLocationSymbol>>(true, [new(0, 8)]);
 
-        var answers = Plan(new(analyzed, new([]), Effects()), new([],
+        var answers = Plan(new(analyzed, new([]), Effects()), new(
             ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty.Add(new(default, "Instance", new(ProgramNumberKind.TracedMethod, 12)), locations)));
 
         Assert.Equal(5, answers.Count);
@@ -125,7 +125,7 @@ public sealed class EditedAnswerPlannerTests
         var hidden = EditedMethodFixtures.Method(0x06000003).Definition.Key;
         var shown = Caller.Definition.Key;
 
-        var answers = Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), new([], ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
+        var answers = Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), new(ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>>.Empty)
         { AppendedMethods = ImmutableDictionary<CompiledMethodKey, int?>.Empty.Add(new(hidden), null).Add(new(shown), 9).Add(new(hidden, "Unit::M<Unit>"), 11) });
 
         Assert.Equal(new UnitLookup<int>(true, 9), answers[(UnitQueryKind.StackTraceDirectMethodId, UnitQueryKeys.Of(shown))]);

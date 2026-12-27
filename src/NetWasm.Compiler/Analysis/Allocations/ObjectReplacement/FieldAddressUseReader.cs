@@ -8,22 +8,18 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
 // A field's address is also its local's address as long as it is only used for the object it was taken from: to read,
-// write or clear the value, or a field of it, or to call one of the value's own methods that does not keep it: from an
-// address it keeps, a method can reach the object's next field. The address of a field of the value is followed the same
-// way. An access as another type, which reinterprets the field's memory, is refused.
+// write or clear the value, or a field of it, or for a call that has it only while it runs. The address of a field of the
+// value is followed the same way. An access as another type, which reinterprets the field's memory, is refused.
 internal sealed class FieldAddressUseReader(
-    IStackValueConsumerFinder consumers,
+    IStackValueTakerFinder takers,
     IAccessedFieldReader fields,
-    ICalledMethodResolver calledMethods,
-    ICalleeKeptAddressReader keptAddresses,
-    ITypeDefinitionResolver typeDefinitions) : IFieldAddressUseReader
+    IPartAccessDecider accesses,
+    IBorrowingCallClassifier calls) : IFieldAddressUseReader
 {
-    private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
+    private readonly IStackValueTakerFinder _takers = takers ?? throw new ArgumentNullException(nameof(takers));
     private readonly IAccessedFieldReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly ICalleeKeptAddressReader _keptAddresses = keptAddresses ?? throw new ArgumentNullException(nameof(keptAddresses));
-    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
-        throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly IPartAccessDecider _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IBorrowingCallClassifier _calls = calls ?? throw new ArgumentNullException(nameof(calls));
 
     public int? Read(ObjectReplacementMethod method, int address, CliTypeIdentity type)
     {
@@ -31,24 +27,24 @@ internal sealed class FieldAddressUseReader(
         ArgumentNullException.ThrowIfNull(type);
         var instructions = method.Body.Instructions;
         // Each address of a nested field comes after the one it is taken from, so the walk ends.
-        while (_consumers.Find(instructions, method.Entries, address) is { } consumer &&
-            CilPrefixes.FirstOf(instructions, consumer) == consumer)
+        while (_takers.Find(instructions, method.Entries, address) is { Index: var consumer, Beneath: var operand } &&
+            CilPrefixes.FirstOf(instructions, consumer) == consumer &&
+            _accesses.StaysWithin(instructions[consumer], operand, type))
         {
             var taker = instructions[consumer];
             switch (taker.Operation)
             {
-                case CilOperation.LoadFieldAddress when Declares(type, taker):
+                case CilOperation.Call or CilOperation.CallVirtual:
+                    return _calls.Borrows(taker, operand) ? consumer : null;
+                // Stored somewhere, as the value over the place it goes to.
+                case var _ when operand != 0:
+                    return null;
+                case CilOperation.LoadFieldAddress:
                     address = consumer;
                     type = _fields.Read(taker).Type;
                     break;
-                // Taken and dropped.
-                case CilOperation.Pop:
-                case CilOperation.LoadField or CilOperation.StoreField when Declares(type, taker):
-                case CilOperation.LoadObject or CilOperation.StoreObject or CilOperation.InitializeObject
-                    when CilOperands.Type(taker.Operand) == type:
-                // The call takes the address below its other arguments, as its receiver.
-                case CilOperation.Call when _calledMethods.Resolve(taker) is { Definition.IsStatic: false } called &&
-                    called.DeclaringType == type && !_keptAddresses.Keeps(called, 0):
+                case CilOperation.Pop or CilOperation.LoadField or CilOperation.StoreField or
+                    CilOperation.LoadObject or CilOperation.StoreObject or CilOperation.InitializeObject:
                     return consumer;
                 default:
                     return null;
@@ -56,10 +52,4 @@ internal sealed class FieldAddressUseReader(
         }
         return null;
     }
-
-    // Whether the access is to a field of the type.
-    private bool Declares(CliTypeIdentity type, CilInstruction access) =>
-        access.Operand is CilOperand.FieldInstance { Value.DeclaringType: var owner }
-            ? owner == type
-            : type.Shape == CliTypeShape.Named && _typeDefinitions.ResolveTypeIdentity(type).Key == _fields.Read(access).Owner;
 }

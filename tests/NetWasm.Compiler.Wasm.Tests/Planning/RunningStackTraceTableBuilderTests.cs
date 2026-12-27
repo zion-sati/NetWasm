@@ -57,31 +57,33 @@ public sealed class RunningStackTraceTableBuilderTests
 
     [Fact]
     public void AProgramWithoutSymbolsStartsAtOne() => Assert.Equal(1, new RunningStackTraceTableBuilder(new([], [], [], []), new EditedSymbolPlanner(),
-        new MovedLineNamer()).Build([(Kept, "Kept")], [], []).DirectMethodIds[Kept]);
+        new MovedLineNamer(), new SymbolNamesFactory()).Build([(Kept, "Kept")], [], []).DirectMethodIds[Kept]);
 
     [Fact]
     public void TheFactoryPicksByWhetherAProgramRuns()
     {
-        var factory = new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer());
+        var factory = new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer(), new SymbolNamesFactory());
 
         Assert.IsType<StartingStackTraceTableBuilder>(factory.Create(null));
         Assert.IsType<RunningStackTraceTableBuilder>(factory.Create(Running));
-        Assert.Throws<ArgumentNullException>("edited", () => new StackTraceTableBuilderFactory(null!, new MovedLineNamer()));
-        Assert.Throws<ArgumentNullException>("moved", () => new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), null!));
+        Assert.Throws<ArgumentNullException>("edited", () => new StackTraceTableBuilderFactory(null!, new MovedLineNamer(), new SymbolNamesFactory()));
+        Assert.Throws<ArgumentNullException>("moved", () => new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), null!, new SymbolNamesFactory()));
+        Assert.Throws<ArgumentNullException>("names", () => new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer(), null!));
     }
 
     [Fact]
     public void NeedsItsCollaboratorsAndInputs()
     {
-        Assert.Throws<ArgumentNullException>("running", () => new RunningStackTraceTableBuilder(null!, new EditedSymbolPlanner(), new MovedLineNamer()));
-        Assert.Throws<ArgumentNullException>("edited", () => new RunningStackTraceTableBuilder(Running, null!, new MovedLineNamer()));
-        Assert.Throws<ArgumentNullException>("moved", () => new RunningStackTraceTableBuilder(Running, new EditedSymbolPlanner(), null!));
+        Assert.Throws<ArgumentNullException>("running", () => new RunningStackTraceTableBuilder(null!, new EditedSymbolPlanner(), new MovedLineNamer(), new SymbolNamesFactory()));
+        Assert.Throws<ArgumentNullException>("edited", () => new RunningStackTraceTableBuilder(Running, null!, new MovedLineNamer(), new SymbolNamesFactory()));
+        Assert.Throws<ArgumentNullException>("moved", () => new RunningStackTraceTableBuilder(Running, new EditedSymbolPlanner(), null!, new SymbolNamesFactory()));
+        Assert.Throws<ArgumentNullException>("names", () => new RunningStackTraceTableBuilder(Running, new EditedSymbolPlanner(), new MovedLineNamer(), null!));
         Assert.Throws<ArgumentNullException>("directMethods", () => Builder().Build(null!, [], []));
         Assert.Throws<ArgumentNullException>("constructedMethods", () => Builder().Build([], null!, []));
         Assert.Throws<ArgumentNullException>("sourceLocations", () => Builder().Build([], [], null!));
     }
 
-    private static RunningStackTraceTableBuilder Builder() => new(Running, new EditedSymbolPlanner(), new MovedLineNamer());
+    private static RunningStackTraceTableBuilder Builder() => new(Running, new EditedSymbolPlanner(), new MovedLineNamer(), new SymbolNamesFactory());
 
     private static EditedMethodSymbols Lines(int method, int symbol) => new(method, [new(0, symbol)], [], []);
 }

@@ -20,6 +20,7 @@ NetWasmGC and CompactGC are Apache-2.0.
 | src/NetWasm.Toolchain/timezones/zoneinfo/** | public domain (IANA Time Zone Database) |
 | src/NetWasm.Toolchain/wit/deps/wasi-tls/** | Apache-2.0 WITH LLVM-exception (Wasmtime's wasi:tls draft WIT) |
 | src/NetWasm.Toolchain/** | LicenseRef-NetWasm-Community-1.0 |
+| src/NetWasm.FastEdits/** | LicenseRef-NetWasm-Community-1.0 |
 | src/NetWasm.Hosting.Build/** | LicenseRef-NetWasm-Community-1.0 |
 | src/NetWasm.Hosting.Generation/** | LicenseRef-NetWasm-Community-1.0 |
 | tools/NetWasm.TimeZones/** | MIT |

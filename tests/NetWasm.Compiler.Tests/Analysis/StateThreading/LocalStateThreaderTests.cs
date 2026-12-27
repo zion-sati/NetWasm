@@ -161,6 +161,28 @@ public sealed class LocalStateThreaderTests
         Assert.Same(body, StateMachines.AssertEquivalent(body));
     }
 
+    // Take's machine: 1 and 2 are its start and its first step, and it counts on from 3 in the loop. Of the three tests only
+    // the loop's are left, on what it counted.
+    [Fact]
+    public void AMachineThatCountsLeavesItsStartOutOfTheLoop()
+    {
+        var body = new IntegerCode().Ld(1).Store(State)
+            .Label("next").Load(State).Ld(1).Go(CilOperation.BranchIfEqual, "start").Load(State).Ld(2).Go(CilOperation.BranchIfEqual, "first")
+            .Go(CilOperation.Branch, "count")
+            .Label("start").Ld(100).Store(Sum).Ld(2).Store(State).Go(CilOperation.Branch, "next")
+            .Label("first").Load(Sum).Ld(10).Op(CilOperation.Add).Store(Sum).Ld(3).Store(State)
+            .Label("count").Load(State).Ld(3).Op(CilOperation.Subtract).Arg(0).Go(CilOperation.BranchIfGreaterThanOrEqualSigned, "done")
+            .Load(State).Ld(1).Op(CilOperation.Add).Store(State).Load(Sum).Ld(1).Op(CilOperation.Add).Store(Sum).Go(CilOperation.Branch, "next")
+            .Label("done").Load(Sum).Op(CilOperation.Return).Zeroed();
+
+        var threaded = StateMachines.AssertEquivalent(body, counting: new CountingStoreFinder());
+
+        Assert.NotSame(body, threaded);
+        Assert.Equal(2, threaded.Instructions.Count(static instruction => instruction.Operation == CilOperation.BranchIfEqual));
+        Assert.Equal(2, threaded.Instructions.Count(static instruction => instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualSigned));
+        Assert.Same(body, StateMachines.Threader().Rewrite(body));
+    }
+
     // The copies' own instructions fit some budgets that the branches between them do not.
     [Fact]
     public void WhatIsWrittenFitsTheBudgetWithItsBranches()
@@ -187,8 +209,8 @@ public sealed class LocalStateThreaderTests
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
         Assert.Throws<ArgumentNullException>(() => new LocalStateThreader(
-            Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals())),
-            Actor<IStateThreadedMethodReader>(1, new StateThreadedMethodReader(new SwitchCaseReader(), new NoHandledLocals())),
+            Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), new CountingStoreFinder())),
+            Actor<IStateThreadedMethodReader>(1, new StateThreadedMethodReader(new SwitchCaseReader(), new NoHandledLocals(), new CountingStoreFinder())),
             Actor(2, new ControlFlowGraphBuilderFactory().Create()),
             Actor<IStatePathFinder>(3, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(new HandlerCodeReader()), new StateBlockEvaluator([], new StateNumberEraser()))),
             Actor<IRegionPathVerifier>(4, new RegionPathVerifier(new RegionBoundBlockFinder(), new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),

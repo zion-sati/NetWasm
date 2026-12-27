@@ -581,8 +581,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                         methodInstances,
                         symbols,
                         nullableTypes,
-                        typeDefinitions,
-                        fieldRepository),
+                        typeDefinitions),
                     new Reachability.Expansion.MemberDispatchTargetExpander(
                         dispatchTargetResolver,
                         dispatchTargetBodies,

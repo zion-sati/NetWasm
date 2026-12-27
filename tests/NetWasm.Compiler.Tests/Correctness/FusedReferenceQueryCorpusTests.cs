@@ -17,7 +17,7 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void FusedQueriesOverReferencesMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("FusedReferenceQueries", "NetWasm.Correctness.FusedReferenceQueries", Source, [.. Enumerable.Range(0, 21)])
+        runner.Run(new("FusedReferenceQueries", "NetWasm.Correctness.FusedReferenceQueries", Source, [.. Enumerable.Range(0, 28)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -72,6 +72,13 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
                         17 => MadeOnOnePath(Names(4), new Item("other")),
                         18 => CountedThenEnumerated(Names(5)),
                         19 => EnumeratedThenCounted(Names(5)),
+                        20 => ProjectedTwice(Names(5)),
+                        21 => ArrayTwiceUntilItThrows([.. Names(5)]),
+                        22 => NestedInItself(),
+                        23 => FilteredOrWhole(Names(3), true) + "|" + FilteredOrWhole(Names(3), false),
+                        24 => ListChangedBetween(),
+                        25 => ArrayChangedBetween([.. Names(4)]),
+                        26 => ListChangedInTheSecondUse(Names(4)),
                         _ => Filtered(new List<string>()) + "|" + string.Join(",", Projected(new List<string>())),
                     };
                 }
@@ -323,6 +330,111 @@ public sealed class FusedReferenceQueryCorpusTests(CorrectnessTestRunner runner)
                     text += "changed";
                 }
                 return text + s_log;
+            }
+
+            // Both operators make one object, which each use of the query enumerates or copies.
+            private static string ProjectedTwice(List<string> source)
+            {
+                s_log = "";
+                var query = source.Where(static name => Logged(name)[1] != '1').Select(static name => Logged(name) + "!");
+                var text = query.Count().ToString() + ":";
+                source.Add("n7");
+                foreach (var name in query)
+                {
+                    text += name;
+                    if (name[1] == '3') break;
+                }
+                foreach (var name in query) text += "," + name;
+                return text + "/" + s_log;
+            }
+
+            private static string ArrayTwiceUntilItThrows(string[] source)
+            {
+                s_log = "";
+                var calls = 0;
+                var query = source.Where(name => ++calls < 8 ? Logged(name)[1] != '1' : throw new InvalidOperationException(name));
+                var text = "";
+                try
+                {
+                    foreach (var name in query) text += name + ",";
+                    foreach (var name in query) text += name + ";";
+                }
+                catch (InvalidOperationException exception)
+                {
+                    text += "threw " + exception.Message;
+                }
+                return text + "/" + calls + "/" + s_log;
+            }
+
+            // The list is never null here, so the operators are part of this method before their objects are looked at.
+            private static string NestedInItself()
+            {
+                var source = new List<string> { "n1", "n2", "n3" };
+                var query = source.Where(static name => name[1] != '2');
+                var text = "";
+                foreach (var outer in query)
+                {
+                    foreach (var inner in query) text += outer + inner + ",";
+                }
+                return text + query.Count();
+            }
+
+            // The query reads the list again each time: what was added, taken out or replaced since shows.
+            private static string ListChangedBetween()
+            {
+                var source = new List<string> { "n1", "n2", "n3" };
+                var query = source.Where(static name => name[1] != '2');
+                var text = query.Count() + ":";
+                source.Add("n4");
+                source[0] = "n2";
+                foreach (var name in query) text += name + ",";
+                source.Clear();
+                text += query.Count() + ":";
+                source.Add("n5");
+                foreach (var name in query) text += name + ";";
+                return text;
+            }
+
+            private static string ArrayChangedBetween(string[] source)
+            {
+                var query = source.Where(static name => name[1] != '1').Select(static name => name + "!");
+                var text = "";
+                foreach (var name in query) text += name + ",";
+                source[1] = "m7";
+                source[0] = "m1";
+                source = ["other"];
+                foreach (var name in query) text += name + ";";
+                return text + query.Count() + source[0];
+            }
+
+            // A list changed while it is enumerated ends the second use at the next element, not the first.
+            private static string ListChangedInTheSecondUse(List<string> source)
+            {
+                var query = source.Where(static name => name[1] != '1').Select(static name => name + "!");
+                var text = "";
+                foreach (var name in query) text += name + ",";
+                try
+                {
+                    foreach (var name in query)
+                    {
+                        text += name + ";";
+                        source.Add("n9");
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    text += "changed";
+                }
+                return text + query.Count();
+            }
+
+            private static string FilteredOrWhole(List<string> source, bool filtered)
+            {
+                IEnumerable<string> query = filtered ? source.Where(static name => name[1] != '1') : source;
+                var text = "";
+                foreach (var name in query) text += name + ",";
+                foreach (var name in query) text += name + ";";
+                return text + query.Count();
             }
 
             private static string Logged(string name)

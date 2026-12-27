@@ -108,7 +108,7 @@ public sealed class StatePathTests
     {
         var body = new IntegerCode().Op(CilOperation.Nop).Go(CilOperation.Branch, "b").Label("b").Load(0).Load(1).Op(CilOperation.Add).Op(CilOperation.Return)
             .Zeroed(locals: 2);
-        var method = Method(body, 0, 1) with { Handled = [0] };
+        var method = Method(body, 0, 1) with { Stored = [0] };
         var blocks = new Blocks((0, new(null, method.Graph.Blocks[1].StartOffset, [5, 7])));
 
         StatePaths Find(ILostStateFinder lost) => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), lost, blocks).Find(method, 100)!;

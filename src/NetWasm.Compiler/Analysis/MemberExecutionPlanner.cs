@@ -13,6 +13,7 @@ namespace NetWasm.Compiler.Analysis;
 
 internal sealed class MemberExecutionPlanner(
     IMemberExecutionDemandClassifier demands,
+    IMemberCalleeResolver callees,
     IMemberMethodSupportChecker methodSupport,
     IMemberFieldSupportChecker fieldSupport,
     IDelegateInvokeSupportChecker delegateSupport,
@@ -20,6 +21,8 @@ internal sealed class MemberExecutionPlanner(
 {
     private readonly IMemberExecutionDemandClassifier _demands = demands ??
         throw new ArgumentNullException(nameof(demands));
+    private readonly IMemberCalleeResolver _callees = callees ??
+        throw new ArgumentNullException(nameof(callees));
     private readonly IMemberMethodSupportChecker _methodSupport = methodSupport ??
         throw new ArgumentNullException(nameof(methodSupport));
     private readonly IMemberFieldSupportChecker _fieldSupport = fieldSupport ??
@@ -49,14 +52,16 @@ internal sealed class MemberExecutionPlanner(
 
         var plannedMethods = demand.Contains(RuntimeIntrinsic.MemberExecuteMethod)
             ? methodDescriptors
-                .Where(_methodSupport.Check)
-                .DistinctBy(method => method.CanonicalName)
-                .OrderBy(method => method.CanonicalName, StringComparer.Ordinal)
+                .Select(method => (Descriptor: method, Callee: _callees.Resolve(method)))
+                .Where(member => _methodSupport.Check(member.Callee))
+                .DistinctBy(member => member.Descriptor.CanonicalName)
+                .OrderBy(member => member.Descriptor.CanonicalName, StringComparer.Ordinal)
                 .ToImmutableDictionary(
-                    method => method.CanonicalName,
-                    method => new MemberMethodExecutionPlan(
-                        method,
-                        RequiresDispatch(method),
+                    member => member.Descriptor.CanonicalName,
+                    member => new MemberMethodExecutionPlan(
+                        member.Descriptor,
+                        member.Callee,
+                        RequiresDispatch(member.Callee),
                         []),
                     StringComparer.Ordinal)
             : ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty;

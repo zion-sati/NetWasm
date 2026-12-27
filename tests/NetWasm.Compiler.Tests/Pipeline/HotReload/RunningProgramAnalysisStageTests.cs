@@ -68,7 +68,7 @@ public sealed class RunningProgramAnalysisStageTests
 
     private static CompilationRun Run(params string[] assemblies) => StageFixtures.Run(EmissionFixtures.Options with { HotReloadAssemblies = [.. assemblies] });
 
-    private static readonly RunningProgram Running = new([1], new(), null!, []);
+    private static readonly RunningProgram Running = new([1], "running", new(), null!, []);
 
     private static CompilationPreparation Prepared(bool running) => StageFixtures.Prepared with { Running = running ? Running : null };
 

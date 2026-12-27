@@ -77,7 +77,7 @@ public sealed class ObjectPassageReaderTests
         Assert.Throws<ArgumentNullException>(() => _reader.Read(Facts(Body(new CilBuilder().Return())), 0, null!));
     }
 
-    private sealed class Parts : IStackValueConsumerFinder, IObjectConsumerClassifier, IParameterUseSummarizer, IOpenedCalleeClassifier
+    private sealed class Parts : IStackValueTakerFinder, IObjectConsumerClassifier, IParameterUseSummarizer, IOpenedCalleeClassifier
     {
         public bool Openable { get; set; }
 
@@ -93,7 +93,8 @@ public sealed class ObjectPassageReaderTests
 
         public bool Opens(ObjectCall call, CliTypeIdentity exactType) => Openable;
 
-        public int? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0) => Consumer;
+        public StackValueTaker? Find(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, int producer, int above = 0) =>
+            Consumer is { } consumer ? new(consumer, 0) : null;
 
         public ObjectArgumentUse? Classify(ObjectReplacementMethod method, int load, int consumer, CliTypeIdentity exactType)
         {

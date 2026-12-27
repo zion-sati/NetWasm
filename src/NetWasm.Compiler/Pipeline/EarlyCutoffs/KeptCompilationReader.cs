@@ -8,12 +8,16 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
-    ICompilationOptionsFingerprinter optionFingerprints, IKeptUnitStoreOpener units) : IKeptCompilationReader
+    ICompilationOptionsFingerprinter optionFingerprints, IKeptFunctionIndexReader functionIndices, IKeptPlanReader plans,
+    IKeptUnitStoreOpener units) : IKeptCompilationReader
 {
     private readonly IUnitKeptCompileLoader _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
     private readonly ICompilationOptionsFingerprinter _optionFingerprints =
         optionFingerprints ?? throw new ArgumentNullException(nameof(optionFingerprints));
+    private readonly IKeptFunctionIndexReader _functionIndices =
+        functionIndices ?? throw new ArgumentNullException(nameof(functionIndices));
+    private readonly IKeptPlanReader _plans = plans ?? throw new ArgumentNullException(nameof(plans));
     private readonly IKeptUnitStoreOpener _units = units ?? throw new ArgumentNullException(nameof(units));
 
     public CutoffFinding<KeptCompilation> Read(EarlyCutoffRequest request, IMethodRepository methods, IFieldRepository fields)
@@ -29,9 +33,9 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
             return Blocked("the last compile ran with other options");
         if (facts.EntryPointToken != request.Preparation.Entry.EntryPoint?.Key.MetadataToken)
             return Blocked("the program has another entry point");
-        var functions = UnitFunctionIndices.Read(kept.FunctionIndices);
+        var functions = _functionIndices.Read(kept);
         if (functions.Functions.Count == 0) return Blocked("the last compile kept no function indices");
-        return UnitPlanCodec.Decode(kept.Plans, methods, fields) is { } plans
+        return _plans.Read(kept, request.Inputs, methods, fields) is { } plans
             ? new KeptCompilation(kept, facts, plans, Units(request.Inputs.Directory, kept.Units, plans.Layouts, methods, fields), functions)
             : Blocked("the last compile's plans cannot be replayed");
     }

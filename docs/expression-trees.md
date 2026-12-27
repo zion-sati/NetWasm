@@ -28,11 +28,11 @@ function pointers and open generic types are not executable.
 | Node | Supported shape |
 | --- | --- |
 | `Parameter`, `Constant` and `Default` | Any admitted value. `Default` of a value type is its zero value. |
-| `New` | A constructor the compiler has planned, of a class or a struct; `New(Type)` of a value type, which is its zero value; and `New(typeof(C))` of a class, as C# builds `new C()`, which the compiler gives C's parameterless constructor. |
+| `New` | A constructor the compiler has planned, of a class, a struct, `string`, `nint`, `nuint` or a nullable; `New(Type)` of a value type, which is its zero value; and `New(typeof(C))` of a class, as C# builds `new C()`, which the compiler gives C's parameterless constructor. |
 | Arithmetic | `Add`, `Subtract`, `Multiply` and `Negate` with their checked forms, and `Divide`, `Modulo`, `UnaryPlus`, `Increment` and `Decrement`, on the primitive numeric types and `decimal` (`Negate` on signed types), lifted over nullable operands as C# lifts them. |
 | Bitwise and shifts | `And`, `Or`, `ExclusiveOr`, `Not` and `OnesComplement` on integers and `bool`; `LeftShift` and `RightShift` of an integer by an `int`. |
 | Comparisons | `LessThan`, `LessThanOrEqual`, `GreaterThan` and `GreaterThanOrEqual` on numeric operands and `decimal`, lifted as C# lifts them. |
-| `Equal` and `NotEqual` | Equality of primitives, enums and `decimal`, also over nullable operands; reference identity; string value equality; or an executable operator method. |
+| `Equal` and `NotEqual` | Equality of primitives, enums and `decimal`, also over nullable operands; a comparison of a nullable with `null`; reference identity; string value equality; or an executable operator method. |
 | Operator methods | A user-defined operator or conversion the compiler has planned runs as a call, and `Power` as `Math.Pow`. Over nullable operands the operator is lifted as C# lifts it: a null operand gives null, `false` for an ordering comparison, and for `==` and `!=` whether both are null. |
 | `AndAlso`, `OrElse`, `IsTrue` and `IsFalse` | Built-in Boolean logic with short-circuit evaluation, over `bool` and `bool?`. |
 | `Coalesce` | Reference and nullable operands, with the conversion to the result type that C# applies, or with a conversion lambda. |
@@ -72,8 +72,7 @@ static field or property, or a constructor, runs its type's initializer first,
 as an ordinary access does. A method that the compiler replaces with code of its
 own at each call, such as `string.Length`, `Math.Sqrt` or `Enum.HasFlag`, runs
 like any other. `Equals`, `GetHashCode` and `ToString` work on every receiver,
-enums included. A method's parameters can be nullable, and so can its result
-unless the nullable's struct holds a reference.
+enums included. A method's parameters and its result can be nullable.
 
 Extension-method calls use the ordinary static-call expression shape. Their
 formatted expression text therefore uses static-call notation rather than
@@ -100,15 +99,10 @@ The interpreter rejects the following with `NotSupportedException`:
   conversion between `nint` or `nuint` and another type), and the operators on
   `nint` and `nuint`;
 - `&&` and `||` over a type with its own `true` and `false` operators;
-- comparing a nullable struct with `null` when the struct has no `==` operator
-  (use `HasValue`);
 - assignment to a constant or a read-only field;
 - `New(Type)` of a class whose `Type` is only known at run time, which needs a constructor lookup;
-- constant (literal) fields read as fields, and constructors of `string`, `nint`,
-  `nuint` and nullable types;
-- a method group turned into a delegate, and adding or removing delegates with
-  `+` and `-`;
-- calls of a method that returns a nullable of a struct that holds a reference;
+- constant (literal) fields read as fields;
+- a method group turned into a delegate;
 - creating a multidimensional array or reading an element of one, as in
   `grid[n, 1]`;
 - by-reference-like, pointer, function-pointer and open value shapes; and

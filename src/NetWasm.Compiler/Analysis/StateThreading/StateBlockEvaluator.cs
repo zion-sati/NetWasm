@@ -22,7 +22,7 @@ internal sealed class StateBlockEvaluator(IEnumerable<IStateInstructionRunner> r
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(point);
         var block = method.Graph.Blocks[point.Block];
-        var walk = new StateWalk(method.Locals, point) { Handled = method.Handled };
+        var walk = new StateWalk(method.Locals, point) { Stored = method.Stored, Counting = method.Counting };
         foreach (var instruction in block.Instructions)
         {
             if (!Run(walk, instruction)) return null;

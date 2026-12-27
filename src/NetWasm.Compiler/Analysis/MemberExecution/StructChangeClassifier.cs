@@ -20,8 +20,8 @@ internal sealed class StructChangeClassifier(INullableTypeResolver nullableTypes
     {
         ArgumentNullException.ThrowIfNull(plan);
         return plan.Methods.Values.Any(method =>
-                method.Descriptor.Definition is { IsStatic: false, Name: not ".ctor" } &&
-                (IsStruct(method.Descriptor.DeclaringType) || method.Targets.Any(target => IsStruct(target.ReceiverType)))) ||
+                method.Callee.Definition is { IsStatic: false, Name: not ".ctor" } &&
+                (IsStruct(method.Callee.DeclaringType) || method.Targets.Any(target => IsStruct(target.ReceiverType)))) ||
             plan.Fields.Values.Any(field => !field.Definition.IsStatic && IsStruct(field.DeclaringType));
     }
 

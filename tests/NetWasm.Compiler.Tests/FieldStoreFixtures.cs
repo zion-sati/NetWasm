@@ -16,7 +16,7 @@ internal static class FieldStoreFixtures
     public static FieldStorePlaceFinder Places(ITypeRepository types, IFieldRepository fields) =>
         new(new FieldDeclaringTypeReader(types, fields), new AddressedTypeReader(fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())),
             new NonFallthroughEntryFinder(),
-            new StackValueConsumerFinder(new StackEffectResolver(new NoCalls())));
+            new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(new NoCalls()))));
 
     private sealed class NoCalls : ICalledMethodResolver
     {

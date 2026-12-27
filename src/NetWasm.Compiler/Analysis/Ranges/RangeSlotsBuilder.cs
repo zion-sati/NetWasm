@@ -10,6 +10,8 @@ internal sealed class RangeSlotsBuilder(RangeSlots slots)
 {
     public RangeSlots Slots { get; private set; } = slots ?? throw new ArgumentNullException(nameof(slots));
 
+    public SlotSums Sums { get; set; } = SlotSums.None;
+
     public IntegerRange? this[int slot]
     {
         get => Slots[slot];

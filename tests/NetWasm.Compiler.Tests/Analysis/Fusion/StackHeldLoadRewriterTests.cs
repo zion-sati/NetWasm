@@ -15,7 +15,8 @@ using static ShownBodies;
 public sealed class StackHeldLoadRewriterTests
 {
     private static readonly NonFallthroughEntryFinder Entries = new();
-    private static readonly StackValueConsumerFinder Consumers = new(new StackEffectResolver(new OperandMethodResolver()));
+    private static readonly StackValueConsumerFinder Consumers =
+        new(new StackValueTakerFinder(new StackEffectResolver(new OperandMethodResolver())));
     private static readonly LocalUseReader Uses = new();
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
     private static readonly ITypedStackValidator Stacks = ValidatedStacks.Create();

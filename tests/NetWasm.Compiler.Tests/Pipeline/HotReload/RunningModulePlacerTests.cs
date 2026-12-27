@@ -27,7 +27,7 @@ public sealed class RunningModulePlacerTests
     private static readonly BaseModuleChanges Earlier = new("base", [], [], null), Later = new("base", [3, 10], [], null);
 
     // Functions a, gone and c, called through the table but for a, and room for 20.
-    private static readonly RunningProgram Running = new([1], new()
+    private static readonly RunningProgram Running = new([1], "running", new()
     {
         Functions = ImmutableDictionary<string, int>.Empty.Add("a", 0).Add("gone", 1).Add("c", 3),
         NextFunction = 10,

@@ -36,7 +36,7 @@ internal sealed class StatePathFinder(
             if (paths.ContainsKey(point)) continue;
             if (_blocks.Evaluate(method, point) is not { } step || (instructions += step.Instructions.Length) > instructionLimit) return null;
             decided |= step.Decided;
-            var values = lost[point.Block] ? WithoutHandled(method, step.Values) : step.Values;
+            var values = lost[point.Block] ? WithoutStored(method, step.Values) : step.Values;
             var path = new StatePath(step.Instructions,
                 step.Taken is { } taken ? Point(graph, live, taken, values, step.Stack) : null,
                 step.Next is { } next ? Point(graph, live, next, values, step.Stack) : null, step.Decided);
@@ -49,8 +49,8 @@ internal sealed class StatePathFinder(
         return decided ? new(starts, paths, order.ToImmutable()) : null;
     }
 
-    private static ImmutableArray<int?> WithoutHandled(StateThreadedMethod method, ImmutableArray<int?> values) =>
-        [.. values.Select((value, position) => method.Handled.Contains(method.Locals[position]) ? null : value)];
+    private static ImmutableArray<int?> WithoutStored(StateThreadedMethod method, ImmutableArray<int?> values) =>
+        [.. values.Select((value, position) => method.Stored.Contains(method.Locals[position]) ? null : value)];
 
     private static StatePoint Point(ControlFlowGraph graph, ImmutableArray<ImmutableArray<bool>> live, int offset,
         ImmutableArray<int?> values, ImmutableArray<int?> stack)

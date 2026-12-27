@@ -23,7 +23,7 @@ public sealed class RunningPatchPlannerTests
     private static readonly PatchSymbolNames Told = new([new(9, [])], []);
 
     // The running program calls functions 5 and 6 through its table and has 10; function 7 is a library's.
-    private readonly RunningProgram _running = new([1, 2, 3], new() { NextFunction = 10 }, UnitKeptLayouts.None, [5, 6]);
+    private readonly RunningProgram _running = new([1, 2, 3], "running", new() { NextFunction = 10 }, UnitKeptLayouts.None, [5, 6]);
     private string? _moved;
     private CutoffFinding<PatchStartCalls> _registered = new PatchStartCalls([Registration]);
     private static readonly ProgramTypeNames Names = new(new(new("NetWasm.CoreLib"), 0x06000123), []);
@@ -39,7 +39,7 @@ public sealed class RunningPatchPlannerTests
         Assert.Equal(64, Assert.Single(content.Data).Address);
         Assert.Equal([Registration], content.Registrations);
         Assert.Equal(8, content.StateInitializer);
-        Assert.Equal(HotReloadBuild.Identify([1, 2, 3]), content.From);
+        Assert.Equal("running", content.From);
         Assert.Null(content.Names);
     }
 

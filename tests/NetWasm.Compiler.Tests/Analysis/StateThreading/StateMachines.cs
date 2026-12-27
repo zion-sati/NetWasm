@@ -27,15 +27,15 @@ internal static class StateMachines
         return code.Label($"{name}{labels.Length}").Op(CilOperation.Pop);
     }
 
-    public static LocalStateThreader Threader(int growth = 64, IHandledLocalFinder? leftOut = null) => LocalStateThreaderFactory.Create(
+    public static LocalStateThreader Threader(int growth = 64, IHandledLocalFinder? leftOut = null, ICountingStoreFinder? counting = null) => LocalStateThreaderFactory.Create(
         new ControlFlowGraphBuilderFactory().Create(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
-        OperandCalledMethodResolver.Instance, growth, leftOut ?? new HandledLocalFinder(new HandlerCodeReader()));
+        OperandCalledMethodResolver.Instance, growth, leftOut ?? new HandledLocalFinder(new HandlerCodeReader()), counting ?? new NoCountingStores());
 
     // Threads the body, checks that the result is valid and that both return the same for every pair of small arguments.
-    public static CilMethodBody AssertEquivalent(CilMethodBody body, int growth = 64)
+    public static CilMethodBody AssertEquivalent(CilMethodBody body, int growth = 64, ICountingStoreFinder? counting = null)
     {
         IntegerCode.Validate(body);
-        var threaded = Threader(growth).Rewrite(body);
+        var threaded = Threader(growth, counting: counting).Rewrite(body);
         IntegerCode.Validate(threaded);
         for (var a = -1; a < 6; a++)
         {

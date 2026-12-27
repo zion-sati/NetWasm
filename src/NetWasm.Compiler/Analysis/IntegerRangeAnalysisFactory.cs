@@ -9,13 +9,16 @@ namespace NetWasm.Compiler.Analysis;
 
 internal static class IntegerRangeAnalysisFactory
 {
-    public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared) => new(
+    public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared) =>
+        Create(effects, declared, NoSlotSums.Instance);
+
+    public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared, ISlotSumReader sums) => new(
         new RangeSlotPlanner(new UntrackedSlotFinder()),
         new BlockWalker(),
         new RangeBlockOrderer(new LoopHeaderFinder()),
         new RangeBlockRunner(
             new RangeInstructionStepper(effects, declared, new RangeCalculator(), new IdentityOperandReader(),
-                new ComparisonTestReader()),
+                new ComparisonTestReader(), sums),
             new BranchNarrower()),
         new RangeStateJoiner());
 }

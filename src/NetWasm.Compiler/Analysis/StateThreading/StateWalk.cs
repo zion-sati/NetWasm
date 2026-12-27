@@ -13,8 +13,10 @@ internal sealed class StateWalk(ImmutableArray<int> locals, StatePoint start)
 {
     public ImmutableArray<int> Locals { get; } = locals;
 
-    // Those of the locals a handler or a filter uses.
-    public ImmutableHashSet<int> Handled { get; init; } = [];
+    // Those of the locals whose stores stay, and the offsets of the stores that count.
+    public ImmutableHashSet<int> Stored { get; init; } = [];
+
+    public ImmutableHashSet<int> Counting { get; init; } = [];
 
     // What each of the locals holds.
     public int?[] Values { get; } = [.. start.Values];

@@ -27,4 +27,20 @@ public sealed class ProgramMetadataOpenerTests
 
         Assert.Equal(barebones ? null : (object?)options.LinkedNativeLibraries, Assert.Single(Assert.Single(bound)));
     }
+
+    [Theory]
+    [InlineData(null, "obj/App.dll")]
+    [InlineData("edit/App.dll", "edit/App.dll")]
+    public void ReadsTheEntryAssemblyWhereItIsNow(string? image, string expected)
+    {
+        var loaded = new List<object?[]>();
+        var options = EmissionFixtures.Options with { EntryAssemblyPath = "obj/App.dll", EntryAssemblyImagePath = image };
+
+        new ProgramMetadataOpener(StageFixtures.Recording<IMetadataCompilationLoader>(loaded),
+            StageFixtures.Silent<INativeImportBinderFactory>(),
+            StageFixtures.Silent<INativeVariadicCallPlannerFactory>(),
+            StageFixtures.Silent<ICallReplacementApplier>()).Open(options, null);
+
+        Assert.Equal(expected, Assert.Single(loaded)[0]);
+    }
 }

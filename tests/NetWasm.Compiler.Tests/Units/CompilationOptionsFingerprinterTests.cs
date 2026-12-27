@@ -122,6 +122,8 @@ public sealed class CompilationOptionsFingerprinterTests
             "DiagnosticLogPath", "DiagnosticLogLevel", "MetricsObserver", "IntermediateOutputPath", "CompiledUnits", "VerifyCompiledUnits", "VerifyRoundReuse", "ClosureOrderSeed",
             // Whether a load patch is written with the module, which is the same.
             "HotReloadBase",
+            // Where an edit's assembly is until it is in its place. What it holds is compared with the kept program's.
+            "EntryAssemblyImagePath",
             // Diagnostics alone name these.
             "SourcePaths", "ReferenceOrigins",
             // No compile that serves a kept module has them (CompiledUnitPolicy, KeptProgramObstacleFinder).

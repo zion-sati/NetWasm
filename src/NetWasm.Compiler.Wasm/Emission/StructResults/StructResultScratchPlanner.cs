@@ -60,7 +60,7 @@ internal sealed class StructResultScratchPlanner(IStructResultClassifier classif
             {
                 foreach (var executed in memberExecution.Plan.Read().Methods.Values)
                 {
-                    Add(executed.Descriptor.Signature.ReturnSignatureType);
+                    Add(executed.Callee.Signature.ReturnSignatureType);
                     foreach (var target in executed.Targets) Add(target.Method.Signature.ReturnSignatureType);
                 }
             }

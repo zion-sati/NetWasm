@@ -3,7 +3,6 @@
 
 using System;
 using System.Linq;
-using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -11,12 +10,13 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
-internal sealed class ServedPatchPlanner(IPatchSymbolNamePlanner names, IBaseModuleChangeCollector changes) : IServedPatchPlanner
+internal sealed class ServedPatchPlanner(IPatchSymbolNamePlanner names, IBaseModuleChangeCollector changes, IServedBuildIdentifier builds) : IServedPatchPlanner
 {
     private readonly IPatchSymbolNamePlanner _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IBaseModuleChangeCollector _changes = changes ?? throw new ArgumentNullException(nameof(changes));
+    private readonly IServedBuildIdentifier _builds = builds ?? throw new ArgumentNullException(nameof(builds));
 
-    public CutoffFinding<ServedPatch> Plan(CompilerOptions options, KeptCompilation kept, KeptSymbolNames names, PatchContent edit, PatchLedger ledger)
+    public CutoffFinding<ServedPatch> Plan(CompilerOptions options, KeptCompilation kept, KeptSymbolNames names, EditedMethodPatch edit, PatchLedger ledger)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(kept);
@@ -30,12 +30,14 @@ internal sealed class ServedPatchPlanner(IPatchSymbolNamePlanner names, IBaseMod
             if (!stackTraces.Renamed.IsEmpty && (told = _names.Plan(stackTraces.Renamed, ledger.NextAddress, ledger.EndAddress, kept.Plans.Target.RuntimeImportSelection)) is null)
                 return CutoffFinding<ServedPatch>.Blocked("the names of the lines the edit moved do not fit the room for edits");
         }
+        var from = kept.Facts.IdOf(kept.Compile.Module);
+        var id = _builds.Identify(from, edit, names.Renaming.BuildId);
         // The running program calls a function outside the build's own projects directly.
-        if (edit.Functions.Except(names.Renaming.Facts.SlottedFunctions).Any())
-            return new ServedPatch(ledger) { RestartReason = "the edit changes a function that the running app calls directly" };
-        var content = edit with { From = HotReloadBuild.Identify(kept.Compile.Module), Names = told };
+        if (edit.Content.Functions.Except(names.Renaming.Facts.SlottedFunctions).Any())
+            return new ServedPatch(ledger) { Id = id, RestartReason = "the edit changes a function that the running app calls directly" };
+        var content = edit.Content with { From = from, Names = told };
         if (names.Renaming.BuildId is { } buildId && kept.Plans.Target.ModuleData.SidecarDescriptorAddress is { } descriptor)
             content = content with { OwnData = [new(descriptor + SidecarDescriptor.BuildIdOffset, [.. buildId.To])] };
-        return new ServedPatch(ledger) { Content = content, BaseChanges = _changes.Collect(options.HotReloadBase, kept.Facts.BaseChanges, content) };
+        return new ServedPatch(ledger) { Id = id, Content = content, BaseChanges = _changes.Collect(options.HotReloadBase, kept.Facts.BaseChanges, content) };
     }
 }

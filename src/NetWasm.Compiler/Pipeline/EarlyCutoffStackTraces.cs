@@ -17,9 +17,11 @@ namespace NetWasm.Compiler.Pipeline;
 /// locations take.
 /// </summary>
 internal sealed record EarlyCutoffStackTraces(
-    ImmutableArray<WasmStackTraceSymbol> Symbols,
     ImmutableDictionary<TracedMethod, UnitLookup<ImmutableArray<StackTraceLocationSymbol>>> EditedLocations)
 {
+    // Every symbol, where they are numbered as a full compile numbers them. Where edits give out numbers, only Renamed tells names.
+    public ImmutableArray<WasmStackTraceSymbol> Symbols { get; init; } = [];
+
     // The symbol of each method an edit gives a function; none for one no stack trace shows.
     public ImmutableDictionary<CompiledMethodKey, int?> AppendedMethods { get; init; } = ImmutableDictionary<CompiledMethodKey, int?>.Empty;
 

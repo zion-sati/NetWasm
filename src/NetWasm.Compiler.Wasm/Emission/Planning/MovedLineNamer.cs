@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
 internal sealed class MovedLineNamer : IMovedLineNamer
 {
-    public bool TryName(EditedMethodSymbols symbols, ImmutableArray<WasmSourceLocation> now, List<string?> names)
+    public bool TryName(EditedMethodSymbols symbols, ImmutableArray<WasmSourceLocation> now, ISymbolNames names)
     {
         ArgumentNullException.ThrowIfNull(symbols);
         ArgumentNullException.ThrowIfNull(names);

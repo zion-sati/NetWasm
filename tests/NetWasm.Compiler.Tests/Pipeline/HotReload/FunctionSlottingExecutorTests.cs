@@ -72,6 +72,11 @@ public sealed class FunctionSlottingExecutorTests
         Assert.Equal("gone", module.RestartReason);
     }
 
+    // An edit's build has the ID it was given, which the next edit goes on from.
+    [Fact]
+    public void AServedBuildKeepsItsId() => Assert.Equal("served", Executor(new(null, _module with { HotReloadId = "served" }))
+        .Execute(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }).Module.HotReloadBuild!.Id);
+
     // The patch for a running program is from the build before, the one for a start from the base. No program starts from the
     // module itself, so it is left as it is.
     [Fact]

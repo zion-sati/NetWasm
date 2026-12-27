@@ -37,7 +37,8 @@ internal sealed class CompilationPipelineExecutor(
     IProgramWarningReporter warningReports,
     ICompilationFailureReporter failures,
     ICompilationStageStarter stages,
-    ICompilationRunCounter counter) : ICompilationPipelineExecutor
+    ICompilationRunCounter counter,
+    IFullCompileAdmitter fullCompiles) : ICompilationPipelineExecutor
 {
     private readonly ICompilationMetricsRequestFactory _metricsRequests =
         metricsRequests ?? throw new ArgumentNullException(nameof(metricsRequests));
@@ -72,6 +73,7 @@ internal sealed class CompilationPipelineExecutor(
     private readonly ICompilationFailureReporter _failures = failures ?? throw new ArgumentNullException(nameof(failures));
     private readonly ICompilationStageStarter _stages = stages ?? throw new ArgumentNullException(nameof(stages));
     private readonly ICompilationRunCounter _counter = counter ?? throw new ArgumentNullException(nameof(counter));
+    private readonly IFullCompileAdmitter _fullCompiles = fullCompiles ?? throw new ArgumentNullException(nameof(fullCompiles));
 
     public CompilationOutcome Execute(CompilerOptions options, bool serveFromLastCompile = false)
     {
@@ -116,12 +118,17 @@ internal sealed class CompilationPipelineExecutor(
                         return new CompilationOutcome(null, module);
                     }
                     declined = served;
+                    _fullCompiles.Admit();
                     // Then an ordinary compile whose program takes the running one's place.
                     if (assigned is not null) (outcome, declined) = CompileInPlace(run, metadata, new(options, metadata.Snapshot, prepared, changed), served);
                 }
                 // A full compile writes what a clean build does, so it knows definitions by their images alone: where the last
                 // compile assigned others, they are read again.
-                if (outcome is null && (assigned is null || metadata.Snapshot.HasImageDefinitions)) outcome = Compile(run, metadata, prepared, declined);
+                if (outcome is null && (assigned is null || metadata.Snapshot.HasImageDefinitions))
+                {
+                    _fullCompiles.Admit();
+                    outcome = Compile(run, metadata, prepared, declined);
+                }
                 assigned = null;
             }
             succeeded = true;

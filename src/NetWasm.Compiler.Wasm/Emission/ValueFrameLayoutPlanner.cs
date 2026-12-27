@@ -49,9 +49,19 @@ internal sealed record ValueFrameLayout(
     { get; init; } =
             ImmutableDictionary<(int InstructionOffset, int ParameterIndex), int>.Empty;
 
-    // Where a member execution keeps the Nullable<T> a planned method returns or runs on.
+    // Where a member execution keeps the Nullable<T> a planned method runs on, or returns when it holds no reference.
     public ImmutableDictionary<int, int> MemberScratchOffsets { get; init; } =
         ImmutableDictionary<int, int>.Empty;
+
+    // Where one keeps a Nullable<T> that holds references: a slot of its own for each type, which the collector reads.
+    public ImmutableDictionary<CliTypeIdentity, int> MemberResultOffsets { get; init; } =
+        ImmutableDictionary<CliTypeIdentity, int>.Empty;
+
+    // Where the member execution at the instruction has a planned method's Nullable<T>, or null where it has no room.
+    public int? FindMemberResult(int instructionOffset, CliTypeIdentity type) =>
+        MemberResultOffsets.TryGetValue(type, out var result) ? result
+        : MemberScratchOffsets.TryGetValue(instructionOffset, out var scratch) ? scratch
+        : null;
 
     public ImmutableDictionary<int, int> CallReceiverOffsets { get; init; } =
         ImmutableDictionary<int, int>.Empty;
@@ -227,6 +237,7 @@ internal sealed class ValueFrameLayoutPlanner(
 
         var temporaries = ImmutableDictionary.CreateBuilder<int, int>();
         var memberScratch = ImmutableDictionary.CreateBuilder<int, int>();
+        var memberResultLayouts = new Dictionary<CliTypeIdentity, ValueLayout>();
         var callReceivers = ImmutableDictionary.CreateBuilder<int, int>();
         var constructedValues = ImmutableDictionary.CreateBuilder<int, CliTypeIdentity>();
         var nativeArguments = ImmutableDictionary.CreateBuilder<(int InstructionOffset, int ParameterIndex), int>();
@@ -497,6 +508,16 @@ internal sealed class ValueFrameLayoutPlanner(
             size = checked(size + transientSize);
         }
 
+        // Not among the transients, whose storage one instruction leaves to the next: the collector reads these words as
+        // references for the whole method.
+        var memberResults = ImmutableDictionary.CreateBuilder<CliTypeIdentity, int>();
+        foreach (var layout in memberResultLayouts.Values.OrderBy(static layout => layout.Type.CanonicalName, StringComparer.Ordinal))
+        {
+            size = Align(size, layout.Alignment);
+            memberResults.Add(layout.Type, size);
+            size = checked(size + layout.Size);
+        }
+
         var scalarOffsets = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var local in preservedLocals)
         {
@@ -522,6 +543,7 @@ internal sealed class ValueFrameLayoutPlanner(
             ReturnBufferLocal = returnBufferLocal,
             NativeArgumentOffsets = nativeArguments.ToImmutable(),
             MemberScratchOffsets = memberScratch.ToImmutable(),
+            MemberResultOffsets = memberResults.ToImmutable(),
             CallReceiverOffsets = callReceivers.ToImmutable(),
             ConstructedValueTypes = constructedValues.ToImmutable(),
         };
@@ -531,6 +553,25 @@ internal sealed class ValueFrameLayoutPlanner(
                     type.Shape == CliTypeShape.GenericInstantiation &&
                     type.ElementType!.FullName == "System.Nullable`1")
                 .Distinct().Select(_values.GetValueLayout)];
+
+        // Other struct results go to a box the intrinsic allocates before the call. The scratch is reused across dispatcher
+        // cases, and the collector does not read it: a receiver's references are also in the box it came from, which stays
+        // rooted, and a result with references gets a slot of its own.
+        void ReserveMemberStorage(CilInstruction instruction, IEnumerable<CliTypeIdentity> resultTypes, IEnumerable<CliTypeIdentity> receiverTypes)
+        {
+            var results = NullableLayouts(resultTypes).ToLookup(layout => layout.ContainsReferences);
+            foreach (var layout in results[true]) memberResultLayouts[layout.Type] = layout;
+            ImmutableArray<ValueLayout> scratch = [.. results[false], .. NullableLayouts(receiverTypes)];
+            if (scratch.Length != 0)
+            {
+                ReserveTransient(
+                    instruction.Offset,
+                    TransientStorageKind.MemberScratch,
+                    0,
+                    scratch.Max(layout => layout.Size),
+                    scratch.Max(layout => layout.Alignment));
+            }
+        }
 
         void ReserveCallResult(CilInstruction instruction)
         {
@@ -545,60 +586,15 @@ internal sealed class ValueFrameLayoutPlanner(
                 : calledMethod.Signature;
             if (memberExecution?.MethodInvokers.Contains(calledMethod.Key) == true)
             {
-                // Other struct results go to a box the intrinsic allocates before the call.
-                var methods = memberExecution.Plan.Read().Methods.Values;
-                var results = NullableLayouts(methods
-                    .Select(method => method.Descriptor.Signature.ReturnSignatureType));
-                ImmutableArray<ValueLayout> scratch = [.. results, .. NullableLayouts(methods
-                    .Where(method => !method.Descriptor.Definition.IsStatic)
-                    .Select(method => method.Descriptor.DeclaringType))];
-                if (scratch.Length != 0)
-                {
-                    // The scratch is reused across dispatcher cases, and the collector does not read it: a result has
-                    // no references, and a receiver's are also in the box it came from, which stays rooted.
-                    if (results.Any(layout => !layout.ReferenceOffsets.IsEmpty))
-                    {
-                        throw new CompilerException(new(DiagnosticCode.RuntimeContract,
-                            "Member result scratch cannot contain managed references.",
-                            calledMethod.Name, instruction.Offset));
-                    }
-                    ReserveTransient(
-                        instruction.Offset,
-                        TransientStorageKind.MemberScratch,
-                        0,
-                        scratch.Max(layout => layout.Size),
-                        scratch.Max(layout => layout.Alignment));
-                }
+                var callees = memberExecution.Plan.Read().Methods.Values.Select(method => method.Callee).ToArray();
+                ReserveMemberStorage(instruction, callees.Select(callee => callee.Signature.ReturnSignatureType),
+                    callees.Where(callee => !callee.Definition.IsStatic).Select(callee => callee.DeclaringType));
                 return;
             }
             if (memberExecution?.DelegateInvokers.Contains(calledMethod.Key) == true)
             {
-                var results = memberExecution.Plan.Read().DelegateInvocation!.Methods.Values
-                    .Select(method => method.Signature.ReturnSignatureType)
-                    .Where(type => type.StackKind == CliValueKind.ValueType &&
-                        type.Shape == CliTypeShape.GenericInstantiation)
-                    .Distinct()
-                    .Select(type => (Type: type, Underlying: type.TypeArguments[0]))
-                    .Where(item => item.Type.ElementType!.FullName == "System.Nullable`1")
-                    .Select(item => _values.GetValueLayout(item.Type))
-                    .ToArray();
-                if (results.Length != 0)
-                {
-                    if (results.Any(layout => !layout.ReferenceOffsets.IsEmpty))
-                    {
-                        throw new CompilerException(new(
-                            DiagnosticCode.RuntimeContract,
-                            "DynamicInvoke nullable result scratch cannot contain managed references.",
-                            calledMethod.Name,
-                            instruction.Offset));
-                    }
-                    ReserveTransient(
-                        instruction.Offset,
-                        TransientStorageKind.MemberScratch,
-                        0,
-                        results.Max(layout => layout.Size),
-                        results.Max(layout => layout.Alignment));
-                }
+                ReserveMemberStorage(instruction, memberExecution.Plan.Read().DelegateInvocation!.Methods.Values
+                    .Select(method => method.Signature.ReturnSignatureType), []);
                 return;
             }
             if (calledMethod.NativeImport is not null)

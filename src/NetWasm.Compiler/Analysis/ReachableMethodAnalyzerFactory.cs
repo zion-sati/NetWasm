@@ -127,7 +127,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
                     new FieldStorageClassifier(),
                     new FieldStorePlaceFinder(new FieldDeclaringTypeReader(types, fields),
                         new AddressedTypeReader(fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())), new NonFallthroughEntryFinder(),
-                        new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
+                        new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(calledMethods)))),
                     staticInitializers, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), marks, settings),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),

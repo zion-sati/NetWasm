@@ -3,7 +3,9 @@
 
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.BlockLayout;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Loops;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis.StateThreading;
 using NetWasm.Compiler.Analysis.StateThreading.Entries;
 using NetWasm.Compiler.ControlFlow;
@@ -16,6 +18,9 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 // blocks go in order once those paths are settled, and only then is a copy next to the code that reads it, and the null
 // an iterator's field started with stored over before anything reads it.
 //
+// A state that goes on counting, as Take's does, never comes back to where it started: its ranges say so once its first
+// steps are paths of their own.
+//
 // Protected blocks are taken apart at their entry first, for an iterator that loops over another sequence. That copies
 // their handlers, so the rules without it are there for a method that has no room for the copies.
 internal static class FusedBodyRulesFactory
@@ -24,12 +29,17 @@ internal static class FusedBodyRulesFactory
         ICalledMethodResolver calledMethods, IMethodRewriteRule unusedValues, IMethodRewriteRule emptyFinallies,
         INonThrowingInstructionClassifier quiet, int stateGrowth)
     {
+        var none = new MethodSpecializer([]);
+        var settled = new RangeBranchRewriter(graphs, stacks,
+            IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance, new SlotSumReader()),
+            new BranchDecider(new BranchNarrower()), orderings: none, threading: none, ConstantBranchFoldingFactory.Create(graphs), enabled: true);
         IMethodRewriteRule[] Rules(params IMethodRewriteRule[] threading) =>
         [
             unusedValues,
             emptyFinallies,
             new BranchValueThreader(graphs, stacks, dominance, new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
             .. threading,
+            settled,
             new LoopEntryCopier(graphs, new LoopEntryFinder(dominance, new LoopNestForestBuilder())),
             BlockLayoutRewriterFactory.Create(graphs, dominance),
             new CopiedLocalRewriter(new CopiedLocalFinder(new NonFallthroughEntryFinder(), new LocalUseReader())),
@@ -44,7 +54,8 @@ internal static class FusedBodyRulesFactory
                 unusedValues,
                 new QuietHandlerRemover(new QuietHandlerFinder(quiet)),
                 emptyFinallies),
-            Rules(LocalStateThreaderFactory.Create(graphs, dominance, calledMethods, stateGrowth, new HandledLocalFinder(new HandlerCodeReader()))),
+            Rules(LocalStateThreaderFactory.Create(graphs, dominance, calledMethods, stateGrowth, new HandledLocalFinder(new HandlerCodeReader()),
+                new CountingStoreFinder())),
         ];
     }
 }

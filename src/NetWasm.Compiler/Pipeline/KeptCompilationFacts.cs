@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Warnings;
@@ -42,6 +43,9 @@ internal sealed record KeptCompilationFacts(
     // What edits since added to a hot-reload build's module; none where they may add nothing.
     public PatchLedger? PatchLedger { get; init; }
 
+    // Which hot-reload build edits made of the last one compiled in full; null for that one itself (IdOf).
+    public string? HotReloadId { get; init; }
+
     // What differs in a hot-reload build's module from the last one made whole; none where it is that one.
     public BaseModuleChanges? BaseChanges { get; init; }
 
@@ -57,6 +61,9 @@ internal sealed record KeptCompilationFacts(
     // What the link needs of the native code the program calls and that calls it.
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
+
+    // Which hot-reload build the compile's module is (HotReloadBuild.Id).
+    public string IdOf(byte[] module) => HotReloadId ?? HotReloadBuild.Identify(module);
 
     // The compile with these facts. The symbols sidecars, a large program's longest facts, stay outside the JSON, which holds
     // no value of theirs past 125 MB.

@@ -16,10 +16,12 @@ public sealed class EditedSymbolPlannerTests
     private static EditedMethodSymbols Held => new(1, [new(0, 2), new(2, 1), new(4, 3)], [], []);
 
     // The version before may still run, so its line 4 keeps its symbol while a new line takes another.
+    private SymbolNameList Names => new(_names);
+
     [Fact]
     public void ALineKeepsItsSymbolAndANewOneTakesTheNext()
     {
-        var planned = new EditedSymbolPlanner().Plan(Held, Lines((6, 5), (0, 3), (3, 0)), _names);
+        var planned = new EditedSymbolPlanner().Plan(Held, Lines((6, 5), (0, 3), (3, 0)), Names);
 
         Assert.Equal([new(0, 2), new(3, 1), new(6, 4)], planned.Locations);
         Assert.Equal(["M in a.cs:line 3", "M in a.cs:line 4", "M in a.cs:line 5"], _names[2..]);
@@ -29,7 +31,7 @@ public sealed class EditedSymbolPlannerTests
 
     [Fact]
     public void TwoLocationsOfALineShareASymbol() => Assert.Equal([new(0, 4), new(2, 4)],
-        new EditedSymbolPlanner().Plan(Held, Lines((0, 9), (2, 9)), _names).Locations);
+        new EditedSymbolPlanner().Plan(Held, Lines((0, 9), (2, 9)), Names).Locations);
 
     // Each version takes the symbols the version before last left, so any number of edits needs those of two versions.
     [Fact]
@@ -39,7 +41,7 @@ public sealed class EditedSymbolPlannerTests
         for (var edit = 0; edit < 300; edit++)
         {
             var last = held.Locations;
-            held = new EditedSymbolPlanner().Plan(held, Lines((0, 10 + edit * 2), (4, 11 + edit * 2)), _names);
+            held = new EditedSymbolPlanner().Plan(held, Lines((0, 10 + edit * 2), (4, 11 + edit * 2)), Names);
 
             Assert.Equal([$"M in a.cs:line {10 + edit * 2}", $"M in a.cs:line {11 + edit * 2}"], held.Locations.Select(location => _names[location.SymbolId]));
             Assert.Empty(held.Locations.Select(location => location.SymbolId).Intersect(last.Select(location => location.SymbolId)));
@@ -51,7 +53,7 @@ public sealed class EditedSymbolPlannerTests
     [Fact]
     public void AVersionWithFewerLinesLeavesSymbolsFree()
     {
-        var planned = new EditedSymbolPlanner().Plan(Held with { Free = [7], Retired = [8] }, [], _names);
+        var planned = new EditedSymbolPlanner().Plan(Held with { Free = [7], Retired = [8] }, [], Names);
 
         Assert.Equal([7, 8], planned.Free);
         Assert.Equal([2, 3], planned.Retired);
@@ -60,7 +62,7 @@ public sealed class EditedSymbolPlannerTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("held", () => new EditedSymbolPlanner().Plan(null!, [], _names));
+        Assert.Throws<ArgumentNullException>("held", () => new EditedSymbolPlanner().Plan(null!, [], Names));
         Assert.Throws<ArgumentNullException>("names", () => new EditedSymbolPlanner().Plan(Held, [], null!));
     }
 }

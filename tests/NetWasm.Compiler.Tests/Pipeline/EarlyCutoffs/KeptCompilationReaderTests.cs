@@ -29,7 +29,7 @@ public sealed class KeptCompilationReaderTests
         bool hasIndices = true)
     {
         var reader = new KeptCompilationReader(new Loader(wasKept ? new([1], hasIndices ? UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0) : [], [], hasFacts ? Facts : []) : null), new Fingerprinter(options),
-            new Stores());
+            new KeptFunctionIndexReader(), new KeptPlanReader(), new Stores());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(entry), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -41,7 +41,7 @@ public sealed class KeptCompilationReaderTests
     [Fact]
     public void ACompileOfOtherInputsIsNotRead()
     {
-        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new Stores());
+        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(), new Stores());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -52,7 +52,7 @@ public sealed class KeptCompilationReaderTests
     [Fact]
     public void NeedsEveryInput()
     {
-        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new Stores());
+        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(), new Stores());
         var request = new EarlyCutoffRequest(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs);
 
         Assert.Throws<ArgumentNullException>(() => reader.Read(null!, ValidationTestData.Methods(), ValidationTestData.Fields()));

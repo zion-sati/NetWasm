@@ -86,11 +86,12 @@ public sealed class PatchedCompilationKeeperTests
         var (content, changes, ledger) = (new PatchContent([3], []), new BaseModuleChanges("base", [3], [], null), new PatchLedger(8, 16, 1, 4, 5));
         var served = Served();
 
-        var module = Keep(served with { Content = content, RestartReason = "again", Facts = served.Facts! with { BaseChanges = changes, PatchLedger = ledger } })!;
+        var module = Keep(served with { Content = content, RestartReason = "again", Facts = served.Facts! with { BaseChanges = changes, PatchLedger = ledger, HotReloadId = "served" } })!;
 
         Assert.Same(content, module.PatchContent);
         Assert.Same(changes, module.BaseChanges);
         Assert.Same(ledger, module.PatchLedger);
+        Assert.Equal("served", module.HotReloadId);
         Assert.Equal("again", module.RestartReason);
     }
 

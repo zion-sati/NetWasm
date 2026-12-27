@@ -21,9 +21,8 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
 
     public NetWasmWriteDeploymentTask()
     {
-        var digests = FileDigestReaderFactory.Create(() => FileDigestNotesPath);
+        (var digests, _digests) = RememberedFileDigestsFactory.Create(() => FileDigestNotesPath);
         _writer = HostingBuildComposition.CreateDeploymentBuildWriter(digests);
-        _digests = digests;
     }
 
     internal NetWasmWriteDeploymentTask(IDeploymentBuildWriter writer, IFileDigestKeeper digests)

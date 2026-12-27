@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
-using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Emission;
@@ -44,7 +43,7 @@ internal sealed class RunningPatchPlanner(
         var content = changed with
         {
             Functions = functions,
-            From = HotReloadBuild.Identify(running.Module),
+            From = running.Id,
             Registrations = calls.Calls,
             // WasmModuleEmitter gives every module one, whatever the program needs of the runtime.
             StateInitializer = parts.StartFunctions.Single(),

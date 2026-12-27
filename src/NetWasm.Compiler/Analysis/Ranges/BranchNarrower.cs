@@ -39,8 +39,8 @@ internal sealed class BranchNarrower : IBranchNarrower
                 break;
         }
         if (left is not { } narrowedLeft || right is not { } narrowedRight) return false;
-        return Assign(slots, compared[0].Slot, narrowedLeft) &&
-            (compared.Length == 1 || Assign(slots, compared[1].Slot, narrowedRight));
+        return Assign(slots, compared[0], narrowedLeft) &&
+            (compared.Length == 1 || Assign(slots, compared[1], narrowedRight));
     }
 
     private static IntegerRange? Below(IntegerRange range, Int128 high) => range.Intersect(new(range.Low, high));
@@ -51,10 +51,18 @@ internal sealed class BranchNarrower : IBranchNarrower
     private static IntegerRange? Without(IntegerRange range, Int128 value) =>
         range.Low == value ? Above(range, value + 1) : range.High == value ? Below(range, value - 1) : range;
 
+    // The slot the value came from, and the one it is a sum of.
+    private static bool Assign(RangeSlotsBuilder slots, RangeValue value, IntegerRange range) =>
+        Assign(slots, value.Slot, range) && (value.Sum is not { } sum || AssignAdded(slots, sum, range));
+
+    // A slot that holds a sum narrows the one it is a sum of.
     private static bool Assign(RangeSlotsBuilder slots, int slot, IntegerRange range)
     {
         if (slot < 0 || slots[slot] is not { } current) return true;
         slots[slot] = current.Intersect(range);
-        return slots[slot] is not null;
+        return slots[slot] is { } narrowed && (slots.Sums[slot] is not { } sum || AssignAdded(slots, sum, narrowed));
     }
+
+    private static bool AssignAdded(RangeSlotsBuilder slots, SlotSum sum, IntegerRange range) =>
+        Assign(slots, sum.Slot, new(range.Low - sum.Added, range.High - sum.Added));
 }
