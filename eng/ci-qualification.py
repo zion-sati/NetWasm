@@ -29,6 +29,14 @@ RECEIPT_NAME = "ci-qualification.json"
 MAX_RECEIPT_BYTES = 64 * 1024
 
 
+# The loaded compiler starts, ends and shares files by the rules of each system, so a run qualifies only with all of them.
+LOADED_COMPILER_CHECKS = {
+    f"{host}-{part}": "passed"
+    for host in ("linux-x64", "macos-arm64", "windows-x64")
+    for part in ("packages", "processes", "classes")
+}
+
+
 def git(root: Path, *arguments: str) -> str:
     return subprocess.check_output(
         ["git", "-C", str(root), *arguments],
@@ -47,7 +55,10 @@ def create_receipt(
     run_id: str,
     run_attempt: str,
     workflow: Path,
+    loaded_compiler: dict[str, object],
 ) -> dict[str, object]:
+    if loaded_compiler != LOADED_COMPILER_CHECKS:
+        raise ValueError(f"the loaded compiler did not pass on every system: {loaded_compiler}")
     pull_request = event.get("pull_request")
     if not isinstance(pull_request, dict):
         raise ValueError("qualification receipts can only be created by pull-request runs")
@@ -69,6 +80,7 @@ def create_receipt(
         "workflowSha256": sha256(root / workflow),
         "workflowRunId": str(run_id),
         "workflowRunAttempt": str(run_attempt),
+        "loadedCompiler": loaded_compiler,
     }
 
 
@@ -89,6 +101,7 @@ def validate_receipt(
         "checkedOutTree": tree,
         "workflowSha256": workflow_sha256,
         "workflowRunId": str(run_id),
+        "loadedCompiler": LOADED_COMPILER_CHECKS,
     }
     mismatches = {
         name: (receipt.get(name), value)
@@ -415,6 +428,8 @@ def main() -> int:
     create.add_argument("--run-id", required=True)
     create.add_argument("--run-attempt", required=True)
     create.add_argument("--workflow", type=Path, required=True)
+    create.add_argument("--loaded-compiler", required=True, type=json.loads,
+                        help="JSON with what the job that checks it passed, by system and part")
     create.add_argument("--output", type=Path, required=True)
     find = subparsers.add_parser("find")
     find.add_argument("--root", type=Path, default=Path.cwd())
@@ -440,7 +455,7 @@ def main() -> int:
             event = json.loads(args.event.read_text(encoding="utf-8"))
             receipt = create_receipt(
                 args.root.resolve(), args.repository, event,
-                args.run_id, args.run_attempt, args.workflow,
+                args.run_id, args.run_attempt, args.workflow, args.loaded_compiler,
             )
             args.output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
             return 0

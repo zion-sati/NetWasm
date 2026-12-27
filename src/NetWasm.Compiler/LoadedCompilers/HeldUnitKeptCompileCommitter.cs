@@ -8,10 +8,11 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.LoadedCompilers;
 
 /// <summary>Keeps a compile that was made over the held one, whose plans' bytes are on the disk alone: they are read back for it.</summary>
-internal sealed class HeldUnitKeptCompileCommitter(IUnitKeptCompileCommitter files, HeldCompile held, IUnitKeptPlanLoader plans) : IUnitKeptCompileCommitter
+internal sealed class HeldUnitKeptCompileCommitter(IUnitKeptCompileCommitter files, HeldCompile held, ServedPlans served, IUnitKeptPlanLoader plans) : IUnitKeptCompileCommitter
 {
     private readonly IUnitKeptCompileCommitter _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly HeldCompile _held = held ?? throw new ArgumentNullException(nameof(held));
+    private readonly ServedPlans _served = served ?? throw new ArgumentNullException(nameof(served));
     private readonly IUnitKeptPlanLoader _plans = plans ?? throw new ArgumentNullException(nameof(plans));
 
     public void Commit(string location, UnitKeptCompile kept)
@@ -21,5 +22,6 @@ internal sealed class HeldUnitKeptCompileCommitter(IUnitKeptCompileCommitter fil
         // Without them the next edit is compiled in full.
         if (bytes.IsEmpty) throw new IOException("The plans of the last compile are gone.");
         _files.Commit(location, kept with { Plans = bytes });
+        if (_served.Plans is { } served) served.Compile = kept.Compile;
     }
 }

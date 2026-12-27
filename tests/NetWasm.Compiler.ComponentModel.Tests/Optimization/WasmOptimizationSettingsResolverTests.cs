@@ -133,10 +133,10 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? CommutativeOperandOrderPolicy.Disabled
             : CommutativeOperandOrderPolicy.ByLocal;
 
-    // The speed presets hold what a loop stores in a local.
+    // The optimizing presets hold what a loop stores in a local.
     private static LoopValueHoldingPolicy LoopValueHolding(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
-            ? LoopValueHoldingPolicy.InnermostLoops : LoopValueHoldingPolicy.Disabled;
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? LoopValueHoldingPolicy.Disabled : LoopValueHoldingPolicy.InnermostLoops;
 
     // Above O0, each function's failed checks branch to one throw block per exception kind; None and O0 keep the throw
     // at each check, which the early cutoff's edited bodies give as a full compile does.

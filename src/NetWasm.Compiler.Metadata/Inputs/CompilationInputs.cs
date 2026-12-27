@@ -115,7 +115,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 
 /// <summary>
 /// The binary form of a compile's inputs, kept beside its compiled units. Bodies are written by token and contributions
-/// by method name (ordinal), so two compiles of the same inputs write the same bytes.
+/// by assembly, token and method name (ordinal), so two compiles of the same inputs write the same bytes.
 /// </summary>
 public static class CompilationInputsFormat
 {
@@ -158,7 +158,11 @@ public static class CompilationInputsFormat
                 }
             }
             writer.Write(inputs.Contributions.Count);
-            foreach (var (name, contribution) in inputs.Contributions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+            // Numbers compare much faster than the names, which start alike. Only what one definition was made into has the same.
+            var places = inputs.Contributions.Values.Select(static contribution => contribution.Assembly).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal).Index().ToDictionary(static place => place.Item, static place => place.Index, StringComparer.Ordinal);
+            foreach (var (name, contribution) in inputs.Contributions
+                .OrderBy(pair => ((long)places[pair.Value.Assembly] << 32) | (uint)pair.Value.Token).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
             {
                 writer.Write(name);
                 writer.Write(contribution.Assembly);
@@ -173,7 +177,8 @@ public static class CompilationInputsFormat
                 }
             }
             writer.Write(inputs.Items.Count);
-            foreach (var item in inputs.Items.OrderBy(static item => item.First).ThenBy(static item => item.Second)) Write(writer, item);
+            foreach (var item in inputs.Items.Select(static item => new UInt128(item.First, item.Second)).Order())
+                Write(writer, new((ulong)(item >> 64), (ulong)item));
             writer.Write(inputs.Suspensions.Count);
             foreach (var (name, points) in inputs.Suspensions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
             {

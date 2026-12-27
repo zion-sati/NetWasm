@@ -40,7 +40,7 @@ public sealed class PipeNameCheckerTests : IPipeFileLocator
         var (files, name) = (new PipeFileLocator(), Guid.NewGuid().ToString("N"));
 
         Assert.False(File.Exists(files.Locate(name)));
-        using (new UserPipeCreator(files).Create(name)) Assert.True(File.Exists(files.Locate(name)));
+        using (new UserPipeCreator(files).Create(name, first: true)) Assert.True(File.Exists(files.Locate(name)));
         Assert.Throws<ArgumentNullException>("files", () => new UserPipeCreator(null!));
         Assert.Throws<ArgumentException>("name", () => files.Locate(""));
     }

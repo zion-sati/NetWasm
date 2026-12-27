@@ -169,7 +169,7 @@ public sealed class ElementwiseLoopPrefixEmitterTests
 
     private static ElementwiseLoop Loop(Dictionary<int, Linear> aliases, Dictionary<int, Element> copies) =>
         new(0, [I(CilOperation.LoadLocal, new CilOperand.Index(1))],
-            [new Store(Written, 0, Int32, new Element(Read, 0, Int32))], [], aliases, copies, CliValueKind.I4, []);
+            [new Store(Written, 0, Int32, new Element(Read, 0, Int32))], [], aliases, copies, CliValueKind.I4, [], []);
 
     private static List<CilInstruction> Emit(ElementwiseLoop loop, List<ElementwiseHazard> hazards, HazardTests? tests = null)
     {

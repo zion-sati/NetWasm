@@ -50,15 +50,18 @@ internal sealed class GuardedBodyReader(
 
         if (_parser.Parse([.. body], loop.Counter, [.. loop.Written, ConditionLocal]) is not { Stores.Count: 0 } parsed ||
             parsed.Folds is not [{ Local: ConditionLocal, Value: Binary { Operation: CilOperation.Subtract } operands }, .. var folds] ||
-            !guard.Exits && folds.Count == 0 ||
-            // A copy only matching iterations make is not the last iteration's.
-            loop.Body.Skip(guard.Branch).Any(instruction =>
-                instruction is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } &&
-                (parsed.Copies.ContainsKey(local) || parsed.Aliases.ContainsKey(local))))
+            !guard.Exits && folds.Count == 0)
         {
             return null;
         }
-        var values = folds.Select(static fold => fold.Value).Append(operands);
+        // A copy only matching iterations make is not the last iteration's to leave behind.
+        foreach (var instruction in guard.Exits ? [] : loop.Body.Skip(guard.Branch))
+        {
+            if (instruction is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } }) continue;
+            if (parsed.Copies.Remove(local, out var copied)) parsed.Values.Add(local, copied);
+            if (parsed.Aliases.Remove(local, out var alias)) parsed.Values.Add(local, alias);
+        }
+        var values = folds.Select(static fold => fold.Value).Append(operands).Concat(parsed.Values.Values).ToArray();
         if (values.SelectMany(Elements).Select(static element => Lane(element.Type)).Concat(parsed.Copies.Values.Select(static copy => Lane(copy.Type)))
                 .Distinct().ToArray() is not [var kind] ||
             kind == CliValueKind.Unknown || !values.All(value => _lanes.Decide(value, kind)))
@@ -74,7 +77,7 @@ internal sealed class GuardedBodyReader(
             new LaneComparison(comparison.Relation, comparison.Unordered && !integers,
                 signs ? SignFlipped(operands.Left, kind) : operands.Left, signs ? SignFlipped(operands.Right, kind) : operands.Right),
             guarded,
-            parsed.Copies, parsed.Aliases, parsed.Checks, kind, guard.Exits ? loop.Body[guard.Branch].Offset : loop.Body[^1].NextOffset);
+            parsed.Copies, parsed.Aliases, parsed.Checks, kind, guard.Exits ? loop.Body[guard.Branch].Offset : loop.Body[^1].NextOffset, parsed.Values);
     }
 
     // 32-bit lanes fold into an int, or by a plain addition of their sign extension into a long. A lane that does not match

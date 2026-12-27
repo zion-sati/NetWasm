@@ -4,13 +4,14 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.LoadedCompilers;
 
 public sealed class RunningProcessTests
 {
     private static readonly RunningProcess Seen = new(7, new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc), "/tools/nwc");
-    private readonly RunningProcessReader _reader = new();
+    private readonly IRunningProcessReader _reader = RunningProcesses.Reader;
 
     // The number alone is given again.
     [Fact]
@@ -22,6 +23,41 @@ public sealed class RunningProcessTests
         Assert.False(Seen.Is(Seen with { Id = 8 }));
         Assert.False(Seen.Is(Seen with { Program = "/tools/other" }));
         Assert.Throws<ArgumentNullException>("other", () => Seen.Is(null!));
+        Assert.True(Seen.IsCertainly(Seen));
+        Assert.False(Seen.IsCertainly(Seen with { Program = "/tools/other" }));
+    }
+
+    // macOS may not tell where a deleted program was. The process still runs, but nobody ends it on a guess.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProcessWithoutAPathStillRuns(bool fails)
+    {
+        using var process = Waiting();
+        var seen = _reader.Read(process.Id)!;
+        var reader = new RunningProcessReader(new Untold(fails));
+
+        var untold = reader.Read(process.Id)!;
+
+        Assert.Equal(seen with { Program = null }, untold);
+        Assert.True(untold.Is(seen));
+        Assert.True(seen.Is(untold));
+        Assert.False(seen.IsCertainly(untold));
+        Assert.False(untold.IsCertainly(seen));
+        Assert.False(untold.Is(seen with { Started = seen.Started.AddMinutes(1) }));
+        Assert.False(new ProcessExitWaiter(reader, TimeProvider.System).Wait(seen, TimeSpan.Zero));
+        new ProcessEnder(reader).End(seen);
+        Assert.False(process.WaitForExit(200));
+        process.Kill();
+    }
+
+    // How macOS is asked.
+    [Fact]
+    public void AProcessKnowsItsMainModule()
+    {
+        using var own = Process.GetCurrentProcess();
+
+        Assert.Equal(Environment.ProcessPath, new ModuleProgramPathReader().Read(own), ignoreCase: OperatingSystem.IsWindows());
     }
 
     [Fact]
@@ -29,7 +65,9 @@ public sealed class RunningProcessTests
     {
         var own = _reader.Read(Environment.ProcessId)!;
 
-        Assert.Equal((Environment.ProcessId, Environment.ProcessPath), (own.Id, own.Program));
+        Assert.Equal(Environment.ProcessId, own.Id);
+        // Windows gives the path as the disk has it, and not as the program was started.
+        Assert.Equal(Environment.ProcessPath, own.Program, ignoreCase: OperatingSystem.IsWindows());
         Assert.InRange(own.Started, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddSeconds(2));
         Assert.True(own.Is(_reader.Read(Environment.ProcessId)!));
     }
@@ -37,7 +75,7 @@ public sealed class RunningProcessTests
     [Fact]
     public void AProcessThatEndedIsNone()
     {
-        using var process = Sleeping();
+        using var process = Waiting();
         var seen = _reader.Read(process.Id)!;
         var waiter = new ProcessExitWaiter(_reader, TimeProvider.System);
 
@@ -50,13 +88,13 @@ public sealed class RunningProcessTests
         new ProcessEnder(_reader).End(seen);
     }
 
-    // Windows, where one that is ending can't be read any more, waits on the process itself.
+    // Each system's own way.
     [Fact]
-    public void WaitsOnTheProcessItself()
+    public void WaitsForTheEndOfAProcess()
     {
-        using var process = Sleeping();
+        using var process = Waiting();
         var seen = _reader.Read(process.Id)!;
-        var waiter = new ProcessHandleExitWaiter();
+        var waiter = RunningProcesses.Exits;
 
         Assert.False(waiter.Wait(seen, TimeSpan.FromMilliseconds(50)));
         // The time for it may be over before it is asked.
@@ -71,7 +109,8 @@ public sealed class RunningProcessTests
         Assert.Throws<ArgumentNullException>("process", () => waiter.Wait(null!, TimeSpan.Zero));
     }
 
-    // A build that ended one writes the same files next. Only Windows keeps them from it.
+    // A build that ended one writes the project's files next. Only Windows keeps it from those that are in use, as the folder is
+    // that a process works in. Nothing is said about the program's own file.
     [Fact]
     public void NothingOfAProcessIsInUseOnceItIsWaitedFor()
     {
@@ -79,15 +118,12 @@ public sealed class RunningProcessTests
         for (var run = 0; run < 20; run++)
         {
             var folder = Directory.CreateTempSubdirectory("netwasm-ended-").FullName;
-            var program = Path.Combine(folder, "ping.exe");
-            File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), program);
-            using var process = Process.Start(new ProcessStartInfo(program, "-n 60 127.0.0.1") { CreateNoWindow = true, WorkingDirectory = folder })!;
+            using var process = Process.Start(new ProcessStartInfo("ping", "-n 60 127.0.0.1") { CreateNoWindow = true, WorkingDirectory = folder })!;
             var seen = _reader.Read(process.Id)!;
 
             new ProcessEnder(_reader).End(seen);
 
-            Assert.True(new ProcessHandleExitWaiter().Wait(seen, TimeSpan.FromSeconds(30)));
-            File.Delete(program);
+            Assert.True(RunningProcesses.Exits.Wait(seen, TimeSpan.FromSeconds(30)));
             Directory.Delete(folder);
         }
     }
@@ -96,7 +132,7 @@ public sealed class RunningProcessTests
     [Fact]
     public void AProcessThatCannotBeReadIsNotEnded()
     {
-        using var process = Sleeping();
+        using var process = Waiting();
 
         new ProcessEnder(new Unreadable()).End(Seen with { Id = process.Id });
 
@@ -107,15 +143,17 @@ public sealed class RunningProcessTests
     [Fact]
     public void AKernelThreadHasNoProgram()
     {
-        // The second process of a Linux machine is one. In a container the number is nobody's.
-        if (OperatingSystem.IsLinux()) Assert.Null(_reader.Read(2));
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux shows parts of its kernel as processes.");
+        // The second process is one. In a container the number is nobody's.
+        Assert.Null(_reader.Read(2));
     }
 
     // The first process of a Linux machine is the administrator's. In a container it may be this user's.
     [Fact]
     public void AnotherUsersProcessIsNone()
     {
-        if (!OperatingSystem.IsLinux() || Environment.IsPrivilegedProcess || User("1") == User("self")) return;
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux tells whose a process is in a file.");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess || User("1") == User("self"), "The first process is this user's.");
 
         Assert.Null(_reader.Read(1));
 
@@ -126,7 +164,7 @@ public sealed class RunningProcessTests
     [Fact]
     public void AnotherProcessIsNotEnded()
     {
-        using var process = Sleeping();
+        using var process = Waiting();
         var other = _reader.Read(process.Id)! with { Program = "/tools/nwc" };
 
         new ProcessEnder(_reader).End(other);
@@ -140,19 +178,25 @@ public sealed class RunningProcessTests
     [Fact]
     public void AProgramThatWasDeletedKeepsItsPath()
     {
-        // Linux marks the path of a deleted program, and the others do not.
-        if (!OperatingSystem.IsLinux()) return;
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The file of a program that runs can't be deleted there.");
+        // For the analyzer.
+        if (OperatingSystem.IsWindows()) return;
         // One program may be all the system's tools, and go by the name it is started with.
         var folder = Directory.CreateTempSubdirectory("netwasm-deleted-");
-        var copy = Path.Combine(folder.FullName, "sleep");
-        File.Copy("/bin/sleep", copy);
+        var copy = Path.Combine(folder.FullName, "cat");
+        File.Copy("/bin/cat", copy);
         File.SetUnixFileMode(copy, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        using var process = Process.Start(copy, "60");
+        using var process = Echoing(copy);
         try
         {
+            var seen = _reader.Read(process.Id)!;
             File.Delete(copy);
 
-            Assert.Equal(copy, _reader.Read(process.Id)!.Program);
+            var running = _reader.Read(process.Id)!;
+            Assert.True(running.Is(seen));
+            // Linux marks the path of a deleted program. macOS may tell none.
+            if (OperatingSystem.IsLinux() || running.Program is not null) Assert.Equal(seen.Program, running.Program);
+            if (OperatingSystem.IsLinux()) Assert.Equal(copy, running.Program);
         }
         finally
         {
@@ -167,8 +211,16 @@ public sealed class RunningProcessTests
         Assert.Throws<ArgumentNullException>("processes", () => new ProcessExitWaiter(null!, TimeProvider.System));
         Assert.Throws<ArgumentNullException>("clock", () => new ProcessExitWaiter(_reader, null!));
         Assert.Throws<ArgumentNullException>("processes", () => new ProcessEnder(null!));
+        Assert.Throws<ArgumentNullException>("programs", () => new RunningProcessReader(null!));
+        Assert.Throws<ArgumentNullException>("process", () => new LinuxProgramPathReader().Read(null!));
+        Assert.Throws<ArgumentNullException>("process", () => new ModuleProgramPathReader().Read(null!));
         Assert.Throws<ArgumentNullException>("process", () => new ProcessExitWaiter(_reader, TimeProvider.System).Wait(null!, default));
         Assert.Throws<ArgumentNullException>("process", () => new ProcessEnder(_reader).End(null!));
+    }
+
+    private sealed class Untold(bool fails) : IProgramPathReader
+    {
+        public string? Read(Process process) => fails ? throw new Win32Exception("no path") : null;
     }
 
     private sealed class Unreadable : IRunningProcessReader
@@ -176,7 +228,17 @@ public sealed class RunningProcessTests
         public RunningProcess? Read(int id) => null;
     }
 
-    private static Process Sleeping() => OperatingSystem.IsWindows()
+    private static Process Waiting() => OperatingSystem.IsWindows()
         ? Process.Start(new ProcessStartInfo("ping", "-n 60 127.0.0.1") { CreateNoWindow = true })!
-        : Process.Start("sleep", "60");
+        : Echoing("cat");
+
+    // On Linux a process that was just started has its parent's program for a moment. Once it answers, it has its own.
+    private static Process Echoing(string program)
+    {
+        var process = Process.Start(new ProcessStartInfo(program) { RedirectStandardInput = true, RedirectStandardOutput = true })!;
+        process.StandardInput.WriteLine("runs");
+        process.StandardInput.Flush();
+        Assert.Equal("runs", process.StandardOutput.ReadLine());
+        return process;
+    }
 }

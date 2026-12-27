@@ -67,9 +67,11 @@ internal static class CompilerTaskComposition
 
     public static ILoadedCompilerEnder CreateLoadedCompilerEnder()
     {
-        var processes = new RunningProcessReader();
+        IRunningProcessReader processes = OperatingSystem.IsWindows()
+            ? new WindowsRunningProcessReader()
+            : new RunningProcessReader(OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader());
         return new LoadedCompilerEnder(new LoadedCompilerNoteReader(), processes,
-            new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), TimeProvider.System),
+            new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), new BuildVerdict(), TimeProvider.System),
             OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter() : new ProcessExitWaiter(processes, TimeProvider.System), new ProcessEnder(processes), new PipeFileLocator(), TimeProvider.System);
     }
 

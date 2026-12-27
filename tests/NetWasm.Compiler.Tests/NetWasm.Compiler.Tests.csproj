@@ -42,6 +42,7 @@
     <!-- StandardFacadeBindingCompilationTests binds libraries through the netstandard facade this generates. -->
     <ProjectReference Include="../../src/NetWasm.App.Ref/NetWasm.App.Ref.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../TestInfrastructure/TestAssets.cs" Link="TestAssets.cs" />
+    <Compile Include="../TestInfrastructure/RunningProcesses.cs" Link="RunningProcesses.cs" />
     <Compile Include="../TestInfrastructure/DotNetHost.cs" Link="DotNetHost.cs" />
     <Compile Include="../TestInfrastructure/ProcessExits.cs" Link="ProcessExits.cs" />
     <Compile Include="../../src/NetWasm.CoreLib/EnumMetadataView.cs"

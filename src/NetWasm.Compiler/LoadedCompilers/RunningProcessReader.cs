@@ -4,23 +4,20 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 
 namespace NetWasm.Compiler.LoadedCompilers;
 
-internal sealed class RunningProcessReader : IRunningProcessReader
+/// <summary>For Linux and macOS.</summary>
+internal sealed class RunningProcessReader(IProgramPathReader programs) : IRunningProcessReader
 {
-    // Linux adds it to the path of a program whose file was replaced or deleted while it runs.
-    private const string Deleted = " (deleted)";
+    private readonly IProgramPathReader _programs = programs ?? throw new ArgumentNullException(nameof(programs));
 
     public RunningProcess? Read(int id)
     {
         try
         {
             using var process = Process.GetProcessById(id);
-            // One that ended and that its parent has not asked about yet has none, and neither has a part of the kernel.
-            if (Program(process) is not { } program) return null;
-            return new(id, process.StartTime.ToUniversalTime(), program.EndsWith(Deleted, StringComparison.Ordinal) ? program[..^Deleted.Length] : program);
+            return new(id, process.StartTime.ToUniversalTime(), Program(process));
         }
         // None has the number, it ended in between, or it is another user's.
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception)
@@ -29,7 +26,16 @@ internal sealed class RunningProcessReader : IRunningProcessReader
         }
     }
 
-    // On Linux .NET takes it from the files a process has in memory, and one that was started a moment ago has none yet.
-    private static string? Program(Process process) =>
-        OperatingSystem.IsLinux() ? new FileInfo($"/proc/{process.Id}/exe").LinkTarget : process.MainModule?.FileName;
+    // It still runs if its program's file was deleted, for which macOS may give no path.
+    private string? Program(Process process)
+    {
+        try
+        {
+            return _programs.Read(process);
+        }
+        catch (Win32Exception)
+        {
+            return null;
+        }
+    }
 }

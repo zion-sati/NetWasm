@@ -16,11 +16,14 @@ internal sealed class UserPipeCreator(IPipeFileLocator files) : IPipeCreator
 
     private readonly IPipeFileLocator _files = files ?? throw new ArgumentNullException(nameof(files));
 
-    public NamedPipeServerStream Create(string name)
+    public NamedPipeServerStream Create(string name, bool first)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, Instances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
-        // There .NET refuses another user only once he has connected, and leaves the socket's file open to everybody.
+        // On Windows who may open the first pipe of a name may open every later one, so the first has to be ours.
+        var options = PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None);
+        var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, Instances, PipeTransmissionMode.Byte, options);
+        // There .NET refuses another user only once he has connected. .NET 11 also closes the socket's file to him, and .NET 10, where nwc
+        // runs from its DLL, leaves it open to everybody.
         if (!OperatingSystem.IsWindows() && _files.Locate(name) is { } file)
             File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         return pipe;

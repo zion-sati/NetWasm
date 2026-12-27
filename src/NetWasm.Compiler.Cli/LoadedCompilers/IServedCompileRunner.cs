@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal interface IServedCompileRunner
 {
-    // The lines the compile shows, or null if it is not one the loaded compiler does: a full one, or one that fails.
-    ImmutableArray<string>? Run(LoadedCompilerStart start, LoadedCompilerRequest request);
+    // The lines the compile shows, or null if it is a full one or fails. What it keeps for the next edit is left to do.
+    ImmutableArray<string>? Run(ImmutableArray<string> arguments, LoadedCompilerRequest request, IProjectFilesGuard guard);
 }

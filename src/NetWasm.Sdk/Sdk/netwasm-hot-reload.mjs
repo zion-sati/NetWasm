@@ -153,7 +153,7 @@ const behind = () => {
   return programs.filter(({ name, build }) => !isNewest(name, build)).map(program => [program, program.instance.deref().exports]);
 };
 
-// A program's host prepares for the edit first: it reads the names of the types the edit adds.
+// A program's host hears of the edit first, since it may add types whose names the host has to read.
 const prepareHosts = async () => {
   const edit = Object.assign(new Event("netwasm-hot-reload-hosts"), { pending: [] });
   globalThis.dispatchEvent(edit);

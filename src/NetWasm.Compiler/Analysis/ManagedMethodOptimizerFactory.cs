@@ -549,6 +549,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new ElementwiseHazardTestEmitter(vectorLoopMethods)),
             new ElementwiseWalkPrefixEmitter(vectorLoopMethods),
             new CountedWalkFinder(calledMethods),
+            new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             enabled);
     }
 }

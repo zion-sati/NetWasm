@@ -17,10 +17,12 @@ internal sealed record Fold(int Local, CilOperation Operation, ElementwiseNode V
 internal sealed record Check(int Offset, CilInstruction Length);
 
 // The element stores, folds, counter copies, element copies and span index
-// checks of a loop body.
+// checks of a loop body, and the locals that hold some other value of their
+// iteration, each written once ahead of its reads.
 internal sealed record ElementwiseBody(
     List<Store> Stores,
     List<Fold> Folds,
     Dictionary<int, Linear> Aliases,
     Dictionary<int, Element> Copies,
-    List<Check> Checks);
+    List<Check> Checks,
+    Dictionary<int, ElementwiseNode> Values);

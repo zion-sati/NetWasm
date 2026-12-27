@@ -98,13 +98,14 @@ export function createManagedExceptionEventReporter(options) {
     // with NetWasmTypeNames None, or whose host could not read the file, has none: the type reads as its ID, as in
     // the program, and that is not a failure.
     enrichment = artifactsPromise.then(
-      artifacts => {
+      async artifacts => {
+        const type = artifacts?.types.get(typeId) ?? await artifacts?.findAddedType?.(typeId);
         reportEnriched(artifacts === null
           ? { eventId, typeId, typeName: `type#${typeId}`, message, stackTrace: resolvedStackTrace }
           : {
             eventId,
             typeId,
-            typeName: artifacts.types.get(typeId)?.displayName ?? `type#${typeId}`,
+            typeName: type?.displayName ?? `type#${typeId}`,
             message,
             stackTrace: resolvedStackTrace,
             buildId: artifacts.buildId,
@@ -185,7 +186,7 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
 export async function loadAndValidateArtifacts(loadArtifacts) {
   const artifacts = await loadArtifacts();
   if (artifacts == null || artifacts.typeSymbols === undefined) return null;
-  // A host whose program takes edits gives the names already read, and up to date.
+  // A host whose program takes edits gives the names already read, and findAddedType for a type that has none among them.
   if (artifacts.typeSymbols?.types !== undefined) return artifacts.typeSymbols;
   if (!(artifacts.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
   return readTypeSymbols(artifacts.typeSymbols);

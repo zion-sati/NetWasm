@@ -16,6 +16,8 @@
     <!-- TestAssets compiles fixtures against NetWasm.App's assemblies, which this collects. -->
     <ProjectReference Include="../../src/NetWasm.App.Runtime/NetWasm.App.Runtime.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../TestInfrastructure/TestAssets.cs" Link="TestSupport/TestAssets.cs" />
+    <Compile Include="../TestInfrastructure/RunningProcesses.cs" Link="TestSupport/RunningProcesses.cs" />
+    <Compile Include="../NetWasm.Compiler.Tests/Pipeline/KeptPrograms/ModelText.cs" Link="TestSupport/ModelText.cs" />
     <Compile Include="../TestInfrastructure/DotNetHost.cs" Link="DotNetHost.cs" />
   </ItemGroup>
 </Project>

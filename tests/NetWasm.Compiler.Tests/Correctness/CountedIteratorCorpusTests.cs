@@ -87,6 +87,90 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
             public void Dispose() => EntryPoint.Log("disposed at " + _state);
         }
 
+        // It tests its number and the one three further on, or three back, which it keeps in a local. Close to the largest number
+        // the one further on is among the smallest while the number is still large, and so the other way at the smallest; the
+        // source goes on until the number itself is past the end. Each choice calls a method, so that it stays a branch: one between
+        // two constants becomes a select, which knowing the number's range does not change.
+        public sealed class Ahead(int first, int count) : IEnumerable<int>, IEnumerator<int>
+        {
+            private int _number = first;
+            private int _left = count;
+            private int _current;
+
+            public int Current => _current;
+
+            object IEnumerator.Current => _current;
+
+            public IEnumerator<int> GetEnumerator() => this;
+
+            IEnumerator IEnumerable.GetEnumerator() => this;
+
+            public bool MoveNext()
+            {
+                if (_left == 0) return false;
+                _left--;
+                var ahead = unchecked(_number + 3);
+                if (ahead <= 3)
+                {
+                    if (_number > 100) _current = EntryPoint.Took(-1);
+                    else _current = EntryPoint.Took(-2);
+                }
+                else
+                {
+                    if (_number < -100) _current = EntryPoint.Took(-3);
+                    else _current = EntryPoint.Took(4);
+                }
+                _number = unchecked(_number + 1);
+                return true;
+            }
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+            }
+        }
+
+        public sealed class Behind(int first, int count) : IEnumerable<int>, IEnumerator<int>
+        {
+            private int _number = first;
+            private int _left = count;
+            private int _current;
+
+            public int Current => _current;
+
+            object IEnumerator.Current => _current;
+
+            public IEnumerator<int> GetEnumerator() => this;
+
+            IEnumerator IEnumerable.GetEnumerator() => this;
+
+            public bool MoveNext()
+            {
+                if (_left == 0) return false;
+                _left--;
+                var behind = unchecked(_number - 3);
+                if (behind >= 3)
+                {
+                    if (_number < -100) _current = EntryPoint.Took(-1);
+                    else _current = EntryPoint.Took(-2);
+                }
+                else
+                {
+                    if (_number > 100) _current = EntryPoint.Took(-3);
+                    else _current = EntryPoint.Took(4);
+                }
+                _number = unchecked(_number - 1);
+                return true;
+            }
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+            }
+        }
+
         public static partial class EntryPoint
         {
             private static string s_log = "";
@@ -151,6 +235,9 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             internal static List<int> List(int count) => new(Numbers(count));
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            internal static int Took(int choice) => choice;
 
             internal static bool Keep(int number, int refused)
             {
@@ -288,8 +375,24 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
                 2 => Counted(int.MaxValue - 1, 1, int.MinValue + 1),
                 3 => Counted(2, 3, 11),
                 4 => Counted(int.MinValue + 2, -1, int.MaxValue - 1),
-                _ => Counted(4, 1, 4),
+                _ => Counted(4, 1, 4) + LookingAhead(int.MaxValue - 6, 14) + LookingAhead(-4, 12) + LookingBehind(int.MinValue + 6, 14) + LookingBehind(9, 12),
             };
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string LookingAhead(int first, int count)
+            {
+                var text = "";
+                foreach (var number in new Ahead(first, count)) text += number + ";";
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string LookingBehind(int first, int count)
+            {
+                var text = "";
+                foreach (var number in new Behind(first, count)) text += number + ";";
+                return text;
+            }
 
             private static string Counted(int first, int step, int last)
             {

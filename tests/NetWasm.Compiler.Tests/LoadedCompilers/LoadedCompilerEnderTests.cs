@@ -75,8 +75,22 @@ public sealed class LoadedCompilerEnderTests : IDisposable
 
         Assert.Null(Ender().End(_path));
 
-        Assert.Empty(_world.Did);
+        Assert.Equal(runs ? [] : ["wait"], _world.Did);
         Assert.False(File.Exists(_path));
+    }
+
+    // It cannot be read any more, and still has the project's files open.
+    [Fact]
+    public void OneThatIsEndingIsWaitedFor()
+    {
+        _world.Running = null;
+        _world.IsEnding = true;
+
+        Assert.Equal(Compiler, Ender().End(_path));
+
+        Assert.Equal(["wait"], _world.Did);
+        Assert.Equal(TimeSpan.FromSeconds(5), _world.Clock.Now);
+        Assert.True(File.Exists(_path));
     }
 
     [Fact]
@@ -125,6 +139,7 @@ public sealed class LoadedCompilerEnderTests : IDisposable
     {
         public LoadedCompilerNote? Note { get; set; }
         public RunningProcess? Running { get; set; } = Compiler;
+        public bool IsEnding { get; set; }
         public LoadedCompilerAnswer? Answer { get; set; }
         public Action? WhenAsked { get; set; }
         public Action? WhenEnded { get; set; }
@@ -147,7 +162,7 @@ public sealed class LoadedCompilerEnderTests : IDisposable
         {
             Clock.Now += limit;
             Did.Add("wait");
-            return Running is null;
+            return Running is null && !IsEnding;
         }
 
         public void End(RunningProcess process)

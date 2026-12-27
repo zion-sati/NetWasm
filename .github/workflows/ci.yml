@@ -810,6 +810,134 @@ jobs:
           # A filter that matches nothing passes; these tests must run.
           grep -E "Passed!.*Passed: +[1-9]" "$RUNNER_TEMP/host-interop.log"
 
+  # The compiler that stays loaded between the builds of `dotnet watch`: the candidate packages with their default setting,
+  # and its test classes. It starts, ends and shares files by the rules of each system. If this job turns red and the cause
+  # is not found quickly, the loaded compiler is turned off on that system; the job is never loosened.
+  loaded-compiler:
+    needs: [impact, verify-packages]
+    if: needs.impact.outputs.scope == 'full'
+    name: Loaded compiler / ${{ matrix.host }} / ${{ matrix.part }}
+    runs-on: ${{ matrix.runner }}
+    # The scripts limit each command, and say which one took too long.
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux-x64, macos-arm64, windows-x64]
+        part: [packages, processes, classes]
+        include:
+          - host: linux-x64
+            runner: ubuntu-24.04
+            rid: linux-x64
+          # It has 7 GB of memory, the least that a loaded compiler starts with.
+          - host: macos-arm64
+            runner: macos-15
+            rid: osx-arm64
+          - host: windows-x64
+            runner: windows-2025
+            rid: win-x64
+    # What each part passed, which the qualification receipt has to have for all of them.
+    outputs:
+      linux-x64-packages: ${{ steps.passed.outputs.linux-x64-packages }}
+      linux-x64-processes: ${{ steps.passed.outputs.linux-x64-processes }}
+      linux-x64-classes: ${{ steps.passed.outputs.linux-x64-classes }}
+      macos-arm64-packages: ${{ steps.passed.outputs.macos-arm64-packages }}
+      macos-arm64-processes: ${{ steps.passed.outputs.macos-arm64-processes }}
+      macos-arm64-classes: ${{ steps.passed.outputs.macos-arm64-classes }}
+      windows-x64-packages: ${{ steps.passed.outputs.windows-x64-packages }}
+      windows-x64-processes: ${{ steps.passed.outputs.windows-x64-processes }}
+      windows-x64-classes: ${{ steps.passed.outputs.windows-x64-classes }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Read toolchain pins
+        id: toolchain
+        shell: bash
+        env:
+          HOST_RID: ${{ matrix.rid }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          from pathlib import Path
+          print(f"sdk10={json.loads(Path('eng/csharp15-toolchain.json').read_text())['sdk10MinimumVersion']}")
+          print(f"node={json.loads(Path('eng/toolchain.json').read_text())['node']}")
+          tool = json.loads(Path('eng/toolchain.json').read_text())['hostArtifacts']['hosts'][os.environ['HOST_RID']]['wasmTools']
+          print(f"wasm_tools_url={tool['url']}")
+          print(f"wasm_tools_sha={tool['sha256']}")
+          PY
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+          dotnet-version: ${{ steps.toolchain.outputs.sdk10 }}
+      # The development server of dotnet watch runs on it.
+      - name: Install Node
+        if: matrix.part == 'packages'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ steps.toolchain.outputs.node }}
+      - name: Download candidate packages
+        if: matrix.part == 'packages'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: runtime-pack-candidate
+          path: ${{ runner.temp }}/packages
+      - name: Download matching native host package
+        if: matrix.part == 'packages'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: host-tools-${{ matrix.rid }}
+          path: ${{ runner.temp }}/packages
+      - name: Check the packages with the default setting
+        if: matrix.part == 'packages'
+        shell: bash
+        env:
+          CANDIDATE_VERSION: ${{ needs.verify-packages.outputs.version }}
+        run: python3 -B eng/qualify-loaded-compiler.py "$RUNNER_TEMP/packages" "$CANDIDATE_VERSION" "$RUNNER_TEMP/loaded-compiler"
+      - name: Install pinned wasm-tools
+        if: matrix.part != 'packages'
+        shell: bash
+        env:
+          WASM_TOOLS_URL: ${{ steps.toolchain.outputs.wasm_tools_url }}
+          WASM_TOOLS_SHA256: ${{ steps.toolchain.outputs.wasm_tools_sha }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 300 \
+            --output "$RUNNER_TEMP/${WASM_TOOLS_URL##*/}" "$WASM_TOOLS_URL"
+          python3 - <<'PY'
+          import hashlib, os, shutil
+          from pathlib import Path
+
+          archive = Path(os.environ['RUNNER_TEMP'], os.environ['WASM_TOOLS_URL'].rsplit('/', 1)[1])
+          if hashlib.sha256(archive.read_bytes()).hexdigest() != os.environ['WASM_TOOLS_SHA256']:
+              raise SystemExit('The wasm-tools archive does not match its pin.')
+          shutil.unpack_archive(archive, archive.parent / 'wasm-tools')
+          [folder] = (archive.parent / 'wasm-tools').iterdir()
+          with open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8') as path:
+              path.write(f'{folder}\n')
+          PY
+      - name: Run the test classes
+        if: matrix.part != 'packages'
+        shell: bash
+        run: python3 -B eng/run-loaded-compiler-tests.py "${{ matrix.part }}" "$RUNNER_TEMP/loaded-compiler"
+      - name: Record what passed
+        id: passed
+        shell: bash
+        run: echo "${{ matrix.host }}-${{ matrix.part }}=passed" >> "$GITHUB_OUTPUT"
+      - name: Upload the whole output
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: loaded-compiler-${{ matrix.host }}-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/loaded-compiler/*.txt
+            ${{ runner.temp }}/loaded-compiler/*.trx
+          if-no-files-found: ignore
+          retention-days: 14
+
   # DoomSharp's render benchmark at every optimization preset with each
   # collector, built from the candidate packages: every build must render the
   # pixel checksum desktop .NET renders.
@@ -1107,7 +1235,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, browser-hosts, doomsharp, open-source-suts, library-suites]
+    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, doomsharp, open-source-suts, library-suites]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -1127,6 +1255,7 @@ jobs:
           HOST_TOOLS_RESULT: ${{ needs.host-tools.result }}
           VERIFY_PACKAGES_RESULT: ${{ needs.verify-packages.result }}
           RUNTIME_PACK_HOSTS_RESULT: ${{ needs.runtime-pack-hosts.result }}
+          LOADED_COMPILER_RESULT: ${{ needs.loaded-compiler.result }}
           BROWSER_HOSTS_RESULT: ${{ needs.browser-hosts.result }}
           DOOMSHARP_RESULT: ${{ needs.doomsharp.result }}
           OPEN_SOURCE_SUTS_RESULT: ${{ needs.open-source-suts.result }}
@@ -1145,6 +1274,7 @@ jobs:
             --host-tools "$HOST_TOOLS_RESULT" \
             --verify-packages "$VERIFY_PACKAGES_RESULT" \
             --runtime-pack-hosts "$RUNTIME_PACK_HOSTS_RESULT" \
+            --loaded-compiler "$LOADED_COMPILER_RESULT" \
             --browser-hosts "$BROWSER_HOSTS_RESULT" \
             --doomsharp "$DOOMSHARP_RESULT" \
             --open-source-suts "$OPEN_SOURCE_SUTS_RESULT" \
@@ -1152,6 +1282,8 @@ jobs:
       - name: Create exact-tree qualification receipt
         if: github.event_name == 'pull_request' && needs.impact.outputs.scope == 'full'
         shell: bash
+        env:
+          LOADED_COMPILER_CHECKS: ${{ toJSON(needs.loaded-compiler.outputs) }}
         run: |
           python3 eng/ci-qualification.py create \
             --repository "$GITHUB_REPOSITORY" \
@@ -1159,6 +1291,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --workflow .github/workflows/ci.yml \
+            --loaded-compiler "$LOADED_COMPILER_CHECKS" \
             --output "$RUNNER_TEMP/ci-qualification.json"
       - name: Retain exact-tree qualification receipt
         if: github.event_name == 'pull_request' && needs.impact.outputs.scope == 'full'

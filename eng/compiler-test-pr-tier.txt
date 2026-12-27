@@ -686,6 +686,7 @@ NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseLoopHeaderReaderTes
 NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseLoopPrefixEmitterTests
 NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseNodesTests
 NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseVectorCodeTests
+NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests
 NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CaughtInstructionFinderTests
 NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.EarliestReturnFinderTests
@@ -1750,10 +1751,12 @@ NetWasm.Compiler.Tests.LibraryMessages.ResourceTableLookupReaderTests
 NetWasm.Compiler.Tests.LibraryMessages.ReturnedArgumentClassifierTests
 NetWasm.Compiler.Tests.LibraryMessages.SwitchDecidedEntryFinderTests
 NetWasm.Compiler.Tests.LlvmBitcodeFunctionTypeReaderTests
+NetWasm.Compiler.Tests.LoadedCompilers.FileLockerTests
 NetWasm.Compiler.Tests.LoadedCompilers.GuardedUnitFileTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileKeeperTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileReaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileTests
+NetWasm.Compiler.Tests.LoadedCompilers.LastPlanReaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerCallerTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerEnderTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerNoteReaderTests
@@ -2014,6 +2017,13 @@ NetWasm.Compiler.Tests.PrimitiveDifferentialCompilationTests
 NetWasm.Compiler.Tests.PrimitiveElementsTests
 NetWasm.Compiler.Tests.ProcessExitWorldCompilationTests
 NetWasm.Compiler.Tests.ProcessSessionSubstitutabilityTests
+NetWasm.Compiler.Tests.ProgramCopies.CheckedCopierTests
+NetWasm.Compiler.Tests.ProgramCopies.CopyNameTests
+NetWasm.Compiler.Tests.ProgramCopies.FileContentComparerTests
+NetWasm.Compiler.Tests.ProgramCopies.RepeatedCopierTests
+NetWasm.Compiler.Tests.ProgramCopies.UnusedCopyRemoverTests
+NetWasm.Compiler.Tests.ProgramCopies.UserFolderMakerTests
+NetWasm.Compiler.Tests.ProgramCopies.WindowsClosedFolderTests
 NetWasm.Compiler.Tests.PureCallReuserTests
 NetWasm.Compiler.Tests.PureMathCallClassifierTests
 NetWasm.Compiler.Tests.QuotientReuseCompilationTests

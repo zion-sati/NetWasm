@@ -47,13 +47,14 @@ internal static class ServedEditServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(held);
+        services.AddSingleton<ServedPlans>();
         services.AddSingleton<ILastCompilationInputReader>(new HeldLastCompilationInputReader(held));
         services.AddSingleton<IUnitKeptCompileLoader>(new HeldUnitKeptCompileLoader(held));
         services.AddSingleton<IKeptFunctionIndexReader>(new HeldFunctionIndexReader(held));
         services.AddSingleton<IKeptPlanReader>(provider =>
-            new HeldPlanReader(held, provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader()));
+            new HeldPlanReader(held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader()));
         services.AddSingleton<IUnitKeptCompileCommitter>(provider => new HeldUnitKeptCompileCommitter(
-            provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<IUnitKeptPlanLoader>()));
+            provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>()));
         return services;
     }
 }

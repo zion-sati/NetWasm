@@ -17,8 +17,8 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
 
-    // The element stores, folds, counter copies, element copies and span index
-    // checks, from the body's instructions.
+    // The element stores, folds, counter copies, element copies, span index
+    // checks and values held in locals, from the body's instructions.
     public ElementwiseBody? Parse(CilInstruction[] body, int counter, HashSet<int> written, int reference = -1)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -29,6 +29,9 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
         var folds = new List<Fold>();
         var aliases = new Dictionary<int, Linear>();
         var copies = new Dictionary<int, Element>();
+        var values = new Dictionary<int, ElementwiseNode>();
+        var read = new HashSet<int>();
+        var repeated = 0;
         var accumulated = new HashSet<int>();
         ElementwiseNode Pop()
         {
@@ -80,6 +83,13 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                     else if (copies.TryGetValue(local, out var copied))
                     {
                         stack.Add(copied);
+                    }
+                    else if (values.TryGetValue(local, out var held))
+                    {
+                        // Every read emits the value again, so values read twice by values that are read twice double at
+                        // each step. The code repeated stays within the body's own length.
+                        if (!read.Add(local) && (repeated += Size(held)) > body.Length) return null;
+                        stack.Add(held);
                     }
                     else if (written.Contains(local))
                     {
@@ -170,7 +180,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                         if (stack.Count < 1 || local == counter) return null;
                         var value = Pop();
                         var fresh = !folds.Any(fold => fold.Local == local) && !accumulated.Contains(local) &&
-                            !aliases.ContainsKey(local) && !copies.ContainsKey(local);
+                            !aliases.ContainsKey(local) && !copies.ContainsKey(local) && !values.ContainsKey(local);
                         // k = i + c, which later index and value expressions read.
                         if (value is Linear { Scale: not 0 } copy && fresh)
                         {
@@ -200,7 +210,10 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                             folds.Add(new Fold(local, fold.Operation, operand));
                             break;
                         }
-                        return null;
+                        // y = value, which later expressions read.
+                        if (!fresh || value is NativeIndex or SpanAddress || References(value) || Accumulators(value).Any()) return null;
+                        values[local] = value;
+                        break;
                     }
                 case CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide or
                     CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor:
@@ -290,7 +303,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
         // reference nothing but element loads.
         return stack.Count == 0 && !stores.Any(static store => Accumulators(store.Value).Any()) &&
             !stores.Select(static store => store.Value).Concat(folds.Select(static fold => fold.Value)).Any(static value => References(value))
-            ? new ElementwiseBody(stores, folds, aliases, copies, checks)
+            ? new ElementwiseBody(stores, folds, aliases, copies, checks, values)
             : null;
     }
 

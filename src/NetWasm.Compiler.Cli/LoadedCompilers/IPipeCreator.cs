@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal interface IPipeCreator
 {
-    // One end of the pipe with that name, which no client has yet.
-    NamedPipeServerStream Create(string name);
+    // One end of the pipe with that name, which no client has yet. The first one fails if there is a pipe with that name already.
+    NamedPipeServerStream Create(string name, bool first);
 }

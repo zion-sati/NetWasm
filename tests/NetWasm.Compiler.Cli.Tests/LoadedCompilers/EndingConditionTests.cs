@@ -30,6 +30,28 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Throws<LoadedCompilerReplacedException>(new ProjectFilesGuard(condition).Check);
     }
 
+    [Fact]
+    public void KnowsWhetherItIsStillInTheProject()
+    {
+        Assert.True(new ProjectFolderChecker(static () => "/project").Check("/project"));
+        Assert.False(new ProjectFolderChecker(static () => "/project2").Check("/project"));
+        Assert.False(new ProjectFolderChecker(static () => throw new DirectoryNotFoundException()).Check("/project"));
+        Assert.Throws<ArgumentNullException>("current", () => new ProjectFolderChecker(null!));
+        Assert.Throws<ArgumentException>("folder", () => new ProjectFolderChecker(static () => "").Check(""));
+
+        var root = Directory.CreateTempSubdirectory("netwasm-project-").FullName;
+        var (project, moved) = (Path.Combine(root, "App"), Path.Combine(root, "App.bak"));
+        Directory.CreateDirectory(project);
+        Assert.True(new ProjectPathChecker().Check(project));
+        Directory.Move(project, moved);
+        Assert.False(new ProjectPathChecker().Check(project));
+        Directory.Move(moved, project);
+        Assert.True(new ProjectPathChecker().Check(project));
+        Directory.Delete(root, recursive: true);
+        Assert.False(new ProjectPathChecker().Check(project));
+        Assert.Throws<ArgumentException>("folder", () => new ProjectPathChecker().Check(""));
+    }
+
     // The first build comes before the server.
     [Fact]
     public void WaitsTwoMinutesForTheServerToStart()
@@ -106,11 +128,13 @@ public sealed class EndingConditionTests : IDisposable
     {
         _world.Note = new(Name, new(1, default, "nwc"));
         _world.Memory = new(64 * Gigabyte, 64 * Gigabyte);
-        var conditions = new EndingConditionFactory(_world, _world, _world, _clock).Create(new(Name, "note", _path, []));
+        var conditions = new EndingConditionFactory(_world, _world, _world, _world, _clock).Create(new(Name, "note", _path, new("nwc", [], "", "/project"), []));
 
         Assert.DoesNotContain(conditions, static condition => condition.Holds());
         _clock.Now = TimeSpan.FromMinutes(15);
         Assert.Contains(conditions, static condition => condition is IdleCondition && condition.Holds());
+        _world.Folder = "/project2";
+        Assert.Contains(conditions, static condition => condition is ProjectMovedCondition && condition.Holds());
     }
 
     [Fact]
@@ -125,22 +149,28 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Throws<ArgumentNullException>("clock", () => new IdleCondition(default, null!));
         Assert.Throws<ArgumentNullException>("memory", () => new MemoryShortCondition(null!));
         Assert.Throws<ArgumentNullException>("gone", () => new ProjectFilesGuard(null!));
-        Assert.Throws<ArgumentNullException>("notes", () => new EndingConditionFactory(null!, _world, _world, _clock));
-        Assert.Throws<ArgumentNullException>("processes", () => new EndingConditionFactory(_world, null!, _world, _clock));
-        Assert.Throws<ArgumentNullException>("memory", () => new EndingConditionFactory(_world, _world, null!, _clock));
-        Assert.Throws<ArgumentNullException>("clock", () => new EndingConditionFactory(_world, _world, _world, null!));
-        Assert.Throws<ArgumentNullException>("start", () => new EndingConditionFactory(_world, _world, _world, _clock).Create(null!));
+        Assert.Throws<ArgumentNullException>("folder", () => new ProjectMovedCondition(null!, _world));
+        Assert.Throws<ArgumentNullException>("folders", () => new ProjectMovedCondition("/project", null!));
+        Assert.Throws<ArgumentNullException>("folders", () => new EndingConditionFactory(null!, _world, _world, _world, _clock));
+        Assert.Throws<ArgumentNullException>("notes", () => new EndingConditionFactory(_world, null!, _world, _world, _clock));
+        Assert.Throws<ArgumentNullException>("processes", () => new EndingConditionFactory(_world, _world, null!, _world, _clock));
+        Assert.Throws<ArgumentNullException>("memory", () => new EndingConditionFactory(_world, _world, _world, null!, _clock));
+        Assert.Throws<ArgumentNullException>("clock", () => new EndingConditionFactory(_world, _world, _world, _world, null!));
+        Assert.Throws<ArgumentNullException>("start", () => new EndingConditionFactory(_world, _world, _world, _world, _clock).Create(null!));
     }
 
     public void Dispose() => File.Delete(_path);
 
     private ServerGoneCondition Server() => new(_path, _world, _clock);
 
-    private sealed class World : ILoadedCompilerNoteReader, IRunningProcessReader, IMachineMemoryReader
+    private sealed class World : IProjectFolderChecker, ILoadedCompilerNoteReader, IRunningProcessReader, IMachineMemoryReader
     {
         public LoadedCompilerNote? Note { get; set; }
         public bool Runs { get; set; } = true;
         public MachineMemory Memory { get; set; }
+        public string Folder { get; set; } = "/project";
+
+        public bool Check(string folder) => folder == Folder;
 
         LoadedCompilerNote? ILoadedCompilerNoteReader.Read(string path) => Note;
 

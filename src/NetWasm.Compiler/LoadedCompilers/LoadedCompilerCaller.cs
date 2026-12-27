@@ -7,11 +7,12 @@ using System.Text.Json;
 
 namespace NetWasm.Compiler.LoadedCompilers;
 
-internal sealed class LoadedCompilerCaller(IPipeConnector pipes, IMessageReader reader, IMessageWriter writer, TimeProvider clock) : ILoadedCompilerCaller
+internal sealed class LoadedCompilerCaller(IPipeConnector pipes, IMessageReader reader, IMessageWriter writer, IEditVerdict verdict, TimeProvider clock) : ILoadedCompilerCaller
 {
     private readonly IPipeConnector _pipes = pipes ?? throw new ArgumentNullException(nameof(pipes));
     private readonly IMessageReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
     private readonly IMessageWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    private readonly IEditVerdict _verdict = verdict ?? throw new ArgumentNullException(nameof(verdict));
     private readonly TimeProvider _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public LoadedCompilerAnswer? Call(LoadedCompilerNote compiler, LoadedCompilerRequest request, TimeSpan accepts, TimeSpan answers)
@@ -25,9 +26,10 @@ internal sealed class LoadedCompilerCaller(IPipeConnector pipes, IMessageReader 
         // It may still write the files of the build before.
         if (Read(stream, Left()) is not { Kind: LoadedCompilerAnswerKind.Accepted }) return null;
         var answer = Read(stream, answers);
-        // A build gives the page what it compiles.
-        if (answer?.Kind == LoadedCompilerAnswerKind.Compiled) Write(stream, new(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Keep), answers);
-        return answer;
+        if (answer?.Kind != LoadedCompilerAnswerKind.Compiled) return answer;
+        var keeps = _verdict.Keeps(answer);
+        var isTold = Write(stream, new(LoadedCompilerRequest.CurrentProtocol, keeps ? LoadedCompilerRequestKind.Keep : LoadedCompilerRequestKind.Drop), answers);
+        return keeps && isTold ? answer : answer with { Kind = LoadedCompilerAnswerKind.Dropped };
 
         TimeSpan Left() => accepts - _clock.GetElapsedTime(start) is { Ticks: > 0 } left ? left : TimeSpan.Zero;
     }

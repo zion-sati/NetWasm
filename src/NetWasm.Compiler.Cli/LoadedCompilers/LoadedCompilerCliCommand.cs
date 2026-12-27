@@ -51,9 +51,15 @@ internal sealed class LoadedCompilerCliCommand(
     public int Run(NwcArguments arguments)
     {
         if (JsonSerializer.Deserialize(_input().ReadToEnd(), LoadedCompilerStartJsonContext.Default.LoadedCompilerStart) is not { } start) return 1;
-        Stay(start);
-        // Whoever has the project's file now keeps it.
-        if (_notes.Read(start.NotePath)?.Name == start.Name) _files.Delete(start.NotePath);
+        try
+        {
+            Stay(start);
+        }
+        finally
+        {
+            // Whoever has the project's file now keeps it.
+            if (_notes.Read(start.NotePath)?.Name == start.Name) _files.Delete(start.NotePath);
+        }
         return 0;
     }
 
@@ -61,7 +67,7 @@ internal sealed class LoadedCompilerCliCommand(
     {
         using var listener = _listeners.Create(start.Name);
         var arguments = _arguments.Read(start.Arguments, CompileCliOptions.Names);
-        var versions = _versions.Read(arguments);
+        var versions = _versions.Read(start.Program, arguments);
         var endings = _endings.Create(start);
         while (true)
         {

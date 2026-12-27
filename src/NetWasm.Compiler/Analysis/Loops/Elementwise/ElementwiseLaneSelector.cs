@@ -25,7 +25,7 @@ internal sealed class ElementwiseLaneSelector(IElementwiseLaneSupportDecider sup
         // into locals of that kind.
         var kinds = stores.Select(static store => Lane(store.Type))
             .Concat(stores.SelectMany(static store => Elements(store.Value)).Select(static element => Lane(element.Type)))
-            .Concat(folds.SelectMany(static fold => Elements(fold.Value)).Select(static element => Lane(element.Type)))
+            .Concat(folds.Select(static fold => fold.Value).Concat(body.Values.Values).SelectMany(Elements).Select(static element => Lane(element.Type)))
             .Distinct()
             .ToArray();
         // A loop that only folds 64-bit lanes does two elements a vector
@@ -36,7 +36,9 @@ internal sealed class ElementwiseLaneSelector(IElementwiseLaneSupportDecider sup
             stores.Any(store => Kind(store.Value) != kind || !_support.Decide(store.Value, kind)) ||
             folds.Any(fold => kind is not (CliValueKind.I4 or CliValueKind.I8) || locals[fold.Local] != kind ||
                 Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown ||
-                !_support.Decide(fold.Value, kind)))
+                !_support.Decide(fold.Value, kind)) ||
+            // One that nothing reads may still throw.
+            !body.Values.Values.All(value => _support.Decide(value, kind)))
         {
             return null;
         }

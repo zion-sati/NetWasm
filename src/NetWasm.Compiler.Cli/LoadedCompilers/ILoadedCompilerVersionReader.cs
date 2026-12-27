@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal interface ILoadedCompilerVersionReader
 {
-    // Of this process, for a compile with the arguments.
-    LoadedCompilerVersions Read(NwcArguments arguments);
+    /// <summary>Of an nwc in the environment of this process, for a compile with the arguments.</summary>
+    LoadedCompilerVersions Read(CompilerProgram program, NwcArguments arguments);
 }

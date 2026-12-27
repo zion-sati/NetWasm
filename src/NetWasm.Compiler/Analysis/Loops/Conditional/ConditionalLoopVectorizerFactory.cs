@@ -32,6 +32,7 @@ internal static class ConditionalLoopVectorizerFactory
                 new LaneFoldEmitter(new CheckedLaneFoldEmitter(methods, sums), new WideLaneFoldEmitter(methods, sums), new WrappingLaneFoldEmitter(methods)),
                 new LastIterationCopyEmitter(methods),
                 new RemainingIterationsEmitter(methods, new ElementIndexMarker(methods), new ValueStartFinder(new StackEffectResolver(calledMethods)))),
+            new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             enabled);
     }
 }

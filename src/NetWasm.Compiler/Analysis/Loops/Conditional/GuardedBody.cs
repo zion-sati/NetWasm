@@ -9,8 +9,9 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
 // A loop body with one condition: the comparison that holds in the iterations that match; the folds those make, none when the
 // first match leaves the loop; the copies of elements, the copies of the counter times one number plus another, and the span
-// index checks every iteration makes; and the elements' lane kind. All that is of the instructions ahead of the offset ReadTo:
-// those a first match leaves the loop by are the loop's own affair, and nothing is known of what they read.
+// index checks every iteration makes; the elements' lane kind; and the locals that hold some other value of their iteration or
+// one of a matching iteration's. All that is of the instructions ahead of the offset ReadTo: those a first match leaves the loop
+// by are the loop's own affair, and nothing is known of what they read.
 internal sealed record GuardedBody(
     LaneComparison Condition,
     List<GuardedFold> Folds,
@@ -18,4 +19,5 @@ internal sealed record GuardedBody(
     Dictionary<int, Linear> Aliases,
     List<Check> Checks,
     CliValueKind Kind,
-    int ReadTo);
+    int ReadTo,
+    Dictionary<int, ElementwiseNode> Values);

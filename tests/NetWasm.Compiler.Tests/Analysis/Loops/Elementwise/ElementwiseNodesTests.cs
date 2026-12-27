@@ -151,9 +151,19 @@ public sealed class ElementwiseNodesTests
         var indexer = new SpanIndexer(Array, null);
         Element At(int offset) => Item with { Offset = offset };
         var loop = new ElementwiseLoop(0, [], [new Store(Array, 1, Item.Type, At(2), indexer)], [new Fold(3, CilOperation.Add, At(3))],
-            [], new() { [4] = At(4) }, CliValueKind.I4, []);
+            [], new() { [4] = At(4) }, CliValueKind.I4, [], new() { [5] = new Unary(CilOperation.Negate, At(5)) });
 
-        Assert.Equal([At(1) with { Span = indexer }, At(2), At(3), At(4)], ElementwiseNodes.Accesses(loop));
+        Assert.Equal([At(1) with { Span = indexer }, At(2), At(3), At(4), At(5)], ElementwiseNodes.Accesses(loop));
+    }
+
+    [Fact]
+    public void AValuesSizeCountsEachNodeAsOftenAsItIsEmitted()
+    {
+        var square = new Binary(CilOperation.Multiply, Item, Item);
+
+        Assert.Equal(1, ElementwiseNodes.Size(Item));
+        Assert.Equal(3, ElementwiseNodes.Size(square));
+        Assert.Equal(9, ElementwiseNodes.Size(new Unary(CilOperation.Negate, new Shift(CilOperation.ShiftLeft, new Binary(CilOperation.Add, square, square), 1))));
     }
 
     private static CliValueKind? Combined(CilOperation operation, CliValueKind left, CliValueKind right) =>

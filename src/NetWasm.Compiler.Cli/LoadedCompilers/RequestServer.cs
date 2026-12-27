@@ -8,7 +8,7 @@ using NetWasm.Compiler.LoadedCompilers;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
-internal sealed class RequestServer(IRequestReader requests, IMessageWriter writer, IServedCompileRunner compiles, IEditDropper edits) : IRequestServer
+internal sealed class RequestServer(IRequestReader requests, IMessageWriter writer, IServedCompileRunner compiles, IProjectFilesGuardFactory guards, IEditDropper edits) : IRequestServer
 {
     // A client says what it wants at once, and takes the answer as it comes.
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(5);
@@ -18,6 +18,7 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
     private readonly IRequestReader _requests = requests ?? throw new ArgumentNullException(nameof(requests));
     private readonly IMessageWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
     private readonly IServedCompileRunner _compiles = compiles ?? throw new ArgumentNullException(nameof(compiles));
+    private readonly IProjectFilesGuardFactory _guards = guards ?? throw new ArgumentNullException(nameof(guards));
     private readonly IEditDropper _edits = edits ?? throw new ArgumentNullException(nameof(edits));
 
     public bool Serve(Stream client, LoadedCompilerStart start, LoadedCompilerVersions versions)
@@ -33,7 +34,7 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
             Answer(client, new(LoadedCompilerAnswerKind.Ending));
             return false;
         }
-        if (_compiles.Run(start, request) is not { } lines)
+        if (_compiles.Run(start.Arguments, request, _guards.Create(start)) is not { } lines)
         {
             Answer(client, new(LoadedCompilerAnswerKind.NotServed));
             return true;

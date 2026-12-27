@@ -14,20 +14,13 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 /// </summary>
 internal sealed class AskingCompileCliCommand(
     ICompilerCliCommand compile,
-    ILoadedCompilerNoteReader running,
-    ILoadedCompilerVersionReader versions,
-    ILoadedCompilerCaller caller,
+    ILoadedCompilerAsker asker,
     ILoadedCompilerEnder ender,
     ILoadedCompilerStarter starter,
     IConsole console) : ICompilerCliCommand
 {
-    // It may still write the files of the build before; and only edits that need little work are answered.
-    private static readonly TimeSpan Accepts = TimeSpan.FromSeconds(10), Answers = TimeSpan.FromSeconds(30);
-
     private readonly ICompilerCliCommand _compile = compile ?? throw new ArgumentNullException(nameof(compile));
-    private readonly ILoadedCompilerNoteReader _running = running ?? throw new ArgumentNullException(nameof(running));
-    private readonly ILoadedCompilerVersionReader _versions = versions ?? throw new ArgumentNullException(nameof(versions));
-    private readonly ILoadedCompilerCaller _caller = caller ?? throw new ArgumentNullException(nameof(caller));
+    private readonly ILoadedCompilerAsker _asker = asker ?? throw new ArgumentNullException(nameof(asker));
     private readonly ILoadedCompilerEnder _ender = ender ?? throw new ArgumentNullException(nameof(ender));
     private readonly ILoadedCompilerStarter _starter = starter ?? throw new ArgumentNullException(nameof(starter));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
@@ -41,18 +34,10 @@ internal sealed class AskingCompileCliCommand(
         ArgumentNullException.ThrowIfNull(arguments);
         var options = new NwcOptionValues(arguments);
         if (options.Single(LoadedCompilerOptions.Note) is not { } note) return _compile.Run(arguments);
-        var server = options.Single(LoadedCompilerOptions.Server) ??
-            throw CliOptionException.Create($"-{LoadedCompilerOptions.Note} needs -{LoadedCompilerOptions.Server}");
+        var server = LoadedCompilerOptions.ServerOf(options);
         // One that runs is ended, since this nwc writes the files itself.
         var mayServe = LoadedCompilerOptions.MayServe(arguments);
-        var answer = mayServe && _running.Read(note) is { } loaded
-            ? _caller.Call(loaded, new(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile)
-            {
-                Versions = _versions.Read(arguments),
-                WholeModule = !options.Toggle(LoadedCompilerOptions.LoadPatch),
-                Edit = options.Single(LoadedCompilerOptions.Edit),
-            }, Accepts, Answers)
-            : null;
+        var answer = mayServe ? _asker.Ask(arguments, note) : null;
         if (answer?.Kind == LoadedCompilerAnswerKind.Compiled)
         {
             foreach (var line in answer.Lines) _console.WriteLine(line);

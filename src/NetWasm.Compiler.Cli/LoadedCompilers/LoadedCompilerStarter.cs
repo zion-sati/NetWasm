@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using NetWasm.Compiler.LoadedCompilers;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
-internal sealed class LoadedCompilerStarter(IMemoryRoomChecker memory, IPipeNameChecker names, IProcessStarter processes, ILoadedCompilerNoteWriter notes) : ILoadedCompilerStarter
+internal sealed class LoadedCompilerStarter(CompilerProgram program, IMemoryRoomChecker memory, IPipeNameChecker names, IProcessStarter processes, ILoadedCompilerNoteWriter notes) : ILoadedCompilerStarter
 {
+    private readonly CompilerProgram _program = program ?? throw new ArgumentNullException(nameof(program));
     private readonly IMemoryRoomChecker _memory = memory ?? throw new ArgumentNullException(nameof(memory));
     private readonly IPipeNameChecker _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IProcessStarter _processes = processes ?? throw new ArgumentNullException(nameof(processes));
@@ -23,8 +23,7 @@ internal sealed class LoadedCompilerStarter(IMemoryRoomChecker memory, IPipeName
         var name = RandomNumberGenerator.GetHexString(LoadedCompilerNote.NameLength, lowercase: true);
         // It would end at once, and so would the next build's.
         if (!_names.Check(name)) return;
-        var start = new LoadedCompilerStart(name, notePath, serverPath,
-            [.. LoadedCompilerOptions.OfTheCompile(arguments).Select(static option => option.Spelling), .. arguments.Inputs]);
+        var start = new LoadedCompilerStart(name, notePath, serverPath, _program, LoadedCompilerOptions.CommandLineOfTheCompile(arguments));
         // Named by the nwc that starts it, so that no build finds the project without the file while one starts.
         if (_processes.Start(LoadedCompilerCliCommand.Argument, JsonSerializer.Serialize(start, LoadedCompilerStartJsonContext.Default.LoadedCompilerStart)) is { } process)
             _notes.Write(notePath, new(start.Name, process));

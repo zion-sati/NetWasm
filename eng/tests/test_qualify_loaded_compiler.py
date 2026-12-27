@@ -1,0 +1,211 @@
+# Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+# SPDX-License-Identifier: MIT
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zipfile
+
+
+SCRIPT_PATH = Path(__file__).parents[1] / "qualify-loaded-compiler.py"
+SPEC = importlib.util.spec_from_file_location("qualify_loaded_compiler", SCRIPT_PATH)
+assert SPEC is not None and SPEC.loader is not None
+MODULE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = MODULE
+SPEC.loader.exec_module(MODULE)
+
+
+GB = 1024 ** 3
+ROOT = SCRIPT_PATH.parents[1]
+
+
+class TemporaryDirectoryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+
+class SettingTests(TemporaryDirectoryTests):
+    def test_the_machine_cannot_turn_the_loaded_compiler_on(self) -> None:
+        with mock.patch.dict(os.environ, {"NetWasmLoadedCompiler": "true", "NETWASMHOTRELOAD": "true", "KEPT": "1", "DOTNET_GCHeapHardLimit": "1"}):
+            environment = MODULE.Commands(self.root, self.root / "packages")._environment
+        self.assertFalse({name.lower() for name in environment} & {*MODULE.SETTINGS, "dotnet_gcheaphardlimit"})
+        self.assertEqual("1", environment["KEPT"])
+
+    def test_only_the_check_of_the_switch_names_it(self) -> None:
+        self.assertEqual(["-p:NetWasmLoadedCompiler=false"], re.findall(r"-p:NetWasmLoadedCompiler\w*=\w*", SCRIPT_PATH.read_text()))
+        self.assertNotIn("Loaded", MODULE.WATCHED + MODULE.PROJECT)
+
+
+class MachineTests(unittest.TestCase):
+    def test_reads_what_the_machine_says(self) -> None:
+        self.assertEqual(MODULE.Machine(8, 5, False, "/a folder/"), MODULE.Machine.parse("8 5 False /a folder/"))
+
+    def test_the_limits_are_those_of_nwc(self) -> None:
+        compiler = ROOT / "src" / "NetWasm.Compiler.Cli" / "LoadedCompilers"
+        checker, memory = ((compiler / name).read_text() for name in ("MemoryRoomChecker.cs", "MachineMemory.cs"))
+        self.assertIn("LeastTotal = 7 * Gigabyte;", checker)
+        self.assertIn("Holds = Gigabyte;", checker)
+        self.assertIn("Math.Max(1024L * 1024 * 1024, Total / 10)", memory)
+
+
+class NextVersionTests(TemporaryDirectoryTests):
+    def test_only_the_version_changes(self) -> None:
+        packages = self.root / "packages"
+        packages.mkdir()
+        with zipfile.ZipFile(packages / "NetWasm.Sdk.1.2.3-ci.45.nupkg", "w") as package:
+            package.writestr("NetWasm.Sdk.nuspec", "<version>1.2.3-ci.45</version>")
+            program = zipfile.ZipInfo("tools/nwc")
+            program.external_attr = 0o755 << 16
+            package.writestr(program, "1.2.3-ci.45")
+        (packages / "Other.9.0.0.nupkg").touch()
+        version = MODULE.create_next_version(packages, "1.2.3-ci.45", self.root / "next")
+        self.assertEqual("1.2.3-ci.41", version)
+        self.assertEqual(["NetWasm.Sdk.1.2.3-ci.41.nupkg"], [file.name for file in (self.root / "next").iterdir()])
+        with zipfile.ZipFile(self.root / "next" / "NetWasm.Sdk.1.2.3-ci.41.nupkg") as package:
+            self.assertEqual(b"<version>1.2.3-ci.41</version>", package.read("NetWasm.Sdk.nuspec"))
+            self.assertEqual(b"1.2.3-ci.45", package.read("tools/nwc"))
+            self.assertEqual(0o755, package.getinfo("tools/nwc").external_attr >> 16)
+
+    def test_a_version_that_ends_with_one_gets_another(self) -> None:
+        self.assertEqual("1.2.2", MODULE.create_next_version(self.root, "1.2.1", self.root / "next"))
+
+
+class LoadedCompilerTests(TemporaryDirectoryTests):
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = MODULE.Project(self.root / "Watched", [self.root], "1.2.3", MODULE.Commands(self.root, self.root))
+        self.note = self.project.app / "obj" / "Debug" / "loaded-compiler.json"
+        self.note.parent.mkdir(parents=True)
+
+    def write_note(self, pid: int) -> None:
+        self.note.write_text(json.dumps({"Process": {"Id": pid, "Program": "/tools/nwc"}}))
+
+    def test_a_note_names_a_process_that_runs(self) -> None:
+        self.write_note(os.getpid())
+        loaded = self.project.loaded()
+        self.assertEqual((os.getpid(), Path("/tools/nwc")), (loaded.pid, loaded.program))
+        self.assertTrue(loaded.runs())
+
+    def test_a_later_process_with_the_same_number_is_another(self) -> None:
+        self.assertFalse(MODULE.LoadedCompiler(os.getpid(), "another start", Path("/tools/nwc")).runs())
+
+    def test_a_note_of_a_process_that_ended_names_none(self) -> None:
+        self.write_note(2 ** 22 + 1)
+        self.assertIsNone(self.project.loaded())
+
+    def test_an_unfinished_note_names_none(self) -> None:
+        self.note.write_text("{")
+        self.assertIsNone(self.project.loaded())
+
+    def test_packages_that_leave_it_off_fail(self) -> None:
+        self.assertIn("the packages leave it off here", self.first_start_without_one(MODULE.Machine(16 * GB, 8 * GB, True, "/tmp/")))
+
+    def test_a_machine_that_is_too_small_fails_with_that_reason(self) -> None:
+        self.assertIn(f"too little memory: {6 * GB} bytes of memory in all, {5 * GB} free",
+                      self.first_start_without_one(MODULE.Machine(6 * GB, 5 * GB, True, "/tmp/")))
+        self.assertIn("too little memory", self.first_start_without_one(MODULE.Machine(7 * GB, 2 * GB - 1, True, "/tmp/")))
+        self.assertIn("the packages leave it off", self.first_start_without_one(MODULE.Machine(7 * GB, 2 * GB, True, "/tmp/")))
+
+    def test_a_temporary_folder_that_is_too_long_fails_with_that_reason(self) -> None:
+        self.assertIn("the temporary folder is too long for a socket in it: /long folder/",
+                      self.first_start_without_one(MODULE.Machine(16 * GB, 8 * GB, False, "/long folder/")))
+
+    def first_start_without_one(self, machine: object) -> str:
+        checks = MODULE.Qualification(self.project, mock.Mock(machine=lambda _: machine), None, self.root)
+        with mock.patch.object(self.project, "build"), self.assertRaises(MODULE.CheckFailed) as failure:
+            checks.first_start()
+        return str(failure.exception)
+
+    def test_the_process_before_may_serve_only_the_same_nwc_and_only_by_its_own_work(self) -> None:
+        loaded = MODULE.LoadedCompiler(7, "then", Path("/tools/nwc"))
+        checks = MODULE.Qualification(self.project, mock.Mock(), None, self.root)
+        for may_stay, before, after, passes in ((True, 1.0, 1.5, True), (True, 1.0, 1.0, False), (False, 1.0, 1.5, False)):
+            used = iter([before, after, after])
+            with self.subTest(may_stay=may_stay, after=after), \
+                    mock.patch.object(MODULE.LoadedCompiler, "last_seen_during", return_value=1.0), \
+                    mock.patch.object(MODULE.LoadedCompiler, "processor_seconds", side_effect=lambda: next(used)), \
+                    mock.patch.object(self.project, "loaded", return_value=loaded):
+                if passes:
+                    checks._build_after(loaded, may_stay)
+                else:
+                    with self.assertRaises(MODULE.CheckFailed):
+                        checks._build_after(loaded, may_stay)
+
+    def test_a_process_that_still_runs_when_the_build_writes_fails(self) -> None:
+        loaded = MODULE.LoadedCompiler(7, "then", Path("/tools/nwc"))
+        checks = MODULE.Qualification(self.project, mock.Mock(), None, self.root)
+        module = self.project.app / "bin" / "App.wasm"
+        module.parent.mkdir()
+        module.touch()
+        os.utime(module, (1000.0, 1000.0))
+        checks._require_gone_before_writing(loaded, 999.0, 900.0)
+        for last_seen, start in ((1001.0, 900.0), (999.0, 1000.0)):
+            with self.subTest(last_seen=last_seen, start=start), self.assertRaisesRegex(MODULE.CheckFailed, "gone before"):
+                checks._require_gone_before_writing(loaded, last_seen, start)
+
+    def test_a_process_left_by_the_switched_off_build_fails(self) -> None:
+        checks = MODULE.Qualification(self.project, mock.Mock(), None, self.root)
+        with mock.patch.object(self.project, "build"), mock.patch.object(MODULE, "loaded_compilers", side_effect=[set(), {7}]):
+            with self.assertRaisesRegex(MODULE.CheckFailed, "leaves no process"):
+                checks.switched_off()
+
+    def test_a_copy_left_by_the_switched_off_build_fails(self) -> None:
+        copies = MODULE.Copies(self.root / "nwc")
+        checks = MODULE.Qualification(self.project, mock.Mock(), copies, self.root)
+        with mock.patch.object(self.project, "build", side_effect=lambda _: (self.root / "nwc" / "copy").mkdir(parents=True)), \
+                mock.patch.object(MODULE, "loaded_compilers", return_value=set()):
+            with self.assertRaisesRegex(MODULE.CheckFailed, "no copy of nwc"):
+                checks.switched_off()
+
+    def test_switching_it_off_ends_the_one_that_runs(self) -> None:
+        one, another = (MODULE.LoadedCompiler(pid, "then", Path("/tools/nwc")) for pid in (7, 8))
+        checks = MODULE.Qualification(self.project, mock.Mock(), None, self.root)
+        for name, last_seen, notes, processes, following, failure in (
+                ("ended", 999.0, [], set(), another, None),
+                ("ended too late", 1001.0, [], set(), another, "gone before"),
+                ("note left", 999.0, [self.note], set(), another, "no note"),
+                ("another process", 999.0, [], {8}, another, "no other process"),
+                ("not another one after", 999.0, [], set(), one, "starts another")):
+            with self.subTest(name), \
+                    mock.patch.object(MODULE.LoadedCompiler, "last_seen_during", return_value=last_seen), \
+                    mock.patch.object(MODULE.LoadedCompiler, "runs", return_value=False), \
+                    mock.patch.object(MODULE, "loaded_compilers", side_effect=[{7}, processes]), \
+                    mock.patch.multiple(self.project, build=mock.Mock(), first_write_since=lambda _: 1000.0, notes=lambda: notes,
+                                        loaded=mock.Mock(side_effect=[one, following])):
+                if failure is None:
+                    checks.switched_off_while_it_runs()
+                else:
+                    with self.assertRaisesRegex(MODULE.CheckFailed, failure):
+                        checks.switched_off_while_it_runs()
+
+    def test_a_server_is_there_while_its_file_names_a_process_that_runs(self) -> None:
+        self.assertFalse(self.project.is_served())
+        for text, served in ((json.dumps({"pid": os.getpid()}), True), (json.dumps({"pid": 2 ** 22 + 1}), False), ("{", False), ("{}", False)):
+            with self.subTest(text):
+                self.project._server.write_text(text)
+                self.assertEqual(served, self.project.is_served())
+        self.project.stop_serving()
+        self.project.stop_serving()
+        self.assertFalse(self.project._server.exists())
+
+    def test_a_module_without_the_edit_fails(self) -> None:
+        module = self.project.app / "bin" / "App.wasm"
+        module.parent.mkdir()
+        module.write_bytes("first".encode("utf-16-le"))
+        self.project.edit("second")
+        with mock.patch.object(self.project, "_dotnet"), self.assertRaisesRegex(MODULE.CheckFailed, "'second'"):
+            self.project.build()
+
+
+if __name__ == "__main__":
+    unittest.main()

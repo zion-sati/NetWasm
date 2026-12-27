@@ -21,14 +21,15 @@ internal sealed class PipeListener : IConnectionListener
         ArgumentException.ThrowIfNullOrEmpty(name);
         _name = name;
         _pipes = pipes ?? throw new ArgumentNullException(nameof(pipes));
-        (_next, _connected) = Listen();
+        (_next, _connected) = Listen(first: true);
     }
 
     public Stream? Accept(TimeSpan limit)
     {
         if (Task.WaitAny([_connected], limit) < 0) return null;
         var (client, connected) = (_next, _connected.IsCompletedSuccessfully);
-        (_next, _connected) = Listen();
+        // While the one before is still there, so the name stays ours.
+        (_next, _connected) = Listen(first: false);
         if (connected) return client;
         // It was refused, or is gone again.
         client.Dispose();
@@ -37,9 +38,9 @@ internal sealed class PipeListener : IConnectionListener
 
     public void Dispose() => _next.Dispose();
 
-    private (NamedPipeServerStream Pipe, Task Connected) Listen()
+    private (NamedPipeServerStream Pipe, Task Connected) Listen(bool first)
     {
-        var pipe = _pipes.Create(_name);
+        var pipe = _pipes.Create(_name, first);
         return (pipe, pipe.WaitForConnectionAsync());
     }
 }

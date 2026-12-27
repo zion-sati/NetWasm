@@ -179,6 +179,44 @@ public sealed class ConditionalLoopVectorizerTests
         Same<int>(loop, [1, 2, 3, 4, 5], limit: 2);
     }
 
+    // y = x * 3 holds one iteration's value, which the condition, the sum or both read; so does what only a match copies.
+    [Theory]
+    [InlineData("a value both read")]
+    [InlineData("a value only a match makes")]
+    [InlineData("a value of a value")]
+    [InlineData("a value nothing reads")]
+    [InlineData("a copy only a match makes")]
+    [InlineData("an index only a match copies")]
+    public void AValueHeldInALocalIsComputedInLanes(string name)
+    {
+        var x = Item(I4);
+        CilInstruction[] skip = [Arg(Limit), To(CilOperation.BranchIfLessThanOrEqualSigned, Step)];
+        CilInstruction[] tripled = [.. x, Int(3), I(CilOperation.Multiply), Store(2)];
+        var sum = Folds(1, [Local(2)], CilOperation.Add);
+        CilInstruction[] body = name switch
+        {
+            "a value both read" => [.. tripled, Local(2), .. skip, .. sum],
+            "a value only a match makes" => [.. x, .. skip, .. tripled, .. sum],
+            "a value of a value" => [.. tripled, Local(2), Local(2), I(CilOperation.Multiply), Store(3), Local(3), .. skip,
+                .. Folds(1, [Local(3), Local(2), I(CilOperation.Subtract)], CilOperation.Add)],
+            "a value nothing reads" => [.. tripled, .. x, .. skip, .. Folds(1, x, CilOperation.Add)],
+            "a copy only a match makes" => [.. x, .. skip, .. x, Store(2), .. sum],
+            _ => [.. x, .. skip, Local(0), Int(2), I(CilOperation.Add), Store(2), .. sum],
+        };
+
+        Same<int>(Loop(body, [Local(1)], I4, I4, I4), [1, -2, 3, int.MaxValue, 5], limit: 2);
+    }
+
+    // An element only a held value reads is checked ahead of the vectors as any other is.
+    [Fact]
+    public void AHeldValuesElementsKeepTheirChecks()
+    {
+        var loop = Loop([.. Item(I4, 1), Int(3), I(CilOperation.Multiply), Store(2), .. Item(I4), Arg(Limit), To(CilOperation.BranchIfLessThanOrEqualSigned, Step),
+            .. Folds(1, Item(I4), CilOperation.Add)], [Local(1)], I4, I4);
+
+        Scalar(loop, new int[8], 0, 8);
+    }
+
     // The first match returns the element after it, which only the loop's own read checks.
     [Fact]
     public void WhatAMatchReadsKeepsItsChecks()
@@ -240,7 +278,9 @@ public sealed class ConditionalLoopVectorizerTests
 
     // Loops the vector form cannot stand for keep every instruction.
     public static TheoryData<string> OtherLoops() =>
-        ["no condition", "empty", "two conditions", "leaves a match unread", "nothing after the condition", "stores", "keeps a copy of a match", "only keeps a copy of a match", "keeps an index of a match", "fold of an and", "product", "bytes", "two kinds",
+        ["no condition", "empty", "two conditions", "leaves a match unread", "nothing after the condition", "stores", "keeps a copy of a match", "only keeps a copy of a match", "keeps an index of a match",
+            "keeps a value", "keeps a value of a match", "reads a value first", "holds two values", "takes a value's address", "holds a value in a byte", "drops a quotient",
+            "fold of an and", "product", "bytes", "two kinds",
             "sum of doubles", "sum of longs", "sum into a long", "factor of 0", "a factor of the sum", "a factor of the sum and a no-op", "condition on the counter", "condition on the sum", "divides", "jumps back", "goes on after the exit", "short", "several entries"];
 
     [Theory]
@@ -249,6 +289,7 @@ public sealed class ConditionalLoopVectorizerTests
     {
         var x = Item(I4);
         CilInstruction[] skip = [Arg(Limit), To(CilOperation.BranchIfLessThanOrEqualSigned, Step)];
+        CilInstruction[] tripled = [.. x, Int(3), I(CilOperation.Multiply), Store(2)];
         var loop = name switch
         {
             "no condition" => Loop(Folds(1, x, CilOperation.Add), [Local(1)], I4),
@@ -260,6 +301,15 @@ public sealed class ConditionalLoopVectorizerTests
             "keeps a copy of a match" => Loop([.. x, .. skip, .. x, Store(2), .. Folds(1, x, CilOperation.Add)], [Local(2)], I4, I4),
             "only keeps a copy of a match" => Fold([.. x, Store(1)], I4),
             "keeps an index of a match" => Loop([.. x, .. skip, Local(0), Store(2), .. Folds(1, x, CilOperation.Add)], [Local(2)], I4, I4),
+            "keeps a value" => Loop([.. tripled, Local(2), .. skip, .. Folds(1, [Local(2)], CilOperation.Add)], [Local(2)], I4, I4),
+            "keeps a value of a match" => Loop([.. x, .. skip, .. tripled, .. Folds(1, [Local(2)], CilOperation.Add)], [Local(2)], I4, I4),
+            "reads a value first" => Loop([Local(2), .. skip, .. tripled, .. Folds(1, x, CilOperation.Add)], [Local(1)], I4, I4),
+            "holds two values" => Loop([.. tripled, .. tripled, Local(2), .. skip, .. Folds(1, [Local(2)], CilOperation.Add)], [Local(1)], I4, I4),
+            "takes a value's address" => Loop([.. tripled, Local(2), .. skip, .. Folds(1, [Local(2)], CilOperation.Add)],
+                [new(0, 0, CilOperation.LoadLocalAddress, new CilOperand.Index(2)), new(0, 0, CilOperation.LoadObject, new CilOperand.TypeIdentity(I4))], I4, I4),
+            "holds a value in a byte" => Loop([.. tripled, Local(2), .. skip, .. Folds(1, [Local(2)], CilOperation.Add)],
+                [Local(1)], I4, CliTypeIdentity.Primitive("u1", CliValueKind.I4)),
+            "drops a quotient" => Fold([Int(7), .. x, I(CilOperation.Divide), Store(2), .. Folds(1, x, CilOperation.Add)], I4, I4),
             "fold of an and" => Fold(Folds(1, x, CilOperation.BitwiseAnd), I4),
             "product" => Fold(Folds(1, x, CilOperation.Multiply), I4),
             "bytes" => Loop([.. Item(CliTypeIdentity.Primitive("u1", CliValueKind.I4)), .. skip, .. Exit], [Int(-1)]),

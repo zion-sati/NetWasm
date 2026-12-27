@@ -27,6 +27,7 @@ internal sealed class WatchedProject : IDisposable
     private readonly TestAssets _assets;
     private readonly string _platform;
     private readonly bool _loads;
+    private string _said = "";
 
     public WatchedProject(TestAssets assets, string platform, bool loads, string folder)
     {
@@ -36,9 +37,6 @@ internal sealed class WatchedProject : IDisposable
         Directory.CreateDirectory(Path.Combine(Folder, "bin"));
         File.WriteAllText(Path.Combine(Folder, "server.json"), $"{{\"pid\":{Environment.ProcessId}}}");
     }
-
-    public static IProcessExitWaiter Exits { get; } =
-        OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter() : new ProcessExitWaiter(new RunningProcessReader(), TimeProvider.System);
 
     public static bool LimitsInheritedHandles
     {
@@ -55,9 +53,24 @@ internal sealed class WatchedProject : IDisposable
 
     public LoadedCompilerNote? Loaded => new LoadedCompilerNoteReader().Read(NotePath);
 
+    // For a test that needs one: a machine that is short of memory has none, and nwc doesn't say so.
+    public LoadedCompilerNote Needed => Loaded ?? throw new InvalidOperationException(Missing);
+
+    // Why there may be none.
+    public string Missing
+    {
+        get
+        {
+            var memory = new MachineMemoryReader();
+            var (total, free) = (memory.Read().Total >> 20, memory.Read().Free >> 20);
+            return $"No compiler is loaded for {Folder}: {(Loaded is { } loaded ? $"process {loaded.Process.Id} has ended" : "there is no loaded-compiler.json")}. " +
+                $"The machine has {total} MB, of which {free} are free, and nwc {(new MemoryRoomChecker(memory).Check() ? "would" : "would not")} start one now. The last nwc said: {_said}";
+        }
+    }
+
     public bool Runs => Loaded is { } loaded && IsRunning(loaded.Process);
 
-    public static bool IsRunning(RunningProcess process) => new RunningProcessReader().Read(process.Id)?.Is(process) == true;
+    public static bool IsRunning(RunningProcess process) => RunningProcesses.Reader.Read(process.Id)?.Is(process) == true;
 
     public void Edit(string assembly) => Copy(assembly, Path.Combine(Folder, "obj"));
 
@@ -82,29 +95,59 @@ internal sealed class WatchedProject : IDisposable
     public void Build(params string[] more)
     {
         var (exitCode, output) = Run([.. Arguments, .. more, .. _loads ? Loading : []]);
+        _said = output;
         Assert.True(exitCode == 0, output);
+    }
+
+    // An edit's compile by an nwc of its own, which hears the word once it has answered. Without a word its input ends.
+    public (int ExitCode, string? Answer) CompileEdit(string name, string? word)
+    {
+        using var process = Start([.. Arguments, "-loadpatch+", $"-edit:{name}", .. Loading]);
+        var error = process.StandardError.ReadToEndAsync();
+        var answer = process.StandardOutput.ReadLine();
+        try
+        {
+            if (word is not null) process.StandardInput.WriteLine(word);
+            process.StandardInput.Close();
+        }
+        // It ended without an answer.
+        catch (IOException) when (answer is null)
+        {
+        }
+        var rest = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal("", rest + error.Result);
+        return (process.ExitCode, answer);
     }
 
     // The same request that nwc makes, whose answer tells who compiled.
     public LoadedCompilerAnswer? Ask(LoadedCompilerNote loaded) => Ask(loaded, Request(loaded));
 
     public static LoadedCompilerAnswer? Ask(LoadedCompilerNote loaded, LoadedCompilerRequest request) =>
-        new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), TimeProvider.System)
+        new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), new BuildVerdict(), TimeProvider.System)
             .Call(loaded, request, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(120));
 
     public LoadedCompilerRequest Request(LoadedCompilerNote loaded)
     {
         var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().ToDictionary(static variable => (string)variable.Key, static variable => (string)variable.Value!);
-        var versions = new LoadedCompilerVersionReader(new(loaded.Process.Program, [Nwc], AppContext.BaseDirectory, Folder), environment,
+        var versions = new LoadedCompilerVersionReader(environment,
             new CompilerProgramDescriber(), new CommandLineDescriber(), new EnvironmentDescriber(), new TextListDigester());
         return new LoadedCompilerRequest(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile)
         {
-            Versions = versions.Read(NwcTestArguments.Read(CompileCliOptions.Names, Arguments)),
+            Versions = versions.Read(new(loaded.Process.Program!, [Nwc], AppContext.BaseDirectory, Folder), NwcTestArguments.Read(CompileCliOptions.Names, Arguments)),
             WholeModule = true,
         };
     }
 
     public Process Start(string input, params string[] arguments)
+    {
+        var process = Start(arguments);
+        process.StandardInput.Write(input);
+        process.StandardInput.Close();
+        return process;
+    }
+
+    private Process Start(string[] arguments)
     {
         var start = new ProcessStartInfo(Host, [Nwc, .. arguments])
         {
@@ -113,10 +156,7 @@ internal sealed class WatchedProject : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        var process = Process.Start(start)!;
-        process.StandardInput.Write(input);
-        process.StandardInput.Close();
-        return process;
+        return Process.Start(start)!;
     }
 
     // Everything in the project's folder, byte for byte.
@@ -138,9 +178,10 @@ internal sealed class WatchedProject : IDisposable
 
     // What nwc keeps for the next edit, without those identities and the compile each file is of at its end. The units are left
     // out, which an edit does not write, and how long it took. So are the options in the facts, as they name the project's folder.
-    public Dictionary<string, string> Kept()
+    // The identities are those of the last compile, whose outputs are in this folder.
+    public Dictionary<string, string> Kept(string identified = "bin")
     {
-        var kept = WithoutIdentities(Path.Combine("obj", "units", "netwasm-units"), "bin", static name => name == "facts.bin" ? 3 * CompileId : CompileId);
+        var kept = WithoutIdentities(Path.Combine("obj", "units", "netwasm-units"), identified, static name => name == "facts.bin" ? 3 * CompileId : CompileId);
         foreach (var name in kept.Keys.Where(static name => name is "last-inputs.txt" || name.StartsWith("units", StringComparison.Ordinal)).ToArray()) kept.Remove(name);
         kept["facts.bin"] = kept["facts.bin"].Remove(OptionsStart, OptionsLength);
         return kept;
@@ -151,6 +192,13 @@ internal sealed class WatchedProject : IDisposable
     {
         Assert.Equal(expected.Keys.Order(), actual.Keys.Order());
         Assert.Empty(expected.Where(file => actual[file.Key] != file.Value).Select(static file => file.Key));
+    }
+
+    // What the last build's record says of a build: the one it is, or the one its patch starts from.
+    public string? Identity(string name)
+    {
+        using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Folder, "bin", "app.wasm.hot-reload.json")));
+        return state.RootElement.GetProperty(name).GetString();
     }
 
     private Dictionary<string, string> WithoutIdentities(string folder, string identified, Func<string, int> ending)
@@ -171,8 +219,8 @@ internal sealed class WatchedProject : IDisposable
     public void Dispose()
     {
         if (Loaded is not { } loaded) return;
-        new ProcessEnder(new RunningProcessReader()).End(loaded.Process);
-        Exits.Wait(loaded.Process, TimeSpan.FromSeconds(30));
+        new ProcessEnder(RunningProcesses.Reader).End(loaded.Process);
+        RunningProcesses.Exits.Wait(loaded.Process, TimeSpan.FromSeconds(30));
         File.Delete(Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + loaded.Name));
     }
 

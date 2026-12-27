@@ -44,6 +44,9 @@ internal static class ModelText
             case FieldDefinitionModel field:
                 text.Append(field.Key);
                 break;
+            case ReadOnlyMemory<byte> bytes:
+                text.Append(Convert.ToHexString(bytes.Span));
+                break;
             case IEnumerable items:
                 Write(items, text);
                 break;
@@ -67,6 +70,19 @@ internal static class ModelText
         text.Append('[').AppendJoin(", ", unordered ? parts.Order(StringComparer.Ordinal) : parts).Append(']');
     }
 
+    // A model may have members that only some of its kind have.
+    private static object? Value(PropertyInfo property, object value)
+    {
+        try
+        {
+            return property.GetValue(value);
+        }
+        catch (TargetInvocationException exception)
+        {
+            return exception.InnerException!.Message;
+        }
+    }
+
     private static void Members(object value, StringBuilder text)
     {
         text.Append(value.GetType().Name).Append('{');
@@ -74,7 +90,7 @@ internal static class ModelText
         {
             if (property.GetIndexParameters().Length != 0 || property.Name == "EqualityContract") continue;
             text.Append(property.Name).Append('=');
-            Write(property.GetValue(value), text);
+            Write(Value(property, value), text);
             text.Append("; ");
         }
         text.Append('}');

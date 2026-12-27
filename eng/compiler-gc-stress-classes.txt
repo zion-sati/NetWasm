@@ -481,3 +481,4 @@ NetWasm.Compiler.Tests.HotReloadSuspensionEditTests
 NetWasm.Compiler.Tests.HotReloadTypeEditTests
 NetWasm.Compiler.Tests.HotReloadTypeNameTests
 NetWasm.Compiler.Tests.Units.SourceFileEditTests
+NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests

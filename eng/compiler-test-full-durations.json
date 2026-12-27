@@ -14113,6 +14113,26 @@
       "cases": 3,
       "durationSeconds": 0.0115365
     },
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater": {
+      "cases": 7,
+      "durationSeconds": 0.049
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.AMethodIsAnalyzedOnce": {
+      "cases": 1,
+      "durationSeconds": 0.002
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.AMethodWithAProtectedRegionHoldsNone": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.EveryPlaceTheMethodGoesOnAtCounts": {
+      "cases": 1,
+      "durationSeconds": 0.001
+    },
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue": {
+      "cases": 6,
+      "durationSeconds": 0.006
+    },
     "NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals.CalleeKeptAddressReaderTests.AsksAboutTheMethodAndTheArgument": {
       "cases": 1,
       "durationSeconds": 0.003
@@ -29952,6 +29972,14 @@
     "NetWasm.Compiler.Tests.Correctness.IrreducibleCycleSplittingCompilationTests.ACycleWithSeveralEntriesRunsAsDesktopDoes": {
       "cases": 85,
       "durationSeconds": 3285.0505822
+    },
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.OnlyValuesThatStayInTheirIterationRunInVectors": {
+      "cases": 2,
+      "durationSeconds": 6.0
+    },
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.ValuesOfOneIterationMatchDesktop": {
+      "cases": 4,
+      "durationSeconds": 242.0
     },
     "NetWasm.Compiler.Tests.Correctness.IteratorSequenceTests.EnumerationFailuresEarlyExitsAndRepeatedUsePreserveExactCleanupAndIdentity": {
       "cases": 16,
@@ -56240,6 +56268,22 @@
     "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseVectorCodeTests.TheCounterIsScaledByAShiftWhereOneDoes(scale: 1, expected: [])": 0.0002017,
     "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseVectorCodeTests.TheCounterIsScaledByAShiftWhereOneDoes(scale: 3, expected: [\"op_Multiply\"])": 0.0004943,
     "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.ElementwiseVectorCodeTests.TheCounterIsScaledByAShiftWhereOneDoes(scale: 4, expected: [\"op_LeftShift\"])": 0.0108405,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"addressed before the loop writes it\", holds: False)": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"read behind the loop\", holds: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"read by its iteration\", holds: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"read by nothing\", holds: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"read by the next iteration\", holds: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"read where its address is taken\", holds: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.ALocalStandsForItsValueWhenNothingReadsItLater(use: \"written again before it is read behind the loop\", holds: True)": 0.042,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.AMethodIsAnalyzedOnce": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.AMethodWithAProtectedRegionHoldsNone": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.EveryPlaceTheMethodGoesOnAtCounts": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue(type: \"i2\", value: I4, holds: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue(type: \"i4\", value: I4, holds: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue(type: \"i4\", value: Unknown, holds: True)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue(type: \"r4\", value: F8, holds: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue(type: \"u1\", value: Unknown, holds: False)": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Loops.Elementwise.IterationValuesTests.TheLocalHoldsTheWholeValue(type: \"u4\", value: I4, holds: True)": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Loops.FinalValues.FinalValueLoopEliminatorTests.LoopBecomesItsFinalValues(shape: \"argument start\")": 0.0215752,
     "NetWasm.Compiler.Tests.Analysis.Loops.FinalValues.FinalValueLoopEliminatorTests.LoopBecomesItsFinalValues(shape: \"argument step\")": 0.0231647,
     "NetWasm.Compiler.Tests.Analysis.Loops.FinalValues.FinalValueLoopEliminatorTests.LoopBecomesItsFinalValues(shape: \"argument sum\")": 0.014991,
@@ -67709,6 +67753,12 @@
     "NetWasm.Compiler.Tests.Correctness.IrreducibleCycleSplittingCompilationTests.ACycleWithSeveralEntriesRunsAsDesktopDoes(name: \"TwoYieldIterator\", optimization: O1)": 35.5399056,
     "NetWasm.Compiler.Tests.Correctness.IrreducibleCycleSplittingCompilationTests.ACycleWithSeveralEntriesRunsAsDesktopDoes(name: \"TwoYieldIterator\", optimization: O3)": 50.3916963,
     "NetWasm.Compiler.Tests.Correctness.IrreducibleCycleSplittingCompilationTests.ACycleWithSeveralEntriesRunsAsDesktopDoes(name: \"TwoYieldIterator\", optimization: Oz)": 42.1192573,
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.OnlyValuesThatStayInTheirIterationRunInVectors(optimization: O3)": 4.0,
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.OnlyValuesThatStayInTheirIterationRunInVectors(optimization: Oz)": 2.0,
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.ValuesOfOneIterationMatchDesktop(optimization: O0)": 64.0,
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.ValuesOfOneIterationMatchDesktop(optimization: O1)": 81.0,
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.ValuesOfOneIterationMatchDesktop(optimization: O3)": 46.0,
+    "NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests.ValuesOfOneIterationMatchDesktop(optimization: Oz)": 51.0,
     "NetWasm.Compiler.Tests.Correctness.IteratorSequenceTests.EnumerationFailuresEarlyExitsAndRepeatedUsePreserveExactCleanupAndIdentity(caseId: \"flow.iterator-order\", cell: \"Debug-Wasm32-Direct\")": 14.4510442,
     "NetWasm.Compiler.Tests.Correctness.IteratorSequenceTests.EnumerationFailuresEarlyExitsAndRepeatedUsePreserveExactCleanupAndIdentity(caseId: \"flow.iterator-order\", cell: \"Debug-Wasm32-Direct-Linked\")": 17.0451245,
     "NetWasm.Compiler.Tests.Correctness.IteratorSequenceTests.EnumerationFailuresEarlyExitsAndRepeatedUsePreserveExactCleanupAndIdentity(caseId: \"flow.iterator-order\", cell: \"Debug-Wasm32-Optimized\")": 15.0990249,

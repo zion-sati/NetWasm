@@ -15,6 +15,8 @@ internal enum LoadedCompilerAnswerKind
     NotServed,
     // The loaded compiler ends: it was asked to, or it is not the one this build would run.
     Ending,
+    // What the asking nwc makes of Compiled where the edit is not kept. No loaded compiler says it.
+    Dropped,
 }
 
 internal sealed record LoadedCompilerAnswer(LoadedCompilerAnswerKind Kind)

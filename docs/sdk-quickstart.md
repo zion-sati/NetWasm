@@ -408,6 +408,17 @@ makes it whole too. `dotnet publish --no-build` and `dotnet pack --no-build` can
 so right after an edit they fail with NWSDK146: run `dotnet build` first, or leave
 out `--no-build`.
 
+While `dotnet watch` runs, the compiler stays loaded between your edits, so that
+the next one takes less time. Between edits it holds about 250 MB for a small
+page project and 1.4 to 1.7 GB for a very large one, and more while it compiles.
+It gives that back 15 minutes after the last edit, when memory runs short, or
+when `dotnet watch` ends; the next edit starts another. It starts only on a
+machine with 7 GB of memory or more. On Windows it runs from a copy in
+`%LOCALAPPDATA%\NetWasm\nwc`, about 60 MB for each NetWasm version; a new
+version removes the old copies. An error that keeps it from starting is told in
+one line, and the edit is compiled as before. To build without it, set
+`NetWasmLoadedCompiler` to `false`.
+
 A Release build never contains hot reload. A Debug build outside `dotnet watch`
 has it when you ask with `NetWasmHotReload=true`, for a
 [development server of your own](hot-reload-servers.md).

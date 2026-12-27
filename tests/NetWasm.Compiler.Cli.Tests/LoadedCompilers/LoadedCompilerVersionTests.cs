@@ -161,13 +161,14 @@ public sealed class LoadedCompilerVersionTests : IDisposable
     public void ReadsAllThree()
     {
         var arguments = Arguments("App.dll");
-        var first = Reader(new() { ["LANG"] = "C" }).Read(arguments);
+        var first = Reader(new() { ["LANG"] = "C" }).Read(Program(), arguments);
 
-        Assert.Equal(first, Reader(new() { ["LANG"] = "C" }).Read(arguments));
-        Assert.NotEqual(first.Environment, Reader(new() { ["LANG"] = "de" }).Read(arguments).Environment);
-        Assert.NotEqual(first.CommandLine, Reader([]).Read(Arguments("Other.dll")).CommandLine);
+        Assert.Equal(first, Reader(new() { ["LANG"] = "C" }).Read(Program(), arguments));
+        Assert.NotEqual(first.Environment, Reader(new() { ["LANG"] = "de" }).Read(Program(), arguments).Environment);
+        Assert.NotEqual(first.CommandLine, Reader([]).Read(Program(), Arguments("Other.dll")).CommandLine);
         Assert.Equal(first.Compiler, Compiler());
-        Assert.Throws<ArgumentNullException>("arguments", () => Reader([]).Read(null!));
+        Assert.Throws<ArgumentNullException>("program", () => Reader([]).Read(null!, arguments));
+        Assert.Throws<ArgumentNullException>("arguments", () => Reader([]).Read(Program(), null!));
         Assert.Throws<ArgumentNullException>("arguments", () => new CommandLineDescriber().Describe(null!));
         Assert.Throws<ArgumentNullException>("program", () => new CompilerProgramDescriber().Describe(null!));
     }
@@ -175,14 +176,13 @@ public sealed class LoadedCompilerVersionTests : IDisposable
     [Fact]
     public void NeedsItsInputs()
     {
-        var (program, programs, commandLines) = (Program(), new CompilerProgramDescriber(), new CommandLineDescriber());
+        var (programs, commandLines) = (new CompilerProgramDescriber(), new CommandLineDescriber());
         var (environments, digests, none) = (new EnvironmentDescriber(), new TextListDigester(), new Dictionary<string, string>());
-        Assert.Throws<ArgumentNullException>("program", () => new LoadedCompilerVersionReader(null!, none, programs, commandLines, environments, digests));
-        Assert.Throws<ArgumentNullException>("environment", () => new LoadedCompilerVersionReader(program, null!, programs, commandLines, environments, digests));
-        Assert.Throws<ArgumentNullException>("programs", () => new LoadedCompilerVersionReader(program, none, null!, commandLines, environments, digests));
-        Assert.Throws<ArgumentNullException>("commandLines", () => new LoadedCompilerVersionReader(program, none, programs, null!, environments, digests));
-        Assert.Throws<ArgumentNullException>("environments", () => new LoadedCompilerVersionReader(program, none, programs, commandLines, null!, digests));
-        Assert.Throws<ArgumentNullException>("digests", () => new LoadedCompilerVersionReader(program, none, programs, commandLines, environments, null!));
+        Assert.Throws<ArgumentNullException>("environment", () => new LoadedCompilerVersionReader(null!, programs, commandLines, environments, digests));
+        Assert.Throws<ArgumentNullException>("programs", () => new LoadedCompilerVersionReader(none, null!, commandLines, environments, digests));
+        Assert.Throws<ArgumentNullException>("commandLines", () => new LoadedCompilerVersionReader(none, programs, null!, environments, digests));
+        Assert.Throws<ArgumentNullException>("environments", () => new LoadedCompilerVersionReader(none, programs, commandLines, null!, digests));
+        Assert.Throws<ArgumentNullException>("digests", () => new LoadedCompilerVersionReader(none, programs, commandLines, environments, null!));
     }
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
@@ -193,8 +193,8 @@ public sealed class LoadedCompilerVersionTests : IDisposable
 
     private static string CommandLine(params string[] arguments) => new TextListDigester().Digest(new CommandLineDescriber().Describe(Arguments(arguments)));
 
-    private LoadedCompilerVersionReader Reader(Dictionary<string, string> environment) =>
-        new(Program(), environment, new CompilerProgramDescriber(), new CommandLineDescriber(), new EnvironmentDescriber(), new TextListDigester());
+    private static LoadedCompilerVersionReader Reader(Dictionary<string, string> environment) =>
+        new(environment, new CompilerProgramDescriber(), new CommandLineDescriber(), new EnvironmentDescriber(), new TextListDigester());
 
     private static NwcArguments Arguments(params string[] arguments) => NwcTestArguments.Read(CompileCliOptions.Names, arguments);
 }

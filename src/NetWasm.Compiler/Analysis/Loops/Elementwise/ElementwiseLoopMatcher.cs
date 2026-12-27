@@ -23,14 +23,14 @@ internal sealed class ElementwiseLoopMatcher(
         // which folds narrower elements and minimums and maximums too.
         if (_headers.Read(instructions, jump, condition) is not var (counter, body, end, written) ||
             _parser.Parse(body, counter, written) is not ElementwiseBody(var stores, var folds, var aliases, var copies,
-                var checks) parsed ||
+                var checks, var values) parsed ||
             stores.Count + folds.Count == 0 ||
             stores.Count == 0 && folds.All(static fold => fold.Value is Element))
         {
             return null;
         }
         return _lanes.Select(parsed, locals) is { } kind
-            ? new ElementwiseLoop(counter, end, stores, folds, aliases, copies, kind, checks)
+            ? new ElementwiseLoop(counter, end, stores, folds, aliases, copies, kind, checks, values)
             : null;
     }
 }

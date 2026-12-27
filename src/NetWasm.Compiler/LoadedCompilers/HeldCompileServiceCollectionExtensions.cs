@@ -24,9 +24,12 @@ internal static class HeldCompileServiceCollectionExtensions
     }
 
     // Beside the compiler's own services, which it reads the last compile with.
-    public static IServiceCollection AddHeldCompileReader(this IServiceCollection services)
+    public static IServiceCollection AddHeldCompileReader(this IServiceCollection services, HeldCompileSlot slot)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(slot);
+        services.AddSingleton<LastPlanDecoder>();
+        services.AddSingleton<ILastPlanReader>(provider => new HeldLastPlanReader(slot, provider.GetRequiredService<LastPlanDecoder>()));
         return services.AddSingleton<IHeldCompileReader, HeldCompileReader>();
     }
 }

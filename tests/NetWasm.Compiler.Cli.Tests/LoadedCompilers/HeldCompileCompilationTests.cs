@@ -6,6 +6,7 @@ using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Tests.Pipeline.KeptPrograms;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
@@ -17,6 +18,8 @@ public sealed class HeldCompileCompilationTests : IDisposable
     private const string First = """public static int Run(int value) => Text(value).Length; private static string Text(int value) => "first" + value;""";
     private const string Body = """public static int Run(int value) => Text(value).Length + 3; private static string Text(int value) => "second text" + value;""";
     private const string Method = """public static int Run(int value) => Text(value).Length + Added(value); private static string Text(int value) => "first" + value; private static int Added(int value) => value * 2;""";
+    // Its body needs a function that the program had not.
+    private const string Called = """public static int Run(int value) => Text(value).Length + System.Math.Clamp(value, 1, 9); private static string Text(int value) => "first" + value;""";
     // The compile a kept file is of, at its end.
     private const int CompileId = 16;
     private static readonly Regex InFolder = new("^(|-[a-z]+:)(bin|obj)/");
@@ -53,6 +56,37 @@ public sealed class HeldCompileCompilationTests : IDisposable
         while (_work.Steps.TryDequeue(out var step)) step();
         WatchedProject.AssertSame(plain.Kept(), held.Kept());
         Assert.Equal(plans[..^CompileId], File.ReadAllBytes(Kept(held, "plans.bin"))[..^CompileId]);
+    }
+
+    // Nothing of an edit's own may get into them, however many there are, or the next edit would be compiled with it.
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    public void ThePlansThatPassFromEditToEditAreTheOnesOnTheDisk(string platform)
+    {
+        using var held = Built(platform, "held");
+        using var plain = Built(platform, "plain");
+        var slot = new HeldCompileSlot();
+        var first = Read(held, slot)!.Plans!;
+        foreach (var edit in new[] { Body, First, Called, Body })
+        {
+            foreach (var project in new[] { held, plain }) project.Edit(Compile(edit));
+            Build(plain);
+            Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), Read(held, slot), _work)));
+            while (_work.Steps.TryDequeue(out var step)) step();
+
+            Assert.Equal(plain.Outputs(), held.Outputs());
+            WatchedProject.AssertSame(plain.Kept(), held.Kept());
+            Assert.Same(first, Read(held, slot)!.Plans);
+            Assert.Equal(ModelText.Of(Read(held)!.Plans!.Plans), ModelText.Of(first.Plans));
+        }
+
+        // Another method has a definition of its own, which the plans have to name from then on.
+        held.Edit(Compile(Method));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), Read(held, slot), _work)));
+        while (_work.Steps.TryDequeue(out var step)) step();
+        Assert.NotSame(first, Read(held, slot)!.Plans);
+        Assert.Equal(ModelText.Of(Read(held)!.Plans!.Plans), ModelText.Of(slot.Plans!.Plans));
     }
 
     // An analyzer may refuse an edit that is compiled already. The page then goes from the edit before to the one after.
@@ -178,7 +212,8 @@ public sealed class HeldCompileCompilationTests : IDisposable
         }
         """);
 
-    private static HeldCompile? Read(WatchedProject project) => ReadAheadComposition.Read(NwcTestArguments.Read(CompileCliOptions.Names, Arguments(project)));
+    private static HeldCompile? Read(WatchedProject project, HeldCompileSlot? slot = null) =>
+        ReadAheadComposition.Read(NwcTestArguments.Read(CompileCliOptions.Names, Arguments(project)), slot ?? new());
 
     // This process works in another folder than an nwc of the project.
     private static string[] Arguments(WatchedProject project) =>

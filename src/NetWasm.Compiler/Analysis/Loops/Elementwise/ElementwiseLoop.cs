@@ -15,7 +15,8 @@ internal sealed record ElementwiseLoop(
     Dictionary<int, Linear> Aliases,
     Dictionary<int, Element> Copies,
     CliValueKind Kind,
-    List<Check> Checks);
+    List<Check> Checks,
+    Dictionary<int, ElementwiseNode> Values);
 
 // A loop that walks Reference over Count elements: Advance moves the
 // reference one element on.
@@ -25,4 +26,5 @@ internal sealed record ElementwiseWalk(
     CilInstruction Advance,
     List<Fold> Folds,
     Dictionary<int, Element> Copies,
-    CliValueKind Kind);
+    CliValueKind Kind,
+    Dictionary<int, ElementwiseNode> Values);

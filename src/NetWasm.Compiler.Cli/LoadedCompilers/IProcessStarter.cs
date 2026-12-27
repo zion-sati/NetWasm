@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal interface IProcessStarter
 {
-    // Starts this nwc once more, with the text as its whole input. Null if it did not start.
+    // Starts this nwc once more, with the text as its whole input. Null if it has no place to run from, or ended at once.
     RunningProcess? Start(string argument, string input);
 }

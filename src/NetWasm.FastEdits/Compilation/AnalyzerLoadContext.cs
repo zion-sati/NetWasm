@@ -5,24 +5,29 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
 namespace NetWasm.FastEdits.Compilation;
 
 /// <summary>
 /// The generators and analyzers of one folder, as the C# compiler keeps them apart: two packages may bring other versions of
-/// one library. They share what the compiler has. All else is read into memory: a build may write or delete it while this
+/// one library. They share what the compiler has, but nothing that only this process has. All else is read into memory: a build may write or delete it while this
 /// process runs.
 /// </summary>
-internal sealed class AnalyzerLoadContext(string folder, IAnalyzerFileFinder files) : AssemblyLoadContext("analyzers of " + folder)
+internal sealed class AnalyzerLoadContext(string folder, string compilerFolder, IAnalyzerFileFinder files) : AssemblyLoadContext("analyzers of " + folder)
 {
+    private static readonly string Runtime = RuntimeEnvironment.GetRuntimeDirectory();
+
     private readonly IAnalyzerFileFinder _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly ConcurrentDictionary<string, Lazy<Assembly>> _loaded = new(StringComparer.Ordinal);
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
-        return OfTheCompiler(assemblyName) ?? (_files.Find(assemblyName, folder) is { } file ? LoadOnce(file) : null);
+        if (OfTheCompiler(assemblyName) is { } shared) return shared;
+        // Without the exception .NET would look among all that this process has.
+        return LoadOnce(_files.Find(assemblyName, folder) ?? throw new FileNotFoundException($"Could not load file or assembly '{assemblyName}'. The system cannot find the file specified.", assemblyName.FullName));
     }
 
     // Two threads may ask for one assembly at the same time, and the second load of it would fail.
@@ -32,13 +37,14 @@ internal sealed class AnalyzerLoadContext(string folder, IAnalyzerFileFinder fil
         return LoadFromStream(content);
     })).Value;
 
-    private static Assembly? OfTheCompiler(AssemblyName name)
+    private Assembly? OfTheCompiler(AssemblyName name)
     {
+        if (!File.Exists(Path.Combine(Runtime, name.Name + ".dll")) && !File.Exists(Path.Combine(compilerFolder, name.Name + ".dll"))) return null;
         try
         {
             return Default.LoadFromAssemblyName(name);
         }
-        catch (Exception exception) when (exception is IOException or BadImageFormatException)
+        catch (IOException)
         {
             return null;
         }

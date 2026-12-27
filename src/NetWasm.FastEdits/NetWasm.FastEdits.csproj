@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Mono.Cecil" />
     <InternalsVisibleTo Include="NetWasm.FastEdits.Tests" />
   </ItemGroup>
 </Project>

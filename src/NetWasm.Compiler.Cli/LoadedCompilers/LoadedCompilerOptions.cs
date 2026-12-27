@@ -31,6 +31,24 @@ internal static class LoadedCompilerOptions
     public static ImmutableArray<NwcOption> OfTheCompile(NwcArguments arguments) =>
         [.. arguments.Options.Where(static option => !Names.Contains(option.Name))];
 
+    // Whoever names the file of a loaded compiler names the server's.
+    public static string ServerOf(NwcOptionValues options) =>
+        options.Single(Server) ?? throw CliOptionException.Create($"-{Note} needs -{Server}");
+
+    // The command line of the compile alone.
+    public static ImmutableArray<string> CommandLineOfTheCompile(NwcArguments arguments) =>
+        [.. OfTheCompile(arguments).Select(static option => option.Spelling), .. arguments.Inputs];
+
+    public static LoadedCompilerRequest RequestOf(NwcArguments arguments)
+    {
+        var options = new NwcOptionValues(arguments);
+        return new(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile)
+        {
+            WholeModule = !options.Toggle(LoadPatch),
+            Edit = options.Single(Edit),
+        };
+    }
+
     public static ImmutableArray<string> OfTheRequest(LoadedCompilerRequest request) =>
     [
         .. request.WholeModule ? [] : new[] { $"-{LoadPatch}+" },

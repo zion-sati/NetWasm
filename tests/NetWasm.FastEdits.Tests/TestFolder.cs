@@ -13,7 +13,7 @@ namespace NetWasm.FastEdits.Tests;
 /// <summary>A project's folder for one test, with the C# compiler's own program to compare with.</summary>
 internal sealed class TestFolder : IDisposable
 {
-    private static readonly string CompilerFolder = typeof(TestFolder).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static data => data.Key == "CompilerFolder").Value!;
+    public static string CompilerFolder { get; } = typeof(TestFolder).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static data => data.Key == "CompilerFolder").Value!;
     private static readonly string Csc = Path.Combine(CompilerFolder, "csc.dll");
 
     private static readonly SourceTextReader Texts = new();
@@ -22,7 +22,7 @@ internal sealed class TestFolder : IDisposable
 
     // The assemblies of the .NET that runs the tests.
     public static IReadOnlyList<string> References { get; } =
-        [.. new[] { "System.Private.CoreLib", "System.Runtime", "System.Collections", "System.Linq" }.Select(static name => Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), name + ".dll"))];
+        [.. new[] { "System.Private.CoreLib", "System.Runtime", "System.Collections", "System.Console", "System.Linq" }.Select(static name => Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), name + ".dll"))];
 
     public static IReadOnlyList<string> SdkAnalyzers { get; } =
         [.. new[] { "analyzers", "codestyle/cs" }.SelectMany(static name => Directory.EnumerateFiles(Path.GetFullPath(Path.Combine(CompilerFolder, "../../Sdks/Microsoft.NET.Sdk", name)), "*.dll"))];
@@ -57,7 +57,7 @@ internal sealed class TestFolder : IDisposable
 
     // The same arguments, in this process.
     public LoadedProject Load(params string[] arguments) =>
-        new ProjectLoader(new CompilerArgumentReader(), Texts, new AnalyzerReader(static files => new AnalyzerAssemblyLoader(new AnalyzerFileFinder(files)))).Load(arguments, Root);
+        new ProjectLoader(new CompilerArgumentReader(), Texts, new AnalyzerReader(static files => new AnalyzerAssemblyLoader(CompilerFolder, new AnalyzerFileFinder(files)))).Load(arguments, Root);
 
     public static EmittedAssembly Emit(GeneratedProject project) => new AssemblyEmitter(new Win32ResourceFactory(), Texts).Emit(project, TestContext.Current.CancellationToken);
 

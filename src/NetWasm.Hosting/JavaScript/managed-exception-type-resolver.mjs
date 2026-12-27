@@ -15,6 +15,7 @@ export function createManagedExceptionTypeResolver({ loadArtifacts }) {
     artifacts ??= loadAndValidateArtifacts(loadArtifacts).catch(() => null);
     const loaded = await artifacts;
     // Optional/missing diagnostic artifacts must not erase the original payload.
-    return loaded?.types.get(typeId)?.displayName ?? null;
+    const type = loaded?.types.get(typeId) ?? await loaded?.findAddedType?.(typeId);
+    return type?.displayName ?? null;
   });
 }

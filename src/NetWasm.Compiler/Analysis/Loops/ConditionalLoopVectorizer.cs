@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Loops.Conditional;
+using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
@@ -22,11 +23,13 @@ internal sealed class ConditionalLoopVectorizer(
     IReadOnlyList<IConditionalLoopReader> loops,
     IGuardedBodyReader bodies,
     IGuardedLoopPrefixEmitter prefixes,
+    IIterationValuesFactory iterationValues,
     bool enabled) : IConditionalLoopVectorizer
 {
     private readonly IReadOnlyList<IConditionalLoopReader> _loops = loops ?? throw new ArgumentNullException(nameof(loops));
     private readonly IGuardedBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly IGuardedLoopPrefixEmitter _prefixes = prefixes ?? throw new ArgumentNullException(nameof(prefixes));
+    private readonly IIterationValuesFactory _iterationValues = iterationValues ?? throw new ArgumentNullException(nameof(iterationValues));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -43,6 +46,7 @@ internal sealed class ConditionalLoopVectorizer(
                 .GroupBy(static target => target.Offset).ToDictionary(static group => group.Key, static group => group.Count()));
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
+        var values = _iterationValues.Create(body, entries.Indices);
         List<CilInstruction>[]? replacements = null;
         var depth = 0;
         for (var jump = 0; jump < instructions.Length; jump++)
@@ -50,7 +54,11 @@ internal sealed class ConditionalLoopVectorizer(
             if (instructions[jump].Operation != CilOperation.Branch) continue;
             foreach (var reader in _loops)
             {
-                if (reader.Read(body, entries, jump, locals.Count) is not { } loop || _bodies.Read(loop.Header, body.Locals) is not { } guarded) continue;
+                if (reader.Read(body, entries, jump, locals.Count) is not { } loop || _bodies.Read(loop.Header, body.Locals) is not { } guarded ||
+                    !values.Hold(guarded.Values, entries.Indices[loop.Test]))
+                {
+                    continue;
+                }
                 locals.AddRange(loop.Preparation.Locals.Select(static type => type.StackKind));
                 localTypes.AddRange(loop.Preparation.Locals);
                 replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];

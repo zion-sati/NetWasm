@@ -5,7 +5,7 @@ using NetWasm.Compiler.ComponentModel;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
-// A loop that stores to one place and loads it again keeps the value in a register at O1 to O3. Another store that meets
+// A loop that stores to one place and loads it again keeps the value in a register at every level above O0. Another store that meets
 // the place, by the same array under another name, a span or a pointer over its bytes in another width, sees and changes
 // what the loop reads next; an exception in the middle of a step leaves memory as the steps before it did; and a loop of
 // no steps, or whose access is behind a test that never holds, neither throws nor traps, whatever its index is.

@@ -9,23 +9,21 @@ using NetWasm.Compiler.Pipeline;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
-internal sealed class ServedCompileRunner(ILoadedCompilerNoteReader notes, IHeldCompileTaker held, WorkAfterAnswer work,
+internal sealed class ServedCompileRunner(IHeldCompileTaker held, WorkAfterAnswer work,
     Func<string[], IConsole, ServedCompile, int> compile) : IServedCompileRunner
 {
-    private readonly ILoadedCompilerNoteReader _notes = notes ?? throw new ArgumentNullException(nameof(notes));
     private readonly IHeldCompileTaker _held = held ?? throw new ArgumentNullException(nameof(held));
     private readonly WorkAfterAnswer _work = work ?? throw new ArgumentNullException(nameof(work));
     private readonly Func<string[], IConsole, ServedCompile, int> _compile = compile ?? throw new ArgumentNullException(nameof(compile));
 
-    public ImmutableArray<string>? Run(LoadedCompilerStart start, LoadedCompilerRequest request)
+    public ImmutableArray<string>? Run(ImmutableArray<string> arguments, LoadedCompilerRequest request, IProjectFilesGuard guard)
     {
-        ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(guard);
         var console = new LineKeepingConsole();
         try
         {
-            var exitCode = _compile(["-nologo", .. start.Arguments, .. LoadedCompilerOptions.OfTheRequest(request)], console,
-                new(new ProjectFilesGuard(new NoteGoneCondition(start.NotePath, start.Name, _notes)), _held.Take(), _work));
+            var exitCode = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], console, new(guard, _held.Take(), _work));
             if (exitCode == 0) return [.. console.Lines];
         }
         // The asking nwc finds the same error and shows it.

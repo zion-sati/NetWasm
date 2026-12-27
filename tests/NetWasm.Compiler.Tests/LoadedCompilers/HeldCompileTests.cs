@@ -18,7 +18,8 @@ namespace NetWasm.Compiler.Tests.LoadedCompilers;
 public sealed class HeldCompileTests
 {
     private static readonly Guid Compile = Guid.NewGuid();
-    private static readonly UnitPlans Plans = new(null!, null!, null!), Decoded = new(null!, null!, null!);
+    private static readonly HeldPlans Plans = new(Compile, new(null!, null!, null!));
+    private static readonly UnitPlans Decoded = new(null!, null!, null!);
     private static readonly HeldCompile Held = new(new("units", CompilationInputs.Empty) { Compile = Compile }, new([1], [], [], []) { Compile = Compile },
         UnitFunctionIndices.Read([]))
     { Plans = Plans };
@@ -43,10 +44,12 @@ public sealed class HeldCompileTests
         var inputs = StageFixtures.Inputs with { Changes = new([new("App", change, [])], 0) };
         var files = new Files();
         var decoder = new Decoder();
+        var served = new ServedPlans { Plans = Plans };
 
-        var plans = new HeldPlanReader(Held with { Plans = hasPlans ? Plans : null }, files, decoder).Read(Held.Kept, inputs, ValidationTestData.Methods(), ValidationTestData.Fields());
+        var plans = new HeldPlanReader(Held with { Plans = hasPlans ? Plans : null }, served, files, decoder).Read(Held.Kept, inputs, ValidationTestData.Methods(), ValidationTestData.Fields());
 
-        Assert.Same(isServed ? Plans : Decoded, plans);
+        Assert.Same(isServed ? Plans.Plans : Decoded, plans);
+        Assert.Same(isServed ? Plans : null, served.Plans);
         Assert.Equal(isServed ? [] : [(inputs.Directory, Compile)], files.Loads);
         // The bytes come from the disk, as the held compile has none.
         Assert.Equal(isServed ? [] : [7], decoder.Bytes);
@@ -105,7 +108,9 @@ public sealed class HeldCompileTests
     {
         List<object?[]> committed = [];
         var files = new Files();
-        var committer = new HeldUnitKeptCompileCommitter(StageFixtures.Recording<IUnitKeptCompileCommitter>(committed), Held, files);
+        var plans = new HeldPlans(Compile, Plans.Plans);
+        var served = new ServedPlans();
+        var committer = new HeldUnitKeptCompileCommitter(StageFixtures.Recording<IUnitKeptCompileCommitter>(committed), Held with { Plans = plans }, served, files);
         var next = Held.Kept with { Compile = Guid.NewGuid() };
 
         committer.Commit("units", next);
@@ -114,10 +119,19 @@ public sealed class HeldCompileTests
         var kept = Assert.IsType<UnitKeptCompile>(Assert.Single(committed)[1]);
         Assert.Equal(next.Compile, kept.Compile);
         Assert.Equal([7], Assert.Single(kept.Plans).ToArray());
+        // The compile decoded its own, over other definitions.
+        Assert.Equal(Compile, plans.Compile);
 
+        served.Plans = plans;
         files.IsGone = true;
         Assert.Throws<IOException>(() => committer.Commit("units", next));
         Assert.Single(committed);
+        Assert.Equal(Compile, plans.Compile);
+
+        // From now on they are this compile's.
+        files.IsGone = false;
+        committer.Commit("units", next);
+        Assert.Equal(next.Compile, plans.Compile);
     }
 
     [Fact]
@@ -154,19 +168,22 @@ public sealed class HeldCompileTests
         var services = new ServiceCollection();
         var writer = StageFixtures.Silent<IKeptCompileWriter>();
         var recorder = StageFixtures.Silent<ICompilationInputRecorder>();
-        var plans = new HeldPlanReader(Held, new Files(), new Decoder());
+        var plans = new HeldPlanReader(Held, new(), new Files(), new Decoder());
         Assert.Throws<ArgumentNullException>("held", () => new HeldLastCompilationInputReader(null!));
         Assert.Throws<ArgumentNullException>("held", () => new HeldUnitKeptCompileLoader(null!));
         Assert.Throws<ArgumentNullException>("held", () => new HeldFunctionIndexReader(null!));
-        Assert.Throws<ArgumentNullException>("held", () => new HeldPlanReader(null!, new Files(), new Decoder()));
-        Assert.Throws<ArgumentNullException>("files", () => new HeldPlanReader(Held, null!, new Decoder()));
-        Assert.Throws<ArgumentNullException>("decoder", () => new HeldPlanReader(Held, new Files(), null!));
+        Assert.Throws<ArgumentNullException>("held", () => new HeldPlanReader(null!, new(), new Files(), new Decoder()));
+        Assert.Throws<ArgumentNullException>("served", () => new HeldPlanReader(Held, null!, new Files(), new Decoder()));
+        Assert.Throws<ArgumentNullException>("files", () => new HeldPlanReader(Held, new(), null!, new Decoder()));
+        Assert.Throws<ArgumentNullException>("decoder", () => new HeldPlanReader(Held, new(), new Files(), null!));
         Assert.Throws<ArgumentNullException>("kept", () => plans.Read(null!, StageFixtures.Inputs, ValidationTestData.Methods(), ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>("inputs", () => plans.Read(Held.Kept, null!, ValidationTestData.Methods(), ValidationTestData.Fields()));
-        Assert.Throws<ArgumentNullException>("files", () => new HeldUnitKeptCompileCommitter(null!, Held, new Files()));
-        Assert.Throws<ArgumentNullException>("held", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), null!, new Files()));
-        Assert.Throws<ArgumentNullException>("plans", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, null!));
-        Assert.Throws<ArgumentNullException>("kept", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, new Files()).Commit("units", null!));
+        Assert.Throws<ArgumentNullException>("files", () => new HeldUnitKeptCompileCommitter(null!, Held, new(), new Files()));
+        Assert.Throws<ArgumentNullException>("held", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), null!, new(), new Files()));
+        Assert.Throws<ArgumentNullException>("served", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, null!, new Files()));
+        Assert.Throws<ArgumentNullException>("plans", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, new(), null!));
+        Assert.Throws<ArgumentNullException>("kept", () => new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held, new(), new Files()).Commit("units", null!));
+        Assert.Throws<ArgumentNullException>("plans", () => new HeldPlans(Compile, null!));
         Assert.Throws<ArgumentNullException>("slot", () => new HeldCompileTaker(null!, new Ids()));
         Assert.Throws<ArgumentNullException>("ids", () => new HeldCompileTaker(new(), null!));
         Assert.Throws<ArgumentNullException>("files", () => new DeferredKeptCompileWriter(null!, new()));

@@ -35,7 +35,11 @@ internal sealed class LoadedCompilerEnder(
     {
         ArgumentException.ThrowIfNullOrEmpty(notePath);
         if (_notes.Read(notePath) is not { } note) return null;
-        if (_processes.Read(note.Process.Id)?.Is(note.Process) == true && !Ends(note)) return note.Process;
+        // On Windows one that is ending may have no program to read any more while its files are still open.
+        var ended = _processes.Read(note.Process.Id) is { } running
+            ? !running.Is(note.Process) || Ends(note)
+            : _exits.Wait(note.Process, Ended);
+        if (!ended) return note.Process;
         File.Delete(notePath);
         // Only where one was killed: it deletes its own. Never a path from the file, whose name is checked to be 32 digits.
         if (_pipes.Locate(note.Name) is { } socket) File.Delete(socket);

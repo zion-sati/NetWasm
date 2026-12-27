@@ -12,4 +12,7 @@ internal sealed class HeldCompileSlot
     public Guid? Read { get; set; }
 
     public HeldCompile? Compile { get; set; }
+
+    // Those of the last compile, or of the one before it while that is not read.
+    public HeldPlans? Plans { get; set; }
 }

@@ -2018,8 +2018,8 @@
       <Output TaskParameter="Serves" PropertyName="_NetWasmSiteTakesLoadPatches" />
     </NetWasmFindLoadPatchServerTask>
     <!-- A compiler that stays between the edits ends with that server, which keeps this file while it runs.
-         None on Windows, where it has not been tried yet, and none for a build that writes the compiler's diagnostics. -->
-    <PropertyGroup Condition="'$(NetWasmLoadedCompiler)' == 'true' AND !$([MSBuild]::IsOSPlatform('Windows')) AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true' AND '$(NetWasmDiagnosticTracePath)' == '' AND '$(NetWasmDiagnosticLogPath)' == ''">
+         None for a build that writes the compiler's diagnostics. -->
+    <PropertyGroup Condition="'$(NetWasmLoadedCompiler)' != 'false' AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true' AND '$(NetWasmDiagnosticTracePath)' == '' AND '$(NetWasmDiagnosticLogPath)' == ''">
       <_NetWasmLoadedCompilerServer>$(NetWasmSiteMap).server.json</_NetWasmLoadedCompilerServer>
     </PropertyGroup>
   </Target>

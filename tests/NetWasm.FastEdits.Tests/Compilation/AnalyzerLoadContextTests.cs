@@ -12,7 +12,7 @@ public sealed class AnalyzerLoadContextTests
     public void SharesTheCompilersOwnAssemblies()
     {
         using var folder = new TestFolder();
-        var context = new AnalyzerLoadContext(folder.Root, new AnalyzerFileFinder([]));
+        var context = new AnalyzerLoadContext(folder.Root, TestFolder.CompilerFolder, new AnalyzerFileFinder([]));
 
         Assert.Same(typeof(CSharpCompilation).Assembly, context.LoadFromAssemblyName(typeof(CSharpCompilation).Assembly.GetName()));
     }

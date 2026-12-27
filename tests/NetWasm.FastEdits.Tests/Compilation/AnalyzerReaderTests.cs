@@ -58,7 +58,10 @@ public sealed class AnalyzerReaderTests : IDisposable
         var arguments = _folder.Arguments([.. options, "a.cs"]);
         var generated = new GeneratorRunner().Run(_folder.Load(arguments));
         var printed = _folder.AssertAsTheCompiler(arguments, TestFolder.Emit(generated));
-        Assert.Equal(printed.Contains("CS8785", StringComparison.Ordinal), generated.Diagnostics.Any(static diagnostic => diagnostic.Id == "CS8785"));
+        var failed = generated.Diagnostics.Where(static diagnostic => diagnostic.Id == "CS8785").Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(printed.Contains("CS8785", StringComparison.Ordinal), failed.Length > 0);
+        // Its first line, which has the reason.
+        Assert.All(failed, message => Assert.Contains(message.Split('\n')[0].TrimEnd(), printed, StringComparison.Ordinal));
         return [.. generated.Generated.Select(static tree => tree.ToString().Split('"')[1])];
     }
 
@@ -93,6 +96,25 @@ public sealed class AnalyzerReaderTests : IDisposable
         WriteGenerator("g/Generator.dll", Version, Path.Combine(_folder.Root, "2", "Shared.dll"));
 
         Assert.Equal([expected], Found(["/analyzer:g/Generator.dll", .. folders.Select(static folder => $"/analyzer:{folder}/Shared.dll")]));
+    }
+
+    // This process has a library of that name for itself, and a newer one.
+    [Fact]
+    public void AGeneratorDoesNotGetALibraryOfThisProcess()
+    {
+        WriteGenerator("g/Generator.dll", Version, _folder.WriteLibrary("g/Mono.Cecil.dll", Library, "0.5.0.0"));
+
+        Assert.Equal(["0.5.0.0"], Found("/analyzer:g/Generator.dll", "/analyzer:g/Mono.Cecil.dll"));
+        Assert.Empty(Found("/analyzer:g/Generator.dll"));
+    }
+
+    // Newer than the one of .NET that the compiler has.
+    [Fact]
+    public void AGeneratorGetsANewerLibraryThanTheCompilers()
+    {
+        WriteGenerator("g/Generator.dll", Version, _folder.WriteLibrary("g/System.Linq.dll", Library, "99.0.0.0"));
+
+        Assert.Equal(["99.0.0.0"], Found("/analyzer:g/Generator.dll", "/analyzer:g/System.Linq.dll"));
     }
 
     // Texts of a culture lie beside the library in a folder of its name, or in that of a wider culture.

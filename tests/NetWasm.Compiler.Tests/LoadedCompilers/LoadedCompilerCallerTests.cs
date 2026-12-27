@@ -19,6 +19,7 @@ public sealed class LoadedCompilerCallerTests
 
     private readonly MessageReader _reader = new();
     private readonly MessageWriter _writer = new();
+    private IEditVerdict _verdict = new BuildVerdict();
     private byte[]? _asked, _said;
 
     [Fact]
@@ -37,6 +38,35 @@ public sealed class LoadedCompilerCallerTests
         Assert.Equal(["one", "two"], answer.Lines);
         // A build gives the page every edit that it compiles.
         Assert.Equal("{\"Protocol\":1,\"Kind\":2,\"Versions\":null,\"WholeModule\":false,\"Edit\":null}", Encoding.UTF8.GetString(_said!));
+    }
+
+    // Whoever asked for the edit does not want it, and the loaded compiler hears it at once.
+    [Fact]
+    public async Task AnEditThatIsNotWantedIsDropped()
+    {
+        _verdict = new Unwanted();
+
+        var answer = await Call(Long, server =>
+        {
+            Say(server, "{\"Kind\":0}");
+            Say(server, "{\"Kind\":1,\"Lines\":[\"one\"]}");
+            _said = _reader.Read(server, LoadedCompilerRequest.Longest, Long);
+        });
+
+        Assert.Equal(LoadedCompilerAnswerKind.Dropped, answer!.Kind);
+        Assert.Contains("\"Kind\":3", Encoding.UTF8.GetString(_said!), StringComparison.Ordinal);
+    }
+
+    // It ended meanwhile, so nothing is kept for the next edit.
+    [Fact]
+    public void AnEditIsKeptOnlyIfTheLoadedCompilerHearsIt()
+    {
+        var said = new Queue<string>(["{\"Kind\":0}", "{\"Kind\":1}"]);
+        var caller = new LoadedCompilerCaller(new Closed(), new Saying(said), new TakingOne(), _verdict, TimeProvider.System);
+
+        Assert.Equal(LoadedCompilerAnswerKind.Dropped, caller.Call(new(NewName(), new(1, default, "nwc")), Request, Long, Long)!.Kind);
+
+        Assert.Empty(said);
     }
 
     [Fact]
@@ -115,23 +145,24 @@ public sealed class LoadedCompilerCallerTests
     {
         var limits = new Limits();
 
-        Assert.Null(new LoadedCompilerCaller(new Closed(), _reader, limits, limits).Call(new(NewName(), new(1, default, "nwc")), Request, Short, Long));
+        Assert.Null(new LoadedCompilerCaller(new Closed(), _reader, limits, _verdict, limits).Call(new(NewName(), new(1, default, "nwc")), Request, Short, Long));
 
         Assert.Equal(TimeSpan.Zero, limits.Given);
     }
 
     [Fact]
     public void ARequestThatIsNotTakenHasNoAnswer() =>
-        Assert.Null(new LoadedCompilerCaller(new Closed(), _reader, _writer, TimeProvider.System).Call(new(NewName(), new(1, default, "nwc")), Request, Long, Long));
+        Assert.Null(new LoadedCompilerCaller(new Closed(), _reader, _writer, _verdict, TimeProvider.System).Call(new(NewName(), new(1, default, "nwc")), Request, Long, Long));
 
     [Fact]
     public void NeedsItsInputs()
     {
         var pipes = new PipeConnector();
-        Assert.Throws<ArgumentNullException>("pipes", () => new LoadedCompilerCaller(null!, _reader, _writer, TimeProvider.System));
-        Assert.Throws<ArgumentNullException>("reader", () => new LoadedCompilerCaller(pipes, null!, _writer, TimeProvider.System));
-        Assert.Throws<ArgumentNullException>("writer", () => new LoadedCompilerCaller(pipes, _reader, null!, TimeProvider.System));
-        Assert.Throws<ArgumentNullException>("clock", () => new LoadedCompilerCaller(pipes, _reader, _writer, null!));
+        Assert.Throws<ArgumentNullException>("pipes", () => new LoadedCompilerCaller(null!, _reader, _writer, _verdict, TimeProvider.System));
+        Assert.Throws<ArgumentNullException>("reader", () => new LoadedCompilerCaller(pipes, null!, _writer, _verdict, TimeProvider.System));
+        Assert.Throws<ArgumentNullException>("writer", () => new LoadedCompilerCaller(pipes, _reader, null!, _verdict, TimeProvider.System));
+        Assert.Throws<ArgumentNullException>("verdict", () => new LoadedCompilerCaller(pipes, _reader, _writer, null!, TimeProvider.System));
+        Assert.Throws<ArgumentNullException>("clock", () => new LoadedCompilerCaller(pipes, _reader, _writer, _verdict, null!));
         Assert.Throws<ArgumentNullException>("compiler", () => Caller().Call(null!, Request, Long, Long));
         Assert.Throws<ArgumentNullException>("request", () => Caller().Call(new(NewName(), new(1, default, "nwc")), null!, Long, Long));
         Assert.Throws<ArgumentException>("name", () => pipes.Connect("", Long));
@@ -152,11 +183,37 @@ public sealed class LoadedCompilerCallerTests
         return await call;
     }
 
-    private LoadedCompilerCaller Caller() => new(new PipeConnector(), _reader, _writer, TimeProvider.System);
+    private LoadedCompilerCaller Caller() => new(new PipeConnector(), _reader, _writer, _verdict, TimeProvider.System);
 
     private void Say(Stream server, string message) => Assert.True(_writer.Write(server, Encoding.UTF8.GetBytes(message), Long));
 
     private static string NewName() => Guid.NewGuid().ToString("N");
+
+    private sealed class Unwanted : IEditVerdict
+    {
+        public bool Keeps(LoadedCompilerAnswer answer)
+        {
+            Assert.Equal(["one"], answer.Lines);
+            return false;
+        }
+    }
+
+    private sealed class Saying(Queue<string> messages) : IMessageReader
+    {
+        public byte[]? Read(Stream stream, int longest, TimeSpan limit) => Encoding.UTF8.GetBytes(messages.Dequeue());
+    }
+
+    private sealed class TakingOne : IMessageWriter
+    {
+        private bool _isTaken;
+
+        public bool Write(Stream stream, byte[] message, TimeSpan limit)
+        {
+            var takes = !_isTaken;
+            _isTaken = true;
+            return takes;
+        }
+    }
 
     // Each look at the clock is a minute after the last.
     private sealed class Limits : TimeProvider, IMessageWriter

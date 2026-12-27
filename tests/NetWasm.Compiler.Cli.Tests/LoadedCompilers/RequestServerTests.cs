@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
@@ -13,7 +15,7 @@ namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 public sealed class RequestServerTests
 {
     private const string Request = """{"Protocol":1,"Kind":0,"Versions":{"Compiler":"a","CommandLine":"b","Environment":"c"},"WholeModule":true}""";
-    private static readonly LoadedCompilerStart Start = new("name", "note", "server", []);
+    private static readonly LoadedCompilerStart Start = new("name", "note", "server", new("nwc", [], "", ""), []);
     private static readonly LoadedCompilerVersions Versions = new("a", "b", "c");
     private readonly World _world = new();
 
@@ -117,7 +119,7 @@ public sealed class RequestServerTests
         using var listener = new PipeListenerFactory(new UserPipeCreator(new PipeFileLocator())).Create(name);
         await using var silent = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
         await silent.ConnectAsync(TestContext.Current.CancellationToken);
-        var server = new RequestServer(new RequestReader(new MessageReader()), new MessageWriter(), _world, _world);
+        var server = new RequestServer(new RequestReader(new MessageReader()), new MessageWriter(), _world, _world, _world);
 
         await using var client = listener.Accept(TimeSpan.FromSeconds(30))!;
         var served = Task.Run(() => server.Serve(client, Start, Versions), TestContext.Current.CancellationToken);
@@ -170,7 +172,8 @@ public sealed class RequestServerTests
     [Fact]
     public void OnlyTheUserOpensThePipe()
     {
-        // A pipe is no file there.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A pipe is no file there.");
+        // For the analyzer.
         if (OperatingSystem.IsWindows()) return;
         var name = Guid.NewGuid().ToString("N");
         var socket = Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + name);
@@ -180,36 +183,77 @@ public sealed class RequestServerTests
         Assert.False(File.Exists(socket));
     }
 
+    // Another program could decide who opens a pipe whose name it had first.
+    [Fact]
+    public void TheFirstPipeOfANameIsOurs()
+    {
+        var name = Guid.NewGuid().ToString("N");
+        using (new NamedPipeServerStream(name, PipeDirection.InOut, 2))
+            Assert.Throws<UnauthorizedAccessException>(() => new PipeListener(name, new UserPipeCreator(new PipeFileLocator())));
+
+        using var listener = new PipeListener(name, new UserPipeCreator(new PipeFileLocator()));
+        Assert.Null(listener.Accept(TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void APipeThatIsOpenToEverybodyIsNotJoined()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A pipe has no access list there.");
+        // For the analyzer.
+        if (!OperatingSystem.IsWindows()) return;
+        var name = Guid.NewGuid().ToString("N");
+        var security = new PipeSecurity();
+        security.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.WorldSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
+        using var theirs = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.None, 0, 0, security);
+
+        Assert.Throws<UnauthorizedAccessException>(() => new PipeListener(name, new UserPipeCreator(new PipeFileLocator())));
+    }
+
+    // Each loaded compiler has a name of its own, so the file of one that was killed is in nobody's way.
+    [Fact]
+    public void ASocketFileThatIsThereIsNotReplaced()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A pipe is no file there.");
+        var (files, name) = (new PipeFileLocator(), Guid.NewGuid().ToString("N"));
+        File.WriteAllText(files.Locate(name)!, "");
+
+        Assert.Throws<UnauthorizedAccessException>(() => new PipeListener(name, new UserPipeCreator(files)));
+
+        Assert.True(File.Exists(files.Locate(name)));
+        File.Delete(files.Locate(name)!);
+    }
+
     [Fact]
     public void NeedsItsInputs()
     {
         Assert.Throws<ArgumentException>("name", () => new PipeListener("", new UserPipeCreator(new PipeFileLocator())));
         Assert.Throws<ArgumentNullException>("pipes", () => new PipeListener("name", null!));
         Assert.Throws<ArgumentNullException>("pipes", () => new PipeListenerFactory(null!));
-        Assert.Throws<ArgumentException>("name", () => new UserPipeCreator(new PipeFileLocator()).Create(""));
+        Assert.Throws<ArgumentException>("name", () => new UserPipeCreator(new PipeFileLocator()).Create("", first: true));
         var reader = new RequestReader(_world);
-        var server = new RequestServer(reader, _world, _world, _world);
+        var server = new RequestServer(reader, _world, _world, _world, _world);
         Assert.Throws<ArgumentNullException>("messages", () => new RequestReader(null!));
         Assert.Throws<ArgumentNullException>("client", () => reader.Read(null!, default));
-        Assert.Throws<ArgumentNullException>("requests", () => new RequestServer(null!, _world, _world, _world));
-        Assert.Throws<ArgumentNullException>("writer", () => new RequestServer(reader, null!, _world, _world));
-        Assert.Throws<ArgumentNullException>("compiles", () => new RequestServer(reader, _world, null!, _world));
-        Assert.Throws<ArgumentNullException>("edits", () => new RequestServer(reader, _world, _world, null!));
+        Assert.Throws<ArgumentNullException>("requests", () => new RequestServer(null!, _world, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("writer", () => new RequestServer(reader, null!, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("compiles", () => new RequestServer(reader, _world, null!, _world, _world));
+        Assert.Throws<ArgumentNullException>("guards", () => new RequestServer(reader, _world, _world, null!, _world));
+        Assert.Throws<ArgumentNullException>("edits", () => new RequestServer(reader, _world, _world, _world, null!));
         Assert.Throws<ArgumentNullException>("client", () => server.Serve(null!, Start, Versions));
         Assert.Throws<ArgumentNullException>("start", () => server.Serve(Stream.Null, null!, Versions));
         Assert.Throws<ArgumentNullException>("versions", () => server.Serve(Stream.Null, Start, null!));
     }
 
-    private bool Serve() => new RequestServer(new RequestReader(_world), _world, _world, _world).Serve(Stream.Null, Start, Versions);
+    private bool Serve() => new RequestServer(new RequestReader(_world), _world, _world, _world, _world).Serve(Stream.Null, Start, Versions);
 
     private sealed class KeepingPipes : IPipeCreator
     {
         public NamedPipeServerStream? Last { get; private set; }
 
-        public NamedPipeServerStream Create(string name) => Last = new UserPipeCreator(new PipeFileLocator()).Create(name);
+        public NamedPipeServerStream Create(string name, bool first) => Last = new UserPipeCreator(new PipeFileLocator()).Create(name, first);
     }
 
-    private sealed class World : IMessageReader, IMessageWriter, IServedCompileRunner, IEditDropper
+    private sealed class World : IMessageReader, IMessageWriter, IServedCompileRunner, IProjectFilesGuardFactory, IProjectFilesGuard, IEditDropper
     {
         public string? Message { get; set; }
         public string? Verdict { get; set; }
@@ -233,9 +277,20 @@ public sealed class RequestServerTests
             return Takes-- > 0;
         }
 
-        public ImmutableArray<string>? Run(LoadedCompilerStart start, LoadedCompilerRequest request)
+        public IProjectFilesGuard Create(LoadedCompilerStart start)
         {
             Assert.Same(Start, start);
+            return this;
+        }
+
+        public void Check()
+        {
+        }
+
+        public ImmutableArray<string>? Run(ImmutableArray<string> arguments, LoadedCompilerRequest request, IProjectFilesGuard guard)
+        {
+            Assert.Equal(Start.Arguments, arguments);
+            Assert.Same(this, guard);
             Did.Add(request.WholeModule ? "compile whole" : "compile patch");
             return Lines;
         }

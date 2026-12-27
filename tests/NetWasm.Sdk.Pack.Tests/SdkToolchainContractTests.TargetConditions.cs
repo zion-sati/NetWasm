@@ -184,14 +184,14 @@ public sealed partial class SdkToolchainContractTests
     private static XElement NamedTarget(string name) =>
         Assert.Single(BuildFiles().SelectMany(static root => root.Elements()), element => (string?)element.Attribute("Name") == name);
 
-    // It is asked for, and only where a development server's file says when it has to end. A build that writes diagnostics has none.
+    // On every system unless it is turned off, and only where a development server's file says when it has to end. A build that writes diagnostics has none.
     [Fact]
     public void ALoadedCompilerNeedsAWatchedPage()
     {
         var server = NamedTarget("_NetWasmFindLoadPatchServer").Descendants().Single(static element => element.Name.LocalName == "_NetWasmLoadedCompilerServer");
 
         Assert.Equal("$(NetWasmSiteMap).server.json", server.Value);
-        Assert.Equal("'$(NetWasmLoadedCompiler)' == 'true' AND !$([MSBuild]::IsOSPlatform('Windows')) AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true'" +
+        Assert.Equal("'$(NetWasmLoadedCompiler)' != 'false' AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmRunServesBrowser)' == 'true'" +
             " AND '$(NetWasmDiagnosticTracePath)' == '' AND '$(NetWasmDiagnosticLogPath)' == ''",
             (string?)server.Parent!.Attribute("Condition"));
     }

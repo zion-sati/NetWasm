@@ -27,6 +27,7 @@ public sealed class ElementwiseLoopVectorizerTests
         "negated constant", "complemented constant", "and of constants", "or of constants", "xor of constants",
         "pure call of an argument", "double of an argument", "scaled counter copy", "constant times the counter",
         "argument plus an element", "constant plus an argument", "double argument halved",
+        "value held in a local",
     ];
 
     [Theory]
@@ -54,6 +55,7 @@ public sealed class ElementwiseLoopVectorizerTests
         "store read at another offset", "element of a double constant", "complemented double element",
         "xor of double elements", "shifted double element", "double fold", "int fold into a native int",
         "long plus int elements", "int fold of elements divided by three",
+        "held value read by the next iteration", "held value of elements divided by three",
     ];
 
     [Theory]
@@ -89,6 +91,20 @@ public sealed class ElementwiseLoopVectorizerTests
             "a long plus its elements" => [I(CilOperation.LoadInt64, new CilOperand.ConstantI8(5)), Walked(), element, I(CilOperation.Add)],
             _ => [Walked(), element],
         }, value == "its elements into a native int" ? CliValueKind.NativeInt : CliValueKind.I4);
+
+        Assert.Equal(vectorized, !ReferenceEquals(body, Vectorizer().Rewrite(body)));
+    }
+
+    // y = *p * 3; sum = sum + y. The loop's head writes y first, so what the code behind the loop reads counts by itself.
+    [Theory]
+    [InlineData(false, CilOperation.Multiply, true)]
+    [InlineData(true, CilOperation.Multiply, false)]
+    [InlineData(false, CilOperation.Divide, false)]
+    public void AWalkHoldsAValueNothingReadsLater(bool readBehind, CilOperation operation, bool vectorized)
+    {
+        var body = Walk([Walked(), I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.LoadInt32, 3), I(operation),
+            I(CilOperation.StoreLocal, new CilOperand.Index(3)), I(CilOperation.LoadLocal, new CilOperand.Index(3))], CliValueKind.I4,
+            readBehind ? [I(CilOperation.LoadLocal, new CilOperand.Index(3)), I(CilOperation.Pop)] : []);
 
         Assert.Equal(vectorized, !ReferenceEquals(body, Vectorizer().Rewrite(body)));
     }
@@ -374,6 +390,7 @@ public sealed class ElementwiseLoopVectorizerTests
             new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder(), new ElementwiseHazardTestEmitter(methods)),
             new ElementwiseWalkPrefixEmitter(methods),
             new CountedWalkFinder(calledMethods),
+            new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             true);
     }
 
@@ -397,6 +414,11 @@ public sealed class ElementwiseLoopVectorizerTests
         "argument plus an element" => Loop(
             [Arg(0), Counter(), Arg(3), Arg(1), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)),
                 I(CilOperation.Add), I(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32))], Bound()),
+        // y = b[i] * 3; a[i] = b[i] + (y ^ y).
+        "value held in a local" => Loop([.. Held(CilOperation.Multiply), .. IntBody(
+            [I(CilOperation.LoadLocal, new CilOperand.Index(1)), I(CilOperation.LoadLocal, new CilOperand.Index(1)), I(CilOperation.BitwiseXor)])], Bound()),
+        "held value read by the next iteration" => Loop([.. IntBody([I(CilOperation.LoadLocal, new CilOperand.Index(1))]), .. Held(CilOperation.Multiply)], Bound()),
+        "held value of elements divided by three" => Loop([.. Held(CilOperation.Divide), .. IntBody([I(CilOperation.LoadInt32, 1)])], Bound()),
         "constant plus an argument" => IntLoop([I(CilOperation.LoadInt32, 1), Arg(3), I(CilOperation.Add)]),
         "double argument halved" => DoubleLoop([Arg(3), I(CilOperation.ConvertFloat64), Arg(2), I(CilOperation.Divide)]),
         // An integer division can throw, so it stays in the iterations.
@@ -454,6 +476,11 @@ public sealed class ElementwiseLoopVectorizerTests
 
     private static readonly MethodInstanceModel Sqrt = Method("System", "Math", "Sqrt", Float64, Float64);
     private static readonly MethodInstanceModel Impure = Method("Fixture", "Owner", "Next", Float64, Float64);
+
+    // y = b[i] op 3, with y in local 1.
+    private static CilInstruction[] Held(CilOperation operation) =>
+        [Arg(1), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)), I(CilOperation.LoadInt32, 3), I(operation),
+            I(CilOperation.StoreLocal, new CilOperand.Index(1))];
 
     private static CilMethodBody IntLoop(CilInstruction[] value) => Loop(IntBody(value), Bound());
 
@@ -520,7 +547,7 @@ public sealed class ElementwiseLoopVectorizerTests
 
     // sum = sum + value, walking p over n ints: p in local 0, sum in local 1 and
     // n in local 2, from arguments 0 and 1.
-    private static CilMethodBody Walk(CilInstruction[] value, CliValueKind sum)
+    private static CilMethodBody Walk(CilInstruction[] value, CliValueKind sum, params CilInstruction[] behind)
     {
         CilInstruction[] code =
         [
@@ -532,15 +559,15 @@ public sealed class ElementwiseLoopVectorizerTests
             I(CilOperation.LoadLocal, new CilOperand.Index(2)), I(CilOperation.LoadInt32, 1), I(CilOperation.Subtract),
             I(CilOperation.StoreLocal, new CilOperand.Index(2)),
             I(CilOperation.LoadLocal, new CilOperand.Index(2)), new(0, 0, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
-            I(CilOperation.Return),
+            .. behind, I(CilOperation.Return),
         ];
         var reference = CliTypeIdentity.ManagedByReference(Int32);
         var method = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Walk", true,
             MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void), reference, Int32), 1);
-        return new(method, 4, [CliValueKind.ManagedAddress, sum, CliValueKind.I4],
+        return new(method, 4, [CliValueKind.ManagedAddress, sum, CliValueKind.I4, CliValueKind.I4],
             [.. code.Select(static (instruction, index) => instruction with { Offset = index, NextOffset = index + 1 })])
         {
-            LocalSignatureTypes = [reference, CliTypeIdentity.FromStackKind(sum), Int32],
+            LocalSignatureTypes = [reference, CliTypeIdentity.FromStackKind(sum), Int32, Int32],
         };
     }
 

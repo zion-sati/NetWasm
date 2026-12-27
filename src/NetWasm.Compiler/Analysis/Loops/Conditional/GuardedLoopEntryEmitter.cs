@@ -29,6 +29,7 @@ internal sealed class GuardedLoopEntryEmitter : IGuardedLoopEntryEmitter
         var elements = Elements(body.Condition.Left).Concat(Elements(body.Condition.Right))
             .Concat(body.Folds.SelectMany(static fold => Elements(fold.Fold.Value)))
             .Concat(body.Copies.Values)
+            .Concat(body.Values.Values.SelectMany(Elements))
             .ToArray();
         var end = loop.Header.End;
         Prepare(loop.Preparation.Bound);

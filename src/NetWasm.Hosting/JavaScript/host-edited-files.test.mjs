@@ -18,13 +18,14 @@ const names = (...types) => symbolSidecar(1, types.map(([id, name]) => typeSymbo
 // A site whose files an edit replaces, and what was downloaded from it.
 function createSite(bytes) {
   const site = {
-    downloads: [], edits: [], listed: [], takes: true,
+    downloads: [], edits: [], listed: [], published: new Map(), takes: true,
     publish(published) {
       site.names = published;
+      if (published !== null) site.published.set(hash(published), published);
       site.files = [program, ...(published === null ? [] : [{ name: "App.names", kind: "type-names", sha256: hash(published) }])];
     },
-    read: async file => { site.downloads.push(file.name + (file.query ?? "")); return file.kind === "program" ? moduleBytes : site.names; },
-    listFiles: async url => { site.listed.push(url); return site.files; },
+    read: async file => { site.downloads.push(file.name + (file.query ?? "")); return file.kind === "program" ? moduleBytes : site.published.get(file.sha256); },
+    listFiles: async url => { site.listed.push(url); const { files } = site; await site.arrives; return files; },
     onEdit: prepare => { site.edits.push(prepare); },
     takesLoadPatch: async name => name === program.name && site.takes,
   };
@@ -78,25 +79,88 @@ test("an exception JavaScript catches has the name of an added type too", async 
   assert.equal(files.byKind.get("type-names").buildId, "b".repeat(32));
 });
 
-test("an edit that adds no type downloads no names", async () => {
-  const site = createSite(names([5, "App.Broken"]));
-  await load(site);
-  await site.edits[0]();
-  assert.deepEqual(site.listed, [baseUrl]);
-  assert.deepEqual(site.downloads, []);
-  site.publish(names([6, "App.Added"]));
-  await site.edits[0]();
-  await site.edits[0]();
-  assert.deepEqual(site.downloads, ["App.names"]);
-});
-
-test("names that cannot be read again leave the old ones", async () => {
+test("only an exception of a type without a name downloads the names again, once for each edit", async () => {
   const site = createSite(names([5, "App.Broken"]));
   const { files } = await load(site);
-  site.publish(Uint8Array.of(1));
-  await site.edits[0]();
-  site.publish(null);
-  await site.edits[0]();
+  const resolve = createManagedExceptionTypeResolver({ loadArtifacts: async () => ({ typeSymbols: files.byKind.get("type-names") }) });
+  // Before an edit there is nothing to read.
+  assert.equal(await resolve(6), null);
+  assert.deepEqual(site.listed, []);
+
+  site.publish(names([5, "App.Broken"], [6, "App.Added"]));
+  site.edits[0]();
+  assert.equal(await resolve(5), "App.Broken");
+  assert.deepEqual([site.listed, site.downloads], [[], []]);
+  assert.deepEqual(await Promise.all([resolve(6), resolve(6), resolve(7)]), ["App.Added", "App.Added", null]);
+  assert.deepEqual([site.listed, site.downloads], [[baseUrl], ["App.names"]]);
+
+  site.publish(names([5, "App.Broken"], [6, "App.Added"], [7, "App.Later"]));
+  site.edits[0]();
+  assert.equal(await resolve(7), "App.Later");
+  assert.deepEqual(site.downloads, ["App.names", "App.names"]);
+});
+
+test("an exception that is thrown while the names load has its name once they are there", async () => {
+  const site = createSite(names([5, "App.Broken"]));
+  const { files } = await load(site);
+  const resolve = createManagedExceptionTypeResolver({ loadArtifacts: async () => ({ typeSymbols: files.byKind.get("type-names") }) });
+  const { promise, resolve: arrive } = Promise.withResolvers();
+  site.arrives = promise;
+  site.publish(names([5, "App.Broken"], [6, "App.Added"]));
+  site.edits[0]();
+  const first = resolve(6);
+  // The next edit comes before the names of the one before it.
+  site.publish(names([5, "App.Broken"], [6, "App.Added"], [7, "App.Later"]));
+  site.edits[0]();
+  const second = resolve(7);
+  arrive();
+  assert.deepEqual(await Promise.all([first, second]), ["App.Added", "App.Later"]);
+});
+
+test("a program that starts after an edit has the names of the site and not those its page listed", async () => {
+  const site = createSite(names([5, "App.Broken"]));
+  const listed = site.files;
+  site.publish(names([5, "App.Broken"], [6, "App.Added"]));
+  const read = async file => {
+    if (!site.files.some(({ sha256 }) => sha256 === file.sha256)) throw new Error("another build's");
+    return site.read(file);
+  };
+  const { files } = await createEditedFileLoader(site)(listed, { baseUrl, compile: async () => "module", read });
+  assert.equal(files.byKind.get("type-names").types.get(6).displayName, "App.Added");
+  // The program reads the file itself too.
+  assert.deepEqual(files.byName.get("App.names"), site.names);
+
+  // The names are optional, and another module has others.
+  for (const change of [
+    () => { site.listFiles = async () => { throw new Error("offline"); }; },
+    () => { site.files = site.files.map(file => file.kind === "program" ? { ...file, sha256: "another" } : file); },
+  ]) {
+    change();
+    const without = await createEditedFileLoader(site)(listed, { baseUrl, compile: async () => "module", read: async file => file.kind === "program" ? moduleBytes : read(file) });
+    assert.deepEqual([without.module, without.files.byKind.has("type-names")], ["module", false]);
+  }
+});
+
+// The page is about to load again, and its own program still runs.
+test("the names of another module name no type of this one", async () => {
+  const site = createSite(names([5, "App.Broken"]));
+  const { files } = await load(site);
+  site.publish(names([5, "App.Other"], [6, "App.Different"]));
+  site.files = site.files.map(file => file.kind === "program" ? { ...file, sha256: "another" } : file);
+  site.edits[0]();
+  assert.equal(await files.byKind.get("type-names").findAddedType(6), undefined);
+  assert.equal(files.byKind.get("type-names").types.get(5).displayName, "App.Broken");
+  assert.deepEqual(site.downloads, []);
+});
+
+test("names that cannot be read again leave the type without one", async () => {
+  const site = createSite(names([5, "App.Broken"]));
+  const { files } = await load(site);
+  for (const published of [Uint8Array.of(1), null]) {
+    site.publish(published);
+    site.edits[0]();
+    assert.equal(await files.byKind.get("type-names").findAddedType(6), undefined);
+  }
   assert.equal(files.byKind.get("type-names").types.get(5).displayName, "App.Broken");
 });
 

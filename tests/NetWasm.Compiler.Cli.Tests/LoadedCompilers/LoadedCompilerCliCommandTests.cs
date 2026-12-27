@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 public sealed class LoadedCompilerCliCommandTests : IDisposable
 {
     private const string Name = "0123456789abcdef0123456789abcdef";
-    private static readonly LoadedCompilerStart Start = new(Name, "note", "server", ["-out:app.wasm", "App.dll"]);
+    private static readonly LoadedCompilerStart Start = new(Name, "note", "server", new("/tools/nwc", [], "/tools", "/project"), ["-out:app.wasm", "App.dll"]);
     private readonly World _world = new();
     private readonly RecordingFiles _files = new();
 
@@ -51,6 +51,19 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         Assert.Equal(["listen", "conditions", "ahead", "serve", "closed"], _world.Did);
         // Another has the project now.
         Assert.Empty(_files.Deletes);
+    }
+
+    // The pipe's name is another program's, for example.
+    [Fact]
+    public void AnErrorEndsItAndItsNote()
+    {
+        _world.Clients = new();
+        _world.Note = new(Name, new(1, default, "nwc"));
+
+        Assert.Throws<InvalidOperationException>(() => Run());
+
+        Assert.Equal(["listen", "conditions", "ahead", "closed"], _world.Did);
+        Assert.Equal(["note"], _files.Deletes);
     }
 
     [Fact]
@@ -99,7 +112,7 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         public List<string> Did { get; } = [];
         public WorkAfterAnswer Work { get; } = new();
 
-        public LoadedCompilerVersions Read(NwcArguments arguments) => new("nwc", string.Join(' ', arguments.Inputs), "");
+        public LoadedCompilerVersions Read(CompilerProgram program, NwcArguments arguments) => new(program.Path, string.Join(' ', arguments.Inputs), "");
 
         IConnectionListener IConnectionListenerFactory.Create(string name)
         {
@@ -112,7 +125,7 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
 
         public bool Serve(Stream client, LoadedCompilerStart start, LoadedCompilerVersions versions)
         {
-            Assert.Equal(new("nwc", "App.dll", ""), versions);
+            Assert.Equal(new("/tools/nwc", "App.dll", ""), versions);
             Did.Add("serve");
             if (Stays)
             {

@@ -5,11 +5,14 @@ using System.Text.Json;
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 
 public sealed class LoadedCompilerStarterTests : IDisposable
 {
+    private static readonly CompilerProgram Nwc = new("/tools/nwc", [], "/tools", "/project");
     private const long Gigabyte = 1024L * 1024 * 1024;
     private static readonly RunningProcess Started = new(7, new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc), "/tools/nwc");
     private readonly string _folder = Directory.CreateTempSubdirectory("nwc-start-").FullName;
@@ -23,6 +26,8 @@ public sealed class LoadedCompilerStarterTests : IDisposable
         var start = JsonSerializer.Deserialize(_world.Input!, LoadedCompilerStartJsonContext.Default.LoadedCompilerStart)!;
         Assert.Equal(("stay", "note", "server"), (_world.Argument, start.NotePath, start.ServerPath));
         Assert.Equal(["-out:app.wasm", "App.dll"], start.Arguments);
+        Assert.Equal((Nwc.Path, Nwc.Folder, Nwc.WorkingFolder), (start.Program.Path, start.Program.Folder, start.Program.WorkingFolder));
+        Assert.Empty(start.Program.Arguments);
         Assert.Matches("^[0-9a-f]{32}$", start.Name);
         Assert.Equal(("note", new LoadedCompilerNote(start.Name, Started)), _world.Written);
     }
@@ -116,21 +121,70 @@ public sealed class LoadedCompilerStarterTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Needs a shell.");
         // It is still there when the starter looks who it is.
-        var program = new CompilerProgram("/bin/sh", ["-c", "cat > got; echo \"$1 $2 $PWD\" >> got; mv got done; sleep 5", "sh"], _folder, _folder);
+        var copy = Path.Combine(_folder, "copy");
+        File.Copy("/bin/sh", copy);
+        var program = new CompilerProgram(copy, ["-c", "cat > got; echo \"$1 $2 $PWD\" >> got; mv got done; sleep 5", "sh"], _folder, _folder);
 
-        Assert.NotNull(new ProcessStarter(program, new RunningProcessReader()).Start("stay", "one\n"));
+        _world.Placed = program;
+        var started = new ProcessStarter(Nwc with { WorkingFolder = _folder }, _world, RunningProcesses.Reader).Start("stay", "one\n");
+        Assert.True(_world.Released);
 
         var done = Path.Combine(_folder, "done");
         Assert.True(SpinWait.SpinUntil(() => File.Exists(done), TimeSpan.FromSeconds(30)));
         Assert.Equal(["one", $"stay -nologo {_folder}"], File.ReadAllLines(done));
+        // The placed program is the one that runs.
+        Assert.Equal(copy, RunningProcesses.Reader.Read(started!.Id)!.Program);
+    }
+
+    // The build that starts one has succeeded.
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(NotSupportedException))]
+    [InlineData(typeof(InvalidOperationException))]
+    public void AnErrorWhileItStartsIsToldAndFailsNothing(Type error)
+    {
+        _world.PlaceFails = (Exception)Activator.CreateInstance(error, "no copy")!;
+        var starter = new LoadedCompilerStarter(Nwc, _world, _world, new ProcessStarter(Nwc, _world, RunningProcesses.Reader), _world);
+        var console = new RecordingConsole();
+
+        new OptionalLoadedCompilerStarter(starter, console).Start(Compile(), "note", "server");
+
+        Assert.Equal(["NetWasm: No compiler stays loaded for the next edit: no copy"], console.Lines);
+        Assert.Null(_world.Written);
+        Assert.Throws<ArgumentNullException>("starter", () => new OptionalLoadedCompilerStarter(null!, console));
+        Assert.Throws<ArgumentNullException>("console", () => new OptionalLoadedCompilerStarter(starter, null!));
     }
 
     [Fact]
-    public void AProgramThatIsGoneStartsNothing()
+    public void EveryBuildHasTheStarterThatFailsNothing()
     {
-        var starter = new ProcessStarter(new(Path.Combine(_folder, "absent"), [], _folder, _folder), new RunningProcessReader());
+        using var services = new ServiceCollection().AddNetWasmCompiler().AddNetWasmCompilerCli(new RecordingConsole()).BuildServiceProvider();
 
-        Assert.Null(starter.Start("stay", ""));
+        Assert.IsType<OptionalLoadedCompilerStarter>(services.GetRequiredService<ILoadedCompilerStarter>());
+    }
+
+    // Windows has no copy of it, for example.
+    [Fact]
+    public void AProgramThatHasNoPlaceStartsNothing()
+    {
+        Assert.Null(new ProcessStarter(new("/bin/sh", [], _folder, _folder), _world, RunningProcesses.Reader).Start("stay", ""));
+        Assert.Throws<ArgumentNullException>("program", () => new OwnProgramPlacer().Place(null!));
+        Assert.Throws<ArgumentNullException>("program", () => new PlacedProgram(null!, null));
+    }
+
+    // A company's rules may forbid the programs of that folder.
+    [Fact]
+    public void AProgramThatMayNotRunIsTold()
+    {
+        var starter = new ProcessStarter(new(Path.Combine(_folder, "absent"), [], _folder, _folder), new OwnProgramPlacer(), RunningProcesses.Reader);
+
+        var console = new RecordingConsole();
+
+        new OptionalLoadedCompilerStarter(new LoadedCompilerStarter(Nwc, _world, _world, starter, _world), console).Start(Compile(), "note", "server");
+
+        Assert.StartsWith("NetWasm: No compiler stays loaded for the next edit: ", Assert.Single(console.Lines), StringComparison.Ordinal);
+        Assert.Null(_world.Written);
         Assert.Throws<ArgumentException>("argument", () => starter.Start("", ""));
         Assert.Throws<ArgumentNullException>("input", () => starter.Start("stay", null!));
     }
@@ -138,22 +192,29 @@ public sealed class LoadedCompilerStarterTests : IDisposable
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("memory", () => new LoadedCompilerStarter(null!, _world, _world, _world));
-        Assert.Throws<ArgumentNullException>("names", () => new LoadedCompilerStarter(_world, null!, _world, _world));
-        Assert.Throws<ArgumentNullException>("processes", () => new LoadedCompilerStarter(_world, _world, null!, _world));
-        Assert.Throws<ArgumentNullException>("notes", () => new LoadedCompilerStarter(_world, _world, _world, null!));
-        Assert.Throws<ArgumentNullException>("arguments", () => new LoadedCompilerStarter(_world, _world, _world, _world).Start(null!, "note", "server"));
-        Assert.Throws<ArgumentNullException>("program", () => new ProcessStarter(null!, new RunningProcessReader()));
-        Assert.Throws<ArgumentNullException>("processes", () => new ProcessStarter(new("nwc", [], _folder, _folder), null!));
+        Assert.Throws<ArgumentNullException>("program", () => new LoadedCompilerStarter(null!, _world, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("memory", () => new LoadedCompilerStarter(Nwc, null!, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("names", () => new LoadedCompilerStarter(Nwc, _world, null!, _world, _world));
+        Assert.Throws<ArgumentNullException>("processes", () => new LoadedCompilerStarter(Nwc, _world, _world, null!, _world));
+        Assert.Throws<ArgumentNullException>("notes", () => new LoadedCompilerStarter(Nwc, _world, _world, _world, null!));
+        Assert.Throws<ArgumentNullException>("arguments", () => new LoadedCompilerStarter(Nwc, _world, _world, _world, _world).Start(null!, "note", "server"));
+        Assert.Throws<ArgumentNullException>("program", () => new ProcessStarter(null!, _world, RunningProcesses.Reader));
+        Assert.Throws<ArgumentNullException>("processes", () => new ProcessStarter(Nwc, _world, null!));
+        Assert.Throws<ArgumentNullException>("programs", () => new ProcessStarter(Nwc, null!, RunningProcesses.Reader));
     }
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    private void Start() => new LoadedCompilerStarter(_world, _world, _world, _world).Start(
-        NwcTestArguments.Read(CompileCliOptions.Names, "App.dll", "-out:app.wasm", "-loadedcompiler:note", "-loadedcompilerserver:server", "-loadpatch+"), "note", "server");
+    private void Start() => new LoadedCompilerStarter(Nwc, _world, _world, _world, _world).Start(Compile(), "note", "server");
 
-    private sealed class World : IMachineMemoryReader, IMemoryRoomChecker, IPipeNameChecker, IProcessStarter, ILoadedCompilerNoteWriter
+    private static NwcArguments Compile() =>
+        NwcTestArguments.Read(CompileCliOptions.Names, "App.dll", "-out:app.wasm", "-loadedcompiler:note", "-loadedcompilerserver:server", "-loadpatch+");
+
+    private sealed class World : IMachineMemoryReader, IMemoryRoomChecker, IPipeNameChecker, IProcessStarter, ILoadedCompilerNoteWriter, IProgramPlacer, IDisposable
     {
+        public CompilerProgram? Placed { get; set; }
+        public Exception? PlaceFails { get; set; }
+        public bool Released { get; private set; }
         public MachineMemory Memory { get; set; }
         public bool HasRoom { get; set; } = true;
         public bool Fits { get; set; } = true;
@@ -163,6 +224,10 @@ public sealed class LoadedCompilerStarterTests : IDisposable
         public (string Path, LoadedCompilerNote Note)? Written { get; private set; }
 
         MachineMemory IMachineMemoryReader.Read() => Memory;
+
+        public PlacedProgram? Place(CompilerProgram program) => PlaceFails is not null ? throw PlaceFails : Placed is null ? null : new(Placed, this);
+
+        public void Dispose() => Released = true;
 
         bool IMemoryRoomChecker.Check() => HasRoom;
 

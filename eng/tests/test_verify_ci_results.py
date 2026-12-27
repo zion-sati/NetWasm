@@ -29,6 +29,7 @@ class CiResultTests(unittest.TestCase):
             "host-tools": "skipped",
             "verify-packages": "skipped",
             "runtime-pack-hosts": "skipped",
+            "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
@@ -48,6 +49,7 @@ class CiResultTests(unittest.TestCase):
             "host-tools": "skipped",
             "verify-packages": "skipped",
             "runtime-pack-hosts": "skipped",
+            "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
@@ -67,6 +69,7 @@ class CiResultTests(unittest.TestCase):
             "host-tools": "success",
             "verify-packages": "success",
             "runtime-pack-hosts": "success",
+            "loaded-compiler": "success",
             "browser-hosts": "success",
             "doomsharp": "success",
             "open-source-suts": "success",
@@ -86,6 +89,7 @@ class CiResultTests(unittest.TestCase):
             "host-tools": "skipped",
             "verify-packages": "skipped",
             "runtime-pack-hosts": "skipped",
+            "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
@@ -110,6 +114,7 @@ class CiResultTests(unittest.TestCase):
                 "host-tools": "success",
                 "verify-packages": "success",
                 "runtime-pack-hosts": "failure",
+                "loaded-compiler": "success",
                 "browser-hosts": "skipped",
                 "doomsharp": "skipped",
                 "open-source-suts": "skipped",
@@ -130,11 +135,19 @@ class CiResultTests(unittest.TestCase):
                 "host-tools": "success",
                 "verify-packages": "success",
                 "runtime-pack-hosts": "success",
+                "loaded-compiler": "success",
                 "browser-hosts": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",
                 "library-suites": "success",
             })
+
+    def test_a_loaded_compiler_job_that_did_not_pass_fails_a_full_run(self):
+        passed = {gate: "success" for gate in RESULTS.GATES} | {"docs": "skipped", "ci-infrastructure": "skipped"}
+        RESULTS.verify("full", passed)
+        for result in ("failure", "skipped", "cancelled", ""):
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "loaded-compiler"):
+                RESULTS.verify("full", passed | {"loaded-compiler": result})
 
     def test_failed_open_source_systems_fail_a_full_run(self):
         with self.assertRaisesRegex(ValueError, "open-source-suts"):
@@ -150,6 +163,7 @@ class CiResultTests(unittest.TestCase):
                 "host-tools": "success",
                 "verify-packages": "success",
                 "runtime-pack-hosts": "success",
+                "loaded-compiler": "success",
                 "browser-hosts": "success",
                 "doomsharp": "success",
                 "open-source-suts": "failure",
@@ -170,6 +184,7 @@ class CiResultTests(unittest.TestCase):
                 "host-tools": "success",
                 "verify-packages": "success",
                 "runtime-pack-hosts": "success",
+                "loaded-compiler": "success",
                 "browser-hosts": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",

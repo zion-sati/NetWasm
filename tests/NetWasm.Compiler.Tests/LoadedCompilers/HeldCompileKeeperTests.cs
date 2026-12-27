@@ -94,7 +94,8 @@ public sealed class HeldCompileKeeperTests : IKeptCompileIdReader, IUnusedMemory
         Assert.Throws<ArgumentNullException>("memory", () => new HeldCompileKeeper(_slot, this, null!));
         Assert.Throws<ArgumentNullException>("read", () => new HeldCompileKeeper(_slot, this, this).Hold("units", null!));
         Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldCompiles());
-        Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldCompileReader());
+        Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldCompileReader(new()));
+        Assert.Throws<ArgumentNullException>("slot", () => new ServiceCollection().AddHeldCompileReader(null!));
         new UnusedMemoryReleaser().Release();
     }
 

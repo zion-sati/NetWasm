@@ -182,7 +182,7 @@ public sealed class CompilationInputsTests
                 },
                 ["App::Helper"] = new("App", 0x06000002, new(9, 10)),
             }.ToFrozenDictionary(StringComparer.Ordinal),
-            Items = new InputFingerprint[] { new(3, 4), new(3, 5) }.ToFrozenSet(),
+            Items = new InputFingerprint[] { new(ulong.MaxValue, 4), new(3, 4), new(3, ulong.MaxValue) }.ToFrozenSet(),
             Suspensions = new Dictionary<string, ImmutableArray<SuspensionPoint>>
             {
                 ["App::Load"] = [new(1, "Call Fetch", "Frame: 0 local 1"), new(2, "Call Store", "Frame: ")],
@@ -223,14 +223,14 @@ public sealed class CompilationInputsTests
         Assert.Equal(definitions.OrderBy(static definition => definition.Key.Alike), read.Definitions.OrderBy(static definition => definition.Key.Alike));
     }
 
-    // Bodies are written by token and contributions by name, whatever order their maps enumerate in, so the same inputs
+    // Bodies are written by token and contributions by assembly, token and name, whatever order their maps enumerate in, so the same inputs
     // write the same bytes from one compile to the next.
     [Fact]
     public void TheSameInputsWriteTheSameBytes()
     {
-        string[] names = ["App::Run", "App::Helper", "App::Main", "Lib::Area", "Lib::Perimeter", "App::Shape..ctor"];
+        string[] names = ["App::Run", "App::Helper", "App::Main", "App::Load", "Lib::Area", "Lib::Perimeter", "App::Shape..ctor"];
         static MethodContributionRecord Contribution(string name) =>
-            new("App", name.Length, new((ulong)name.Length, 1)) { FlowSites = [new(name.Length, name)] };
+            new(name[..3], name.Length, new((ulong)name.Length, 1)) { FlowSites = [new(name.Length, name)] };
         static CompilationInputs Inputs(IEnumerable<string> names, IEnumerable<int> tokens) =>
             new([Assembly("App", 1, [.. tokens.Select(token => (token, (ulong)token))])])
             {

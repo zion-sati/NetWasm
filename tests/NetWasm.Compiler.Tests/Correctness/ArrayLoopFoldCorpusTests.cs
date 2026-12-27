@@ -104,16 +104,19 @@ public sealed class ArrayLoopFoldCorpusTests(CorrectnessTestRunner runner)
                 }
             }
 
+            private static int _length;
+
             // A protected region in the method, and a body that can throw: the
-            // fold stays whole.
+            // fold stays whole. Its finally stores to a static field that is
+            // read, since one that only changes a local goes, with the region.
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int RegionElsewhere(S8[] data)
             {
                 var sum = 0;
                 try { sum = data.Length; }
-                finally { sum++; }
+                finally { _length = sum; }
                 foreach (var s in data) sum += 1000 / s.B;
-                return sum;
+                return sum + _length;
             }
 
             private static int Guard(Func<int> run)

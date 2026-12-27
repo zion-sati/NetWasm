@@ -106,7 +106,8 @@ internal static class ElementwiseNodes
         loop.Stores.Select(static store => new Element(store.Array, store.Offset, store.Type, Span: store.Span))
             .Concat(loop.Stores.SelectMany(static store => Elements(store.Value)))
             .Concat(loop.Folds.SelectMany(static fold => Elements(fold.Value)))
-            .Concat(loop.Copies.Values);
+            .Concat(loop.Copies.Values)
+            .Concat(loop.Values.Values.SelectMany(static value => Elements(value)));
 
     internal static int Depth(List<Store> stores, List<Fold> folds) =>
         stores.Select(static store => Depth(store.Value))
@@ -120,6 +121,15 @@ internal static class ElementwiseNodes
         Binary binary => Elements(binary.Left).Concat(Elements(binary.Right)),
         Shift shift => Elements(shift.Value),
         _ => [],
+    };
+
+    // How many nodes emitting the value emits.
+    internal static int Size(ElementwiseNode node) => node switch
+    {
+        Unary unary => 1 + Size(unary.Operand),
+        Binary binary => 1 + Size(binary.Left) + Size(binary.Right),
+        Shift shift => 1 + Size(shift.Value),
+        _ => 1,
     };
 
     internal static int Depth(ElementwiseNode node) => node switch

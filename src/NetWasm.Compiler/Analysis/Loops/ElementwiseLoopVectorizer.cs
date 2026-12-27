@@ -63,6 +63,7 @@ internal sealed class ElementwiseLoopVectorizer(
     IElementwiseLoopPrefixEmitter loopPrefixes,
     IElementwiseWalkPrefixEmitter walkPrefixes,
     ICountedWalkFinder countedWalks,
+    IIterationValuesFactory iterationValues,
     bool enabled) : IElementwiseLoopVectorizer
 {
     private readonly IElementwiseLoopMatcher _loops = loops ?? throw new ArgumentNullException(nameof(loops));
@@ -72,6 +73,8 @@ internal sealed class ElementwiseLoopVectorizer(
     private readonly IElementwiseWalkPrefixEmitter _walkPrefixes = walkPrefixes ??
         throw new ArgumentNullException(nameof(walkPrefixes));
     private readonly ICountedWalkFinder _countedWalks = countedWalks ?? throw new ArgumentNullException(nameof(countedWalks));
+    private readonly IIterationValuesFactory _iterationValues = iterationValues ??
+        throw new ArgumentNullException(nameof(iterationValues));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -92,6 +95,7 @@ internal sealed class ElementwiseLoopVectorizer(
             .ToDictionary(static group => group.Key, static group => group.Count());
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
+        var values = _iterationValues.Create(body, indices);
         List<CilInstruction>[]? replacements = null;
         var depth = 0;
         for (var jump = 0; jump < instructions.Length; jump++)
@@ -99,7 +103,8 @@ internal sealed class ElementwiseLoopVectorizer(
             if (instructions[jump] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var test } } ||
                 branches[test] != 1 ||
                 !indices.TryGetValue(test, out var condition) || condition <= jump + 4 ||
-                _loops.Match(instructions, jump, condition, body.Locals) is not { } loop)
+                _loops.Match(instructions, jump, condition, body.Locals) is not { } loop ||
+                !values.Hold(loop.Values, condition))
             {
                 continue;
             }
@@ -113,7 +118,8 @@ internal sealed class ElementwiseLoopVectorizer(
             // The instruction ahead of a walk falls into it, so it is no element
             // loop's entry jump, which the prefixes above replace.
             var start = counted.Head;
-            if (_walks.Match(counted, body.Locals) is not { } walk)
+            // Its head writes a value ahead of the reads there, which says nothing of those behind the loop.
+            if (_walks.Match(counted, body.Locals) is not { } walk || !values.Hold(walk.Values, start, counted.Back + 1))
             {
                 continue;
             }
