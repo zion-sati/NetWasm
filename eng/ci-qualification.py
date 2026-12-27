@@ -190,6 +190,46 @@ def tested_tree(root: Path, receipt: dict[str, object], pull_request_head: str) 
     return tree if rebuilt == tree else None
 
 
+# Files of the SDK package and its checks. Validation and Coverage build the compiler, CoreLib and the runtime and run
+# the compiler test projects, which don't use these: the CI of the released commit tests them. One architecture test
+# reads all build files, these too; it is in CI's own list (compiler-test-pr-tier.txt). Named one by one, so a new file
+# needs a run of its own until it is listed. A test looks for what those projects read of the SDK.
+SDK_ONLY_FILES = frozenset({
+    "eng/qualify-sdk-consumers.sh",
+    "src/NetWasm.Sdk/Sdk/HttpServiceExports.cs.template",
+    "src/NetWasm.Sdk/Sdk/NetWasm.App.PackagePruning.props",
+    "src/NetWasm.Sdk/Sdk/NetWasm.FrameworkReferences.targets",
+    "src/NetWasm.Sdk/Sdk/NetWasm.HttpService.targets",
+    "src/NetWasm.Sdk/Sdk/NetWasm.NativeLibraries.targets",
+    "src/NetWasm.Sdk/Sdk/Sdk.props",
+    "src/NetWasm.Sdk/Sdk/Sdk.targets",
+    "src/NetWasm.Sdk/Sdk/netwasm-dev-server.mjs",
+    "src/NetWasm.Sdk/Sdk/netwasm-dev-server.test.mjs",
+    "src/NetWasm.Sdk/Sdk/netwasm-serve.mjs",
+})
+
+
+def _is_ancestor(root: Path, earlier: str, later: str) -> bool:
+    return subprocess.run(
+        ["git", "-C", str(root), "merge-base", "--is-ancestor", earlier, later], capture_output=True,
+    ).returncode == 0
+
+
+def only_sdk_files_between(root: Path, tested: str, target: str) -> bool:
+    """True when target follows the tested commit and the whole git diff between them changes files of
+    SDK_ONLY_FILES that both have, and otherwise documentation only."""
+    if not _is_ancestor(root, tested, target):
+        return False
+    classifier = _impact_classifier()
+    rest = []
+    for change in classifier.collect_changes(root, tested, target):
+        if change.path not in SDK_ONLY_FILES:
+            rest.append(change)
+        elif not {change.previous_mode, change.current_mode} <= classifier.REGULAR_FILE_MODES:
+            return False
+    return not rest or classifier.classify(rest) == "docs"
+
+
 def only_documentation_between(root: Path, tested: str, target: str) -> bool:
     """True when git diff between the tested tree and the target changes documentation only, under the same
     fail-closed classification pull requests use; anything else needs its own run."""
@@ -311,7 +351,8 @@ def find_run_qualification(
     api_bytes: Callable[[str], bytes],
 ) -> int | None:
     """A green run of workflow in this repository, started at or after oldest (an ISO 8601 time), whose receipt says
-    it tested the commit checked out at root, or a commit whose git diff to it changes documentation only."""
+    it tested the commit checked out at root, or a commit whose git diff to it changes nothing the run tests:
+    documentation, or files of SDK_ONLY_FILES."""
     source = git(root, "rev-parse", "HEAD")
     source_tree = git(root, "rev-parse", f"{source}^{{tree}}")
     query = urlencode({"status": "success", "created": f">={oldest}", "per_page": 30})
@@ -358,7 +399,8 @@ def find_run_qualification(
             if (git(root, "rev-parse", f"{tested}^{{tree}}") != receipt.get("testedTree")
                     or _workflow_digest_at(root, tested, workflow) != receipt.get("workflowSha256")):
                 raise ValueError(f"run receipt of {run_id} does not describe {tested}")
-            if receipt.get("testedTree") == source_tree or only_documentation_between(root, tested, source):
+            if (receipt.get("testedTree") == source_tree or only_documentation_between(root, tested, source)
+                    or only_sdk_files_between(root, tested, source)):
                 return run_id
     return None
 

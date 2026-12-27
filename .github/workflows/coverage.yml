@@ -77,8 +77,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-  # What this run tested, written only when every job above passed, so a release of the same source (or one whose
-  # git diff from it changes documentation only) reuses this run: release.yml's qualified job.
+  # What this run tested, written only when every job above passed, so a release of the same source (or one whose git diff
+  # from it changes nothing this run tests) reuses this run: eng/ci-qualification.py find-run, in release.yml.
   qualification:
     name: Run receipt
     needs: [full-suite, coverage]

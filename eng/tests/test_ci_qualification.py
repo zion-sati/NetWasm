@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -281,7 +282,7 @@ class FindRunQualificationTests(unittest.TestCase):
         self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def find(self, release_change, *, run=None, receipt_change=None):
+    def find(self, release_change, *, run=None, receipt_change=None, link=None, unrelated=False):
         with tempfile.TemporaryDirectory() as temporary:
             self.root = Path(temporary)
             self.git("init", "-q", "-b", "main")
@@ -289,10 +290,16 @@ class FindRunQualificationTests(unittest.TestCase):
             self.git("config", "user.name", "CI")
             workflow = Path(".github/workflows/coverage.yml")
             tested = self.commit({str(workflow): "name: Coverage\n", "src/A.cs": "class A {}\n",
-                                  "docs/a.md": "# A\n"}, "validated")
+                                  "docs/a.md": "# A\n", "src/NetWasm.Sdk/Sdk/Sdk.targets": "<Project/>\n"}, "validated")
             receipt = QUALIFICATION.create_run_receipt(self.root, "zion-sati/NetWasm", workflow, "7", "1")
+            if unrelated:
+                self.git("checkout", "-q", "--orphan", "other")
             if release_change:
                 self.commit(release_change, "after validation")
+            if link:
+                (self.root / link).unlink()
+                (self.root / link).symlink_to("elsewhere")
+                self.commit({}, "a link")
             receipt.update(receipt_change or {})
             listed = {"id": 7, "conclusion": "success", "event": "push",
                       "head_repository": {"full_name": "zion-sati/NetWasm"}}
@@ -321,6 +328,65 @@ class FindRunQualificationTests(unittest.TestCase):
 
     def test_code_added_after_validation_needs_a_run_of_its_own(self):
         self.assertIsNone(self.find({"src/A.cs": "class A { int x; }\n"}))
+
+    TARGETS = "src/NetWasm.Sdk/Sdk/Sdk.targets"
+
+    def test_an_sdk_change_after_validation_keeps_the_run(self):
+        self.assertEqual(7, self.find({self.TARGETS: "<Project><!-- --></Project>\n", "docs/a.md": "# B\n"}))
+
+    def test_an_sdk_change_beside_code_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({self.TARGETS: "<Project><!-- --></Project>\n", "src/A.cs": "class B {}\n"}))
+
+    def test_an_sdk_file_that_is_not_listed_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({"src/NetWasm.Sdk/Sdk/New.targets": "<Project/>\n"}))
+
+    def test_a_listed_file_that_was_not_there_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({"src/NetWasm.Sdk/Sdk/Sdk.props": "<Project/>\n"}))
+
+    def test_a_listed_file_that_becomes_a_link_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({}, link=self.TARGETS))
+
+    def test_an_sdk_change_on_another_line_of_commits_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({self.TARGETS: "<Project><!-- --></Project>\n"}, unrelated=True))
+
+    def test_nothing_validation_and_coverage_build_reads_a_listed_sdk_file(self):
+        """Every tracked file of the compiler test projects, of all projects they reach and of the scripts the
+        workflow runs, searched for paths into the SDK: a listed file, or a path that ends in a folder, fails."""
+        root = Path(__file__).resolve().parents[2]
+        projects = {path for pattern in ("tests/NetWasm.Compiler*/*.csproj", "src/NetWasm.CoreLib/*.csproj",
+                                         "tools/NetWasm.TimeZones/*.csproj") for path in root.glob(pattern)}
+        reached = set()
+        while projects:
+            project = projects.pop()
+            reached.add(project)
+            for name in re.findall(r'[^"<>;\s]+\.csproj', project.read_text(encoding="utf-8")):
+                name = re.sub(r"\$\(MSBuild(Project|ThisFile)Directory\)/?", "", name.replace("\\", "/"))
+                other = (project.parent / name).resolve()
+                if other.is_file() and other not in reached:
+                    projects.add(other)
+        self.assertGreater(len(reached), 25)
+        workflow = ".github/workflows/compiler-tests.yml"
+        scripts = re.findall(r"eng/[\w./-]+\.(?:sh|py)", (root / workflow).read_text(encoding="utf-8"))
+        searched = [str(project.parent.relative_to(root)) for project in reached] + [
+            workflow, *scripts, "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]
+        found = subprocess.run(
+            ["git", "-C", str(root), "grep", "-h", "-o", "-I", "-E",
+             r"NetWasm\.Sdk[/\\\"'][A-Za-z0-9_./\\-]*|qualify-sdk-consumers", "--", *sorted(set(searched))],
+            capture_output=True, text=True, check=True).stdout.split("\n")
+        read = {f"src/{name}".replace("\\", "/") for name in found if name}
+        self.assertIn("src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets", read)
+        for name in read:
+            self.assertTrue(name.endswith((".props", ".targets", ".mjs", ".template", ".globalconfig")), name)
+            self.assertNotIn(name, QUALIFICATION.SDK_ONLY_FILES)
+
+    def test_ci_runs_the_architecture_test_that_reads_all_build_files(self):
+        root = Path(__file__).resolve().parents[2]
+        listed = (root / "eng/compiler-test-pr-tier.txt").read_text(encoding="utf-8").split("\n")
+        self.assertIn("NetWasm.Compiler.Tests.CompilerArchitectureTests", listed)
+
+    def test_every_listed_sdk_file_exists(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual([], [path for path in QUALIFICATION.SDK_ONLY_FILES if not (root / path).is_file()])
 
     def test_a_workflow_change_after_validation_needs_a_run_of_its_own(self):
         self.assertIsNone(self.find({".github/workflows/coverage.yml": "name: Coverage, changed\n"}))
