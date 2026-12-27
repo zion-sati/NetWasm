@@ -12,20 +12,18 @@ using ServiceBridge = NetWasm.Sdk.Tests.HttpService.Bridge.WasiHttp.ServiceExpor
 namespace NetWasm.Sdk.Tests.HttpService;
 
 // The SDK's wasi:http bridge owns the request and the response it hands the application, as ASP.NET Core owns its
-// requests: it disposes both once the host has the whole response, and at once when the handler throws or the response
-// cannot be lowered. A request body nobody read is dropped then; Wasmtime keeps an instance for each request whose
+// requests: it disposes both once the host has read the whole response, and at once when the handler throws or the
+// response cannot be lowered. The host says that a response is sent while it still reads its content, so that says
+// nothing. A request body nobody read is dropped then; Wasmtime keeps an instance for each request whose
 // body is still open, so a service whose handler left its bodies unread stopped answering at its instance limit.
 public sealed class HttpServiceBridgeTests : IDisposable
 {
-    private static readonly WitResult<WitUnit, WasiHttpTypesErrorCode> Delivered =
-        WitResult<WitUnit, WasiHttpTypesErrorCode>.FromOk(default);
-
     public HttpServiceBridgeTests() => WasiHttpTypesImports.Reset();
 
     public void Dispose() => WasiHttpTypesImports.Reset();
 
     [Fact]
-    public async Task ARequestTheHandlerLeftUnreadIsDisposedOnceTheResponseIsSent()
+    public async Task ARequestTheHandlerLeftUnreadIsDisposedOnceTheResponseIsRead()
     {
         var body = new TrackedStream("unread"u8.ToArray());
         var content = new TrackedStream("accepted"u8.ToArray());
@@ -46,7 +44,7 @@ public sealed class HttpServiceBridgeTests : IDisposable
         Assert.False(body.Disposed);
         Assert.False(content.Disposed);
 
-        WasiHttpTypesImports.Sent!.SetResult(Delivered);
+        End(null);
 
         Assert.True(body.Disposed);
         Assert.True(content.Disposed);
@@ -68,18 +66,16 @@ public sealed class HttpServiceBridgeTests : IDisposable
         Assert.Equal("echoed body", Encoding.UTF8.GetString(sent.ToArray()));
         Assert.False(body.Disposed);
 
-        WasiHttpTypesImports.Sent!.SetResult(Delivered);
+        End(null);
 
         Assert.True(body.Disposed);
     }
 
-    // However the host ends the response, the messages are released: delivered, failed with an error code, or the
-    // future dropped.
+    // However the copy of the content ends, the messages are released, and the host learns whether the content was whole.
     [Theory]
-    [InlineData("delivered")]
-    [InlineData("error")]
-    [InlineData("dropped")]
-    public async Task TheMessagesAreReleasedHoweverTheSendEnds(string end)
+    [InlineData(null)]
+    [InlineData("disk gone")]
+    public async Task TheMessagesAreReleasedHoweverTheContentEnds(string? failure)
     {
         var body = new TrackedStream([]);
         var content = new TrackedStream("ok"u8.ToArray());
@@ -87,23 +83,27 @@ public sealed class HttpServiceBridgeTests : IDisposable
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(content) });
 
         Assert.True((await ServiceBridge.Handle(Request(body))).IsOk);
-        var sent = WasiHttpTypesImports.Sent!;
-        switch (end)
-        {
-            case "delivered":
-                sent.SetResult(Delivered);
-                break;
-            case "error":
-                sent.SetResult(WitResult<WitUnit, WasiHttpTypesErrorCode>.FromError(
-                    WasiHttpTypesErrorCode.InternalError(new WitOption<string>("connection reset"))));
-                break;
-            default:
-                sent.SetException(new IOException("future dropped"));
-                break;
-        }
+        Assert.False(WasiHttpTypesImports.Trailers!.IsCompleted);
+        End(failure is null ? null : new IOException(failure));
 
         Assert.True(body.Disposed);
         Assert.True(content.Disposed);
+        var trailers = await WasiHttpTypesImports.Trailers;
+        Assert.Equal(failure is null, trailers.IsOk);
+        Assert.Equal(failure, trailers.IsOk ? null : trailers.Error.Message);
+    }
+
+    [Fact]
+    public async Task ContentThatThrowsWhenDisposedStillEndsTheResponse()
+    {
+        Application.Handler = _ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new UndisposableStream()) });
+
+        Assert.True((await ServiceBridge.Handle(Request(new TrackedStream([])))).IsOk);
+        Assert.Throws<InvalidOperationException>(() => End(null));
+
+        Assert.True(WasiHttpTypesImports.Trailers!.IsCompleted);
+        Assert.True((await WasiHttpTypesImports.Trailers).IsOk);
     }
 
     [Theory]
@@ -156,8 +156,23 @@ public sealed class HttpServiceBridgeTests : IDisposable
         }
     }
 
+    // The runtime's copy of the lowered content has ended.
+    private static void End(Exception? failure) => ((WitSentStream)WasiHttpTypesImports.Lowered!.Body!).End(failure);
+
     private static Request Request(Stream body) =>
         new(new Method(MethodTag.Post, string.Empty), "/items?id=1", [("content-type", "text/plain"u8.ToArray())], body);
+
+    private sealed class UndisposableStream : MemoryStream
+    {
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                throw new InvalidOperationException("still in use");
+            }
+        }
+    }
 
     private sealed class TrackedStream(byte[] bytes) : MemoryStream(bytes)
     {

@@ -62,10 +62,15 @@ public static partial class ServiceExports
 handler builds an `HttpRequestMessage` with the method, URI, headers and body,
 calls `Handle`, and streams the response back with its status, headers and
 content. An exception that leaves `Handle` answers with `wasi:http`'s internal
-error, which hosts send as status 500.
+error, which hosts send as status 500. When reading the content throws after the
+response has started, the response ends with that error and the client sees a
+broken transfer, not a complete one.
 
 The generated handler owns both messages, as ASP.NET Core owns its requests:
-it disposes the request and the response once the host has the whole response.
+it disposes the request and the response once the host has read the whole
+content, or has stopped reading it because the client left. The program notices
+that a client left when it next sends something, so content that waits for an
+event is kept until then.
 `Handle` need not read or dispose the request, and the response's content may
 stream from the request's, as an echo does. A request body nobody read is
 dropped then, which is what lets the host finish the request: Wasmtime keeps an

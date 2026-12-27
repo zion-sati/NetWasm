@@ -371,6 +371,7 @@ contract, and production diagnostics with broader host qualification.
 
 | Version | What's new |
 | --- | --- |
+| [0.18.1](docs/releases/0.18.1.md) | A fix for `wasi:http` services, whose responses 0.18.0 cut after 4 to 25 KB |
 | [0.18.0](docs/releases/0.18.0.md) | .NET's `System.Formats.Tar`, `System.Net.ServerSentEvents` and `System.Threading.Tasks.Dataflow`; ADO.NET's current provider model; every `System.Text.Encodings.Web` encoder; faster `double.ToString`, iterators and encoders; less compiler memory on large programs. |
 | [0.17.1](docs/releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101. |
 | [0.17.0](docs/releases/0.17.0.md) | Code splitting: a page fetches parts of a program the first time they run; sorts and calls specialized for the arguments they are given; time zones as desktop .NET on Linux; JavaScript interop that compiles without a JavaScript host; almost 4 GiB of memory for `wasm32`; faster and smaller programs. |
